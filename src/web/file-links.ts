@@ -1,0 +1,73 @@
+/** Pure parsers for host file links (`file://`, workspace paths, `#L10-L25`) and excerpt line ranges. */
+
+export interface FileTarget {
+  path: string;
+  startLine?: number;
+  endLine?: number;
+}
+
+/**
+ * Parse a Markdown link href into a host `FileTarget` when it refers to a local/host file
+ * (`file:///path#L10-L25`, `/abs/path`, `~/file`, or relative `src/foo.ts#L12`), returning
+ * `null` for web/anchor URLs (`http:`, `https:`, `mailto:`, `#section`).
+ */
+export function parseFileLinkHref(href: string | undefined): FileTarget | null {
+  if (!href) return null;
+  const trimmed = href.trim();
+  if (!trimmed || trimmed.startsWith("#")) return null;
+
+  // Reject non-file URI schemes (`http:`, `https:`, `mailto:`, `javascript:`, `data:`, etc.).
+  const schemeMatch = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(trimmed);
+  if (schemeMatch && schemeMatch[1].toLowerCase() !== "file") {
+    return null;
+  }
+
+  let pathPart = trimmed;
+  let startLine: number | undefined;
+  let endLine: number | undefined;
+
+  const hashIdx = pathPart.indexOf("#");
+  if (hashIdx >= 0) {
+    const hash = pathPart.slice(hashIdx + 1);
+    pathPart = pathPart.slice(0, hashIdx);
+    const lineMatch = /^L?(\d+)(?:-L?(\d+))?$/i.exec(hash);
+    if (lineMatch) {
+      startLine = Number.parseInt(lineMatch[1], 10);
+      endLine = lineMatch[2] ? Number.parseInt(lineMatch[2], 10) : startLine;
+    }
+  } else {
+    const colonMatch = /:(\d+)(?:-(\d+))?$/.exec(pathPart);
+    if (colonMatch) {
+      pathPart = pathPart.slice(0, colonMatch.index);
+      startLine = Number.parseInt(colonMatch[1], 10);
+      endLine = colonMatch[2] ? Number.parseInt(colonMatch[2], 10) : startLine;
+    }
+  }
+
+  if (!pathPart) return null;
+  // Don't hijack SPA session links like `/s/<id>`.
+  if (pathPart === "/" || pathPart.startsWith("/s/")) return null;
+
+  return {
+    path: pathPart,
+    ...(startLine !== undefined ? { startLine } : {}),
+    ...(endLine !== undefined ? { endLine } : {}),
+  };
+}
+
+/** Parse a `lines` or `highlight` prop like `"10-25"` or `"42"` into `{ startLine, endLine }`. */
+export function parseLineRange(spec: string | number | undefined): {
+  startLine?: number;
+  endLine?: number;
+} {
+  if (spec === undefined) return {};
+  if (typeof spec === "number" && Number.isFinite(spec) && spec > 0) {
+    return { startLine: spec, endLine: spec };
+  }
+  const text = String(spec).trim();
+  const match = /^L?(\d+)(?:\s*[-–:]\s*L?(\d+))?$/i.exec(text);
+  if (!match) return {};
+  const startLine = Number.parseInt(match[1], 10);
+  const endLine = match[2] ? Number.parseInt(match[2], 10) : startLine;
+  return { startLine, endLine: Math.max(startLine, endLine) };
+}

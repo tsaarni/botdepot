@@ -1,0 +1,533 @@
+/** Seamless prompt composer integrated into the chat panel with auto-grow, slash commands, and ModelPicker. */
+import * as stylex from "@stylexjs/stylex";
+import { type ChangeEvent, type KeyboardEvent, memo, useId, useRef, useState } from "react";
+import type {
+  AvailableCommand,
+  ConfigOption,
+  QueuedPrompt,
+  SessionStatus,
+} from "../../protocol/ws-ui.ts";
+import { AppIcon } from "../controls/app-icon.tsx";
+import { Button } from "../controls/button.tsx";
+import {
+  caretOnFirstLine,
+  caretOnLastLine,
+  type HistoryCursor,
+  stepHistory,
+} from "../prompt-history.ts";
+import { sessionPrompt } from "../session-prompt.ts";
+import {
+  commandQuery,
+  completeCommand,
+  matchCommands,
+  pendingInputHint,
+} from "../slash-commands.ts";
+import { focus } from "../style/focus.ts";
+import { styled } from "../style/styled.ts";
+import {
+  duration,
+  fontSize,
+  fontWeight,
+  lineHeight,
+  radius,
+  sizes,
+  space,
+  theme,
+  when,
+} from "../style/theme.stylex.ts";
+import { ContinuePanel } from "./continue-panel.tsx";
+import { isModeOption, ModePicker } from "./mode-picker.tsx";
+import { ModelPicker } from "./model-picker.tsx";
+import { SlashCommandMenu, slashCommandOptionId } from "./slash-command-menu.tsx";
+
+export interface ComposerProps {
+  status: SessionStatus;
+  /** A copy that no agent has been attached to yet; its command attaches the first one. */
+  awaitingAgent: boolean;
+  configOptions: ConfigOption[];
+  /** Slash commands offered in the popup while the draft is a single `/word`. */
+  commands: AvailableCommand[];
+  queuedPrompts: QueuedPrompt[];
+  /** The session's sent prompts, oldest first, recalled with ↑/↓. */
+  history: string[];
+  /** Shown once the session has ended: the terminal command that continues it. */
+  continueCommand?: string;
+  /** The session's directory, as `SessionInfo.displayCwd`. */
+  displayCwd: string;
+  /** The configured agent that runs this session's command, when this browser may launch it. */
+  launchAgentName?: string;
+  /** Launch that agent on the server host to continue the session. */
+  onLaunchAgent?: () => Promise<unknown>;
+  /** The agent accepts messages into a running turn. */
+  canSteer: boolean;
+  /** `steer` asks to send the text into the running turn; the server queues it when it cannot. */
+  onSend: (text: string, steer: boolean) => void;
+  onSteerQueued: (promptId: string) => void;
+  onDequeue: (promptId?: string) => void;
+  onCancel: () => void;
+  onSetConfig: (configId: string, value: string) => void;
+}
+
+const MAX_TEXTAREA_HEIGHT = 200;
+
+/** The modifier that, with Enter, steers: ⌘ on Apple platforms, Ctrl elsewhere. */
+const STEER_MODIFIER = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
+
+function syncTextareaHeight(el: HTMLTextAreaElement | null) {
+  if (!el) return;
+  el.style.height = "auto";
+  el.style.height = `${Math.min(el.scrollHeight, MAX_TEXTAREA_HEIGHT)}px`;
+}
+
+export const Composer = memo(function Composer({
+  status,
+  awaitingAgent,
+  configOptions,
+  commands,
+  queuedPrompts,
+  history,
+  continueCommand,
+  displayCwd,
+  launchAgentName,
+  onLaunchAgent,
+  canSteer,
+  onSend,
+  onSteerQueued,
+  onDequeue,
+  onCancel,
+  onSetConfig,
+}: ComposerProps) {
+  const [draft, setDraft] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [menuDismissed, setMenuDismissed] = useState(false);
+  const [historyCursor, setHistoryCursor] = useState<HistoryCursor>(null);
+  /** The user's own draft, kept while ↑/↓ show history entries in its place. */
+  const [stash, setStash] = useState("");
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const menuId = useId();
+
+  const isEnded = status === "ended" || status === "error";
+  const isBusy = status === "running" || status === "waiting_permission";
+  const offerSteer = canSteer && isBusy;
+  const canSubmit = !isEnded && status !== "connecting" && Boolean(draft.trim());
+  const modeOption = configOptions.find(isModeOption);
+  const modelOptions = modeOption
+    ? configOptions.filter((opt) => opt.id !== modeOption.id)
+    : configOptions;
+
+  const query = isEnded || menuDismissed ? null : commandQuery(draft);
+  const matches = query === null ? [] : matchCommands(commands, query);
+  const menuOpen = matches.length > 0;
+  const active = Math.min(activeIndex, matches.length - 1);
+  const inputHint = pendingInputHint(commands, draft);
+
+  function updateDraft(text: string) {
+    setDraft(text);
+    setActiveIndex(0);
+    setMenuDismissed(false);
+    setHistoryCursor(null);
+  }
+
+  /** Show the history entry at `cursor` (or the stashed draft); setting the value puts the caret at its end. */
+  function recall(cursor: HistoryCursor) {
+    if (historyCursor === null) setStash(draft);
+    const text = cursor === null ? stash : history[cursor];
+    setDraft(text);
+    setActiveIndex(0);
+    // A recalled `/command` must not open the popup, so ↑/↓ keep stepping through history.
+    setMenuDismissed(cursor !== null);
+    setHistoryCursor(cursor);
+    requestAnimationFrame(() => syncTextareaHeight(inputRef.current));
+  }
+
+  /** Step through history on ↑ at the first line or ↓ at the last line; false leaves the key alone. */
+  function onHistoryKeyDown(e: KeyboardEvent<HTMLTextAreaElement>): boolean {
+    if (e.shiftKey || e.altKey || e.metaKey || e.ctrlKey || e.nativeEvent.isComposing) return false;
+    const el = e.currentTarget;
+    const step = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
+    if (step === 0) return false;
+    const atEdge =
+      step === -1
+        ? caretOnFirstLine(draft, el.selectionStart)
+        : caretOnLastLine(draft, el.selectionEnd);
+    if (!atEdge) return false;
+    const next = stepHistory(history.length, historyCursor, step);
+    if (next === undefined) return false;
+    e.preventDefault();
+    recall(next);
+    return true;
+  }
+
+  function send(text: string, steer = false) {
+    onSend(text, steer);
+    updateDraft("");
+    if (inputRef.current) inputRef.current.style.height = "auto";
+  }
+
+  function submit(steer: boolean) {
+    if (!canSubmit) return;
+    const text = draft.trim();
+    if (!text) return;
+    send(text, steer);
+  }
+
+  /** Fill in `/name ` so the user can type its input. */
+  function complete(command: AvailableCommand) {
+    updateDraft(completeCommand(command));
+    inputRef.current?.focus();
+  }
+
+  /** Run a command that takes no input; complete one that does. */
+  function pick(command: AvailableCommand) {
+    if (command.inputHint || status === "connecting") complete(command);
+    else send(`/${command.name}`);
+  }
+
+  function onMenuKeyDown(e: KeyboardEvent<HTMLTextAreaElement>): boolean {
+    const command = matches[active];
+    switch (e.key) {
+      case "ArrowDown":
+        setActiveIndex((active + 1) % matches.length);
+        break;
+      case "ArrowUp":
+        setActiveIndex((active - 1 + matches.length) % matches.length);
+        break;
+      case "Tab":
+        if (e.shiftKey) return false;
+        complete(command);
+        break;
+      case "Enter":
+        if (e.shiftKey || e.nativeEvent.isComposing) return false;
+        pick(command);
+        break;
+      case "Escape":
+        e.stopPropagation();
+        setMenuDismissed(true);
+        break;
+      default:
+        return false;
+    }
+    e.preventDefault();
+    return true;
+  }
+
+  function editQueued(promptId: string, text: string) {
+    onDequeue(promptId);
+    updateDraft(draft.trim() ? `${text}\n${draft}` : text);
+    requestAnimationFrame(() => {
+      syncTextareaHeight(inputRef.current);
+      inputRef.current?.focus();
+    });
+  }
+
+  function handleChange(e: ChangeEvent<HTMLTextAreaElement>) {
+    updateDraft(e.target.value);
+    syncTextareaHeight(e.target);
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (menuOpen && onMenuKeyDown(e)) return;
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      submit(offerSteer && (e.metaKey || e.ctrlKey));
+      return;
+    }
+    if (e.key === "ArrowUp" && !draft && queuedPrompts.length > 0) {
+      e.preventDefault();
+      const last = queuedPrompts[queuedPrompts.length - 1];
+      editQueued(last.id, last.text);
+      return;
+    }
+    onHistoryKeyDown(e);
+  }
+
+  return (
+    <footer {...styled("composer", styles.wrap)}>
+      <div {...stylex.props(styles.track)}>
+        <div {...stylex.props(styles.box)}>
+          {menuOpen && (
+            <SlashCommandMenu
+              id={menuId}
+              commands={matches}
+              activeIndex={active}
+              onHover={setActiveIndex}
+              onPick={pick}
+            />
+          )}
+          {queuedPrompts.length > 0 && (
+            <div {...styled("queued-prompts", styles.queuedList)}>
+              {queuedPrompts.map((qp, idx) => (
+                <div key={qp.id} {...stylex.props(styles.queuedBar)}>
+                  <span {...stylex.props(styles.queuedLabel)}>
+                    <AppIcon name="queue" />
+                    {queuedPrompts.length > 1 ? `Queued #${idx + 1}` : "Queued"}
+                  </span>
+                  <button
+                    type="button"
+                    {...stylex.props(styles.queuedTextBtn, focus.ring)}
+                    title="Click to edit in composer (or press ↑ in empty box)"
+                    onClick={() => editQueued(qp.id, qp.text)}
+                  >
+                    {qp.text}
+                  </button>
+                  {offerSteer && (
+                    <Button
+                      variant="ghost"
+                      size="small"
+                      disabled={status === "waiting_permission"}
+                      title={
+                        status === "waiting_permission"
+                          ? "Answer the permission request first"
+                          : "Send into the running turn now"
+                      }
+                      onClick={() => onSteerQueued(qp.id)}
+                    >
+                      <AppIcon name="steer" />
+                      Steer
+                    </Button>
+                  )}
+                  <Button
+                    variant="icon"
+                    size="small"
+                    aria-label="Remove from queue"
+                    title="Remove from queue"
+                    onClick={() => onDequeue(qp.id)}
+                  >
+                    <AppIcon name="close" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {isEnded && continueCommand ? (
+            <ContinuePanel
+              failed={status === "error"}
+              awaitingAgent={awaitingAgent}
+              command={continueCommand}
+              displayCwd={displayCwd}
+              launchAgentName={launchAgentName}
+              onLaunch={onLaunchAgent}
+            />
+          ) : (
+            <>
+              <textarea
+                ref={inputRef}
+                rows={1}
+                aria-label="Prompt"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded={menuOpen}
+                aria-controls={menuOpen ? menuId : undefined}
+                aria-activedescendant={menuOpen ? slashCommandOptionId(menuId, active) : undefined}
+                value={draft}
+                placeholder={sessionPrompt(status, awaitingAgent).placeholder}
+                disabled={isEnded}
+                onChange={handleChange}
+                onKeyDown={onKeyDown}
+                {...stylex.props(styles.textarea)}
+              />
+
+              <div {...styled("composer-actions", styles.boxFooter)}>
+                <div {...stylex.props(styles.pickers)}>
+                  <ModelPicker
+                    configOptions={modelOptions}
+                    disabled={isEnded}
+                    onSetConfig={onSetConfig}
+                  />
+                  {modeOption && (
+                    <ModePicker option={modeOption} disabled={isEnded} onSetConfig={onSetConfig} />
+                  )}
+                </div>
+
+                <div {...stylex.props(styles.actions)}>
+                  {inputHint && <span {...stylex.props(styles.hint)}>{inputHint}</span>}
+                  {offerSteer && draft.trim() && (
+                    <span {...stylex.props(styles.hint)}>
+                      <kbd {...stylex.props(styles.kbd)}>{STEER_MODIFIER}↵</kbd> steer
+                    </span>
+                  )}
+                  {queuedPrompts.length > 0 && !draft && (
+                    <span {...stylex.props(styles.hint)}>
+                      <kbd {...stylex.props(styles.kbd)}>↑</kbd> edit queued
+                    </span>
+                  )}
+                  {isBusy && (
+                    <Button
+                      variant="icon"
+                      size="small"
+                      aria-label="Stop"
+                      title={
+                        queuedPrompts.length > 0
+                          ? "Stop the current turn and send the next queued prompt"
+                          : "Stop the current turn"
+                      }
+                      onClick={onCancel}
+                    >
+                      <AppIcon name="stop" />
+                    </Button>
+                  )}
+                  <Button
+                    className="send-button"
+                    variant="primary"
+                    disabled={!canSubmit}
+                    aria-label={isBusy ? "Queue" : "Send"}
+                    title={
+                      offerSteer
+                        ? `Queue (Enter) · Steer (${STEER_MODIFIER}+Enter) · New line (Shift+Enter)`
+                        : isBusy
+                          ? "Queue (Enter) · New line (Shift+Enter)"
+                          : "Send (Enter) · New line (Shift+Enter)"
+                    }
+                    aria-keyshortcuts="Enter"
+                    onClick={() => submit(false)}
+                  >
+                    <AppIcon name="send" size={16} />
+                  </Button>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </footer>
+  );
+});
+
+const styles = stylex.create({
+  wrap: {
+    display: { default: "flex", [when.print]: "none" },
+    justifyContent: "center",
+    flexShrink: 0,
+    width: "100%",
+    paddingBlock: `${space.xs} ${space.lg}`,
+    paddingInline: {
+      default: space.xl3,
+      [when.narrow]: space.lg,
+    },
+  },
+  track: {
+    width: "100%",
+    maxWidth: sizes.frameWidth,
+  },
+  box: {
+    position: "relative",
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: { default: theme.borderControl, ":focus-within": theme.accent },
+    backgroundColor: theme.surface,
+    boxShadow: {
+      default: "none",
+      ":focus-within": `0 0 0 3px color-mix(in srgb, ${theme.accent} 18%, transparent)`,
+    },
+    transitionProperty: "border-color, box-shadow",
+    transitionDuration: duration.fast,
+    outlineStyle: {
+      default: "none",
+      [when.forcedColors]: { default: "none", ":focus-within": "solid" },
+    },
+    outlineWidth: 2,
+    outlineOffset: 2,
+  },
+  queuedList: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space.xs,
+    paddingBlock: `${space.sm} 0`,
+    paddingInline: space.sm,
+  },
+  queuedBar: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.sm,
+    paddingBlock: space.xxs,
+    paddingInline: `${space.sm} ${space.xxs}`,
+    backgroundColor: theme.surfaceRaised,
+    borderWidth: 1,
+    borderStyle: "dashed",
+    borderColor: theme.borderStrong,
+    borderRadius: radius.md,
+    fontSize: fontSize.xs,
+  },
+  queuedLabel: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.xs,
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.medium,
+    color: theme.accentStrong,
+    flexShrink: 0,
+  },
+  queuedTextBtn: {
+    flex: 1,
+    textAlign: "left",
+    backgroundColor: "transparent",
+    borderWidth: 0,
+    padding: 0,
+    fontFamily: "inherit",
+    fontSize: "inherit",
+    color: { default: theme.text, ":hover": theme.accentStrong },
+    cursor: "pointer",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  textarea: {
+    display: "block",
+    width: "100%",
+    minHeight: space.xl3,
+    maxHeight: MAX_TEXTAREA_HEIGHT,
+    paddingBlock: `${space.md} ${space.xs}`,
+    paddingInline: space.md,
+    resize: "none",
+    overflowY: "auto",
+    borderWidth: 0,
+    outlineStyle: "none",
+    backgroundColor: "transparent",
+    color: theme.text,
+    fontFamily: theme.sans,
+    fontSize: fontSize.sm,
+    lineHeight: lineHeight.normal,
+    "::placeholder": { color: theme.textMuted },
+  },
+  boxFooter: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space.sm,
+    paddingBlock: `${space.xs} ${space.sm}`,
+    paddingInline: space.sm,
+  },
+  pickers: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.xs,
+    minWidth: 0,
+  },
+  hint: {
+    display: { default: "inline-flex", [when.noHover]: "none" },
+    alignItems: "center",
+    gap: space.xs,
+    color: theme.textMuted,
+    fontSize: fontSize.xs,
+    whiteSpace: "nowrap",
+  },
+  kbd: {
+    paddingInline: space.xs,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: theme.border,
+    borderRadius: radius.sm,
+    backgroundColor: theme.surfaceRaised,
+    fontFamily: theme.mono,
+    fontSize: fontSize.xs,
+  },
+  actions: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.sm,
+    marginInlineStart: "auto",
+    flexShrink: 0,
+  },
+});

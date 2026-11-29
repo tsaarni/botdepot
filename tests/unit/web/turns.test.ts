@@ -1,0 +1,204 @@
+/** Unit tests for pure timeline-to-turn grouping and tool display titles. */
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type { TimelineItem } from "../../../src/protocol/ws-ui.ts";
+import {
+  commandOf,
+  formatRelative,
+  formatToolGroupSummary,
+  groupStepEntries,
+  groupTimelineIntoTurns,
+  messageTimeLabel,
+  stabilizeTurns,
+  toolDisplayTitle,
+} from "../../../src/web/turns.ts";
+
+describe("groupTimelineIntoTurns", () => {
+  it("keeps a simple text reply unfolded with empty steps", () => {
+    const items: TimelineItem[] = [
+      { kind: "user_message", id: "u1", text: "hi", timestamp: 1000 },
+      { kind: "agent_message", id: "m1", text: "hello", timestamp: 2000 },
+    ];
+    const turns = groupTimelineIntoTurns(items, false);
+    assert.equal(turns.length, 1);
+    assert.equal(turns[0]?.steps.length, 0);
+    assert.equal(turns[0]?.finalMessage?.id, "m1");
+  });
+
+  it("folds thoughts, intermediate messages, and retried tool calls into steps", () => {
+    const items: TimelineItem[] = [
+      { kind: "user_message", id: "u2", text: "draw", timestamp: 10_000 },
+      { kind: "agent_thought", id: "th1", text: "checking guide", timestamp: 11_000 },
+      { kind: "agent_message", id: "m1", text: "Fetching guide...", timestamp: 11_500 },
+      {
+        kind: "tool_call",
+        id: "t1",
+        toolCall: {
+          toolCallId: "1",
+          title: "Run get_guide",
+          status: "completed",
+          rawInput: { toolSummary: "Diagram guide lookup" },
+        },
+        timestamp: 12_000,
+      },
+      {
+        kind: "tool_call",
+        id: "t2",
+        toolCall: { toolCallId: "2", title: "Run draw_diagram", status: "failed" },
+        timestamp: 15_000,
+      },
+      {
+        kind: "tool_call",
+        id: "t3",
+        toolCall: { toolCallId: "3", title: "Run draw_diagram", status: "completed" },
+        timestamp: 18_000,
+      },
+      { kind: "agent_message", id: "m2", text: "Done!", timestamp: 20_000 },
+    ];
+
+    const turns = groupTimelineIntoTurns(items, false);
+    assert.equal(turns.length, 1);
+    assert.equal(turns[0]?.steps.length, 5);
+    assert.equal(turns[0]?.finalMessage?.id, "m2");
+    assert.equal(turns[0]?.stats.toolCount, 3);
+    assert.equal(turns[0]?.stats.failedToolCount, 1);
+    assert.equal(turns[0]?.stats.thoughtCount, 1);
+  });
+
+  it("prefers rawInput.toolSummary when present", () => {
+    assert.equal(
+      toolDisplayTitle({
+        toolCallId: "1",
+        title: "Run mcp_botdepot_get_guide",
+        status: "completed",
+        rawInput: { toolSummary: "Diagram guide lookup" },
+      }),
+      "Diagram guide lookup",
+    );
+  });
+});
+
+describe("groupStepEntries", () => {
+  it("groups 2+ consecutive read/search tool calls and leaves single or other kinds ungrouped", () => {
+    const steps: TimelineItem[] = [
+      {
+        kind: "tool_call",
+        id: "t1",
+        toolCall: { toolCallId: "1", title: "Read a.ts", kind: "read", status: "completed" },
+        timestamp: 1000,
+      },
+      {
+        kind: "tool_call",
+        id: "t2",
+        toolCall: { toolCallId: "2", title: "Read b.ts", kind: "read", status: "completed" },
+        timestamp: 1100,
+      },
+      {
+        kind: "tool_call",
+        id: "t3",
+        toolCall: { toolCallId: "3", title: "Edit b.ts", kind: "edit", status: "completed" },
+        timestamp: 1200,
+      },
+      {
+        kind: "tool_call",
+        id: "t4",
+        toolCall: { toolCallId: "4", title: "Search foo", kind: "search", status: "completed" },
+        timestamp: 1300,
+      },
+      { kind: "agent_thought", id: "th1", text: "thinking", timestamp: 1400 },
+      {
+        kind: "tool_call",
+        id: "t5",
+        toolCall: { toolCallId: "5", title: "Read c.ts", kind: "read", status: "completed" },
+        timestamp: 1500,
+      },
+      {
+        kind: "tool_call",
+        id: "t6",
+        toolCall: { toolCallId: "6", title: "Search bar", kind: "search", status: "completed" },
+        timestamp: 1600,
+      },
+    ];
+
+    const grouped = groupStepEntries(steps);
+    assert.equal(grouped.length, 5);
+    assert.equal(grouped[0]?.kind, "tool_group");
+    if (grouped[0]?.kind === "tool_group") {
+      assert.equal(grouped[0].items.length, 2);
+      assert.equal(formatToolGroupSummary(grouped[0].items), "Read 2 files");
+    }
+    assert.equal(grouped[1]?.kind, "item");
+    assert.equal(grouped[2]?.kind, "item");
+    assert.equal(grouped[3]?.kind, "item");
+    assert.equal(grouped[4]?.kind, "tool_group");
+    if (grouped[4]?.kind === "tool_group") {
+      assert.equal(grouped[4].items.length, 2);
+      assert.equal(formatToolGroupSummary(grouped[4].items), "2 read & search calls");
+    }
+  });
+});
+
+describe("stabilizeTurns", () => {
+  it("preserves object references for unchanged settled turns while a new turn streams", () => {
+    const settledItems: TimelineItem[] = [
+      { kind: "user_message", id: "u1", text: "first", timestamp: 1000 },
+      { kind: "agent_message", id: "m1", text: "reply 1", timestamp: 2000 },
+    ];
+    const firstPass = groupTimelineIntoTurns(settledItems, false);
+
+    const streamingItems: TimelineItem[] = [
+      ...settledItems,
+      { kind: "user_message", id: "u2", text: "second", timestamp: 3000 },
+      { kind: "agent_message", id: "m2", text: "partial...", timestamp: 4000 },
+    ];
+    const secondPass = stabilizeTurns(firstPass, groupTimelineIntoTurns(streamingItems, true));
+
+    assert.equal(secondPass.length, 2);
+    assert.equal(secondPass[0], firstPass[0]);
+    assert.equal(secondPass[1]?.isActive, true);
+  });
+});
+
+describe("commandOf", () => {
+  it("reads the command field that agents use for shell tools", () => {
+    assert.equal(commandOf({ command: " git status " }), "git status");
+    assert.equal(commandOf({ CommandLine: "ls -la" }), "ls -la");
+    assert.equal(commandOf({ cmd: "pwd" }), "pwd");
+  });
+
+  it("returns undefined without a command", () => {
+    assert.equal(commandOf(undefined), undefined);
+    assert.equal(commandOf("echo hi"), undefined);
+    assert.equal(commandOf({ path: "a.ts" }), undefined);
+    assert.equal(commandOf({ command: "  " }), undefined);
+  });
+});
+
+describe("formatRelative", () => {
+  const now = 10_000_000;
+  it("rounds down to the largest whole unit", () => {
+    assert.equal(formatRelative(now - 30_000, now), "just now");
+    assert.equal(formatRelative(now - 4 * 60_000, now), "4m ago");
+    assert.equal(formatRelative(now - 3 * 3_600_000, now), "3h ago");
+    assert.equal(formatRelative(now - 2 * 86_400_000, now), "2d ago");
+  });
+
+  it("treats a future time as now", () => {
+    assert.equal(formatRelative(now + 5_000, now), "just now");
+  });
+});
+
+describe("messageTimeLabel", () => {
+  const now = new Date(2026, 10, 29, 15, 0).getTime();
+  it("shows only how long ago for a time today", () => {
+    assert.equal(messageTimeLabel(now - 5 * 60_000, now), "5m ago");
+  });
+
+  it("adds the date and time for an earlier day, and the year for an earlier year", () => {
+    const yesterday = new Date(2026, 10, 28, 9, 5).getTime();
+    assert.match(messageTimeLabel(yesterday, now), /^1d ago · .*28.*0?9.05/);
+    assert.doesNotMatch(messageTimeLabel(yesterday, now), /2026/);
+    const lastYear = new Date(2025, 0, 2, 9, 5).getTime();
+    assert.match(messageTimeLabel(lastYear, now), /2025/);
+  });
+});

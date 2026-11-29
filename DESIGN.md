@@ -1,0 +1,517 @@
+# BotDepot Design
+
+A local web UI for ACP-compatible CLI coding agents. It renders streaming agent responses from Markdown and MDX into rich HTML in React, with structured diagramming vendored from `yapparatus`.
+
+## Goals
+
+- **Agent-agnostic via ACP**: Work with any CLI coding agent that speaks the Agent Client Protocol (ACP) over stdio.
+- **Rich visual output**: Render prose, code, diffs, tool calls, math, and interactive diagrams (`<Diagram>` + `<Step>`) using MDX and `yapparatus`'s diagram engine.
+- **Simple, explicit local lifecycle**: Run a single local Vite server explicitly (no hidden background daemons). A thin CLI launcher discovers the server from a config file and streams raw ACP traffic to it.
+- **Exact terminal semantics**: Each attached agent process runs in the user's terminal, inheriting its exact `cwd`, shell environment (`direnv`, `PATH`, tokens), and `Ctrl+C` lifecycle.
+- **Optional launch from the browser**: The server can also start a configured agent itself on its own host, in a directory picked in the web UI (see [Launching from the web UI](#launching-from-the-web-ui)).
+
+## System Architecture
+
+```
+Terminal A (repo-1)                      Terminal B (repo-2)
+  botdepot attach -- agy acp                  botdepot attach -- kiro-cli acp --agent-engine v3
+    ├── reads server.json                    ├── reads server.json
+    ├── spawns ACP agent (stdio)             ├── spawns ACP agent (stdio)
+    └── pipes raw NDJSON <-> WS              └── pipes raw NDJSON <-> WS
+                 \                                    /
+                  v                                  v
+        +----------------------------------------------------------+
+        |  Vite + Node Server (pnpm dev / botdepot serve)          |
+        |  Writes ~/.config/botdepot/server.json                   |
+        |                                                          |
+        |  • /ws/agent   Raw ACP stream -> @agentclientprotocol    |
+        |  • /ws/ui      Multiplexed session events -> Browser     |
+        |  • /api/*      Artifacts, snapshots & workspace files    |
+        |  • Compiler    @mdx-js/mdx + vendored yapparatus         |
+        |  • Store       Per-session directories in ~/.local/state/|
+        +----------------------------------------------------------+
+                                   ^
+                                   | WebSocket + HTTP
+                          Browser (React SPA)
+                          http://127.0.0.1:5173/s/<sessionId>
+```
+
+### 1. Explicit Vite Server
+
+The user starts the server explicitly (`pnpm dev` during development or `botdepot serve`). By default it runs on `http://127.0.0.1:5173` only (no browser cert warnings, local `attach` discovers `server.json` over loopback). Passing `--listen <host[:port]>` (or `BOTDEPOT_LISTEN` or `listen.address` in `<configDir>/config.yaml`) adds an **HTTPS/WSS** listener (default port `5174`) for the home network serving both remote agents and remote HTTPS Web UI, using either user-configured `listen.tls: { cert, key }` or an auto-generated persisted ECDSA P-256 cert (`tls/{cert,key}.pem`, `0600`) and persisted token (`auth.json` or `auth.token`, `0600`). Startup logs and a masked popover in the chat header surface a copyable `botdepot attach --connect https://<host>:<port> --auth <token>.<fp> -- <agent>` command (`--rotate-credentials` regenerates auto-generated credentials without editing `config.yaml`).
+
+- Vite's `configureServer` mounts the backend: WebSocket upgrade handlers (`/ws/agent`, `/ws/ui`), HTTP API (`/api/*`), ACP session manager, and the MDX/artifact compiler.
+- On listen, the server writes a discovery file with `0600` permissions using XDG paths:
+  - Default discovery path: `$XDG_CONFIG_HOME/botdepot/server.json` (defaults to `~/.config/botdepot/server.json`)
+  - Optional override: `.botdepot/server.json` in a project directory (or via `--config-dir` / `BOTDEPOT_CONFIG_DIR`)
+- Session transcripts and snapshots are stored separately from config under XDG state:
+  - Default state path: `$XDG_STATE_HOME/botdepot/sessions/` (defaults to `~/.local/state/botdepot/sessions/`)
+- On clean shutdown (`SIGINT`/`SIGTERM`), the server removes `server.json`.
+- Because Shiki, `fontkit` font metrics, and Lucide icon sets live on the server, they are loaded once and shared across all sessions.
+
+#### Discovery file format (`server.json`)
+
+```json
+{
+  "url": "http://127.0.0.1:5173",
+  "token": "<random-32-byte-hex>",
+  "pid": 12345
+}
+```
+
+### 2. Thin CLI Launcher
+
+The CLI (`botdepot attach -- <command> [args...]`) is runnable from **any directory** and contains no ACP SDK, no JSON-RPC parsing, and no rendering logic.
+
+- **Distribution & execution**: Built as a standalone, zero-dependency JS binary (`dist/cli.js` with `#!/usr/bin/env node` — avoiding Node's restriction against type-stripping `.ts` files inside `node_modules`). Works via `pnpm add -g link:.` during local development (`botdepot attach -- agy acp`) or via `npx botdepot` / `pnpm dlx botdepot` without a global install.
+- **Shared thin REST client**: The CLI package includes a small zero-dependency REST client module that handles `server.json` discovery, auth token headers, and `/api/*` requests. The same client backs both the CLI subcommands (e.g., `botdepot submit <kind> <id>`) and the dynamic stdio MCP shim.
+
+#### Example ACP agent commands
+
+What each target agent supports over ACP is recorded per agent in `docs/acp-capabilities-<agent>.md` (`agy`, `kiro`, `claude-code`, `pi`); see [Agent compatibility](#agent-compatibility).
+
+| Agent | Command | Notes |
+|---|---|---|
+| **Antigravity CLI** | `botdepot attach -- agy acp` | Built-in ACP subcommand. |
+| **Claude Code** | `botdepot attach -- npx @agentclientprotocol/claude-agent-acp` | Claude Code uses the `@agentclientprotocol/claude-agent-acp` adapter (formerly `@zed-industries/claude-code-acp`); install globally to run `botdepot attach -- claude-agent-acp`. |
+| **Kiro CLI** | `botdepot attach -- kiro-cli acp --agent-engine v3` | Built-in subcommand; also supports `--auth-method` and `--login`. Force the V3 engine: the legacy v2 engine replaces standard slash commands with its own `_kiro.dev/commands/*` methods. Until `kiro-cli login` (or `KIRO_API_KEY`), the CLI answers `initialize` with a stub and rejects every other method. |
+| **Pi** | `botdepot attach -- npx -y @openma/pi-acp` | Runs Pi in-process through Pi's SDK and maps ACP `mcpServers` to Pi's MCP extension. The other adapter, `pi-acp` (spawns `pi --mode rpc`), supports only list, load (text-only replay), and delete. |
+| **Mock agent** | `botdepot attach -- node tests/mock-agent/mock-agent.ts` | Built-in test agent with fixed replies; see [Mock agent](#mock-agent). |
+
+#### Mock agent
+
+`tests/mock-agent/mock-agent.ts` is the one test agent, for browser tests and for trying the UI by hand. Its replies are fixed and its long turns wait for events, not timers, so a test never races the agent and a run looks the same every time.
+
+- **Fixed plans**: `planTurn` (`tests/mock-agent/turn-plans.ts`, pure and unit-tested) maps a prompt and its turn number to steps: title, thought, message, tool call, permission, plan, usage, wait for a steer, tick until Stop, exit, fail. Plain text gets an echo naming the turn and speed; the orientation BotDepot prepends is stripped first.
+- **Commands**, offered in the slash menu: `/help`, `/forever` (ticks once a second until Stop, answering steers), `/until-steered` (waits for one steer, answers it, finishes), `/long N`, `/tools N` (reads, a search, an edit with a diff, a command, and a failure), `/permission [always]`, `/plan N`, `/usage P`, `/diff`, `/markdown`, `/title T`, `/error`, `/crash`. A steer is answered between steps as `Steered: **text**`.
+- **Speed is the model**: *Instant* (tests), *Realistic*, *Slow*, switched in the model picker.
+- **Capabilities**: the mock imitates no agent (`node tests/mock-agent/mock-agent.ts --help` lists its flags). Behavior flags set what it does, and by default its `initialize` advertises just that: `--steer steering|steer|prompt|none` picks how a message reaches a running turn (`_session/steering`, advertised by `_meta.steering`; `_session/steer`; a second `session/prompt`; or not at all), and `--restore resume|load|none` the session capability. `--set <path>=<value>` (repeatable; JSON value, `null` removes) then changes any field of the `initialize` response, so a test can send the capability shape an `AgentProfile` matches: `--steer steer --set agentCapabilities._meta.kiro={}` reaches the `_session/steer` route, `--steer prompt --set agentCapabilities._meta.antigravity.systemPrompt.append=true` the concurrent-prompt route. `--hang-init` and `--fail-init` produce the `connecting` and `error` statuses.
+- **Presets**: `pnpm mock-agent <preset>` (`scripts/mock-agent.ts`, library in `tests/mock-agent/presets.ts`) attaches detached mock agents to the running `pnpm dev` (mock agent flags go after `--`), drives them through `/ws/ui` as the browser does, and prints their URLs: `blank`, `steering` (a turn running until Stop with two prompts queued), `permission`, `long-session` (`--turns`, default 40), and `statuses` (one session per status). `pnpm mock-agent clean` stops them and deletes their sessions; it reads the record in `.cache/mock-agent/`. Browser tests use the same `attachMockAgent` and `UiClient`.
+
+#### `attach` lifecycle
+
+1. **Resolve server**: If `--connect https://<host>:<port>` and `--auth <token>.<fp>` (or `BOTDEPOT_CONNECT` and `BOTDEPOT_AUTH`) are provided, connect over fingerprint-pinned TLS without reading `server.json`. Otherwise walk up from `process.cwd()` looking for `.botdepot/server.json`, then fall back to `$XDG_CONFIG_HOME/botdepot/server.json` (`~/.config/botdepot/server.json`) and connect over the same fingerprint-pinned TLS transport. If missing or unreachable, exit with a clear message telling the user to start the server.
+2. **Connect & register**: Open a WebSocket to `${wsUrl}/ws/agent` (using Node 22+'s built-in `WebSocket`) authenticated with `Authorization: Bearer <token>` on the HTTP upgrade request, and send a single JSON handshake message:
+   ```json
+   {
+     "type": "attach",
+     "hostId": "<machine-id-or-platform-uuid>",
+     "hostname": "workstation",
+     "os": "macos",
+     "cwd": "/Users/me/project",
+     "pid": 23456,
+     "title": "API refactor",
+     "hostCommand": "/opt/homebrew/bin/node",
+     "hostArgs": ["/path/to/botdepot", "attach", "--", "claude-agent-acp"],
+     "agentCommand": "claude-agent-acp",
+     "agentArgs": []
+   }
+   ```
+3. **Receive session URL**: The server replies with:
+   ```json
+   {
+     "type": "attached",
+     "sessionId": "a8f3k2",
+     "url": "http://127.0.0.1:5173/s/a8f3k2"
+   }
+   ```
+   The CLI prints the URL to `stderr` (and optionally opens the browser with `--open`).
+4. **Spawn, wire & signal ready**: The CLI spawns `<command> [args...]` with `stdio: ["pipe", "pipe", "inherit"]` in the current shell environment and `cwd` (injecting `BOTDEPOT_SESSION_ID`—and `BOTDEPOT_CONFIG_DIR` if overridden—so child tools or fallback CLI subcommands know the active session automatically), wires its pipes, and sends `{ "type": "ready" }`. Waiting for `ready` guarantees the server does not send ACP `initialize` before the launcher's `stdin` listener is attached. From this point on, the CLI blindly relays raw chunks:
+   - `agent.stdout` chunks -> WebSocket text frames (`ndJsonStream` handles arbitrary chunk boundaries on the server)
+   - WebSocket text frames -> `agent.stdin`
+5. **Reconnect & teardown**: On transient WebSocket disconnects (e.g. laptop sleep or Wi-Fi switch), the CLI keeps the ACP agent child process alive, buffers outgoing `stdout` frames with `seq`/`ack`, and automatically reconnects using `{ "type": "resume", "sessionId", "lastReceivedSeq" }` (replaying unacknowledged frames and re-opening `/ws/host`) while the UI shows `reconnecting`. On `Ctrl+C` (`SIGINT`), agent exit, or a normal close (`1000`), the CLI kills the child process and closes the sockets, and the server marks the session as `ended` while keeping the transcript readable in the browser.
+6. **Continue an ended session**: `botdepot attach --continue <session-id> -- <agent>` (or `--continue` alone for the newest ended session on this host in the same `cwd` with the same agent command) sends `continue: { sessionId? }` in the handshake. The server reuses the ended session's id, timeline, artifacts, and title, so the URL, `BOTDEPOT_SESSION_ID`, and the MCP shim's session header stay the same; it refuses (WebSocket close `4409` with the reason) when the session is unknown, still attached, from another directory, or from another agent command. The adapter reopens the agent's own session, whose id the log keeps as an `agent_session` record: `session/resume` when `sessionCapabilities.resume` is advertised, else `session/load` with `noReplay: true` (a Kiro extension) and every replayed update dropped, because BotDepot already has the transcript. If the agent cannot reopen it, the adapter starts a `session/new` and the timeline gets a warning notice; otherwise an info notice says the conversation continued. The orientation is not sent again to a reopened session. The last config values (`config` record) are then set again, model first, because agents such as `agy` return their default model on load; prompts sent meanwhile queue. An ended session's composer is replaced by a `ContinuePanel` (`src/web/chat/continue-panel.tsx`): what happened (ended, failed, or a copy with no agent yet), a Launch button when the session's agent can be launched (see [Launching from the web UI](#launching-from-the-web-ui)), and the exact `botdepot attach --continue` command to copy.
+
+#### Launching from the web UI
+
+The server can start an agent itself, as an alternative to `attach`. One agent process serves one BotDepot session, as with `attach`, so a crash or stop affects only that session.
+
+1. **Agents**: `resolveAgentCommands` (`src/server/agent-commands.ts`) merges `config.yaml` `agents` over the built-in agents (`claude`, `kiro`, `agy`, `pi`, the commands in the table above). Each `agents.<id>` entry sets `name`, `command`, `args`, `env`, `enabled`. A field it sets replaces the built-in's; `env` is merged over the server's environment; `enabled: false` hides the agent; a new id needs `name` and `command`. Configured agents come first in file order, then the remaining built-ins, and the first is preselected. `~` in `command` and `args` is the home directory. The key is the agent's id; `name` is only shown.
+2. **Who may launch**: the loopback listener always allows it. The HTTPS listener allows it only with `listen.launch: true`, because launching runs a process on the server host. `ListenerContext.allowLaunch` carries this; a browser that may launch gets `launchAgents` in `server.info`, and the start screen shows the form only then.
+3. **Directory completion**: `GET /api/dirs?path=<dir>` (absolute or `~`-relative, same UI checks as the file routes plus `allowLaunch`) returns the subdirectory names of `<dir>` on the server host. The browser lists each parent directory once per page view and completes locally as the user types (`src/web/dir-completion.ts`): the matches show in a list and as ghost text, Tab completes the only match or the common prefix, arrow keys pick a match. Dot directories show only after a typed `.`. Completion is not confined: an agent started there can read anything the server user can.
+4. **Start**: `session.launch { requestId, agentId, cwd }` creates a `Session` whose host is the server (`hostname`, `os`, `homeDir` of the server, no `hostId`) and answers only the asking browser with `session.launched { requestId, sessionId }`, which opens it, or `launch.failed { requestId, error }` for an unknown agent, a relative path, or a missing directory. `Session.launch` runs the agent through `ProcessAgentTransport` (`src/server/process-transport.ts`) in its own process group with the server's environment, the agent's `env`, and `BOTDEPOT_SESSION_ID`. The MCP bridge is the server's own CLI entry. Workspace files open through `LocalFileProvider` (the server's file system, relative to `cwd`) instead of `/ws/host`.
+5. **End**: when the process exits the session ends as an attached one does; a failed start, a non-zero exit code, or a crash signal adds an error notice with the last stderr lines. Deleting the session or stopping the server sends SIGTERM to the process group, then SIGKILL after 3 s; a process `exit` hook kills any agent still running. An ended session, or a copy waiting for its first agent, can be launched again from its composer when its command and arguments exactly match a configured agent (`matchingAgent`, `src/web/matching-agent.ts`) and the browser may launch: `session.continue { requestId, sessionId }` makes the server check the same match itself, so a command an attached session recorded never runs on the server unless it is configured, then continue the session in its `cwd` like `attach --continue` (same id, timeline, and agent session; a copy forks its source). `botdepot attach --continue` from the same directory works as well.
+
+`ResumableAgentTransport` and `ProcessAgentTransport` implement one `AgentTransport` interface (`src/server/agent-transport.ts`), so the ACP adapter and `Session` do not know how the agent runs.
+
+### 3. Server-Side Session & ACP Adapter
+
+All ACP protocol logic lives on the server using `@agentclientprotocol/sdk/unstable` (with its `zod` peer dependency). The `/unstable` entry point is the same API, but it validates messages against the unstable schema, so unstable updates such as `cursor_update` reach the client instead of being dropped; the stable entry point's union has no catch-all. The logic is separated into two clean layers so future ACP versions (e.g. ACP v2) and per-agent capabilities plug in without changing the UI, server, or store:
+
+- **Protocol-agnostic `Session` (`src/server/session.ts`)**: owns timeline items, `queuedPrompts`, per-session `artifacts`, progressive MDX compilation, `session.jsonl` persistence, permission parking/auto-approval, and `/ws/ui` broadcasts.
+- **Versioned `AgentAdapter` (`src/server/agent-adapter.ts`)**:
+  - A `connectAcpAgent(ws, ...)` factory runs the initial `initialize` handshake, detects negotiated `protocolVersion` and agent capabilities, and returns the matching adapter (`AcpV1Adapter` today; `AcpV2Adapter` when CLI agents adopt ACP v2).
+  - **Telling agents apart**: the adapter settles every agent difference once, at `initialize`, in two layers. *How* (server only): for each feature the adapter picks one route, from standard ACP capabilities first (`sessionCapabilities.resume`, `loadSession`, `mcpCapabilities`), then advertised `_meta` extensions (`_meta.steering.supported`), then an `AgentProfile` fact (`src/server/agent-profiles.ts`) for behavior an agent supports without advertising it. A profile matches on the capability shape (`agentCapabilities._meta.kiro`, `_meta.antigravity`), not the agent name, and each fact cites its `docs/acp-capabilities-<agent>.md` section. *What* (sent to the browser): `AgentFeatures` (`canSteer`, `canRestore`) holds only `can<Verb>` flags for actions the user takes, and the UI shows or hides those controls by them. Features that are only data (usage, plans, commands) need no flag: the UI renders them when they arrive. A new feature adds a route in the adapter, a profile fact if needed, and a flag if the user acts on it; `Session` and `src/web/` keep no agent-specific branches.
+  - Emits normalized `AgentEvent`s and explicit turn lifecycle signals (`onTurnState("running" | "idle")`) via typed callbacks.
+- **Turn lifecycle, queueing & steering**:
+  - `Session` never assumes `await adapter.sendPrompt()` means the turn finished — it drains `queuedPrompts` only on `onTurnState("idle")`.
+  - In **ACP v1** (`AcpV1Adapter`), `session/prompt` blocks until turn end, so the adapter emits `onTurnState("idle")` in `sendPrompt`'s `finally` block. User follow-ups submitted while busy (`running` or `waiting_permission`) are safely queued on the server (`queuedPrompts`), stack in order, and can be edited in the composer (click chip or press `↑` in an empty box).
+  - In **future ACP v2** (`AcpV2Adapter`), `session/prompt` resolves as soon as the message is accepted and turn completion arrives via async `StateUpdate` notifications (`onTurnState("idle")`).
+  - **Steering**: all four target agents accept a message during a running turn, each in its own way (see [Agent compatibility](#agent-compatibility)). The adapter picks one `SteerRoute`: `_session/steering` with `idleBehavior: "promptRequired"` when `initialize` advertises the top-level `_meta.steering.supported` (Claude Code, Pi); else the profile's route, `_session/steer` (Kiro) or a second `session/prompt` (agy). `features.canSteer` is true when there is a route. agy answers the second prompt only when the turn ends, so `steer()` does not await it and it never ends the turn; the first prompt's `sendPrompt` does. `AgentAdapter.steer(text)` returns `"injected"`, or `"not_running"` when the turn ended first.
+  - The user chooses per message. Enter queues while the agent works, the same on every agent. Each queued prompt has a **Steer** button (`prompt.steer`), and ⌘/Ctrl+Enter steers the draft directly (`prompt.send` with `steer: true`); both show only when `canSteer`. `Session.steerPrompt` steers only while a turn runs and no permission request waits (agy refuses it then; Claude Code holds it back anyway), and never a `/command`; otherwise the message is sent or queued as usual. `"not_running"` sends it as a normal prompt, and a refused steer queues it with a warning notice, so the text is never lost. No agent echoes a steered message, so `Session` closes the open assistant block and adds a `user_message` with `steered: true` (also in the log). The timeline shows it as a user bubble marked "Steered", and it starts its own view turn, so the agent's reply to it groups under it.
+  - Planned: Kiro (`steering_queued` / `steering_injected` / `steering_cleared`) and Pi (queue snapshots) report delivery. That can mark a steered message pending until delivered, and show when Stop dropped it: Claude Code, Kiro, and Pi all discard unread steering on cancel.
+- **Stream adapter**: After completing the `attach` -> `attached` -> `ready` handshake on `/ws/agent`, `connectAcpAgent` wraps the WebSocket in a Web `ReadableStream` / `WritableStream` pair and passes it to `acp.ndJsonStream(writable, readable)`.
+- **Session initialization**:
+  1. Call `initialize` with minimal `clientCapabilities` (leaving file and terminal execution to the CLI agent's own tools initially).
+  2. Call `session/new` with the `cwd` reported by the CLI launcher (or `session/load` when resuming).
+- **Prompting & control**: Forward browser requests to `session/prompt`, `session/cancel`, `session/set_config_option` (generic model / thinking-level / mode selectors), and `session/set_mode` (fallback for agents that only expose `modes`).
+- **Ordered event normalization**: Subscribe to `session/update` notifications synchronously so arrival order is strictly preserved before async MDX compilation. Normalized events include:
+  - `agent_message_chunk` (assistant text)
+  - `agent_thought_chunk` (collapsible reasoning)
+  - `tool_call` / `tool_call_update` (status, arguments, diffs, terminal output, file locations)
+  - `plan` (structured step checklists)
+  - `session_info_update` (auto-generated session title for the sidebar)
+  - `usage_update` (live context window `used` / `size`)
+  - `config_option_update` (updated model / thinking-level / mode options)
+  - `available_commands_update` (slash commands for composer autocomplete, with `input.hint` kept as `inputHint`)
+  - `current_mode_update`
+- **Permission prompts**: Handle incoming `session/request_permission` RPC requests by auto-approving calls to our own dynamic MCP server, and otherwise parking a Promise on the server, pushing a permission request event to connected UI clients, and resolving the RPC response when the user chooses Allow / Reject / Always Allow. (Phase 4 adds a configurable auto-approval policy engine—e.g., CEL expressions over `toolCall.kind`, `title`, `rawInput`, and `cwd`.)
+- **Persistence**: Save each session in its own directory under `$XDG_STATE_HOME/botdepot/sessions/<sessionId>/`:
+  - `session.jsonl` — append-only, flat, ACP-aligned JSONL log (no per-token streaming chunks). Live-only ACP events (`available_commands_update`, `current_mode_update`, etc.) are not persisted; config option values are kept only as their latest `config` record, for continuing the session.
+  - `artifacts/<kind>-<id>.json` — one file per compiled artifact.
+  - Refreshing the browser or revisiting `/s/<sessionId>` after the agent exits replays `session.jsonl` and loads its artifacts.
+
+#### `session.jsonl` Record Types
+
+| Record `type` | ACP Source / Concept | Key Fields | Notes |
+|---|---|---|---|
+| `session` | `initialize` + `session/new` | `id`, `cwd`, `command`, `args`, `agentName`, `ts` | Line 1 header, written once |
+| `user_message` | `session/prompt` (`user_message_chunk`) | `id`, `text`, `ts` | User prompt (without hidden orientation) |
+| `agent_thought` | `agent_thought_chunk` | `id`, `text`, `ts` | Coalesced thought block |
+| `agent_message` | `agent_message_chunk` | `id`, `text`, `ts` | Coalesced Markdown/MDX reply |
+| `tool_call` | `tool_call` + `tool_call_update` | `id`, `toolCall`, `ts` | Merged final state; upserted by `id` |
+| `session_info` | `session_info_update`, or a rename (`session.rename`, `--title` on continue) | `title`, `byUser?`, `ts` | Session title; once a record has `byUser`, the agent's titles no longer replace it |
+| `usage` | `usage_update` | `used`, `size`, `ts` | Context window token usage |
+| `notice` | `notice` / JSON-RPC errors | `id`, `severity`, `message`, `ts` | Session or turn notice (`info`, `warning`, `error`) |
+| `clear` | `/clear` (`session/new` + `session/close`) | `ts` | Replay drops every earlier item, rewind point, and the usage |
+| `rewind_point` | `cursor_update` before a user message, open to `session/fork` | `itemId`, `point`, `ts` | Marks the prompt rewindable; `point` (agent session id and cursor id) is the adapter's |
+| `fork_source` | `session.copy` | `source` (`sourceSessionId`, `afterItemId?`, `point`), `ts` | A copy's first agent forks `point`; an `agent_session` record after it ends that |
+| `rewind` | Rewind (`session/fork`) | `itemId`, `ts` | Replay drops that prompt, every later item, and the usage |
+| `agent_session` | `session/new` / `session/resume` / `session/load` result | `agentSessionId`, `ts` | The agent's own session id; the latest one is reopened on continue |
+| `config` | `config_option_update` / `session/set_config_option` | `values`, `ts` | Current config option values; reapplied on continue |
+
+### 4. Intelligent Markdown -> MDX -> HTML Pipeline
+
+CLI agents stream plain Markdown by default, and can emit MDX components (`<Diagram>`, `<Step>`, `<Chart>`, `<Columns>`, `<FileTree>`, etc.) when guided. Strict MDX parsing fails on half-streamed tags and on normal prose containing unescaped `<` or `{` (such as `Vec<T>` or `x < 5`). The pipeline handles both cases cleanly:
+
+#### Progressive two-stage rendering
+
+1. **While streaming (fast, forgiving, live settled blocks)**:
+   - Incoming `agent_message_chunk` deltas are streamed immediately over `/ws/ui` to React.
+   - The client splits the message into top-level blocks (fenced code blocks, JSX component blocks, paragraphs/lists/tables) and wraps settled messages and blocks in `React.memo` so only the active trailing block re-renders.
+   - Incomplete blocks at the tail of the stream render immediately with a forgiving streaming Markdown renderer (e.g., `streamdown` / `remend` for unclosed bold/fences/links).
+   - As soon as a `<Diagram id="..." />` (or other artifact tag) closes with `/>`, it renders immediately if the artifact is already in the session's Artifact Registry; if not yet submitted, it shows a compact "Waiting for diagram…" placeholder that updates live as soon as the artifact arrives (or an inline missing-artifact warning if still absent after the turn completes).
+2. **On settled blocks / turn completion (per-block compiled MDX on server)**:
+   - The server splits the message into top-level blocks (fenced code, `<Diagram id="..." />` / other known JSX component blocks, and prose blocks) and compiles each block independently with `@mdx-js/mdx` (`outputFormat: "function-body"`) through the remark/rehype pipeline:
+     - `remark-gfm` (tables, task lists, strikethrough)
+     - `remark-math` + `temml` (TeX math)
+     - Shiki syntax highlighting (with diff/highlight line markers)
+     - Workspace file link / `<Excerpt>` resolution (scoped to the session's `cwd`)
+   - **Reference-only artifacts**: Diagrams are never compiled inline inside MDX (`draw={...}` is not supported in chat prose). All artifact compilation (`node:vm`, `fontkit`, Lucide icons) happens in one place: the server's Artifact Registry endpoint, giving the agent synchronous compile/retry diagnostics before referencing `<Diagram id="..." />`.
+   - **Per-block resilient fallback**: If strict MDX compilation fails on a prose block (e.g., bare `Vec<T>` or `{a: 1}` outside backticks), the server retries **only that block** in plain Markdown mode (`format: "md"`). That way, unescaped generics in one paragraph never break a `<Diagram id="..." />` in another block, and settled blocks are cached instead of recompiled while the tail streams.
+   - The server sends each compiled block's `function-body` JS string over `/ws/ui`.
+   - The React client evaluates it in memory with `@mdx-js/mdx`'s `runSync(code, jsxRuntime)` and renders `<MDXContent components={components} />` inside an error boundary.
+   - **Why `/ws/ui` + `runSync()` instead of Vite HMR**: Browsers never garbage-collect `import()`-ed ES modules from their internal Module Map (Vite HMR `?t=<timestamp>` updates accumulate until reload — see `vitejs/vite#14438`). Pushing compiled strings and artifact JSON over `/ws/ui` avoids extra HTTP module fetches, allows normal JS garbage collection when revisions or sessions change, and works identically in standalone production builds (`botdepot serve`) without running Vite dev mode.
+
+#### Agent orientation (global config + `AgentProfile` delivery + MCP `instructions`)
+
+- A Zod-validated `AppConfig` (`src/server/config.ts`, loaded from `<configDir>/config.yaml`) controls global policy such as `orientation.enabled` (default `true`). README.md shows a complete example.
+- The dynamic MCP server (`src/server/mcp.ts`) exposes `ORIENTATION_PROMPT` via MCP `InitializeResult.instructions` (when enabled) alongside self-describing tool schemas (`draw_diagram`, `get_guide`).
+- `AgentAdapter` selects a capability-driven `AgentProfile` (`src/server/agent-profiles.ts`) from ACP `initialize` (profiles also carry unadvertised steering, see Steering above):
+  - **Native system-prompt append (`antigravity`)**: when `agentCapabilities._meta.antigravity.systemPrompt.append === true`, `session/new` sends `_meta.antigravity.systemPrompt.append` directly (verified live on `agy acp`: zero extra LLM turn, zero `/slash` command conflict).
+  - **First non-slash prompt (`generic`)**: prepends `ORIENTATION_PROMPT` inside `AcpV1Adapter.sendPrompt` on the first prompt that does not start with `/`.
+
+### 5. Per-Session Artifact Registry
+
+Compiled visual artifacts—starting with `yapparatus` diagrams and extensible to future server-compiled types (charts, structured tables, interactive widgets, etc.)—are stored in a session-scoped registry keyed by `(kind, id)`, rather than as one-off static blobs inside a single message:
+
+```ts
+interface ArtifactEntry {
+  kind: "diagram" | string;
+  id: string;
+  caption?: string;
+  rev: number;
+  source: string;
+  compiled?: unknown; // e.g. CompiledDiagram (SVG data, diagnostics); preserved on failed edits
+  diagnostics: Diagnostic[];
+  error?: { rev: number; diagnostics: Diagnostic[] }; // set when a newer attempt fails
+  updatedAt: number;
+}
+
+artifacts: Map<string, ArtifactEntry> // key: `${kind}:${id}`, e.g. "diagram:request-flow"
+```
+
+- **Reference-by-ID in chat**: The agent writes normal Markdown/MDX chat responses containing references like `<Diagram id="request-flow" />`. React resolves each reference from the session's artifact registry and renders it in place.
+- **In-place redrawing without full-page re-renders**: Artifacts live in a per-key React store (`useSyncExternalStore` keyed by `${kind}:${id}`), separate from the timeline array. When a new revision arrives under the same `id`, **only** that `<Diagram id="request-flow" />` re-renders in place.
+- **No blanking on broken attempts**: If a newer attempt fails (`ok: false`), `compiled` stays untouched and `error` records the failed revision's diagnostics. The UI keeps showing the working diagram dimmed with the new diagnostics beneath it (matching `yapparatus`'s `lastValid` behavior).
+- **Per-artifact disk storage**: Each artifact is persisted in its own file under `$XDG_STATE_HOME/botdepot/sessions/<sessionId>/artifacts/<kind>-<id>.json`. This keeps `session.jsonl` purely append-only and compact even in long chats.
+- **Unified REST API**: All submission paths `PUT` to `/api/sessions/:sessionId/artifacts/:kind/:id` (e.g., `/api/sessions/:sessionId/artifacts/diagram/request-flow`), which compiles the source on the server, stores the revision in the session registry, broadcasts an update to `/ws/ui`, and returns synchronous `{ ok, rev, diagnostics, ... }` feedback so the agent can fix errors and re-submit.
+- **Primary submission channel — Server-Side MCP (`POST /api/mcp`) + Zero-Config `session/new` Attachment**:
+  - All MCP logic (`initialize`, `tools/list`, `tools/call`, schemas, validation) lives on the **server** at a fixed endpoint `POST /api/mcp`, scoped to a session via the `X-Botdepot-Session: <sessionId>` header (and authenticated with `Authorization: Bearer <token>`).
+  - This single server handler supports all three ACP MCP transports without duplicating tool logic:
+    - **Streamable HTTP (`type: "http"`)**: when an agent advertises `mcpCapabilities.http`, `session/new` points directly to `POST /api/mcp` with `Authorization` + `X-Botdepot-Session` headers (no child process).
+    - **Stdio (`botdepot mcp`)**: universal fallback for agents without HTTP MCP (such as `agy acp`). `botdepot mcp` is a ~30-line dumb stdio-to-HTTP bridge that reads each JSON-RPC line from `stdin`, `POST`s it verbatim to `/api/mcp`, and writes the JSON-RPC response line to `stdout`.
+    - **In-band MCP-over-ACP (`type: "acp"`)**: future support can invoke the exact same server-side MCP handler in memory.
+  - Exposes typed, self-describing tools so the agent automatically knows what it can submit without shell-quoting TypeScript or cluttering user prompts:
+    - `draw_diagram({ id, source, caption? })`: compiles and stores the diagram artifact (backing the same internal handler as `PUT /api/sessions/:sessionId/artifacts/diagram/:id`) and returns synchronous compiler errors/warnings + `<Diagram id="..." />` reference.
+    - `get_guide({ topic? })`: calls the same internal handler as `GET /api/guides/:topic` (or `GET /api/guides` to list topics) and returns concise syntax guides on demand (`diagram`, which points to `diagram-sequences`, `diagram-structures`, and `diagram-trees` for those forms, and `mdx`). Each guide is a Markdown file, `src/server/guides/<topic>.md`, whose file name is its topic and whose `---` frontmatter holds `title` and `summary` (one `key: value` per line). `src/server/guides.ts` reads the directory beside it once at startup and strips the frontmatter before serving; the server build copies the files to `dist/guides/` beside `dist/server.js`. Adding a guide is adding a file.
+    - Future artifact kinds add their own typed tools (e.g., `submit_chart`) or a generic `submit_artifact` tool backed by the same endpoint.
+  - Because our server handles `session/request_permission`, it safely auto-approves calls belonging to its own `botdepot` MCP server.
+- **Fallback & scripting channel — CLI Subcommand (`botdepot submit`)**:
+  - For ACP agents that do not support `mcpServers` (or for manual/script testing), the same globally runnable `botdepot` CLI exposes subcommands backed by the shared thin REST client—e.g. `botdepot submit diagram request-flow` reading TypeScript from stdin (`<<'EOF'`), or `botdepot guide diagram`.
+  - Automatically discovers `~/.config/botdepot/server.json` and reads `BOTDEPOT_SESSION_ID` from the environment injected by `attach`, so it works in any repository (including non-Node repos) without `node_modules` resolution or fragile inline `node -e` quoting.
+  - Both the dynamic MCP shim and the CLI subcommand call the exact same thin client and server REST endpoint.
+
+### 6. Vendoring from `yapparatus`
+
+`yapparatus` (https://github.com/tsaarni/yapparatus) is structured with strict runtime boundaries, which makes vendoring the diagramming stack straightforward.
+
+**Vendor and adapt:**
+- **Pure diagram core** (zero DOM/Node deps): `src/diagram/` (builder, layout, edge routing, sequences, trees, records/structures, outlines, diagnostics) and `src/figure/` (font/color primitives), plus minimal diagnostic/address types from `src/document/`.
+- **Node compiler glue**: `yapparatus`'s `src/compiler/{author-function,font-measure,lucide-icons}.ts` (sandboxed `vm` runner, `fontkit`, Lucide) live in `src/server/` and are called by `src/server/artifacts.ts`; `src/compiler/stages/diagrams.ts` is not needed since diagrams are reference-only.
+- **React diagram renderer**: `src/web/diagram/` (`Diagram`, `DiagramView`, `Step`, `StepControls`, `Legend`), adapted in `diagram.tsx` to drop `yapparatus`'s multi-page router/numbering contexts, plus `src/web/components/{figure-diagnostics,figure-legend}.tsx`.
+- **Styling and prose**: `src/web/style/`, `src/web/controls/button.tsx`, `src/web/prose/{flow,blockquote}.tsx`, and `src/web/components/{alternatives,file-tree}.tsx`. `AGENTS.md` keeps the full list of vendored files.
+
+**Do not vendor:**
+- `document.json`, multi-page navigation, chapter/figure numbering, Vite virtual modules, single-file HTML bundling, `yapparatus/agent`, or the REST chat polling server.
+
+### 7. Browser Client (React)
+
+- **Layout**:
+  - `100dvh` shell following `yapparatus`'s layout and styling principles: slim single-line `40px` translucent top bar aligned with `FileDrawer`, and a foldable sessions overlay drawer (`layer.drawer` + `scrim`, collapsed by default so chat stays unobstructed). The top bar names the session (title, agent, directory, context gauge) and shows no session status. A click on the title turns it into a field (Enter or leaving it saves, Escape cancels) that sends `session.rename`. A session starts named after its directory and takes the agent's `session_info_update` titles until the user names it, with `--title` or a rename; that name is kept in the log (the header's `title`, or a `session_info` record with `byUser`) and the agent's titles no longer replace it, also after a continue; the dock hint and the composer's placeholder say the status with its icon (`sessionPrompt` in `src/web/session-prompt.ts`). The top bar keeps only app-wide signals: the `offline` badge and the pill for other sessions waiting for permission.
+  - One left edge in a centered `960px` frame (`sizes.frameWidth`, `containerName: "reading"`). Agent prose, quoted thoughts, and notices stay in the `600px` text column (`sizes.textWidth`) at `15px` (`fontSize.reading`) / `1.6` (`lineHeight.relaxed`), about 80 characters per line. A chat is scanned more than read, so its type is a step smaller than a document's while the measure stays bounded. Wide blocks (diagrams, fenced code blocks, diffs, tool-step groups, permission cards, `<Excerpt>`, `<FileTree>`, `<Columns>`, and tables) start at the same edge and grow only to the right: `Breakout` (`src/web/prose/breakout.tsx`) measures each block's natural width and snaps it up to `600`, `760` (`sizes.stepWidth`), or `960px` (`widthStep` in `src/web/width-step.ts`), so right edges fall on three shared lines. When the window is narrower, the breakout track shrinks first, then the text column. `PlanBar` and the integrated `Composer` span the frame, so both of its edges are visible.
+  - Each user prompt opens a turn: extra space above it, then a neutral `surfaceRaised` bubble right-aligned to the text column's right edge (not the frame's, so the eye does not travel across the window), with its time in muted text to its left. Position and shape mark the speaker, so the bubble needs no accent color, border, or "You" label; agent output keeps the shared left edge.
+  - Timeline text fades out above the composer instead of ending at a hard edge.
+  - `TurnRail` (`src/web/chat/turn-rail.tsx`, pure model in `src/web/rail-stops.ts`) navigates long sessions from the gap right of the frame, centred in it (the timeline, plan bar, and composer share a `space.xl3` side inset, so the rail stays at least 24px from the window edge and moves further in as the window widens), so it never covers text and fits any window wider than the narrow reading container; it hides on touch screens and in a narrow container. It is an overlay fixed to the top of the timeline: new turns grow it downwards, and neither scrolling nor the dock moves it. It fades out (after 300ms) unless the pointer is over the right-edge strip, its list is open, or it has focus; the wheel over that strip scrolls the timeline. It is quiet: one gray tick per turn, evenly spaced (22px, packed to fit 480px), not proportional to height, because turns under `content-visibility: auto` report estimated heights and one huge reply would crowd the rest. A band and darker ticks show the turns on screen (an `IntersectionObserver`). Ticks are one color: marks for a running turn, an error, or file changes appear only in the list, as an icon and a word. Hovering a tick shows that prompt on one line left of the rail; a click or drag jumps; Alt+↑/↓ step between prompts. The full list of prompts (time, first line, mark) opens only from the button above the rail, down to the dock's edge (`--dock-cover`), and closes on a jump, Escape, or a click outside. Jumps scroll only the timeline, never `scrollIntoView`, which would also shift the app shell. After a jump a Return button under the rail, which stays visible while the rest fades, goes back to where the reader was, kept as a turn and an offset into it (or the end) rather than a scroll offset, since turns rendered on arrival change the height; scrolling back by hand dismisses it. Browser history is left alone, so browser Back still leaves the session.
+  - `Dock` (`src/web/chat/dock.tsx`) holds `PlanBar` and `Composer`. With a mouse it lies over the timeline, so the timeline uses the full height; the dock shows only a one-line hint ("Message the agent…", a status icon and Stop while busy, the queued count) in the composer's place, so a user who does not know the feature still sees where to type. The composer fades in (`duration.fast`, `ease-out`, `opacity` and a 12px rise) when the hint is clicked, when a key is typed outside a text field (space still scrolls), or when focus enters it; it never opens on pointer proximity, which covered the newest content on the way to the hint. Sending, with Enter or the send button, keeps it open with focus in the prompt, so a conversation goes on without reopening it. It closes only on a click elsewhere on the page while the prompt is empty, or on Escape in an empty prompt; a draft keeps it open. It closes on the finished click, not on the blur at pointer down, so the timeline does not shift under a control between press and release. The hint's Stop sits where the composer's Stop does (an invisible copy of the Send button holds its place), and clicking it does not open the dock. The timeline keeps room below its last item for the height the dock covers now: the hint when closed, the panel when open, growing with queued prompts, the plan, or a long draft (`src/web/dock-room.ts`, pure and unit-tested; the dock publishes `--dock-room` and `--dock-cover` on its parent and the timeline pads by `--dock-room` plus `space.lg`). When the dock grows, the timeline scrolls down only as far as content the reader saw above the old cover needs to stay above the new one, so nothing moves when that space is empty. When it shrinks or closes (Escape, a click back in the page, a steered or edited queued prompt), it gives back that scroll, so the text returns to where it was before the dock opened. A send drops that scroll to give back, because the reply now holds the reader's place; closing later only shrinks the room. Text therefore moves only right after the reader opens, adds to, or dismisses the dock, never on its own. The timeline follows the end while pinned, also when its content changes size without a new item (the dock's room, turns rendered late under `content-visibility`); only the reader's own scrolling (wheel, scrolling keys, touch, a pointer press) unpins it, never the browser's scroll anchoring. Scrolling over the open dock scrolls the timeline behind it, unless the prompt or a menu under the pointer can scroll itself. The page root has `overscroll-behavior: none`, so a scroll that reaches it never rubber-bands the whole app on macOS. On touch screens (`when.noHover`) the dock is always open and takes its own space.
+  - Inside a `<Columns>` panel, a wide block fills the panel under its label; the container already took its width step. `yapparatus`'s `<Tabs>` is not registered: a chat reply gives one answer, and tabs hide the alternatives from a reader scanning the timeline. `alternatives.tsx` stays vendored unchanged. Wide reply blocks carry `yapparatus`'s `Flow` `breakout` flag so panels let them use the full width.
+  - Under each prompt and each finished reply, a `MessageMeta` row (`src/web/chat/message-meta.tsx`) fades in on hover or focus (always shown on touch screens): the time as `5m ago`, with the date and clock time when not today (`messageTimeLabel` in `src/web/turns.ts`, refreshed every 15s, full time on hover), Copy (the raw text to the clipboard), and for a reply followed by a rewindable prompt, Rewind. Both are icon-only `IconAction`s (`src/web/controls/icon-action.tsx`): no background or border, a muted icon that takes the text color on hover, and the name as tooltip and label. Rewind asks "Rewind to here?" with confirm and cancel icons. Code-block and excerpt buttons use the same control, and `Disclosure` toggles (work trace, tool groups, tool cards, raw payloads, the plan bar) show no hover box either; only their text darkens. The row keeps its height while hidden, so hovering never moves text. It replaces the time beside the prompt and the `Received …` line under the last reply.
+  - The sessions drawer orders sessions by recent activity (newest first under `Today` / `Yesterday` / `This week` / `Older`, each row naming its directory) or by directory (folders ordered by their newest session, newest first inside); both use the same collapsible group headings with indented rows and a guide line; a header button collapses or expands every group in the view, and a collapsed group still shows its sessions that wait for permission. Hovering a row opens `SessionCard`: status and age, title, the latest prompt, agent and model, `~` path, host when remote, prompt and tool call counts, a context usage meter, start time, run length, and id; the server computes these from the session's items, config options, and usage as `SessionInfo.summary`; the choice and collapsed groups are per-browser `localStorage`. The open session is a neutral filled row. A host is named only when it differs from the host most sessions run on. `botdepot attach` reports the host's home directory (`homeDir`, from `os.homedir()`) beside `cwd`, which stays the real absolute path. `Session.info()` sends `displayCwd`, the directory with the home directory as `~` (`tildePath` in `src/shared/host-fs.ts`, the same rule file views use), and every place that shows a directory (title bar, drawer, session card, start screen, and the continue command's `cd`) renders it, so no `/Users` or `/home` guessing is needed and the rule lives in one place. `homeDir` stays on the server. Each session row and each group heading has a Delete button on hover; group delete removes every session in the group, live ones included, through one `sessions.delete` message with the session ids. Deleting, and clearing ended sessions, asks for confirmation in place, and a group's confirmation says how many of its sessions are still live.
+  - Permission requests are answered with the buttons only, not keyboard shortcuts: focus usually stays in the composer, and a stray Enter must never approve a command.
+  - Interface icons are Lucide, imported as `~icons/lucide/<name>` through `unplugin-icons` (as in `yapparatus`) and named in `src/web/controls/app-icon.tsx`. Status always has an icon as well as a color: tool calls, plan entries, sessions (`SessionStatusIcon`), notices, and the permission card.
+  - Compact `ModelPicker` (with model-specific `Thinking Level` in a row-anchored side submenu) and top-level `ModePicker` in the composer footer.
+  - Pre-render 3-state theme (`System` / `Light` / `Dark`) installed on `document.documentElement` with root typography smoothing, `tabular-nums` counters, and `theme-color` sync.
+- **Timeline & live workspace panels**:
+  - User prompt bubble (neutral, right-aligned, opens each turn)
+  - Collapsible agent thoughts (`agent_thought_chunk`)
+  - Structured tool-call cards (command/args, status spinner, collapsible stdout/stderr, structured `tool_call.content` diffs/terminal output, clickable `locations`)
+  - **ACP `plan` checklist**: `plan` / `plan_update` / `plan_removed` updates live in `SessionLiveState.plans` (via `session.patch`) and render as a collapsible checklist bar pinned above the composer while active.
+  - **Workspace Changes ("Files Changed" drawer)**: Because agents can modify files as side effects of shell commands (`python3 -c`, `cp`, `rm`, `pnpm add`, formatters) without calling `write_file`/`edit_file`, ground-truth file tracking runs on the local server against `session.cwd`:
+    - **Git repos**: Capture a baseline tree SHA at session/turn start using a temporary `GIT_INDEX_FILE` (`git add -A` + `git write-tree`, never touching the user's real index or working tree), then diff against it on `onTurnState("idle")` (`git diff --numstat` / `git diff`) to list every modified, added, and deleted file with full diffs—regardless of which tool or ACP agent made the change.
+    - **Non-git directories**: Fall back to aggregating ACP `tool_call` `locations`/`content` diffs (optionally augmented by a lightweight `mtime`/size scan).
+    - Inline ACP `tool_call` diffs still provide chronological, per-call context inside the timeline.
+  - Interactive permission request banner/card (`session/request_permission`)
+  - Assistant response rendered via the progressive Markdown -> MDX renderer with interactive `<Diagram>` / `<Step>` walkthroughs, `<Legend>`, and copyable code blocks.
+  - **Timeline performance, folding & scroll UX**:
+    - Shared `Disclosure` control (`inline`, `card`, and `bar` variants with lazy body mounting) powers `PlanBar`, `TurnSteps`, thought cards, `ToolCard`, and grouped consecutive `read`/`search` tool calls (`groupStepEntries`).
+    - Settled turns keep stable object references (`stabilizeTurns`) so `React.memo(TurnView)` skips them during streaming; each turn wrapper uses CSS `content-visibility: auto` + `contain-intrinsic-size: auto 200px` so the browser skips off-screen layout/paint while preserving native `Cmd+F`, cross-message selection, and local UI state.
+    - Sticky bottom auto-scroll (`overflow-anchor: auto`) pauses when the user scrolls up and shows a floating **Jump to latest** button.
+- **Styling & theming**:
+  - Use **StyleX** (`@stylexjs/stylex` + `@stylexjs/unplugin` + `theme.stylex.ts` via `defineVars` / `createTheme`) across both the web app and vendored `yapparatus` diagram components. This makes the app cleanly themeable and lets `src/web/diagram/*` vendor almost verbatim for easy syncing with `yapparatus`.
+- **Security & host-side file access (`/ws/host`)**:
+  - Localhost-only by default (`http://127.0.0.1:5173`, `server.json` with `0600` permissions). Enabling network access via `--listen` / `BOTDEPOT_LISTEN` / `config.yaml` `listen.address` starts an HTTPS/WSS listener (default port `5174`) using either user-configured `listen.tls.{cert,key}` or an auto-generated persisted ECDSA P-256 cert (`tls/{cert,key}.pem`, `0600`).
+  - All remote agent connections (`--connect https://... --auth <token>.<fp>`) strictly require HTTPS and pin the server's SHA-256 certificate fingerprint before sending any HTTP upgrade or `Authorization: Bearer` header. MCP routes through the stdio `botdepot mcp` bridge so agents never need to trust self-signed certificates.
+  - `/ws/agent` and `/ws/host` require `Authorization: Bearer <token>` on the HTTP upgrade request (and `/ws/host` scopes to the session via `X-Botdepot-Session: <sessionId>`).
+  - `/ws/ui` and unauthenticated `/api/*` routes validate `Host` (loopback by default, or matching listen host / same-origin when bound remotely), `Origin`, `Sec-Fetch-Site` (`same-origin` / `none`), and `X-Botdepot-UI` (for JSON APIs) to block DNS rebinding and cross-site access. Bearer-authenticated `/api/*` calls are authorized by the shared token regardless of `Host`.
+  - Raw file responses (`/api/sessions/:id/file/raw`) enforce `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`, `X-Content-Type-Options: nosniff`, and an explicit inline MIME allowlist (forcing `Content-Disposition: attachment` for `.html`/unknown types); `.md`/`.mdx` previews in the file drawer compile strictly as plain Markdown (`format: "md"`).
+  - `botdepot attach` opens an outbound `/ws/host` WebSocket (zero listening ports on the client) that serves `fs.stat` / `fs.read` / `fs.readdir` (and future `git.*`) with the client's exact OS permissions, `cwd`, and `~` resolution.
+- **File viewer, inline excerpts & Shiki highlighting**:
+  - Server-side lazy Shiki singleton (`src/server/highlight.ts`, using the zero-WASM JS regex engine with a 1-line switch to Oniguruma WASM) emits dual-theme (`dark`/`light`) structured `HighlightedLine[]` tokens rendered through one shared `<SourceView />` across MDX fenced code blocks, inline `<Excerpt />` cards, and `<FileView />` (wrapped by the resizable right-side `FileDrawer`, collapsing to an overlay drawer on narrow viewports), plus `ToolCard` `<DiffView>` hunks.
+  - Prose `file://` and relative file links (`#L10-L25`) open directly in `FileDrawer` scrolled and highlighted at the target lines.
+
+#### `/ws/ui` WebSocket API
+
+One multiplexed WebSocket serves both the sidebar (all sessions) and the currently subscribed session. Reconnecting refreshes `session.list` and re-subscribes automatically; streaming `timeline.delta` frames are batched on `requestAnimationFrame`.
+
+**Browser → Server (`domain.verb`)**
+
+| `type` | Payload | Purpose |
+|---|---|---|
+| `session.subscribe` | `{ sessionId: string \| null }` | Subscribe to one session (receives `session.data` or `session.not_found`) |
+| `session.launch` | `{ requestId, agentId, cwd }` | Start a configured agent on the server host in `cwd` (receives `session.launched` or `launch.failed`) |
+| `session.continue` | `{ requestId, sessionId }` | Launch the configured agent matching an ended session's command in its `cwd`, continuing it (receives `session.launched` or `launch.failed`) |
+| `session.terminate` | `{ sessionId }` | End a live session's agent and keep the session: an attached agent's `botdepot attach` stops it and exits, a launched one gets SIGTERM. An info notice records it, and the session can be continued or launched again |
+| `sessions.delete` | `{ sessionIds }` | Close and delete the given sessions from memory and disk, broadcasting one updated `session.list` |
+| `sessions.clear_ended` | `{}` | Delete all `ended` and `error` sessions from memory and disk |
+| `prompt.send` | `{ sessionId, text, steer? }` | Send a prompt immediately when `idle`, or append to `queuedPrompts` when busy; with `steer`, send it into the running turn when the agent can |
+| `prompt.steer` | `{ sessionId, promptId }` | Move a queued prompt into the running turn |
+| `prompt.dequeue` | `{ sessionId, promptId? }` | Remove one queued prompt (or clear all) without cancelling the active turn |
+| `prompt.cancel` | `{ sessionId }` | Cancel the active turn (queued prompts remain and fire on `onTurnState("idle")`) |
+| `session.copy` | `{ sessionId, afterItemId? }` | Copy the session up to the reply `afterItemId` (or the newest finished reply) into a new one named "*title* (copy)" |
+| `session.rename` | `{ sessionId, title }` | Name the session; the agent's titles no longer replace it |
+| `prompt.rewind` | `{ sessionId, itemId }` | Rewind to the reply before the prompt `itemId`, dropping that prompt and what follows; ignored while a turn runs |
+| `config.set` | `{ sessionId, configId, value }` | Update a config option (Model, Mode, etc.) |
+| `permission.respond` | `{ sessionId, requestId, optionId }` | Approve, reject, or cancel (`null`) a pending permission request |
+
+**Server → Browser (`session.*`, `timeline.*`, `artifact.*`)**
+
+| `type` | Scope | Purpose |
+|---|---|---|
+| `server.info` | Each client (on connect, on listener change) | `connectInfo` for remote attach, and `launchAgents` when this browser may launch agents |
+| `session.launched` | Launching client | The launched session's id, by `requestId` |
+| `launch.failed` | Launching client | Why a launch was refused, by `requestId` |
+| `session.list` | All clients (on connect) | Initial sidebar list of `SessionInfo[]` (active and archived sessions) |
+| `session.info` | Broadcast to all | Sidebar/header `SessionInfo` update (`status`, `title`, `updatedAt`) |
+| `session.data` | Subscribed client | Full `SessionData` on subscribe (`items`, `artifacts`, `configOptions`, `usage`, `queuedPrompts`, `permissionRequests`) |
+| `session.not_found` | Subscribed client | Requested `sessionId` does not exist |
+| `session.patch` | Subscribed session | Partial `SessionLiveState` update (`{ sessionId, patch }`) for `configOptions`, `availableCommands`, `usage`, `queuedPrompts`, or `permissionRequests` |
+| `session.cleared` | Subscribed session | `/clear` started a new agent conversation: drop the timeline, plans, and usage |
+| `session.rewound` | Subscribed session | A rewind: drop the prompt `itemId` and every later item, the plans, and the usage |
+| `timeline.upsert` | Subscribed session | Append new timeline item or update `tool_call` / `plan` in place by `id` |
+| `timeline.delta` | Subscribed session | Live streaming text chunk for the active `agent_message` / `agent_thought` |
+| `timeline.block` | Subscribed session | One newly compiled MDX `function-body` block at `block.index` |
+| `artifact.upsert` | Subscribed session | Compiled artifact update routed directly into the per-key React `artifactStore` |
+
+## Directory Layout
+
+Each directory under `src/` targets one runtime; `AGENTS.md` lists what each may import.
+
+```
+botdepot/
+├── DESIGN.md, AGENTS.md
+├── package.json
+├── vite.config.ts           # Dev server + web app build (mounts src/server/plugin.ts)
+├── vite.cli.config.ts       # Bundles src/cli/ into dist/cli.js
+├── vite.server.config.ts    # Bundles src/server/serve.ts into dist/server.js
+├── playwright.config.ts
+├── docs/                    # acp-capabilities-<agent>.md per target agent
+├── scripts/
+│   ├── mock-agent.ts        # `pnpm mock-agent <preset>` against the running `pnpm dev`
+│   └── test-server.ts       # Isolated server for browser tests
+├── tests/
+│   ├── unit/<directory>/    # node --test, mirrors src/
+│   ├── browser/             # Playwright specs
+│   └── mock-agent/          # Mock ACP agent, turn plans, presets
+└── src/
+    ├── protocol/            # Pure wire types: ws-agent, ws-ui, ws-host, rest-api, server-config, connect
+    ├── document/, figure/   # Vendored pure diagnostic, page, font and color types from yapparatus
+    ├── diagram/             # Vendored pure diagram compiler from yapparatus
+    ├── shared/              # blocks.ts (pure block splitter), host-fs.ts, paths.ts (XDG paths)
+    ├── cli/                 # Zero-dependency CLI (dist/cli.js)
+    │   ├── index.ts         # Entry: serve, attach, mcp, submit, guide
+    │   ├── attach.ts        # Spawns the agent, relays NDJSON, resumes, serves /ws/host
+    │   ├── client.ts        # REST client (server.json discovery or pinned HTTPS)
+    │   ├── mcp.ts           # stdio-to-HTTP MCP bridge (`botdepot mcp`)
+    │   └── tls-client.ts    # Fingerprint-pinned HTTPS + WSS client
+    ├── server/
+    │   ├── plugin.ts        # Vite plugin: local HTTP + optional HTTPS listener, server.json
+    │   ├── serve.ts         # Standalone `botdepot serve`
+    │   ├── server.ts        # Session registry, /ws/agent, /ws/ui, /api/* (REST + MCP)
+    │   ├── session.ts       # Protocol-agnostic Session
+    │   ├── agent-adapter.ts # ACP adapter; agent-profiles.ts holds unadvertised facts
+    │   ├── agent-transport.ts # AgentTransport: resumable-ws.ts (attach) or process-transport.ts (launch)
+    │   ├── resumable-ws.ts  # seq/ack-buffered /ws/agent transport
+    │   ├── process-transport.ts # Stdio of an agent the server launched
+    │   ├── agent-commands.ts # Built-in agents merged with config.yaml `agents`
+    │   ├── store.ts         # session.jsonl and artifact persistence
+    │   ├── mdx.ts           # Per-block MDX compiler; highlight.ts is the Shiki singleton
+    │   ├── artifacts.ts     # Artifact compiler (author-function, font-measure, lucide-icons)
+    │   ├── mcp.ts
+    │   ├── guides.ts        # Loads guides/<topic>.md; holds ORIENTATION_PROMPT
+    │   ├── guides/          # Agent guides as Markdown with title/summary frontmatter
+    │   ├── files.ts, host-rpc.ts  # Workspace files over /ws/host; local-file-provider.ts for launched agents
+    │   └── config.ts, listen.ts, tls.ts, home-path.ts
+    └── web/
+        ├── main.tsx, app.tsx      # React entry and shell
+        ├── use-sessions.ts        # /ws/ui client hook
+        ├── artifact-store.ts      # Per-key artifact store
+        ├── mdx-renderer.tsx       # Runs compiled blocks with the component registry
+        ├── *.ts                   # Pure view logic (turns, rail-stops, dock-room, width-step, slash-commands, …)
+        ├── chat/                  # Timeline, Dock, Composer, PlanBar, ToolCard, TurnRail, Sidebar, SessionCard, …
+        ├── components/            # SourceView, FileView, DiffView, Excerpt, vendored FileTree, Alternatives, …
+        ├── prose/                 # Breakout, vendored Flow and Blockquote
+        ├── controls/              # AppIcon, Disclosure, vendored Button
+        ├── style/                 # Vendored StyleX theme and styled()
+        └── diagram/               # Vendored React <Diagram>, <Step>, <Legend>
+```
+
+## Implementation Phases
+
+1. **Phase 1 — Core Loop & Mock Agent**
+   - Initialize TypeScript/pnpm/Vite/React project.
+   - Implement Vite server plugin (`server.json` write/cleanup), `/ws/agent`, `/ws/ui`, and session store.
+   - Implement thin CLI launcher (`botdepot attach -- <cmd>`) and a small test ACP agent (now the mock agent).
+   - Build basic React sidebar, timeline, prompt composer, and live streaming text.
+2. **Phase 2 — Full ACP Protocol Support**
+   - Wire `@agentclientprotocol/sdk` (`ndJsonStream`) on the server for `initialize`, `session/new`, `session/prompt`, `session/cancel`, `session/update`, and `session/request_permission`.
+   - Render thoughts, tool calls, diffs, plans, and interactive permission approval cards.
+   - Verify with a real local ACP CLI agent.
+3. **Phase 3 — Vendored `yapparatus` Diagrams, Artifact Registry & Progressive MDX** *(Complete)*
+   - Vendored `yapparatus`'s pure diagram compiler, Node VM/font/icon glue, StyleX theme tokens, and React `<Diagram>` / `<Step>` / `<Legend>` / `<Diagnostics>` components.
+   - Implemented the Per-Session Artifact Registry (`PUT /api/sessions/:id/artifacts/:kind/:id`), shared thin REST client, server-side MCP (`POST /api/mcp`) + stdio bridge (`botdepot mcp`), and globally runnable `dist/cli.js` (`attach`, `mcp`, `submit`, `guide`).
+   - Implemented server-side `@mdx-js/mdx` compilation (`function-body`) with per-block Markdown fallback and client-side `runSync()` evaluation.
+4. **Phase 4 — Workspace Visibility, Polish & Production Lifecycle**
+   - **Workspace & ACP visibility**:
+     - Ground-truth **"Files Changed" drawer**: git shadow-index baseline (`GIT_INDEX_FILE` + `git add -A` + `git write-tree` at session/turn start, diffed on `onTurnState("idle")` without touching the user's real index/working tree) executed on the client via `/ws/host` + non-git fallback.
+     - **Rich `tool_call` cards** *(implemented)*: compact grouping of consecutive `read`/`search` calls (`groupStepEntries` + shared `Disclosure`), typed `toolCall.content` (`diff` via Shiki `<DiffView>`, `content` text/image/resource blocks, `terminal`/`session` badges), clickable `locations` (`path:line` opening `FileDrawer`), `kind`-aware icons, status icons (spinning `loader-circle`, `circle-check`, `circle-x`, `circle-dashed`) with an error edge on failed calls, live elapsed timer (`startedAt` / `completedAt`), and nested `Raw payload` disclosure when structured content is present.
+     - **Parallel permission requests** *(implemented via `session.data` / `session.patch` `permissionRequests: PermissionRequest[]`)*: all concurrent `session/request_permission` requests are streamed to the subscribed session and rendered together with `(i of N)` indexing.
+     - **Mid-turn cancel & queue** *(implemented)*: **Stop** sends `session/cancel` without clearing `queuedPrompts`, so any queued follow-up fires automatically on `onTurnState("idle")` (or the user steers one into the running turn).
+     - **Pinned ACP `plan` checklist** *(implemented)*: `plan`, `plan_update`, and `plan_removed` update `SessionLiveState.plans` (via `session.patch`) and render in a collapsible `PlanBar` above the composer.
+     - **Composer & scroll UX**: sticky auto-scroll during streaming with floating **Jump to latest** button, `content-visibility: auto`, and stabilized turn memoization *(implemented)*; and `/` slash commands *(implemented)*:
+       - **Popup**: while the whole draft is a single `/word`, a listbox above the composer shows the matching commands (name prefix first, then substring, in the agent's order), one line each with a truncated description. ↑/↓ select, Tab completes to `/name ` (the command's `inputHint` then shows in the composer footer), Enter runs a command without input and completes one with input, Escape closes. Matching lives in the pure `src/web/slash-commands.ts`. A command is sent as ordinary `session/prompt` text, as ACP specifies.
+       - **Prompt history** *(implemented)*: ↑ on the prompt's first line shows the session's previous prompt, and further ↑ steps back to older ones; ↓ on the last line steps forward and, past the newest, brings back the draft the user was writing. Editing a recalled prompt makes it the draft. ↑ in an empty box still edits the last queued prompt first, and the popup keeps ↑/↓ while it is open, but a recalled `/command` does not open it. The history is the timeline's `user_message` texts without consecutive repeats, so it follows the session across reloads and starts empty after `/clear`. The logic lives in the pure `src/web/prompt-history.ts`.
+       - **`/clear`**: ACP has no clear method and none of the target agents advertises one (Claude Code resets on the text `/clear` but hides it from its command list; Kiro V3, agy, and Pi expect a new session), so BotDepot adds a `builtin` `/clear` to the list unless the agent advertises its own `clear`, which then wins. `Session` handles it when the prompt is dispatched, so a `/clear` typed during a turn queues in order. `AgentAdapter.newSession()` sends `session/new` with the same cwd, MCP servers, and orientation, then `session/close` on the old session when `sessionCapabilities.close` is advertised; updates from the old session are dropped. The new session starts on the agent's defaults, so `Session` sets the last config values (model first) on it, as it does on continue. The BotDepot session keeps its id, so the attached process's `BOTDEPOT_SESSION_ID`, the MCP shim, `/ws/host`, and transport resume stay valid. The timeline, plans, and usage are hidden (`session.cleared` to browsers, a `clear` log record for replay) and an info notice confirms the new conversation; artifacts are kept.
+       - **Rewind** *(implemented)*: a finished reply's hover row offers Rewind, which keeps that reply and drops everything after it. The adapter declares `clientCapabilities.session.cursors`, and an agent that supports `session/fork` then sends `cursor_update` as it takes in each prompt. ACP v1 does not echo the client's prompt, so a live prompt's cursor is anchored `after` the entity before it (Claude Code: the previous reply), or `before` a user message the agent did report; the first prompt, and the first after a resume or a fork, has nothing before it and gets none. Once a cursor with either anchor is open to `fork`, the adapter reports a `RewindPoint` (`{ agentSessionId, cursorId }`), and `Session` attaches it to the newest prompt only while that prompt is still the last timeline item, so a cursor inside a turn is never taken for a prompt boundary (`rewindable` on the item, logged as `rewind_point`). The reply before a rewindable prompt shows Rewind, which asks for confirmation in place and sends `prompt.rewind` with that prompt's id. While no turn runs, `Session.rewind` calls `AgentAdapter.forkAt(point)`, which sends `session/fork` with that session and cursor, switches to the fork, and closes the old session like `/clear`. A point keeps the agent session that announced it, because a fork does not inherit the source's cursors; forking an older session at its cursor gives the same history, also after that session was closed (probed with Claude Code). The agent announces no cursor for the first prompt of a fork, so `Session` gives that prompt the point it just forked at (`forkedAt`): the history before it is that point, and the reply above it can be rewound to again. The saved config values are set on the new session, and the timeline drops the prompt and everything after it (`session.rewound`, a `rewind` log record). The newest reply has nothing after it to drop, so it has no Rewind; going back to an empty conversation is `/clear`.
+   - **Security & host files** *(implemented)*:
+     - Validate `Host` (`127.0.0.1` / `localhost` / `[::1]`), `Origin`, `Sec-Fetch-Site`, and `X-Botdepot-UI` on `/ws/ui` and `/api/*` for DNS rebinding / cross-site protection.
+     - Outbound `/ws/host` RPC channel in `botdepot attach` (`fs.stat`, `fs.read`, `fs.readdir`) backing `GET /api/sessions/:id/file`, `GET /api/sessions/:id/file/raw` (sandboxed CSP + safe inline MIME allowlist), and `POST /api/sessions/:id/diff` to power `FileDrawer`, clickable `locations`, prose links, `<Excerpt />`, and `<DiffView>`.
+   - **Copy a session as a new starting point** *(implemented for agents with `session/fork`)*: prepare a base session with introductory work, then copy it for each task, so every task starts from the same context. Any session can be copied, live or ended, with one click: the branch icon on its drawer row (up to its newest finished reply) or on a finished reply's hover row (up to that reply, where the icon turns into a check mark for a moment). Nothing opens: the copy appears in the drawer as "*source* (copy)", then "(copy 2)" and on, the first name no session has (`copyTitle`), and the user opens it there and renames it from the title bar. The browser sends `session.copy`; `Session.copyLog` builds the copy's log (a header with the name, so the agent's titles do not replace it, and `copiedFrom`; the timeline records up to that reply with their rewind points; the config values; and a `fork_source` record), and the server writes it with the artifacts, loads it like an archived session, and lists it. A copy is an ended session in the same directory with the same agent command, marked `awaitingAgent` until its first agent starts: its first line reads "Copied from *source*" (which opens the source), and its dock and composer say "No agent attached yet" with the `botdepot attach --continue <copy>` command. On that attach the server refines the fork point from the source (`refineForkSource`): the rewind point of the first source prompt after the copied reply, or the whole agent session when none follows yet, so a base that keeps being used still gives each copy its state at copy time; the point found at copy time stays when the source no longer knows. The adapter then opens the agent session with `session/fork` (`ConnectAcpOptions.forkFrom`) instead of `session/new`, records it like any agent session (which ends `awaitingAgent`), does not send the orientation again, and sets the saved config values; a notice says the agent continues from a fork. A failed fork starts a new session with a warning, like a failed continue. Claude Code forks a session another process created (probed). Planned: Kiro's fork needs `session/load` after it and Pi's takes a message id, which would also give them rewind.
+   - **Standalone lifecycle & policies**:
+     - Standalone `botdepot serve` *(implemented via `dist/server.js`, serving built `dist/` SPA + WS/API without Vite dev mode)*.
+     - Add configurable permission auto-approval policy engine (e.g., CEL rules over `toolCall.kind`, `title`, `rawInput`, and `cwd`).
+   - **Rich MDX, build hygiene & testing**:
+     - Shiki dual-theme syntax highlighting for fenced code blocks, `<Excerpt />`, `<DiffView>`, and `FileDrawer`, plus verbatim-vendored `<FileTree>`, `<Columns>` / `<Panel>`, and GitHub alert blockquotes from `yapparatus` *(implemented)*; remaining: TeX math (`remark-math` + `temml`), optional `<Step>` focus validation on `draw_diagram` / MDX compile, and additional artifact kinds (e.g., `<Chart>`).
+     - `"browserslist": ["defaults"]` in `package.json` keeps StyleX's Babel pass from walking up parent directories *(implemented)*.
+     - Tests *(implemented)*: `pnpm test:unit` (`node --test`, mirroring `src/` in `tests/unit/`) and `pnpm test:browser` (Playwright against the mock agent and an isolated server per run); see `AGENTS.md`.
+
+## Experimental Findings
+
+### Diagram Upload Side-Channel Comparison (`agy acp` + `gemini-3.8-flash`)
+
+Tested a forced 2-attempt retry (`rev=1` failing with `LABEL_OVERLAP`, `rev=2` succeeding) followed by `<Diagram id="request-flow" />` in the final reply:
+
+| Approach | Time | Tool Calls | Permissions | Outcome |
+|---|---:|---:|---:|---|
+| **Zero-config dynamic stdio MCP (`session/new`)** | **10.5s** | **2** | 2 (auto-approvable) | **Selected.** Zero user config; typed JSON schema avoided shell quoting bugs and exploration overhead; went straight `rev=1 -> rev=2 -> <Diagram id="request-flow" />`. |
+| **Watched Session Directory (`additionalDirectories`)** | 16.7s | 4 | 2 (`edit`) | Worked, but needed extra `read` calls for `diagnostics.txt` and carries async file-watcher timing risk. |
+| **Local Node Helper (`server.json`)** | 26.6s | 6 | 6 (`execute`) | Worked, but the model spent 4 extra shell calls inspecting the script before trusting it; fragile multi-line shell quoting and unsafe to auto-approve arbitrary `execute`. |
+| **Raw `node -e fetch("http://127.0.0.1:...")`** | 4.8s | 0 | 0 | **Refused** by the model's safety filter against calling raw localhost URLs in prompts. |
+
+### ACP `session/new` MCP Transport Support
+
+From the per-agent studies in `docs/acp-capabilities-<agent>.md`:
+
+| Agent | `stdio` | `http` | `acp` (MCP-over-ACP) | Notes |
+|---|---|---|---|---|
+| **`agy acp`** (1.5.18, probed live) | **Yes** | No | No | `initialize` has no `mcpCapabilities`, so only `stdio` works. Advertises `_meta.antigravity.systemPrompt.append: true`. |
+| **`kiro-cli acp`** (3.7.1, V3 engine) | **Yes** | **Yes** | No | Advertises `mcpCapabilities {http, sse}`; rejects `"type": "acp"`. Client servers apply only when a session is created or cold-loaded. |
+| **`@agentclientprotocol/claude-agent-acp`** (0.113.0) | **Yes** | **Yes** | **Yes** | Supports `stdio`, `http`, `sse`, and `"type": "acp"` through `mcp/message`. |
+| **`@openma/pi-acp`** (0.1.9) | **Yes** | **Yes** | No | Maps `mcpServers` into Pi's MCP extension; `sse` and `acp` servers are skipped with a diagnostic. Tools are deferred behind `tool_search`. |
+
+`stdio` (`botdepot mcp`) is the only transport supported across all four agents.
+
+### Agent compatibility
+
+Each target agent's ACP surface is recorded in its own file, from code reading (and live probes for agy): `docs/acp-capabilities-agy.md`, `docs/acp-capabilities-kiro.md`, `docs/acp-capabilities-claude-code.md`, and `docs/acp-capabilities-pi.md`. Update the file when a change depends on behavior it does not record, and gate the behavior on capabilities, not agent names. The parts BotDepot's design depends on:
+
+| | agy 1.5.18 | Claude Code (adapter 0.113.0) | Kiro CLI 3.7.1 (V3) | Pi (`@openma/pi-acp` 0.1.9) |
+|---|---|---|---|---|
+| Reopen without replay | `session/resume` | `session/resume` | `session/load` + `noReplay` | `session/resume` |
+| `session/load` replay | messages, final tool calls; the model resets to the default | full, including thoughts and pre-compaction history | full, marked `_meta.kiro.replay` | full; no diffs or terminal output |
+| `session/close` keeps history | yes | yes | yes | yes |
+| Fork / rewind | no | `session/fork` at a `cursor_update` cursor | `session/fork` at `_meta.kiro.messageId` | `session/fork` at a message id (`_meta.jetbrains.air.fork`) |
+| Clear context | `session/new` | `/clear` as text, or `session/new` | `session/new` | `session/new` |
+| Steering mid-turn | second `session/prompt` | `_session/steering` (a second prompt queues instead) | `_session/steer`, or a second text-only prompt | `_session/steering`, or a second prompt |
+| Steering feedback | none | none | `steering_queued` / `steering_injected` / `steering_cleared` | `session_info_update` queue snapshot |
+| Usage | `usage_update` | `usage_update` with cost | none; `context_usage` percent | `usage_update` with cost |
+| Plans | none | `plan`, or `plan_update` when declared | none | none |
+| Permission options | allow once, deny | allow once, allow always (when safe), reject once | all four kinds | none for tools |
+
+Continuing an ended session uses the first row; `/clear` uses "Clear context"; steering uses its row; rewind uses the standard ACP path of its row, `session/fork` at a `cursor_update` cursor, so today only Claude Code offers it. Kiro's and Pi's forks take their own message-id extensions, which BotDepot does not send yet.
+
+### Incremental Streaming MDX Benchmark (`@mdx-js/mdx@3.1.1`)
+
+- Splitting streamed `agent_message_chunk` text into top-level blocks (respecting fenced code blocks and `<Component>...</Component>` JSX tags) and caching each settled block compiled **6 blocks across 15 chunks with exactly 6 compiles** (**0.5–6.3ms per block**).
+- Per-block fallback (`format: "mdx"` -> `format: "md"`) kept prose containing bare generics (`Vec<T>`, `x < 5`, `{key: val}`) rendering cleanly without breaking `<Diagram id="request-flow" />` in the same message.
+
+

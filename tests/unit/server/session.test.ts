@@ -1,0 +1,650 @@
+/** Unit tests for Session titles, session log replay, `/clear`, continuing, and disposing a deleted session. */
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import type { ConfigOption, ServerToUiMessage } from "../../../src/protocol/ws-ui.ts";
+import type {
+  AgentAdapter,
+  RestoreOutcome,
+  RewindPoint,
+  SteerOutcome,
+} from "../../../src/server/agent-adapter.ts";
+import { Session } from "../../../src/server/session.ts";
+import {
+  appendSessionLog,
+  deleteSessionData,
+  replaySessionLog,
+  sessionDir,
+  sessionLogPath,
+} from "../../../src/server/store.ts";
+
+describe("Session title", () => {
+  it("uses explicit title when provided and falls back to cwd basename otherwise", () => {
+    const custom = new Session({
+      id: "s1",
+      cwd: "/Users/me/project",
+      title: "  Prod debug  ",
+      command: "agy",
+      args: ["acp"],
+      emit: () => {},
+    });
+    assert.equal(custom.info().title, "Prod debug");
+
+    const fallback = new Session({
+      id: "s2",
+      cwd: "/Users/me/project",
+      command: "agy",
+      args: ["acp"],
+      emit: () => {},
+    });
+    assert.equal(fallback.info().title, "project");
+  });
+
+  it("replays explicit header title from session.jsonl", () => {
+    const line = JSON.stringify({
+      type: "session",
+      id: "s1",
+      cwd: "/Users/me/project",
+      title: "Prod debug",
+      command: "agy",
+      args: ["acp"],
+      ts: 1000,
+    });
+    const replayed = replaySessionLog(`${line}\n`);
+    assert.equal(replayed?.data.title, "Prod debug");
+  });
+
+  it("deletes persisted session directories via deleteSessionData", () => {
+    const prevStateDir = process.env.BOTDEPOT_STATE_DIR;
+    const tempState = mkdtempSync(path.join(os.tmpdir(), "botdepot-del-test-"));
+    process.env.BOTDEPOT_STATE_DIR = tempState;
+    try {
+      appendSessionLog("deadbeef", {
+        type: "session",
+        id: "deadbeef",
+        cwd: "/tmp",
+        command: "agy",
+        args: ["acp"],
+        ts: 1000,
+      });
+      assert.equal(existsSync(sessionDir("deadbeef")), true);
+      deleteSessionData("deadbeef");
+      assert.equal(existsSync(sessionDir("deadbeef")), false);
+    } finally {
+      if (prevStateDir === undefined) delete process.env.BOTDEPOT_STATE_DIR;
+      else process.env.BOTDEPOT_STATE_DIR = prevStateDir;
+      rmSync(tempState, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Session dispose", () => {
+  it("stops emitting and persisting once the session is deleted", async () => {
+    const prevStateDir = process.env.BOTDEPOT_STATE_DIR;
+    const tempState = mkdtempSync(path.join(os.tmpdir(), "botdepot-dispose-test-"));
+    process.env.BOTDEPOT_STATE_DIR = tempState;
+    try {
+      const emitted: string[] = [];
+      const session = new Session({
+        id: "d1",
+        cwd: "/tmp",
+        command: "agy",
+        args: [],
+        emit: (msg) => emitted.push(msg.type),
+      });
+      const adapter: AgentAdapter = {
+        agentName: "mock",
+        features: { canSteer: false, canRestore: false },
+        initialConfigOptions: [],
+        agentSessionId: "agent-1",
+        sendPrompt: async () => {},
+        steer: async () => "injected",
+        newSession: async () => [],
+        forkAt: async () => [],
+        cancel: async () => {},
+        setConfigOption: async () => {},
+        close: () => {},
+      };
+      await session.startAdapter(adapter);
+      deleteSessionData("d1");
+      const before = emitted.length;
+
+      session.dispose();
+      await session.sendPrompt("late update");
+
+      assert.equal(emitted.length, before);
+      assert.equal(existsSync(sessionDir("d1")), false);
+    } finally {
+      if (prevStateDir === undefined) delete process.env.BOTDEPOT_STATE_DIR;
+      else process.env.BOTDEPOT_STATE_DIR = prevStateDir;
+      rmSync(tempState, { recursive: true, force: true });
+    }
+  });
+});
+
+/**
+ * A mock adapter that counts prompts, steers, and `newSession()` calls. `steer` sets whether the
+ * agent can steer and how it answers.
+ */
+function countingAdapter(steer?: SteerOutcome | "refuse") {
+  const calls = {
+    prompts: [] as string[],
+    steers: [] as string[],
+    newSessions: 0,
+    forks: [] as RewindPoint[],
+  };
+  const adapter: AgentAdapter = {
+    agentName: "mock",
+    features: { canSteer: steer !== undefined, canRestore: false },
+    initialConfigOptions: [],
+    agentSessionId: "agent-1",
+    sendPrompt: async (text) => {
+      calls.prompts.push(text);
+    },
+    steer: async (text) => {
+      calls.steers.push(text);
+      if (steer === "refuse") throw new Error("busy");
+      return steer ?? "injected";
+    },
+    newSession: async () => {
+      calls.newSessions++;
+      return [];
+    },
+    forkAt: async (point) => {
+      calls.forks.push(point);
+      return [];
+    },
+    cancel: async () => {},
+    setConfigOption: async () => {},
+    close: () => {},
+  };
+  return { adapter, calls };
+}
+
+/** Run a test with `BOTDEPOT_STATE_DIR` pointing at a temporary directory. */
+function withStateDir(run: () => Promise<void>) {
+  return async () => {
+    const prevStateDir = process.env.BOTDEPOT_STATE_DIR;
+    const tempState = mkdtempSync(path.join(os.tmpdir(), "botdepot-session-test-"));
+    process.env.BOTDEPOT_STATE_DIR = tempState;
+    try {
+      await run();
+    } finally {
+      if (prevStateDir === undefined) delete process.env.BOTDEPOT_STATE_DIR;
+      else process.env.BOTDEPOT_STATE_DIR = prevStateDir;
+      rmSync(tempState, { recursive: true, force: true });
+    }
+  };
+}
+
+/** Reach `Session`'s private event and turn handlers the way an adapter's callbacks do. */
+function agentSide(session: Session) {
+  return session as unknown as {
+    handleAgentEvent(e: unknown): void;
+    handleTurnState(s: "idle"): Promise<void>;
+  };
+}
+
+describe("Session rewind", () => {
+  it(
+    "forks at the prompt's point, drops it and later items, and replays without them",
+    withStateDir(async () => {
+      const emitted: ServerToUiMessage[] = [];
+      const session = new Session({
+        id: "r1",
+        cwd: "/tmp",
+        command: "agy",
+        args: [],
+        emit: (msg) => emitted.push(msg),
+      });
+      const { adapter, calls } = countingAdapter();
+      await session.startAdapter(adapter);
+      const agent = agentSide(session);
+      for (const [n, text] of ["first", "second", "third"].entries()) {
+        await session.sendPrompt(text);
+        agent.handleAgentEvent({
+          type: "rewind_point",
+          point: { agentSessionId: "agent-1", cursorId: `before:${n + 1}` },
+        });
+        agent.handleAgentEvent({ type: "agent_message_delta", text: `reply ${n + 1}` });
+        await agent.handleTurnState("idle");
+      }
+      const prompts = () => session.data().items.filter((i) => i.kind === "user_message");
+      assert.ok(prompts().every((p) => p.kind === "user_message" && p.rewindable));
+
+      await session.rewind(prompts()[1].id);
+      assert.deepEqual(calls.forks, [{ agentSessionId: "agent-1", cursorId: "before:2" }]);
+      assert.ok(emitted.some((m) => m.type === "session.rewound"));
+      const kinds = session.data().items.map((i) => i.kind);
+      assert.deepEqual(kinds, ["user_message", "agent_message"]);
+      assert.equal(session.info().status, "idle");
+
+      const replayed = replaySessionLog(readFileSync(sessionLogPath("r1"), "utf8"));
+      assert.deepEqual(
+        replayed?.data.items.map((i) => (i.kind === "user_message" ? i.text : i.kind)),
+        ["first", "agent_message"],
+      );
+      assert.deepEqual([...(replayed?.rewindPoints.keys() ?? [])], [prompts()[0].id]);
+
+      // The fork's first prompt gets no cursor; it takes the point the rewind forked at.
+      await session.sendPrompt("second again");
+      await agent.handleTurnState("idle");
+      assert.equal(prompts()[1].kind === "user_message" && prompts()[1].rewindable, true);
+      await session.rewind(prompts()[1].id);
+      assert.deepEqual(calls.forks.at(-1), { agentSessionId: "agent-1", cursorId: "before:2" });
+    }),
+  );
+
+  it(
+    "ignores a cursor after the reply, and does nothing while a turn runs",
+    withStateDir(async () => {
+      const session = new Session({
+        id: "r2",
+        cwd: "/tmp",
+        command: "agy",
+        args: [],
+        emit: () => {},
+      });
+      const { adapter, calls } = countingAdapter();
+      await session.startAdapter(adapter);
+      const agent = agentSide(session);
+      const point = { agentSessionId: "agent-1", cursorId: "before:x" };
+      await session.sendPrompt("first");
+      await agent.handleTurnState("idle");
+      // A cursor after the agent answered is not a prompt boundary.
+      await session.sendPrompt("second");
+      agent.handleAgentEvent({ type: "agent_message_delta", text: "reply" });
+      agent.handleAgentEvent({ type: "rewind_point", point });
+      await agent.handleTurnState("idle");
+      const second = session.data().items[1];
+      assert.equal(second.kind === "user_message" && second.rewindable, undefined);
+      await session.rewind(second.id);
+      assert.deepEqual(calls.forks, []);
+
+      // A prompt with a cursor waits for the running turn to end.
+      await session.sendPrompt("third");
+      agent.handleAgentEvent({ type: "rewind_point", point });
+      const third = session.data().items.at(-1);
+      assert.equal(third?.kind === "user_message" && third.rewindable, true);
+      await session.rewind(third?.id ?? "");
+      assert.deepEqual(calls.forks, []);
+      await agent.handleTurnState("idle");
+      await session.rewind(third?.id ?? "");
+      assert.deepEqual(calls.forks, [point]);
+    }),
+  );
+});
+
+describe("Session copy", () => {
+  it(
+    "copies up to a reply, names the copy, and forks at the next prompt's point",
+    withStateDir(async () => {
+      const session = new Session({
+        id: "s1",
+        cwd: "/tmp/proj",
+        command: "agy",
+        args: [],
+        emit: () => {},
+      });
+      const { adapter } = countingAdapter();
+      await session.startAdapter(adapter);
+      const agent = agentSide(session);
+      for (const n of [1, 2, 3]) {
+        await session.sendPrompt(`prompt ${n}`);
+        if (n > 1) {
+          agent.handleAgentEvent({
+            type: "rewind_point",
+            point: { agentSessionId: "agent-1", cursorId: `before:${n}` },
+          });
+        }
+        agent.handleAgentEvent({ type: "agent_message_delta", text: `reply ${n}` });
+        await agent.handleTurnState("idle");
+      }
+      const items = session.data().items;
+      const reply1 = items.find((i) => i.kind === "agent_message" && i.text === "reply 1");
+
+      const replay = (copyId: string, afterItemId?: string) => {
+        const copy = session.copyLog(copyId, "Task", afterItemId);
+        for (const record of copy?.records ?? []) appendSessionLog(copyId, record);
+        return replaySessionLog(readFileSync(sessionLogPath(copyId), "utf8"));
+      };
+
+      const partial = replay("c-part", reply1?.id);
+      assert.deepEqual(
+        partial?.data.items.map((i) => ("text" in i ? i.text : i.kind)),
+        ["prompt 1", "reply 1"],
+      );
+      assert.equal(partial?.data.title, "Task");
+      assert.equal(partial?.titleByUser, true);
+      assert.deepEqual(partial?.copiedFrom, { sessionId: "s1", title: "proj" });
+      assert.deepEqual(partial?.forkSource?.point, {
+        agentSessionId: "agent-1",
+        cursorId: "before:2",
+      });
+
+      const whole = replay("c-whole");
+      assert.equal(whole?.data.items.length, items.length);
+      assert.deepEqual(whole?.forkSource?.point, { agentSessionId: "agent-1" });
+
+      // The source moves on after the whole copy: on attach, the copy forks before that prompt.
+      const copy = Session.fromArchived(whole as NonNullable<typeof whole>, () => {});
+      await session.sendPrompt("prompt 4");
+      agent.handleAgentEvent({
+        type: "rewind_point",
+        point: { agentSessionId: "agent-1", cursorId: "before:4" },
+      });
+      copy.refineForkSource(session);
+      assert.equal(copy.info().awaitingAgent, true);
+      assert.deepEqual((copy as unknown as { forkSource: { point: unknown } }).forkSource.point, {
+        agentSessionId: "agent-1",
+        cursorId: "before:4",
+      });
+    }),
+  );
+});
+
+describe("Session rename", () => {
+  it(
+    "keeps a name the user gave over the agent's titles, also after a replay",
+    withStateDir(async () => {
+      const session = new Session({
+        id: "n1",
+        cwd: "/tmp/proj",
+        command: "agy",
+        args: [],
+        emit: () => {},
+      });
+      const { adapter } = countingAdapter();
+      await session.startAdapter(adapter);
+      const agent = agentSide(session);
+      agent.handleAgentEvent({ type: "session_info", title: "Agent title" });
+      assert.equal(session.info().title, "Agent title");
+
+      session.rename("  My task  ");
+      agent.handleAgentEvent({ type: "session_info", title: "Later agent title" });
+      assert.equal(session.info().title, "My task");
+
+      const replayed = replaySessionLog(readFileSync(sessionLogPath("n1"), "utf8"));
+      assert.equal(replayed?.data.title, "My task");
+      assert.equal(replayed?.titleByUser, true);
+      const restored = Session.fromArchived(replayed as NonNullable<typeof replayed>, () => {});
+      (restored as unknown as { handleAgentEvent(e: unknown): void }).handleAgentEvent({
+        type: "session_info",
+        title: "Agent title after continue",
+      });
+      assert.equal(restored.info().title, "My task");
+    }),
+  );
+});
+
+describe("Session /clear", () => {
+  it(
+    "starts a new agent session, hides the timeline, and replays without earlier items",
+    withStateDir(async () => {
+      const emitted: ServerToUiMessage[] = [];
+      const session = new Session({
+        id: "c1",
+        cwd: "/tmp",
+        command: "agy",
+        args: [],
+        emit: (msg) => emitted.push(msg),
+      });
+      const { adapter, calls } = countingAdapter();
+      await session.startAdapter(adapter);
+      assert.deepEqual(
+        session.listCommands().map((c) => [c.name, c.builtin]),
+        [["clear", true]],
+      );
+
+      await session.sendPrompt("first question");
+      assert.deepEqual(calls.prompts, ["first question"]);
+      // The mock adapter never reports turn end, so end the turn the way an adapter would.
+      await (session as unknown as { handleTurnState(s: "idle"): Promise<void> }).handleTurnState(
+        "idle",
+      );
+
+      await session.sendPrompt("/clear");
+      assert.equal(calls.newSessions, 1);
+      assert.deepEqual(calls.prompts, ["first question"]);
+      assert.ok(emitted.some((m) => m.type === "session.cleared"));
+
+      const items = session.data().items;
+      assert.equal(items.length, 1);
+      assert.equal(items[0].kind, "notice");
+      assert.equal(session.info().status, "idle");
+
+      const replayed = replaySessionLog(readFileSync(sessionLogPath("c1"), "utf8"));
+      assert.deepEqual(
+        replayed?.data.items.map((i) => i.kind),
+        ["notice"],
+      );
+    }),
+  );
+
+  it(
+    "sends /clear to the agent when the agent advertises its own clear command",
+    withStateDir(async () => {
+      const session = new Session({
+        id: "c2",
+        cwd: "/tmp",
+        command: "agy",
+        args: [],
+        emit: () => {},
+      });
+      const { adapter, calls } = countingAdapter();
+      await session.startAdapter(adapter);
+      (session as unknown as { handleAgentEvent(e: unknown): void }).handleAgentEvent({
+        type: "available_commands",
+        commands: [{ name: "clear", description: "Agent clear" }],
+      });
+      assert.deepEqual(
+        session.listCommands().map((c) => c.name),
+        ["clear"],
+      );
+      assert.equal(session.listCommands()[0].builtin, undefined);
+
+      await session.sendPrompt("/clear");
+      assert.equal(calls.newSessions, 0);
+      assert.deepEqual(calls.prompts, ["/clear"]);
+    }),
+  );
+});
+
+describe("Session continue", () => {
+  const modelOption = (current: string): ConfigOption => ({
+    id: "model",
+    name: "Model",
+    category: "model",
+    currentValue: current,
+    options: [
+      { value: "fast", name: "Fast" },
+      { value: "pro", name: "Pro" },
+    ],
+  });
+
+  /** End a session that used model "pro" in agent session "agent-1", then replay its log. */
+  async function endedSession() {
+    const first = new Session({ id: "k1", cwd: "/tmp", command: "agy", args: [], emit: () => {} });
+    const { adapter } = countingAdapter();
+    await first.startAdapter({ ...adapter, initialConfigOptions: [modelOption("pro")] });
+    await first.sendPrompt("before restart");
+    const archived = replaySessionLog(readFileSync(sessionLogPath("k1"), "utf8"));
+    assert.ok(archived);
+    assert.equal(archived.agentSessionId, "agent-1");
+    assert.deepEqual(archived.configValues, { model: "pro" });
+    return Session.fromArchived({ ...archived, data: { ...archived.data } }, () => {});
+  }
+
+  /** Continue `previous` with an adapter that starts on model "fast" and reports `restore`. */
+  async function continueWith(previous: Session, restore: RestoreOutcome) {
+    const session = new Session({
+      id: "k1",
+      cwd: "/tmp",
+      command: "agy",
+      args: [],
+      emit: () => {},
+      continueFrom: previous,
+    });
+    const set: string[] = [];
+    const adapter: AgentAdapter = {
+      ...countingAdapter().adapter,
+      agentSessionId: restore.kind === "restored" ? "agent-1" : "agent-2",
+      restore,
+      initialConfigOptions: [modelOption("fast")],
+      setConfigOption: async (configId, value) => {
+        set.push(`${configId}=${value}`);
+        (session as unknown as { handleAgentEvent(e: unknown): void }).handleAgentEvent({
+          type: "config_options",
+          configOptions: [modelOption(value)],
+        });
+      },
+    };
+    await session.startAdapter(adapter);
+    return { session, set };
+  }
+
+  it(
+    "keeps the timeline, reports the restored conversation, and reapplies the saved model",
+    withStateDir(async () => {
+      const { session, set } = await continueWith(await endedSession(), { kind: "restored" });
+      assert.deepEqual(set, ["model=pro"]);
+      const items = session.data().items;
+      assert.equal(items[0].kind, "user_message");
+      const last = items[items.length - 1];
+      assert.equal(
+        last.kind === "notice" && last.message,
+        "Continued the agent's earlier conversation.",
+      );
+      assert.equal(session.info().status, "idle");
+
+      const archived = replaySessionLog(readFileSync(sessionLogPath("k1"), "utf8"));
+      assert.equal(archived?.agentSessionId, "agent-1");
+      assert.deepEqual(archived?.configValues, { model: "pro" });
+    }),
+  );
+
+  it(
+    "warns when the agent cannot reopen its session and records the new agent session",
+    withStateDir(async () => {
+      const { session } = await continueWith(await endedSession(), {
+        kind: "failed",
+        reason: "Session not found",
+      });
+      const last = session.data().items.at(-1);
+      assert.equal(last?.kind, "notice");
+      assert.match(
+        last?.kind === "notice" ? last.message : "",
+        /could not reopen.*Session not found/,
+      );
+      const archived = replaySessionLog(readFileSync(sessionLogPath("k1"), "utf8"));
+      assert.equal(archived?.agentSessionId, "agent-2");
+    }),
+  );
+});
+
+describe("replaySessionLog continue records", () => {
+  it("keeps the latest agent session id and config values across /clear", () => {
+    const lines = [
+      { type: "session", id: "r1", cwd: "/tmp", command: "agy", args: [], ts: 1 },
+      { type: "agent_session", agentSessionId: "a1", ts: 2 },
+      { type: "config", values: { model: "fast" }, ts: 3 },
+      { type: "user_message", id: "u1", text: "hi", ts: 4 },
+      { type: "clear", ts: 5 },
+      { type: "agent_session", agentSessionId: "a2", ts: 6 },
+      { type: "config", values: { model: "pro" }, ts: 7 },
+    ].map((r) => JSON.stringify(r));
+    const archived = replaySessionLog(`${lines.join("\n")}\n`);
+    assert.equal(archived?.agentSessionId, "a2");
+    assert.deepEqual(archived?.configValues, { model: "pro" });
+    assert.deepEqual(archived?.data.items, []);
+  });
+});
+
+describe("Session steering", () => {
+  /** A session whose adapter is in the middle of a turn. */
+  async function runningSession(id: string, steer?: SteerOutcome | "refuse") {
+    const session = new Session({ id, cwd: "/tmp", command: "agy", args: [], emit: () => {} });
+    const { adapter, calls } = countingAdapter(steer);
+    await session.startAdapter(adapter);
+    await session.sendPrompt("first question");
+    return { session, calls };
+  }
+
+  const userMessages = (session: Session) =>
+    session
+      .data()
+      .items.flatMap((i) =>
+        i.kind === "user_message" ? [{ text: i.text, steered: i.steered }] : [],
+      );
+
+  it(
+    "sends the message into the running turn and logs it as steered",
+    withStateDir(async () => {
+      const { session, calls } = await runningSession("st1", "injected");
+      await session.steerPrompt("use the v2 api");
+      assert.deepEqual(calls.steers, ["use the v2 api"]);
+      assert.deepEqual(userMessages(session), [
+        { text: "first question", steered: undefined },
+        { text: "use the v2 api", steered: true },
+      ]);
+      const replayed = replaySessionLog(readFileSync(sessionLogPath("st1"), "utf8"));
+      assert.equal(
+        replayed?.data.items.some((i) => i.kind === "user_message" && i.steered),
+        true,
+      );
+    }),
+  );
+
+  it(
+    "queues the message when the agent cannot steer",
+    withStateDir(async () => {
+      const { session, calls } = await runningSession("st2");
+      await session.steerPrompt("use the v2 api");
+      assert.deepEqual(calls.steers, []);
+      assert.deepEqual(
+        session.data().queuedPrompts.map((p) => p.text),
+        ["use the v2 api"],
+      );
+    }),
+  );
+
+  it(
+    "sends a normal prompt when the turn ended before the steer arrived",
+    withStateDir(async () => {
+      const { session, calls } = await runningSession("st3", "not_running");
+      await (session as unknown as { handleTurnState(s: "idle"): Promise<void> }).handleTurnState(
+        "idle",
+      );
+      await session.steerPrompt("use the v2 api");
+      assert.deepEqual(calls.steers, []);
+      assert.deepEqual(calls.prompts, ["first question", "use the v2 api"]);
+    }),
+  );
+
+  it(
+    "queues the message with a warning when the agent refuses it",
+    withStateDir(async () => {
+      const { session } = await runningSession("st4", "refuse");
+      await session.steerPrompt("use the v2 api");
+      assert.deepEqual(
+        session.data().queuedPrompts.map((p) => p.text),
+        ["use the v2 api"],
+      );
+      assert.ok(session.data().items.some((i) => i.kind === "notice" && i.severity === "warning"));
+    }),
+  );
+
+  it(
+    "moves a queued prompt into the running turn",
+    withStateDir(async () => {
+      const { session, calls } = await runningSession("st5", "injected");
+      await session.sendPrompt("use the v2 api");
+      const [queued] = session.data().queuedPrompts;
+      await session.steerQueuedPrompt(queued.id);
+      assert.deepEqual(calls.steers, ["use the v2 api"]);
+      assert.deepEqual(session.data().queuedPrompts, []);
+    }),
+  );
+});

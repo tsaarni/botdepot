@@ -1,0 +1,472 @@
+# ACP capabilities: Kiro CLI (`kiro-cli acp`, V3 engine)
+
+What Kiro CLI's ACP server supports, for BotDepot as an ACP client. Launch: `botdepot attach -- kiro-cli acp --agent-engine v3`.
+
+- Read: Kiro CLI 3.7.1 (build `84f7ef46`, 2026-11-28), macOS universal zip from `https://prod.download.cli.kiro.dev/stable/3.7.1/`. The source is closed.
+- Architecture: the Rust `kiro-cli` binary embeds the V3 engine "KAS" (`@kiro/agent` 0.66.145, a Node/Bun bundle). On first V3 start the CLI unpacks it to a runtime dir (`KIRO_RUNTIME_DIR`), then relays ACP stdio to `node_modules/@kiro/agent/dist/server/acp-server.js` (`crates/chat-cli/src/cli/kas_acp_relay`).
+- Method: static reading of the minified bundle (18 MB, no source maps; offsets below are byte offsets into `acp-server.js`) and strings in the Rust binary, plus the Kiro docs (kiro.dev/docs/cli/acp/, kiro.dev/docs/cli/v3/acp-migration/, kiro.dev/docs/cli/agent-harness/, updated 2026-11-24). On 2026-11-29. **[C]** = confirmed in code, **[I]** = inferred.
+- Observed live (logged out only): the Rust relay answers `initialize` itself before login with `loadSession:false`, empty `sessionCapabilities`, `agentInfo {name:"Kiro CLI Agent", version:"3.7.1"}`, and one auth method `kiro-login` ("Run 'kiro-cli login' in a terminal, then reconnect"). Every other method, including unknown ones, returns `-32000 Authentication required` until `kiro-cli login` or `KIRO_API_KEY`. So read capabilities from the `initialize` sent after login; the pre-login answer is a stub.
+
+## Engines
+
+- `kiro-cli acp` starts V3 by default from 3.0.0. It starts v2 when a v2-only flag is given (`--agent`, `--model`, `--effort`, `--trust-all-tools`, `--trust-tools`), for ACP clients Kiro knows need v2, or on systems that cannot run V3. `--agent-engine v2|v3` or the `acp.agentEngine` setting forces one. Both negotiate ACP `protocolVersion: 1`, so the version does not identify the engine.
+- **v2 (legacy, Rust, `chat-cli-v2`)** uses its own `_kiro.dev/*` catalogue instead of standard ACP slash commands: commands are announced with the `_kiro.dev/commands/available` notification, run with `_kiro.dev/commands/execute`, and completed with `_kiro.dev/commands/options`; it has ACP handlers for `clear`, `compact`, and `rewind` with `_kiro.dev/clear/status` and `_kiro.dev/compaction/status` notifications, `_kiro.dev/session/{list,terminate}`, and `_kiro.dev/settings/{list,set}`. BotDepot should not target v2.
+- **V3 (KAS)** is described below. `--auth-method client` makes V3 ask the ACP client for tokens with `_kiro/auth/getAccessToken` instead of using the CLI's login.
+
+## Summary for BotDepot
+
+| Topic | V3 support |
+|---|---|
+| `session/load` | Full replay with `_meta.kiro.replay:true` and per-item `messageId`/`timestamp`; `replayLimit` windows it, `_kiro/session/history` pages back; `noReplay` skips it. Unknown id silently creates an empty session unless `_meta.kiro.requireExisting`. |
+| `session/list`, `session/close`, `session/delete` | Yes (`session/list` has no pagination) |
+| `session/resume` | No |
+| `session/fork` | Yes, fork point by `_meta.kiro.messageId`; no `cursor_update`. The fork is not loaded; call `session/load` |
+| `/clear`, `/compact`, `/rewind` | Not slash commands in V3. Clear = `session/new`; compact = `_kiro/session/compact`; rewind = `session/fork` + `session/load` |
+| `available_commands_update` | Prompts, skills, custom agents, workflows, `goal`; sent as `session/prompt` text |
+| Steering | Yes: `_session/steer`, or a second text-only `session/prompt` during a turn. Reported with `session_info_update` `_meta.kiro.kind` `steering_queued` / `steering_injected` / `steering_cleared` |
+| Usage | No `usage_update`; `session_info_update` kinds `context_usage` (percent) and `session_usage` (credits) |
+| Plans | No `plan` updates |
+| Modes | `vibe` (default), `spec`, `quick-spec`, `bug-fix`, `plan`, `autonomous`, `default-v2`, custom agents |
+| Permissions | `allow_once`, `allow_always`, `reject_once`, `reject_always`, plus `_meta.kiro.consent` scopes |
+| MCP | Client stdio, http, sse servers; `_kiro/mcp/status` notifications |
+
+## 0. Corrections to the migration doc
+
+| Doc claim | Code |
+|---|---|
+| `_kiro/*` methods are listed in `agentCapabilities._meta.kiro.extensionMethods` | [C] Yes. The list is partial: handled methods such as `_kiro/mcp/*`, `_kiro/hooks/*`, `_kiro/checkpoint/*`, `_session/steer` and `_kiro/session/list` are not in it. |
+| `_kiro.dev/commands/execute\|options` removed | [C] The string `_kiro.dev/` does not occur in the bundle. |
+| `/clear` = session/new, `/compact` = `_kiro/session/compact`, `/rewind` = session/fork | [C] KAS has no built-in `/clear`, `/compact` or `/rewind` slash commands. These are client-side mappings in the Rust CLI. KAS provides `_kiro/session/compact` and `session/fork` (with `_meta.kiro.messageId`). |
+| Replay is marked with `_meta.kiro.replay` | [C] `markReplayUpdate` (`MTe`, @15220909): `{...u,_meta:{...,kiro:{...,replay:true}}}`. Advertised as `_meta.kiro.replayMarking:true`. |
+| `noReplay` on session/load | [C] `_meta.kiro.noReplay` skips the history replay, the safety bootstrap and settling replayed prompts. |
+
+---
+
+## 1. initialize
+
+`KiroAgent.initialize` @17716490. The response is built @~17722700:
+
+```js
+return{protocolVersion:e.protocolVersion,              // echoes the client's version; no negotiation
+ agentCapabilities:{loadSession:!0,
+  promptCapabilities:{image:!0,embeddedContext:!0},   // audio not advertised
+  mcpCapabilities:{http:!0,sse:!0},
+  sessionCapabilities:{list:{},close:{},delete:{},fork:{_meta:{kiro:{messageId:!0}}}},  // no resume
+  _meta:{kiro:{checkpoints:!0,sessionList:!0,policyNotifications:!0,strictSessionLoad:!0,
+   autoMoveToBackground:!0,codeReview:u,extensionMethods:[...],
+   sessionSources: remote? ["local","remote"]:["local"],
+   sessionListScopes: remote? ["workspace","user"]:["workspace"],
+   executionTargets: relay? ["local","cloud-sandbox"]:["local"],
+   sourceProviders:bool, sharedModelPicker:!0, replayMarking:!0,
+   autoCompactionThreshold:{min:0,max:80,default:80},          // WSi @465833
+   mcpOAuthClientSecret?:true (if client secretStorage),
+   modelFallbackReporting:!0,
+   diagramRenderFormats?:[...] (if client diagrams),
+   codeIndexAnalysisScopes?:["structural-only"(, "structural-and-analysis")] (flag c2s),
+   logging?:{channels:[...],logDir} }}},
+ authMethods:[{id:"aws-builder-id",name:"AWS Builder ID"},{id:"aws-iam-identity-center",name:"AWS IAM Identity Center"}]}
+```
+[C] There is no `agentInfo` field.
+
+### extensionMethods, every entry [C]
+Always present:
+- `_kiro/knowledge`
+- memory: `_kiro/memory/{list,get,create,update,delete,import,export,getImportPrompt,getSyncStatus,sync}` (`qCr` @7981101)
+- `_kiro/codeIntelligence`
+- `_kiro/environment/start_ssh_session`, `_kiro/environment/get_network_configuration`
+- session: `_kiro/session/{context,compact,recap,export,history,recordRelationship,delete,rename}`
+- jobs: `_kiro/job/{cancel,output,moveToBackground}`
+- `_kiro/config/template`
+- permission presets: `_kiro/permissions/presets/{list,stores,add,remove}`
+- configuration: `_kiro/configuration/getState`, `_kiro/configuration/set`
+- gateway keys: `_kiro/gateway/setKey`, `_kiro/gateway/removeKey`
+- workflows: `_kiro/workflow/{new,invoke,load,inspect,list,pause,cancel,delete,listRecipes,listWatchHandlers,resumeAll,retry,update,resume}` (`s5r` @15330612)
+
+Conditional:
+- when code review is enabled: `_kiro/codeReview/list`, `_kiro/codeReview/get`
+- when providers are configured: `_kiro/sourceProviders/list`, `_kiro/sourceProviders/listResources`
+- with a persistent sandbox source: `_kiro/environment/{create,resume,stop,delete,update}_sandbox`
+- when the client advertises `diagrams`: `_kiro/diagram/render`
+- when the client advertises `secretStorage`: `_kiro/mcp/oauth/setClientSecret`, `_kiro/mcp/oauth/clearClientSecret`
+- with flag `c2s`: `_kiro/codeIntelligence/startBuild`, `_kiro/codeIntelligence/cancelBuild`
+
+### clientCapabilities read
+`resolveCapabilities` (`mUr` @9481371):
+- `fs.readTextFile` and `fs.writeTextFile`: file reads and writes go through ACP `fs/*`. Otherwise KAS uses Node fs.
+- `fs._meta.kiro.{readFile,writeFile,stat,readDirectory,delete}`: KAS uses `_kiro/fs/{read_file,write_file,stat,read_directory,delete}` ext requests. These take precedence over plain `fs/*` (@15522605).
+- `terminal`: commands run through client `terminal/*` only when there is no sandbox and the session does not run jobs (`selectCommandHost` @~15522057: `t.terminal&&!e&&!n?"client":"agent"`). Tool content then includes `{type:"terminal",terminalId}`.
+- `_meta.kiro.*` boolean flags:
+  - `secretStorage`: `_kiro/secret/{get,store,delete}`
+  - `openExternalUrl`: KAS calls `_kiro/openExternalUrl {url}` (used for MCP OAuth)
+  - `knowledge`, `infrastructureSafety`, `c2sViews`
+  - `textSearch` and `findFiles`: `_kiro/search/{text_search,find_files}`
+  - `streamingShellContent`: `_kiro/tools/content_chunk` notifications
+  - `diagrams`, `approveForMeOption` (adds the `approveForMe` config option), `subagentSessions`, `sharedModelPicker`
+  - `mcpApps:{mimeTypes:[...]}`
+- Other `clientCapabilities._meta.kiro` keys read in initialize: `telemetryEnabled`, `telemetry.machineId`, `settings` (startup settings, `terminal.commandTimeoutMs`, `contentCollection`, `infraSafetyMonitor`, `goal`), `specLinks`, `specPhaseCheckpoints`, `requirementsAnalysis`, `userInput` (enables the `_kiro/userInput` request), `helpDocs[]`, `hooks.{enabled,v2}` (`_kiro/hooks/*` callbacks), `mcpElicitation`, and relay host fields.
+- [C] There is no standard ACP `elicitation` capability use. Elicitation goes through `_kiro/mcp/elicitation`.
+- [C] Multiplexed clients share the first `initialize` result (`SharedInitialization` @16841500). Later clients' differing `_meta.kiro` keys are ignored and logged.
+
+---
+
+## 2. Methods
+
+### Client→agent standard methods [C]
+These are wired through the bundled SDK router @304700. KAS implements:
+
+`initialize`, `authenticate`, `session/new`, `session/load`, `session/list`, `session/delete`, `session/fork` (`unstable_forkSession`), `session/close`, `session/set_mode`, `session/set_config_option`, `session/prompt`, `session/cancel` (notification).
+
+Not implemented: `session/resume`, `session/set_model` (the bundled SDK has no set_model route at all), `logout`, `providers/*`, `nes/*`, `document/*`.
+
+- `authenticate` (@17752716): `{methodId}`. Obtains a token from the auth provider and validates `_meta.kiro` on kiro-web. Returns `{}`.
+- `session/delete` returns `{}`.
+- `session/close` (@17749738): stops subagents, cancels the turn, disposes the session. Returns `{}`.
+- `session/set_mode` (@17769804): switches the mode, persists it, broadcasts `config_option_update`, refreshes slash commands. Returns `{}`.
+
+### Client→agent extension methods (`extMethod` @17732707) [C]
+- `_kiro/session/list`: alias of session/list.
+- Everything in the `capabilityHandlers` map (@~17723600):
+  - session: `_kiro/session/{delete,rename,context,compact,recap,export,history,recordRelationship}`
+  - checkpoints: `_kiro/checkpoint/revert`, `_kiro/checkpoint/revertMultiple`
+  - MCP: `_kiro/mcp/{resetServer,getPrompt,getResource}`, `_kiro/mcp/oauth/{setClientSecret,clearClientSecret}`, `_kiro/mcp/identityProvider/{signIn,signOut}`
+  - hooks: `_kiro/hooks/{triggerHook,setEnabled,list}`
+  - `_kiro/powers/list`
+  - specs: `_kiro/spec/{invoke,resolveSession,getTaskStatuses}`
+  - permissions and policy: `_kiro/permissions/{explain,list}`, `_kiro/policy/check`, `_kiro/permissions/presets/*`
+  - `_kiro/account/getUsage`
+  - `_kiro/codeIntelligence(*)`, `_kiro/environment/*`
+  - jobs: `_kiro/job/*`
+  - `_kiro/codeReview/*`, `_kiro/memory/*`, `_kiro/diagram/render`, `_kiro/workflow/*`, `_kiro/sourceProviders/*`
+  - config: `_kiro/config/template`, `_kiro/configuration/{getState,set}`
+  - gateway keys: `_kiro/gateway/{setKey,removeKey}`
+- Handled outside the map:
+  - steering: `_session/steer`, `_session/steer/clear`
+  - `_kiro/configuration/contribute`, `_kiro/knowledge`, `_kiro/safety/getProperties`
+  - `_kiro/sandbox/applyConfig {configId,value}`
+- Unknown methods throw `Error("Unknown ext method: …")`.
+
+Brief shapes:
+- `_kiro/session/rename {sessionId,title,sessionSource?}` → `{success}`
+- `_kiro/session/delete {sessionId,sessionSource?:"local"|"remote"}` → `{success}`
+- `_kiro/session/compact {sessionId,value?:string≤4000}` → `{success}`. The value holds extra instructions. Returns `{success:false}` when a turn, subagent, prompt persistence or compaction is in progress. Emits `summarization_*` session_info updates.
+- `_kiro/session/context {sessionId,subcommand:"show"|"add"|"remove"|"clear",path?,force?}` → `{success,message?,entries?,entry?,removed?,breakdown?}`
+- `_kiro/session/recap {sessionId}` → `{text?}`. Returns `{}` when the session is busy.
+- `_kiro/session/export {sessionId,inline?}` → zip (session.json + messages.jsonl) as `{success,archiveBase64}` or a written path
+- `_kiro/session/history {sessionId,beforeMessageId?,limit?}` → `{updates:SessionUpdate[],hasMore,oldestLoadedMessageId?}`. This pages older history after a windowed load.
+- `_kiro/job/cancel {sessionId, jobId | all:true}` → `{jobs:[{jobId,wasRunning,confirmed}]}`
+- `_kiro/job/output {sessionId,jobId,lines?}` → `{status,lines,…}`
+- `_kiro/job/moveToBackground {sessionId,toolCallId}` → `{outcome,jobId?}`
+- `_kiro/configuration/getState {observer:"connection"|"session"(+sessionId)|"workspace"(+roots)}`
+
+### Client→agent notifications (`extNotification` @17854386) [C]
+- `_kiro/powers/refresh`
+- `_kiro/policy/ignore_files_changed {files[]}`
+- `_kiro/terminal/settings_changed`
+- `_kiro/contentCollection/settings_changed`
+- `_kiro/mcp/toggle {enabled}`
+- `session/cancel`
+
+### Agent→client requests [C]
+- Standard: `session/request_permission`, `fs/read_text_file`, `fs/write_text_file`, `terminal/{create,output,wait_for_exit,kill,release}` (gated by capabilities).
+- Extension requests, via `sendClientExtMethod` (`gg`):
+  - `_kiro/auth/getAccessToken {}` → `{accessToken,expiresAt,profileArn?,authMethod?,provider?}`. Used in `--auth=acp-callback` mode. KAS refreshes 3 minutes before expiry and rejects tokens that are already near expiry.
+  - `_kiro/openExternalUrl {url}`
+  - `_kiro/mcp/elicitation {sessionId,toolCallId,elicitation}` → `{action:"accept"|"decline"|"cancel",content?}`. A failure is treated as cancel.
+  - `_kiro/userInput {sessionId,toolCallId,question,options}` → `{action,answer}`. Requires client `userInput`. Without it, KAS falls back to `session/request_permission` with allow_once options.
+  - `_kiro/secret/{get,store,delete}`
+  - `_kiro/terminal/write {sessionId,terminalId,input}`
+  - `_kiro/hooks/{list,executeHook,sessionStart}` (client hooks)
+  - `_kiro/fs/*`, `_kiro/search/*`
+  - `_kiro/tool/{get_diagnostics,semantic_rename,smart_relocate}`, `_kiro/workspace/{active_file,currently_open_files}` (IDE helpers)
+
+### Agent→client notifications [C]
+- `session/update`
+- Extension notifications:
+  - system and sessions: `_kiro/system/notify {level,message,sessionId?}`, `_kiro/session/notify` (inter-session messages), `_kiro/sessions/changed` (roster)
+  - configuration: `_kiro/configuration/state`
+  - MCP: `_kiro/mcp/status`, `_kiro/mcp/oauthCompleted`, `_kiro/mcp/governance_disabled`
+  - tools and jobs: `_kiro/tools/didChange {sessionId,tags}`, `_kiro/tools/content_chunk`, `_kiro/job/update`
+  - errors and policy: `_kiro/error/rate_limit {sessionId,message}` (on `InsufficientModelCapacityError` or `HighLoadError`), `_kiro/policy/{changed,error}`, `_kiro/governance/state`
+  - custom agents: `_kiro/customAgent/{config_error,not_found}`
+  - hooks: `_kiro/hooks/{didChange,cancel}`
+  - specs: `_kiro/spec/{taskStatusChanged,phaseCheckpoint}`
+  - workflows: `_kiro/workflow/*` events (`run_start`, `node_start`, `node_complete`, `node_failed`, `node_paused`, `paused`, `run_complete`, `loop_iteration`, `steps_queued`, `watch_poll`, `recipes_changed`)
+  - code and knowledge: `_kiro/codeIntelligence/indexStatus`, `_kiro/codeReview/changed`, `_kiro/code_references`, `_kiro/knowledge/indexing{Started,Completed}`
+  - memory: `_kiro/memory/{changed,syncStatus}`
+  - safety and sandbox: `_kiro/safety/{statusChanged,propertiesChanged}`, `_kiro/sandbox/status`
+  - other: `_kiro/c2s/view/changed`, `_kiro/powers/items_changed`, `_kiro/progressive_context/items_changed`, `_kiro/steering/documents_changed`, `_kiro/environment/changed`
+
+---
+
+## 3. Session lifecycle
+
+### session/new (@17753311)
+Params read [C]:
+- `cwd` (absolute), `additionalDirectories`, `mcpServers`.
+- `_meta.kiro` schema (`Aee` @17636132): `modeId` (default `"vibe"`), `modelId`, `effortLevel`, `overrideSessionId`, `shellType`, `idempotent` (create-or-load), `noReplay`, `settings`, `workflow`, `repositories`, `kiroInstanceId`, `kiroSessionId`, `firstMessageWaitMs`, `replayLimit`, `filter.workflowSessions`, `introspectArtifactsPath`, `steering[{name,inclusion,fileMatchPattern,content}]`, `customAgents[]`, `createdReason`, `titleSetByUser`, `isEmptyWorkspace`, `policyPreset[]`, `language`, `nonInteractive`, `shellEnvironment`, `autoCompactionThreshold`, `sessionSource`, `executionTarget`.
+- Errors: a duplicate id with exclusive create gives `InvalidClientError -32600 "Session already exists"`.
+
+Response [C] (@17766483):
+```
+{sessionId, modes:{availableModes,currentModeId}, configOptions,
+ _meta:{...metadata fields, modelId, source:"local", memoryConfig?, repositories?, policyErrors?,
+        kiro:{presetStores,...,sessionRelationships}}}
+```
+There is no `models` field. The model is selected only through configOption `model`.
+
+Built-in modes (`getBuiltinModes` @17628133):
+- `vibe` (Default), `spec`, `quick-spec`, `bug-fix`, `plan`, `autonomous`, `default-v2`
+- plus custom agents (global, workspace, client).
+- Each mode carries `_meta.kiro.{source,resource,welcomeMessage?}`.
+
+configOption ids (`buildConfigOptions` @17631458; all `type:"select"`):
+| id | category | values |
+|---|---|---|
+| `mode` | mode | mode ids |
+| `model` | model | model ids; option `_meta.kiro{rateMultiplier,rateUnit,hasEffort,effortLevels,defaultEffortLevel,thinkingToggleable,defaultThinkingEnabled,isDefaultModel}` |
+| `effortLevel` | thought_level | low/medium/high/xhigh/max (model-dependent) |
+| `thinking` | thinking | on/off (if toggleable) |
+| `memoryReflection` | — | on/off (when memory is configured) |
+| `autopilot` | — | on (Autopilot) / off (Supervised) |
+| `workflowLaunch` | — | when-asked/large-tasks/delegate-all (when offered) |
+| session messaging setting | — | on/off |
+| `codeReviewLaunch` | — | when-asked/before-pr/autofix |
+| `contentCollection` | — | enabled/disabled |
+| `approveForMe` | — | files/on/off (only if client `approveForMeOption`) |
+
+`_kiro/config/template` also returns `outputStyle` (category output_style, `_meta.kiro.promptScoped`): default/proactive/concise/explanatory/learning. `set_config_option` additionally accepts sandbox ids (`sandbox`, `sandboxNetworkMode`, `sandboxFsMode`, `mcpSandboxing`) and `_meta.kiro.mcpServers`, which replaces the client MCP set. The response is `{configOptions}`, and KAS broadcasts `config_option_update`.
+
+### session/load (@17826089)
+- [C] `_meta.kiro.requireExisting:true` (strict): an unknown id gives `SessionNotFoundError -32000`. Without it, loading an unknown id creates an empty session (`session.load.create_uncreated`).
+- [C] Replay (unless `noReplay`) runs before the response returns.
+- [C] Every update is marked `_meta.kiro.replay:true`.
+- [C] What is replayed (`convertMessage` @15227539):
+
+  | Recorded item | Replayed as |
+  |---|---|
+  | user message | `user_message_chunk`: text (or `displayText`), then each image, then documents as `resource{blob,uri:name,mimeType}`. `_meta.kiro{messageId,timestamp,source?:"steer"}` |
+  | assistant message | `agent_message_chunk` |
+  | reasoning | `agent_thought_chunk` |
+  | tool call | `tool_call` |
+  | tool result | `tool_call_update` |
+  | sub-agent start | `tool_call` kind other, "Sub-agent: X", `_meta.kiro.kind:"agent-subtask"` |
+  | sub-agent end | `tool_call_update` |
+  | pending interaction / resolution | `pending_interaction` / `interaction_resolved` |
+  | other recorded events | `turn_start`, `turn_end`, `turn_completion` (usage), `steering_inclusion`, `hook_update`, `summarization_separator`, `summary_message`, `context_usage`, `display_error`, `model_fallback`, `model_routed`, `turn_timing`, `recap`, `suggested_prompts` |
+
+  Sub-execution transcripts are inlined. After the replay KAS sends a `session_usage` update.
+- [C] Not replayed: plan (KAS never emits `plan`), system/agent notes, errors, mode changes.
+- [C] `_meta.kiro.replayLimit:N` windows the replay. The response then carries `_meta.replayWindow{hasMore,remainingOlder,oldestLoadedMessageId}`. Page further with `_kiro/session/history`.
+- [C] After load KAS sends a catch-up burst: `_kiro/mcp/status`, `_kiro/sandbox/status`, powers, `available_commands_update`, steering and hooks lists, running jobs, `queued`/`focus_update`, available tools and models.
+- [C] Response:
+  ```
+  {modes, configOptions,
+   _meta:{agentMode, memoryConfig?,
+          contextUsage{summarizationThreshold,truncationThreshold,usagePercentage?},
+          createdAt, id, lastModifiedAt, title, workspacePaths, source,
+          executionTarget, parentSessionId?, forkedAtMessageId?, createdReason?,
+          repositories?, policyErrors?, replayWindow?,
+          kiro{presetStores, loadTiming?, sessionRelationships}}}
+  ```
+- [C] Client `mcpServers` on a load of an already-resident session are ignored ("resident join keeps the client servers").
+- [I] Not restored: in-flight turns. An abandoned prompt gets a synthesized `turn_start`/`turn_end` with `boundarySource:"recovered"`.
+
+### session/list (@17742834)
+- [C] Params: `cwd?` and `_meta.kiro{sessionSource:"local"|"remote"|"all", listScope:"workspace"|"user"|"both", isEmptyWorkspace, additionalDirectories, filter{subagentOf?, workflowSessions?:"include"|"exclude"}}`.
+- [C] No pagination: `cursor` is ignored and `nextCursor` is never returned. Rows are sorted by `lastModifiedAt` descending.
+- [C] Row: `{sessionId, cwd, title, updatedAt, additionalDirectories?, _meta.kiro{agentMode,createdAt,source,executionTarget,status,parentSessionId?,description?,repositories?,…,sessionRelationships}}`. A degraded remote source adds `_meta.kiro.warnings`.
+
+### session/fork (@17847273)
+- [C] Params: `{sessionId,cwd,additionalDirectories?,mcpServers?,_meta.kiro{messageId?,title?,modeId?,titleSetByUser?,createdReason?}}`.
+- [C] Fork point (`resolveForkPoint` @8520875):
+  - No `messageId`: forks at the last message.
+  - With a `messageId`: KAS truncates through that message. If it is a user prompt, the fork includes that prompt's whole turn, through `turn_end`. Open tool calls are dropped.
+  - Unknown id: error `MESSAGE_NOT_FOUND`.
+- [C] Where a client gets message ids:
+  - replayed `user_message_chunk`/`agent_*` `_meta.kiro.messageId`
+  - live `session_info_update` kind `user_message_id_assigned {userMessageId}`
+  - `turn_end` `messageId`
+- [C] There is no `cursor_update` and no cursor mechanism.
+- [C] Response: `{sessionId, configOptions?, modes?}`. The new session is not loaded; the client must call session/load. The new record carries `parentSessionId` and `forkedAtMessageId`. Snapshots, sub-executions, tool outputs and diagrams are copied. Cloud sessions are refused with `RemoteSessionUnsupportedError`.
+
+### Cancel semantics (@17849048)
+[C] `session/cancel` aborts the turn and the policy authority, and stops subagent jobs. Unread steering is cleared while unread workflow notifications are kept, then the session is re-woken with those notifications. KAS sends `_kiro/hooks/cancel` if client hooks are enabled. The running prompt resolves `{stopReason:"cancelled"}`.
+
+### Errors and locking [C]
+| Error | Code | Notes |
+|---|---|---|
+| `SessionNotFoundError` | -32000 | |
+| `SessionBusyError` | -32002 | |
+| `InvalidParamsError` | -32602 | |
+| `SessionHeldElsewhereError` | -32000 | `data{errorType,retryErrorType:"CLIENT_ERROR"}`, "This session is open in X, which owns its execution…". Another process holds the session lease. |
+| `SignInRequiredError` | -32000 | `data.retryErrorType:"CLIENT_ERROR"` |
+| `ModelRegistryUnavailable` / `ModelRegistryUnauthenticated` / `ModelRegistryAccessDenied` | -32000 | |
+| `McpServersNotReadyError` | -32000 | |
+
+Prompt failure errors carry `data.errorType` and `data.retryErrorType` (`CLIENT_ERROR` or `SERVER_ERROR`).
+
+Prompt `stopReason` values: `end_turn`, `cancelled`, `refusal`, `max_tokens`, `max_turn_requests`.
+
+### Persistence [C]
+- Root: `$KIRO_HOME` (absolute, not home itself) or `~/.kiro`, then `/sessions/`.
+- Layout: `<bucket>/<sessionId>/`, where `<bucket>` is the first 16 hex chars of sha256(sorted normalized workspace paths), or `_global` for no workspace.
+- Files per session: `session.json` (0600), `messages.jsonl`, `sub-executions/<id>.jsonl`, `tool-outputs/`, `diagrams/`, `fitted-images/`. A folder index lives in `~/.kiro/session-index/`.
+- `session.json` fields: `schemaVersion "1.0.0"`, `dataModelVersion 1`, `id`, `title`, `titleSetByUser`, `agentMode`, `workspacePaths`, `createdAt`, `lastModifiedAt`, `modelId`/`modelNamedBy`, `effortLevel`, `thinkingEnabled`, `memoryConfig*`, `disableAutoCompaction`, `ftaEnabled`, `workflowsEnabled`, `specPlanEnabled`, `specWorkflow`, `repositories`, `rootConversationId`, `parentSessionId`, `forkedAtMessageId`, `createdReason`, `executionTarget`, `approveForMe`, `status`, `rootPaths`, `_meta`.
+
+---
+
+## 4. session/update
+
+Emitted kinds [C]: `user_message_chunk`, `agent_message_chunk`, `agent_thought_chunk`, `tool_call`, `tool_call_update`, `available_commands_update`, `current_mode_update`, `config_option_update`, `session_info_update`.
+
+Never emitted: `plan`, `usage_update`, `plan_update`.
+
+`current_mode_update` is sent only for agent-initiated mode transitions. A user `set_mode` produces `config_option_update` instead.
+
+### `session_info_update`
+Built by `wa()` (@15201962). The payload is `_meta.kiro{kind,...}` plus legacy mirror fields. Kinds:
+
+| Kind | Fields / notes |
+|---|---|
+| `turn_start` | |
+| `turn_end` | `{stopReason,stopDetails?,messageId,boundarySource}` |
+| `turn_completion` | `{promptTurnSummaries,elapsedTime,status,requestIds?,throughput?,recoveries?,contextBreakdown?,executionId,turnId}` |
+| `session_usage` | `{credits:[{usage,unit,unitPlural}]}`. Usage is reported in credits, not tokens. |
+| `turn_timing` | `{ttft}` |
+| `context_usage` | `{usagePercentage,breakdown?}`, with legacy `contextUsage{usagePercentage,summarizationThreshold}` |
+| `summarization_started` / `summarization_failed{reason}` / `summarization_completed{conversationSummary,truncated}` / `summarization_separator` / `summary_message{content}` | |
+| `steering_queued` / `steering_injected` / `steering_cleared` | see §8 |
+| `steering_inclusion` | `{steeringDocuments,agentSubtaskId?}` |
+| `user_message_id_assigned` | `{userMessageId}` |
+| `pending_interaction` / `interaction_resolved` | |
+| `hook_update` | |
+| `display_error` | `{message,errorType,retryErrorType?}` |
+| `model_fallback` | `{from,to?,scope?,trigger,reason?}` |
+| `model_routed` | |
+| `queued` | `{activeSessionId}` (waiting for an execution slot) |
+| `recap` | `{text}` |
+| `suggested_prompts` | `{prompts}` |
+| `focus_update` | `{title,description,status}`; also sets the standard `title` |
+| `checkpoint_restore_availability`, `network_configuration`, `repositories_update`, `session_index_update` | |
+
+Unrecognized metadata keys are sent as `_meta.kiro{[key]:value}`.
+
+### available_commands_update [C]
+- Built by `SlashCommandManager` (@16816544). Command shape: `{name,description,input:{hint},_meta.kiro{type,contextQuery?,commandId?,resource?,arguments?}}`.
+- Command sources and their `type`:
+
+  | type | Source | Input hint |
+  |---|---|---|
+  | `steering` | steering docs | |
+  | `custom-agent` | custom agents | "task to delegate" |
+  | `skill` | skills and power skills | |
+  | `workflow` | `workflow-run`, `workflow-resume`, `workflow-status`, `workflow-cancel` (when workflows are on); `goal` (when the `goal` setting is on) | |
+  | `prompt` | prompts from `<ws>/.kiro/prompts/*.md` and `~/.kiro/prompts/*.md`, MCP prompts, bundled prompts | from `$ARGUMENTS` / `${1..10}` |
+
+- [C] No `/clear`, `/compact` or `/help` built-ins.
+- [C] Prompts starting with "/": `parsePromptInvocation` splits name and args (quote-aware). If the name is a prompt-type command and no non-prompt command claims the name, the body is expanded server-side. A `/goal` text launches the goal workflow when enabled.
+- [I] Other `/x` texts go to the model as-is, with the command list as hints.
+
+### Prompt content [C] (`extractContentFromPrompt` @17921881)
+- `text`: joined with newlines.
+- `image`: accepted.
+- `resource` with `blob`: accepted only for pdf, csv, doc, docx, xls, xlsx, html, txt and md mime types.
+- `resource` with `text`: becomes a context item.
+- `resource_link` and `audio`: silently dropped.
+- A prompt with only text resources, or with empty text, returns `end_turn` immediately.
+
+Prompt `_meta.kiro` read: `displayText`, `userMessageTag`, `outputStyle`, `workspaceRoots`, `agentInitiated`, `taskId`, `title`, `inputDocuments`, `visibility`.
+
+---
+
+## 5. Permissions and tool calls
+
+### Tool approval request [C] (@15541231)
+- Options (`buildPermissionOptions`):
+  - `{optionId:"accept",name:"Allow",kind:"allow_once"}`
+  - `always-accept` (allow_always), offered when scopes exist and `askType` is not explicit
+  - `{optionId:"reject",name:"Deny",kind:"reject_once"}`
+  - `always-reject` (reject_always)
+- `toolCall`: `{toolCallId,status:"pending",title,locations?,content?}`.
+- Request `_meta.kiro`: `toolId`, `command`, `agentManagesTrust`, `disclosedContext`, `workflowWatch`, `trustClassifier`, `autoApproval`, `workflowPlan`, `sendMessage`, `createSession`, `consent{…,scopes}`, `consentRound`, `mcpTool{identity{serverName,toolName},annotations?}`.
+- Response `_meta.kiro` read:
+  - `consent{scope:"session"|"launching-session"|"workspace"|"user",resource?,workspaceRoot?}`, used for allow_always and reject_always. The default scope is session.
+  - `rejectionReason` (with reject_once)
+  - `editedCommand`: replaces the command
+  - `fileDecisions`
+- Other approval kinds use only allow_once and reject_once:
+  - `hook_approval`, `hook_ask`
+  - `safety_override`: "Keep blocked" / "Allow anyway"
+  - `turn_approval`: "Accept changes" / "Reject changes"
+  - plan approval
+
+### Tool calls [C]
+- `kind`: read, edit, delete, move, search, fetch, execute, think, switch_mode, other. read/edit/delete/move always carry `locations`.
+- `content`:
+  - edit: `{type:"diff",path,newText,oldText?}`, skipped above 200k chars
+  - client terminal: `{type:"terminal",terminalId}`
+  - otherwise text
+  - up to 5 images
+- `rawInput` and `rawOutput` are capped and truncated.
+- `_meta.kiro` on tool calls: `messageId`, `timestamp`, `executionId`, `turnId`, `toolId`, `serverName`, `agentSubtaskId`, `checkpoint{original,modified,local,fileChanges}`, `reverted`, `trustClassifier`, `trustClassifierApproved`, `movedToJob`, `stopReason`.
+- [C] The string `failureReason` appears only in workflow node state, not on tool calls. Failures are reported as `status:"failed"` with `rawOutput` holding the error message.
+- `user_input` questions are sent as a tool_call with `_meta.kiro{toolId:"user_input",userInputOptions?,userInputReason?}`.
+
+---
+
+## 6. MCP [C]
+- Client `mcpServers` (`parseClientMcpServers` @7898454):
+  - stdio `{name,command,args,env[]}`, http/sse `{type,name,url,headers[]}`.
+  - `type:"acp"` is rejected as unsupported.
+  - A server's `_meta.kiro` may carry extra Kiro mcp.json fields, except command, args, env, url, headers and disabled.
+- Client servers are tier "client" (rank 3) and merge with user, workspace, power (`.kiro/settings/mcp.json`), profile and builtin servers.
+- The client set is applied on create and cold load. On a resident join it is ignored. It can be changed with `set_config_option _meta.kiro.mcpServers`.
+- `_kiro/mcp/status {sessionId,servers[...,_meta.kiro.resource],identityProvider?,accessMode?,registryServers?,…}` is sent on change and after load.
+- OAuth: KAS opens the browser through `_kiro/openExternalUrl`, sends `_kiro/mcp/oauthCompleted` when done, and stores client secrets with `_kiro/mcp/oauth/*` when the client has `secretStorage`.
+- `_kiro/mcp/toggle` enables or disables the MCP subsystem.
+
+---
+
+## 7. Other client-relevant behavior
+- Auth order: host-callback, then `KIRO_API_KEY`, then `--auth=acp-callback` (`_kiro/auth/getAccessToken`), then machine token file, then `tokenPath`, then `~/.aws/sso/cache/kiro-auth-token.json`. When credentials are absent, `session/prompt` fails with `SignInRequiredError`.
+- Subagents run as tool_calls with `agentSubtaskId`. With client `subagentSessions` they are child sessions (`session/list filter.subagentOf`).
+- Background jobs: `_kiro/job/update` notifications and `_kiro/job/*` requests. `autoMoveToBackground` is advertised.
+- Multiple clients can attach. User chunks are echoed to other subscribers, and `_kiro/sessions/changed` reports the session roster.
+- Rate limits: `_kiro/error/rate_limit` plus an error agent_message_chunk.
+
+---
+
+## 8. Steering and mid-turn messages [C]
+
+There are two ways to send a message while a turn runs.
+
+### A. `_session/steer` ext request (@~17751000)
+Not listed in `extensionMethods`, but handled.
+- Params: `{sessionId:string, message:string(non-empty), messageId?:string}`. Errors are plain `Error`s: missing session, unknown session, empty message.
+- A message matching `^\s*\[notification/(info|success|warning|error)\]` is treated as a notification, not a user message.
+- Flow:
+  1. KAS persists a `user` row with `source:"steer"`.
+  2. It appends the message to the session `steeringBuffer`.
+  3. It broadcasts `session_info_update _meta.kiro{kind:"steering_queued",messageId,content,notificationSeverity?}`.
+- Result: `{queued:true,messageId}`, or `{queued:false,messageId,dropped:"epoch_changed"}` when a turn boundary or clear happened during persistence.
+- [I] A steer sent while idle stays buffered for the next turn. It does not start a turn itself.
+
+`_session/steer/clear {sessionId}` → `{cleared:true,messageIds}`. It clears the buffer and emits `steering_cleared{messageIds}`.
+
+### B. A second `session/prompt` during a running turn (promptResident/runAdmittedPrompt @17786939–17801700)
+- The running prompt counts as an "older visible prompt".
+- A new prompt waits until the older one has started execution, then:
+  - **Text only** (no images, documents or context items): `steerIntoRunningTurn`. KAS appends to the steering buffer, emits `steering_queued{messageId,content}`, persists a `source:"steer"` row, and returns `{stopReason:"end_turn"}` immediately. The original prompt's turn continues and later returns its own stopReason.
+  - **With attachments**: KAS aborts the running execution (`abortActiveExecutionsForSessionAndWait`) and the new prompt runs as a fresh turn. The earlier prompt then resolves `cancelled`.
+
+### Injection point and ordering
+- The `LiveSteeringHook` (`iCs` @9262179) drains unread steering at the start of every MODEL_INVOKE. That is after the previous step's tool results and before the next model call, so steering never splits a tool call.
+- At turn end, unread steering loops the turn back through MODEL_INVOKE. The steer is answered in the same turn.
+- Each consumed steer emits `session_info_update kind:"steering_injected"{messageId,content,notificationSeverity?,notification?}`, once per messageId.
+- KAS persists a synthetic user row with `syntheticUserMessageReason:"steering-injection"` and `steeringConsumedIds`.
+- On replay, steered messages show as `user_message_chunk` with `_meta.kiro.source:"steer"`.
+
+### Cancel
+- `session/cancel` clears unread user steers and emits `steering_cleared{messageIds}`. Unread workflow and job notifications are kept and re-woken.
+- If persisting a steer fails before it is read, the steer is withdrawn and `steering_cleared` is emitted.
+- Steering in subagents: injected steers may be forwarded to the parent (`forwardToParent`).

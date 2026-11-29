@@ -1,0 +1,47 @@
+/** Unit tests for file link href and line-range parsing. */
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { parseFileLinkHref, parseLineRange } from "../../../src/web/file-links.ts";
+
+describe("parseFileLinkHref", () => {
+  it("parses file:// URLs with line ranges", () => {
+    assert.deepEqual(parseFileLinkHref("file:///Users/me/app/src/a.ts#L10-L25"), {
+      path: "file:///Users/me/app/src/a.ts",
+      startLine: 10,
+      endLine: 25,
+    });
+  });
+
+  it("parses workspace-relative paths with #L or :line suffixes", () => {
+    assert.deepEqual(parseFileLinkHref("src/web/turns.ts#L42"), {
+      path: "src/web/turns.ts",
+      startLine: 42,
+      endLine: 42,
+    });
+    assert.deepEqual(parseFileLinkHref("src/web/turns.ts:12-20"), {
+      path: "src/web/turns.ts",
+      startLine: 12,
+      endLine: 20,
+    });
+    assert.deepEqual(parseFileLinkHref("~/notes.md"), {
+      path: "~/notes.md",
+    });
+  });
+
+  it("ignores http/https/mailto/anchor and SPA session links", () => {
+    assert.equal(parseFileLinkHref("https://example.com/a.ts#L10"), null);
+    assert.equal(parseFileLinkHref("http://localhost:5173/s/abc"), null);
+    assert.equal(parseFileLinkHref("mailto:test@example.com"), null);
+    assert.equal(parseFileLinkHref("#section-1"), null);
+    assert.equal(parseFileLinkHref("/s/a8f3k2"), null);
+  });
+});
+
+describe("parseLineRange", () => {
+  it("parses single lines and ranges", () => {
+    assert.deepEqual(parseLineRange("15-30"), { startLine: 15, endLine: 30 });
+    assert.deepEqual(parseLineRange("L42"), { startLine: 42, endLine: 42 });
+    assert.deepEqual(parseLineRange(7), { startLine: 7, endLine: 7 });
+    assert.deepEqual(parseLineRange(undefined), {});
+  });
+});

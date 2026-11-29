@@ -1,0 +1,51 @@
+/* Global reset. Component, document, and theme styles live in StyleX. */
+* {
+  box-sizing: border-box;
+}
+/* The app shell never scrolls, so the page must not rubber-band when a scroll reaches it. */
+html,
+body {
+  overscroll-behavior: none;
+}
+body {
+  margin: 0;
+  min-width: 320px;
+}
+button {
+  appearance: none;
+  -webkit-appearance: none;
+}
+/* Dual-theme Shiki syntax tokens: switch dark <-> light instantly without re-fetching. */
+[data-shiki-token] {
+  color: var(--sd, inherit);
+}
+[data-appearance="light"] [data-shiki-token] {
+  color: var(--sl, inherit);
+}
+/* A reply's first and last blocks keep no outer margin: the prose grid does not collapse
+   margins, so they would add to the timeline's own spacing. */
+.prose > :first-child {
+  margin-top: 0;
+}
+.prose > :last-child {
+  margin-bottom: 0;
+}
+pre code {
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+  font-size: inherit;
+  color: inherit;
+}
+/* Reduced motion, once for every component: movement becomes an instant change. StyleX
+   rules live in cascade layers, so these unlayered rules win without !important. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto;
+    animation-duration: 0.01ms;
+    animation-iteration-count: 1;
+    transition-duration: 0.01ms;
+  }
+}

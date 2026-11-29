@@ -1,0 +1,291 @@
+/** `/ws/ui` WebSocket messages and session payloads exchanged between the server and browser UI. */
+import type { ClientOs } from "./ws-agent.ts";
+
+export type SessionStatus =
+  | "connecting"
+  | "idle"
+  | "running"
+  | "waiting_permission"
+  | "disconnected"
+  | "ended"
+  | "error";
+
+export interface ConnectInfo {
+  listen: string;
+  urls: string[];
+  auth: string;
+}
+
+/** An agent the server can launch: a built-in agent or a `config.yaml` `agents` entry. */
+export interface LaunchAgent {
+  /** The `agents.<id>` key. */
+  id: string;
+  name: string;
+  command: string;
+  args: string[];
+}
+
+export interface ConfigOptionChoice {
+  value: string;
+  name: string;
+  description?: string;
+}
+
+export interface ConfigOption {
+  id: string;
+  name: string;
+  category?: string;
+  currentValue: string;
+  options: ConfigOptionChoice[];
+}
+
+/** A slash command the user can type at the start of a prompt. */
+export interface AvailableCommand {
+  name: string;
+  description?: string;
+  /** Hint for the text that follows the command, when it takes input. */
+  inputHint?: string;
+  /** Set for commands BotDepot runs itself instead of sending them to the agent. */
+  builtin?: boolean;
+}
+
+export interface UsageInfo {
+  used: number;
+  size: number;
+}
+
+export interface PermissionOption {
+  optionId: string;
+  name: string;
+  kind?: string;
+}
+
+export interface PermissionRequest {
+  requestId: string;
+  title: string;
+  kind?: string;
+  rawInput?: unknown;
+  options: PermissionOption[];
+}
+
+export interface ToolCallLocation {
+  path: string;
+  line?: number;
+}
+
+export type ToolContentBlock =
+  | { type: "text"; text: string }
+  | { type: "image"; data: string; mimeType: string; uri?: string | null }
+  | { type: "audio"; data: string; mimeType: string }
+  | {
+      type: "resource_link";
+      uri: string;
+      name: string;
+      title?: string | null;
+      mimeType?: string | null;
+    }
+  | {
+      type: "resource";
+      resource: { uri: string; mimeType?: string | null; text?: string; blob?: string };
+    };
+
+export type ToolCallContentItem =
+  | { type: "diff"; path: string; oldText?: string | null; newText: string }
+  | { type: "terminal"; terminalId: string }
+  | { type: "content"; content: ToolContentBlock }
+  | { type: "session"; sessionId?: string };
+
+export interface ToolCallState {
+  toolCallId: string;
+  title: string;
+  kind?: string;
+  status: string;
+  rawInput?: unknown;
+  rawOutput?: unknown;
+  content?: ToolCallContentItem[];
+  locations?: ToolCallLocation[];
+  startedAt?: number;
+  completedAt?: number;
+}
+
+export interface PlanEntry {
+  content: string;
+  status: string;
+  priority?: string;
+}
+
+export interface Plan {
+  id: string;
+  entries: PlanEntry[];
+}
+
+export interface ArtifactDiagnostic {
+  severity: "error" | "warning";
+  code: string;
+  message: string;
+}
+
+export interface ArtifactEntry {
+  kind: string;
+  id: string;
+  caption?: string;
+  rev: number;
+  source: string;
+  compiled?: unknown;
+  diagnostics: ArtifactDiagnostic[];
+  error?: { rev: number; diagnostics: ArtifactDiagnostic[] };
+  updatedAt: number;
+}
+
+export interface CompiledBlock {
+  key: string;
+  index: number;
+  source: string;
+  code: string;
+  format: "mdx" | "md";
+}
+
+export type NoticeSeverity = "info" | "warning" | "error";
+
+export type TimelineItem =
+  | {
+      kind: "user_message";
+      id: string;
+      text: string;
+      timestamp: number;
+      /** Sent into a running turn instead of starting a new one. */
+      steered?: true;
+      /** The agent can fork just before this prompt, so the reply before it offers Rewind. */
+      rewindable?: true;
+    }
+  | { kind: "agent_thought"; id: string; text: string; timestamp: number }
+  | { kind: "agent_message"; id: string; text: string; blocks?: CompiledBlock[]; timestamp: number }
+  | { kind: "tool_call"; id: string; toolCall: ToolCallState; timestamp: number }
+  | {
+      kind: "notice";
+      id: string;
+      severity: NoticeSeverity;
+      message: string;
+      timestamp: number;
+    };
+
+/** What the user can do with this agent; the UI shows or hides those controls by these flags. */
+export interface AgentFeatures {
+  /** The agent accepts a message into a running turn. */
+  canSteer: boolean;
+  /** The agent can reopen one of its earlier sessions (`session/resume` or `session/load`). */
+  canRestore: boolean;
+}
+
+/** Counts and recent context the sessions drawer shows in its hover card. */
+export interface SessionSummary {
+  prompts: number;
+  toolCalls: number;
+  /** The latest user prompt, cut to a few hundred characters. */
+  lastPrompt?: string;
+  /** The display name of the selected model, when the agent offers a model option. */
+  model?: string;
+  usage?: UsageInfo;
+}
+
+export interface SessionInfo {
+  id: string;
+  title: string;
+  /** The absolute working directory on the agent's host. */
+  cwd: string;
+  /** `cwd` as the UI shows it: under the host's home directory it starts with `~`. */
+  displayCwd: string;
+  command: string;
+  args: string[];
+  hostId?: string;
+  hostname?: string;
+  os?: ClientOs;
+  hostCommand?: string;
+  hostArgs?: string[];
+  agentName?: string;
+  features?: AgentFeatures;
+  /** The session this one is a copy of, by id and its title then. */
+  copiedFrom?: { sessionId: string; title: string };
+  /** A copy no agent has been attached to yet; its first agent forks the source's history. */
+  awaitingAgent?: true;
+  status: SessionStatus;
+  createdAt: number;
+  updatedAt: number;
+  /** Sent by the server with each session update; absent on archived session data. */
+  summary?: SessionSummary;
+}
+
+export interface QueuedPrompt {
+  id: string;
+  text: string;
+}
+
+export interface SessionLiveState {
+  configOptions: ConfigOption[];
+  availableCommands: AvailableCommand[];
+  usage?: UsageInfo;
+  queuedPrompts: QueuedPrompt[];
+  permissionRequests: PermissionRequest[];
+  plans: Plan[];
+}
+
+export interface SessionData extends SessionInfo, SessionLiveState {
+  items: TimelineItem[];
+  artifacts: ArtifactEntry[];
+}
+
+export type ServerToUiMessage =
+  /** `launchAgents` is absent when this browser may not launch agents (`listen.launch`). */
+  | { type: "server.info"; connectInfo?: ConnectInfo; launchAgents?: LaunchAgent[] }
+  /** Sent only to the browser that asked for the launch. */
+  | { type: "session.launched"; requestId: string; sessionId: string }
+  | { type: "launch.failed"; requestId: string; error: string }
+  | { type: "session.list"; sessions: SessionInfo[] }
+  | { type: "session.info"; session: SessionInfo }
+  | { type: "session.data"; session: SessionData }
+  | { type: "session.not_found"; sessionId: string }
+  | { type: "session.patch"; sessionId: string; patch: Partial<SessionLiveState> }
+  /** `/clear` started a new agent conversation: drop the timeline, plans, and usage. */
+  | { type: "session.cleared"; sessionId: string }
+  /** A rewind dropped the prompt `itemId` and everything after it, and the plans and usage. */
+  | { type: "session.rewound"; sessionId: string; itemId: string }
+  | { type: "timeline.upsert"; sessionId: string; item: TimelineItem }
+  | { type: "timeline.delta"; sessionId: string; itemId: string; delta: string }
+  | { type: "timeline.block"; sessionId: string; itemId: string; block: CompiledBlock }
+  | { type: "artifact.upsert"; sessionId: string; artifact: ArtifactEntry };
+
+export type UiToServerMessage =
+  | { type: "session.subscribe"; sessionId: string | null }
+  /** Start agent `agentId` on the server host in `cwd` (absolute, or `~`-relative). */
+  | { type: "session.launch"; requestId: string; agentId: string; cwd: string }
+  /**
+   * Continue an ended session, or start a copy's first agent, by launching the configured agent
+   * with the session's command and arguments in its directory on the server host.
+   */
+  | { type: "session.continue"; requestId: string; sessionId: string }
+  /** End the session's agent and keep the session, which can be continued later. */
+  | { type: "session.terminate"; sessionId: string }
+  | { type: "sessions.delete"; sessionIds: string[] }
+  | { type: "sessions.clear_ended" }
+  /** `steer` sends the text into the running turn when the agent can; otherwise it queues. */
+  | { type: "prompt.send"; sessionId: string; text: string; steer?: boolean }
+  /** Move a queued prompt into the running turn. */
+  | { type: "prompt.steer"; sessionId: string; promptId: string }
+  | { type: "prompt.dequeue"; sessionId: string; promptId?: string }
+  | { type: "prompt.cancel"; sessionId: string }
+  /**
+   * Copy the session into a new one named "*title* (copy)": up to the reply `afterItemId`, or up to
+   * the newest finished reply. The copy's first agent forks the source's history.
+   */
+  | { type: "session.copy"; sessionId: string; afterItemId?: string }
+  /** Name the session; the agent's titles no longer replace a name the user gave. */
+  | { type: "session.rename"; sessionId: string; title: string }
+  /** Rewind to the reply before the prompt `itemId`: drop that prompt and everything after it. */
+  | { type: "prompt.rewind"; sessionId: string; itemId: string }
+  | { type: "config.set"; sessionId: string; configId: string; value: string }
+  | {
+      type: "permission.respond";
+      sessionId: string;
+      requestId: string;
+      optionId: string | null;
+    };

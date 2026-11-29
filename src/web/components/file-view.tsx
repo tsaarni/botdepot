@@ -1,0 +1,239 @@
+/** Multi-kind host file renderer: source, Markdown preview, image, PDF, media, directory, and binary. */
+import * as stylex from "@stylexjs/stylex";
+import { memo } from "react";
+import type { FileViewResponse } from "../../protocol/rest-api.ts";
+import { AppIcon } from "../controls/app-icon.tsx";
+import { Button } from "../controls/button.tsx";
+import type { FileTarget } from "../file-links.ts";
+import { PlainMarkdownBlocks } from "../mdx-renderer.tsx";
+import { focus } from "../style/focus.ts";
+import { fontSize, lineHeight, radius, sizes, space, theme } from "../style/theme.stylex.ts";
+import { SourceView } from "./source-view.tsx";
+
+export interface FileViewProps {
+  view: FileViewResponse;
+  highlightStart?: number;
+  highlightEnd?: number;
+  markdownMode?: "preview" | "source";
+  onOpenFile?: (target: FileTarget) => void;
+}
+
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export const FileView = memo(function FileView({
+  view,
+  highlightStart,
+  highlightEnd,
+  markdownMode = "preview",
+  onOpenFile,
+}: FileViewProps) {
+  switch (view.kind) {
+    case "code":
+      return (
+        <>
+          {view.truncated && (
+            <div {...stylex.props(styles.truncationBanner)}>
+              Showing first {view.lines.length} of {view.totalLines} lines.
+            </div>
+          )}
+          <SourceView
+            lines={view.lines}
+            highlightStart={highlightStart}
+            highlightEnd={highlightEnd}
+            autoScrollToHighlight
+          />
+        </>
+      );
+
+    case "markdown":
+      return markdownMode === "preview" ? (
+        <div {...stylex.props(styles.markdownPreview)}>
+          <PlainMarkdownBlocks blocks={view.compiledBlocks} />
+        </div>
+      ) : (
+        <SourceView
+          lines={view.lines}
+          highlightStart={highlightStart}
+          highlightEnd={highlightEnd}
+          autoScrollToHighlight
+        />
+      );
+
+    case "image":
+      return (
+        <div {...stylex.props(styles.mediaWrap)}>
+          <img src={view.rawUrl} alt={view.displayPath} {...stylex.props(styles.image)} />
+        </div>
+      );
+
+    case "pdf":
+      return (
+        <iframe src={view.rawUrl} title={view.displayPath} {...stylex.props(styles.pdfFrame)} />
+      );
+
+    case "media":
+      return (
+        <div {...stylex.props(styles.mediaWrap)}>
+          {view.mimeType.startsWith("audio/") ? (
+            <audio controls src={view.rawUrl} {...stylex.props(styles.audio)}>
+              <track kind="captions" />
+            </audio>
+          ) : (
+            <video controls src={view.rawUrl} {...stylex.props(styles.video)}>
+              <track kind="captions" />
+            </video>
+          )}
+        </div>
+      );
+
+    case "directory":
+      return (
+        <ul {...stylex.props(styles.dirList)}>
+          {view.entries.map((entry) => (
+            <li key={entry.path}>
+              <button
+                type="button"
+                disabled={!onOpenFile}
+                onClick={() => onOpenFile?.({ path: entry.path })}
+                {...stylex.props(styles.dirRow, focus.ring)}
+              >
+                <AppIcon name={entry.isDirectory ? "folder" : "file"} size={14} />
+                <span {...stylex.props(styles.dirName)}>
+                  {entry.name}
+                  {entry.isDirectory ? "/" : ""}
+                </span>
+                {!entry.isDirectory && (
+                  <span {...stylex.props(styles.dirSize)}>{formatBytes(entry.size)}</span>
+                )}
+              </button>
+            </li>
+          ))}
+        </ul>
+      );
+
+    case "binary":
+      return (
+        <div {...stylex.props(styles.binaryCard)}>
+          <div {...stylex.props(styles.binaryTitle)}>{view.displayPath}</div>
+          <div {...stylex.props(styles.binaryMeta)}>
+            {view.mimeType} · {formatBytes(view.size)}
+          </div>
+          <a href={view.rawUrl} download {...stylex.props(styles.downloadLink)}>
+            <Button size="small">Download raw file</Button>
+          </a>
+        </div>
+      );
+  }
+});
+
+const styles = stylex.create({
+  truncationBanner: {
+    paddingBlock: space.xs,
+    paddingInline: space.md,
+    backgroundColor: theme.warningSurface,
+    color: theme.warning,
+    fontSize: fontSize.xs,
+    borderBottomWidth: 1,
+    borderBottomStyle: "solid",
+    borderBottomColor: theme.warningBorder,
+  },
+  markdownPreview: {
+    padding: space.lg,
+  },
+  mediaWrap: {
+    flex: 1,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: space.lg,
+    backgroundColor: theme.surface,
+  },
+  image: {
+    maxWidth: "100%",
+    maxHeight: "100%",
+    objectFit: "contain",
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: theme.border,
+  },
+  pdfFrame: {
+    flex: 1,
+    width: "100%",
+    borderWidth: 0,
+    minHeight: sizes.codeHeight,
+  },
+  audio: {
+    width: "100%",
+  },
+  video: {
+    maxWidth: "100%",
+    maxHeight: "100%",
+  },
+  dirList: {
+    margin: 0,
+    padding: space.sm,
+    listStyle: "none",
+    display: "flex",
+    flexDirection: "column",
+    gap: space.xxs,
+  },
+  dirRow: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.sm,
+    width: "100%",
+    paddingBlock: space.xs,
+    paddingInline: space.sm,
+    borderWidth: 0,
+    borderRadius: radius.sm,
+    backgroundColor: { default: "transparent", ":hover": theme.surfaceHover },
+    color: theme.textBody,
+    fontFamily: theme.mono,
+    fontSize: fontSize.xs,
+    lineHeight: lineHeight.snug,
+    cursor: { default: "pointer", ":disabled": "default" },
+    textAlign: "left",
+  },
+  dirName: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  dirSize: {
+    marginInlineStart: "auto",
+    color: theme.textMuted,
+    fontSize: fontSize.xs,
+    flexShrink: 0,
+  },
+  binaryCard: {
+    margin: space.lg,
+    padding: space.lg,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: theme.border,
+    borderRadius: radius.md,
+    backgroundColor: theme.surface,
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "flex-start",
+    gap: space.sm,
+  },
+  binaryTitle: {
+    fontFamily: theme.mono,
+    fontSize: fontSize.sm,
+    color: theme.text,
+    wordBreak: "break-all",
+  },
+  binaryMeta: {
+    fontSize: fontSize.xs,
+    color: theme.textMuted,
+  },
+  downloadLink: {
+    textDecoration: "none",
+  },
+});

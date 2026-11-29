@@ -1,0 +1,130 @@
+/** The icons the app's own controls use, by name. */
+
+import ArrowDown from "~icons/lucide/arrow-down";
+import Move from "~icons/lucide/arrow-right-left";
+import Send from "~icons/lucide/arrow-up";
+import Bot from "~icons/lucide/bot";
+import Think from "~icons/lucide/brain";
+import Check from "~icons/lucide/check";
+import Down from "~icons/lucide/chevron-down";
+import Previous from "~icons/lucide/chevron-left";
+import Next from "~icons/lucide/chevron-right";
+import CollapseAll from "~icons/lucide/chevrons-down-up";
+import ExpandAll from "~icons/lucide/chevrons-up-down";
+import Todo from "~icons/lucide/circle";
+import Done from "~icons/lucide/circle-check";
+import Pending from "~icons/lucide/circle-dashed";
+import Active from "~icons/lucide/circle-dot";
+import Failed from "~icons/lucide/circle-x";
+import Clock from "~icons/lucide/clock";
+import Copy from "~icons/lucide/copy";
+import Steer from "~icons/lucide/corner-down-right";
+import More from "~icons/lucide/ellipsis";
+import External from "~icons/lucide/external-link";
+import File from "~icons/lucide/file";
+import Page from "~icons/lucide/file-text";
+import Folder from "~icons/lucide/folder";
+import Gauge from "~icons/lucide/gauge";
+import Branch from "~icons/lucide/git-branch";
+import Globe from "~icons/lucide/globe";
+import Note from "~icons/lucide/info";
+import Tip from "~icons/lucide/lightbulb";
+import Prompts from "~icons/lucide/list";
+import Queue from "~icons/lucide/list-plus";
+import Running from "~icons/lucide/loader-circle";
+import Important from "~icons/lucide/message-square-warning";
+import System from "~icons/lucide/monitor";
+import Dark from "~icons/lucide/moon";
+import Caution from "~icons/lucide/octagon-alert";
+import Sessions from "~icons/lucide/panel-left";
+import SessionsClose from "~icons/lucide/panel-left-close";
+import Edit from "~icons/lucide/pencil";
+import Launch from "~icons/lucide/play";
+import Plug from "~icons/lucide/plug";
+import Terminate from "~icons/lucide/power";
+import Refresh from "~icons/lucide/refresh-cw";
+import Rewind from "~icons/lucide/rotate-ccw";
+import Search from "~icons/lucide/search";
+import Mode from "~icons/lucide/shield";
+import Permission from "~icons/lucide/shield-question";
+import Model from "~icons/lucide/sparkles";
+import Stop from "~icons/lucide/square";
+import Terminal from "~icons/lucide/square-terminal";
+import Light from "~icons/lucide/sun";
+import Trash from "~icons/lucide/trash-2";
+import Warning from "~icons/lucide/triangle-alert";
+import Return from "~icons/lucide/undo-2";
+import Offline from "~icons/lucide/wifi-off";
+import Tool from "~icons/lucide/wrench";
+import Close from "~icons/lucide/x";
+import { Icon } from "./icon.tsx";
+
+/** The web app's own interface icons, from Lucide, by name. */
+const appIcons = {
+  active: Active,
+  arrowDown: ArrowDown,
+  arrowUp: Send,
+  bot: Bot,
+  branch: Branch,
+  caution: Caution,
+  check: Check,
+  clock: Clock,
+  close: Close,
+  collapseAll: CollapseAll,
+  copy: Copy,
+  dark: Dark,
+  done: Done,
+  down: Down,
+  edit: Edit,
+  expandAll: ExpandAll,
+  external: External,
+  failed: Failed,
+  file: File,
+  folder: Folder,
+  gauge: Gauge,
+  globe: Globe,
+  important: Important,
+  launch: Launch,
+  light: Light,
+  mode: Mode,
+  model: Model,
+  more: More,
+  move: Move,
+  next: Next,
+  note: Note,
+  offline: Offline,
+  page: Page,
+  pending: Pending,
+  permission: Permission,
+  plug: Plug,
+  previous: Previous,
+  prompts: Prompts,
+  queue: Queue,
+  steer: Steer,
+  refresh: Refresh,
+  return: Return,
+  rewind: Rewind,
+  running: Running,
+  search: Search,
+  send: Send,
+  sessions: Sessions,
+  sessionsClose: SessionsClose,
+  stop: Stop,
+  system: System,
+  terminal: Terminal,
+  think: Think,
+  tip: Tip,
+  todo: Todo,
+  terminate: Terminate,
+  tool: Tool,
+  trash: Trash,
+  warning: Warning,
+};
+
+/** The name of an icon the app's controls use. */
+export type AppIconName = keyof typeof appIcons;
+
+/** One of the app's icons, by name. Interface icons are 14 px in controls and 16 px in headers. */
+export function AppIcon({ name, size = 14 }: { name: AppIconName; size?: number }) {
+  return <Icon icon={appIcons[name]} size={size} />;
+}

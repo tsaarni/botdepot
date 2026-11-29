@@ -1,0 +1,94 @@
+/** End-to-end browser tests for launching an agent from the start screen with directory completion. */
+import { expect, test } from "@playwright/test";
+
+const repoDir = process.cwd();
+
+test("the launch form completes a directory and starts the agent there", async ({ page }) => {
+  await page.goto("/");
+
+  // `scripts/test-server.ts` configures only the mock agent, so it is selected.
+  await expect(page.getByRole("radio", { name: "Mock agent" })).toBeChecked();
+
+  const dir = page.getByRole("combobox", { name: "Project directory" });
+  await dir.fill(`${repoDir}/tests/mo`);
+  await expect(page.getByRole("option", { name: "mock-agent/" })).toBeVisible();
+  await dir.press("Tab");
+  await expect(dir).toHaveValue(`${repoDir}/tests/mock-agent/`);
+
+  await dir.fill(`${repoDir}/`);
+  await dir.press("Enter");
+
+  await expect(page).toHaveURL(/\/s\/[0-9a-f]+$/);
+  await expect(page.getByText("Mock Agent").first()).toBeVisible();
+
+  const composer = page.getByPlaceholder(/Message the agent/i);
+  await composer.fill("hello from a launched agent");
+  await composer.press("Enter");
+  await expect(page.getByText("Echo (instant)")).toBeVisible();
+});
+
+test("the launch form reports a directory that does not exist", async ({ page }) => {
+  await page.goto("/");
+  const dir = page.getByRole("combobox", { name: "Project directory" });
+  await dir.fill(`${repoDir}/no-such-directory`);
+  await page.getByRole("button", { name: "Launch", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Not a directory");
+});
+
+test("a copy of a launched session launches its first agent from a fork", async ({ page }) => {
+  await page.goto("/");
+  const dir = page.getByRole("combobox", { name: "Project directory" });
+  await dir.fill(`${repoDir}/tests/`);
+  await dir.press("Enter");
+  await expect(page.getByText("Mock Agent").first()).toBeVisible();
+
+  // The idle placeholder shows once the agent is ready for prompts.
+  const prompt = page.getByPlaceholder(/Message the agent/i);
+  for (const [n, text] of ["base one", "base two"].entries()) {
+    await prompt.focus();
+    await prompt.fill(text);
+    await prompt.press("Enter");
+    await expect(page.getByText(`Turn ${n + 1} of this conversation.`)).toBeVisible();
+  }
+
+  // Copy from the first reply and open the copy, which has no agent yet.
+  const firstReply = page.locator(".agent-reply").first();
+  await firstReply.hover();
+  await firstReply.getByRole("button", { name: "Copy to a new session" }).click();
+  await page.getByRole("button", { name: "Open sessions" }).click();
+  await page.locator(".session-row").filter({ hasText: "(copy)" }).click();
+  await expect(page.locator(".session-title")).toContainText("(copy)");
+  await page.locator(".dock-hint").getByText("No agent attached yet").click();
+
+  // Launch its agent from the composer: it forks the base after the first turn.
+  await page.getByRole("button", { name: "Launch Mock agent" }).click();
+  await expect(
+    page.getByText("The agent continues from a fork of the copied conversation."),
+  ).toBeVisible();
+  await prompt.focus();
+  await prompt.fill("copy work");
+  await prompt.press("Enter");
+  await expect(page.getByText("Turn 2 of this conversation.")).toBeVisible();
+});
+
+test("terminating a launched agent from the drawer keeps the session to launch again", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const dir = page.getByRole("combobox", { name: "Project directory" });
+  await dir.fill(`${repoDir}/scripts/`);
+  await dir.press("Enter");
+  await expect(page.getByPlaceholder(/Message the agent/i)).toBeVisible();
+
+  await page.getByRole("button", { name: "Open sessions" }).click();
+  const row = page.locator(".session-row", { hasText: "scripts" });
+  await row.hover();
+  await row.getByRole("button", { name: "Terminate agent of scripts" }).click();
+  await expect(page.getByText("The agent was terminated.")).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await page.locator(".dock-hint").getByText("open to continue it").click();
+  await expect(page.getByRole("heading", { name: "Session ended" })).toBeVisible();
+  await page.getByRole("button", { name: "Launch Mock agent" }).click();
+  await expect(page.getByText("Continued the agent's earlier conversation.")).toBeVisible();
+});

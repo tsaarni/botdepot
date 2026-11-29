@@ -1,0 +1,170 @@
+/** Unit tests for host-fs RPC, Shiki highlighting, unified diffs, and safe file viewing. */
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, before, describe, it } from "node:test";
+import { loadSessionFileView, loadSessionRawFile } from "../../../src/server/files.ts";
+import { computeHighlightedDiff, highlightCodeLines } from "../../../src/server/highlight.ts";
+import type { SessionFileProvider } from "../../../src/server/host-rpc.ts";
+import { compileBlock } from "../../../src/server/mdx.ts";
+import {
+  decodeHostRpcResponse,
+  encodeHostRpcResponse,
+  handleHostRpc,
+  hostRead,
+  hostReaddir,
+  hostStat,
+  resolveHostPath,
+} from "../../../src/shared/host-fs.ts";
+
+describe("host-fs RPC", () => {
+  let tmpDir: string;
+
+  before(() => {
+    tmpDir = mkdtempSync(path.join(os.tmpdir(), "botdepot-hostfs-"));
+    writeFileSync(
+      path.join(tmpDir, "hello.ts"),
+      "export const answer = 42;\nexport const ok = true;\n",
+    );
+    writeFileSync(path.join(tmpDir, "readme.md"), "# Title\n\nSome **bold** text.\n");
+    writeFileSync(path.join(tmpDir, "page.html"), "<script>alert(1)</script>");
+    writeFileSync(path.join(tmpDir, "bin.dat"), Buffer.from([0, 1, 2, 3, 0, 255]));
+  });
+
+  after(() => {
+    rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it("resolves file:// URLs and relative paths with displayPath", () => {
+    const rel = resolveHostPath("hello.ts", tmpDir);
+    assert.equal(rel.resolvedPath, path.join(tmpDir, "hello.ts"));
+    assert.equal(rel.displayPath, "hello.ts");
+
+    const fileUrl = resolveHostPath(`file://${path.join(tmpDir, "hello.ts")}`, tmpDir);
+    assert.equal(fileUrl.resolvedPath, path.join(tmpDir, "hello.ts"));
+    assert.equal(fileUrl.displayPath, "hello.ts");
+  });
+
+  it("handles fs.stat, fs.read, fs.readdir, ENOENT, and FILE_TOO_LARGE", () => {
+    const statRes = handleHostRpc(
+      { id: 1, method: "fs.stat", params: { path: "hello.ts" } },
+      tmpDir,
+    );
+    assert.equal(statRes.error, undefined);
+    assert.equal((statRes.result as { isFile: boolean }).isFile, true);
+
+    const tooBig = handleHostRpc(
+      { id: 2, method: "fs.read", params: { path: "hello.ts", maxBytes: 4 } },
+      tmpDir,
+    );
+    assert.equal(tooBig.error?.code, "FILE_TOO_LARGE");
+
+    const missing = handleHostRpc(
+      { id: 3, method: "fs.stat", params: { path: "nope.ts" } },
+      tmpDir,
+    );
+    assert.equal(missing.error?.code, "ENOENT");
+
+    const dirRes = handleHostRpc({ id: 4, method: "fs.readdir", params: { path: "." } }, tmpDir);
+    assert.equal(dirRes.error, undefined);
+    const entries = (dirRes.result as { entries: Array<{ name: string }> }).entries;
+    assert.ok(entries.some((e) => e.name === "hello.ts"));
+  });
+
+  it("encodes fs.read responses as binary frames and non-read responses as JSON text", () => {
+    const readRes = handleHostRpc(
+      { id: 7, method: "fs.read", params: { path: "bin.dat" } },
+      tmpDir,
+    );
+    const encodedBinary = encodeHostRpcResponse(readRes);
+    assert.ok(encodedBinary instanceof Uint8Array);
+
+    const decoded = decodeHostRpcResponse(Buffer.from(encodedBinary), true);
+    assert.equal(decoded.id, 7);
+    assert.equal(decoded.error, undefined);
+    const result = decoded.result as { displayPath: string; size: number; data: Uint8Array };
+    assert.equal(result.displayPath, "bin.dat");
+    assert.equal(result.size, 6);
+    assert.deepEqual([...result.data], [0, 1, 2, 3, 0, 255]);
+
+    const statRes = handleHostRpc(
+      { id: 8, method: "fs.stat", params: { path: "hello.ts" } },
+      tmpDir,
+    );
+    const encodedText = encodeHostRpcResponse(statRes);
+    assert.equal(typeof encodedText, "string");
+    const decodedStat = decodeHostRpcResponse(Buffer.from(encodedText as string, "utf8"), false);
+    assert.equal(decodedStat.id, 8);
+    assert.equal((decodedStat.result as { isFile: boolean }).isFile, true);
+  });
+
+  it("loads code excerpts, plain-markdown previews, directories, binaries, and forces attachment on html", async () => {
+    const provider: SessionFileProvider = {
+      stat: async (p) => hostStat(p, tmpDir),
+      read: async (p, maxBytes) => hostRead(p, tmpDir, maxBytes),
+      readdir: async (p) => hostReaddir(p, tmpDir),
+    };
+
+    const excerpt = await loadSessionFileView("s1", provider, {
+      path: "hello.ts",
+      startLine: 2,
+      endLine: 2,
+    });
+    assert.equal(excerpt.kind, "code");
+    assert.equal(excerpt.language, "typescript");
+    assert.equal(excerpt.lines.length, 1);
+    assert.equal(excerpt.lines[0]?.lineNumber, 2);
+    assert.ok(excerpt.lines[0]?.tokens.some((t) => t.dark && t.light));
+
+    const md = await loadSessionFileView("s1", provider, { path: "readme.md" });
+    assert.equal(md.kind, "markdown");
+    assert.ok(md.compiledBlocks.length >= 1);
+    assert.ok(md.compiledBlocks.every((b) => b.format === "md"));
+
+    const dir = await loadSessionFileView("s1", provider, { path: "." });
+    assert.equal(dir.kind, "directory");
+    assert.ok(dir.entries.length >= 4);
+
+    const bin = await loadSessionFileView("s1", provider, { path: "bin.dat" });
+    assert.equal(bin.kind, "binary");
+
+    const rawHtml = await loadSessionRawFile(provider, "page.html");
+    assert.equal(rawHtml.inlineAllowed, false);
+    assert.equal(rawHtml.mimeType, "application/octet-stream");
+  });
+});
+
+describe("highlightCodeLines & computeHighlightedDiff", () => {
+  it("highlights TypeScript with dual-theme tokens and falls back on unknown langs", async () => {
+    const ts = await highlightCodeLines("const n: number = 1;\n", "ts");
+    assert.equal(ts.language, "typescript");
+    assert.equal(ts.lines.length, 1);
+    assert.ok(ts.lines[0]?.tokens.some((t) => t.content === "const" && t.dark && t.light));
+
+    const unknown = await highlightCodeLines("plain line", "not-a-real-lang-xyz");
+    assert.equal(unknown.language, "text");
+    assert.equal(unknown.lines[0]?.tokens[0]?.content, "plain line");
+  });
+
+  it("computes syntax-highlighted unified diff hunks and stats", async () => {
+    const diff = await computeHighlightedDiff(
+      "src/app.ts",
+      'const a = "old";\nconst b = 2;\n',
+      'const a = "new";\nconst b = 2;\nconst c = 3;\n',
+    );
+    assert.equal(diff.language, "typescript");
+    assert.equal(diff.isNewFile, false);
+    assert.equal(diff.additions, 2);
+    assert.equal(diff.deletions, 1);
+    assert.equal(diff.hunks.length, 1);
+    assert.ok(diff.hunks[0]?.lines.some((l) => l.type === "add" && l.tokens.some((t) => t.dark)));
+  });
+
+  it("highlights fenced code blocks during MDX compilation for SourceView", async () => {
+    const block = await compileBlock("```ts\nconst ok = true;\n```", 0);
+    assert.ok(block.code.includes("data-source-lines"));
+    assert.ok(block.code.includes('"data-language": "typescript"'));
+    assert.ok(block.code.includes("#FF7B72") || block.code.includes("dark"));
+  });
+});

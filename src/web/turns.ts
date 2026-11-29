@@ -1,0 +1,279 @@
+/** Pure view-layer grouping of flat ACP timeline items into conversational turns with foldable steps. */
+import type { TimelineItem, ToolCallState } from "../protocol/ws-ui.ts";
+
+export interface TurnStats {
+  toolCount: number;
+  failedToolCount: number;
+  thoughtCount: number;
+  startTs?: number;
+  endTs?: number;
+  /** Human-readable label of the currently active or most recent step. */
+  activeLabel?: string;
+}
+
+export interface Turn {
+  id: string;
+  userMessage?: Extract<TimelineItem, { kind: "user_message" }>;
+  /** Thoughts, tool calls, and intermediate narration before the final reply. */
+  steps: TimelineItem[];
+  /** The trailing assistant reply after the last tool call, shown prominently outside the fold. */
+  finalMessage?: Extract<TimelineItem, { kind: "agent_message" }>;
+  /** Session or turn notices (info, warning, error), kept visible outside the fold. */
+  notices: Extract<TimelineItem, { kind: "notice" }>[];
+  isActive: boolean;
+  stats: TurnStats;
+}
+
+export type ToolCallTimelineItem = Extract<TimelineItem, { kind: "tool_call" }>;
+
+export type StepGroup =
+  | { kind: "item"; item: TimelineItem }
+  | { kind: "tool_group"; id: string; items: ToolCallTimelineItem[] };
+
+const GROUPABLE_TOOL_KINDS = new Set(["read", "search"]);
+
+function isGroupableToolCall(item: TimelineItem): item is ToolCallTimelineItem {
+  return (
+    item.kind === "tool_call" &&
+    typeof item.toolCall.kind === "string" &&
+    GROUPABLE_TOOL_KINDS.has(item.toolCall.kind)
+  );
+}
+
+/**
+ * Collapse runs of 2+ consecutive `read`/`search` tool calls into a single foldable group.
+ * Single isolated read/search calls and all other tool kinds stay ungrouped.
+ */
+export function groupStepEntries(steps: TimelineItem[]): StepGroup[] {
+  const result: StepGroup[] = [];
+  let run: ToolCallTimelineItem[] = [];
+
+  const flushRun = () => {
+    if (run.length === 1) {
+      result.push({ kind: "item", item: run[0] });
+    } else if (run.length > 1) {
+      result.push({ kind: "tool_group", id: `group-${run[0].id}`, items: run });
+    }
+    run = [];
+  };
+
+  for (const item of steps) {
+    if (isGroupableToolCall(item)) {
+      run.push(item);
+    } else {
+      flushRun();
+      result.push({ kind: "item", item });
+    }
+  }
+  flushRun();
+  return result;
+}
+
+/** Build a compact summary label for a grouped run of `read`/`search` tool calls. */
+export function formatToolGroupSummary(items: ToolCallTimelineItem[]): string {
+  let reads = 0;
+  let searches = 0;
+  for (const item of items) {
+    if (item.toolCall.kind === "read") reads += 1;
+    else if (item.toolCall.kind === "search") searches += 1;
+  }
+  if (reads > 0 && searches === 0) return `Read ${reads} files`;
+  if (searches > 0 && reads === 0) return `${searches} searches`;
+  return `${items.length} read & search calls`;
+}
+
+function sameItems(a: TimelineItem[], b: TimelineItem[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+/**
+ * Reuse previous `Turn` object references for unchanged turns so `React.memo` on `TurnView`
+ * skips settled turns while the trailing active turn streams deltas.
+ */
+export function stabilizeTurns(prev: Turn[], next: Turn[]): Turn[] {
+  if (prev.length === 0) return next;
+  const prevById = new Map<string, Turn>();
+  for (const t of prev) prevById.set(t.id, t);
+
+  let changed = prev.length !== next.length;
+  const out = next.map((turn, idx) => {
+    const old = prevById.get(turn.id);
+    if (
+      old &&
+      old.isActive === turn.isActive &&
+      old.userMessage === turn.userMessage &&
+      old.finalMessage === turn.finalMessage &&
+      sameItems(old.steps, turn.steps) &&
+      sameItems(old.notices, turn.notices)
+    ) {
+      if (prev[idx] !== old) changed = true;
+      return old;
+    }
+    changed = true;
+    return turn;
+  });
+  return changed ? out : prev;
+}
+
+/** Prefer agent-provided `rawInput.toolSummary` (e.g. from `agy`) over generic tool titles. */
+export function toolDisplayTitle(toolCall: ToolCallState): string {
+  if (
+    toolCall.rawInput &&
+    typeof toolCall.rawInput === "object" &&
+    !Array.isArray(toolCall.rawInput)
+  ) {
+    const summary = (toolCall.rawInput as Record<string, unknown>).toolSummary;
+    if (typeof summary === "string" && summary.trim()) {
+      return summary.trim();
+    }
+  }
+  return toolCall.title;
+}
+
+/** The shell command in a tool call's or permission request's raw input, if it has one. */
+export function commandOf(rawInput: unknown): string | undefined {
+  if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) return undefined;
+  const fields = rawInput as Record<string, unknown>;
+  for (const key of ["command", "CommandLine", "cmd"]) {
+    const value = fields[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return undefined;
+}
+
+/** How long ago a time was, in words: "just now", "4m ago", "2h ago", "3d ago". */
+export function formatRelative(ts: number, now: number): string {
+  const sec = Math.max(0, Math.floor((now - ts) / 1000));
+  if (sec < 60) return "just now";
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min}m ago`;
+  const hrs = Math.floor(min / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  return `${Math.floor(hrs / 24)}d ago`;
+}
+
+/**
+ * A message's time under it: how long ago, plus the date and clock time when it was not today,
+ * as in "2d ago · Nov 27, 14:03". Times in another year also name the year.
+ */
+export function messageTimeLabel(ts: number, now: number): string {
+  const relative = formatRelative(ts, now);
+  const date = new Date(ts);
+  const today = new Date(now);
+  if (date.toDateString() === today.toDateString()) return relative;
+  const absolute = date.toLocaleString([], {
+    month: "short",
+    day: "numeric",
+    ...(date.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }),
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return `${relative} · ${absolute}`;
+}
+
+export function formatDuration(ms: number): string {
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const mins = Math.floor(seconds / 60);
+  const rem = seconds % 60;
+  return rem > 0 ? `${mins}m ${rem}s` : `${mins}m`;
+}
+
+/**
+ * Group a flat `TimelineItem[]` stream into turns.
+ * - Each `user_message` begins a new turn.
+ * - `notice` items stay visible outside the fold.
+ * - The trailing `agent_message` (if nothing follows it) is the turn's `finalMessage`.
+ * - Everything else (thoughts, tool calls, and intermediate narration) goes into `steps`.
+ */
+export function groupTimelineIntoTurns(items: TimelineItem[], isSessionBusy: boolean): Turn[] {
+  const rawTurns: Array<{
+    id: string;
+    userMessage?: Extract<TimelineItem, { kind: "user_message" }>;
+    rest: TimelineItem[];
+  }> = [];
+
+  for (const item of items) {
+    if (item.kind === "user_message") {
+      rawTurns.push({ id: item.id, userMessage: item, rest: [] });
+    } else {
+      if (rawTurns.length === 0) {
+        rawTurns.push({ id: `orphan-${item.id}`, rest: [] });
+      }
+      rawTurns[rawTurns.length - 1].rest.push(item);
+    }
+  }
+
+  return rawTurns.map((raw, idx) => {
+    const isActive = isSessionBusy && idx === rawTurns.length - 1;
+    const notices: Extract<TimelineItem, { kind: "notice" }>[] = [];
+    const nonNotices: TimelineItem[] = [];
+
+    for (const item of raw.rest) {
+      if (item.kind === "notice") notices.push(item);
+      else nonNotices.push(item);
+    }
+
+    let finalMessage: Extract<TimelineItem, { kind: "agent_message" }> | undefined;
+    const last = nonNotices[nonNotices.length - 1];
+    if (last && last.kind === "agent_message") {
+      finalMessage = last;
+    }
+
+    const steps = finalMessage ? nonNotices.slice(0, -1) : nonNotices;
+
+    let toolCount = 0;
+    let failedToolCount = 0;
+    let thoughtCount = 0;
+    let activeLabel: string | undefined;
+
+    for (const item of steps) {
+      if (item.kind === "tool_call") {
+        toolCount += 1;
+        if (item.toolCall.status === "failed") failedToolCount += 1;
+        if (item.toolCall.status === "in_progress" || item.toolCall.status === "pending") {
+          activeLabel = toolDisplayTitle(item.toolCall);
+        }
+      } else if (item.kind === "agent_thought") {
+        thoughtCount += 1;
+      }
+    }
+
+    if (isActive && !activeLabel) {
+      const latest = steps[steps.length - 1];
+      if (latest?.kind === "tool_call") {
+        activeLabel = toolDisplayTitle(latest.toolCall);
+      } else if (latest?.kind === "agent_thought") {
+        activeLabel = "Thinking…";
+      } else if (finalMessage) {
+        activeLabel = "Writing response…";
+      } else {
+        activeLabel = "Working…";
+      }
+    }
+
+    const startTs = raw.userMessage?.timestamp ?? steps[0]?.timestamp ?? finalMessage?.timestamp;
+    const endTs = finalMessage?.timestamp ?? steps[steps.length - 1]?.timestamp;
+
+    return {
+      id: raw.id,
+      userMessage: raw.userMessage,
+      steps,
+      finalMessage,
+      notices,
+      isActive,
+      stats: {
+        toolCount,
+        failedToolCount,
+        thoughtCount,
+        startTs,
+        endTs,
+        activeLabel,
+      },
+    };
+  });
+}

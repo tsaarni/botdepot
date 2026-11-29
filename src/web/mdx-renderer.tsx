@@ -1,0 +1,585 @@
+/** Progressive MDX + Markdown assistant renderer with breakout grid and live `<Diagram />`. */
+import { runSync } from "@mdx-js/mdx";
+import * as stylex from "@stylexjs/stylex";
+import {
+  Component,
+  type ComponentProps,
+  createContext,
+  type ErrorInfo,
+  memo,
+  type ReactNode,
+  useContext,
+  useMemo,
+  useState,
+} from "react";
+import * as jsxRuntime from "react/jsx-runtime";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import type { CompiledDiagram } from "../diagram/drawing.ts";
+import type { HighlightedLine } from "../protocol/rest-api.ts";
+import type { CompiledBlock } from "../protocol/ws-ui.ts";
+import { splitMarkdownBlocks } from "../shared/blocks.ts";
+import { useArtifact } from "./artifact-store.ts";
+import { Columns, Panel } from "./components/alternatives.tsx";
+import { Excerpt } from "./components/excerpt.tsx";
+import { FileTree } from "./components/file-tree.tsx";
+import { SourceView } from "./components/source-view.tsx";
+import { IconAction } from "./controls/icon-action.tsx";
+import { DiagramFigure, Step } from "./diagram/diagram.tsx";
+import { parseFileLinkHref, useFileViewer } from "./file-viewer-context.tsx";
+import { Blockquote } from "./prose/blockquote.tsx";
+import { Breakout } from "./prose/breakout.tsx";
+import type { Breakout as FlowBreakout } from "./prose/flow.tsx";
+import { styled } from "./style/styled.ts";
+import {
+  fontSize,
+  fontWeight,
+  letterSpacing,
+  lineHeight,
+  radius,
+  sizes,
+  space,
+  theme,
+} from "./style/theme.stylex.ts";
+
+interface DiagramSlotProps {
+  id: string;
+  caption?: string;
+  build?: boolean;
+  debug?: boolean;
+  children?: ReactNode;
+}
+
+const StreamingContext = createContext(false);
+
+function isCompiledDiagram(value: unknown): value is CompiledDiagram {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "viewBox" in value &&
+    "nodes" in value &&
+    Array.isArray((value as CompiledDiagram).nodes)
+  );
+}
+
+const emptyFailedDiagram: CompiledDiagram = {
+  ok: false,
+  viewBox: { x: 0, y: 0, width: 0, height: 0 },
+  nodes: [],
+  edges: [],
+  enclosures: [],
+  frames: [],
+  legend: [],
+  diagnostics: [],
+  groups: {},
+  icons: {},
+};
+
+function DiagramSlot({ id, caption, build, debug, children }: DiagramSlotProps) {
+  const isStreaming = useContext(StreamingContext);
+  const entry = useArtifact("diagram", id);
+
+  if (!entry) {
+    return (
+      <div {...stylex.props(styles.placeholder)}>
+        {isStreaming
+          ? `Waiting for diagram "${id}"…`
+          : `Diagram "${id}" was not submitted in this session.`}
+      </div>
+    );
+  }
+
+  const revLabel = `rev ${entry.error ? `${entry.rev} (failed rev ${entry.error.rev})` : entry.rev}`;
+  const activeDiagnostics = entry.error ? entry.error.diagnostics : entry.diagnostics;
+  const displayCaption = caption ?? entry.caption;
+
+  return (
+    <WideBlock>
+      {isCompiledDiagram(entry.compiled) ? (
+        <DiagramFigure
+          drawing={entry.compiled}
+          id={entry.id}
+          caption={displayCaption}
+          revLabel={revLabel}
+          build={build}
+          debug={debug}
+          stale={Boolean(entry.error)}
+          diagnostics={activeDiagnostics}
+        >
+          {children}
+        </DiagramFigure>
+      ) : (
+        <DiagramFigure
+          drawing={emptyFailedDiagram}
+          id={entry.id}
+          caption={displayCaption}
+          revLabel={revLabel}
+          diagnostics={activeDiagnostics}
+        />
+      )}
+    </WideBlock>
+  );
+}
+
+/** True inside a tab or column panel, whose container already sizes and spaces the block. */
+const NestedBlockContext = createContext(false);
+
+/**
+ * A wide block in the reply: it sits on the breakout track and snaps its width with `Breakout`.
+ * Inside a tab or column panel it fills the panel instead, directly under the tab strip.
+ */
+function WideBlock({ children }: { children: ReactNode }) {
+  const nested = useContext(NestedBlockContext);
+  if (nested) return <div {...stylex.props(styles.nested)}>{children}</div>;
+  return (
+    <div {...stylex.props(styles.breakout)}>
+      <Breakout>{children}</Breakout>
+    </div>
+  );
+}
+
+function ProseLink({ href, children, ...rest }: ComponentProps<"a">) {
+  const viewer = useFileViewer();
+  const fileTarget = parseFileLinkHref(href);
+
+  if (fileTarget && viewer) {
+    return (
+      <a
+        {...rest}
+        href={href}
+        onClick={(ev) => {
+          if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+          ev.preventDefault();
+          viewer.openFile(fileTarget);
+        }}
+        {...stylex.props(styles.a)}
+      >
+        {children}
+      </a>
+    );
+  }
+
+  return (
+    <a {...rest} href={href} target="_blank" rel="noreferrer" {...stylex.props(styles.a)}>
+      {children}
+    </a>
+  );
+}
+
+interface FencedPreProps extends ComponentProps<"pre"> {
+  "data-language"?: string;
+  "data-source-lines"?: string;
+  "data-raw-code"?: string;
+}
+
+function FencedCodeBlock({
+  "data-language": language,
+  "data-source-lines": sourceLinesJson,
+  "data-raw-code": rawCode,
+  children,
+  ...rest
+}: FencedPreProps) {
+  const [copied, setCopied] = useState(false);
+
+  const lines = useMemo<HighlightedLine[] | null>(() => {
+    if (!sourceLinesJson) return null;
+    try {
+      return JSON.parse(sourceLinesJson) as HighlightedLine[];
+    } catch {
+      return null;
+    }
+  }, [sourceLinesJson]);
+
+  if (!lines) {
+    return (
+      <WideBlock>
+        <pre {...rest} {...stylex.props(styles.pre)}>
+          {children}
+        </pre>
+      </WideBlock>
+    );
+  }
+
+  function handleCopy() {
+    if (!rawCode) return;
+    void navigator.clipboard?.writeText(rawCode).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    });
+  }
+
+  return (
+    <WideBlock>
+      <div {...styled("code-block", styles.codeCard)}>
+        <div {...stylex.props(styles.codeCardHeader)}>
+          <span {...stylex.props(styles.codeCardLang)}>
+            {language && language !== "text" ? language : "text"}
+          </span>
+          {rawCode && (
+            <IconAction
+              icon={copied ? "check" : "copy"}
+              label={copied ? "Copied" : "Copy code"}
+              onClick={handleCopy}
+            />
+          )}
+        </div>
+        <div {...stylex.props(styles.codeCardBody)}>
+          <SourceView lines={lines} showLineNumbers={false} />
+        </div>
+      </div>
+    </WideBlock>
+  );
+}
+
+function ProseTable(props: ComponentProps<"table">) {
+  return (
+    <WideBlock>
+      <div {...stylex.props(styles.tableWrap)}>
+        <table {...props} {...stylex.props(styles.table)} />
+      </div>
+    </WideBlock>
+  );
+}
+
+function BreakoutExcerpt(props: ComponentProps<typeof Excerpt>) {
+  return (
+    <WideBlock>
+      <Excerpt {...props} />
+    </WideBlock>
+  );
+}
+
+function BreakoutFileTree(props: ComponentProps<typeof FileTree>) {
+  return (
+    <WideBlock>
+      <FileTree {...props} />
+    </WideBlock>
+  );
+}
+
+function BreakoutColumns(props: ComponentProps<typeof Columns>) {
+  return (
+    <WideBlock>
+      <NestedBlockContext value={true}>
+        <Columns {...props} />
+      </NestedBlockContext>
+    </WideBlock>
+  );
+}
+
+function ProseBlockquote(props: ComponentProps<typeof Blockquote>) {
+  return (
+    <div {...stylex.props(styles.textBlock)}>
+      <Blockquote {...props} />
+    </div>
+  );
+}
+
+/** Flow (in column panels) lets blocks with this flag use the full panel width. */
+for (const wide of [DiagramSlot, FencedCodeBlock, ProseTable, BreakoutExcerpt, BreakoutFileTree]) {
+  (wide as typeof wide & FlowBreakout).breakout = true;
+}
+
+const proseComponents = {
+  h1: (props: ComponentProps<"h1">) => <h1 {...props} {...stylex.props(styles.h1)} />,
+  h2: (props: ComponentProps<"h2">) => <h2 {...props} {...stylex.props(styles.h2)} />,
+  h3: (props: ComponentProps<"h3">) => <h3 {...props} {...stylex.props(styles.h3)} />,
+  h4: (props: ComponentProps<"h4">) => <h4 {...props} {...stylex.props(styles.h3)} />,
+  h5: (props: ComponentProps<"h5">) => <h5 {...props} {...stylex.props(styles.h3)} />,
+  h6: (props: ComponentProps<"h6">) => <h6 {...props} {...stylex.props(styles.h3)} />,
+  hr: (props: ComponentProps<"hr">) => <hr {...props} {...stylex.props(styles.hr)} />,
+  p: (props: ComponentProps<"p">) => <p {...props} {...stylex.props(styles.p)} />,
+  a: ProseLink,
+  ul: (props: ComponentProps<"ul">) => <ul {...props} {...stylex.props(styles.list)} />,
+  ol: (props: ComponentProps<"ol">) => <ol {...props} {...stylex.props(styles.list)} />,
+  blockquote: ProseBlockquote,
+  code: (props: ComponentProps<"code">) => <code {...props} {...stylex.props(styles.code)} />,
+  pre: FencedCodeBlock,
+  table: ProseTable,
+  th: (props: ComponentProps<"th">) => <th {...props} {...stylex.props(styles.th)} />,
+  td: (props: ComponentProps<"td">) => <td {...props} {...stylex.props(styles.td)} />,
+};
+
+const mdxComponents = {
+  ...proseComponents,
+  Diagram: DiagramSlot,
+  Step,
+  Excerpt: BreakoutExcerpt,
+  FileTree: BreakoutFileTree,
+  Columns: BreakoutColumns,
+  Panel,
+};
+
+class BlockErrorBoundary extends Component<
+  { fallback: string; children: ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidCatch(_err: Error, _info: ErrorInfo): void {
+    // Fallback renders the raw Markdown block cleanly.
+  }
+
+  render(): ReactNode {
+    if (this.state.hasError) {
+      return (
+        <Markdown remarkPlugins={[remarkGfm]} components={proseComponents}>
+          {this.props.fallback}
+        </Markdown>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+const CompiledMdxBlock = memo(function CompiledMdxBlock({
+  block,
+  plainOnly = false,
+}: {
+  block: CompiledBlock;
+  plainOnly?: boolean;
+}) {
+  const Content = useMemo(() => {
+    try {
+      const mod = runSync(block.code, { ...jsxRuntime, baseUrl: import.meta.url });
+      return mod.default;
+    } catch {
+      return null;
+    }
+  }, [block.code]);
+
+  if (!Content) {
+    return (
+      <Markdown remarkPlugins={[remarkGfm]} components={proseComponents}>
+        {block.source}
+      </Markdown>
+    );
+  }
+
+  return (
+    <BlockErrorBoundary fallback={block.source}>
+      <Content components={plainOnly ? proseComponents : mdxComponents} />
+    </BlockErrorBoundary>
+  );
+});
+
+/** Render precompiled plain-Markdown blocks (used for safe `.md`/`.mdx` preview in `FileDrawer`). */
+export const PlainMarkdownBlocks = memo(function PlainMarkdownBlocks({
+  blocks,
+}: {
+  blocks: CompiledBlock[];
+}) {
+  return (
+    <div {...styled("prose", styles.prose)}>
+      {blocks.map((block) => (
+        <CompiledMdxBlock key={block.key} block={block} plainOnly />
+      ))}
+    </div>
+  );
+});
+
+export const AssistantMessage = memo(function AssistantMessage({
+  text,
+  blocks,
+  isStreaming,
+}: {
+  text: string;
+  blocks?: CompiledBlock[];
+  isStreaming: boolean;
+}) {
+  const compiled = blocks ?? [];
+  const rawBlocks = useMemo(() => splitMarkdownBlocks(text), [text]);
+  const trailingText = useMemo(() => {
+    if (compiled.length >= rawBlocks.length) return "";
+    return rawBlocks.slice(compiled.length).join("\n\n");
+  }, [compiled.length, rawBlocks]);
+
+  return (
+    <StreamingContext value={isStreaming}>
+      <div {...styled("prose", styles.prose)}>
+        {compiled.map((block) => (
+          <CompiledMdxBlock key={block.key} block={block} />
+        ))}
+        {trailingText && (
+          <Markdown remarkPlugins={[remarkGfm]} components={proseComponents}>
+            {trailingText}
+          </Markdown>
+        )}
+      </div>
+    </StreamingContext>
+  );
+});
+
+const styles = stylex.create({
+  prose: {
+    display: "grid",
+    gridTemplateColumns: `[text-start] min(100%, ${sizes.textWidth}) [text-end] minmax(0, 1fr) [wide-end]`,
+    color: theme.textBody,
+    fontSize: fontSize.reading,
+    lineHeight: lineHeight.relaxed,
+    overflowWrap: "break-word",
+    minWidth: 0,
+  },
+  breakout: {
+    gridColumn: "text-start / wide-end",
+    minWidth: 0,
+    marginBlock: space.md,
+  },
+  nested: {
+    minWidth: 0,
+    marginTop: space.sm,
+  },
+  textBlock: {
+    gridColumn: "text-start / text-end",
+    minWidth: 0,
+  },
+  h1: {
+    gridColumn: "text-start / text-end",
+    marginBlock: `${space.xl} ${space.sm}`,
+    color: theme.text,
+    fontSize: fontSize.xl,
+    fontWeight: fontWeight.semibold,
+    lineHeight: lineHeight.snug,
+    letterSpacing: letterSpacing.tight,
+  },
+  h2: {
+    gridColumn: "text-start / text-end",
+    marginBlock: `${space.xl} ${space.sm}`,
+    color: theme.text,
+    fontSize: fontSize.lg,
+    fontWeight: fontWeight.semibold,
+    lineHeight: lineHeight.snug,
+    letterSpacing: letterSpacing.snug,
+  },
+  h3: {
+    gridColumn: "text-start / text-end",
+    marginBlock: `${space.lg} ${space.xs}`,
+    color: theme.text,
+    fontSize: fontSize.reading,
+    fontWeight: fontWeight.semibold,
+    lineHeight: lineHeight.snug,
+  },
+  /** A thematic break: a hairline across the text column, never an auto-placed grid item. */
+  hr: {
+    gridColumn: "text-start / text-end",
+    width: "100%",
+    marginBlock: `${space.sm} ${space.lg}`,
+    borderWidth: 0,
+    borderTopWidth: 1,
+    borderTopStyle: "solid",
+    borderTopColor: theme.border,
+  },
+  p: {
+    gridColumn: "text-start / text-end",
+    marginBlock: `0 ${space.md}`,
+  },
+  a: {
+    color: theme.accentStrong,
+    textDecoration: { default: "none", ":hover": "underline" },
+  },
+  /** Nested lists indent by one bullet, so deep items keep most of the column. */
+  list: {
+    gridColumn: "text-start / text-end",
+    marginBlock: `0 ${space.md}`,
+    paddingInlineStart: space.lg,
+  },
+  code: {
+    fontFamily: theme.mono,
+    fontSize: "0.875em",
+    backgroundColor: theme.surfaceRaised,
+    color: theme.text,
+    paddingBlock: 0,
+    paddingInline: space.xs,
+    borderRadius: radius.sm,
+  },
+  pre: {
+    margin: 0,
+    backgroundColor: theme.surface,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: theme.border,
+    borderRadius: radius.lg,
+    padding: space.md,
+    overflowX: "auto",
+    fontFamily: theme.mono,
+    fontSize: fontSize.xs,
+    lineHeight: lineHeight.normal,
+    minWidth: 0,
+  },
+  codeCard: {
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: theme.border,
+    borderRadius: radius.lg,
+    backgroundColor: theme.surface,
+    overflow: "hidden",
+    minWidth: 0,
+  },
+  codeCardHeader: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space.sm,
+    paddingBlock: space.xs,
+    paddingInline: `${space.md} ${space.xs}`,
+    backgroundColor: theme.surfaceRaised,
+    borderBottomWidth: 1,
+    borderBottomStyle: "solid",
+    borderBottomColor: theme.border,
+  },
+  codeCardLang: {
+    fontFamily: theme.mono,
+    fontSize: fontSize.xs,
+    color: theme.textMuted,
+  },
+  codeCardBody: {
+    backgroundColor: theme.canvas,
+  },
+  tableWrap: {
+    overflowX: "auto",
+    minWidth: 0,
+  },
+  table: {
+    borderCollapse: "collapse",
+    width: "100%",
+    fontSize: fontSize.sm,
+    lineHeight: lineHeight.normal,
+    fontVariantNumeric: "tabular-nums",
+  },
+  th: {
+    borderBottomWidth: 1,
+    borderBottomStyle: "solid",
+    borderBottomColor: theme.borderStrong,
+    color: theme.text,
+    fontWeight: fontWeight.semibold,
+    paddingBlock: space.sm,
+    paddingInline: space.md,
+    textAlign: "left",
+    whiteSpace: "nowrap",
+  },
+  td: {
+    borderBottomWidth: 1,
+    borderBottomStyle: "solid",
+    borderBottomColor: theme.border,
+    paddingBlock: space.sm,
+    paddingInline: space.md,
+    textAlign: "left",
+    verticalAlign: "top",
+  },
+  placeholder: {
+    gridColumn: "text-start / text-end",
+    marginBlock: space.md,
+    paddingBlock: space.md,
+    paddingInline: space.lg,
+    borderWidth: 1,
+    borderStyle: "dashed",
+    borderColor: theme.border,
+    borderRadius: radius.lg,
+    color: theme.textMuted,
+    fontSize: fontSize.sm,
+  },
+});

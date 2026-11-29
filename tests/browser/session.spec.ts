@@ -1,0 +1,786 @@
+/** End-to-end browser tests against the mock agent: replies, traces, permissions, steering, slash commands, continuing, the turn rail, and the drawer. */
+import type { ChildProcess } from "node:child_process";
+import path from "node:path";
+import { expect, test } from "@playwright/test";
+import { attachMockAgent, UiClient } from "../mock-agent/presets.ts";
+
+/** This run's test server config dir, where `attach` finds its `server.json` (see `scripts/test-server.ts`). */
+const testConfigDir = path.join(
+  process.cwd(),
+  ".cache",
+  "test-run",
+  process.env.BOTDEPOT_TEST_PORT ?? "",
+  "config",
+);
+
+/** Run `botdepot attach` with the mock agent; `attachArgs` go before `--`, `agentArgs` after the agent command. */
+function attach(attachArgs: string[] = [], agentArgs: string[] = []) {
+  return attachMockAgent({ configDir: testConfigDir, attachArgs, agentArgs });
+}
+
+test("streams mock replies, folds work trace, handles permissions, and switches theme", async ({
+  page,
+}) => {
+  const { url, child } = await attach();
+  try {
+    await page.goto(url);
+
+    await expect(page.getByText("Mock Agent").first()).toBeVisible();
+
+    const composer = page.getByPlaceholder(/Message the agent/i);
+    await composer.fill("hello world");
+    await composer.press("Enter");
+
+    await expect(page.getByText("Echo (instant)")).toBeVisible();
+    await expect(page.getByText("hello world").last()).toBeVisible();
+
+    // Work trace is folded by default and expands on click to reveal tool calls.
+    const traceToggle = page.getByRole("button", { name: /1 tool call/i });
+    await expect(traceToggle).toBeVisible();
+    await expect(page.getByText("Inspect workspace")).not.toBeVisible();
+    await traceToggle.click();
+    await expect(page.getByText("Inspect workspace")).toBeVisible();
+
+    // Trigger a permission request and approve it.
+    // Enter first completes the command, which takes an optional argument, then sends it.
+    await composer.fill("/permission");
+    await composer.press("Enter");
+    await composer.press("Enter");
+    await expect(page.getByRole("alert")).toContainText("Run mock command: echo hello");
+    await page.getByRole("button", { name: "Allow once" }).click();
+    await expect(page.getByRole("alert")).toBeHidden();
+    await expect(page.getByText(/Permission outcome/)).toBeVisible();
+    const traceToggles = page.getByRole("button", { name: /1 tool call/i });
+
+    // Trigger file excerpt, prose file link, and rich diff tool_call card.
+    await composer.fill("/diff");
+    await composer.press("Enter");
+    await expect(page.getByText("File & Diff Demo")).toBeVisible();
+    await expect(page.getByText("Package header")).toBeVisible();
+
+    // Wait for the turn to settle, expand its work trace, and verify the inline diff renders.
+    await expect(traceToggles).toHaveCount(2);
+    await traceToggles.last().click();
+    await page.getByRole("button", { name: /Update package version.*completed/i }).click();
+    await expect(page.getByText("+1", { exact: true })).toBeVisible();
+    await expect(page.getByText("-1", { exact: true })).toBeVisible();
+
+    // Click the prose link to DESIGN.md to open the right-side FileDrawer.
+    await page.getByRole("link", { name: "DESIGN.md" }).click();
+    const drawer = page.getByRole("complementary", { name: /File viewer: DESIGN\.md/i });
+    await expect(drawer).toBeVisible();
+    await drawer.getByRole("button", { name: "Preview" }).click();
+    await expect(drawer.getByRole("heading", { name: "BotDepot Design" })).toBeVisible();
+    await drawer.getByRole("button", { name: "Close file viewer" }).click();
+    await expect(drawer).toBeHidden();
+
+    // Trigger FileTree, alert blockquote, and Columns components demo.
+    await composer.fill("/markdown");
+    await composer.press("Enter");
+    await expect(page.getByRole("heading", { name: "Components Demo", exact: true })).toBeVisible();
+    await expect(page.getByRole("note")).toContainText("Vendored alert callout from yapparatus.");
+    await expect(page.locator(".file-tree")).toBeVisible();
+    await expect(page.locator(".file-tree")).toContainText("server/");
+    await expect(page.locator(".file-tree")).toContainText("backend handlers");
+    await expect(page.locator(".file-tree")).toContainText("mdx.ts");
+
+    // Columns shows both panels side by side, each named by its label.
+    await expect(page.getByRole("region", { name: "Before", exact: true })).toContainText(
+      "await db.get(id)",
+    );
+    await expect(page.getByRole("region", { name: "After", exact: true })).toContainText(
+      "await cache.get(id)",
+    );
+
+    // Cycle System -> Light -> Dark theme on the document root.
+    const toLight = page.getByRole("button", { name: /Switch to Light/i });
+    await toLight.click();
+    await expect(page.locator("html")).toHaveAttribute("data-appearance", "light");
+    const toDark = page.getByRole("button", { name: /Switch to Dark/i });
+    await expect(toDark).toBeVisible();
+    await toDark.click();
+    await expect(page.locator("html")).toHaveAttribute("data-appearance", "dark");
+    await expect(page.getByRole("button", { name: /Switch to System/i })).toBeVisible();
+  } finally {
+    if (!child.killed) child.kill("SIGTERM");
+  }
+});
+
+test("dock hides the composer behind a hint, opens on a click, typing, and focus, and never covers the end", async ({
+  page,
+}) => {
+  const { url, child } = await attach();
+  try {
+    await page.goto(url);
+    await expect(page.getByText("Mock Agent").first()).toBeVisible();
+
+    const panel = page.locator(".dock-panel");
+    const hint = page.locator(".dock-hint");
+    const prompt = page.getByRole("combobox", { name: "Prompt" });
+    await page.mouse.move(400, 200);
+    await expect(panel).toHaveAttribute("data-open", "false");
+    await expect(hint).toContainText("Message the agent");
+
+    // Typing outside a text field opens the dock and types into the prompt.
+    await page.keyboard.press("h");
+    await expect(panel).toHaveAttribute("data-open", "true");
+    await expect(prompt).toBeFocused();
+    await expect(prompt).toHaveValue("h");
+
+    // A draft keeps the dock open after focus leaves; Escape in an empty prompt closes it.
+    await page.locator(".timeline-scroller").click({ position: { x: 20, y: 20 } });
+    await expect(panel).toHaveAttribute("data-open", "true");
+    await prompt.focus();
+    await page.keyboard.press("Backspace");
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveAttribute("data-open", "false");
+
+    // The pointer near the bottom does not open it; a click on the hint does.
+    const viewport = page.viewportSize();
+    if (!viewport) throw new Error("no viewport");
+    await page.mouse.move(viewport.width / 2, viewport.height - 20);
+    await expect(panel).toHaveAttribute("data-open", "false");
+    await hint.getByText("Message the agent").click();
+    await expect(panel).toHaveAttribute("data-open", "true");
+    await expect(prompt).toBeFocused();
+
+    // Sending with Enter or the send button keeps the dock open with the prompt focused.
+    await page.keyboard.type("hello dock");
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("Echo (instant)")).toBeVisible();
+    await expect(panel).toHaveAttribute("data-open", "true");
+    await expect(prompt).toBeFocused();
+    await page.keyboard.type("hello again");
+    await page.locator(".send-button").click();
+    await expect(page.getByText("Echo (instant)")).toHaveCount(2);
+    await expect(panel).toHaveAttribute("data-open", "true");
+    await expect(prompt).toBeFocused();
+
+    // A click on the page closes the empty dock and puts the hint back.
+    await page.locator(".timeline-scroller").click({ position: { x: 20, y: 20 } });
+    await expect(panel).toHaveAttribute("data-open", "false");
+    await expect(prompt).not.toBeFocused();
+
+    // At the end, opening lifts the last line of the reply above the open dock.
+    const scroller = page.locator(".timeline-scroller");
+    await scroller.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await scroller.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    const lastReply = page.getByText("Hello from the mock agent").last();
+    const beforeOpen = await lastReply.boundingBox();
+    await hint.getByText("Message the agent").click();
+    await expect(panel).toHaveAttribute("data-open", "true");
+    const last = await lastReply.boundingBox();
+    const open = await panel.boundingBox();
+    expect(last && open && last.y + last.height <= open.y).toBe(true);
+
+    // Closing without sending puts the text back where it was before the dock opened.
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveAttribute("data-open", "false");
+    await expect.poll(async () => (await lastReply.boundingBox())?.y).toBe(beforeOpen?.y);
+  } finally {
+    if (!child.killed) child.kill("SIGTERM");
+  }
+});
+
+test("a queued prompt or a Ctrl+Enter draft steers the running turn", async ({ page }) => {
+  const { url, child } = await attach();
+  try {
+    await page.goto(url);
+    await expect(page.getByText("Mock Agent").first()).toBeVisible();
+    const prompt = page.getByRole("combobox", { name: "Prompt" });
+
+    await prompt.focus();
+    await page.keyboard.type("/forever");
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("Tick 1.")).toBeVisible();
+
+    // Enter queues while the agent works; the queued row offers Steer.
+    const panel = page.locator(".dock-panel");
+    await prompt.focus();
+    await page.keyboard.type("queued note");
+    await page.keyboard.press("Enter");
+    await expect(panel).toHaveAttribute("data-open", "true");
+    const queued = page.locator(".queued-prompts");
+    await expect(queued).toContainText("queued note");
+    await queued.getByRole("button", { name: "Steer" }).click();
+    await expect(queued).toHaveCount(0);
+    await expect(page.getByText("Steered: queued note")).toBeVisible();
+
+    // Ctrl+Enter steers the draft directly; the dock is still open from the Steer click.
+    await prompt.focus();
+    await page.keyboard.type("direct note");
+    await page.keyboard.press("Control+Enter");
+    await expect(page.getByText("Steered: direct note")).toBeVisible();
+    await expect(page.locator(".steered-mark")).toHaveCount(2);
+
+    // Stop ends the turn that runs until Stop; the dock is still open from the send.
+    await expect(panel).toHaveAttribute("data-open", "true");
+    await page.locator(".composer").getByRole("button", { name: "Stop" }).click();
+    await expect(page.locator(".dock-hint")).toContainText("Message the agent");
+  } finally {
+    if (!child.killed) child.kill("SIGTERM");
+  }
+});
+
+test("slash commands complete from a popup and /clear starts a new conversation", async ({
+  page,
+}) => {
+  const { url, child } = await attach();
+  try {
+    await page.goto(url);
+    await expect(page.getByText("Mock Agent").first()).toBeVisible();
+
+    // Pick a model other than the agent's default; /clear must keep it.
+    const prompt = page.getByRole("combobox", { name: "Prompt" });
+    await prompt.focus();
+    await page.getByRole("button", { name: /^Model: Instant/ }).click();
+    await page.getByRole("button", { name: "Realistic" }).click();
+    await expect(page.getByRole("button", { name: /^Model: Realistic/ })).toBeVisible();
+    await prompt.focus();
+    await prompt.fill("hello before clear");
+    await prompt.press("Enter");
+    await expect(page.getByText("Echo (realistic)")).toBeVisible();
+
+    // A bare slash lists the agent's commands and BotDepot's own /clear.
+    await prompt.focus();
+    await page.keyboard.type("/");
+    const menu = page.getByRole("listbox", { name: "Commands" });
+    await expect(menu.getByRole("option")).toHaveText([
+      /\/help/,
+      /\/forever/,
+      /\/until-steered/,
+      /\/long/,
+      /\/tools/,
+      /\/permission/,
+      /\/plan/,
+      /\/usage/,
+      /\/diff/,
+      /\/markdown/,
+      /\/title/,
+      /\/error/,
+      /\/crash/,
+      /\/clear.*BotDepot/,
+    ]);
+    await expect(prompt).toHaveAttribute("aria-expanded", "true");
+
+    // Typing filters; Tab completes and shows the command's input hint.
+    await page.keyboard.type("lo");
+    await expect(menu.getByRole("option")).toHaveText([/\/long/]);
+    await page.keyboard.press("Tab");
+    await expect(prompt).toHaveValue("/long ");
+    await expect(menu).toBeHidden();
+    await expect(page.locator(".composer-actions")).toContainText("paragraph count");
+
+    // Escape closes the popup without clearing the draft; arrows move the selection.
+    await prompt.fill("/c");
+    await expect(menu.getByRole("option")).toHaveText([/\/crash/, /\/clear/]);
+    await page.keyboard.press("ArrowDown");
+    await expect(menu.getByRole("option", { selected: true })).toContainText("/clear");
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(prompt).toHaveValue("/c");
+
+    // Enter runs /clear: the earlier conversation is hidden and a notice confirms it.
+    await prompt.fill("/cle");
+    await page.keyboard.press("Enter");
+    await expect(page.getByText(/Started a new conversation/)).toBeVisible();
+    const timeline = page.locator(".timeline-scroller");
+    await expect(timeline.getByText("hello before clear")).toHaveCount(0);
+    await expect(timeline.getByText("Echo (realistic)")).toHaveCount(0);
+
+    // The agent answers in its new session with the model picked before /clear.
+    await prompt.focus();
+    await expect(page.getByRole("button", { name: /^Model: Realistic/ })).toBeVisible();
+    await prompt.fill("after clear");
+    await prompt.press("Enter");
+    await expect(page.getByText("Echo (realistic)")).toBeVisible();
+  } finally {
+    if (!child.killed) child.kill("SIGTERM");
+  }
+});
+
+test("arrow keys recall earlier prompts and return to the draft", async ({ page }) => {
+  const { url, child } = await attach();
+  try {
+    await page.goto(url);
+    await expect(page.getByText("Mock Agent").first()).toBeVisible();
+
+    const prompt = page.getByRole("combobox", { name: "Prompt" });
+    for (const [n, text] of ["first prompt", "second prompt"].entries()) {
+      await prompt.focus();
+      await prompt.fill(text);
+      await prompt.press("Enter");
+      await expect(page.getByText("Echo (instant)")).toHaveCount(n + 1);
+    }
+
+    // ↑ steps back from the newest prompt and stops at the oldest; ↓ steps forward.
+    await prompt.focus();
+    await page.keyboard.press("ArrowUp");
+    await expect(prompt).toHaveValue("second prompt");
+    await page.keyboard.press("ArrowUp");
+    await expect(prompt).toHaveValue("first prompt");
+    await page.keyboard.press("ArrowUp");
+    await expect(prompt).toHaveValue("first prompt");
+    await page.keyboard.press("ArrowDown");
+    await expect(prompt).toHaveValue("second prompt");
+    await page.keyboard.press("ArrowDown");
+    await expect(prompt).toHaveValue("");
+
+    // A draft is kept while browsing and comes back past the newest prompt.
+    await page.keyboard.type("my draft");
+    await page.keyboard.press("ArrowUp");
+    await expect(prompt).toHaveValue("second prompt");
+    await page.keyboard.press("ArrowDown");
+    await expect(prompt).toHaveValue("my draft");
+
+    // In a multi-line draft, ↑ moves the caret until it reaches the first line.
+    await prompt.fill("line one\nline two");
+    await page.keyboard.press("End");
+    await page.keyboard.press("ArrowUp");
+    await expect(prompt).toHaveValue("line one\nline two");
+    await page.keyboard.press("ArrowUp");
+    await expect(prompt).toHaveValue("second prompt");
+  } finally {
+    if (!child.killed) child.kill("SIGTERM");
+  }
+});
+
+test("hovering a message shows its time, copies it, and rewinds to a reply", async ({ page }) => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  const { url, child } = await attach();
+  try {
+    await page.goto(url);
+    await expect(page.getByText("Mock Agent").first()).toBeVisible();
+
+    const prompt = page.getByRole("combobox", { name: "Prompt" });
+    for (const [n, text] of ["first prompt", "second prompt", "third prompt"].entries()) {
+      await prompt.focus();
+      await prompt.fill(text);
+      await prompt.press("Enter");
+      await expect(page.getByText(`Turn ${n + 1} of this conversation.`)).toBeVisible();
+    }
+
+    // The row under a prompt shows on hover: its time and Copy, but no Rewind.
+    const second = page.locator(".user-message").filter({ hasText: "second prompt" });
+    const promptMeta = second.locator(".message-meta");
+    await expect(promptMeta).toHaveCSS("opacity", "0");
+    await second.hover();
+    await expect(promptMeta).toHaveCSS("opacity", "1");
+    await expect(promptMeta).toContainText("just now");
+    await expect(promptMeta.getByRole("button", { name: "Rewind" })).toHaveCount(0);
+    await promptMeta.getByRole("button", { name: "Copy" }).click();
+    await expect(promptMeta.getByRole("button", { name: "Copied" })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("second prompt");
+
+    // A reply offers Rewind when a later prompt follows it; the newest reply does not.
+    const replies = page.locator(".agent-reply");
+    await replies.last().hover();
+    await expect(replies.last().getByRole("button", { name: "Rewind" })).toHaveCount(0);
+
+    // Rewinding to the first reply asks first, then drops everything after it.
+    const first = replies.first();
+    await first.hover();
+    await first.getByRole("button", { name: "Rewind" }).click();
+    await first.getByRole("button", { name: "Rewind to here" }).click();
+    await expect(page.locator(".user-message")).toHaveText([/first prompt/]);
+    await expect(prompt).toHaveValue("");
+
+    // The agent continues from its forked history, which holds only the first turn.
+    await prompt.focus();
+    await prompt.fill("next prompt");
+    await prompt.press("Enter");
+    await expect(page.getByText("Turn 2 of this conversation.")).toBeVisible();
+
+    // The fork's first prompt has no cursor of its own, yet the same reply rewinds again.
+    await first.hover();
+    await first.getByRole("button", { name: "Rewind" }).click();
+    await first.getByRole("button", { name: "Rewind to here" }).click();
+    await expect(page.locator(".user-message")).toHaveText([/first prompt/]);
+    await prompt.focus();
+    await prompt.fill("another prompt");
+    await prompt.press("Enter");
+    await expect(page.getByText("Turn 2 of this conversation.")).toBeVisible();
+  } finally {
+    if (!child.killed) child.kill("SIGTERM");
+  }
+});
+
+test("a session renamed from the title bar keeps its name over the agent's titles", async ({
+  page,
+}) => {
+  const { url, child } = await attach();
+  try {
+    await page.goto(url);
+    await expect(page.getByText("Mock Agent").first()).toBeVisible();
+    const title = page.locator(".session-title");
+    const prompt = page.getByRole("combobox", { name: "Prompt" });
+
+    // Until the user names it, the agent's title shows.
+    await prompt.focus();
+    await prompt.fill("/title Agent name");
+    await prompt.press("Enter");
+    await expect(page.getByText('Renamed the session to "Agent name".')).toBeVisible();
+    await expect(title).toHaveText("Agent name");
+
+    // Escape cancels; Enter saves.
+    await title.click();
+    const field = page.getByRole("textbox", { name: "Session name" });
+    await field.fill("Discarded");
+    await field.press("Escape");
+    await expect(title).toHaveText("Agent name");
+    await title.click();
+    await field.fill("My task");
+    await field.press("Enter");
+    await expect(title).toHaveText("My task");
+
+    // The agent's later titles no longer replace it.
+    await prompt.focus();
+    await prompt.fill("/title Another agent name");
+    await prompt.press("Enter");
+    await expect(page.getByText('Renamed the session to "Another agent name".')).toBeVisible();
+    await expect(title).toHaveText("My task");
+  } finally {
+    if (!child.killed) child.kill("SIGTERM");
+  }
+});
+
+test("a session copied from a reply or the drawer starts its agent from a fork", async ({
+  page,
+}) => {
+  const base = await attach(["--title", "Copy base"]);
+  const children: ChildProcess[] = [base.child];
+  try {
+    await page.goto(base.url);
+    await expect(page.getByText("Mock Agent").first()).toBeVisible();
+    const prompt = page.getByRole("combobox", { name: "Prompt" });
+    for (const [n, text] of ["base one", "base two", "base three"].entries()) {
+      await prompt.focus();
+      await prompt.fill(text);
+      await prompt.press("Enter");
+      await expect(page.getByText(`Turn ${n + 1} of this conversation.`)).toBeVisible();
+    }
+    const title = page.locator(".session-title");
+    const openSessions = () => page.getByRole("button", { name: "Open sessions" }).click();
+    const sessionId = () => new URL(page.url()).pathname.split("/").pop() ?? "";
+
+    // Copy from the first reply: the copy is listed under a generated name, and the base stays open.
+    const firstReply = page.locator(".agent-reply").first();
+    await firstReply.hover();
+    await firstReply.getByRole("button", { name: "Copy to a new session" }).click();
+    await expect(firstReply.getByRole("button", { name: "Copied to a new session" })).toBeVisible();
+    await expect(title).toHaveText("Copy base");
+
+    // Open it from the drawer and rename it from the title bar.
+    await openSessions();
+    await page.locator(".session-row").filter({ hasText: "Copy base (copy)" }).click();
+    await expect(title).toHaveText("Copy base (copy)");
+    await expect(page.locator(".copied-from")).toContainText("Copied fromCopy base");
+    await expect(page.locator(".user-message")).toHaveText([/base one/]);
+    await expect(page.locator(".dock-hint")).toContainText("No agent attached yet");
+    await title.click();
+    const field = page.getByRole("textbox", { name: "Session name" });
+    await field.fill("Task A");
+    await field.press("Enter");
+    await expect(title).toHaveText("Task A");
+
+    // Its first agent forks the base at the second prompt, so it has seen one turn.
+    const taskA = await attach(["--continue", sessionId()]);
+    children.push(taskA.child);
+    await expect(
+      page.getByText("The agent continues from a fork of the copied conversation."),
+    ).toBeVisible();
+    await prompt.focus();
+    await prompt.fill("task A work");
+    await prompt.press("Enter");
+    await expect(page.getByText("Turn 2 of this conversation.")).toBeVisible();
+
+    // Copy the whole base from the drawer. The first copy was renamed, so its name is free again.
+    await openSessions();
+    const baseRow = page
+      .locator(".session-row")
+      .filter({ hasText: "Copy base" })
+      .filter({ hasNotText: "(copy" });
+    await baseRow.hover();
+    await baseRow.getByRole("button", { name: "Copy session Copy base" }).click();
+    await page.locator(".session-row").filter({ hasText: "Copy base (copy)" }).click();
+    await expect(title).toHaveText("Copy base (copy)");
+    await expect(page.locator(".user-message")).toHaveCount(3);
+
+    const taskB = await attach(["--continue", sessionId()]);
+    children.push(taskB.child);
+    await expect(
+      page.getByText("The agent continues from a fork of the copied conversation."),
+    ).toBeVisible();
+    await prompt.focus();
+    await prompt.fill("task B work");
+    await prompt.press("Enter");
+    await expect(page.getByText("Turn 4 of this conversation.")).toBeVisible();
+  } finally {
+    for (const child of children) if (!child.killed) child.kill("SIGTERM");
+  }
+});
+
+test("an ended session continues with the agent's earlier conversation and model", async ({
+  page,
+}) => {
+  const first = await attach();
+  let second: ChildProcess | undefined;
+  try {
+    await page.goto(first.url);
+    await expect(page.getByText("Mock Agent").first()).toBeVisible();
+
+    // Focus opens the dock, so the model picker is reachable.
+    const prompt = page.getByRole("combobox", { name: "Prompt" });
+    await prompt.focus();
+    await page.getByRole("button", { name: /^Model: Instant/ }).click();
+    await page.getByRole("button", { name: "Realistic" }).click();
+    await expect(page.getByRole("button", { name: /^Model: Realistic/ })).toBeVisible();
+    await prompt.focus();
+    await prompt.fill("first question");
+    await prompt.press("Enter");
+    await expect(page.getByText("Turn 1 of this conversation.")).toBeVisible();
+
+    // Stopping the agent ends the session; the dock, still open from the send, shows the command
+    // that continues it, and the hint offers it once the dock closes.
+    first.child.kill("SIGTERM");
+    const sessionId = new URL(first.url).pathname.split("/").pop() ?? "";
+    await expect(page.locator(".continue-session")).toBeVisible();
+    await page.locator(".timeline-scroller").click({ position: { x: 20, y: 20 } });
+    await expect(page.locator(".dock-hint")).toContainText("open to continue it");
+    await page.locator(".dock-hint").getByText("open to continue it").click();
+    await expect(page.locator(".continue-session")).toBeVisible();
+    await expect(page.locator(".continue-session")).toContainText(
+      `&& botdepot attach --continue ${sessionId} --`,
+    );
+
+    // Continuing by id reopens the agent session in the same BotDepot session and reapplies the model.
+    const continued = await attach(["--continue", sessionId]);
+    second = continued.child;
+    expect(continued.url).toBe(first.url);
+    await expect(page.getByText("Continued the agent's earlier conversation.")).toBeVisible();
+    await expect(page.getByText("first question").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Model: Realistic/ })).toBeVisible();
+
+    await prompt.focus();
+    await prompt.fill("second question");
+    await prompt.press("Enter");
+    await expect(page.getByText("Turn 2 of this conversation.")).toBeVisible();
+    await expect(page.getByText("Echo (realistic)").last()).toBeVisible();
+  } finally {
+    if (!first.child.killed) first.child.kill("SIGTERM");
+    if (second && !second.killed) second.kill("SIGTERM");
+  }
+});
+
+test("turn rail shows at a narrow window, lists prompts, jumps to a turn, and returns", async ({
+  page,
+}) => {
+  const { url, child } = await attach();
+  try {
+    await page.setViewportSize({ width: 1000, height: 700 });
+    await page.goto(url);
+    await expect(page.getByText("Mock Agent").first()).toBeVisible();
+
+    const prompt = page.getByRole("combobox", { name: "Prompt" });
+    await prompt.fill("hello world");
+    await prompt.press("Enter");
+    await expect(page.getByText("Echo (instant)")).toBeVisible();
+    const toggle = page.getByRole("button", { name: "All prompts" });
+    const toggleTop = (await toggle.boundingBox())?.y;
+    await prompt.fill("/diff");
+    await prompt.press("Enter");
+    await expect(page.getByText("File & Diff Demo")).toBeVisible();
+    await prompt.fill("/markdown");
+    await prompt.press("Enter");
+    await expect(page.getByRole("heading", { name: "Components Demo", exact: true })).toBeVisible();
+
+    const rail = page.getByRole("navigation", { name: "Prompts" });
+    const rows = rail.getByRole("listitem");
+
+    // The rail sits right of the text, faded out until the pointer is over it.
+    await expect(rail).toBeVisible();
+    const body = page.locator(".turn-rail-body");
+    await page.mouse.move(400, 300);
+    await expect(body).toHaveCSS("opacity", "0");
+    // New turns grow the rail downwards; it never moves.
+    expect((await toggle.boundingBox())?.y).toBe(toggleTop);
+    const frame = await page.locator(".timeline-frame").boundingBox();
+    const railBox = await rail.boundingBox();
+    expect(frame && railBox && railBox.x >= frame.x + frame.width).toBe(true);
+    const list = page.locator(".turn-rail-list");
+    await expect(list).toBeHidden();
+    await page.locator(".turn-rail-track").hover();
+    await expect(body).toHaveCSS("opacity", "1");
+    await expect(list).toBeHidden();
+    await expect(page.locator(".turn-rail-label")).toBeVisible();
+    await toggle.click();
+    await expect(list).toBeVisible();
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(1)).toContainText("/diff");
+    await expect(rows.nth(1)).toContainText("edits");
+
+    // A row jumps to its prompt and closes the list; Return goes back to the end.
+    const scroller = page.locator(".timeline-scroller");
+    const atEnd = () =>
+      scroller.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop < 2);
+    // Sending kept the timeline at the end while the replies rendered.
+    expect(await atEnd()).toBe(true);
+    await rows.first().getByRole("button").click();
+    await expect(list).toBeHidden();
+    const firstPrompt = page.getByRole("article", { name: "Your message" }).first();
+    await expect(firstPrompt).toBeInViewport();
+    expect(await atEnd()).toBe(false);
+    const back = rail.getByRole("button", { name: "Return" });
+    await back.click();
+    await expect(back).toHaveCount(0);
+    await expect.poll(atEnd).toBe(true);
+    await expect(page).toHaveURL(url);
+  } finally {
+    if (!child.killed) child.kill("SIGTERM");
+  }
+});
+
+test("sessions drawer orders by time or directory, folds groups, shows details, and deletes a group", async ({
+  page,
+}) => {
+  const { url, child } = await attach();
+  try {
+    await page.goto(url);
+    const prompt = page.getByRole("combobox", { name: "Prompt" });
+    await prompt.fill("hello drawer");
+    await prompt.press("Enter");
+    await expect(page.getByText("Echo (instant)")).toBeVisible();
+
+    await page.getByRole("button", { name: "Open sessions" }).click();
+    const nav = page.getByRole("navigation", { name: "Sessions" });
+    const active = nav.locator('[aria-current="page"]');
+
+    // Recent activity is the default: day groups, and a hover card with the session's details.
+    await nav.getByRole("button", { name: "By recent activity" }).click();
+    await expect(nav.getByRole("button", { name: /^Today/ })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    await active.hover();
+    const card = page.getByRole("tooltip");
+    await expect(card).toContainText("hello drawer");
+    await expect(card).toContainText("prompt");
+    await expect(card).toContainText("web-agent");
+
+    // By directory: a folder heading that folds and unfolds its sessions.
+    await nav.getByRole("button", { name: "By directory" }).click();
+    await expect(nav.getByRole("button", { name: "By directory" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    const folder = nav.getByRole("button", { name: /^web-agent/ });
+    const body = nav
+      .locator("section", { has: page.getByRole("button", { name: /^web-agent/ }) })
+      .locator(".session-group-body");
+    await folder.click();
+    await expect(folder).toHaveAttribute("aria-expanded", "false");
+    await expect(body).toHaveAttribute("inert", "");
+    await folder.click();
+    await expect(body).not.toHaveAttribute("inert", "");
+
+    // Collapse all and Expand all switch every group in the view.
+    await nav.getByRole("button", { name: "Collapse all" }).click();
+    await expect(folder).toHaveAttribute("aria-expanded", "false");
+    await nav.getByRole("button", { name: "Expand all" }).click();
+    await expect(folder).toHaveAttribute("aria-expanded", "true");
+
+    // Deleting a group asks first, then removes all its sessions and leaves the deleted page.
+    await folder.hover();
+    await nav.getByRole("button", { name: /^Delete \d+ sessions in web-agent$/ }).click();
+    const confirm = nav.locator(".session-group-confirm");
+    await expect(confirm).toContainText("still live");
+    await confirm.getByRole("button", { name: "Delete" }).click();
+    await expect(folder).toHaveCount(0);
+    await expect(page).toHaveURL(/\/$/);
+  } finally {
+    if (!child.killed) child.kill("SIGTERM");
+  }
+});
+
+test("steering reaches the running turn by every steering route", async () => {
+  // The default advertises `_meta.steering`; the other two send the shape an AgentProfile matches.
+  const agents = [
+    [],
+    ["--steer", "steer", "--set", "agentCapabilities._meta.kiro={}"],
+    ["--steer", "prompt", "--set", "agentCapabilities._meta.antigravity.systemPrompt.append=true"],
+  ];
+  for (const agentArgs of agents) {
+    const { sessionId, child } = await attach([], agentArgs);
+    const ui = await UiClient.connect(sessionId, testConfigDir);
+    try {
+      await ui.waitForStatus("idle");
+      ui.prompt("/until-steered");
+      await ui.waitForText("Waiting for a steer.");
+      ui.prompt("change course", true);
+      await ui.waitForText("Steered: **change course**");
+      await ui.waitForText("Done after the steer.");
+      await ui.waitForStatus("idle");
+    } finally {
+      ui.close();
+      if (!child.killed) child.kill("SIGTERM");
+    }
+  }
+});
+
+test("an agent that cannot steer queues the message until the turn ends", async () => {
+  const { sessionId, child } = await attach([], ["--steer", "none"]);
+  const ui = await UiClient.connect(sessionId, testConfigDir);
+  try {
+    await ui.waitForStatus("idle");
+    ui.prompt("/until-steered");
+    await ui.waitForText("Waiting for a steer.");
+    ui.prompt("change course", true);
+    await ui.waitFor((v) => v.queued === 1, "the queued message");
+    ui.send({ type: "prompt.cancel", sessionId });
+    await ui.waitForText("You said: **change course**");
+  } finally {
+    ui.close();
+    if (!child.killed) child.kill("SIGTERM");
+  }
+});
+
+test("terminating an attached agent from the drawer ends it and keeps the session", async ({
+  page,
+}) => {
+  const { url, child } = await attach(["--title", "Terminate me"]);
+  try {
+    await page.goto(url);
+    await expect(page.getByPlaceholder(/Message the agent/i)).toBeVisible();
+    const exited = new Promise((resolve) => child.once("exit", resolve));
+
+    await page.getByRole("button", { name: "Open sessions" }).click();
+    const row = page.locator(".session-row", { hasText: "Terminate me" });
+    await row.hover();
+    await row.getByRole("button", { name: "Terminate agent of Terminate me" }).click();
+    await expect(page.getByText("The agent was terminated.")).toBeVisible();
+    await exited;
+    await expect(row).toBeVisible();
+  } finally {
+    if (!child.killed) child.kill("SIGTERM");
+  }
+});
+
+test("the title bar names the agent by the title it sends, not its package name", async ({
+  page,
+}) => {
+  const { url, child } = await attach(
+    [],
+    ["--set", 'agentInfo.name="@acme/agent-acp"', "--set", 'agentInfo.title="Acme Agent"'],
+  );
+  try {
+    await page.goto(url);
+    await expect(page.getByText("Acme Agent").first()).toBeVisible();
+    await expect(page.getByText("@acme/agent-acp")).toHaveCount(0);
+  } finally {
+    if (!child.killed) child.kill("SIGTERM");
+  }
+});

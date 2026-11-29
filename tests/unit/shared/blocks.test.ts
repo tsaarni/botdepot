@@ -1,0 +1,31 @@
+/** Unit tests for the shared top-level Markdown/MDX block splitter. */
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { splitMarkdownBlocks } from "../../../src/shared/blocks.ts";
+
+describe("splitMarkdownBlocks", () => {
+  it("keeps fenced code blocks and multi-line JSX components intact", () => {
+    const md = [
+      "Intro paragraph.",
+      "",
+      "```ts",
+      "const a = 1;",
+      "",
+      "const b = 2;",
+      "```",
+      "",
+      '<Diagram id="flow" build>',
+      '  <Step focus="a b">Step one.</Step>',
+      "</Diagram>",
+      "",
+      "Closing line.",
+    ].join("\n");
+
+    const blocks = splitMarkdownBlocks(md);
+    assert.equal(blocks.length, 4);
+    assert.equal(blocks[0], "Intro paragraph.");
+    assert.ok(blocks[1]?.startsWith("```ts"));
+    assert.ok(blocks[2]?.startsWith('<Diagram id="flow" build>'));
+    assert.equal(blocks[3], "Closing line.");
+  });
+});

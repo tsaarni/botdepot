@@ -1,0 +1,804 @@
+/** Versioned ACP agent adapter boundary (`AgentAdapter` interface + `AcpV1Adapter` implementation). */
+import * as acp from "@agentclientprotocol/sdk/unstable";
+import type {
+  AgentFeatures,
+  AvailableCommand,
+  ConfigOption,
+  PermissionOption,
+  Plan,
+  ToolCallContentItem,
+  ToolCallState,
+} from "../protocol/ws-ui.ts";
+import { resolveAgentProfile, type SteerRoute } from "./agent-profiles.ts";
+import type { AgentTransport } from "./agent-transport.ts";
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+export type AgentEvent =
+  | { type: "agent_message_delta"; text: string }
+  | { type: "agent_thought_delta"; text: string }
+  | { type: "tool_call"; toolCall: ToolCallState }
+  | { type: "tool_call_update"; update: Partial<ToolCallState> & { toolCallId: string } }
+  | { type: "plan_update"; plan: Plan }
+  | { type: "plan_removed"; planId: string }
+  | { type: "config_options"; configOptions: ConfigOption[] }
+  | { type: "current_mode"; modeId: string }
+  | { type: "available_commands"; commands: AvailableCommand[] }
+  | { type: "session_info"; title: string }
+  | { type: "usage"; used: number; size: number }
+  /**
+   * A cursor `session/fork` accepts. Announced as a prompt is taken in, it lies just before that
+   * prompt: anchored `before` it, or, since ACP v1 does not echo the client's prompt, `after` the
+   * entity before it.
+   */
+  | { type: "rewind_point"; point: RewindPoint };
+
+/**
+ * Where `session/fork` cuts an agent session: before the cursor `cursorId`, or the whole session
+ * without one. A cursor stays valid on its own session after BotDepot moves on.
+ */
+export interface ForkPoint {
+  agentSessionId: string;
+  cursorId?: string;
+}
+
+/** A fork point at a cursor just before a user message, which `forkAt()` rewinds to. */
+export type RewindPoint = Required<ForkPoint>;
+
+export interface AgentPermissionPrompt {
+  title: string;
+  kind?: string;
+  rawInput?: unknown;
+  options: PermissionOption[];
+}
+
+export type PermissionDecision =
+  | { outcome: "selected"; optionId: string }
+  | { outcome: "cancelled" };
+
+export interface AgentAdapterCallbacks {
+  onEvent(event: AgentEvent): void;
+  /** Explicit turn lifecycle signal: v1 emits "idle" when session/prompt settles; v2 emits from StateUpdate. */
+  onTurnState(state: "running" | "idle"): void;
+  onPermissionRequest(req: AgentPermissionPrompt): Promise<PermissionDecision>;
+  onError(message: string): void;
+  onDisconnect(): void;
+}
+
+/** Whether a steered message reached the running turn, or the turn had already ended. */
+export type SteerOutcome = "injected" | "not_running";
+
+/** How `connectAcpAgent` treated a request to reopen or fork an earlier agent session. */
+export type RestoreOutcome =
+  | { kind: "restored" }
+  | { kind: "forked" }
+  | { kind: "failed"; reason: string };
+
+export interface AgentAdapter {
+  readonly agentName: string;
+  readonly features: AgentFeatures;
+  readonly initialConfigOptions: ConfigOption[];
+  /** The agent's ACP session id; it changes on `newSession()`. */
+  readonly agentSessionId: string;
+  /** Set when `ConnectAcpOptions.restoreSessionId` was given. */
+  readonly restore?: RestoreOutcome;
+  sendPrompt(text: string): Promise<void>;
+  /**
+   * Replace the ACP session with a fresh `session/new` on the same connection, then `session/close`
+   * the old one when the agent supports it. Returns the new session's config options.
+   */
+  newSession(): Promise<ConfigOption[]>;
+  /**
+   * Replace the ACP session with a `session/fork` of `point`'s session at its cursor, so the
+   * agent's history ends just before that user message. Returns the fork's config options.
+   */
+  forkAt(point: RewindPoint): Promise<ConfigOption[]>;
+  /**
+   * Send a message into the running turn. Call only when `features.canSteer`; throws when the agent
+   * refuses it. The agent does not echo the message, so the caller adds it to the timeline.
+   */
+  steer(text: string): Promise<SteerOutcome>;
+  cancel(): Promise<void>;
+  setConfigOption(configId: string, value: string): Promise<void>;
+  close(): void;
+}
+
+export interface ConnectAcpOptions {
+  cwd: string;
+  command: string;
+  orientationPrompt?: string;
+  getMcpServers?: (supportsHttp: boolean) => acp.McpServer[];
+  /**
+   * Reopen this earlier agent session instead of starting a new one: `session/resume` when
+   * advertised, else `session/load` with its replay dropped (BotDepot already has the transcript).
+   * Falls back to `session/new` when neither works.
+   */
+  restoreSessionId?: string;
+  /**
+   * When there is no session to reopen, start from a `session/fork` of this point instead of an
+   * empty session: a copied BotDepot session's first agent. Falls back to `session/new`.
+   */
+  forkFrom?: ForkPoint;
+}
+
+/** Adapt an `AgentTransport` into an ACP `ndJsonStream`. */
+function transportToAcpStream(transport: AgentTransport): acp.Stream {
+  let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
+  const readable = new ReadableStream<Uint8Array>({
+    start(c) {
+      controller = c;
+      transport.setCallbacks({
+        onData: (text) => {
+          try {
+            controller?.enqueue(encoder.encode(text));
+          } catch {
+            // Stream already closed.
+          }
+        },
+        onClosed: () => {
+          try {
+            controller?.close();
+          } catch {
+            // Already closed.
+          }
+        },
+      });
+    },
+  });
+
+  const writable = new WritableStream<Uint8Array>({
+    write(chunk) {
+      transport.send(decoder.decode(chunk));
+    },
+    close() {
+      transport.close();
+    },
+  });
+
+  return acp.ndJsonStream(writable, readable);
+}
+
+/**
+ * Run ACP `initialize` + `session/new` over an agent transport and return the versioned adapter.
+ * Currently instantiates `AcpV1Adapter`; future ACP v2 support dispatches here based on negotiated version.
+ */
+export async function connectAcpAgent(
+  transport: AgentTransport,
+  opts: ConnectAcpOptions,
+  callbacks: AgentAdapterCallbacks,
+): Promise<AgentAdapter> {
+  const stream = transportToAcpStream(transport);
+  /** Sessions replaced by `newSession()`; their late updates are dropped. */
+  const retiredSessionIds = new Set<string>();
+  /** A session being reopened with `session/load`; its history replay is dropped. */
+  let replayingSessionId: string | undefined;
+  const cursors = new CursorTracker();
+
+  const app = acp
+    .client({ name: "botdepot" })
+    .onNotification(acp.methods.client.session.update, ({ params }) => {
+      if (retiredSessionIds.has(params.sessionId) || params.sessionId === replayingSessionId)
+        return;
+      const { update } = params;
+      if (update.sessionUpdate === "cursor_update") {
+        const point = cursors.update(params.sessionId, update);
+        if (point) callbacks.onEvent({ type: "rewind_point", point });
+        return;
+      }
+      const event = normalizeSessionUpdate(update);
+      if (event) callbacks.onEvent(event);
+    })
+    .onRequest(acp.methods.client.session.requestPermission, async ({ params }) => {
+      const decision = await callbacks.onPermissionRequest({
+        title: params.toolCall?.title ?? "Permission requested",
+        kind: params.toolCall?.kind ?? undefined,
+        rawInput: params.toolCall?.rawInput,
+        options: (params.options ?? []).map((o) => ({
+          optionId: o.optionId,
+          name: o.name,
+          kind: o.kind,
+        })),
+      });
+      return { outcome: decision };
+    });
+
+  const conn = app.connect(stream);
+  conn.closed.then(() => {
+    callbacks.onDisconnect();
+  });
+
+  const initRes = await conn.agent.request(acp.methods.agent.initialize, {
+    protocolVersion: acp.PROTOCOL_VERSION,
+    clientInfo: { name: "botdepot", version: "0.1.0" },
+    // `session.cursors` asks for `cursor_update`, which marks where `session/fork` can cut.
+    clientCapabilities: { session: { cursors: {} } },
+  });
+
+  // `title` is ACP's display name (Claude Code: "Claude Agent"); `name` may be a package name.
+  const agentName = initRes.agentInfo?.title || initRes.agentInfo?.name || opts.command;
+  const supportsHttpMcp = Boolean(
+    (initRes.agentCapabilities as { mcpCapabilities?: { http?: boolean } } | undefined)
+      ?.mcpCapabilities?.http,
+  );
+  const profile = resolveAgentProfile(initRes, opts.command);
+  const steerRoute: SteerRoute | undefined = (
+    initRes._meta as { steering?: { supported?: boolean } } | undefined
+  )?.steering?.supported
+    ? "steering-ext"
+    : profile.steer;
+  const features: AgentFeatures = {
+    canSteer: steerRoute !== undefined,
+    canRestore: Boolean(
+      initRes.agentCapabilities?.sessionCapabilities?.resume ||
+        initRes.agentCapabilities?.loadSession,
+    ),
+  };
+
+  const sessionNewMeta =
+    opts.orientationPrompt && profile.orientation === "meta" && profile.sessionNewMeta
+      ? profile.sessionNewMeta(opts.orientationPrompt)
+      : undefined;
+  const pendingOrientation =
+    opts.orientationPrompt && !sessionNewMeta ? opts.orientationPrompt : undefined;
+
+  const openSession = () =>
+    conn.agent.request(acp.methods.agent.session.new, {
+      cwd: opts.cwd,
+      mcpServers: opts.getMcpServers?.(supportsHttpMcp) ?? [],
+      ...(sessionNewMeta ? { _meta: sessionNewMeta } : {}),
+    });
+  const mcpServers = () => opts.getMcpServers?.(supportsHttpMcp) ?? [];
+  const forkSession = (point: ForkPoint) => {
+    if (!initRes.agentCapabilities?.sessionCapabilities?.fork) {
+      throw new Error("the agent does not support session/fork");
+    }
+    return conn.agent.request(acp.methods.agent.session.fork, {
+      sessionId: point.agentSessionId,
+      ...(point.cursorId ? { cursorId: point.cursorId } : {}),
+      cwd: opts.cwd,
+      mcpServers: mcpServers(),
+    });
+  };
+
+  /** Reopen an earlier session; throws when the agent cannot. */
+  const reopenSession = async (sessionId: string) => {
+    if (initRes.agentCapabilities?.sessionCapabilities?.resume) {
+      return conn.agent.request(acp.methods.agent.session.resume, {
+        sessionId,
+        cwd: opts.cwd,
+        mcpServers: mcpServers(),
+      });
+    }
+    if (initRes.agentCapabilities?.loadSession) {
+      replayingSessionId = sessionId;
+      try {
+        // `noReplay` is a Kiro extension; other agents ignore it and their replay is dropped.
+        return await conn.agent.request(acp.methods.agent.session.load, {
+          sessionId,
+          cwd: opts.cwd,
+          mcpServers: mcpServers(),
+          noReplay: true,
+        } as acp.LoadSessionRequest);
+      } finally {
+        replayingSessionId = undefined;
+      }
+    }
+    throw new Error("the agent does not support session/resume or session/load");
+  };
+
+  /**
+   * Reopen `opts.restoreSessionId`, or fork `opts.forkFrom`, or start a new session when there is
+   * neither or it fails.
+   */
+  const startSession = async (): Promise<{
+    sessionId: string;
+    setup: SessionSetupResponse;
+    restore?: RestoreOutcome;
+  }> => {
+    let restore: RestoreOutcome | undefined;
+    if (opts.restoreSessionId) {
+      try {
+        const setup = await reopenSession(opts.restoreSessionId);
+        return { sessionId: opts.restoreSessionId, setup, restore: { kind: "restored" } };
+      } catch (err) {
+        restore = { kind: "failed", reason: err instanceof Error ? err.message : String(err) };
+      }
+    } else if (opts.forkFrom) {
+      try {
+        const setup = await forkSession(opts.forkFrom);
+        return { sessionId: setup.sessionId, setup, restore: { kind: "forked" } };
+      } catch (err) {
+        restore = { kind: "failed", reason: err instanceof Error ? err.message : String(err) };
+      }
+    }
+    const setup = await openSession();
+    return { sessionId: setup.sessionId, setup, restore };
+  };
+  const { sessionId, setup, restore } = await startSession();
+
+  return new AcpV1Adapter({
+    transport,
+    conn,
+    acpSessionId: sessionId,
+    agentName,
+    features,
+    steerRoute,
+    initialConfigOptions: extractInitialConfigOptions(setup),
+    // A reopened session already received the orientation; `newSession()` sends it again.
+    orientationPrompt: pendingOrientation,
+    orientationPending: restore?.kind !== "restored" && restore?.kind !== "forked",
+    restore,
+    openSession,
+    forkSession,
+    canClose: Boolean(initRes.agentCapabilities?.sessionCapabilities?.close),
+    retiredSessionIds,
+    callbacks,
+  });
+}
+
+interface AcpV1AdapterInit {
+  transport: AgentTransport;
+  conn: acp.ClientConnection;
+  acpSessionId: string;
+  agentName: string;
+  features: AgentFeatures;
+  steerRoute: SteerRoute | undefined;
+  initialConfigOptions: ConfigOption[];
+  /** Prepended to the first non-slash prompt of each ACP session, when not sent in `_meta`. */
+  orientationPrompt: string | undefined;
+  /** False when the first session was reopened and already has the orientation. */
+  orientationPending: boolean;
+  restore?: RestoreOutcome;
+  openSession: () => Promise<acp.NewSessionResponse>;
+  forkSession: (point: ForkPoint) => Promise<acp.ForkSessionResponse>;
+  canClose: boolean;
+  retiredSessionIds: Set<string>;
+  callbacks: AgentAdapterCallbacks;
+}
+
+class AcpV1Adapter implements AgentAdapter {
+  readonly agentName: string;
+  readonly features: AgentFeatures;
+  readonly initialConfigOptions: ConfigOption[];
+  readonly restore?: RestoreOutcome;
+
+  private readonly transport: AgentTransport;
+  private readonly conn: acp.ClientConnection;
+  private acpSessionId: string;
+  private readonly callbacks: AgentAdapterCallbacks;
+  private readonly orientationPrompt?: string;
+  private readonly openSession: () => Promise<acp.NewSessionResponse>;
+  private readonly forkSession: (point: ForkPoint) => Promise<acp.ForkSessionResponse>;
+  private readonly canClose: boolean;
+  private readonly retiredSessionIds: Set<string>;
+  private readonly steerRoute: SteerRoute | undefined;
+  private pendingOrientation?: string;
+  private cancelling = false;
+
+  get agentSessionId(): string {
+    return this.acpSessionId;
+  }
+
+  constructor(init: AcpV1AdapterInit) {
+    this.transport = init.transport;
+    this.conn = init.conn;
+    this.acpSessionId = init.acpSessionId;
+    this.agentName = init.agentName;
+    this.features = init.features;
+    this.steerRoute = init.steerRoute;
+    this.initialConfigOptions = init.initialConfigOptions;
+    this.orientationPrompt = init.orientationPrompt;
+    this.pendingOrientation = init.orientationPending ? init.orientationPrompt : undefined;
+    this.restore = init.restore;
+    this.openSession = init.openSession;
+    this.forkSession = init.forkSession;
+    this.canClose = init.canClose;
+    this.retiredSessionIds = init.retiredSessionIds;
+    this.callbacks = init.callbacks;
+  }
+
+  async newSession(): Promise<ConfigOption[]> {
+    const res = await this.replaceSession(this.openSession);
+    this.pendingOrientation = this.orientationPrompt;
+    return extractInitialConfigOptions(res);
+  }
+
+  async forkAt(point: RewindPoint): Promise<ConfigOption[]> {
+    // The fork keeps the history before the cursor, which already holds the orientation.
+    const res = await this.replaceSession(() => this.forkSession(point));
+    this.pendingOrientation = undefined;
+    return extractInitialConfigOptions(res);
+  }
+
+  /** Switch to the session `open` returns, dropping the old one's late updates and closing it. */
+  private async replaceSession(
+    open: () => Promise<SessionSetupResponse & { sessionId: string }>,
+  ): Promise<SessionSetupResponse & { sessionId: string }> {
+    const previous = this.acpSessionId;
+    this.retiredSessionIds.add(previous);
+    let res: SessionSetupResponse & { sessionId: string };
+    try {
+      res = await open();
+    } catch (err) {
+      this.retiredSessionIds.delete(previous);
+      throw err;
+    }
+    this.acpSessionId = res.sessionId;
+    if (this.canClose) {
+      this.conn.agent
+        .request(acp.methods.agent.session.close, { sessionId: previous })
+        .catch(() => {});
+    }
+    return res;
+  }
+
+  async sendPrompt(text: string): Promise<void> {
+    this.cancelling = false;
+    this.callbacks.onTurnState("running");
+    let outgoing = text;
+    if (this.pendingOrientation && !text.trimStart().startsWith("/")) {
+      outgoing = `${this.pendingOrientation}\n\n${text}`;
+      this.pendingOrientation = undefined;
+    }
+    try {
+      await this.conn.agent.request(acp.methods.agent.session.prompt, {
+        sessionId: this.acpSessionId,
+        prompt: [{ type: "text", text: outgoing }],
+      });
+    } catch (err) {
+      if (!this.cancelling) {
+        this.callbacks.onError(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      this.cancelling = false;
+      this.callbacks.onTurnState("idle");
+    }
+  }
+
+  async steer(text: string): Promise<SteerOutcome> {
+    const sessionId = this.acpSessionId;
+    const prompt: acp.ContentBlock[] = [{ type: "text", text }];
+    switch (this.steerRoute) {
+      case "steering-ext": {
+        const res = await this.conn.agent.request<{ outcome?: string }>("_session/steering", {
+          sessionId,
+          prompt,
+          _meta: { steering: { idleBehavior: "promptRequired" } },
+        });
+        return res.outcome === "promptRequired" ? "not_running" : "injected";
+      }
+      case "steer-ext": {
+        const res = await this.conn.agent.request<{ queued?: boolean }>("_session/steer", {
+          sessionId,
+          message: text,
+        });
+        return res.queued === false ? "not_running" : "injected";
+      }
+      case "concurrent-prompt":
+        // The agent answers this prompt only when the running turn ends, and `sendPrompt` of the
+        // first prompt reports that end, so this request must not end the turn itself.
+        this.conn.agent
+          .request(acp.methods.agent.session.prompt, { sessionId, prompt })
+          .catch((err) => {
+            if (!this.cancelling) {
+              this.callbacks.onError(
+                `Steering failed: ${err instanceof Error ? err.message : String(err)}`,
+              );
+            }
+          });
+        return "injected";
+      case undefined:
+        throw new Error("the agent does not support steering");
+    }
+  }
+
+  async cancel(): Promise<void> {
+    this.cancelling = true;
+    try {
+      await this.conn.agent.notify(acp.methods.agent.session.cancel, {
+        sessionId: this.acpSessionId,
+      });
+    } catch {
+      // Ignore cancel errors if already closing.
+    }
+  }
+
+  async setConfigOption(configId: string, value: string): Promise<void> {
+    try {
+      const res = await this.conn.agent.request(acp.methods.agent.session.setConfigOption, {
+        sessionId: this.acpSessionId,
+        configId,
+        value,
+      });
+      if (res.configOptions) {
+        this.callbacks.onEvent({
+          type: "config_options",
+          configOptions: normalizeConfigOptions(res.configOptions),
+        });
+      }
+    } catch (err) {
+      if (configId === "mode") {
+        try {
+          await this.conn.agent.request(acp.methods.agent.session.setMode, {
+            sessionId: this.acpSessionId,
+            modeId: value,
+          });
+          this.callbacks.onEvent({ type: "current_mode", modeId: value });
+          return;
+        } catch {
+          // Fall through to report error.
+        }
+      }
+      this.callbacks.onError(
+        `Failed to update ${configId}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  close(): void {
+    this.conn.close();
+    this.transport.close();
+  }
+}
+
+/**
+ * Follows `cursor_update`s and reports a cursor once it is open to `session/fork`. Updates patch a
+ * cursor: the anchor comes first, the capability may follow. A cursor anchored before anything but
+ * a user message is not a prompt boundary and is left out.
+ */
+class CursorTracker {
+  private readonly cursors = new Map<string, { atPrompt: boolean; reported: boolean }>();
+
+  update(sessionId: string, update: acp.CursorUpdate): RewindPoint | undefined {
+    const key = `${sessionId}\0${update.cursorId}`;
+    const cursor = this.cursors.get(key) ?? { atPrompt: false, reported: false };
+    this.cursors.set(key, cursor);
+    if (update.anchor) {
+      cursor.atPrompt =
+        update.anchor.position === "after" ||
+        (update.anchor.position === "before" && update.anchor.type === "user_message");
+    }
+    if (cursor.reported || !cursor.atPrompt || !update.capabilities?.fork) return undefined;
+    cursor.reported = true;
+    return { agentSessionId: sessionId, cursorId: update.cursorId };
+  }
+}
+
+function normalizeSessionUpdate(update: acp.SessionUpdate): AgentEvent | null {
+  switch (update.sessionUpdate) {
+    case "agent_message_chunk": {
+      const text = extractTextContent(update.content);
+      return text ? { type: "agent_message_delta", text } : null;
+    }
+    case "agent_thought_chunk": {
+      const text = extractTextContent(update.content);
+      return text ? { type: "agent_thought_delta", text } : null;
+    }
+    case "tool_call":
+      return {
+        type: "tool_call",
+        toolCall: {
+          toolCallId: update.toolCallId,
+          title: update.title,
+          kind: update.kind ?? undefined,
+          status: update.status ?? "pending",
+          rawInput: update.rawInput,
+          rawOutput: update.rawOutput,
+          content: normalizeToolCallContent(update.content),
+          locations: update.locations?.map((l) => ({ path: l.path, line: l.line ?? undefined })),
+        },
+      };
+    case "tool_call_update":
+      return {
+        type: "tool_call_update",
+        update: {
+          toolCallId: update.toolCallId,
+          ...(update.title !== undefined && update.title !== null ? { title: update.title } : {}),
+          ...(update.kind !== undefined && update.kind !== null ? { kind: update.kind } : {}),
+          ...(update.status !== undefined && update.status !== null
+            ? { status: update.status }
+            : {}),
+          ...(update.rawInput !== undefined ? { rawInput: update.rawInput } : {}),
+          ...(update.rawOutput !== undefined ? { rawOutput: update.rawOutput } : {}),
+          ...(update.content !== undefined
+            ? { content: normalizeToolCallContent(update.content) }
+            : {}),
+          ...(update.locations !== undefined
+            ? {
+                locations: update.locations?.map((l) => ({
+                  path: l.path,
+                  line: l.line ?? undefined,
+                })),
+              }
+            : {}),
+        },
+      };
+    case "plan":
+      return {
+        type: "plan_update",
+        plan: {
+          id: "default",
+          entries: (update.entries ?? []).map((e) => ({
+            content: e.content,
+            status: e.status,
+            priority: e.priority,
+          })),
+        },
+      };
+    case "plan_update":
+      if (update.plan.type === "items") {
+        return {
+          type: "plan_update",
+          plan: {
+            id: update.plan.planId,
+            entries: (update.plan.entries ?? []).map((e) => ({
+              content: e.content,
+              status: e.status,
+              priority: e.priority,
+            })),
+          },
+        };
+      }
+      return null;
+    case "plan_removed":
+      return { type: "plan_removed", planId: update.planId };
+    case "config_option_update":
+      return {
+        type: "config_options",
+        configOptions: normalizeConfigOptions(update.configOptions ?? []),
+      };
+    case "current_mode_update":
+      return { type: "current_mode", modeId: update.currentModeId };
+    case "available_commands_update":
+      return {
+        type: "available_commands",
+        commands: (update.availableCommands ?? []).map((c) => ({
+          name: c.name,
+          description: c.description,
+          ...(c.input?.hint ? { inputHint: c.input.hint } : {}),
+        })),
+      };
+    case "session_info_update":
+      return update.title ? { type: "session_info", title: update.title } : null;
+    case "usage_update":
+      if (typeof update.used === "number" && typeof update.size === "number") {
+        return { type: "usage", used: update.used, size: update.size };
+      }
+      return null;
+    default:
+      return null;
+  }
+}
+
+function normalizeToolCallContent(
+  raw: acp.ToolCallContent[] | null | undefined,
+): ToolCallContentItem[] | undefined {
+  if (!raw || raw.length === 0) return undefined;
+  const items: ToolCallContentItem[] = [];
+  for (const entry of raw) {
+    switch (entry.type) {
+      case "diff":
+        items.push({
+          type: "diff",
+          path: entry.path,
+          oldText: entry.oldText ?? null,
+          newText: entry.newText,
+        });
+        break;
+      case "terminal":
+        items.push({ type: "terminal", terminalId: entry.terminalId });
+        break;
+      case "content": {
+        const c = entry.content;
+        if (c.type === "text") {
+          items.push({ type: "content", content: { type: "text", text: c.text } });
+        } else if (c.type === "image") {
+          items.push({
+            type: "content",
+            content: { type: "image", data: c.data, mimeType: c.mimeType, uri: c.uri ?? null },
+          });
+        } else if (c.type === "audio") {
+          items.push({
+            type: "content",
+            content: { type: "audio", data: c.data, mimeType: c.mimeType },
+          });
+        } else if (c.type === "resource_link") {
+          items.push({
+            type: "content",
+            content: {
+              type: "resource_link",
+              uri: c.uri,
+              name: c.name,
+              title: c.title ?? null,
+              mimeType: c.mimeType ?? null,
+            },
+          });
+        } else if (c.type === "resource") {
+          const r = c.resource;
+          items.push({
+            type: "content",
+            content: {
+              type: "resource",
+              resource: {
+                uri: r.uri,
+                mimeType: r.mimeType ?? null,
+                ...("text" in r ? { text: r.text } : {}),
+                ...("blob" in r ? { blob: r.blob } : {}),
+              },
+            },
+          });
+        }
+        break;
+      }
+      case "session":
+        items.push({
+          type: "session",
+          sessionId: "sessionId" in entry ? String(entry.sessionId) : undefined,
+        });
+        break;
+    }
+  }
+  return items.length > 0 ? items : undefined;
+}
+
+function extractTextContent(content: acp.ContentBlock | undefined): string {
+  if (!content) return "";
+  if (content.type === "text") return content.text;
+  return "";
+}
+
+/** The fields `session/new`, `session/resume`, and `session/load` responses share. */
+type SessionSetupResponse = Pick<acp.NewSessionResponse, "configOptions" | "modes">;
+
+function extractInitialConfigOptions(res: SessionSetupResponse): ConfigOption[] {
+  if (res.configOptions && res.configOptions.length > 0) {
+    return normalizeConfigOptions(res.configOptions);
+  }
+  if (res.modes?.availableModes?.length) {
+    return [
+      {
+        id: "mode",
+        name: "Mode",
+        category: "mode",
+        currentValue: res.modes.currentModeId,
+        options: res.modes.availableModes.map((m) => ({
+          value: m.id,
+          name: m.name,
+          description: m.description ?? undefined,
+        })),
+      },
+    ];
+  }
+  return [];
+}
+
+function normalizeConfigOptions(raw: acp.SessionConfigOption[]): ConfigOption[] {
+  const result: ConfigOption[] = [];
+  for (const opt of raw) {
+    if (opt.type !== "select") continue;
+    const choices = opt.options.flatMap((entry) =>
+      "options" in entry
+        ? entry.options.map((o) => ({
+            value: o.value,
+            name: o.name,
+            description: o.description ?? undefined,
+          }))
+        : [
+            {
+              value: entry.value,
+              name: entry.name,
+              description: entry.description ?? undefined,
+            },
+          ],
+    );
+    result.push({
+      id: opt.id,
+      name: opt.name,
+      category: opt.category ?? undefined,
+      currentValue: opt.currentValue,
+      options: choices,
+    });
+  }
+  return result;
+}

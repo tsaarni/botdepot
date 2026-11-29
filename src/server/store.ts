@@ -1,0 +1,334 @@
+/** Discovery file (`server.json`) and per-session directory persistence (`sessions/<id>/session.jsonl` + `artifacts/`). */
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import path from "node:path";
+import type { ServerConfig } from "../protocol/server-config.ts";
+import type { ClientOs } from "../protocol/ws-agent.ts";
+import type {
+  ArtifactEntry,
+  NoticeSeverity,
+  SessionData,
+  TimelineItem,
+  ToolCallState,
+} from "../protocol/ws-ui.ts";
+import { configDir, serverConfigPath, sessionsDir } from "../shared/paths.ts";
+import type { ForkPoint, RewindPoint } from "./agent-adapter.ts";
+
+export { configDir, serverConfigPath, sessionsDir };
+
+/** Flat, ACP-aligned records appended to `sessions/<sessionId>/session.jsonl`. */
+export type SessionLogRecord =
+  | {
+      type: "session";
+      id: string;
+      cwd: string;
+      title?: string;
+      command: string;
+      args: string[];
+      hostId?: string;
+      hostname?: string;
+      os?: ClientOs;
+      homeDir?: string;
+      hostCommand?: string;
+      hostArgs?: string[];
+      agentName?: string;
+      /** The session this one is a copy of, by id and its title then. */
+      copiedFrom?: { sessionId: string; title: string };
+      ts: number;
+    }
+  /** A title from the agent, or with `byUser` one the user gave, which the agent's no longer replace. */
+  | { type: "session_info"; title: string; byUser?: true; ts: number }
+  | { type: "usage"; used: number; size: number; ts: number }
+  | { type: "user_message"; id: string; text: string; ts: number; steered?: true }
+  | { type: "agent_thought"; id: string; text: string; ts: number }
+  | { type: "agent_message"; id: string; text: string; ts: number }
+  | { type: "tool_call"; id: string; toolCall: ToolCallState; ts: number }
+  | { type: "notice"; id: string; severity: NoticeSeverity; message: string; ts: number }
+  /** `/clear`: replay drops every earlier timeline item and the usage. */
+  | { type: "clear"; ts: number }
+  /** The agent can fork just before the prompt `itemId`; `point` is the adapter's, opaque here. */
+  | { type: "rewind_point"; itemId: string; point: RewindPoint; ts: number }
+  /** A rewind: replay drops the prompt `itemId`, every later item, and the usage. */
+  | { type: "rewind"; itemId: string; ts: number }
+  /** A copy's first agent forks this, unless an `agent_session` record follows. */
+  | { type: "fork_source"; source: ForkSource; ts: number }
+  /** The agent's own ACP session id, written when it starts and after `/clear`. */
+  | { type: "agent_session"; agentSessionId: string; ts: number }
+  /** Current config option values, written when they change, to restore them on continue. */
+  | { type: "config"; values: Record<string, string>; ts: number };
+
+/**
+ * Where a copied session's first agent forks from: `point` as known at copy time, refined on attach
+ * from the source session's rewind point for the first prompt after `afterItemId`, when it has one.
+ */
+export interface ForkSource {
+  sourceSessionId: string;
+  /** The last copied item; undefined when the copy holds no items. */
+  afterItemId?: string;
+  point: ForkPoint;
+}
+
+/** A replayed session log: the UI's view plus what continuing the session needs. */
+export interface ArchivedSession {
+  data: SessionData;
+  /** The home directory the agent's host reported, kept for `SessionInfo.displayCwd`. */
+  homeDir?: string;
+  /** The agent's ACP session id to reopen on continue. */
+  agentSessionId?: string;
+  configValues: Record<string, string>;
+  /** The user named the session, so the agent's titles no longer replace the name. */
+  titleByUser: boolean;
+  copiedFrom?: { sessionId: string; title: string };
+  /** Set until the copy's first agent has started. */
+  forkSource?: ForkSource;
+  /** Where the agent can rewind to, by the id of the prompt it comes just before. */
+  rewindPoints: Map<string, RewindPoint>;
+}
+
+export function writeServerConfig(config: ServerConfig): string {
+  const dir = configDir();
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = serverConfigPath();
+  writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+  return file;
+}
+
+export function removeServerConfig(pid: number): void {
+  const file = serverConfigPath();
+  if (!existsSync(file)) return;
+  try {
+    const current = JSON.parse(readFileSync(file, "utf8")) as Partial<ServerConfig>;
+    if (current.pid === pid) {
+      rmSync(file, { force: true });
+    }
+  } catch {
+    // Ignore corrupt or already-removed file on shutdown.
+  }
+}
+
+function safeSegment(value: string): string {
+  return value.replace(/[^a-zA-Z0-9._-]/g, "_");
+}
+
+export function sessionDir(sessionId: string): string {
+  return path.join(sessionsDir(), safeSegment(sessionId));
+}
+
+export function sessionLogPath(sessionId: string): string {
+  return path.join(sessionDir(sessionId), "session.jsonl");
+}
+
+export function artifactsDir(sessionId: string): string {
+  return path.join(sessionDir(sessionId), "artifacts");
+}
+
+export function deleteSessionData(sessionId: string): void {
+  rmSync(sessionDir(sessionId), { recursive: true, force: true });
+}
+
+export function appendSessionLog(sessionId: string, record: SessionLogRecord): void {
+  const dir = sessionDir(sessionId);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  appendFileSync(sessionLogPath(sessionId), `${JSON.stringify(record)}\n`, { mode: 0o600 });
+}
+
+export function writeArtifact(sessionId: string, artifact: ArtifactEntry): void {
+  const dir = artifactsDir(sessionId);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = path.join(dir, `${safeSegment(artifact.kind)}-${safeSegment(artifact.id)}.json`);
+  writeFileSync(file, JSON.stringify(artifact), { mode: 0o600 });
+}
+
+export function loadSessionArtifacts(sessionId: string): ArtifactEntry[] {
+  const dir = artifactsDir(sessionId);
+  if (!existsSync(dir)) return [];
+  const artifacts: ArtifactEntry[] = [];
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith(".json")) continue;
+    try {
+      artifacts.push(JSON.parse(readFileSync(path.join(dir, name), "utf8")) as ArtifactEntry);
+    } catch {
+      // Skip unreadable artifact files.
+    }
+  }
+  return artifacts;
+}
+
+export function replaySessionLog(raw: string): ArchivedSession | null {
+  let agentSessionId: string | undefined;
+  let configValues: Record<string, string> = {};
+  const rewindPoints = new Map<string, RewindPoint>();
+  let header: Extract<SessionLogRecord, { type: "session" }> | null = null;
+  let title: string | undefined;
+  let titleByUser = false;
+  let forkSource: ForkSource | undefined;
+  let usage: { used: number; size: number } | undefined;
+  let updatedAt = 0;
+  const itemsById = new Map<string, TimelineItem>();
+
+  for (const line of raw.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    let rec: SessionLogRecord;
+    try {
+      rec = JSON.parse(trimmed) as SessionLogRecord;
+    } catch {
+      continue;
+    }
+    if (typeof rec.ts === "number" && rec.ts > updatedAt) {
+      updatedAt = rec.ts;
+    }
+    switch (rec.type) {
+      case "session":
+        header = rec;
+        titleByUser = Boolean(rec.title);
+        break;
+      case "session_info":
+        title = rec.title;
+        titleByUser ||= Boolean(rec.byUser);
+        break;
+      case "usage":
+        usage = { used: rec.used, size: rec.size };
+        break;
+      case "user_message":
+        itemsById.set(rec.id, {
+          kind: "user_message",
+          id: rec.id,
+          text: rec.text,
+          timestamp: rec.ts,
+          ...(rec.steered ? { steered: true as const } : {}),
+        });
+        break;
+      case "agent_thought":
+        itemsById.set(rec.id, {
+          kind: "agent_thought",
+          id: rec.id,
+          text: rec.text,
+          timestamp: rec.ts,
+        });
+        break;
+      case "agent_message":
+        itemsById.set(rec.id, {
+          kind: "agent_message",
+          id: rec.id,
+          text: rec.text,
+          timestamp: rec.ts,
+        });
+        break;
+      case "tool_call":
+        itemsById.set(rec.id, {
+          kind: "tool_call",
+          id: rec.id,
+          toolCall: rec.toolCall,
+          timestamp: rec.ts,
+        });
+        break;
+      case "clear":
+        itemsById.clear();
+        rewindPoints.clear();
+        usage = undefined;
+        break;
+      case "rewind_point": {
+        const item = itemsById.get(rec.itemId);
+        if (item?.kind !== "user_message") break;
+        itemsById.set(rec.itemId, { ...item, rewindable: true });
+        rewindPoints.set(rec.itemId, rec.point);
+        break;
+      }
+      case "rewind": {
+        let dropping = false;
+        for (const id of [...itemsById.keys()]) {
+          dropping ||= id === rec.itemId;
+          if (!dropping) continue;
+          itemsById.delete(id);
+          rewindPoints.delete(id);
+        }
+        usage = undefined;
+        break;
+      }
+      case "agent_session":
+        agentSessionId = rec.agentSessionId;
+        forkSource = undefined;
+        break;
+      case "fork_source":
+        forkSource = rec.source;
+        break;
+      case "config":
+        configValues = rec.values;
+        break;
+      case "notice":
+        itemsById.set(rec.id, {
+          kind: "notice",
+          id: rec.id,
+          severity: rec.severity,
+          message: rec.message,
+          timestamp: rec.ts,
+        });
+        break;
+    }
+  }
+
+  if (!header) return null;
+
+  const data: SessionData = {
+    id: header.id,
+    title: title ?? header.title ?? (path.basename(header.cwd) || header.cwd),
+    cwd: header.cwd,
+    command: header.command,
+    args: header.args,
+    ...(header.hostId ? { hostId: header.hostId } : {}),
+    ...(header.hostname ? { hostname: header.hostname } : {}),
+    ...(header.os ? { os: header.os } : {}),
+    displayCwd: header.cwd,
+    ...(header.hostCommand ? { hostCommand: header.hostCommand } : {}),
+    ...(header.hostArgs ? { hostArgs: header.hostArgs } : {}),
+    agentName: header.agentName,
+    status: "ended",
+    createdAt: header.ts,
+    updatedAt: updatedAt || header.ts,
+    items: [...itemsById.values()],
+    artifacts: loadSessionArtifacts(header.id),
+    configOptions: [],
+    availableCommands: [],
+    queuedPrompts: [],
+    permissionRequests: [],
+    plans: [],
+    usage,
+  };
+  return {
+    data,
+    homeDir: header.homeDir,
+    agentSessionId,
+    configValues,
+    titleByUser,
+    copiedFrom: header.copiedFrom,
+    forkSource,
+    rewindPoints,
+  };
+}
+
+export function loadArchivedSessions(limit = 50): ArchivedSession[] {
+  const root = sessionsDir();
+  if (!existsSync(root)) return [];
+  const sessions: ArchivedSession[] = [];
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const file = path.join(root, entry.name, "session.jsonl");
+    if (!existsSync(file)) continue;
+    try {
+      const data = replaySessionLog(readFileSync(file, "utf8"));
+      if (data) sessions.push(data);
+    } catch {
+      // Skip unreadable session logs.
+    }
+  }
+  sessions.sort((a, b) => b.data.updatedAt - a.data.updatedAt);
+  return sessions.slice(0, limit);
+}

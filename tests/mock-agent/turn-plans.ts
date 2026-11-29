@@ -1,0 +1,341 @@
+/**
+ * Turn plans for the mock agent (`mock-agent.ts`). Each prompt maps to a fixed list of steps
+ * from its text and turn number alone, so replies repeat exactly and tests can assert on them.
+ */
+
+/** The mock's "model": how fast it streams. Tests use `instant`. */
+export type MockSpeed = "instant" | "realistic" | "slow";
+
+export const mockSpeeds: { value: MockSpeed; name: string }[] = [
+  { value: "instant", name: "Instant" },
+  { value: "realistic", name: "Realistic" },
+  { value: "slow", name: "Slow" },
+];
+
+/** Pauses in milliseconds: between message chunks, before tool and plan steps, and between `/forever` ticks (slow enough to read at every speed). */
+export const speedDelays: Record<MockSpeed, { chunk: number; step: number; tick: number }> = {
+  instant: { chunk: 0, step: 0, tick: 1000 },
+  realistic: { chunk: 30, step: 400, tick: 1000 },
+  slow: { chunk: 150, step: 1500, tick: 2000 },
+};
+
+export interface MockToolCall {
+  title: string;
+  kind: "read" | "search" | "edit" | "execute";
+  status: "completed" | "failed";
+  rawInput: unknown;
+  rawOutput?: unknown;
+  locations?: { path: string; line?: number }[];
+  diff?: { path: string; oldText: string; newText: string };
+  /** Text output shown in the tool card. */
+  output?: string;
+}
+
+export type MockStep =
+  | { type: "title"; title: string }
+  | { type: "thought"; text: string }
+  /** Streamed as chunks; a steer is answered only between steps, never inside a message. */
+  | { type: "message"; text: string }
+  | { type: "tool"; call: MockToolCall }
+  /** Asks for permission, then reports the outcome as a message. */
+  | { type: "permission"; title: string; command: string; allowAlways: boolean }
+  /** Shows a plan and completes its entries one by one. */
+  | { type: "plan"; entries: string[] }
+  | { type: "usage"; used: number; size: number }
+  /** Waits until a steer arrives (answered, then the turn goes on) or the turn is cancelled. */
+  | { type: "await-steer" }
+  /** Streams "Tick n." until the turn is cancelled, answering steers as they come. */
+  | { type: "tick-until-cancel" }
+  /** The agent process exits, so the session ends. */
+  | { type: "exit" }
+  /** The prompt request fails with this message. */
+  | { type: "fail"; message: string };
+
+export interface MockCommand {
+  name: string;
+  description: string;
+  inputHint?: string;
+}
+
+export const mockCommands: MockCommand[] = [
+  { name: "help", description: "List the mock's commands" },
+  { name: "forever", description: "Tick until Stop; steers are answered as they come" },
+  { name: "until-steered", description: "Wait for one steer, answer it, then finish" },
+  { name: "long", description: "Reply with many paragraphs", inputHint: "paragraph count" },
+  {
+    name: "tools",
+    description: "Run tool calls: reads, a search, an edit, a failure",
+    inputHint: "tool call count",
+  },
+  { name: "permission", description: "Ask for permission", inputHint: "always" },
+  {
+    name: "plan",
+    description: "Show a plan and complete it step by step",
+    inputHint: "step count",
+  },
+  { name: "usage", description: "Report context usage", inputHint: "percent" },
+  { name: "diff", description: "File link, excerpt, and an edit with a diff" },
+  { name: "markdown", description: "Alert, file tree, and columns components" },
+  { name: "title", description: "Rename the session", inputHint: "title" },
+  { name: "error", description: "Fail this prompt" },
+  { name: "crash", description: "Exit the agent process" },
+];
+
+const ORIENTATION = /^\[BotDepot UI Context[\s\S]*?\[End BotDepot UI Context\]\s*/;
+
+/** The prompt without the orientation BotDepot prepends to the first prompt. */
+export function stripOrientation(text: string): string {
+  return text.replace(ORIENTATION, "").trim();
+}
+
+/** Split a message into stream chunks: paragraphs when instant, a few words otherwise. */
+export function chunkText(text: string, speed: MockSpeed): string[] {
+  if (speed === "instant") return text.match(/[^\n]*\n*/g)?.filter(Boolean) ?? [text];
+  return text.match(/\S+\s*/g) ?? [text];
+}
+
+/** A positive whole number from a command argument, or `fallback`. */
+function count(arg: string | undefined, fallback: number, max: number): number {
+  const n = Number.parseInt(arg ?? "", 10);
+  return Number.isFinite(n) && n > 0 ? Math.min(n, max) : fallback;
+}
+
+const PARAGRAPH =
+  "The mock writes fixed text, so every run of a test sees the same words in the same order. " +
+  "This sentence pads the paragraph to a typical reply width.";
+
+/** The steps for one prompt. `turn` counts prompts in this agent session, from 1. */
+export function planTurn(text: string, turn: number, speed: MockSpeed): MockStep[] {
+  const prompt = stripOrientation(text);
+  const [, name, arg = ""] = /^\/([\w-]+)\s*(.*)$/s.exec(prompt) ?? [];
+  // The first plain-text prompt names the session, as real agents do; commands do not.
+  if (name === undefined) {
+    const title: MockStep[] = turn === 1 ? [{ type: "title", title: titleOf(prompt) }] : [];
+    return [...title, ...echo(prompt, turn, speed)];
+  }
+  const steps: MockStep[] = [];
+
+  switch (name) {
+    case "help":
+      return [
+        ...steps,
+        {
+          type: "message",
+          text: `### Mock commands\n\n| Command | Does |\n|---|---|\n${mockCommands
+            .map(
+              (c) =>
+                `| \`/${c.name}${c.inputHint ? ` <${c.inputHint}>` : ""}\` | ${c.description} |`,
+            )
+            .join("\n")}\n`,
+        },
+      ];
+    case "forever":
+      return [
+        ...steps,
+        { type: "message", text: "Working until you press Stop.\n\n" },
+        { type: "tick-until-cancel" },
+      ];
+    case "until-steered":
+      return [
+        ...steps,
+        { type: "message", text: "Waiting for a steer.\n\n" },
+        { type: "await-steer" },
+        { type: "message", text: "Done after the steer.\n" },
+      ];
+    case "long": {
+      const n = count(arg, 40, 1000);
+      return [
+        ...steps,
+        ...Array.from({ length: n }, (_, i): MockStep => {
+          const heading = i % 10 === 0 ? `### Part ${i / 10 + 1}\n\n` : "";
+          return {
+            type: "message",
+            text: `${heading}Paragraph ${i + 1} of ${n}. ${PARAGRAPH}\n\n`,
+          };
+        }),
+      ];
+    }
+    case "tools": {
+      const n = count(arg, 6, 100);
+      return [
+        ...steps,
+        ...Array.from({ length: n }, (_, i): MockStep => ({ type: "tool", call: toolCall(i, n) })),
+        { type: "message", text: `Ran ${n} tool calls.\n` },
+      ];
+    }
+    case "permission":
+      return [
+        ...steps,
+        {
+          type: "permission",
+          title: "Run mock command: echo hello",
+          command: "echo hello",
+          allowAlways: arg.trim() === "always",
+        },
+      ];
+    case "plan": {
+      const n = count(arg, 4, 20);
+      return [
+        ...steps,
+        { type: "plan", entries: Array.from({ length: n }, (_, i) => `Step ${i + 1} of the plan`) },
+        { type: "message", text: `Completed a plan of ${n} steps.\n` },
+      ];
+    }
+    case "usage": {
+      const percent = count(arg, 85, 100);
+      return [
+        ...steps,
+        { type: "usage", used: percent * 1280, size: 128000 },
+        { type: "message", text: `Context usage is now ${percent}%.\n` },
+      ];
+    }
+    case "diff":
+      return [
+        ...steps,
+        {
+          type: "tool",
+          call: {
+            title: "Update package version",
+            kind: "edit",
+            status: "completed",
+            rawInput: { path: "package.json" },
+            locations: [{ path: "package.json", line: 3 }],
+            diff: {
+              path: "package.json",
+              oldText: '{\n  "name": "botdepot",\n  "version": "0.1.0"\n}\n',
+              newText: '{\n  "name": "botdepot",\n  "version": "0.2.0"\n}\n',
+            },
+          },
+        },
+        {
+          type: "message",
+          text:
+            "### File & Diff Demo\n\n" +
+            "See [DESIGN.md](DESIGN.md#L1-L5) for architecture notes.\n\n" +
+            '<Excerpt path="package.json" lines="1-5" highlight="2" caption="Package header" />\n',
+        },
+      ];
+    case "markdown":
+      return [
+        ...steps,
+        {
+          type: "message",
+          text:
+            "### Components Demo\n\n" +
+            "> [!NOTE]\n> Vendored alert callout from yapparatus.\n\n" +
+            "<FileTree>\n\n- src/\n  - **server/** backend handlers\n    - mdx.ts MDX compiler\n  - ...\n- package.json\n\n</FileTree>\n\n" +
+            '<Columns>\n<Panel label="Before">\n\n```ts\nconst user = await db.get(id);\n```\n\n</Panel>\n<Panel label="After">\n\n```ts\nconst user = await cache.get(id) ?? (await db.get(id));\n```\n\n</Panel>\n</Columns>\n',
+        },
+      ];
+    case "title":
+      return [
+        { type: "title", title: arg.trim() || "Mock session" },
+        { type: "message", text: `Renamed the session to "${arg.trim() || "Mock session"}".\n` },
+      ];
+    case "error":
+      return [
+        ...steps,
+        { type: "fail", message: "The mock failed this prompt on request (/error)." },
+      ];
+    case "crash":
+      return [
+        ...steps,
+        { type: "message", text: "Exiting the agent process.\n" },
+        { type: "exit" },
+      ];
+    default:
+      return [
+        ...steps,
+        { type: "message", text: `Unknown command \`/${name}\`. Try \`/help\`.\n` },
+      ];
+  }
+}
+
+function titleOf(prompt: string): string {
+  return prompt.slice(0, 48) || "Mock session";
+}
+
+/** The reply to plain text: a thought, one read, and a message naming the turn and speed. */
+function echo(prompt: string, turn: number, speed: MockSpeed): MockStep[] {
+  return [
+    { type: "thought", text: `Thinking about: "${prompt}" (speed=${speed})` },
+    {
+      type: "tool",
+      call: {
+        title: "Inspect workspace",
+        kind: "read",
+        status: "completed",
+        rawInput: { path: "DESIGN.md" },
+        rawOutput: { lines: 260, status: "ok" },
+      },
+    },
+    {
+      type: "message",
+      text:
+        `### Echo (${speed})\n\n` +
+        `Turn ${turn} of this conversation.\n\n` +
+        `You said: **${prompt || "(empty)"}**\n\n` +
+        "```ts\nconsole.log('Hello from the mock agent');\n```\n",
+    },
+  ];
+}
+
+/** The i-th of n tool calls: reads and a search, an edit, a command, and a failure last when n > 4. */
+function toolCall(i: number, n: number): MockToolCall {
+  if (n > 4 && i === n - 1) {
+    return {
+      title: "pnpm lint",
+      kind: "execute",
+      status: "failed",
+      rawInput: { command: "pnpm lint" },
+      output: "src/server/session.ts:12:3 lint/style: unused variable `steer`\nFound 1 error.",
+    };
+  }
+  switch (i % 5) {
+    case 0:
+      return {
+        title: "Read src/server/session.ts",
+        kind: "read",
+        status: "completed",
+        rawInput: { path: "src/server/session.ts" },
+        locations: [{ path: "src/server/session.ts", line: 1 }],
+      };
+    case 1:
+      return {
+        title: 'Search "steer"',
+        kind: "search",
+        status: "completed",
+        rawInput: { pattern: "steer" },
+        rawOutput: { matches: 12 },
+      };
+    case 2:
+      return {
+        title: "Read DESIGN.md",
+        kind: "read",
+        status: "completed",
+        rawInput: { path: "DESIGN.md" },
+        locations: [{ path: "DESIGN.md", line: 1 }],
+      };
+    case 3:
+      return {
+        title: "Edit package.json",
+        kind: "edit",
+        status: "completed",
+        rawInput: { path: "package.json" },
+        locations: [{ path: "package.json", line: 3 }],
+        diff: {
+          path: "package.json",
+          oldText: '  "version": "0.1.0"\n',
+          newText: '  "version": "0.1.1"\n',
+        },
+      };
+    default:
+      return {
+        title: "pnpm test",
+        kind: "execute",
+        status: "completed",
+        rawInput: { command: "pnpm test" },
+        output: "ℹ tests 93\nℹ pass 93\nℹ fail 0",
+      };
+  }
+}

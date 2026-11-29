@@ -1,0 +1,1369 @@
+/** Protocol-agnostic session state: timeline, prompt queue, artifacts, MDX, persistence, and permissions. */
+import { randomUUID } from "node:crypto";
+import path from "node:path";
+import type * as acp from "@agentclientprotocol/sdk/unstable";
+import type { WebSocket } from "ws";
+import type { SubmitArtifactResult } from "../protocol/rest-api.ts";
+import type { ClientOs } from "../protocol/ws-agent.ts";
+import type {
+  AgentFeatures,
+  ArtifactEntry,
+  AvailableCommand,
+  CompiledBlock,
+  ConfigOption,
+  NoticeSeverity,
+  PermissionRequest,
+  Plan,
+  QueuedPrompt,
+  ServerToUiMessage,
+  SessionData,
+  SessionInfo,
+  SessionLiveState,
+  SessionStatus,
+  SessionSummary,
+  TimelineItem,
+  ToolCallState,
+  UsageInfo,
+} from "../protocol/ws-ui.ts";
+import { tildePath } from "../shared/host-fs.ts";
+import {
+  type AgentAdapter,
+  type AgentEvent,
+  type AgentPermissionPrompt,
+  connectAcpAgent,
+  type ForkPoint,
+  type PermissionDecision,
+  type RewindPoint,
+  type SteerOutcome,
+} from "./agent-adapter.ts";
+import type { AgentTransport } from "./agent-transport.ts";
+import { artifactKey, artifactReferenceTag, compileArtifact } from "./artifacts.ts";
+import { type AppConfig, defaultConfig } from "./config.ts";
+import { ORIENTATION_PROMPT } from "./guides.ts";
+import type { HostRpcClient, SessionFileProvider } from "./host-rpc.ts";
+import { LocalFileProvider } from "./local-file-provider.ts";
+import { compileMarkdownBlocks } from "./mdx.ts";
+import { ProcessAgentTransport, type ProcessExit, type ProcessSpec } from "./process-transport.ts";
+import { ResumableAgentTransport } from "./resumable-ws.ts";
+import {
+  type ArchivedSession,
+  appendSessionLog,
+  type ForkSource,
+  type SessionLogRecord,
+  writeArtifact,
+} from "./store.ts";
+
+/** How much of the latest prompt the session summary carries. */
+const LAST_PROMPT_CHARS = 280;
+/** How many of a launched agent's last stderr lines a failure notice shows. */
+const STDERR_NOTICE_LINES = 8;
+
+/** `/clear`, run by BotDepot unless the agent advertises its own `clear` command. */
+const CLEAR_COMMAND: AvailableCommand = {
+  name: "clear",
+  description: "Start a new conversation with the same agent and hide the earlier one",
+  builtin: true,
+};
+
+interface PendingPermissionRequest {
+  request: PermissionRequest;
+  resolve: (decision: PermissionDecision) => void;
+}
+
+export interface SessionInit {
+  id: string;
+  cwd: string;
+  title?: string;
+  command: string;
+  args: string[];
+  hostId?: string;
+  hostname?: string;
+  os?: ClientOs;
+  homeDir?: string;
+  hostCommand?: string;
+  hostArgs?: string[];
+  config?: AppConfig;
+  emit: (msg: ServerToUiMessage) => void;
+  getMcpServers?: (sessionId: string, supportsHttp: boolean) => acp.McpServer[];
+  /**
+   * An ended session with the same id to continue: its timeline, artifacts, title, agent session
+   * id, and config values carry over, and `attachAndStart` reopens the agent's session.
+   */
+  continueFrom?: Session;
+}
+
+export class Session {
+  readonly id: string;
+  readonly cwd: string;
+  readonly command: string;
+  readonly args: string[];
+  readonly hostId?: string;
+  readonly hostname?: string;
+  readonly os?: ClientOs;
+  readonly homeDir?: string;
+  readonly hostCommand?: string;
+  readonly hostArgs?: string[];
+  readonly createdAt: number;
+
+  private title: string;
+  /** The user named the session (`--title` or a rename), so the agent's titles no longer apply. */
+  private titleByUser: boolean;
+  private agentName?: string;
+  private features?: AgentFeatures;
+  private status: SessionStatus = "connecting";
+  private statusBeforeDisconnect?: SessionStatus;
+  private updatedAt: number;
+  private items: TimelineItem[] = [];
+  private configOptions: ConfigOption[] = [];
+  /** The agent's ACP session id, persisted so a later attach can reopen it. */
+  private agentSessionId?: string;
+  /** Config option values as last persisted; restored on continue. */
+  private configValues: Record<string, string> = {};
+  /** Where the agent can rewind to, by the id of the prompt it comes just before. */
+  private rewindPoints = new Map<string, RewindPoint>();
+  /**
+   * The point the last rewind forked at, until the next prompt takes it: the history before that
+   * prompt is that point. Agents announce no cursor for the first prompt of a fork.
+   */
+  private forkedAt?: RewindPoint;
+  private copiedFrom?: { sessionId: string; title: string };
+  /** A copy's source to fork, until its first agent has started. */
+  private forkSource?: ForkSource;
+  /** Set while saved config values are being applied, so the halfway state is not persisted. */
+  private restoringConfig = false;
+  private availableCommands: AvailableCommand[] = [];
+  private usage?: UsageInfo;
+  private usageDirty = false;
+  private adapter?: AgentAdapter;
+  private transport?: AgentTransport;
+  private hostClient?: HostRpcClient;
+  /** The server's own file system, for an agent the server launched. */
+  private localFiles?: SessionFileProvider;
+  /** A launched agent's failed start or exit is already in the timeline. */
+  private exitReported = false;
+  /** The user terminated the agent, so a failed start that follows is no error. */
+  private terminated = false;
+
+  private activeAssistantId?: string;
+  private activeThoughtId?: string;
+  private turnActive = false;
+  private queuedPrompts: QueuedPrompt[] = [];
+  private plans = new Map<string, Plan>();
+  private sessionHeaderWritten = false;
+  private readonly config: AppConfig;
+  private toolCalls = new Map<string, ToolCallState>();
+  private dirtyToolCalls = new Set<string>();
+  private artifacts = new Map<string, ArtifactEntry>();
+  private blockCache = new Map<string, CompiledBlock>();
+  private compileQueue: Promise<void> = Promise.resolve();
+  private permissionRequests = new Map<string, PendingPermissionRequest>();
+  private emit: (msg: ServerToUiMessage) => void;
+  /** Set once the session is deleted; it then neither emits nor persists. */
+  private disposed = false;
+  private getMcpServers?: (sessionId: string, supportsHttp: boolean) => acp.McpServer[];
+
+  constructor(init: SessionInit) {
+    this.id = init.id;
+    this.cwd = init.cwd;
+    this.command = init.command;
+    this.args = init.args;
+    this.hostId = init.hostId;
+    this.hostname = init.hostname;
+    this.os = init.os;
+    this.homeDir = init.homeDir;
+    this.hostCommand = init.hostCommand;
+    this.hostArgs = init.hostArgs;
+    this.config = init.config ?? defaultConfig;
+    const explicitTitle = init.title?.trim();
+    this.title = explicitTitle || path.basename(init.cwd) || init.cwd;
+    this.titleByUser = Boolean(explicitTitle);
+    this.createdAt = init.continueFrom?.createdAt ?? Date.now();
+    this.updatedAt = this.createdAt;
+    this.emit = init.emit;
+    this.getMcpServers = init.getMcpServers;
+    const prev = init.continueFrom;
+    if (prev) {
+      this.items = prev.items;
+      this.artifacts = prev.artifacts;
+      this.usage = prev.usage;
+      this.agentSessionId = prev.agentSessionId;
+      this.configValues = prev.configValues;
+      this.rewindPoints = prev.rewindPoints;
+      this.copiedFrom = prev.copiedFrom;
+      this.forkSource = prev.forkSource;
+      this.sessionHeaderWritten = true;
+      if (explicitTitle) {
+        // The header holds the first name; a new `--title` on continue is logged like a rename.
+        this.logRecord({ type: "session_info", title: this.title, byUser: true, ts: Date.now() });
+      } else {
+        this.title = prev.title;
+        this.titleByUser = prev.titleByUser;
+      }
+    }
+  }
+
+  static fromArchived(archived: ArchivedSession, emit: (msg: ServerToUiMessage) => void): Session {
+    const { data } = archived;
+    const s = new Session({
+      id: data.id,
+      cwd: data.cwd,
+      command: data.command,
+      args: data.args,
+      hostId: data.hostId,
+      hostname: data.hostname,
+      os: data.os,
+      homeDir: archived.homeDir,
+      hostCommand: data.hostCommand,
+      hostArgs: data.hostArgs,
+      emit,
+    });
+    s.title = data.title;
+    s.titleByUser = archived.titleByUser;
+    s.agentName = data.agentName;
+    s.features = data.features;
+    s.status = data.status;
+    s.updatedAt = data.updatedAt;
+    s.items = data.items;
+    s.configOptions = data.configOptions;
+    s.availableCommands = data.availableCommands;
+    s.usage = data.usage;
+    s.agentSessionId = archived.agentSessionId;
+    s.configValues = archived.configValues;
+    s.rewindPoints = archived.rewindPoints;
+    s.copiedFrom = archived.copiedFrom;
+    s.forkSource = archived.forkSource;
+    s.sessionHeaderWritten = true;
+    for (const art of data.artifacts ?? []) {
+      s.artifacts.set(artifactKey(art.kind, art.id), art);
+    }
+    return s;
+  }
+
+  info(): SessionInfo {
+    return {
+      id: this.id,
+      title: this.title,
+      cwd: this.cwd,
+      command: this.command,
+      args: this.args,
+      ...(this.hostId ? { hostId: this.hostId } : {}),
+      ...(this.hostname ? { hostname: this.hostname } : {}),
+      ...(this.os ? { os: this.os } : {}),
+      displayCwd: tildePath(this.cwd, this.homeDir),
+      ...(this.hostCommand ? { hostCommand: this.hostCommand } : {}),
+      ...(this.hostArgs ? { hostArgs: this.hostArgs } : {}),
+      agentName: this.agentName,
+      features: this.features,
+      ...(this.copiedFrom ? { copiedFrom: this.copiedFrom } : {}),
+      ...(this.forkSource ? { awaitingAgent: true as const } : {}),
+      status: this.status,
+      createdAt: this.createdAt,
+      updatedAt: this.updatedAt,
+      summary: this.summary(),
+    };
+  }
+
+  /** Prompt and tool call counts, the latest prompt, the model, and context usage. */
+  private summary(): SessionSummary {
+    let prompts = 0;
+    let toolCalls = 0;
+    let lastPrompt: string | undefined;
+    for (const item of this.items) {
+      if (item.kind === "user_message") {
+        prompts++;
+        lastPrompt = item.text;
+      } else if (item.kind === "tool_call") {
+        toolCalls++;
+      }
+    }
+    const modelOption = this.configOptions.find(
+      (o) => o.category === "model" || o.id === "model" || o.name.toLowerCase() === "model",
+    );
+    const model = modelOption?.options.find((c) => c.value === modelOption.currentValue)?.name;
+    return {
+      prompts,
+      toolCalls,
+      ...(lastPrompt ? { lastPrompt: lastPrompt.slice(0, LAST_PROMPT_CHARS) } : {}),
+      ...(model ? { model } : {}),
+      ...(this.usage ? { usage: this.usage } : {}),
+    };
+  }
+
+  attachHostClient(client: HostRpcClient): void {
+    this.hostClient?.close();
+    this.hostClient = client;
+  }
+
+  detachHostClient(client: HostRpcClient): void {
+    if (this.hostClient === client) {
+      this.hostClient = undefined;
+    }
+  }
+
+  /** The live `/ws/host` provider, the server's file system for a launched agent, or `null`. */
+  getFileProvider(): SessionFileProvider | null {
+    if (this.hostClient?.isOpen) return this.hostClient;
+    return this.localFiles ?? null;
+  }
+
+  data(): SessionData {
+    return {
+      ...this.info(),
+      items: this.items,
+      artifacts: this.listArtifacts(),
+      configOptions: this.configOptions,
+      availableCommands: this.listCommands(),
+      usage: this.usage,
+      queuedPrompts: this.queuedPrompts,
+      permissionRequests: this.listPermissionRequests(),
+      plans: this.listPlans(),
+    };
+  }
+
+  /** The agent's slash commands, plus BotDepot's own while an agent is attached. */
+  listCommands(): AvailableCommand[] {
+    if (!this.adapter || this.agentHasCommand(CLEAR_COMMAND.name)) return this.availableCommands;
+    return [...this.availableCommands, CLEAR_COMMAND];
+  }
+
+  private agentHasCommand(name: string): boolean {
+    return this.availableCommands.some((c) => c.name === name);
+  }
+
+  listPermissionRequests(): PermissionRequest[] {
+    return [...this.permissionRequests.values()].map((p) => p.request);
+  }
+
+  listPlans(): Plan[] {
+    return [...this.plans.values()];
+  }
+
+  listArtifacts(): ArtifactEntry[] {
+    return [...this.artifacts.values()];
+  }
+
+  submitArtifact(kind: string, id: string, source: string, caption?: string): SubmitArtifactResult {
+    const key = artifactKey(kind, id);
+    const prev = this.artifacts.get(key);
+    const prevHighestRev = Math.max(prev?.rev ?? 0, prev?.error?.rev ?? 0);
+    const nextRev = prevHighestRev + 1;
+    const now = Date.now();
+
+    const compiled = compileArtifact(kind, source);
+
+    let entry: ArtifactEntry;
+    if (compiled.ok) {
+      entry = {
+        kind,
+        id,
+        caption: caption ?? prev?.caption,
+        rev: nextRev,
+        source,
+        compiled: compiled.compiled,
+        diagnostics: compiled.diagnostics,
+        updatedAt: now,
+      };
+    } else if (prev && prev.compiled !== undefined) {
+      entry = {
+        ...prev,
+        caption: caption ?? prev.caption,
+        error: { rev: nextRev, diagnostics: compiled.diagnostics },
+        updatedAt: now,
+      };
+    } else {
+      entry = {
+        kind,
+        id,
+        caption: caption ?? prev?.caption,
+        rev: nextRev,
+        source,
+        diagnostics: compiled.diagnostics,
+        error: { rev: nextRev, diagnostics: compiled.diagnostics },
+        updatedAt: now,
+      };
+    }
+
+    this.artifacts.set(key, entry);
+    this.updatedAt = now;
+    try {
+      if (!this.disposed) writeArtifact(this.id, entry);
+    } catch {
+      // Non-fatal persistence error.
+    }
+    this.emit({ type: "artifact.upsert", sessionId: this.id, artifact: entry });
+
+    return {
+      ok: compiled.ok,
+      rev: nextRev,
+      diagnostics: compiled.diagnostics,
+      ...(compiled.ok ? { reference: artifactReferenceTag(kind, id) } : {}),
+    };
+  }
+
+  /** Compile any agent_message items that do not yet have compiled MDX blocks (e.g. archived sessions). */
+  async ensureCompiledBlocks(): Promise<void> {
+    for (const item of this.items) {
+      if (item.kind === "agent_message" && !item.blocks && item.text.trim()) {
+        item.blocks = await compileMarkdownBlocks(item.text, this.blockCache, false);
+      }
+    }
+  }
+
+  canResume(): boolean {
+    return (
+      this.transport instanceof ResumableAgentTransport &&
+      this.transport.isResumable &&
+      this.status !== "ended"
+    );
+  }
+
+  resumeTransport(ws: WebSocket, clientLastReceivedSeq: number): number {
+    if (!(this.transport instanceof ResumableAgentTransport) || !this.transport.isResumable) {
+      throw new Error("Session transport is not resumable");
+    }
+    return this.transport.resume(ws, clientLastReceivedSeq);
+  }
+
+  /** Start the agent that `botdepot attach` relays over `ws`. */
+  attachAndStart(ws: WebSocket, resumable = false): Promise<void> {
+    const transport = new ResumableAgentTransport(ws, resumable, {
+      onDisconnected: () => {
+        if (this.status !== "ended" && this.status !== "error" && this.status !== "disconnected") {
+          this.statusBeforeDisconnect = this.status;
+          this.setStatus("disconnected");
+        }
+      },
+      onResumed: () => {
+        if (this.status === "disconnected") {
+          const restored = this.statusBeforeDisconnect ?? (this.turnActive ? "running" : "idle");
+          this.statusBeforeDisconnect = undefined;
+          this.setStatus(restored);
+        }
+      },
+    });
+    return this.start(transport);
+  }
+
+  /**
+   * Run the agent process on the server host in this session's `cwd`. Files open from the
+   * server's file system, and an abnormal exit shows as a notice with the agent's last stderr lines.
+   */
+  launch(spec: ProcessSpec): Promise<void> {
+    this.localFiles = new LocalFileProvider(this.cwd);
+    return this.start(new ProcessAgentTransport(spec, (exit) => this.reportExit(exit)));
+  }
+
+  private reportExit(exit: ProcessExit): void {
+    const detail = exit.stderr.slice(-STDERR_NOTICE_LINES).join("\n");
+    const suffix = detail ? `\n${detail}` : "";
+    if (exit.error) {
+      this.exitReported = true;
+      this.ensureSessionHeader();
+      this.pushNotice("error", `The agent could not start: ${exit.error}${suffix}`);
+    } else if (exit.code !== null && exit.code !== 0) {
+      this.exitReported = true;
+      this.ensureSessionHeader();
+      this.pushNotice("error", `The agent exited with code ${exit.code}.${suffix}`);
+    } else if (exit.signal && exit.signal !== "SIGTERM" && exit.signal !== "SIGKILL") {
+      this.exitReported = true;
+      this.ensureSessionHeader();
+      this.pushNotice("error", `The agent was stopped by ${exit.signal}.${suffix}`);
+    }
+  }
+
+  private async start(transport: AgentTransport): Promise<void> {
+    const getMcpServers = this.getMcpServers;
+    if (this.status !== "connecting") this.setStatus("connecting");
+    this.transport = transport;
+    try {
+      const adapter = await connectAcpAgent(
+        transport,
+        {
+          cwd: this.cwd,
+          command: this.command,
+          orientationPrompt: this.config.orientation.enabled ? ORIENTATION_PROMPT : undefined,
+          getMcpServers: getMcpServers
+            ? (supportsHttp) => getMcpServers(this.id, supportsHttp)
+            : undefined,
+          restoreSessionId: this.agentSessionId,
+          forkFrom: this.agentSessionId ? undefined : this.forkSource?.point,
+        },
+        {
+          onEvent: (ev) => this.handleAgentEvent(ev),
+          onTurnState: (state) => void this.handleTurnState(state),
+          onPermissionRequest: (req) => this.handlePermissionRequest(req),
+          onError: (msg) => {
+            if (this.status !== "ended") this.pushNotice("error", msg);
+          },
+          onDisconnect: () => this.onDisconnect(),
+        },
+      );
+      await this.startAdapter(adapter);
+    } catch (err) {
+      this.ensureSessionHeader();
+      if (this.terminated) {
+        this.setStatus("ended");
+        return;
+      }
+      if (!this.exitReported) {
+        this.pushNotice(
+          "error",
+          `Failed to initialize ACP session: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+      this.setStatus("error");
+    }
+  }
+
+  /**
+   * Attach an initialized `AgentAdapter`: report how a continued session was restored, apply its
+   * saved config values, then accept prompts. Prompts sent meanwhile queue.
+   */
+  async startAdapter(adapter: AgentAdapter): Promise<void> {
+    this.adapter = adapter;
+    this.agentName = adapter.agentName;
+    this.features = adapter.features;
+    this.configOptions = adapter.initialConfigOptions;
+    this.ensureSessionHeader();
+    this.recordAgentSession();
+    this.emitPatch({ configOptions: this.configOptions, availableCommands: this.listCommands() });
+    this.turnActive = true;
+    if (adapter.restore?.kind === "restored") {
+      this.pushNotice("info", "Continued the agent's earlier conversation.");
+    } else if (adapter.restore?.kind === "forked") {
+      this.pushNotice("info", "The agent continues from a fork of the copied conversation.");
+    } else if (adapter.restore?.kind === "failed") {
+      this.pushNotice(
+        "warning",
+        `The agent could not reopen its earlier conversation (${adapter.restore.reason}). It starts without that context.`,
+      );
+    }
+    await this.applySavedConfig(adapter);
+    await this.handleTurnState("idle");
+  }
+
+  /**
+   * Set the saved config values again after the agent opens a new or reopened session (continue,
+   * `/clear`), model first, where they still exist.
+   */
+  private async applySavedConfig(adapter: AgentAdapter): Promise<void> {
+    const saved = Object.entries(this.configValues);
+    if (saved.length === 0) {
+      this.recordConfigValues();
+      return;
+    }
+    const isModel = (id: string) =>
+      this.configOptions.find((o) => o.id === id)?.category === "model";
+    saved.sort(([a], [b]) => Number(isModel(b)) - Number(isModel(a)));
+    this.restoringConfig = true;
+    try {
+      for (const [configId, value] of saved) {
+        const option = this.configOptions.find((o) => o.id === configId);
+        if (!option || option.currentValue === value) continue;
+        if (!option.options.some((c) => c.value === value)) continue;
+        await adapter.setConfigOption(configId, value);
+      }
+    } finally {
+      this.restoringConfig = false;
+    }
+    this.recordConfigValues();
+  }
+
+  /** Persist the agent's ACP session id when it changes. */
+  private recordAgentSession(): void {
+    const id = this.adapter?.agentSessionId;
+    if (!id || id === this.agentSessionId) return;
+    this.agentSessionId = id;
+    this.forkSource = undefined;
+    this.logRecord({ type: "agent_session", agentSessionId: id, ts: Date.now() });
+  }
+
+  /** Persist the current config option values when they change. */
+  private recordConfigValues(): void {
+    if (this.restoringConfig) return;
+    const values = Object.fromEntries(this.configOptions.map((o) => [o.id, o.currentValue]));
+    if (JSON.stringify(values) === JSON.stringify(this.configValues)) return;
+    this.configValues = values;
+    this.logRecord({ type: "config", values, ts: Date.now() });
+  }
+
+  async sendPrompt(text: string): Promise<void> {
+    if (!this.adapter) {
+      this.pushNotice("error", "Session is not connected to an active ACP agent.");
+      return;
+    }
+    const trimmed = text.trim();
+    if (!trimmed) return;
+
+    if (this.turnActive || this.permissionRequests.size > 0) {
+      this.queuedPrompts = [...this.queuedPrompts, { id: randomUUID(), text: trimmed }];
+      this.emitQueuedPrompts();
+      return;
+    }
+
+    if (isCommand(trimmed, CLEAR_COMMAND.name) && !this.agentHasCommand(CLEAR_COMMAND.name)) {
+      await this.clearConversation(this.adapter);
+      return;
+    }
+
+    this.turnActive = true;
+    this.activeAssistantId = undefined;
+    this.activeThoughtId = undefined;
+    this.recordUserMessage(trimmed, false);
+    if (this.forkedAt) this.recordRewindPoint(this.forkedAt);
+    this.forkedAt = undefined;
+    this.setStatus("running");
+
+    // Do not assume `await adapter.sendPrompt()` means turn completion (ACP v2 resolves on acceptance).
+    // Turn completion and queue draining are driven solely by `handleTurnState("idle")`.
+    await this.adapter.sendPrompt(trimmed);
+  }
+
+  /**
+   * True when a message can go into the running turn now. Not while a permission request waits:
+   * agy refuses it then and Claude Code holds it back anyway.
+   */
+  private canSteerNow(): boolean {
+    return Boolean(
+      this.adapter?.features.canSteer && this.turnActive && this.permissionRequests.size === 0,
+    );
+  }
+
+  /**
+   * Send `text` into the running turn. When steering is not possible now, or `text` is a slash
+   * command, it is sent or queued like any prompt; when steering fails, it is queued.
+   */
+  async steerPrompt(text: string): Promise<void> {
+    const trimmed = text.trim();
+    const adapter = this.adapter;
+    if (!trimmed) return;
+    if (!adapter || !this.canSteerNow() || trimmed.startsWith("/")) {
+      await this.sendPrompt(trimmed);
+      return;
+    }
+    let outcome: SteerOutcome;
+    try {
+      outcome = await adapter.steer(trimmed);
+    } catch (err) {
+      this.pushNotice(
+        "warning",
+        `The agent did not accept the message mid-turn (${err instanceof Error ? err.message : String(err)}). It is queued instead.`,
+      );
+      this.queuedPrompts = [...this.queuedPrompts, { id: randomUUID(), text: trimmed }];
+      this.emitQueuedPrompts();
+      return;
+    }
+    if (outcome === "not_running") {
+      await this.sendPrompt(trimmed);
+      return;
+    }
+    // The agent's reply to the steer starts below the message, in new blocks.
+    await this.flushActiveBlocks();
+    this.recordUserMessage(trimmed, true);
+  }
+
+  /** Move a queued prompt into the running turn. Does nothing when steering is not possible now. */
+  async steerQueuedPrompt(promptId: string): Promise<void> {
+    const queued = this.queuedPrompts.find((p) => p.id === promptId);
+    if (!queued || !this.canSteerNow()) return;
+    this.queuedPrompts = this.queuedPrompts.filter((p) => p.id !== promptId);
+    this.emitQueuedPrompts();
+    await this.steerPrompt(queued.text);
+  }
+
+  /** Add a user message to the timeline and the session log. */
+  private recordUserMessage(text: string, steered: boolean): void {
+    const flags = steered ? { steered: true as const } : {};
+    const item: TimelineItem = {
+      kind: "user_message",
+      id: randomUUID(),
+      text,
+      timestamp: Date.now(),
+      ...flags,
+    };
+    this.pushItem(item);
+    this.logRecord({ type: "user_message", id: item.id, text, ts: item.timestamp, ...flags });
+  }
+
+  /**
+   * Run `/clear`: replace the agent's ACP session with a new one, set the saved config values on it,
+   * then drop the timeline, plans, and usage. The log keeps the earlier records behind a `clear` record that replay honors.
+   */
+  private async clearConversation(adapter: AgentAdapter): Promise<void> {
+    this.turnActive = true;
+    this.setStatus("running");
+    try {
+      this.configOptions = await adapter.newSession();
+      this.recordAgentSession();
+    } catch (err) {
+      this.pushNotice(
+        "error",
+        `Failed to start a new conversation: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      await this.handleTurnState("idle");
+      return;
+    }
+    await this.applySavedConfig(adapter);
+    await this.flushActiveBlocks();
+    this.items = [];
+    this.rewindPoints.clear();
+    this.forkedAt = undefined;
+    this.toolCalls.clear();
+    this.plans.clear();
+    this.usage = undefined;
+    this.usageDirty = false;
+    this.logRecord({ type: "clear", ts: Date.now() });
+    this.emit({ type: "session.cleared", sessionId: this.id });
+    this.emitPatch({ configOptions: this.configOptions });
+    this.pushNotice(
+      "info",
+      "Started a new conversation. The agent no longer sees earlier messages.",
+    );
+    await this.handleTurnState("idle");
+  }
+
+  /**
+   * Rewind to just before the prompt `itemId`, which the browser offers as rewinding to the reply
+   * before it: the agent continues from a fork of its history at that prompt's cursor, and the
+   * timeline drops the prompt and everything after it. Only while no turn runs.
+   */
+  async rewind(itemId: string): Promise<void> {
+    const adapter = this.adapter;
+    const point = this.rewindPoints.get(itemId);
+    const index = this.items.findIndex((i) => i.id === itemId);
+    if (!adapter || !point || index < 0 || this.turnActive || this.permissionRequests.size > 0) {
+      return;
+    }
+    this.turnActive = true;
+    this.setStatus("running");
+    try {
+      this.configOptions = await adapter.forkAt(point);
+      this.recordAgentSession();
+    } catch (err) {
+      this.pushNotice(
+        "error",
+        `Failed to rewind the conversation: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      await this.handleTurnState("idle");
+      return;
+    }
+    await this.applySavedConfig(adapter);
+    await this.flushActiveBlocks();
+    for (const item of this.items.slice(index)) {
+      this.rewindPoints.delete(item.id);
+      if (item.kind === "tool_call") this.toolCalls.delete(item.toolCall.toolCallId);
+    }
+    this.items = this.items.slice(0, index);
+    this.forkedAt = point;
+    this.plans.clear();
+    this.usage = undefined;
+    this.usageDirty = false;
+    this.logRecord({ type: "rewind", itemId, ts: Date.now() });
+    this.emit({ type: "session.rewound", sessionId: this.id, itemId });
+    this.emitPatch({ configOptions: this.configOptions });
+    await this.handleTurnState("idle");
+  }
+
+  /**
+   * Where a fork holds this session's history up to the item `afterItemId` (the whole history when
+   * undefined): the rewind point of the next prompt, or the whole agent session when no prompt
+   * follows. Undefined when that is not known: no agent session, a lost item, or a prompt without
+   * a point.
+   */
+  forkPointAfter(afterItemId: string | undefined): ForkPoint | undefined {
+    if (!this.agentSessionId) return undefined;
+    const index = afterItemId ? this.items.findIndex((i) => i.id === afterItemId) : -1;
+    if (afterItemId && index < 0) return undefined;
+    const next = this.items.slice(index + 1).find((i) => i.kind === "user_message");
+    return next ? this.rewindPoints.get(next.id) : { agentSessionId: this.agentSessionId };
+  }
+
+  /** Before a copy's first agent starts: fork at the source's state at copy time, if it is known. */
+  refineForkSource(source: Session): void {
+    if (!this.forkSource || source.id !== this.forkSource.sourceSessionId) return;
+    const point = source.forkPointAfter(this.forkSource.afterItemId);
+    if (point) this.forkSource = { ...this.forkSource, point };
+  }
+
+  /**
+   * The log records and artifacts of a copy of this session as `copyId`, named `title`: the
+   * timeline up to the reply `afterItemId` (up to the next prompt), or up to the newest finished
+   * reply. Undefined when `afterItemId` is not in the timeline.
+   */
+  copyLog(
+    copyId: string,
+    title: string,
+    afterItemId?: string,
+  ): { records: SessionLogRecord[]; artifacts: ArtifactEntry[] } | undefined {
+    const isPrompt = (i: TimelineItem) => i.kind === "user_message";
+    let end = this.items.length;
+    if (afterItemId) {
+      const index = this.items.findIndex((i) => i.id === afterItemId);
+      if (index < 0) return undefined;
+      const next = this.items.findIndex((i, j) => j > index && isPrompt(i));
+      if (next >= 0) end = next;
+    } else if (this.turnActive) {
+      end = Math.max(0, this.items.findLastIndex(isPrompt));
+    }
+    const kept = this.items.slice(0, end);
+    const lastId = kept.at(-1)?.id;
+    const point =
+      this.forkPointAfter(lastId) ??
+      (this.agentSessionId ? { agentSessionId: this.agentSessionId } : undefined);
+    const ts = Date.now();
+    const records: SessionLogRecord[] = [
+      {
+        type: "session",
+        id: copyId,
+        cwd: this.cwd,
+        title,
+        command: this.command,
+        args: this.args,
+        ...(this.hostId ? { hostId: this.hostId } : {}),
+        ...(this.hostname ? { hostname: this.hostname } : {}),
+        ...(this.os ? { os: this.os } : {}),
+        ...(this.homeDir ? { homeDir: this.homeDir } : {}),
+        ...(this.hostCommand ? { hostCommand: this.hostCommand } : {}),
+        ...(this.hostArgs ? { hostArgs: this.hostArgs } : {}),
+        agentName: this.agentName,
+        copiedFrom: { sessionId: this.id, title: this.title },
+        ts,
+      },
+    ];
+    for (const item of kept) {
+      switch (item.kind) {
+        case "user_message": {
+          records.push({
+            type: "user_message",
+            id: item.id,
+            text: item.text,
+            ts: item.timestamp,
+            ...(item.steered ? { steered: true as const } : {}),
+          });
+          const rewind = this.rewindPoints.get(item.id);
+          if (rewind) records.push({ type: "rewind_point", itemId: item.id, point: rewind, ts });
+          break;
+        }
+        case "agent_message":
+        case "agent_thought":
+          records.push({ type: item.kind, id: item.id, text: item.text, ts: item.timestamp });
+          break;
+        case "tool_call":
+          records.push({
+            type: "tool_call",
+            id: item.id,
+            toolCall: item.toolCall,
+            ts: item.timestamp,
+          });
+          break;
+        case "notice":
+          records.push({
+            type: "notice",
+            id: item.id,
+            severity: item.severity,
+            message: item.message,
+            ts: item.timestamp,
+          });
+          break;
+      }
+    }
+    records.push({ type: "config", values: this.configValues, ts });
+    if (point) {
+      records.push({
+        type: "fork_source",
+        source: { sourceSessionId: this.id, ...(lastId ? { afterItemId: lastId } : {}), point },
+        ts,
+      });
+    }
+    return { records, artifacts: [...this.artifacts.values()] };
+  }
+
+  /** Name the session; from then on the agent's titles no longer replace the name. */
+  rename(title: string): void {
+    const name = title.trim();
+    if (!name || (name === this.title && this.titleByUser)) return;
+    this.title = name;
+    this.titleByUser = true;
+    this.updatedAt = Date.now();
+    this.logRecord({ type: "session_info", title: name, byUser: true, ts: this.updatedAt });
+    this.emitInfo();
+  }
+
+  dequeuePrompt(promptId?: string): void {
+    if (this.queuedPrompts.length === 0) return;
+    this.queuedPrompts = promptId ? this.queuedPrompts.filter((p) => p.id !== promptId) : [];
+    this.emitQueuedPrompts();
+  }
+
+  async cancel(): Promise<void> {
+    if (!this.adapter) return;
+    if (this.clearPermissionRequests() && this.status === "waiting_permission") {
+      this.setStatus("running");
+    }
+    await this.adapter.cancel();
+  }
+
+  async setConfigOption(configId: string, value: string): Promise<void> {
+    if (!this.adapter) return;
+    await this.adapter.setConfigOption(configId, value);
+  }
+
+  respondToPermission(requestId: string, optionId: string | null): void {
+    const pending = this.permissionRequests.get(requestId);
+    if (!pending) return;
+    this.permissionRequests.delete(requestId);
+
+    if (optionId) {
+      pending.resolve({ outcome: "selected", optionId });
+    } else {
+      pending.resolve({ outcome: "cancelled" });
+    }
+
+    this.emitPermissionRequests();
+    if (this.permissionRequests.size === 0 && this.status === "waiting_permission") {
+      this.setStatus("running");
+    }
+  }
+
+  /**
+   * Close a deleted session. It stops emitting and writing to disk first, so the agent's late
+   * end-of-session updates neither bring it back into the browsers' lists nor recreate its files.
+   */
+  dispose(): void {
+    this.disposed = true;
+    this.emit = () => {};
+    this.close();
+  }
+
+  /**
+   * End the agent and keep the session: an attached agent's `botdepot attach` stops it and exits,
+   * a launched one gets SIGTERM. The session ends like any other and can be continued.
+   */
+  terminate(): void {
+    if (this.status === "ended" || this.status === "error") return;
+    this.terminated = true;
+    this.ensureSessionHeader();
+    this.pushNotice("info", "The agent was terminated.");
+    this.close();
+    if (!this.adapter) return;
+    this.onDisconnect();
+  }
+
+  close(): void {
+    this.adapter?.close();
+    this.transport?.close();
+    this.hostClient?.close();
+    this.hostClient = undefined;
+  }
+
+  private async handleTurnState(state: "running" | "idle"): Promise<void> {
+    if (state === "running") {
+      this.turnActive = true;
+      if (this.status === "idle") this.setStatus("running");
+      return;
+    }
+
+    // Turn ended (`idle`): clear stale permissions, flush logs/MDX, and drain next queued prompt.
+    this.turnActive = false;
+    this.clearPermissionRequests();
+    await this.flushActiveBlocks();
+
+    const nextPrompt = this.queuedPrompts[0];
+    if (nextPrompt && this.status !== "ended" && this.status !== "error" && this.adapter) {
+      this.queuedPrompts = this.queuedPrompts.slice(1);
+      this.emitQueuedPrompts();
+      void this.sendPrompt(nextPrompt.text);
+    } else if (this.status !== "ended" && this.status !== "error") {
+      this.setStatus("idle");
+    } else {
+      this.emitInfo();
+    }
+  }
+
+  private handlePermissionRequest(req: AgentPermissionPrompt): Promise<PermissionDecision> {
+    if (isOwnMcpToolCall(req)) {
+      const allowOption =
+        req.options.find((o) => o.kind === "allow_once") ??
+        req.options.find((o) => o.kind === "allow_always") ??
+        req.options.find((o) => !o.kind?.startsWith("reject"));
+      if (allowOption) {
+        return Promise.resolve({ outcome: "selected", optionId: allowOption.optionId });
+      }
+    }
+
+    const requestId = randomUUID();
+    const request: PermissionRequest = {
+      requestId,
+      title: req.title,
+      kind: req.kind,
+      rawInput: req.rawInput,
+      options: req.options,
+    };
+
+    return new Promise<PermissionDecision>((resolve) => {
+      this.permissionRequests.set(requestId, { request, resolve });
+      this.emitPermissionRequests();
+      this.setStatus("waiting_permission");
+    });
+  }
+
+  private handleAgentEvent(event: AgentEvent): void {
+    this.updatedAt = Date.now();
+
+    switch (event.type) {
+      case "agent_message_delta": {
+        this.flushActiveThought();
+        const itemId = this.appendStreamText("agent_message", event.text);
+        void this.scheduleMdxCompile(itemId, true);
+        return;
+      }
+      case "rewind_point": {
+        this.recordRewindPoint(event.point);
+        return;
+      }
+      case "agent_thought_delta": {
+        this.finalizeActiveAssistant();
+        this.appendStreamText("agent_thought", event.text);
+        return;
+      }
+      case "tool_call": {
+        this.finalizeActiveAssistant();
+        this.flushActiveThought();
+        const now = Date.now();
+        const tc: ToolCallState = {
+          ...event.toolCall,
+          startedAt: event.toolCall.startedAt ?? now,
+          ...(isTerminalToolStatus(event.toolCall.status)
+            ? { completedAt: event.toolCall.completedAt ?? now }
+            : {}),
+        };
+        this.toolCalls.set(tc.toolCallId, tc);
+        this.dirtyToolCalls.add(tc.toolCallId);
+        this.pushItem({
+          kind: "tool_call",
+          id: `tool:${tc.toolCallId}`,
+          toolCall: tc,
+          timestamp: now,
+        });
+        if (isTerminalToolStatus(tc.status)) {
+          this.flushToolCall(tc.toolCallId);
+        }
+        return;
+      }
+      case "tool_call_update": {
+        const u = event.update;
+        const prev = this.toolCalls.get(u.toolCallId);
+        const now = Date.now();
+        const nextStatus = u.status ?? prev?.status ?? "in_progress";
+        const merged: ToolCallState = {
+          toolCallId: u.toolCallId,
+          title: u.title ?? prev?.title ?? "Tool call",
+          kind: u.kind ?? prev?.kind,
+          status: nextStatus,
+          rawInput: u.rawInput !== undefined ? u.rawInput : prev?.rawInput,
+          rawOutput: u.rawOutput !== undefined ? u.rawOutput : prev?.rawOutput,
+          content: u.content !== undefined ? u.content : prev?.content,
+          locations: u.locations !== undefined ? u.locations : prev?.locations,
+          startedAt: prev?.startedAt ?? now,
+          completedAt: prev?.completedAt ?? (isTerminalToolStatus(nextStatus) ? now : undefined),
+        };
+        this.toolCalls.set(merged.toolCallId, merged);
+        this.dirtyToolCalls.add(merged.toolCallId);
+        const existing = this.items.find((i) => i.id === `tool:${merged.toolCallId}`);
+        this.upsertItem({
+          kind: "tool_call",
+          id: `tool:${merged.toolCallId}`,
+          toolCall: merged,
+          timestamp: existing?.timestamp ?? now,
+        });
+        if (isTerminalToolStatus(merged.status)) {
+          this.flushToolCall(merged.toolCallId);
+        }
+        return;
+      }
+      case "plan_update": {
+        if (event.plan.entries.length === 0) {
+          this.plans.delete(event.plan.id);
+        } else {
+          this.plans.set(event.plan.id, event.plan);
+        }
+        this.emitPatch({ plans: this.listPlans() });
+        return;
+      }
+      case "plan_removed": {
+        if (this.plans.delete(event.planId)) {
+          this.emitPatch({ plans: this.listPlans() });
+        }
+        return;
+      }
+      case "config_options": {
+        this.configOptions = event.configOptions;
+        this.recordConfigValues();
+        this.emitPatch({ configOptions: this.configOptions });
+        return;
+      }
+      case "current_mode": {
+        this.configOptions = this.configOptions.map((opt) =>
+          opt.id === "mode" ? { ...opt, currentValue: event.modeId } : opt,
+        );
+        this.recordConfigValues();
+        this.emitPatch({ configOptions: this.configOptions });
+        return;
+      }
+      case "available_commands": {
+        this.availableCommands = event.commands;
+        this.emitPatch({ availableCommands: this.listCommands() });
+        return;
+      }
+      case "session_info": {
+        if (!this.titleByUser) {
+          this.title = event.title;
+          this.logRecord({ type: "session_info", title: this.title, ts: this.updatedAt });
+          this.emitInfo();
+        }
+        return;
+      }
+      case "usage": {
+        this.usage = { used: event.used, size: event.size };
+        if (event.used > 0) this.usageDirty = true;
+        this.emitPatch({ usage: this.usage });
+        return;
+      }
+    }
+  }
+
+  private clearPermissionRequests(): boolean {
+    if (this.permissionRequests.size === 0) return false;
+    for (const pending of this.permissionRequests.values()) {
+      pending.resolve({ outcome: "cancelled" });
+    }
+    this.permissionRequests.clear();
+    this.emitPermissionRequests();
+    return true;
+  }
+
+  private onDisconnect(): void {
+    this.turnActive = false;
+    this.dequeuePrompt();
+    this.clearPermissionRequests();
+    if (this.plans.size > 0) {
+      this.plans.clear();
+      this.emitPatch({ plans: [] });
+    }
+    void this.flushActiveBlocks();
+    if (this.status !== "ended") {
+      this.setStatus("ended");
+    } else {
+      this.emitInfo();
+    }
+  }
+
+  private finalizeActiveAssistant(): Promise<void> | undefined {
+    if (!this.activeAssistantId) return undefined;
+    const id = this.activeAssistantId;
+    this.activeAssistantId = undefined;
+    const item = this.items.find((i) => i.id === id);
+    if (item && item.kind === "agent_message") {
+      this.logRecord({ type: "agent_message", id: item.id, text: item.text, ts: item.timestamp });
+    }
+    return this.scheduleMdxCompile(id, false);
+  }
+
+  private flushActiveThought(): void {
+    if (!this.activeThoughtId) return;
+    const id = this.activeThoughtId;
+    this.activeThoughtId = undefined;
+    const item = this.items.find((i) => i.id === id);
+    if (item && item.kind === "agent_thought") {
+      this.logRecord({ type: "agent_thought", id: item.id, text: item.text, ts: item.timestamp });
+    }
+  }
+
+  private flushToolCall(toolCallId: string): void {
+    if (!this.dirtyToolCalls.delete(toolCallId)) return;
+    const toolCall = this.toolCalls.get(toolCallId);
+    if (!toolCall) return;
+    const item = this.items.find((i) => i.id === `tool:${toolCallId}`);
+    this.logRecord({
+      type: "tool_call",
+      id: `tool:${toolCallId}`,
+      toolCall,
+      ts: item?.timestamp ?? Date.now(),
+    });
+  }
+
+  private async flushActiveBlocks(): Promise<void> {
+    this.flushActiveThought();
+    for (const toolCallId of [...this.dirtyToolCalls]) {
+      this.flushToolCall(toolCallId);
+    }
+    const compilePromise = this.finalizeActiveAssistant();
+    if (compilePromise) await compilePromise;
+    if (this.usageDirty && this.usage) {
+      this.usageDirty = false;
+      this.logRecord({
+        type: "usage",
+        used: this.usage.used,
+        size: this.usage.size,
+        ts: Date.now(),
+      });
+    }
+  }
+
+  private scheduleMdxCompile(itemId: string, settledOnly: boolean): Promise<void> {
+    this.compileQueue = this.compileQueue
+      .then(async () => {
+        const item = this.items.find((i) => i.id === itemId);
+        if (item?.kind !== "agent_message") return;
+        const blocks = await compileMarkdownBlocks(item.text, this.blockCache, settledOnly);
+        const prev = item.blocks ?? [];
+        item.blocks = blocks;
+        for (const block of blocks) {
+          if (prev[block.index]?.key !== block.key) {
+            this.emit({ type: "timeline.block", sessionId: this.id, itemId, block });
+          }
+        }
+      })
+      .catch(() => {
+        // Non-fatal compile error; client still renders raw Markdown fallback.
+      });
+    return this.compileQueue;
+  }
+
+  private appendStreamText(kind: "agent_message" | "agent_thought", delta: string): string {
+    const activeId = kind === "agent_message" ? this.activeAssistantId : this.activeThoughtId;
+    if (activeId) {
+      const existing = this.items.find((i) => i.id === activeId);
+      if (existing && (existing.kind === "agent_message" || existing.kind === "agent_thought")) {
+        existing.text += delta;
+        this.emit({ type: "timeline.delta", sessionId: this.id, itemId: activeId, delta });
+        return activeId;
+      }
+    }
+
+    const id = randomUUID();
+    if (kind === "agent_message") this.activeAssistantId = id;
+    else this.activeThoughtId = id;
+
+    this.pushItem({ kind, id, text: delta, timestamp: Date.now() });
+    return id;
+  }
+
+  /** Attach a rewind point to the prompt just sent, unless the agent has answered it already. */
+  private recordRewindPoint(point: RewindPoint): void {
+    // A cursor is announced as its prompt is taken in, before the agent answers it.
+    const prompt = this.items.at(-1);
+    if (prompt?.kind !== "user_message" || this.rewindPoints.has(prompt.id)) return;
+    this.rewindPoints.set(prompt.id, point);
+    this.upsertItem({ ...prompt, rewindable: true });
+    this.logRecord({ type: "rewind_point", itemId: prompt.id, point, ts: Date.now() });
+  }
+
+  private pushItem(item: TimelineItem): void {
+    this.items.push(item);
+    this.updatedAt = Date.now();
+    this.emit({ type: "timeline.upsert", sessionId: this.id, item });
+  }
+
+  private upsertItem(item: TimelineItem): void {
+    const idx = this.items.findIndex((i) => i.id === item.id);
+    if (idx >= 0) {
+      this.items[idx] = item;
+    } else {
+      this.items.push(item);
+    }
+    this.updatedAt = Date.now();
+    this.emit({ type: "timeline.upsert", sessionId: this.id, item });
+  }
+
+  private pushNotice(severity: NoticeSeverity, message: string): void {
+    const item: TimelineItem = {
+      kind: "notice",
+      id: randomUUID(),
+      severity,
+      message,
+      timestamp: Date.now(),
+    };
+    this.pushItem(item);
+    this.logRecord({
+      type: "notice",
+      id: item.id,
+      severity: item.severity,
+      message: item.message,
+      ts: item.timestamp,
+    });
+  }
+
+  private emitInfo(): void {
+    this.emit({ type: "session.info", session: this.info() });
+  }
+
+  private emitPatch(patch: Partial<SessionLiveState>): void {
+    this.emit({ type: "session.patch", sessionId: this.id, patch });
+  }
+
+  private emitQueuedPrompts(): void {
+    this.emitPatch({ queuedPrompts: this.queuedPrompts });
+  }
+
+  private emitPermissionRequests(): void {
+    this.emitPatch({ permissionRequests: this.listPermissionRequests() });
+  }
+
+  private setStatus(status: SessionStatus): void {
+    this.status = status;
+    this.updatedAt = Date.now();
+    this.emitInfo();
+  }
+
+  private ensureSessionHeader(): void {
+    if (this.sessionHeaderWritten || this.disposed) return;
+    this.sessionHeaderWritten = true;
+    try {
+      appendSessionLog(this.id, {
+        type: "session",
+        id: this.id,
+        cwd: this.cwd,
+        ...(this.titleByUser ? { title: this.title } : {}),
+        command: this.command,
+        args: this.args,
+        ...(this.hostId ? { hostId: this.hostId } : {}),
+        ...(this.hostname ? { hostname: this.hostname } : {}),
+        ...(this.os ? { os: this.os } : {}),
+        ...(this.homeDir ? { homeDir: this.homeDir } : {}),
+        ...(this.hostCommand ? { hostCommand: this.hostCommand } : {}),
+        ...(this.hostArgs ? { hostArgs: this.hostArgs } : {}),
+        agentName: this.agentName,
+        ts: this.createdAt,
+      });
+    } catch {
+      // Non-fatal persistence error.
+    }
+  }
+
+  private logRecord(record: SessionLogRecord): void {
+    if (this.disposed) return;
+    this.ensureSessionHeader();
+    try {
+      appendSessionLog(this.id, record);
+    } catch {
+      // Non-fatal persistence error.
+    }
+  }
+}
+
+function isTerminalToolStatus(status: string): boolean {
+  return status === "completed" || status === "failed" || status === "cancelled";
+}
+
+function isOwnMcpToolCall(req: AgentPermissionPrompt): boolean {
+  if (req.kind === "execute" || req.kind === "edit" || req.kind === "delete") {
+    return false;
+  }
+  return /(?:^|[\s_:./-])(draw_diagram|get_guide)(?:$|[\s_:./-])/i.test(req.title);
+}
+
+/** Whether a prompt invokes the slash command `name`, with or without arguments. */
+function isCommand(text: string, name: string): boolean {
+  return text === `/${name}` || text.startsWith(`/${name} `) || text.startsWith(`/${name}\n`);
+}

@@ -1,0 +1,459 @@
+/** Top-level application shell: foldable sessions drawer, URL routing, and session wiring. */
+import * as stylex from "@stylexjs/stylex";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Composer } from "./chat/composer.tsx";
+import { Dock } from "./chat/dock.tsx";
+import { FileDrawer } from "./chat/file-drawer.tsx";
+import { PlanBar } from "./chat/plan-bar.tsx";
+import { SessionHeader } from "./chat/session-header.tsx";
+import { Sidebar } from "./chat/sidebar.tsx";
+import { StartScreen } from "./chat/start-screen.tsx";
+import { Timeline } from "./chat/timeline.tsx";
+import { continueCommand } from "./continue-command.ts";
+import {
+  type FileTarget,
+  FileViewerContext,
+  fetchSessionDiff,
+  fetchSessionFile,
+} from "./file-viewer-context.tsx";
+import { matchingAgent } from "./matching-agent.ts";
+import { promptHistory } from "./prompt-history.ts";
+import { isSessionUnread, useSeenSessions } from "./seen-sessions.ts";
+import { styled } from "./style/styled.ts";
+import {
+  fontSize,
+  fontWeight,
+  layer,
+  lineHeight,
+  radius,
+  sizes,
+  space,
+  theme,
+  when,
+} from "./style/theme.stylex.ts";
+import { useSessions } from "./use-sessions.ts";
+
+/** Top bar height: 32px control + 4px top/bottom padding = 40px. */
+const HEADER_HEIGHT = `calc(${sizes.control} + ${space.sm})`;
+
+function sessionIdFromLocation(): string | null {
+  const match = /^\/s\/([^/]+)/.exec(window.location.pathname);
+  return match ? match[1] : null;
+}
+
+export function App() {
+  const [selectedId, setSelectedId] = useState<string | null>(() => sessionIdFromLocation());
+  const [openFileTarget, setOpenFileTarget] = useState<FileTarget | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  // Sync with browser Back/Forward navigation.
+  useEffect(() => {
+    const onPopState = () => setSelectedId(sessionIdFromLocation());
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  // Close sessions drawer on Escape.
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") setDrawerOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [drawerOpen]);
+
+  const {
+    connected,
+    connectInfo,
+    launchAgents,
+    sessions,
+    effectiveSessionId,
+    session: active,
+    notFound,
+    sendPrompt,
+    steerQueuedPrompt,
+    dequeuePrompt,
+    cancelPrompt,
+    rewindPrompt,
+    renameSession,
+    setConfig,
+    respondPermission,
+    deleteSessions,
+    clearEndedSessions,
+    copySession,
+    launchSession,
+    continueSession,
+    terminateSession,
+  } = useSessions(selectedId);
+
+  const activeItems = active?.items;
+  const historyRef = useRef<string[]>([]);
+  const history = useMemo(() => {
+    historyRef.current = promptHistory(activeItems ?? [], historyRef.current);
+    return historyRef.current;
+  }, [activeItems]);
+
+  const activeInfo = sessions.find((s) => s.id === effectiveSessionId);
+  const activeLaunchAgent = activeInfo ? matchingAgent(launchAgents, activeInfo) : undefined;
+  const handleLaunchAgent = useCallback(
+    () => (effectiveSessionId ? continueSession(effectiveSessionId) : Promise.resolve()),
+    [continueSession, effectiveSessionId],
+  );
+  const { seenAt, markSeen } = useSeenSessions(effectiveSessionId, activeInfo?.updatedAt);
+
+  const goHome = useCallback(() => {
+    setSelectedId(null);
+    setOpenFileTarget(null);
+    setDrawerOpen(false);
+    if (window.location.pathname !== "/") {
+      window.history.pushState({}, "", "/");
+    }
+  }, []);
+
+  const handleDeleteSessions = useCallback(
+    (ids: string[]) => {
+      deleteSessions(ids);
+      if (selectedId && ids.includes(selectedId)) {
+        setSelectedId(null);
+        setOpenFileTarget(null);
+        if (window.location.pathname !== "/") {
+          window.history.pushState({}, "", "/");
+        }
+      }
+    },
+    [deleteSessions, selectedId],
+  );
+
+  const handleClearEnded = useCallback(() => {
+    const activeEnded =
+      activeInfo && (activeInfo.status === "ended" || activeInfo.status === "error");
+    clearEndedSessions();
+    if (activeEnded) {
+      setSelectedId(null);
+      setOpenFileTarget(null);
+      if (window.location.pathname !== "/") {
+        window.history.pushState({}, "", "/");
+      }
+    }
+  }, [clearEndedSessions, activeInfo]);
+
+  const selectSession = useCallback(
+    (id: string) => {
+      setSelectedId(id);
+      setOpenFileTarget(null);
+      setDrawerOpen(false);
+      const info = sessions.find((s) => s.id === id);
+      if (info) markSeen(id, info.updatedAt);
+      const target = `/s/${id}`;
+      if (window.location.pathname !== target) {
+        window.history.pushState({}, "", target);
+      }
+    },
+    [sessions, markSeen],
+  );
+
+  const attention = useMemo(() => {
+    let permissionCount = 0;
+    let firstPermissionId: string | null = null;
+    let errorCount = 0;
+    let unreadCount = 0;
+    for (const s of sessions) {
+      if (s.id === effectiveSessionId) continue;
+      if (s.status === "waiting_permission") {
+        permissionCount++;
+        if (!firstPermissionId) firstPermissionId = s.id;
+      } else if (isSessionUnread(s, effectiveSessionId, seenAt)) {
+        if (s.status === "error") errorCount++;
+        unreadCount++;
+      }
+    }
+    return { permissionCount, firstPermissionId, errorCount, unreadCount };
+  }, [sessions, effectiveSessionId, seenAt]);
+
+  const badgeCount = attention.permissionCount + attention.unreadCount;
+  const activeTitle = active?.title;
+
+  // Reflect active session and background unread/permission count in the browser tab title.
+  useEffect(() => {
+    const base = activeTitle ? `${activeTitle} · BotDepot` : "BotDepot";
+    document.title = badgeCount > 0 ? `(${badgeCount}) ${base}` : base;
+  }, [activeTitle, badgeCount]);
+
+  const activeId = active?.id;
+  const isBusy =
+    !!active && (active.status === "running" || active.status === "waiting_permission");
+
+  const openFile = useCallback((target: FileTarget) => {
+    setOpenFileTarget(target);
+  }, []);
+
+  const closeFile = useCallback(() => {
+    setOpenFileTarget(null);
+  }, []);
+
+  const toggleDrawer = useCallback(() => {
+    setDrawerOpen((open) => !open);
+  }, []);
+
+  const closeDrawer = useCallback(() => {
+    setDrawerOpen(false);
+  }, []);
+
+  const fileViewerContext = useMemo(() => {
+    if (!activeId) return null;
+    return {
+      sessionId: activeId,
+      openFile,
+      fetchFile: (
+        filePath: string,
+        range?: { startLine?: number; endLine?: number },
+        signal?: AbortSignal,
+      ) => fetchSessionFile(activeId, filePath, range, signal),
+      fetchDiff: (
+        req: { path: string; oldText?: string | null; newText: string },
+        signal?: AbortSignal,
+      ) => fetchSessionDiff(activeId, req, signal),
+    };
+  }, [activeId, openFile]);
+
+  const handleSend = useCallback(
+    (text: string, steer: boolean) => {
+      if (activeId) sendPrompt(activeId, text, steer);
+    },
+    [activeId, sendPrompt],
+  );
+
+  const handleRename = useCallback(
+    (title: string) => {
+      if (activeId) renameSession(activeId, title);
+    },
+    [activeId, renameSession],
+  );
+
+  const handleCopyFromReply = useCallback(
+    (itemId: string) => {
+      if (activeId) copySession(activeId, itemId);
+    },
+    [activeId, copySession],
+  );
+
+  const handleRewind = useCallback(
+    (itemId: string) => {
+      if (activeId) rewindPrompt(activeId, itemId);
+    },
+    [activeId, rewindPrompt],
+  );
+
+  const handleSteerQueued = useCallback(
+    (promptId: string) => {
+      if (activeId) steerQueuedPrompt(activeId, promptId);
+    },
+    [activeId, steerQueuedPrompt],
+  );
+
+  const handleDequeue = useCallback(
+    (promptId?: string) => {
+      if (activeId) dequeuePrompt(activeId, promptId);
+    },
+    [activeId, dequeuePrompt],
+  );
+
+  const handleCancel = useCallback(() => {
+    if (activeId) cancelPrompt(activeId);
+  }, [activeId, cancelPrompt]);
+
+  const handleSetConfig = useCallback(
+    (configId: string, value: string) => {
+      if (activeId) setConfig(activeId, configId, value);
+    },
+    [activeId, setConfig],
+  );
+
+  const handleRespondPermission = useCallback(
+    (requestId: string, optionId: string | null) => {
+      if (activeId) respondPermission(activeId, requestId, optionId);
+    },
+    [activeId, respondPermission],
+  );
+
+  return (
+    <div {...styled("shell", styles.shell)}>
+      <div {...styled("app-slot", styles.appSlot)}>
+        <SessionHeader
+          drawerOpen={drawerOpen}
+          sessionCount={sessions.length}
+          attention={attention}
+          onToggleDrawer={toggleDrawer}
+          onGoHome={goHome}
+          onJumpToSession={selectSession}
+          connected={connected}
+          connectInfo={connectInfo}
+          session={active}
+          onRename={handleRename}
+        />
+
+        {drawerOpen && (
+          <>
+            <Sidebar
+              sessions={sessions}
+              selectedId={effectiveSessionId}
+              seenAt={seenAt}
+              onSelectSession={selectSession}
+              onDeleteSessions={handleDeleteSessions}
+              onCopySession={copySession}
+              onTerminateSession={terminateSession}
+              onClearEnded={handleClearEnded}
+            />
+            <button
+              type="button"
+              aria-label="Close sessions"
+              tabIndex={-1}
+              onClick={closeDrawer}
+              {...stylex.props(styles.scrim)}
+            />
+          </>
+        )}
+
+        <main {...styled("workspace-main", styles.main)}>
+          {!active && !(selectedId && notFound) ? (
+            <StartScreen
+              sessions={sessions}
+              seenAt={seenAt}
+              launchAgents={launchAgents}
+              onLaunch={launchSession}
+              onSelectSession={selectSession}
+            />
+          ) : !active ? (
+            <div {...stylex.props(styles.emptyMain)}>
+              <h1 {...stylex.props(styles.emptyHeading)}>Session not found</h1>
+              <p {...stylex.props(styles.emptyText)}>
+                Session <code {...stylex.props(styles.inlineCode)}>{selectedId}</code> does not
+                exist or was removed.
+              </p>
+            </div>
+          ) : (
+            <FileViewerContext value={fileViewerContext}>
+              <Timeline
+                key={`timeline-${active.id}`}
+                items={active.items}
+                isBusy={isBusy}
+                permissionRequests={active.permissionRequests}
+                onRespondPermission={handleRespondPermission}
+                onRewind={handleRewind}
+                onCopy={handleCopyFromReply}
+                copiedFrom={active.copiedFrom}
+                onOpenSession={selectSession}
+              />
+              <Dock
+                key={`dock-${active.id}`}
+                status={active.status}
+                awaitingAgent={Boolean(active.awaitingAgent)}
+                queuedCount={active.queuedPrompts.length}
+                onCancel={handleCancel}
+              >
+                <PlanBar plans={active.plans} />
+                <Composer
+                  status={active.status}
+                  awaitingAgent={Boolean(active.awaitingAgent)}
+                  configOptions={active.configOptions}
+                  commands={active.availableCommands}
+                  continueCommand={continueCommand(active)}
+                  displayCwd={active.displayCwd}
+                  launchAgentName={activeLaunchAgent?.name}
+                  onLaunchAgent={activeLaunchAgent ? handleLaunchAgent : undefined}
+                  queuedPrompts={active.queuedPrompts}
+                  history={history}
+                  canSteer={active.features?.canSteer ?? false}
+                  onSend={handleSend}
+                  onSteerQueued={handleSteerQueued}
+                  onDequeue={handleDequeue}
+                  onCancel={handleCancel}
+                  onSetConfig={handleSetConfig}
+                />
+              </Dock>
+            </FileViewerContext>
+          )}
+        </main>
+      </div>
+
+      {active && openFileTarget && (
+        <FileDrawer
+          sessionId={active.id}
+          target={openFileTarget}
+          onOpenFile={openFile}
+          onClose={closeFile}
+        />
+      )}
+    </div>
+  );
+}
+
+const styles = stylex.create({
+  shell: {
+    display: { default: "grid", [when.print]: "block" },
+    gridTemplateColumns: "minmax(0, 1fr) auto",
+    height: { default: "100dvh", [when.print]: "auto" },
+    overflow: { default: "hidden", [when.print]: "visible" },
+    backgroundColor: theme.canvas,
+    color: theme.textBody,
+  },
+  appSlot: {
+    display: "flex",
+    flexDirection: "column",
+    minWidth: 0,
+    minHeight: 0,
+    height: { default: "100dvh", [when.print]: "auto" },
+  },
+  scrim: {
+    position: "fixed",
+    zIndex: layer.scrim,
+    inset: 0,
+    top: HEADER_HEIGHT,
+    borderWidth: 0,
+    padding: 0,
+    backgroundColor: theme.scrim,
+    cursor: "default",
+  },
+  main: {
+    position: "relative",
+    containerName: "reading",
+    containerType: "inline-size",
+    flex: 1,
+    display: "flex",
+    flexDirection: "column",
+    minWidth: 0,
+    minHeight: 0,
+    backgroundColor: theme.canvas,
+  },
+  emptyMain: {
+    margin: "auto",
+    width: "100%",
+    maxWidth: sizes.textWidth,
+    paddingBlock: space.xl3,
+    paddingInline: space.xl,
+  },
+  emptyHeading: {
+    margin: 0,
+    marginBottom: space.md,
+    color: theme.text,
+    fontSize: fontSize.xl,
+    fontWeight: fontWeight.semibold,
+    lineHeight: lineHeight.tight,
+  },
+  emptyText: {
+    marginBlock: `0 ${space.sm}`,
+    color: theme.textMuted,
+    fontSize: fontSize.sm,
+    lineHeight: lineHeight.normal,
+  },
+  inlineCode: {
+    fontFamily: theme.mono,
+    fontSize: fontSize.xs,
+    color: theme.text,
+    backgroundColor: theme.surfaceRaised,
+    paddingBlock: space.xxs,
+    paddingInline: space.xs,
+    borderRadius: radius.sm,
+  },
+});

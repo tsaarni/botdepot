@@ -1,0 +1,75 @@
+# AGENTS.md
+
+Rules for agents working on this project.
+
+## Where things are written
+
+| Question | Read |
+|---|---|
+| Why is it built this way and what is planned next? | [DESIGN.md](DESIGN.md) |
+| How do I build, typecheck, and run it? | [package.json](package.json) |
+| What diagram and MDX syntax do connected agents read? | `src/server/guides/<topic>.md` (loaded by [src/server/guides.ts](src/server/guides.ts)) |
+| What does each target agent support over ACP (sessions, commands, steering, extensions)? | `docs/acp-capabilities-<agent>.md` (agy, Kiro, Claude Code, Pi) |
+
+Follow `DESIGN.md` when changing the server, ACP adapter, CLI, or web app. When a change settles a design question, update `DESIGN.md` in the same change. When a change affects what connected agents write or submit, update the guide in `src/server/guides/` and `ORIENTATION_PROMPT` in `src/server/guides.ts` too.
+
+## Engineering
+
+- **No backwards compatibility.** Change any internal API, message shape, or component boundary when a better design appears; update every caller and `DESIGN.md` in the same change.
+- **One way to do each thing.** Prefer a single clear path over options and aliases.
+- **Verify before work is done.** `pnpm verify` (`biome check . && tsc --noEmit`), `pnpm test` (`pnpm test:unit && pnpm test:browser`), and `pnpm build` must pass. Use `pnpm format` to auto-format with Biome.
+- **Keep `src/cli/` zero-dependency.** `dist/cli.js` is bundled as a standalone Node 22+ executable (`vite.cli.config.ts`) using only Node built-ins (`fetch`, `WebSocket`, `node:child_process`, `node:fs`, `node:readline`). Never import `@agentclientprotocol/sdk`, `@modelcontextprotocol/sdk`, `ws`, or `src/server/` modules from `src/cli/`.
+- **Isolate ACP protocol details in `src/server/agent-adapter.ts`.** `Session` (`src/server/session.ts`), `Server` (`src/server/server.ts`), `store.ts`, and `src/web/` remain protocol-agnostic and gate capabilities on `AgentFeatures` rather than agent names or ACP version numbers.
+- **Keep vendored `yapparatus` modules easy to sync.** `src/diagram/`, `src/figure/`, `src/document/diagnostic.ts`, `src/server/{author-function,font-measure,lucide-icons}.ts`, `src/web/style/`, `src/web/controls/button.tsx`, `src/web/prose/{flow,blockquote}.tsx`, `src/web/components/{alternatives,figure-diagnostics,figure-legend,file-tree}.tsx`, and `src/web/diagram/` (except the adapted `diagram.tsx`) originate from [yapparatus](https://github.com/tsaarni/yapparatus). Avoid unnecessary edits to vendored files.
+- **StyleX rules:**
+  - Longhand properties only (`borderWidth`, `backgroundColor`, `paddingBlock`). Shorthands with theme variables are dropped silently.
+  - Keep semantic class names with `styled("name", ...styles)` from `src/web/style/styled.ts`; spreading `stylex.props()` after `className` erases it.
+  - Use tokens from `src/web/style/theme.stylex.ts` (`theme`, `space`, `fontSize`, `fontWeight`, `lineHeight`, `radius`, `sizes`) rather than literal colors. Components own their own styles.
+- **UI/UX rules (follow `yapparatus` design principles):**
+  - Keep one left edge in the centered `960px` frame (`sizes.frameWidth`): agent prose, thoughts, and notices in the `600px` text column (`sizes.textWidth`, `fontSize.reading` 15px, `lineHeight.relaxed` 1.6); visual/code/diff/table/tool-step blocks wrapped in `Breakout` so they grow only to the right and snap to `600`/`760`/`960px`; `PlanBar`/`Composer` spanning the frame. User prompts are neutral `surfaceRaised` bubbles right-aligned to the text column's right edge; position, not color, marks the speaker. A prompt's or reply's time and Copy, and a reply's Rewind, sit in a `MessageMeta` row under it that shows on hover.
+  - Use theme tokens for all sizes, spaces (4px grid), `layer.*`, `duration.*`, and `when.*`; `borderControl` (3:1) for control edges, `border` for dividers, and quiet uppercase `letterSpacing.caps` menu headings aligned with item text.
+  - Keep chrome quiet: slim single-line top bar, foldable sessions drawer, `PlanBar` and composer in a `Dock` that lies over the timeline behind a one-line hint and opens on a click, typing, or focus, never on pointer proximity (always open on touch screens), quoted-only thoughts, a quiet one-color `TurnRail` scrubber in the timeline's right padding, and shared `Button` controls. Actions inside the conversation (message copy and rewind, code and excerpt copy) are icon-only `IconAction`s, and disclosure toggles have no hover box: on hover only the color changes.
+  - Show a session's directory as `SessionInfo.displayCwd`, which `Session.info()` computes once with `tildePath` (`src/shared/host-fs.ts`) so paths under the host's home directory read `~/…`. Never render `session.cwd` or rebuild the `~` rule in the browser; keep the absolute path only in a `title` tooltip.
+  - Use Lucide icons through `AppIcon` (`~icons/lucide/<name>` via `unplugin-icons`), 14px in controls and 16px in headers. Never show status by color alone: pair it with an icon or text.
+  - Animate menus and submenus with `duration.fast` (`120ms`) `ease-out` GPU fades (`opacity` + subtle `scale(0.97 -> 1)`) from their trigger origin; never slide a submenu vertically between anchors.
+- **React best practices (enforced by `biome.json` and review):**
+  - Biome enforces `domains.react`, `useExhaustiveDependencies`, `useHookAtTopLevel`, `noNestedComponentDefinitions`, `noChildrenProp`, and `noArrayIndexKey`.
+  - **Use `useEffect` only to synchronize with external systems** (WebSockets, browser `popstate`, timers, imperative DOM scrolling via `useLayoutEffect`). Never use `useEffect` for derived state, resetting state on prop changes (use `key`), or reacting to user events (run side effects like `localStorage` writes directly in event handlers).
+  - Keep pure view logic (such as `src/web/turns.ts`) separate from React components so it stays easy to unit test.
+  - Isolate fast-changing local UI state (such as composer `draft`) inside leaf components, memoize session action callbacks, and keep per-artifact updates in `artifactStore` (`useSyncExternalStore`) so redraws only re-render the matching diagram.
+- **Browser tests** run in Playwright Chromium against an isolated local Vite server (`scripts/test-server.ts`). `playwright.config.ts` picks a free port for each run, and the server keeps its config, state, and Vite cache in `.cache/test-run/<port>/{config,state,vite}`, its own dir per run, removed on exit, with dirs of dead runs removed at start. A leftover server never blocks or corrupts a new run, and Vite runs inside the test server process, so killing it leaves no orphan. Tests never touch `~/.config/botdepot` or `~/.local/state/botdepot` and run beside `pnpm dev`. Run them only through `pnpm test:browser`; never start `scripts/test-server.ts` by hand. Browser tests use the mock agent (`tests/mock-agent/mock-agent.ts`): wait for its fixed reply text, never for a fixed time. To try a change in a real browser, put the running `pnpm dev` into a known state with `pnpm mock-agent <preset>` (`pnpm mock-agent` lists them), and run `pnpm mock-agent clean` before finishing.
+- **Security boundaries:**
+  - Bind locally to `http://127.0.0.1:5173` by default (zero browser cert warnings, `server.json` with `0600` permissions). When `--listen <host[:port]>`, `BOTDEPOT_LISTEN`, or `config.yaml` `listen.address` is set, also start an HTTPS/WSS listener (default port `5174`) serving both remote agents and remote HTTPS Web UI using either `listen.tls.{cert,key}` or an auto-generated persisted ECDSA P-256 cert (`tls/{cert,key}.pem`, `0600`) and persisted token (`auth.json` or `auth.token`, `0600`).
+  - Remote CLI connections (`--connect https://... --auth <token>.<fp>`) strictly require HTTPS and verify the server's SHA-256 certificate fingerprint before sending `Authorization: Bearer` headers.
+  - Validate `Host` and `Origin` (strictly loopback by default; matching listen host + same-origin when bound remotely) on `/ws/ui` and browser-facing `/api/*` routes.
+  - Confine any workspace file access strictly to `session.cwd`.
+  - Launching agents and listing server directories (`/api/dirs`) run on the server host: allow them on the loopback listener, and on the HTTPS listener only with `listen.launch: true`.
+
+## Code layout
+
+Each directory under `src/` targets one runtime: pure (no DOM, no Node), node, or browser. Keep imports within what the table allows, including type-only imports. Code shared between Node and the browser belongs in a pure module.
+
+| Directory / File | Runtime | May import |
+|---|---|---|
+| `protocol/` | pure | nothing |
+| `document/`, `figure/` | pure | nothing |
+| `diagram/` | pure | `document`, `figure` |
+| `shared/blocks.ts` | pure | nothing |
+| `shared/paths.ts` | node | `protocol` |
+| `cli/` | node (zero-dep) | `protocol`, `shared/paths.ts` |
+| `server/` | node | `protocol`, `shared`, `document`, `figure`, `diagram` |
+| `web/` | browser | `protocol`, `shared/blocks.ts`, `document`, `figure`, `diagram` |
+
+Unit tests mirror the tree in `tests/unit/<directory>/`; browser tests live in `tests/browser/`.
+
+File names and imports:
+
+- Lowercase, with dashes between words. Dots only for suffixes a tool requires: `.stylex.ts`, `.test.ts`, `.d.ts`.
+- Name each file after the one thing it defines, as a noun: `tool-card.tsx` exports `ToolCard`. No bucket files such as `utils.ts`.
+- Singular for one concept (`session.ts`), plural for a set of like things (`guides.ts`, `turns.ts`).
+- Relative imports with `.ts`/`.tsx` extensions, no path aliases, no barrel files.
+
+## Writing
+
+- **Write simple, direct technical English.** No filler words, marketing tone, or dramatic contrasts. This covers code comments, commit messages, guides, and design docs.
+- **Comments are short doc comments on files and declarations.** Each file starts with a `/** */` comment on what it holds, and key top-level functions, classes, and exported types have concise doc comments. Prefer clear naming over comments inside functions.

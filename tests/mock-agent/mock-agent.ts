@@ -1,0 +1,562 @@
+/**
+ * The mock ACP agent over stdio, for browser tests and trying the UI by hand. It runs the fixed
+ * turn plans of `turn-plans.ts`; long turns wait for a steer or Stop instead of a timer. `HELP`
+ * (`--help`) lists the flags.
+ */
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Readable, Writable } from "node:stream";
+import { parseArgs } from "node:util";
+import * as acp from "@agentclientprotocol/sdk/unstable";
+import {
+  chunkText,
+  type MockSpeed,
+  type MockStep,
+  type MockToolCall,
+  mockCommands,
+  mockSpeeds,
+  planTurn,
+  speedDelays,
+} from "./turn-plans.ts";
+
+const steerMethods = ["steering", "steer", "prompt", "none"] as const;
+const restoreMethods = ["resume", "load", "none"] as const;
+
+/** The flags, printed by `--help`. */
+const HELP = `Usage: node tests/mock-agent/mock-agent.ts [flags]
+
+The mock ACP agent over stdio. Run it under botdepot attach:
+  pnpm attach -- node tests/mock-agent/mock-agent.ts [flags]
+
+Behavior flags set what the mock does, and its initialize response advertises
+that. --set then changes what it advertises.
+
+  --steer steering|steer|prompt|none   How a message reaches a running turn (default: steering)
+      steering  handle _session/steering and advertise _meta.steering
+      steer     handle _session/steer (not advertised)
+      prompt    fold a second session/prompt into the running turn (not advertised)
+      none      run a second prompt after the running turn
+  --restore resume|load|none           Handle and advertise session/resume or session/load
+                                       (default: resume)
+  --set <path>=<value>                 Set a field of the initialize response by a dotted path
+                                       from its root. The value is JSON, or a plain string when
+                                       it is not JSON; null removes the field. Repeatable.
+  --hang-init                          Never answer initialize (the session stays connecting)
+  --fail-init                          Refuse initialize (the session goes to error)
+  --help                               Show this help
+
+Example:
+  --steer steer --set 'agentCapabilities._meta.kiro={}'
+
+Type /help in a session for the mock's commands.
+`;
+
+const { values: flags } = parseArgs({
+  options: {
+    help: { type: "boolean", default: false },
+    steer: { type: "string", default: "steering" },
+    restore: { type: "string", default: "resume" },
+    set: { type: "string", multiple: true, default: [] },
+    "hang-init": { type: "boolean", default: false },
+    "fail-init": { type: "boolean", default: false },
+  },
+});
+if (flags.help) {
+  process.stdout.write(HELP);
+  process.exit(0);
+}
+const steer = oneOf(steerMethods, flags.steer, "--steer");
+const restore = oneOf(restoreMethods, flags.restore, "--restore");
+
+function oneOf<T extends string>(allowed: readonly T[], value: string, flag: string): T {
+  if (!allowed.includes(value as T)) {
+    throw new Error(`Unknown ${flag} ${value}; use ${allowed.join(", ")}`);
+  }
+  return value as T;
+}
+
+/** Apply one `--set path=value` to `target`. */
+function setField(target: Record<string, unknown>, assignment: string): void {
+  const eq = assignment.indexOf("=");
+  if (eq <= 0) throw new Error(`--set ${assignment}: use <path>=<value>`);
+  const keys = assignment.slice(0, eq).split(".");
+  const raw = assignment.slice(eq + 1);
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    value = raw;
+  }
+  const last = keys.pop() as string;
+  let node = target;
+  for (const key of keys) {
+    const child = node[key];
+    if (typeof child !== "object" || child === null) node[key] = {};
+    node = node[key] as Record<string, unknown>;
+  }
+  if (value === null) delete node[last];
+  else node[last] = value;
+}
+
+/** A running turn: steers waiting to be answered, and a way to wake a step that waits. */
+interface Turn {
+  steers: string[];
+  cancelled: boolean;
+  wake?: () => void;
+  ended: Promise<void>;
+}
+
+interface MockSession {
+  speed: MockSpeed;
+  mode: string;
+  turn?: Turn;
+  /** With `--steer steer`, a steer sent while idle waits for the next turn. */
+  pendingSteers: string[];
+  /** This process has run a turn in the session, so the client holds an entity to anchor to. */
+  answered?: boolean;
+}
+
+const sessions = new Map<string, MockSession>();
+const closed = new Set<string>();
+/** The client declared `session.cursors`, so each prompt announces a cursor `session/fork` takes. */
+let clientCursors = false;
+
+/** Per-session turn counts kept on disk, so a restarted agent can reopen a session. */
+const conversationsDir = path.join(os.tmpdir(), "botdepot-mock-agent");
+
+function conversationFile(sessionId: string): string {
+  return path.join(conversationsDir, `${sessionId.replace(/[^\w-]/g, "")}.json`);
+}
+
+function readTurns(sessionId: string): number | undefined {
+  try {
+    return (JSON.parse(readFileSync(conversationFile(sessionId), "utf8")) as { turns: number })
+      .turns;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeTurns(sessionId: string, turns: number): void {
+  mkdirSync(conversationsDir, { recursive: true });
+  writeFileSync(conversationFile(sessionId), JSON.stringify({ turns }));
+}
+
+function session(sessionId: string): MockSession {
+  let s = sessions.get(sessionId);
+  if (!s) {
+    s = { speed: "instant", mode: "default", pendingSteers: [] };
+    sessions.set(sessionId, s);
+  }
+  return s;
+}
+
+function configOptions(s: MockSession): acp.SessionConfigOption[] {
+  return [
+    {
+      id: "model",
+      name: "Model",
+      category: "model",
+      type: "select",
+      currentValue: s.speed,
+      options: mockSpeeds,
+    },
+    {
+      id: "mode",
+      name: "Mode",
+      category: "mode",
+      type: "select",
+      currentValue: s.mode,
+      options: [
+        { value: "default", name: "Default" },
+        { value: "plan", name: "Plan" },
+      ],
+    },
+  ];
+}
+
+function textOf(prompt: acp.ContentBlock[]): string {
+  return prompt
+    .map((block) => (block.type === "text" ? block.text : ""))
+    .join("\n")
+    .trim();
+}
+
+/** Wait `ms`, or until a steer or cancel wakes the turn. `Infinity` waits only for a wake. */
+function pause(turn: Turn, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = Number.isFinite(ms) ? setTimeout(done, ms) : undefined;
+    turn.wake = done;
+    function done() {
+      clearTimeout(timer);
+      if (turn.wake === done) turn.wake = undefined;
+      resolve();
+    }
+  });
+}
+
+function addSteer(turn: Turn, text: string): void {
+  turn.steers.push(text);
+  turn.wake?.();
+}
+
+/** What the behavior flags advertise, then the `--set` changes. */
+function initializeResponse(): acp.InitializeResponse {
+  const response: acp.InitializeResponse = {
+    protocolVersion: acp.PROTOCOL_VERSION,
+    agentInfo: { name: "Mock Agent", version: "0.1.0" },
+    agentCapabilities: {
+      loadSession: restore === "load",
+      sessionCapabilities:
+        restore === "resume" ? { close: {}, fork: {}, resume: {} } : { close: {}, fork: {} },
+    },
+    ...(steer === "steering" ? { _meta: { steering: { supported: true } } } : {}),
+  };
+  for (const assignment of flags.set) {
+    setField(response as unknown as Record<string, unknown>, assignment);
+  }
+  return response;
+}
+
+function announceCommands(client: acp.AgentContext, sessionId: string): void {
+  setTimeout(() => {
+    void client.notify(acp.methods.client.session.update, {
+      sessionId,
+      update: {
+        sessionUpdate: "available_commands_update",
+        availableCommands: mockCommands.map((c) => ({
+          name: c.name,
+          description: c.description,
+          ...(c.inputHint ? { input: { hint: c.inputHint } } : {}),
+        })),
+      },
+    });
+  }, 20);
+}
+
+const app = acp
+  .agent({ name: "botdepot-mock-agent" })
+  .onRequest(acp.methods.agent.initialize, ({ params }) => {
+    clientCursors = Boolean(params.clientCapabilities?.session?.cursors);
+    if (flags["hang-init"]) return new Promise<acp.InitializeResponse>(() => {});
+    if (flags["fail-init"]) {
+      throw acp.RequestError.internalError(
+        undefined,
+        "the mock agent refused to start (--fail-init)",
+      );
+    }
+    return initializeResponse();
+  })
+  .onRequest(acp.methods.agent.session.new, ({ client }) => {
+    const sessionId = randomUUID();
+    writeTurns(sessionId, 0);
+    announceCommands(client, sessionId);
+    return { sessionId, configOptions: configOptions(session(sessionId)) };
+  })
+  .onRequest(acp.methods.agent.session.resume, ({ params, client }) => {
+    if (restore !== "resume") throw acp.RequestError.methodNotFound("session/resume");
+    if (readTurns(params.sessionId) === undefined) {
+      throw acp.RequestError.sessionNotFound(params.sessionId);
+    }
+    announceCommands(client, params.sessionId);
+    return { configOptions: configOptions(session(params.sessionId)) };
+  })
+  .onRequest(acp.methods.agent.session.load, ({ params, client }) => {
+    if (restore !== "load") throw acp.RequestError.methodNotFound("session/load");
+    if (readTurns(params.sessionId) === undefined) {
+      throw acp.RequestError.sessionNotFound(params.sessionId);
+    }
+    announceCommands(client, params.sessionId);
+    return { configOptions: configOptions(session(params.sessionId)) };
+  })
+  .onRequest(acp.methods.agent.session.fork, ({ params, client }) => {
+    // Cursor `before:N` sits before turn N, so the fork holds the N - 1 turns before it.
+    const turns = readTurns(params.sessionId);
+    const match = /^before:(\d+)$/.exec(params.cursorId ?? "");
+    if (turns === undefined) throw acp.RequestError.sessionNotFound(params.sessionId);
+    if (params.cursorId && (!match || Number(match[1]) > turns)) {
+      throw acp.RequestError.invalidParams(undefined, `unknown cursor ${params.cursorId}`);
+    }
+    const sessionId = randomUUID();
+    writeTurns(sessionId, match ? Number(match[1]) - 1 : turns);
+    const source = session(params.sessionId);
+    sessions.set(sessionId, { speed: source.speed, mode: source.mode, pendingSteers: [] });
+    announceCommands(client, sessionId);
+    return { sessionId, configOptions: configOptions(session(sessionId)) };
+  })
+  .onRequest(acp.methods.agent.session.close, ({ params }) => {
+    closed.add(params.sessionId);
+    return {};
+  })
+  .onRequest(acp.methods.agent.session.setConfigOption, ({ params }) => {
+    const s = session(params.sessionId);
+    if (params.configId === "model") s.speed = String(params.value) as MockSpeed;
+    if (params.configId === "mode") s.mode = String(params.value);
+    return { configOptions: configOptions(s) };
+  })
+  .onNotification(acp.methods.agent.session.cancel, ({ params }) => {
+    const turn = sessions.get(params.sessionId)?.turn;
+    if (!turn) return;
+    turn.cancelled = true;
+    turn.wake?.();
+  })
+  .onRequest(acp.methods.agent.session.prompt, async ({ params, client }) => {
+    const { sessionId } = params;
+    if (closed.has(sessionId)) throw acp.RequestError.sessionNotFound(sessionId);
+    const s = session(sessionId);
+    const text = textOf(params.prompt);
+    if (s.turn && steer === "prompt") {
+      // A second prompt joins the running turn and is answered when that turn ends.
+      const running = s.turn;
+      addSteer(running, text);
+      await running.ended;
+      return { stopReason: "end_turn" };
+    }
+    // Otherwise a second prompt runs after the running turn.
+    while (s.turn) await s.turn.ended;
+    return runTurn(sessionId, s, text, client);
+  });
+
+if (steer === "steering") {
+  app.onRequest(
+    "_session/steering",
+    (params) => params as { sessionId: string; prompt: acp.ContentBlock[] },
+    ({ params }) => {
+      const turn = sessions.get(params.sessionId)?.turn;
+      if (!turn) return { outcome: "promptRequired", reason: "noRunningTurn" };
+      addSteer(turn, textOf(params.prompt));
+      return { outcome: "injected" };
+    },
+  );
+}
+if (steer === "steer") {
+  app.onRequest(
+    "_session/steer",
+    (params) => params as { sessionId: string; message: string },
+    ({ params }) => {
+      const s = session(params.sessionId);
+      if (s.turn) addSteer(s.turn, params.message);
+      else s.pendingSteers.push(params.message);
+      return { queued: true, messageId: randomUUID() };
+    },
+  );
+}
+
+async function runTurn(
+  sessionId: string,
+  s: MockSession,
+  text: string,
+  client: acp.AgentContext,
+): Promise<acp.PromptResponse> {
+  const number = (readTurns(sessionId) ?? 0) + 1;
+  writeTurns(sessionId, number);
+  let end = () => {};
+  const turn: Turn = {
+    steers: s.pendingSteers.splice(0),
+    cancelled: false,
+    ended: new Promise((resolve) => {
+      end = resolve;
+    }),
+  };
+  s.turn = turn;
+  const run = new TurnRunner(sessionId, s, turn, client);
+  // Like Claude Code: ACP v1 does not echo the prompt, so its cursor lies after the entity before
+  // it. The first prompt of a session or a fork has nothing before it here and gets none.
+  if (clientCursors && s.answered) {
+    await client.notify(acp.methods.client.session.update, {
+      sessionId,
+      update: {
+        sessionUpdate: "cursor_update",
+        cursorId: `before:${number}`,
+        anchor: {
+          type: "agent_message",
+          messageId: `${sessionId}:${number - 1}`,
+          position: "after",
+        },
+        capabilities: { fork: {} },
+      },
+    });
+  }
+  s.answered = true;
+  try {
+    for (const step of planTurn(text, number, s.speed)) {
+      if (turn.cancelled) return { stopReason: "cancelled" };
+      await run.step(step);
+      await run.answerSteers();
+    }
+    return { stopReason: turn.cancelled ? "cancelled" : "end_turn" };
+  } finally {
+    s.turn = undefined;
+    end();
+  }
+}
+
+/** Plays one turn's steps as ACP updates. */
+class TurnRunner {
+  private readonly sessionId: string;
+  private readonly s: MockSession;
+  private readonly turn: Turn;
+  private readonly client: acp.AgentContext;
+
+  constructor(sessionId: string, s: MockSession, turn: Turn, client: acp.AgentContext) {
+    this.sessionId = sessionId;
+    this.s = s;
+    this.turn = turn;
+    this.client = client;
+  }
+
+  private get delays() {
+    return speedDelays[this.s.speed];
+  }
+
+  private update(update: acp.SessionUpdate): Promise<void> {
+    return this.client.notify(acp.methods.client.session.update, {
+      sessionId: this.sessionId,
+      update,
+    });
+  }
+
+  private async message(text: string): Promise<void> {
+    for (const chunk of chunkText(text, this.s.speed)) {
+      if (this.turn.cancelled) return;
+      await this.update({
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: chunk },
+      });
+      if (this.delays.chunk > 0) await pause(this.turn, this.delays.chunk);
+    }
+  }
+
+  /**
+   * Answer each waiting steer with its own message. The short pause lets BotDepot add the steered
+   * message to the timeline first, so the answer appears below it.
+   */
+  async answerSteers(): Promise<void> {
+    if (this.turn.steers.length === 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    for (const text of this.turn.steers.splice(0)) {
+      await this.message(`Steered: **${text}**\n\n`);
+    }
+  }
+
+  async step(step: MockStep): Promise<void> {
+    switch (step.type) {
+      case "title":
+        await this.update({ sessionUpdate: "session_info_update", title: step.title });
+        return;
+      case "thought":
+        await this.update({
+          sessionUpdate: "agent_thought_chunk",
+          content: { type: "text", text: step.text },
+        });
+        return;
+      case "message":
+        await this.message(step.text);
+        return;
+      case "tool":
+        await this.tool(step.call);
+        return;
+      case "permission":
+        await this.permission(step);
+        return;
+      case "plan":
+        await this.plan(step.entries);
+        return;
+      case "usage":
+        await this.update({ sessionUpdate: "usage_update", used: step.used, size: step.size });
+        return;
+      case "await-steer":
+        while (this.turn.steers.length === 0 && !this.turn.cancelled) {
+          await pause(this.turn, Number.POSITIVE_INFINITY);
+        }
+        return;
+      case "tick-until-cancel":
+        for (let n = 1; !this.turn.cancelled; n++) {
+          await this.message(`Tick ${n}.\n\n`);
+          await this.answerSteers();
+          if (!this.turn.cancelled) await pause(this.turn, this.delays.tick);
+        }
+        return;
+      case "exit":
+        setTimeout(() => process.exit(0), 50);
+        await new Promise(() => {});
+        return;
+      case "fail":
+        throw acp.RequestError.internalError(undefined, step.message);
+    }
+  }
+
+  private async tool(call: MockToolCall): Promise<void> {
+    const toolCallId = `call-${randomUUID().slice(0, 6)}`;
+    await this.update({
+      sessionUpdate: "tool_call",
+      toolCallId,
+      title: call.title,
+      kind: call.kind,
+      status: "in_progress",
+      rawInput: call.rawInput,
+      ...(call.locations ? { locations: call.locations } : {}),
+    });
+    if (this.delays.step > 0) await pause(this.turn, this.delays.step);
+    const content: acp.ToolCallContent[] = [];
+    if (call.diff) content.push({ type: "diff", ...call.diff });
+    if (call.output)
+      content.push({ type: "content", content: { type: "text", text: call.output } });
+    await this.update({
+      sessionUpdate: "tool_call_update",
+      toolCallId,
+      status: call.status,
+      ...(content.length > 0 ? { content } : {}),
+      ...(call.rawOutput ? { rawOutput: call.rawOutput } : {}),
+    });
+  }
+
+  private async permission(step: Extract<MockStep, { type: "permission" }>): Promise<void> {
+    const options: acp.PermissionOption[] = [
+      { optionId: "allow_once", name: "Allow once", kind: "allow_once" },
+      ...(step.allowAlways
+        ? [{ optionId: "allow_always", name: "Allow always", kind: "allow_always" as const }]
+        : []),
+      { optionId: "reject_once", name: "Reject", kind: "reject_once" },
+    ];
+    const res = await this.client.request(acp.methods.client.session.requestPermission, {
+      sessionId: this.sessionId,
+      toolCall: {
+        toolCallId: `perm-${randomUUID().slice(0, 6)}`,
+        title: step.title,
+        kind: "execute",
+        rawInput: { command: step.command },
+      },
+      options,
+    });
+    await this.message(`Permission outcome: \`${JSON.stringify(res.outcome)}\`\n\n`);
+  }
+
+  private async plan(entries: string[]): Promise<void> {
+    const status: acp.PlanEntry["status"][] = entries.map(() => "pending");
+    const send = () =>
+      this.update({
+        sessionUpdate: "plan",
+        entries: entries.map((content, i) => ({ content, priority: "medium", status: status[i] })),
+      });
+    await send();
+    for (let i = 0; i < entries.length && !this.turn.cancelled; i++) {
+      status[i] = "in_progress";
+      await send();
+      if (this.delays.step > 0) await pause(this.turn, this.delays.step);
+      status[i] = "completed";
+      await send();
+    }
+  }
+}
+
+const stream = acp.ndJsonStream(
+  Writable.toWeb(process.stdout) as WritableStream<Uint8Array>,
+  Readable.toWeb(process.stdin) as ReadableStream<Uint8Array>,
+);
+
+const conn = app.connect(stream);
+await conn.closed;
+process.exit(0);

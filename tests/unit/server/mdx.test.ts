@@ -1,0 +1,155 @@
+/** Unit tests for MDX compilation of `<FileTree>`, `<Columns>` / `<Panel>`, and nested Shiki code blocks. */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { runSync } from "@mdx-js/mdx";
+import { createElement, type ReactNode } from "react";
+import * as jsxRuntime from "react/jsx-runtime";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { FileTreeEntry } from "../../../src/document/page-module.ts";
+import { compileBlock, splitMarkdownBlocks } from "../../../src/server/mdx.ts";
+
+let capturedEntries: FileTreeEntry[] | undefined;
+let capturedLabels: string[] | undefined;
+let capturedLang: string | undefined;
+
+function StubFileTree({ entries }: { entries?: FileTreeEntry[] }) {
+  capturedEntries = entries;
+  return null;
+}
+
+function StubColumns({ labels, children }: { labels?: string[]; children?: ReactNode }) {
+  capturedLabels = labels;
+  return createElement("div", null, children);
+}
+
+function StubPanel({ children }: { label: string; children?: ReactNode }) {
+  return createElement("section", null, children);
+}
+
+function StubPre(props: Record<string, unknown>) {
+  capturedLang = props["data-language"] as string | undefined;
+  return createElement("pre");
+}
+
+test("FileTree compiles a Markdown list into structured entries", async () => {
+  const source = [
+    "<FileTree>",
+    "",
+    "- src/",
+    "  - **index.ts** the entry point",
+    "  - lib",
+    "    - util.ts",
+    "  - …",
+    "- package.json",
+    "",
+    "</FileTree>",
+  ].join("\n");
+
+  assert.deepEqual(splitMarkdownBlocks(source), [source]);
+
+  const block = await compileBlock(source, 0);
+  assert.equal(block.format, "mdx");
+
+  capturedEntries = undefined;
+  const { default: Content } = runSync(block.code, { ...jsxRuntime, baseUrl: import.meta.url });
+  renderToStaticMarkup(createElement(Content, { components: { FileTree: StubFileTree } }));
+
+  assert.deepEqual(capturedEntries, [
+    {
+      name: "src",
+      kind: "directory",
+      children: [
+        { name: "index.ts", kind: "file", comment: "the entry point", highlight: true },
+        { name: "lib", kind: "directory", children: [{ name: "util.ts", kind: "file" }] },
+        { name: "…", kind: "more" },
+      ],
+    },
+    { name: "package.json", kind: "file" },
+  ]);
+});
+
+test("Columns preserves nested Shiki code blocks and FileTree", async () => {
+  const source = [
+    "<Columns>",
+    '<Panel label="pnpm">',
+    "",
+    "```sh",
+    "pnpm add botdepot",
+    "```",
+    "",
+    "</Panel>",
+    '<Panel label="npm">',
+    "",
+    "<FileTree>",
+    "",
+    "- node_modules/",
+    "- package.json",
+    "",
+    "</FileTree>",
+    "",
+    "</Panel>",
+    "</Columns>",
+  ].join("\n");
+
+  assert.deepEqual(splitMarkdownBlocks(source), [source]);
+
+  const block = await compileBlock(source, 0);
+  assert.equal(block.format, "mdx");
+
+  capturedLabels = undefined;
+  capturedEntries = undefined;
+  capturedLang = undefined;
+
+  const { default: Content } = runSync(block.code, { ...jsxRuntime, baseUrl: import.meta.url });
+  renderToStaticMarkup(
+    createElement(Content, {
+      components: {
+        Columns: StubColumns,
+        Panel: StubPanel,
+        FileTree: StubFileTree,
+        pre: StubPre,
+      },
+    }),
+  );
+
+  assert.deepEqual(capturedLabels, ["pnpm", "npm"]);
+  assert.equal(capturedLang, "bash");
+  assert.deepEqual(capturedEntries, [
+    { name: "node_modules", kind: "directory" },
+    { name: "package.json", kind: "file" },
+  ]);
+});
+
+test("Columns extracts Panel labels and GitHub alerts set data-alert on blockquotes", async () => {
+  const cols = [
+    "<Columns>",
+    '<Panel label="Before">',
+    "",
+    "Old flow.",
+    "",
+    "</Panel>",
+    '<Panel label="After">',
+    "",
+    "New flow.",
+    "",
+    "</Panel>",
+    "</Columns>",
+  ].join("\n");
+
+  const colsBlock = await compileBlock(cols, 0);
+  assert.equal(colsBlock.format, "mdx");
+  capturedLabels = undefined;
+  const { default: ColsContent } = runSync(colsBlock.code, {
+    ...jsxRuntime,
+    baseUrl: import.meta.url,
+  });
+  renderToStaticMarkup(
+    createElement(ColsContent, { components: { Columns: StubColumns, Panel: StubPanel } }),
+  );
+  assert.deepEqual(capturedLabels, ["Before", "After"]);
+
+  const alertBlock = await compileBlock("> [!WARNING]\n> Back up first.\n", 0);
+  assert.match(alertBlock.code, /"data-alert": "warning"/);
+  assert.doesNotMatch(alertBlock.code, /\[!WARNING\]/);
+  assert.match(alertBlock.code, /Back up first\./);
+});
