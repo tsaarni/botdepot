@@ -150,6 +150,19 @@ test("shows thoughts and narration and folds each run of tool calls under a summ
       page.getByRole("button", { name: /Edit package\.json.*completed/i }),
     ).toBeVisible();
     await expect(page.getByRole("button", { name: /pnpm lint.*failed/i })).toBeVisible();
+
+    // Folding work steps hides each turn's trace under one line, kept after a reload.
+    await page.getByRole("button", { name: "Fold work steps" }).click();
+    await expect(page.getByText("Checked 3 of 6. Going on with the rest.")).toHaveCount(0);
+    await expect(page.getByText("Ran 6 tool calls.")).toBeVisible();
+    await page.reload();
+    const folded = page.getByRole("button", { name: /^1 thought, .*1 failed/ });
+    await expect(folded).toHaveAttribute("aria-expanded", "false");
+    await folded.click();
+    await expect(page.getByText("Checked 3 of 6. Going on with the rest.")).toBeVisible();
+    await page.getByRole("button", { name: "Show work steps" }).click();
+    await expect(folded).toHaveCount(0);
+    await expect(page.getByText("Checked 3 of 6. Going on with the rest.")).toBeVisible();
   } finally {
     if (!child.killed) child.kill("SIGTERM");
   }

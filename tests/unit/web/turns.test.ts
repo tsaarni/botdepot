@@ -11,6 +11,7 @@ import {
   messageTimeLabel,
   segmentSteps,
   stabilizeTurns,
+  summarizeSteps,
   summarizeToolCalls,
   type ToolCallTimelineItem,
   toolCallsElapsedMs,
@@ -133,6 +134,27 @@ describe("segmentSteps", () => {
       summarizeToolCalls(tools),
       "Edited 2 files, ran 2 commands, searched once, used 1 tool, read 1 file",
     );
+  });
+
+  it("summarizes a turn's steps as its thoughts, then its tool calls", () => {
+    const thought = (id: string, text: string): TimelineItem => ({
+      kind: "agent_thought",
+      id,
+      text,
+      timestamp: 0,
+    });
+    assert.equal(
+      summarizeSteps([
+        thought("a", "plan"),
+        tool("1", "read"),
+        thought("b", "check"),
+        thought("c", " "),
+      ]),
+      "2 thoughts, read 1 file",
+    );
+    assert.equal(summarizeSteps([thought("a", "plan")]), "1 thought");
+    assert.equal(summarizeSteps([tool("1", "execute")]), "Ran 1 command");
+    assert.equal(summarizeSteps([]), "Worked");
   });
 
   it("measures tool calls from the first start to the last end", () => {

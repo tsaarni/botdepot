@@ -20,6 +20,7 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
+import { StepsButton } from "./steps-button.tsx";
 import { ThemeButton } from "./theme-button.tsx";
 
 export interface SessionAttention {
@@ -226,6 +227,7 @@ export const SessionHeader = memo(function SessionHeader({
         )}
         {session?.usage?.cost && <CostChip cost={session.usage.cost} />}
         {session?.usage?.context && <ContextGauge usage={session.usage} />}
+        {session && <StepsButton />}
         <Button
           variant="icon"
           size="small"

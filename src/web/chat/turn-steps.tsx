@@ -1,10 +1,12 @@
 /**
  * A turn's work steps: each thought and narration stays visible, and the tool calls after it fold
- * under a one-line summary of what they did. Tool cards widen into the breakout track.
+ * under a one-line summary of what they did. Tool cards widen into the breakout track. The reader
+ * can fold every turn's steps under one line instead.
  */
 import * as stylex from "@stylexjs/stylex";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Disclosure } from "../controls/disclosure.tsx";
+import { useStepsFolded } from "../step-folding.ts";
 import { focus } from "../style/focus.ts";
 import {
   duration,
@@ -22,6 +24,7 @@ import {
   groupStepEntries,
   type StepSegment,
   segmentSteps,
+  summarizeSteps,
   summarizeToolCalls,
   type ToolCallTimelineItem,
   type Turn,
@@ -30,11 +33,32 @@ import {
 } from "../turns.ts";
 import { ToolCard } from "./tool-card.tsx";
 
-/** A turn's thoughts and narration with their folded tool calls, and a live status while it runs. */
+/**
+ * A turn's thoughts and narration with their folded tool calls, and a live status while it runs.
+ * When the reader folds work steps, the whole trace hides under one summary line per turn.
+ */
 export const TurnSteps = memo(function TurnSteps({ turn }: { turn: Turn }) {
-  const segments = useMemo(() => segmentSteps(turn.steps), [turn.steps]);
+  const folded = useStepsFolded();
   /** A turn that ended on a failure with no reply opens its tool calls, so the error is in view. */
   const openFailures = !turn.isActive && !turn.finalMessage && turn.stats.failedToolCount > 0;
+  const trace = <Trace turn={turn} openFailures={openFailures} />;
+  if (!folded) return trace;
+  return (
+    <Disclosure
+      variant="inline"
+      defaultExpanded={openFailures}
+      leading={
+        turn.isActive ? <span {...stylex.props(styles.liveDot)} aria-hidden="true" /> : undefined
+      }
+      summary={<FoldedSummary turn={turn} />}
+    >
+      {trace}
+    </Disclosure>
+  );
+});
+
+function Trace({ turn, openFailures }: { turn: Turn; openFailures: boolean }) {
+  const segments = useMemo(() => segmentSteps(turn.steps), [turn.steps]);
   /** A running tool call shows its own live summary, so the turn's status line would repeat it. */
   const toolRunning = turn.steps.some(
     (s) =>
@@ -50,7 +74,38 @@ export const TurnSteps = memo(function TurnSteps({ turn }: { turn: Turn }) {
       {turn.isActive && !toolRunning && <LiveStatus turn={turn} />}
     </div>
   );
-});
+}
+
+/** A folded turn's one line: what it is doing now while it runs, else what its steps did. */
+function FoldedSummary({ turn }: { turn: Turn }) {
+  const now = useNow(turn.isActive);
+  const { startTs, endTs, failedToolCount, activeLabel } = turn.stats;
+  const end = turn.isActive ? now : endTs;
+  const elapsedMs = startTs !== undefined && end !== undefined ? end - startTs : undefined;
+  const elapsed = elapsedMs !== undefined && elapsedMs >= 1000 ? formatDuration(elapsedMs) : "";
+  return (
+    <>
+      <span {...stylex.props(styles.summaryText, turn.isActive && styles.summaryActive)}>
+        {turn.isActive ? (activeLabel ?? "Working…") : summarizeSteps(turn.steps)}
+      </span>
+      {failedToolCount > 0 && (
+        <span {...stylex.props(styles.failedNote)}>{failedToolCount} failed</span>
+      )}
+      {elapsed && <span {...stylex.props(styles.meta)}>{elapsed}</span>}
+    </>
+  );
+}
+
+/** The current time, ticking once a second while `live`. */
+function useNow(live: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!live) return;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [live]);
+  return now;
+}
 
 const Segment = memo(function Segment({
   segment,
@@ -224,12 +279,7 @@ const ToolGroup = memo(function ToolGroup({ items }: { items: ToolCallTimelineIt
 
 /** What the running turn is doing now and how long it has run. */
 function LiveStatus({ turn }: { turn: Turn }) {
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, []);
+  const now = useNow(true);
 
   const { startTs, activeLabel } = turn.stats;
   const elapsedMs = startTs ? Math.max(0, now - startTs) : undefined;

@@ -32,6 +32,8 @@ import Globe from "~icons/lucide/globe";
 import Note from "~icons/lucide/info";
 import Tip from "~icons/lucide/lightbulb";
 import Prompts from "~icons/lucide/list";
+import StepsShown from "~icons/lucide/list-chevrons-down-up";
+import StepsFolded from "~icons/lucide/list-chevrons-up-down";
 import Queue from "~icons/lucide/list-plus";
 import Running from "~icons/lucide/loader-circle";
 import Important from "~icons/lucide/message-square-warning";
@@ -111,6 +113,8 @@ const appIcons = {
   prompts: Prompts,
   queue: Queue,
   steer: Steer,
+  stepsFolded: StepsFolded,
+  stepsShown: StepsShown,
   refresh: Refresh,
   return: Return,
   rewind: Rewind,

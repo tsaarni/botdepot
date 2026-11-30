@@ -3,11 +3,12 @@ import * as stylex from "@stylexjs/stylex";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PermissionRequest, PermissionScope, TimelineItem } from "../../protocol/ws-ui.ts";
 import { AppIcon, type AppIconName } from "../controls/app-icon.tsx";
-import { Button } from "../controls/button.tsx";
 import { AssistantMessage } from "../mdx-renderer.tsx";
 import { Breakout } from "../prose/breakout.tsx";
+import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {
+  duration,
   fontSize,
   layer,
   lineHeight,
@@ -207,12 +208,15 @@ export const Timeline = memo(function Timeline({
 
       {!isPinned && (
         <div {...stylex.props(styles.jumpWrap)}>
-          <div {...stylex.props(styles.jumpSurface)}>
-            <Button className="jump-latest" size="small" onClick={jumpToLatest}>
-              <AppIcon name="down" />
-              Jump to latest
-            </Button>
-          </div>
+          <button
+            type="button"
+            aria-label="Jump to latest"
+            title="Jump to latest"
+            onClick={jumpToLatest}
+            {...styled("jump-latest", styles.jumpButton, focus.ring)}
+          >
+            <AppIcon name="arrowDown" size={16} />
+          </button>
         </div>
       )}
     </div>
@@ -468,10 +472,26 @@ const styles = stylex.create({
     pointerEvents: "none",
     zIndex: layer.raised,
   },
-  jumpSurface: {
+  /** A round icon-only button raised over the text it floats on. */
+  jumpButton: {
     pointerEvents: "auto",
-    borderRadius: radius.md,
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: sizes.control,
+    height: sizes.control,
+    paddingBlock: 0,
+    paddingInline: 0,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: { default: theme.border, ":hover": theme.borderStrong },
+    borderRadius: radius.full,
+    backgroundColor: { default: theme.surfaceRaised, ":hover": theme.surfaceHover },
+    color: { default: theme.textBody, ":hover": theme.text },
     boxShadow: theme.shadowRaised,
+    cursor: "pointer",
+    transitionProperty: "background-color, border-color, color",
+    transitionDuration: duration.fast,
   },
   notice: {
     display: "flex",

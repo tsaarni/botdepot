@@ -113,8 +113,25 @@ const TOOL_KIND_PHRASES: Record<string, { one: string; many: string; byFile: boo
 };
 const OTHER_TOOL_PHRASE = { one: "used 1 tool", many: "used # tools", byFile: false };
 
-/** What a run of tool calls did, as in "edited 2 files, ran 1 command", in order of first use. */
+/** What a run of tool calls did, as in "Edited 2 files, ran 1 command", in order of first use. */
 export function summarizeToolCalls(tools: ToolCallTimelineItem[]): string {
+  return capitalize(toolCallPhrases(tools).join(", "));
+}
+
+/** What a turn's folded steps hold, as in "2 thoughts, edited 1 file", or "Worked" when empty. */
+export function summarizeSteps(steps: TimelineItem[]): string {
+  const thoughts = steps.filter((s) => s.kind === "agent_thought" && s.text.trim()).length;
+  const tools = steps.filter((s): s is ToolCallTimelineItem => s.kind === "tool_call");
+  const parts = toolCallPhrases(tools);
+  if (thoughts > 0) parts.unshift(thoughts === 1 ? "1 thought" : `${thoughts} thoughts`);
+  return parts.length > 0 ? capitalize(parts.join(", ")) : "Worked";
+}
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function toolCallPhrases(tools: ToolCallTimelineItem[]): string[] {
   const counts = new Map<
     (typeof TOOL_KIND_PHRASES)[string],
     { calls: number; files: Set<string> }
@@ -134,8 +151,7 @@ export function summarizeToolCalls(tools: ToolCallTimelineItem[]): string {
     const n = phrase.byFile && files.size > 0 ? files.size : calls;
     parts.push(n === 1 ? phrase.one : phrase.many.replace("#", String(n)));
   }
-  const text = parts.join(", ");
-  return text.charAt(0).toUpperCase() + text.slice(1);
+  return parts;
 }
 
 /** Time from the first tool call's start to the last one's end, if the agent reported both. */
