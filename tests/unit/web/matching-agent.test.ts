@@ -5,8 +5,8 @@ import type { LaunchAgent } from "../../../src/protocol/ws-ui.ts";
 import { matchingAgent } from "../../../src/web/matching-agent.ts";
 
 const agents: LaunchAgent[] = [
-  { id: "claude", name: "Claude Code", command: "npx", args: ["-y", "@a/claude"] },
-  { id: "pi", name: "Pi", command: "npx", args: ["-y", "@a/pi"] },
+  { id: "claude", name: "Claude Code", command: "npx", args: ["-y", "@a/claude"], attachEnv: {} },
+  { id: "pi", name: "Pi", command: "npx", args: ["-y", "@a/pi"], attachEnv: {} },
 ];
 
 describe("matchingAgent", () => {

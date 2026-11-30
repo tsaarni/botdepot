@@ -506,13 +506,7 @@ Modes:
 - In the terminal UI the same mode is `kiro-cli chat --agent vibe` or `--agent kiro_default` (both start; an unknown name exits with `agent "…" not found`). The UI maps the agent names `default` and `vibe` to each other. `/agent swap` switches agents in a running chat [I].
 
 `approveForMe` ("Approve for me", no category, values `files` "Follow permission files" (default), `on`, `off`):
-- KAS offers it only when its environment has `KIRO_TRUST_CLASSIFIER_MODE=enforce` [C] (`resolveClassifierMode`; `hasApproveForMeOption` also needs the client opt-in and a top-level session). `kiro-cli chat` sets the variable for its KAS child; `kiro-cli acp` does not. An agent BotDepot launches gets the option only when the variable is in its environment, for example from `config.yaml`:
-  ```yaml
-  agents:
-    kiro:
-      env:
-        KIRO_TRUST_CLASSIFIER_MODE: enforce
-  ```
+- KAS offers it only when its environment has `KIRO_TRUST_CLASSIFIER_MODE=enforce` [C] (`resolveClassifierMode`; `hasApproveForMeOption` also needs the client opt-in and a top-level session). `kiro-cli chat` sets the variable for its KAS child; `kiro-cli acp` does not. An agent BotDepot launches gets the option only when the variable is in its environment. The built-in `kiro` agent sets it (`builtinAgents` in `src/server/agent-commands.ts`) unless `agents.kiro.env` replaces its env; with `botdepot attach`, set it on the command: `KIRO_TRUST_CLASSIFIER_MODE=enforce botdepot attach -- kiro-cli acp --agent-engine v3`.
   [L] With the variable the option is offered; with it removed from the environment it is not.
 - `on` applies the `approve-for-me` preset [C]: "Let the trust classifier approve what no rule settles; allow workspace edits and read-only shell". [L] In `vibe` it let a workspace file write and `touch probe.txt && ls` run without a permission request.
 - A call the classifier approves sends no permission request; its `tool_call_update`s (not the first `tool_call`) carry `_meta.kiro.trustClassifierApproved: true`.
@@ -543,7 +537,7 @@ Client MCP servers and custom agents [L]:
 ### How BotDepot uses it (`src/server/kiro-extension.ts`)
 | Kiro | BotDepot |
 |---|---|
-| `approveForMeOption` opt-in | `clientMeta`; the option shows in the composer's session settings when Kiro offers it (needs `KIRO_TRUST_CLASSIFIER_MODE=enforce` in `agents.kiro.env`) |
+| `approveForMeOption` opt-in | `clientMeta`; the option shows in the composer's session settings when Kiro offers it (needs `KIRO_TRUST_CLASSIFIER_MODE=enforce`, which the built-in `kiro` agent sets) |
 | `thinking` config option category (not an ACP category) | `configOptions` hook maps it to `model_config`, so it shows with the model |
 | `trustClassifierApproved` | `ToolCallState.autoApproved`, an "Approved for you" icon |
 | `consent.scopes` / `consent.scope` | `PermissionRequest.scopes`, the "Remember “always” for" choice |

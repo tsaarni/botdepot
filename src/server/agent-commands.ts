@@ -13,7 +13,7 @@ export interface AgentCommand {
   env: Record<string, string>;
 }
 
-type BuiltinAgent = Omit<AgentCommand, "id" | "env">;
+type BuiltinAgent = Omit<AgentCommand, "id">;
 
 /** Defaults for the agents listed in docs/DESIGN.md "Agent compatibility", by `agents.<id>` key. */
 export const builtinAgents: Record<string, BuiltinAgent> = {
@@ -21,15 +21,22 @@ export const builtinAgents: Record<string, BuiltinAgent> = {
     name: "Claude Code",
     command: "npx",
     args: ["-y", "@agentclientprotocol/claude-agent-acp"],
+    env: {},
   },
-  kiro: { name: "Kiro", command: "kiro-cli", args: ["acp", "--agent-engine", "v3"] },
-  agy: { name: "Antigravity", command: "agy", args: ["acp"] },
-  pi: { name: "Pi", command: "npx", args: ["-y", "@openma/pi-acp"] },
+  kiro: {
+    name: "Kiro",
+    command: "kiro-cli",
+    args: ["acp", "--agent-engine", "v3"],
+    // Offers the "Approve for me" option; `kiro-cli acp` does not set it for its engine.
+    env: { KIRO_TRUST_CLASSIFIER_MODE: "enforce" },
+  },
+  agy: { name: "Antigravity", command: "agy", args: ["acp"], env: {} },
+  pi: { name: "Pi", command: "npx", args: ["-y", "@openma/pi-acp"], env: {} },
 };
 
 /**
  * Resolve `config.yaml` `agents` in file order. Only configured agents are listed; an entry whose
- * id is a built-in takes the built-in's fields it does not set. Throws when an agent that is not
+ * id is a built-in takes the built-in's fields it does not set (`env` as a whole). Throws when an agent that is not
  * built in lacks `name` or `command`.
  */
 export function resolveAgentCommands(
@@ -49,7 +56,7 @@ export function resolveAgentCommands(
       name,
       command: expandTilde(command, home),
       args: (entry.args ?? builtin?.args ?? []).map((arg) => expandTilde(arg, home)),
-      env: { ...entry.env },
+      env: { ...(entry.env ?? builtin?.env) },
     });
   }
   return agents;

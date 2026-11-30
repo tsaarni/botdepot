@@ -27,7 +27,7 @@ function printHelp(): void {
       "  botdepot attach -- agy acp",
       "  botdepot attach --connect http://192.168.1.10:5173 --auth <token> -- agy acp",
       "  botdepot attach --connect https://192.168.1.10:5173 --auth <token>.<fp> -- agy acp",
-      "  botdepot attach -- kiro-cli acp",
+      "  KIRO_TRUST_CLASSIFIER_MODE=enforce botdepot attach -- kiro-cli acp --agent-engine v3",
       "  botdepot attach -- npx @agentclientprotocol/claude-agent-acp",
       "  botdepot attach -- npx -y @openma/pi-acp",
     ].join("\n"),

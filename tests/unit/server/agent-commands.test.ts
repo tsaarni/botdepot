@@ -29,6 +29,13 @@ describe("resolveAgentCommands", () => {
     assert.deepEqual(claude?.env, { ANTHROPIC_API_KEY: "k" });
   });
 
+  it("uses the built-in env unless the entry sets its own", () => {
+    const [kiro] = resolveAgentCommands({ kiro: {} }, home);
+    assert.deepEqual(kiro?.env, { KIRO_TRUST_CLASSIFIER_MODE: "enforce" });
+    const [own] = resolveAgentCommands({ kiro: { env: { KIRO_HOME: "/k" } } }, home);
+    assert.deepEqual(own?.env, { KIRO_HOME: "/k" });
+  });
+
   it("expands ~ in command and args", () => {
     const [mock] = resolveAgentCommands(
       { mock: { name: "Mock", command: "~/bin/agent", args: ["~/x.ts", "a~b"] } },

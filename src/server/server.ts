@@ -116,6 +116,7 @@ export class Server {
       name: a.name,
       command: a.command,
       args: a.args,
+      attachEnv: this.config.agents[a.id]?.env ? {} : { ...builtinAgents[a.id]?.env },
     }));
     return {
       type: "server.info",

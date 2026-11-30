@@ -4,7 +4,11 @@ import { describe, it } from "node:test";
 import { attachCommand } from "../../../src/web/attach-command.ts";
 
 describe("attachCommand", () => {
-  const agent = { command: "npx", args: ["-y", "@agentclientprotocol/claude-agent-acp"] };
+  const agent = {
+    command: "npx",
+    args: ["-y", "@agentclientprotocol/claude-agent-acp"],
+    attachEnv: {},
+  };
 
   it("finds the server through server.json without --connect", () => {
     assert.equal(
@@ -16,10 +20,21 @@ describe("attachCommand", () => {
   it("adds --connect and --auth, quoting what needs it", () => {
     assert.equal(
       attachCommand(
-        { command: "my agent", args: [] },
+        { command: "my agent", args: [], attachEnv: {} },
         { url: "https://192.168.1.10:5173", auth: "tok.fp" },
       ),
       "botdepot attach --connect https://192.168.1.10:5173 --auth tok.fp -- 'my agent'",
+    );
+  });
+
+  it("sets the built-in agent's env before the command", () => {
+    assert.equal(
+      attachCommand({
+        command: "kiro-cli",
+        args: ["acp", "--agent-engine", "v3"],
+        attachEnv: { KIRO_TRUST_CLASSIFIER_MODE: "enforce" },
+      }),
+      "KIRO_TRUST_CLASSIFIER_MODE=enforce botdepot attach -- kiro-cli acp --agent-engine v3",
     );
   });
 

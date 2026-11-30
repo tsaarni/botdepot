@@ -53,9 +53,7 @@ export function draftFromSettings(settings: Settings): SettingsDraft {
       name: agent.name ?? "",
       command: agent.command ?? "",
       args: agent.args ? joinArgs(agent.args) : "",
-      env: Object.entries(agent.env ?? {})
-        .map(([name, value]) => `${name}=${value}`)
-        .join("\n"),
+      env: joinEnv(agent.env ?? {}),
     })),
     orientation: settings.orientation,
     tools: settings.tools,
@@ -101,6 +99,13 @@ export function settingsFromDraft(draft: SettingsDraft): Settings {
 /** Arguments as one line, each quoted for the shell when it needs to be. */
 export function joinArgs(args: readonly string[]): string {
   return args.map(shellQuote).join(" ");
+}
+
+/** An environment as `NAME=value` lines, the form `parseEnv` reads. */
+export function joinEnv(env: Readonly<Record<string, string>>): string {
+  return Object.entries(env)
+    .map(([name, value]) => `${name}=${value}`)
+    .join("\n");
 }
 
 /**

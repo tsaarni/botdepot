@@ -31,6 +31,8 @@ export interface LaunchAgent {
   name: string;
   command: string;
   args: string[];
+  /** The built-in `env` the agent uses (none when its entry sets `env`), set by the start screen's `botdepot attach` command. */
+  attachEnv: Record<string, string>;
 }
 
 /** What the launch form needs: the agents, and the host they run on. */

@@ -17,7 +17,7 @@ import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { IconAction } from "../controls/icon-action.tsx";
 import { TextInput } from "../controls/text-input.tsx";
-import { type AgentDraft, joinArgs } from "../settings-draft.ts";
+import { type AgentDraft, joinArgs, joinEnv } from "../settings-draft.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {
@@ -200,11 +200,12 @@ function agentTitle(agent: AgentDraft, builtin: BuiltinAgentInfo | undefined): s
   return agent.name.trim() || builtin?.name || agent.id.trim() || "New agent";
 }
 
-/** The command the agent runs, falling back to the built-in command and arguments. */
+/** The environment and command the agent runs, falling back to the built-in values. */
 function commandLine(agent: AgentDraft, builtin: BuiltinAgentInfo | undefined): string {
+  const env = (agent.env.trim() || (builtin ? joinEnv(builtin.env) : "")).split("\n").join(" ");
   const command = agent.command.trim() || builtin?.command || "";
   const args = agent.args.trim() || (builtin ? joinArgs(builtin.args) : "");
-  return [command, args].filter(Boolean).join(" ");
+  return [env, command, args].filter(Boolean).join(" ");
 }
 
 interface AgentEditorProps {
@@ -252,7 +253,7 @@ function AgentEditor({ agent, builtin, title, onChange }: AgentEditorProps) {
       <LabeledInput
         label="Environment"
         value={agent.env}
-        placeholder="NAME=value, one per line"
+        placeholder={(builtin && joinEnv(builtin.env)) || "NAME=value, one per line"}
         mono
         multiline
         onChange={(env) => onChange({ env })}

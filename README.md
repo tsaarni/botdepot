@@ -16,6 +16,9 @@ Run the same command to upgrade.
 
 ## Usage
 
+> [!WARNING]
+> The web UI has no login, so anyone who can open it can make agents run any command with the permissions of the user running the server. By default it listens on localhost only.
+
 1. Start the server and open the URL it prints (http://127.0.0.1:5173):
 
    ```bash

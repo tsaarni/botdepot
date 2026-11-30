@@ -3,15 +3,19 @@ import type { LaunchAgent } from "../protocol/ws-ui.ts";
 import { shellQuote } from "./continue-command.ts";
 
 /**
- * `botdepot attach` for `agent` (a placeholder when none is configured); with `connect`, the
- * `--connect` and `--auth` options that reach the server without reading `server.json`.
+ * `botdepot attach` for `agent` (a placeholder when none is configured), after its `attachEnv`
+ * assignments; with `connect`, the `--connect` and `--auth` options that reach the server without
+ * reading `server.json`.
  */
 export function attachCommand(
-  agent: Pick<LaunchAgent, "command" | "args"> | undefined,
+  agent: Pick<LaunchAgent, "command" | "args" | "attachEnv"> | undefined,
   connect?: { url: string; auth: string },
 ): string {
   const options = connect ? ["--connect", connect.url, "--auth", connect.auth] : [];
-  const head = ["botdepot", "attach", ...options, "--"].map(shellQuote).join(" ");
+  const env = Object.entries(agent?.attachEnv ?? {}).map(([k, v]) => `${k}=${shellQuote(v)}`);
+  const head = [...env, ["botdepot", "attach", ...options, "--"].map(shellQuote).join(" ")].join(
+    " ",
+  );
   const tail = agent ? [agent.command, ...agent.args].map(shellQuote).join(" ") : "<agent command>";
   return `${head} ${tail}`;
 }
