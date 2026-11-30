@@ -2,6 +2,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { memo, useState } from "react";
 import type { LaunchAgent, SessionInfo } from "../../protocol/ws-ui.ts";
+import logoUrl from "../assets/logo.svg";
 import { shellQuote } from "../continue-command.ts";
 import { IconAction } from "../controls/icon-action.tsx";
 import { matchingAgent } from "../matching-agent.ts";
@@ -83,6 +84,10 @@ export const StartScreen = memo(function StartScreen({
   return (
     <div {...styled("start-screen", styles.page)}>
       <div {...stylex.props(styles.column)}>
+        <div {...styled("start-brand", styles.brand)}>
+          <img src={logoUrl} alt="" {...stylex.props(styles.logo)} />
+          <span {...stylex.props(styles.wordmark)}>botdepot</span>
+        </div>
         <h1 {...stylex.props(styles.heading)}>
           {agent ? "Start a coding agent" : "Attach a coding agent"}
         </h1>
@@ -198,6 +203,24 @@ const styles = stylex.create({
   column: {
     width: "100%",
     maxWidth: sizes.textWidth,
+  },
+  brand: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.md,
+    marginBottom: space.xl2,
+  },
+  logo: {
+    display: "block",
+    width: "auto",
+    height: space.xl3,
+  },
+  wordmark: {
+    color: theme.text,
+    fontSize: fontSize.xxl,
+    fontWeight: fontWeight.semibold,
+    letterSpacing: letterSpacing.tight,
+    lineHeight: lineHeight.tight,
   },
   heading: {
     margin: 0,
