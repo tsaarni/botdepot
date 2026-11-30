@@ -6,7 +6,8 @@
  * queued prompts, and the plan bar; it minimizes again on Escape in the prompt or a click
  * elsewhere on the page, keeping any draft in the compact bar. It keeps room below the timeline's last item
  * for the height it covers (`dock-room.ts`), published on its parent as `--dock-room` and
- * `--dock-cover`. On touch screens it is always expanded and takes its own space.
+ * `--dock-cover`, and stops short of the timeline's scrollbar (`--dock-scrollbar`) so the
+ * scrollbar stays reachable. On touch screens it is always expanded and takes its own space.
  */
 import * as stylex from "@stylexjs/stylex";
 import {
@@ -123,12 +124,26 @@ export function Dock({ children }: DockProps) {
     const coverObserver = new ResizeObserver(() => measureCover(panel.dataset.open === "true"));
     coverObserver.observe(panel);
     measureCover(panel.dataset.open === "true");
+
+    // Leave the timeline's scrollbar uncovered; its width changes as it appears and goes.
+    function measureScrollbar() {
+      if (!host || !scroller) return;
+      host.style.setProperty(
+        "--dock-scrollbar",
+        `${scroller.offsetWidth - scroller.clientWidth}px`,
+      );
+    }
+    const scrollbarObserver = new ResizeObserver(measureScrollbar);
+    scrollbarObserver.observe(scroller);
+    measureScrollbar();
     return () => {
       measureCoverRef.current = () => {};
       markSentRef.current = () => {};
       coverObserver.disconnect();
+      scrollbarObserver.disconnect();
       host.style.removeProperty("--dock-room");
       host.style.removeProperty("--dock-cover");
+      host.style.removeProperty("--dock-scrollbar");
     };
   }, []);
 
@@ -261,7 +276,12 @@ const styles = stylex.create({
   root: {
     display: { default: "block", [when.print]: "none" },
     position: { default: "absolute", [when.noHover]: "relative" },
-    insetInline: 0,
+    left: 0,
+    /**
+     * Stops at the timeline's scrollbar so it stays reachable: its measured width
+     * (`--dock-scrollbar`), or at least a strip for overlay scrollbars, which take no width.
+     */
+    right: { default: `max(var(--dock-scrollbar, 0px), ${space.lg})`, [when.noHover]: "auto" },
     bottom: 0,
     flexShrink: 0,
     zIndex: layer.raised,
