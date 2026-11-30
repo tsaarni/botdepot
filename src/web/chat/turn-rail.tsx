@@ -427,9 +427,9 @@ const styles = stylex.create({
     zIndex: layer.raised,
     top: 0,
     bottom: 0,
-    // Centred in the gap right of the frame: the timeline's side padding (`space.xl3`), or more
-    // when the window is wider than the frame.
-    right: `calc(max(${space.xl3}, (100% - ${sizes.frameWidth}) / 2) / 2 - ${space.xl} / 2)`,
+    // Centred in the timeline's right padding (`space.xl3`), so it stays by the window's right edge
+    // at any width.
+    right: `calc(${space.xl3} / 2 - ${space.xl} / 2)`,
     width: space.xl,
     paddingTop: space.lg,
     fontSize: fontSize.sm,
