@@ -30,6 +30,7 @@ Test the package with the mock agent:
 ```bash
 pnpm verify && pnpm test
 T=$(mktemp -d) && npm pack --pack-destination "$T"
+export BOTDEPOT_STATE_DIR="$T/state"     # keep test sessions out of ~/.local/state
 npm install -g --prefix "$T/prefix" "$T"/botdepot-*.tgz
 "$T/prefix/bin/botdepot" serve --listen 127.0.0.1:5499 --config-dir "$T/cfg" &
 "$T/prefix/bin/botdepot" attach --config-dir "$T/cfg" -- node tests/mock-agent/mock-agent.ts
@@ -40,13 +41,10 @@ npm publish --dry-run
 Tag and publish an alpha (`npm install -g botdepot@alpha`):
 
 ```bash
-# Pick one:
-npm version 0.1.0-alpha.0              # first alpha
-npm version prerelease                 # next alphas: 0.1.0-alpha.0 -> 0.1.0-alpha.1
-npm version preminor --preid alpha     # alphas of the next version: 0.1.0 -> 0.2.0-alpha.0
+npm version prerelease                 # 0.1.0-alpha.0 -> 0.1.0-alpha.1
+                                       # or after a release: npm version preminor --preid alpha
 npm publish --tag alpha
 git push --follow-tags
-npm view botdepot dist-tags            # alpha moved, latest did not
 ```
 
 Tag and publish a release (`npm install -g botdepot`):
@@ -57,6 +55,12 @@ npm publish
 git push --follow-tags
 ```
 
-Publish prereleases only with `--tag alpha`; without it `latest` moves. Never unpublish: version numbers cannot be reused, so mark a broken version with `npm deprecate` and publish the next one.
+Notes:
+
+- Run `npm publish` in your own terminal: it asks for 2FA.
+- npm may stage a version for review before it goes live (a `0.0.0-stage` placeholder appears first). Pending versions are under account settings > Staged Packages; the first version was released automatically within minutes.
+- Check the result with `npm view botdepot dist-tags --prefer-online` (the local cache and the npmjs.com page lag behind) and install it: `npm install -g --prefix "$(mktemp -d)" botdepot@alpha`.
+- Publish prereleases only with `--tag alpha`; without it `latest` moves. Until `0.1.0`, `latest` also points at the first alpha.
+- Never unpublish: version numbers cannot be reused, so mark a broken version with `npm deprecate` and publish the next one.
 
 See [AGENTS.md](AGENTS.md) for code layout, StyleX, React, and writing conventions.
