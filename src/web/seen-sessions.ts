@@ -30,13 +30,18 @@ function persistSeen(map: SeenMap) {
   }
 }
 
-/** Whether a non-active session has activity newer than the last time the user viewed it. */
+/**
+ * Whether a non-active session has activity newer than the last time the user viewed it. Only a
+ * session that stopped to wait for the user, `idle` or `error`, counts: those are the states the
+ * drawer marks, so the tab title and drawer dot never count a session the drawer shows as read.
+ */
 export function isSessionUnread(
   session: SessionInfo,
   activeId: string | null,
   seenAt: SeenMap,
 ): boolean {
   if (session.id === activeId) return false;
+  if (session.status !== "idle" && session.status !== "error") return false;
   const seen = seenAt[session.id] ?? 0;
   return session.updatedAt > seen;
 }
