@@ -206,19 +206,18 @@ test("dock starts as a compact composer, expands on demand, aligns actions, and 
       "rgba(0, 0, 0, 0)",
     );
 
-    // A draft keeps the expanded dock open on outside click; Escape in an empty prompt minimizes it.
+    // Clicking outside minimizes the expanded dock and keeps the draft in the compact bar.
     await page.locator(".timeline-scroller").click({ position: { x: 20, y: 20 } });
-    await expect(panel).toHaveAttribute("data-open", "true");
-    await prompt.fill("");
-    await prompt.focus();
-    await page.keyboard.press("Escape");
     await expect(panel).toHaveAttribute("data-open", "false");
+    await expect(prompt).toHaveValue("keep me");
 
-    // Clicking outside minimizes an empty expanded dock.
+    // Escape in the prompt minimizes it too, also with a draft.
     await prompt.click();
     await expect(panel).toHaveAttribute("data-open", "true");
-    await page.locator(".timeline-scroller").click({ position: { x: 20, y: 20 } });
+    await page.keyboard.press("Escape");
     await expect(panel).toHaveAttribute("data-open", "false");
+    await expect(prompt).toHaveValue("keep me");
+    await prompt.fill("");
 
     // At the end, expanding lifts the last line of the reply above the expanded dock.
     const scroller = page.locator(".timeline-scroller");

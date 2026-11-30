@@ -3,8 +3,8 @@
  * lies over the timeline, starting in its compact single-line composer so typing anywhere
  * outside a text field writes and sends without expanding it. Clicking the text field, the
  * queued count, or an ended session's bar opens the full composer with model/mode pickers,
- * queued prompts, and the plan bar; it minimizes again on Escape in an empty prompt or a click
- * elsewhere on the page while the prompt is empty. It keeps room below the timeline's last item
+ * queued prompts, and the plan bar; it minimizes again on Escape in the prompt or a click
+ * elsewhere on the page, keeping any draft in the compact bar. It keeps room below the timeline's last item
  * for the height it covers (`dock-room.ts`), published on its parent as `--dock-room` and
  * `--dock-cover`. On touch screens it is always expanded and takes its own space.
  */
@@ -155,7 +155,7 @@ export function Dock({ children }: DockProps) {
       rootRef.current?.querySelector<HTMLElement>("textarea:not(:disabled)")?.focus();
     }
 
-    // A finished click elsewhere on the page minimizes an empty expanded dock. Minimizing on the
+    // A finished click elsewhere on the page minimizes the expanded dock; a draft stays in the bar. Minimizing on the
     // click, not on the blur at pointer down, keeps the timeline still until the clicked control
     // has its click.
     function onClick(e: globalThis.MouseEvent) {
@@ -168,7 +168,6 @@ export function Dock({ children }: DockProps) {
       ) {
         return;
       }
-      if ((root.querySelector("textarea")?.value ?? "").trim() !== "") return;
       setOpen(false);
     }
 
@@ -207,12 +206,12 @@ export function Dock({ children }: DockProps) {
     });
   }
 
-  /** Enter sends and keeps the current dock state; Escape in an empty prompt blurs and minimizes. */
+  /** Enter sends and keeps the current dock state; Escape in the prompt blurs and minimizes. */
   function onKeyDownInDock(e: KeyboardEvent<HTMLDivElement>) {
     if (!(e.target instanceof HTMLTextAreaElement)) return;
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       noteIfSent();
-    } else if (e.key === "Escape" && !e.defaultPrevented && e.target.value.trim() === "") {
+    } else if (e.key === "Escape" && !e.defaultPrevented) {
       collapseAndBlur();
     }
   }
