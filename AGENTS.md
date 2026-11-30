@@ -42,7 +42,7 @@ Follow `docs/DESIGN.md` when changing the server, ACP adapter, CLI, or web app. 
   - Bind locally to `http://127.0.0.1:5173` by default (zero browser cert warnings, `server.json` with `0600` permissions). When `--listen <host[:port]>`, `BOTDEPOT_LISTEN`, or `config.yaml` `listen.address` is set, also start an HTTPS/WSS listener (default port `5174`) serving both remote agents and remote HTTPS Web UI using either `listen.tls.{cert,key}` or an auto-generated persisted ECDSA P-256 cert (`tls/{cert,key}.pem`, `0600`) and persisted token (`auth.json` or `auth.token`, `0600`).
   - Remote CLI connections (`--connect https://... --auth <token>.<fp>`) strictly require HTTPS and verify the server's SHA-256 certificate fingerprint before sending `Authorization: Bearer` headers.
   - Validate `Host` and `Origin` (strictly loopback by default; matching listen host + same-origin when bound remotely) on `/ws/ui` and browser-facing `/api/*` routes.
-  - Confine any workspace file access strictly to `session.cwd`.
+  - Resolve workspace file paths against `session.cwd` on the session's host. Absolute, `~`, and `..` paths may reach outside it, with the permissions of the user who runs the agent there; gate the routes with the same UI checks (`Host`, `Origin`, auth) as the rest of `/api/*`.
   - Launching agents and listing server directories (`/api/dirs`) run on the server host: allow them on the loopback listener, and on the HTTPS listener only with `listen.launch: true`.
 
 ## Code layout

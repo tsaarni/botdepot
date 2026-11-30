@@ -15,6 +15,7 @@ export function useSessions(selectedSessionId: string | null) {
   const [connected, setConnected] = useState(false);
   const [connectInfo, setConnectInfo] = useState<ConnectInfo | undefined>(undefined);
   const [launchAgents, setLaunchAgents] = useState<LaunchAgent[]>([]);
+  const [launchHostname, setLaunchHostname] = useState<string | undefined>(undefined);
   /** Launches waiting for `session.launched` or `launch.failed`, by request id. */
   const pendingLaunches = useRef(
     new Map<string, { resolve: (sessionId: string) => void; reject: (err: Error) => void }>(),
@@ -88,7 +89,8 @@ export function useSessions(selectedSessionId: string | null) {
         switch (msg.type) {
           case "server.info":
             setConnectInfo(msg.connectInfo);
-            setLaunchAgents(msg.launchAgents ?? []);
+            setLaunchAgents(msg.launch?.agents ?? []);
+            setLaunchHostname(msg.launch?.hostname);
             break;
           case "session.launched":
             pendingLaunches.current.get(msg.requestId)?.resolve(msg.sessionId);
@@ -310,6 +312,7 @@ export function useSessions(selectedSessionId: string | null) {
     connected,
     connectInfo,
     launchAgents,
+    launchHostname,
     sessions,
     effectiveSessionId,
     session: visibleSession,

@@ -1,9 +1,8 @@
-/** Unit tests for slash-command matching in the composer popup. */
+/** Unit tests for slash-command matching in the composer's completion menu. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { AvailableCommand } from "../../../src/protocol/ws-ui.ts";
 import {
-  commandQuery,
   completeCommand,
   matchCommands,
   pendingInputHint,
@@ -15,17 +14,6 @@ const commands: AvailableCommand[] = [
   { name: "plan", description: "Plan first" },
   { name: "clear", description: "New conversation", builtin: true },
 ];
-
-describe("commandQuery", () => {
-  it("returns the typed name only while the draft is a single /word", () => {
-    assert.equal(commandQuery("/"), "");
-    assert.equal(commandQuery("/re"), "re");
-    assert.equal(commandQuery("/review "), null);
-    assert.equal(commandQuery("/review x"), null);
-    assert.equal(commandQuery("hello /re"), null);
-    assert.equal(commandQuery(""), null);
-  });
-});
 
 describe("matchCommands", () => {
   it("lists every command in the agent's order for a bare slash", () => {

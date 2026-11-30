@@ -1,68 +1,110 @@
-/** A directory path field with live shell-style completion: a suggestion list, ghost text, and Tab. */
+/**
+ * A directory path field with live shell-style completion: recent directories, the subdirectories
+ * of the typed parent, ghost text, Tab, and line editing.
+ */
 import * as stylex from "@stylexjs/stylex";
-import { type KeyboardEvent, useId, useState } from "react";
+import { type KeyboardEvent, useId, useRef, useState } from "react";
+import { type Candidate, completionAction, menuKey } from "../completion.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
-import { applyTab, completeDir, completionParent } from "../dir-completion.ts";
+import { handleLineEditingKey } from "../line-editor.ts";
+import { completePath, completionParent, entryText, tabCompletion } from "../path-completion.ts";
+import { matchRecentDirs, type RecentDir } from "../recent-dirs.ts";
 import { styled } from "../style/styled.ts";
-import { duration, fontSize, layer, radius, sizes, space, theme } from "../style/theme.stylex.ts";
+import { fontSize, radius, sizes, space, theme } from "../style/theme.stylex.ts";
+import { replaceText } from "../text-field-edit.ts";
+import { useCompletionMenu } from "../use-completion-menu.ts";
 import { useDirNames } from "../use-dir-names.ts";
+import { CompletionMenu, completionOptionId } from "./completion-menu.tsx";
 
-/** How many suggestions the list shows at once. */
+/** How many subdirectories the menu shows at once. */
 const LIST_LIMIT = 8;
 
 export interface DirectoryInputProps {
   value: string;
   onChange: (value: string) => void;
   onSubmit: () => void;
+  /** Directories of earlier sessions on the server host, newest first. */
+  recent: RecentDir[];
 }
 
 /** The path field; Tab completes, arrows pick a suggestion, Enter launches. */
-export function DirectoryInput({ value, onChange, onSubmit }: DirectoryInputProps) {
+export function DirectoryInput({ value, onChange, onSubmit, recent }: DirectoryInputProps) {
   const listId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
   const [focused, setFocused] = useState(false);
-  const [closed, setClosed] = useState(false);
-  const [highlight, setHighlight] = useState(-1);
 
   const names = useDirNames(completionParent(value));
-  const completion = completeDir(value, names);
-  const shown = completion.matches.slice(0, LIST_LIMIT);
-  const open = focused && !closed && shown.length > 0;
-  const chosen = highlight >= 0 ? shown[highlight] : undefined;
-  const single = completion.matches.length === 1 ? completion.matches[0] : undefined;
-  const ghostName = chosen ?? single;
-  const ghost = ghostName
-    ? `${ghostName.slice(completion.partial.length)}/`
-    : completion.common.slice(completion.partial.length);
+  const completion = completePath(
+    value,
+    names.map((name) => ({ name, isDir: true })),
+  );
+  const recentShown = matchRecentDirs(recent, value);
+  const dirsShown = completion.matches.slice(0, LIST_LIMIT);
+  /** The field's value after picking each row. */
+  const inserts = [
+    ...recentShown.map((d) => `${d.displayCwd.replace(/\/$/, "")}/`),
+    ...dirsShown.map((e) => `${completion.parent}${entryText(e)}`),
+  ];
+  const candidates: Candidate[] = [
+    ...recentShown.map((d) => ({
+      key: `recent:${d.cwd}`,
+      label: d.displayCwd,
+      icon: "clock" as const,
+      group: "Recent",
+    })),
+    ...dirsShown.map((e) => ({
+      key: `dir:${e.name}`,
+      label: entryText(e),
+      typedLength: completion.partial.length,
+      icon: "folder" as const,
+      group: recentShown.length > 0 ? "Directories" : undefined,
+    })),
+  ];
 
-  const change = (next: string) => {
-    onChange(next);
-    setHighlight(-1);
-    setClosed(false);
+  const menu = useCompletionMenu(value, candidates.length, -1);
+  const open = focused && menu.open;
+  const chosen = menu.active >= 0 ? inserts[menu.active] : undefined;
+  const preview = chosen ?? tabCompletion(completion)?.text;
+  const ghost = preview?.startsWith(value) ? preview.slice(value.length) : "";
+
+  /** Set the field's value as typing would, keeping undo. */
+  const fill = (next: string) => {
+    const el = inputRef.current;
+    if (el) replaceText(el, 0, el.value.length, next);
+    else onChange(next);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Tab" && !e.shiftKey) {
-      const next = applyTab(completion, chosen);
-      if (next === undefined) return;
-      e.preventDefault();
-      change(next);
-    } else if (e.key === "ArrowDown" && shown.length > 0) {
-      e.preventDefault();
-      setClosed(false);
-      setHighlight((h) => (h + 1) % shown.length);
-    } else if (e.key === "ArrowUp" && shown.length > 0) {
-      e.preventDefault();
-      setClosed(false);
-      setHighlight((h) => (h <= 0 ? shown.length - 1 : h - 1));
-    } else if (e.key === "Escape" && open) {
-      e.preventDefault();
-      setClosed(true);
-      setHighlight(-1);
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      if (chosen !== undefined) change(`${completion.parent}${chosen}/`);
-      else onSubmit();
+    switch (completionAction(menuKey(e))) {
+      case "complete": {
+        const next = chosen ?? tabCompletion(completion)?.text;
+        if (next === undefined) break;
+        e.preventDefault();
+        fill(next);
+        return;
+      }
+      case "accept":
+        e.preventDefault();
+        if (chosen !== undefined) fill(chosen);
+        else onSubmit();
+        return;
+      case "next":
+        if (!open) break;
+        e.preventDefault();
+        menu.move(1);
+        return;
+      case "previous":
+        if (!open) break;
+        e.preventDefault();
+        menu.move(-1);
+        return;
+      case "dismiss":
+        if (!open) break;
+        e.preventDefault();
+        menu.dismiss();
+        return;
     }
+    handleLineEditingKey(e);
   };
 
   return (
@@ -76,16 +118,19 @@ export function DirectoryInput({ value, onChange, onSubmit }: DirectoryInputProp
           {ghost}
         </span>
         <input
+          ref={inputRef}
           role="combobox"
           aria-label="Project directory"
           aria-expanded={open}
           aria-controls={listId}
           aria-autocomplete="list"
-          aria-activedescendant={chosen !== undefined ? `${listId}-${highlight}` : undefined}
+          aria-activedescendant={
+            open && menu.active >= 0 ? completionOptionId(listId, menu.active) : undefined
+          }
           spellCheck={false}
           autoComplete="off"
           value={value}
-          onChange={(e) => change(e.target.value)}
+          onChange={(e) => onChange(e.target.value)}
           onKeyDown={onKeyDown}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
@@ -94,49 +139,20 @@ export function DirectoryInput({ value, onChange, onSubmit }: DirectoryInputProp
       </div>
       <kbd {...stylex.props(styles.hint)}>Tab</kbd>
       {open && (
-        <div
+        <CompletionMenu
           id={listId}
-          role="listbox"
-          aria-label="Directories"
-          {...styled("directory-suggestions", styles.list)}
-        >
-          {shown.map((name, idx) => (
-            <div
-              key={name}
-              id={`${listId}-${idx}`}
-              role="option"
-              tabIndex={-1}
-              aria-selected={idx === highlight}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => change(`${completion.parent}${name}/`)}
-              onKeyDown={(e) => e.key === "Enter" && change(`${completion.parent}${name}/`)}
-              onMouseEnter={() => setHighlight(idx)}
-              {...stylex.props(styles.option, idx === highlight && styles.optionActive)}
-            >
-              <AppIcon name="folder" size={14} />
-              <span>
-                <span {...stylex.props(styles.optionMatch)}>
-                  {name.slice(0, completion.partial.length)}
-                </span>
-                {name.slice(completion.partial.length)}/
-              </span>
-            </div>
-          ))}
-          {completion.matches.length > shown.length && (
-            <div aria-hidden="true" {...stylex.props(styles.more)}>
-              {completion.matches.length - shown.length} more; keep typing
-            </div>
-          )}
-        </div>
+          label="Directories"
+          candidates={candidates}
+          activeIndex={menu.active}
+          more={completion.matches.length - dirsShown.length}
+          placement="below"
+          onHover={menu.setActive}
+          onPick={(index) => fill(inserts[index])}
+        />
       )}
     </div>
   );
 }
-
-const fadeIn = stylex.keyframes({
-  from: { opacity: 0, transform: "scale(0.97)" },
-  to: { opacity: 1, transform: "scale(1)" },
-});
 
 const styles = stylex.create({
   wrap: {
@@ -196,47 +212,6 @@ const styles = stylex.create({
     borderRadius: radius.sm,
     color: theme.textMuted,
     fontFamily: theme.sans,
-    fontSize: fontSize.xs,
-  },
-  list: {
-    position: "absolute",
-    top: `calc(100% + ${space.xs})`,
-    insetInline: 0,
-    zIndex: layer.popover,
-    paddingBlock: space.xs,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: theme.border,
-    borderRadius: radius.md,
-    backgroundColor: theme.surface,
-    boxShadow: theme.shadowRaised,
-    transformOrigin: "top left",
-    animationName: fadeIn,
-    animationDuration: duration.fast,
-    animationTimingFunction: "ease-out",
-  },
-  option: {
-    display: "flex",
-    alignItems: "center",
-    gap: space.sm,
-    paddingBlock: space.xs,
-    paddingInline: space.md,
-    color: theme.textMuted,
-    fontFamily: theme.mono,
-    fontSize: fontSize.sm,
-    cursor: "pointer",
-  },
-  optionActive: {
-    backgroundColor: theme.surfaceHover,
-    color: theme.text,
-  },
-  optionMatch: {
-    color: theme.text,
-  },
-  more: {
-    paddingBlock: space.xs,
-    paddingInline: space.md,
-    color: theme.textMuted,
     fontSize: fontSize.xs,
   },
 });

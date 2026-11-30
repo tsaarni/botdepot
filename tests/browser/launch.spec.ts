@@ -27,6 +27,23 @@ test("the launch form completes a directory and starts the agent there", async (
   await expect(page.getByText("Echo (instant)")).toBeVisible();
 });
 
+test("the launch form offers the directories of earlier sessions", async ({ page }) => {
+  await page.goto("/");
+  const dir = page.getByRole("combobox", { name: "Project directory" });
+  await dir.fill(`${repoDir}/docs/`);
+  await dir.press("Enter");
+  await expect(page.getByPlaceholder(/Message the agent/i)).toBeVisible();
+
+  // Back on the start screen, typing part of the name lists it under Recent.
+  await page.goto("/");
+  await dir.fill("docs");
+  const recent = page.getByRole("option", { name: /docs$/ });
+  await expect(recent).toBeVisible();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(dir).toHaveValue(/\/docs\/$/);
+});
+
 test("the launch form reports a directory that does not exist", async ({ page }) => {
   await page.goto("/");
   const dir = page.getByRole("combobox", { name: "Project directory" });

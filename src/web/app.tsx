@@ -68,6 +68,7 @@ export function App() {
     connected,
     connectInfo,
     launchAgents,
+    launchHostname,
     sessions,
     effectiveSessionId,
     session: active,
@@ -322,6 +323,7 @@ export function App() {
               sessions={sessions}
               seenAt={seenAt}
               launchAgents={launchAgents}
+              launchHostname={launchHostname}
               onLaunch={launchSession}
               onSelectSession={selectSession}
               onTerminateSession={terminateSession}
@@ -353,6 +355,7 @@ export function App() {
                   <>
                     {expanded && <PlanBar plans={active.plans} />}
                     <Composer
+                      sessionId={active.id}
                       status={active.status}
                       awaitingAgent={Boolean(active.awaitingAgent)}
                       configOptions={active.configOptions}

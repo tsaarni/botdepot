@@ -1,11 +1,5 @@
-/** Pure slash-command matching for the composer popup: which command name is typed, and its matches. */
+/** Pure slash-command matching for the composer's completion menu. */
 import type { AvailableCommand } from "../protocol/ws-ui.ts";
-
-/** The command name typed so far, or `null` unless the whole draft is a single `/word`. */
-export function commandQuery(draft: string): string | null {
-  const match = /^\/(\S*)$/.exec(draft);
-  return match ? match[1] : null;
-}
 
 /** Commands whose name starts with the query, then those that contain it, each in the agent's order. */
 export function matchCommands(commands: AvailableCommand[], query: string): AvailableCommand[] {

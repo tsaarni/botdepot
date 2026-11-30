@@ -122,7 +122,7 @@ export class Server {
     return {
       type: "server.info",
       connectInfo: this.connectInfo,
-      ...(state.canLaunch ? { launchAgents } : {}),
+      ...(state.canLaunch ? { launch: { agents: launchAgents, hostname: os.hostname() } } : {}),
     };
   }
 

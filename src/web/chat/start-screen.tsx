@@ -5,6 +5,7 @@ import type { LaunchAgent, SessionInfo } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { IconAction } from "../controls/icon-action.tsx";
 import { matchingAgent } from "../matching-agent.ts";
+import { recentDirs } from "../recent-dirs.ts";
 import { formatShortRelative, isSessionUnread, type SeenMap } from "../seen-sessions.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
@@ -24,6 +25,8 @@ import { formatStatus, SessionStatusIcon } from "./session-status-icon.tsx";
 
 /** How many sessions the start screen lists; the drawer lists all of them. */
 const RECENT_LIMIT = 6;
+/** How many earlier session directories the launch form offers. */
+const RECENT_DIR_LIMIT = 5;
 const noop = () => {};
 
 const attachSteps = [
@@ -39,6 +42,8 @@ export interface StartScreenProps {
   seenAt: SeenMap;
   /** Agents this browser may launch; empty hides the launch form. */
   launchAgents: LaunchAgent[];
+  /** The server host, whose earlier session directories the launch form offers. */
+  launchHostname?: string;
   onLaunch: (agentId: string, cwd: string) => Promise<string>;
   onSelectSession: (id: string) => void;
   /** End a live session's agent and keep the session. */
@@ -52,6 +57,7 @@ export const StartScreen = memo(function StartScreen({
   sessions,
   seenAt,
   launchAgents,
+  launchHostname,
   onLaunch,
   onSelectSession,
   onTerminateSession,
@@ -93,7 +99,12 @@ export const StartScreen = memo(function StartScreen({
 
         {canLaunch && (
           <>
-            <LaunchForm agents={launchAgents} onLaunch={onLaunch} onLaunched={onSelectSession} />
+            <LaunchForm
+              agents={launchAgents}
+              recentDirs={recentDirs(sessions, launchHostname, RECENT_DIR_LIMIT)}
+              onLaunch={onLaunch}
+              onLaunched={onSelectSession}
+            />
             <h2 {...stylex.props(styles.caps, styles.attachHeading)}>Or attach from a terminal</h2>
           </>
         )}

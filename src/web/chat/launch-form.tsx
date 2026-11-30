@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { LaunchAgent } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
+import type { RecentDir } from "../recent-dirs.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import { fontSize, fontWeight, radius, space, theme } from "../style/theme.stylex.ts";
@@ -11,13 +12,15 @@ import { DirectoryInput } from "./directory-input.tsx";
 
 export interface LaunchFormProps {
   agents: LaunchAgent[];
+  /** Directories of earlier sessions on the server host, newest first. */
+  recentDirs: RecentDir[];
   /** Start `agentId` in `cwd`; resolves with the new session's id. */
   onLaunch: (agentId: string, cwd: string) => Promise<string>;
   onLaunched: (sessionId: string) => void;
 }
 
 /** Agent choice, directory field with completion, and the Launch button. */
-export function LaunchForm({ agents, onLaunch, onLaunched }: LaunchFormProps) {
+export function LaunchForm({ agents, recentDirs, onLaunch, onLaunched }: LaunchFormProps) {
   const [agentId, setAgentId] = useState<string | undefined>(undefined);
   const [dir, setDir] = useState("~/");
   const [busy, setBusy] = useState(false);
@@ -76,7 +79,7 @@ export function LaunchForm({ agents, onLaunch, onLaunched }: LaunchFormProps) {
         <span {...stylex.props(styles.label)}>Directory</span>
         <div {...stylex.props(styles.row)}>
           <div {...stylex.props(styles.grow)}>
-            <DirectoryInput value={dir} onChange={setDir} onSubmit={launch} />
+            <DirectoryInput value={dir} onChange={setDir} onSubmit={launch} recent={recentDirs} />
           </div>
           <Button type="submit" variant="primary" disabled={busy}>
             <AppIcon name={busy ? "running" : "launch"} size={14} />

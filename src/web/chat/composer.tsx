@@ -15,9 +15,19 @@ import type {
   QueuedPrompt,
   SessionStatus,
 } from "../../protocol/ws-ui.ts";
+import { type Candidate, completionAction, menuKey } from "../completion.ts";
+import { type CompletionTrigger, findTrigger, triggerKey } from "../completion-trigger.ts";
 import { placeConfigOptions } from "../config-placement.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
+import { handleLineEditingKey } from "../line-editor.ts";
+import {
+  completePath,
+  entryText,
+  mentionDir,
+  type PathEntry,
+  tabCompletion,
+} from "../path-completion.ts";
 import {
   caretOnFirstLine,
   caretOnLastLine,
@@ -25,12 +35,7 @@ import {
   stepHistory,
 } from "../prompt-history.ts";
 import { sessionPrompt } from "../session-prompt.ts";
-import {
-  commandQuery,
-  completeCommand,
-  matchCommands,
-  pendingInputHint,
-} from "../slash-commands.ts";
+import { completeCommand, matchCommands, pendingInputHint } from "../slash-commands.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {
@@ -44,19 +49,23 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
+import { replaceText } from "../text-field-edit.ts";
+import { useCompletionMenu } from "../use-completion-menu.ts";
+import { useWorkspaceEntries } from "../use-workspace-entries.ts";
+import { CompletionMenu, completionOptionId } from "./completion-menu.tsx";
 import { ContinuePanel } from "./continue-panel.tsx";
 import { ModePicker } from "./mode-picker.tsx";
 import { ModelPicker } from "./model-picker.tsx";
 import { SessionSettings } from "./session-settings.tsx";
 import { SessionStatusIcon } from "./session-status-icon.tsx";
-import { SlashCommandMenu, slashCommandOptionId } from "./slash-command-menu.tsx";
 
 export interface ComposerProps {
+  sessionId: string;
   status: SessionStatus;
   /** A copy that no agent has been attached to yet; its command attaches the first one. */
   awaitingAgent: boolean;
   configOptions: ConfigOption[];
-  /** Slash commands offered in the popup while the draft is a single `/word`. */
+  /** Slash commands offered in the completion menu while the draft is a single `/word`. */
   commands: AvailableCommand[];
   queuedPrompts: QueuedPrompt[];
   /** The session's sent prompts, oldest first, recalled with ↑/↓. */
@@ -85,6 +94,9 @@ export interface ComposerProps {
 
 const MAX_TEXTAREA_HEIGHT = 200;
 
+/** How many workspace entries the mention menu lists; the rest show as "N more". */
+const MENTION_LIMIT = 50;
+
 /** The modifier that, with Enter, steers: ⌘ on Apple platforms, Ctrl elsewhere. */
 const STEER_MODIFIER = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
 
@@ -97,6 +109,7 @@ function syncTextareaHeight(el: HTMLTextAreaElement | null) {
 }
 
 export const Composer = memo(function Composer({
+  sessionId,
   status,
   awaitingAgent,
   configOptions,
@@ -117,8 +130,8 @@ export const Composer = memo(function Composer({
   onSetConfig,
 }: ComposerProps) {
   const [draft, setDraft] = useState("");
-  const [activeIndex, setActiveIndex] = useState(0);
-  const [menuDismissed, setMenuDismissed] = useState(false);
+  /** The caret's offset in the draft, for finding an `@` mention before it. */
+  const [caret, setCaret] = useState(0);
   const [historyCursor, setHistoryCursor] = useState<HistoryCursor>(null);
   /** The user's own draft, kept while ↑/↓ show history entries in its place. */
   const [stash, setStash] = useState("");
@@ -136,17 +149,42 @@ export const Composer = memo(function Composer({
   const offerSteer = canSteer && isBusy;
   const canSubmit = !isEnded && status !== "connecting" && Boolean(draft.trim());
   const { model, modelSettings, mode, sessionSettings } = placeConfigOptions(configOptions);
-
-  const query = isEnded || menuDismissed ? null : commandQuery(draft);
-  const matches = query === null ? [] : matchCommands(commands, query);
-  const menuOpen = matches.length > 0;
-  const active = Math.min(activeIndex, matches.length - 1);
   const inputHint = pendingInputHint(commands, draft);
 
+  const trigger = isEnded ? null : findTrigger(draft, caret);
+  const commandMatches = trigger?.kind === "command" ? matchCommands(commands, trigger.query) : [];
+  const mentionListDir = trigger?.kind === "mention" ? mentionDir(trigger.query) : undefined;
+  const entries = useWorkspaceEntries(sessionId, mentionListDir);
+  const mention =
+    trigger?.kind === "mention" && mentionListDir !== undefined
+      ? completePath(trigger.query, entries)
+      : null;
+  const mentionShown = mention?.matches.slice(0, MENTION_LIMIT) ?? [];
+  const candidates: Candidate[] = mention
+    ? mentionShown.map((entry) => ({
+        key: entry.name,
+        label: entryText(entry),
+        typedLength: mention.partial.length,
+        icon: entry.isDir ? "folder" : "file",
+      }))
+    : commandMatches.map((command) => ({
+        key: command.name,
+        label: `/${command.name}`,
+        hint: command.inputHint,
+        detail: command.description,
+        tag: command.builtin ? "BotDepot" : undefined,
+      }));
+  // A mention starts with no row active, so Tab completes the common prefix as a shell does.
+  const menu = useCompletionMenu(
+    triggerKey(trigger),
+    candidates.length,
+    trigger?.kind === "mention" ? -1 : 0,
+  );
+
+  /** Replace the draft programmatically; the caret goes to its end. */
   function updateDraft(text: string) {
     setDraft(text);
-    setActiveIndex(0);
-    setMenuDismissed(false);
+    setCaret(text.length);
     setHistoryCursor(null);
   }
 
@@ -155,19 +193,24 @@ export const Composer = memo(function Composer({
     if (historyCursor === null) setStash(draft);
     const text = cursor === null ? stash : history[cursor];
     setDraft(text);
-    setActiveIndex(0);
-    // A recalled `/command` must not open the popup, so ↑/↓ keep stepping through history.
-    setMenuDismissed(cursor !== null);
+    setCaret(text.length);
+    // A recalled `/command` must not open the menu, so ↑/↓ keep stepping through history.
+    if (cursor !== null) menu.dismiss(triggerKey(findTrigger(text, text.length)));
     setHistoryCursor(cursor);
     requestAnimationFrame(() => syncTextareaHeight(inputRef.current));
   }
 
-  /** Step through history on ↑ at the first line or ↓ at the last line; false leaves the key alone. */
+  /**
+   * Step through history on ↑ (or Ctrl-P) at the first line and ↓ (or Ctrl-N) at the last line;
+   * false leaves the key alone.
+   */
   function onHistoryKeyDown(e: KeyboardEvent<HTMLTextAreaElement>): boolean {
-    if (e.shiftKey || e.altKey || e.metaKey || e.ctrlKey || e.nativeEvent.isComposing) return false;
-    const el = e.currentTarget;
-    const step = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
+    if (e.shiftKey || e.altKey || e.metaKey || e.nativeEvent.isComposing) return false;
+    const key = e.ctrlKey ? `Ctrl-${e.key.toLowerCase()}` : e.key;
+    const step =
+      key === "ArrowUp" || key === "Ctrl-p" ? -1 : key === "ArrowDown" || key === "Ctrl-n" ? 1 : 0;
     if (step === 0) return false;
+    const el = e.currentTarget;
     const atEdge =
       step === -1
         ? caretOnFirstLine(draft, el.selectionStart)
@@ -193,38 +236,65 @@ export const Composer = memo(function Composer({
     send(text, steer);
   }
 
+  /** Replace the draft's `[start, end)` as typing would, keeping undo. */
+  function replaceDraft(start: number, end: number, insert: string) {
+    const el = inputRef.current;
+    if (el) replaceText(el, start, end, insert);
+  }
+
   /** Fill in `/name ` so the user can type its input. */
-  function complete(command: AvailableCommand) {
-    updateDraft(completeCommand(command));
-    inputRef.current?.focus();
+  function completeCommandAt(command: AvailableCommand) {
+    replaceDraft(0, draft.length, completeCommand(command));
   }
 
   /** Run a command that takes no input; complete one that does. */
-  function pick(command: AvailableCommand) {
-    if (command.inputHint || status === "connecting") complete(command);
+  function pickCommand(command: AvailableCommand) {
+    if (command.inputHint || status === "connecting") completeCommandAt(command);
     else send(`/${command.name}`);
   }
 
+  /**
+   * Complete the mention at `t` with Tab's rule, or with `entry` in full. A file ends the mention
+   * with a space; a directory keeps it open for its own entries.
+   */
+  function completeMention(t: CompletionTrigger, entry?: PathEntry) {
+    if (!mention) return;
+    const result = tabCompletion(mention, entry);
+    if (!result) return;
+    const done = result.entry && !result.entry.isDir ? " " : "";
+    replaceDraft(t.start + 1, t.end, `${result.text}${done}`);
+  }
+
+  function pick(index: number) {
+    if (!trigger) return;
+    if (trigger.kind === "mention") completeMention(trigger, mention?.matches[index]);
+    else pickCommand(commandMatches[index]);
+  }
+
   function onMenuKeyDown(e: KeyboardEvent<HTMLTextAreaElement>): boolean {
-    const command = matches[active];
-    switch (e.key) {
-      case "ArrowDown":
-        setActiveIndex((active + 1) % matches.length);
+    if (!trigger) return false;
+    const action = completionAction(menuKey(e));
+    const chosen = menu.active >= 0 ? menu.active : undefined;
+    switch (action) {
+      case "next":
+        menu.move(1);
         break;
-      case "ArrowUp":
-        setActiveIndex((active - 1 + matches.length) % matches.length);
+      case "previous":
+        menu.move(-1);
         break;
-      case "Tab":
-        if (e.shiftKey) return false;
-        complete(command);
+      case "complete":
+        if (trigger.kind === "mention") {
+          completeMention(trigger, chosen === undefined ? undefined : mention?.matches[chosen]);
+        } else {
+          completeCommandAt(commandMatches[chosen ?? 0]);
+        }
         break;
-      case "Enter":
-        if (e.shiftKey || e.nativeEvent.isComposing) return false;
-        pick(command);
+      case "accept":
+        pick(chosen ?? 0);
         break;
-      case "Escape":
+      case "dismiss":
         e.stopPropagation();
-        setMenuDismissed(true);
+        menu.dismiss();
         break;
       default:
         return false;
@@ -243,12 +313,15 @@ export const Composer = memo(function Composer({
   }
 
   function handleChange(e: ChangeEvent<HTMLTextAreaElement>) {
-    updateDraft(e.target.value);
+    setDraft(e.target.value);
+    setCaret(e.target.selectionStart);
+    setHistoryCursor(null);
     syncTextareaHeight(e.target);
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (menuOpen && onMenuKeyDown(e)) return;
+    if (menu.open && onMenuKeyDown(e)) return;
+    if (handleLineEditingKey(e)) return;
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       submit(offerSteer && (e.metaKey || e.ctrlKey));
@@ -263,16 +336,28 @@ export const Composer = memo(function Composer({
     onHistoryKeyDown(e);
   }
 
+  const menuLabel = trigger?.kind === "mention" ? "Files" : "Commands";
+
   return (
     <footer {...styled("composer", styles.wrap)}>
       <div {...stylex.props(styles.track)}>
         <div {...stylex.props(styles.box, compact && styles.boxCompact)}>
-          {menuOpen && (
-            <SlashCommandMenu
+          {menu.open && (
+            <CompletionMenu
               id={menuId}
-              commands={matches}
-              activeIndex={active}
-              onHover={setActiveIndex}
+              label={menuLabel}
+              heading={{
+                title: menuLabel,
+                keys:
+                  trigger?.kind === "mention"
+                    ? "Tab complete · Enter insert · Esc close"
+                    : "Tab complete · Enter run · Esc close",
+              }}
+              candidates={candidates}
+              activeIndex={menu.active}
+              more={(mention?.matches.length ?? 0) - mentionShown.length}
+              placement="above"
+              onHover={menu.setActive}
               onPick={pick}
             />
           )}
@@ -357,13 +442,18 @@ export const Composer = memo(function Composer({
                 aria-label="Prompt"
                 role="combobox"
                 aria-autocomplete="list"
-                aria-expanded={menuOpen}
-                aria-controls={menuOpen ? menuId : undefined}
-                aria-activedescendant={menuOpen ? slashCommandOptionId(menuId, active) : undefined}
+                aria-expanded={menu.open}
+                aria-controls={menu.open ? menuId : undefined}
+                aria-activedescendant={
+                  menu.open && menu.active >= 0
+                    ? completionOptionId(menuId, menu.active)
+                    : undefined
+                }
                 value={draft}
                 placeholder={sessionPrompt(status, awaitingAgent).placeholder}
                 disabled={isEnded}
                 onChange={handleChange}
+                onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
                 onKeyDown={onKeyDown}
                 {...stylex.props(styles.textarea, compact && styles.textareaCompact)}
               />

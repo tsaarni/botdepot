@@ -394,6 +394,44 @@ test("slash commands complete from a popup and /clear starts a new conversation"
   }
 });
 
+test("@ mentions complete workspace paths and the prompt has readline keys", async ({ page }) => {
+  const { url, child } = await attach();
+  try {
+    await page.goto(url);
+    await expect(page.getByText("Mock Agent").first()).toBeVisible();
+    const prompt = page.getByRole("combobox", { name: "Prompt" });
+
+    // The mock agent runs in the repository, so `@src/we` lists `src/web/` there.
+    await prompt.focus();
+    await page.keyboard.type("look at @src/we");
+    const menu = page.getByRole("listbox", { name: "Files" });
+    await expect(menu.getByRole("option")).toHaveText(["web/"]);
+    await page.keyboard.press("Tab");
+    await expect(prompt).toHaveValue("look at @src/web/");
+
+    // A directory keeps the menu open for its entries; Enter inserts the only file and a space.
+    await page.keyboard.type("chat/compo");
+    await expect(menu.getByRole("option")).toHaveText(["composer.tsx"]);
+    await page.keyboard.press("Enter");
+    await expect(prompt).toHaveValue("look at @src/web/chat/composer.tsx ");
+    await expect(menu).toBeHidden();
+
+    // Kill and yank words; move to the line's ends.
+    await prompt.fill("hello big world");
+    await page.keyboard.press("Control+w");
+    await expect(prompt).toHaveValue("hello big ");
+    await page.keyboard.press("Control+a");
+    await page.keyboard.type(">");
+    await page.keyboard.press("Control+e");
+    await page.keyboard.press("Control+y");
+    await expect(prompt).toHaveValue(">hello big world");
+    await page.keyboard.press("Control+u");
+    await expect(prompt).toHaveValue("");
+  } finally {
+    if (!child.killed) child.kill("SIGTERM");
+  }
+});
+
 test("the model, mode, and session settings each have their own picker", async ({ page }) => {
   const { url, child } = await attach();
   try {

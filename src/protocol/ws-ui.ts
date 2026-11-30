@@ -25,6 +25,13 @@ export interface LaunchAgent {
   args: string[];
 }
 
+/** What a browser that may launch agents needs: the agents, and the host they run on. */
+export interface LaunchInfo {
+  agents: LaunchAgent[];
+  /** The server host's name, as sessions report it in `SessionInfo.hostname`. */
+  hostname: string;
+}
+
 export interface ConfigOptionChoice {
   value: string;
   name: string;
@@ -249,8 +256,8 @@ export interface SessionData extends SessionInfo, SessionLiveState {
 }
 
 export type ServerToUiMessage =
-  /** `launchAgents` is absent when this browser may not launch agents (`listen.launch`). */
-  | { type: "server.info"; connectInfo?: ConnectInfo; launchAgents?: LaunchAgent[] }
+  /** `launch` is absent when this browser may not launch agents (`listen.launch`). */
+  | { type: "server.info"; connectInfo?: ConnectInfo; launch?: LaunchInfo }
   /** Sent only to the browser that asked for the launch. */
   | { type: "session.launched"; requestId: string; sessionId: string }
   | { type: "launch.failed"; requestId: string; error: string }
