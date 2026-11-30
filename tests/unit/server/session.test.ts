@@ -98,7 +98,7 @@ describe("Session dispose", () => {
         agentName: "mock",
         features: { canSteer: false, canRestore: false },
         initialConfigOptions: [],
-        agentSessionId: "agent-1",
+        acpSessionId: "agent-1",
         sendPrompt: async () => {},
         steer: async () => "injected",
         newSession: async () => [],
@@ -139,7 +139,7 @@ function countingAdapter(steer?: SteerOutcome | "refuse") {
     agentName: "mock",
     features: { canSteer: steer !== undefined, canRestore: false },
     initialConfigOptions: [],
-    agentSessionId: "agent-1",
+    acpSessionId: "agent-1",
     sendPrompt: async (text) => {
       calls.prompts.push(text);
     },
@@ -206,7 +206,7 @@ describe("Session rewind", () => {
         await session.sendPrompt(text);
         agent.handleAgentEvent({
           type: "rewind_point",
-          point: { agentSessionId: "agent-1", cursorId: `before:${n + 1}` },
+          point: { acpSessionId: "agent-1", cursorId: `before:${n + 1}` },
         });
         agent.handleAgentEvent({ type: "agent_message_delta", text: `reply ${n + 1}` });
         await agent.handleTurnState("idle");
@@ -215,7 +215,7 @@ describe("Session rewind", () => {
       assert.ok(prompts().every((p) => p.kind === "user_message" && p.rewindable));
 
       await session.rewind(prompts()[1].id);
-      assert.deepEqual(calls.forks, [{ agentSessionId: "agent-1", cursorId: "before:2" }]);
+      assert.deepEqual(calls.forks, [{ acpSessionId: "agent-1", cursorId: "before:2" }]);
       assert.ok(emitted.some((m) => m.type === "session.rewound"));
       const kinds = session.data().items.map((i) => i.kind);
       assert.deepEqual(kinds, ["user_message", "agent_message"]);
@@ -233,7 +233,7 @@ describe("Session rewind", () => {
       await agent.handleTurnState("idle");
       assert.equal(prompts()[1].kind === "user_message" && prompts()[1].rewindable, true);
       await session.rewind(prompts()[1].id);
-      assert.deepEqual(calls.forks.at(-1), { agentSessionId: "agent-1", cursorId: "before:2" });
+      assert.deepEqual(calls.forks.at(-1), { acpSessionId: "agent-1", cursorId: "before:2" });
     }),
   );
 
@@ -250,7 +250,7 @@ describe("Session rewind", () => {
       const { adapter, calls } = countingAdapter();
       await session.startAdapter(adapter);
       const agent = agentSide(session);
-      const point = { agentSessionId: "agent-1", cursorId: "before:x" };
+      const point = { acpSessionId: "agent-1", cursorId: "before:x" };
       await session.sendPrompt("first");
       await agent.handleTurnState("idle");
       // A cursor after the agent answered is not a prompt boundary.
@@ -296,7 +296,7 @@ describe("Session copy", () => {
         if (n > 1) {
           agent.handleAgentEvent({
             type: "rewind_point",
-            point: { agentSessionId: "agent-1", cursorId: `before:${n}` },
+            point: { acpSessionId: "agent-1", cursorId: `before:${n}` },
           });
         }
         agent.handleAgentEvent({ type: "agent_message_delta", text: `reply ${n}` });
@@ -320,25 +320,25 @@ describe("Session copy", () => {
       assert.equal(partial?.titleByUser, true);
       assert.deepEqual(partial?.copiedFrom, { sessionId: "s1", title: "proj" });
       assert.deepEqual(partial?.forkSource?.point, {
-        agentSessionId: "agent-1",
+        acpSessionId: "agent-1",
         cursorId: "before:2",
       });
 
       const whole = replay("c-whole");
       assert.equal(whole?.data.items.length, items.length);
-      assert.deepEqual(whole?.forkSource?.point, { agentSessionId: "agent-1" });
+      assert.deepEqual(whole?.forkSource?.point, { acpSessionId: "agent-1" });
 
       // The source moves on after the whole copy: on attach, the copy forks before that prompt.
       const copy = Session.fromArchived(whole as NonNullable<typeof whole>, () => {});
       await session.sendPrompt("prompt 4");
       agent.handleAgentEvent({
         type: "rewind_point",
-        point: { agentSessionId: "agent-1", cursorId: "before:4" },
+        point: { acpSessionId: "agent-1", cursorId: "before:4" },
       });
       copy.refineForkSource(session);
       assert.equal(copy.info().awaitingAgent, true);
       assert.deepEqual((copy as unknown as { forkSource: { point: unknown } }).forkSource.point, {
-        agentSessionId: "agent-1",
+        acpSessionId: "agent-1",
         cursorId: "before:4",
       });
     }),
@@ -381,7 +381,7 @@ describe("Session rename", () => {
 
 describe("Session /clear", () => {
   it(
-    "starts a new agent session, hides the timeline, and replays without earlier items",
+    "starts a new ACP session, hides the timeline, and replays without earlier items",
     withStateDir(async () => {
       const emitted: ServerToUiMessage[] = [];
       const session = new Session({
@@ -464,7 +464,7 @@ describe("Session continue", () => {
     ],
   });
 
-  /** End a session that used model "pro" in agent session "agent-1", then replay its log. */
+  /** End a session that used model "pro" in ACP session "agent-1", then replay its log. */
   async function endedSession() {
     const first = new Session({ id: "k1", cwd: "/tmp", command: "agy", args: [], emit: () => {} });
     const { adapter } = countingAdapter();
@@ -472,7 +472,7 @@ describe("Session continue", () => {
     await first.sendPrompt("before restart");
     const archived = replaySessionLog(readFileSync(sessionLogPath("k1"), "utf8"));
     assert.ok(archived);
-    assert.equal(archived.agentSessionId, "agent-1");
+    assert.equal(archived.acpSessionId, "agent-1");
     assert.deepEqual(archived.configValues, { model: "pro" });
     return Session.fromArchived({ ...archived, data: { ...archived.data } }, () => {});
   }
@@ -490,7 +490,7 @@ describe("Session continue", () => {
     const set: string[] = [];
     const adapter: AgentAdapter = {
       ...countingAdapter().adapter,
-      agentSessionId: restore.kind === "restored" ? "agent-1" : "agent-2",
+      acpSessionId: restore.kind === "restored" ? "agent-1" : "agent-2",
       restore,
       initialConfigOptions: [modelOption("fast")],
       setConfigOption: async (configId, value) => {
@@ -520,13 +520,13 @@ describe("Session continue", () => {
       assert.equal(session.info().status, "idle");
 
       const archived = replaySessionLog(readFileSync(sessionLogPath("k1"), "utf8"));
-      assert.equal(archived?.agentSessionId, "agent-1");
+      assert.equal(archived?.acpSessionId, "agent-1");
       assert.deepEqual(archived?.configValues, { model: "pro" });
     }),
   );
 
   it(
-    "warns when the agent cannot reopen its session and records the new agent session",
+    "warns when the agent cannot reopen its session and records the new ACP session",
     withStateDir(async () => {
       const { session } = await continueWith(await endedSession(), {
         kind: "failed",
@@ -539,24 +539,24 @@ describe("Session continue", () => {
         /could not reopen.*Session not found/,
       );
       const archived = replaySessionLog(readFileSync(sessionLogPath("k1"), "utf8"));
-      assert.equal(archived?.agentSessionId, "agent-2");
+      assert.equal(archived?.acpSessionId, "agent-2");
     }),
   );
 });
 
 describe("replaySessionLog continue records", () => {
-  it("keeps the latest agent session id and config values across /clear", () => {
+  it("keeps the latest ACP session id and config values across /clear", () => {
     const lines = [
       { type: "session", id: "r1", cwd: "/tmp", command: "agy", args: [], ts: 1 },
-      { type: "agent_session", agentSessionId: "a1", ts: 2 },
+      { type: "acp_session", acpSessionId: "a1", ts: 2 },
       { type: "config", values: { model: "fast" }, ts: 3 },
       { type: "user_message", id: "u1", text: "hi", ts: 4 },
       { type: "clear", ts: 5 },
-      { type: "agent_session", agentSessionId: "a2", ts: 6 },
+      { type: "acp_session", acpSessionId: "a2", ts: 6 },
       { type: "config", values: { model: "pro" }, ts: 7 },
     ].map((r) => JSON.stringify(r));
     const archived = replaySessionLog(`${lines.join("\n")}\n`);
-    assert.equal(archived?.agentSessionId, "a2");
+    assert.equal(archived?.acpSessionId, "a2");
     assert.deepEqual(archived?.configValues, { model: "pro" });
     assert.deepEqual(archived?.data.items, []);
   });

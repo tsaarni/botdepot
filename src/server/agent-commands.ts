@@ -15,7 +15,7 @@ export interface AgentCommand {
 
 type BuiltinAgent = Omit<AgentCommand, "id" | "env">;
 
-/** The agents listed in DESIGN.md "Agent compatibility", in the order the launch form shows them. */
+/** The agents listed in docs/DESIGN.md "Agent compatibility", in the order the launch form shows them. */
 export const builtinAgents: Record<string, BuiltinAgent> = {
   claude: {
     name: "Claude Code",

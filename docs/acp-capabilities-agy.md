@@ -17,7 +17,7 @@ What Google Antigravity CLI's ACP server supports, for BotDepot as an ACP client
 | `/clear` | No. Sent as text it is an ordinary prompt; context is kept |
 | `/compact` | Yes; ends the turn with only a `usage_update`, no message |
 | Steering | Yes: a second `session/prompt` during a turn is injected into the running turn. No steering extension method |
-| Usage | `usage_update {used, size}` after each model call; `PromptResponse.usage` with token counts |
+| Usage | `usage_update {used, size}` after each model call; `PromptResponse.usage` with token counts. No account quota/credits over ACP (only `_meta.antigravity.tier` on `session/new`); out-of-band `agy -p "/usage" --output-format json` works |
 | Plans | No `plan` updates |
 | Modes | `default`, `accept-edits`, `auto`, `plan` (`session/set_mode` works) |
 | Permissions | `allow` (`allow_once`) and `deny` (`reject_once`) only |
@@ -179,6 +179,15 @@ Methods (literals): `oauth-business`, `gemini-api-key` (GOOGLE_API_KEY/GEMINI_AP
 
 ### Slash commands
 Commands come from language server GetSlashCommands (agent's customization incl. custom agent, 1.5.2). Leading `/cmd` in prompt text executed as in TUI (/plan, /compact work in ACP, 1.5.15). `/compact` (TUI 1.x): summarizes conversation, ends turn; `/compact <msg>` summarizes then answers msg; keeps attachments in summary. In print mode interactive-only commands like /clear are refused ("-p /clear"); ACP behaviour of /clear//new not found (inferred: not supported/passed as text). Compaction progress reporting over ACP not found.
+
+### Account quota and credits (verified 2026-11-30)
+
+- **Not exposed over ACP.** `cli/acp/server.(*Server)` has no quota/credits RPC handler, no quota `_meta` on `usage_update` or `PromptResponse`, and no local interception of `/usage`, `/quota`, or `/credits` (none of them appear in `available_commands_update`). Only the subscription tier is returned in `session/new` `_meta.antigravity.tier` (`{name, id, upgradeUri}`).
+- **How `agy` implements `/usage` and `/credits`:** CLI-local slash commands in TUI (`cli/commands.(*usageCommand)`) and print mode (`cli/printmode.runCommand` → `usageReport` / `creditsReport`). Both call `backend.(*ServerBackend).RetrieveUserQuotaSummary` (local language server RPC `/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary` → Google backend `RetrieveUserQuotaSummary` / `FetchQuotaStatus`) and `GetG1Credits`. `serverTurns` in `cli/acp/server` inherits those methods from `ServerBackend`, but never wires them into ACP.
+- **Live print-mode probe:** `agy -p "/usage" --output-format json` and `agy -p "/credits" --output-format json` run read-only without creating a conversation (`conversation_id: ""`, `num_turns: 0`, `total_tokens: 0`):
+  - `/usage` returns `command: {name: "usage", data: {description, groups: [{name, description, buckets: [{id, name, description, window: "weekly"|"5h", remaining_fraction, reset_time}]}]}}`.
+  - `/credits` returns `command: {name: "credits", data: {remaining_credits, upgrade_uri}}`.
+  - Caveat: each invocation takes ~14–16 s because it boots a fresh embedded language server process.
 
 ### Public docs
 Not fetched (no WebSearch run before the permission stop). Embedded changelog is the only doc source: 1.5.0 introduced `agy acp`.

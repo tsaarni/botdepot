@@ -86,7 +86,7 @@ export interface SessionInit {
   emit: (msg: ServerToUiMessage) => void;
   getMcpServers?: (sessionId: string, supportsHttp: boolean) => acp.McpServer[];
   /**
-   * An ended session with the same id to continue: its timeline, artifacts, title, agent session
+   * An ended session with the same id to continue: its timeline, artifacts, title, ACP session
    * id, and config values carry over, and `attachAndStart` reopens the agent's session.
    */
   continueFrom?: Session;
@@ -115,8 +115,8 @@ export class Session {
   private updatedAt: number;
   private items: TimelineItem[] = [];
   private configOptions: ConfigOption[] = [];
-  /** The agent's ACP session id, persisted so a later attach can reopen it. */
-  private agentSessionId?: string;
+  /** The ACP session id, persisted so a later attach can reopen it. */
+  private acpSessionId?: string;
   /** Config option values as last persisted; restored on continue. */
   private configValues: Record<string, string> = {};
   /** Where the agent can rewind to, by the id of the prompt it comes just before. */
@@ -186,7 +186,7 @@ export class Session {
       this.items = prev.items;
       this.artifacts = prev.artifacts;
       this.usage = prev.usage;
-      this.agentSessionId = prev.agentSessionId;
+      this.acpSessionId = prev.acpSessionId;
       this.configValues = prev.configValues;
       this.rewindPoints = prev.rewindPoints;
       this.copiedFrom = prev.copiedFrom;
@@ -227,7 +227,7 @@ export class Session {
     s.configOptions = data.configOptions;
     s.availableCommands = data.availableCommands;
     s.usage = data.usage;
-    s.agentSessionId = archived.agentSessionId;
+    s.acpSessionId = archived.acpSessionId;
     s.configValues = archived.configValues;
     s.rewindPoints = archived.rewindPoints;
     s.copiedFrom = archived.copiedFrom;
@@ -485,8 +485,8 @@ export class Session {
           getMcpServers: getMcpServers
             ? (supportsHttp) => getMcpServers(this.id, supportsHttp)
             : undefined,
-          restoreSessionId: this.agentSessionId,
-          forkFrom: this.agentSessionId ? undefined : this.forkSource?.point,
+          restoreSessionId: this.acpSessionId,
+          forkFrom: this.acpSessionId ? undefined : this.forkSource?.point,
         },
         {
           onEvent: (ev) => this.handleAgentEvent(ev),
@@ -525,7 +525,7 @@ export class Session {
     this.features = adapter.features;
     this.configOptions = adapter.initialConfigOptions;
     this.ensureSessionHeader();
-    this.recordAgentSession();
+    this.recordAcpSession();
     this.emitPatch({ configOptions: this.configOptions, availableCommands: this.listCommands() });
     this.turnActive = true;
     if (adapter.restore?.kind === "restored") {
@@ -569,13 +569,13 @@ export class Session {
     this.recordConfigValues();
   }
 
-  /** Persist the agent's ACP session id when it changes. */
-  private recordAgentSession(): void {
-    const id = this.adapter?.agentSessionId;
-    if (!id || id === this.agentSessionId) return;
-    this.agentSessionId = id;
+  /** Persist the ACP session id when it changes. */
+  private recordAcpSession(): void {
+    const id = this.adapter?.acpSessionId;
+    if (!id || id === this.acpSessionId) return;
+    this.acpSessionId = id;
     this.forkSource = undefined;
-    this.logRecord({ type: "agent_session", agentSessionId: id, ts: Date.now() });
+    this.logRecord({ type: "acp_session", acpSessionId: id, ts: Date.now() });
   }
 
   /** Persist the current config option values when they change. */
@@ -686,7 +686,7 @@ export class Session {
   }
 
   /**
-   * Run `/clear`: replace the agent's ACP session with a new one, set the saved config values on it,
+   * Run `/clear`: replace the ACP session with a new one, set the saved config values on it,
    * then drop the timeline, plans, and usage. The log keeps the earlier records behind a `clear` record that replay honors.
    */
   private async clearConversation(adapter: AgentAdapter): Promise<void> {
@@ -694,7 +694,7 @@ export class Session {
     this.setStatus("running");
     try {
       this.configOptions = await adapter.newSession();
-      this.recordAgentSession();
+      this.recordAcpSession();
     } catch (err) {
       this.pushNotice(
         "error",
@@ -738,7 +738,7 @@ export class Session {
     this.setStatus("running");
     try {
       this.configOptions = await adapter.forkAt(point);
-      this.recordAgentSession();
+      this.recordAcpSession();
     } catch (err) {
       this.pushNotice(
         "error",
@@ -766,16 +766,16 @@ export class Session {
 
   /**
    * Where a fork holds this session's history up to the item `afterItemId` (the whole history when
-   * undefined): the rewind point of the next prompt, or the whole agent session when no prompt
-   * follows. Undefined when that is not known: no agent session, a lost item, or a prompt without
+   * undefined): the rewind point of the next prompt, or the whole ACP session when no prompt
+   * follows. Undefined when that is not known: no ACP session, a lost item, or a prompt without
    * a point.
    */
   forkPointAfter(afterItemId: string | undefined): ForkPoint | undefined {
-    if (!this.agentSessionId) return undefined;
+    if (!this.acpSessionId) return undefined;
     const index = afterItemId ? this.items.findIndex((i) => i.id === afterItemId) : -1;
     if (afterItemId && index < 0) return undefined;
     const next = this.items.slice(index + 1).find((i) => i.kind === "user_message");
-    return next ? this.rewindPoints.get(next.id) : { agentSessionId: this.agentSessionId };
+    return next ? this.rewindPoints.get(next.id) : { acpSessionId: this.acpSessionId };
   }
 
   /** Before a copy's first agent starts: fork at the source's state at copy time, if it is known. */
@@ -809,7 +809,7 @@ export class Session {
     const lastId = kept.at(-1)?.id;
     const point =
       this.forkPointAfter(lastId) ??
-      (this.agentSessionId ? { agentSessionId: this.agentSessionId } : undefined);
+      (this.acpSessionId ? { acpSessionId: this.acpSessionId } : undefined);
     const ts = Date.now();
     const records: SessionLogRecord[] = [
       {

@@ -98,4 +98,4 @@ agents:
 
 A launched agent runs with the server's environment plus its `env`, in the directory typed in the web UI. `~` in `command`, `args`, and `tls` paths is the home directory.
 
-See [DESIGN.md](DESIGN.md) for architecture and [CONTRIBUTING.md](CONTRIBUTING.md) for local development.
+See [DESIGN.md](docs/DESIGN.md) for architecture and [CONTRIBUTING.md](CONTRIBUTING.md) for local development.

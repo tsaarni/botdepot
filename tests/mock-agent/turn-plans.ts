@@ -104,7 +104,7 @@ const PARAGRAPH =
   "The mock writes fixed text, so every run of a test sees the same words in the same order. " +
   "This sentence pads the paragraph to a typical reply width.";
 
-/** The steps for one prompt. `turn` counts prompts in this agent session, from 1. */
+/** The steps for one prompt. `turn` counts prompts in this ACP session, from 1. */
 export function planTurn(text: string, turn: number, speed: MockSpeed): MockStep[] {
   const prompt = stripOrientation(text);
   const [, name, arg = ""] = /^\/([\w-]+)\s*(.*)$/s.exec(prompt) ?? [];
@@ -211,7 +211,7 @@ export function planTurn(text: string, turn: number, speed: MockSpeed): MockStep
           type: "message",
           text:
             "### File & Diff Demo\n\n" +
-            "See [DESIGN.md](DESIGN.md#L1-L5) for architecture notes.\n\n" +
+            "See [DESIGN.md](docs/DESIGN.md#L1-L5) for architecture notes.\n\n" +
             '<Excerpt path="package.json" lines="1-5" highlight="2" caption="Package header" />\n',
         },
       ];
@@ -265,7 +265,7 @@ function echo(prompt: string, turn: number, speed: MockSpeed): MockStep[] {
         title: "Inspect workspace",
         kind: "read",
         status: "completed",
-        rawInput: { path: "DESIGN.md" },
+        rawInput: { path: "docs/DESIGN.md" },
         rawOutput: { lines: 260, status: "ok" },
       },
     },
@@ -310,11 +310,11 @@ function toolCall(i: number, n: number): MockToolCall {
       };
     case 2:
       return {
-        title: "Read DESIGN.md",
+        title: "Read docs/DESIGN.md",
         kind: "read",
         status: "completed",
-        rawInput: { path: "DESIGN.md" },
-        locations: [{ path: "DESIGN.md", line: 1 }],
+        rawInput: { path: "docs/DESIGN.md" },
+        locations: [{ path: "docs/DESIGN.md", line: 1 }],
       };
     case 3:
       return {

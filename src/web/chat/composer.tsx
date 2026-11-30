@@ -1,6 +1,14 @@
 /** Seamless prompt composer integrated into the chat panel with auto-grow, slash commands, and ModelPicker. */
 import * as stylex from "@stylexjs/stylex";
-import { type ChangeEvent, type KeyboardEvent, memo, useId, useRef, useState } from "react";
+import {
+  type ChangeEvent,
+  type KeyboardEvent,
+  memo,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type {
   AvailableCommand,
   ConfigOption,
@@ -38,6 +46,7 @@ import {
 import { ContinuePanel } from "./continue-panel.tsx";
 import { isModeOption, ModePicker } from "./mode-picker.tsx";
 import { ModelPicker } from "./model-picker.tsx";
+import { SessionStatusIcon } from "./session-status-icon.tsx";
 import { SlashCommandMenu, slashCommandOptionId } from "./slash-command-menu.tsx";
 
 export interface ComposerProps {
@@ -64,6 +73,10 @@ export interface ComposerProps {
   onSend: (text: string, steer: boolean) => void;
   onSteerQueued: (promptId: string) => void;
   onDequeue: (promptId?: string) => void;
+  /** Single-line minimized bar; false shows the full composer with pickers and queued list. */
+  compact?: boolean;
+  /** Expand from the minimized bar to the full composer. */
+  onExpand?: () => void;
   onCancel: () => void;
   onSetConfig: (configId: string, value: string) => void;
 }
@@ -76,7 +89,9 @@ const STEER_MODIFIER = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctr
 function syncTextareaHeight(el: HTMLTextAreaElement | null) {
   if (!el) return;
   el.style.height = "auto";
-  el.style.height = `${Math.min(el.scrollHeight, MAX_TEXTAREA_HEIGHT)}px`;
+  if (el.value) {
+    el.style.height = `${Math.min(el.scrollHeight, MAX_TEXTAREA_HEIGHT)}px`;
+  }
 }
 
 export const Composer = memo(function Composer({
@@ -94,6 +109,8 @@ export const Composer = memo(function Composer({
   onSend,
   onSteerQueued,
   onDequeue,
+  compact = false,
+  onExpand,
   onCancel,
   onSetConfig,
 }: ComposerProps) {
@@ -105,6 +122,12 @@ export const Composer = memo(function Composer({
   const [stash, setStash] = useState("");
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const menuId = useId();
+
+  // Recalculate textarea height when switching between compact and expanded widths/paddings.
+  useLayoutEffect(() => {
+    void compact;
+    syncTextareaHeight(inputRef.current);
+  }, [compact]);
 
   const isEnded = status === "ended" || status === "error";
   const isBusy = status === "running" || status === "waiting_permission";
@@ -244,7 +267,7 @@ export const Composer = memo(function Composer({
   return (
     <footer {...styled("composer", styles.wrap)}>
       <div {...stylex.props(styles.track)}>
-        <div {...stylex.props(styles.box)}>
+        <div {...stylex.props(styles.box, compact && styles.boxCompact)}>
           {menuOpen && (
             <SlashCommandMenu
               id={menuId}
@@ -254,7 +277,7 @@ export const Composer = memo(function Composer({
               onPick={pick}
             />
           )}
-          {queuedPrompts.length > 0 && (
+          {!compact && queuedPrompts.length > 0 && (
             <div {...styled("queued-prompts", styles.queuedList)}>
               {queuedPrompts.map((qp, idx) => (
                 <div key={qp.id} {...stylex.props(styles.queuedBar)}>
@@ -301,16 +324,34 @@ export const Composer = memo(function Composer({
           )}
 
           {isEnded && continueCommand ? (
-            <ContinuePanel
-              failed={status === "error"}
-              awaitingAgent={awaitingAgent}
-              command={continueCommand}
-              displayCwd={displayCwd}
-              launchAgentName={launchAgentName}
-              onLaunch={onLaunchAgent}
-            />
+            compact ? (
+              <button
+                type="button"
+                onClick={onExpand}
+                {...styled("dock-hint", styles.endedHint, focus.ring)}
+              >
+                <SessionStatusIcon status={status} decorative />
+                <span {...stylex.props(styles.endedHintText)}>
+                  {sessionPrompt(status, awaitingAgent).hint}
+                </span>
+              </button>
+            ) : (
+              <ContinuePanel
+                failed={status === "error"}
+                awaitingAgent={awaitingAgent}
+                command={continueCommand}
+                displayCwd={displayCwd}
+                launchAgentName={launchAgentName}
+                onLaunch={onLaunchAgent}
+              />
+            )
           ) : (
-            <>
+            <div {...stylex.props(styles.editor, compact && styles.editorCompact)}>
+              {compact && status !== "idle" && (
+                <span {...stylex.props(styles.compactStatus)}>
+                  <SessionStatusIcon status={status} decorative />
+                </span>
+              )}
               <textarea
                 ref={inputRef}
                 rows={1}
@@ -325,32 +366,55 @@ export const Composer = memo(function Composer({
                 disabled={isEnded}
                 onChange={handleChange}
                 onKeyDown={onKeyDown}
-                {...stylex.props(styles.textarea)}
+                {...stylex.props(styles.textarea, compact && styles.textareaCompact)}
               />
 
-              <div {...styled("composer-actions", styles.boxFooter)}>
-                <div {...stylex.props(styles.pickers)}>
-                  <ModelPicker
-                    configOptions={modelOptions}
-                    disabled={isEnded}
-                    onSetConfig={onSetConfig}
-                  />
-                  {modeOption && (
-                    <ModePicker option={modeOption} disabled={isEnded} onSetConfig={onSetConfig} />
-                  )}
-                </div>
+              <div
+                {...styled(
+                  "composer-actions",
+                  styles.boxFooter,
+                  compact && styles.boxFooterCompact,
+                )}
+              >
+                {!compact && (
+                  <div {...stylex.props(styles.pickers)}>
+                    <ModelPicker
+                      configOptions={modelOptions}
+                      disabled={isEnded}
+                      onSetConfig={onSetConfig}
+                    />
+                    {modeOption && (
+                      <ModePicker
+                        option={modeOption}
+                        disabled={isEnded}
+                        onSetConfig={onSetConfig}
+                      />
+                    )}
+                  </div>
+                )}
 
                 <div {...stylex.props(styles.actions)}>
-                  {inputHint && <span {...stylex.props(styles.hint)}>{inputHint}</span>}
-                  {offerSteer && draft.trim() && (
+                  {!compact && inputHint && <span {...stylex.props(styles.hint)}>{inputHint}</span>}
+                  {!compact && offerSteer && draft.trim() && (
                     <span {...stylex.props(styles.hint)}>
                       <kbd {...stylex.props(styles.kbd)}>{STEER_MODIFIER}↵</kbd> steer
                     </span>
                   )}
-                  {queuedPrompts.length > 0 && !draft && (
+                  {!compact && queuedPrompts.length > 0 && !draft && (
                     <span {...stylex.props(styles.hint)}>
                       <kbd {...stylex.props(styles.kbd)}>↑</kbd> edit queued
                     </span>
+                  )}
+                  {compact && queuedPrompts.length > 0 && onExpand && (
+                    <button
+                      type="button"
+                      onClick={onExpand}
+                      title="Show queued prompts"
+                      {...stylex.props(styles.queuedPill, focus.ring)}
+                    >
+                      <AppIcon name="queue" />
+                      {queuedPrompts.length} queued
+                    </button>
                   )}
                   {isBusy && (
                     <Button
@@ -368,8 +432,13 @@ export const Composer = memo(function Composer({
                     </Button>
                   )}
                   <Button
+                    key={compact ? "compact" : "expanded"}
                     className="send-button"
-                    variant="primary"
+                    variant={compact ? "icon" : "primary"}
+                    size="small"
+                    style={
+                      compact ? { opacity: 1 } : { width: sizes.controlSmall, paddingInline: 0 }
+                    }
                     disabled={!canSubmit}
                     aria-label={isBusy ? "Queue" : "Send"}
                     title={
@@ -386,7 +455,7 @@ export const Composer = memo(function Composer({
                   </Button>
                 </div>
               </div>
-            </>
+            </div>
           )}
         </div>
       </div>
@@ -421,7 +490,7 @@ const styles = stylex.create({
       default: "none",
       ":focus-within": `0 0 0 3px color-mix(in srgb, ${theme.accent} 18%, transparent)`,
     },
-    transitionProperty: "border-color, box-shadow",
+    transitionProperty: "border-color, box-shadow, background-color",
     transitionDuration: duration.fast,
     outlineStyle: {
       default: "none",
@@ -429,6 +498,56 @@ const styles = stylex.create({
     },
     outlineWidth: 2,
     outlineOffset: 2,
+  },
+  boxCompact: {
+    borderColor: { default: theme.border, ":focus-within": theme.accent },
+    backgroundColor: { default: theme.canvas, ":focus-within": theme.surface },
+  },
+  editor: {
+    display: "flex",
+    flexDirection: "column",
+  },
+  editorCompact: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    gap: space.sm,
+    paddingTop: space.xxs,
+    paddingBottom: space.xxs,
+    paddingInlineStart: space.md,
+    paddingInlineEnd: space.sm,
+  },
+  compactStatus: {
+    display: "inline-flex",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    minHeight: sizes.controlSmall,
+    flexShrink: 0,
+  },
+  endedHint: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.sm,
+    width: "100%",
+    minHeight: sizes.control,
+    paddingTop: space.xs,
+    paddingBottom: space.xs,
+    paddingInline: space.md,
+    borderWidth: 0,
+    borderRadius: radius.lg,
+    backgroundColor: "transparent",
+    color: theme.textMuted,
+    fontFamily: "inherit",
+    fontSize: fontSize.sm,
+    lineHeight: lineHeight.normal,
+    textAlign: "start",
+    cursor: "pointer",
+  },
+  endedHintText: {
+    flex: 1,
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
   },
   queuedList: {
     display: "flex",
@@ -478,7 +597,8 @@ const styles = stylex.create({
     width: "100%",
     minHeight: space.xl3,
     maxHeight: MAX_TEXTAREA_HEIGHT,
-    paddingBlock: `${space.md} ${space.xs}`,
+    paddingTop: space.md,
+    paddingBottom: space.xs,
     paddingInline: space.md,
     resize: "none",
     overflowY: "auto",
@@ -491,13 +611,44 @@ const styles = stylex.create({
     lineHeight: lineHeight.normal,
     "::placeholder": { color: theme.textMuted },
   },
+  textareaCompact: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: sizes.controlSmall,
+    paddingTop: space.xs,
+    paddingBottom: space.xs,
+    paddingInline: 0,
+  },
   boxFooter: {
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
     gap: space.sm,
-    paddingBlock: `${space.xs} ${space.sm}`,
+    paddingTop: space.xs,
+    paddingBottom: space.sm,
     paddingInline: space.sm,
+  },
+  boxFooterCompact: {
+    paddingTop: 0,
+    paddingBottom: 0,
+    paddingInline: 0,
+    flexShrink: 0,
+  },
+  queuedPill: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.xs,
+    minHeight: sizes.controlSmall,
+    paddingInline: space.sm,
+    borderWidth: 0,
+    borderRadius: radius.md,
+    backgroundColor: { default: "transparent", ":hover": theme.surfaceHover },
+    color: { default: theme.textMuted, ":hover": theme.text },
+    fontFamily: "inherit",
+    fontSize: fontSize.xs,
+    whiteSpace: "nowrap",
+    flexShrink: 0,
+    cursor: "pointer",
   },
   pickers: {
     display: "flex",

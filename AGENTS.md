@@ -6,16 +6,16 @@ Rules for agents working on this project.
 
 | Question | Read |
 |---|---|
-| Why is it built this way and what is planned next? | [DESIGN.md](DESIGN.md) |
+| Why is it built this way and what is planned next? | [DESIGN.md](docs/DESIGN.md) |
 | How do I build, typecheck, and run it? | [package.json](package.json) |
 | What diagram and MDX syntax do connected agents read? | `src/server/guides/<topic>.md` (loaded by [src/server/guides.ts](src/server/guides.ts)) |
 | What does each target agent support over ACP (sessions, commands, steering, extensions)? | `docs/acp-capabilities-<agent>.md` (agy, Kiro, Claude Code, Pi) |
 
-Follow `DESIGN.md` when changing the server, ACP adapter, CLI, or web app. When a change settles a design question, update `DESIGN.md` in the same change. When a change affects what connected agents write or submit, update the guide in `src/server/guides/` and `ORIENTATION_PROMPT` in `src/server/guides.ts` too.
+Follow `docs/DESIGN.md` when changing the server, ACP adapter, CLI, or web app. When a change settles a design question, update `docs/DESIGN.md` in the same change. When a change affects what connected agents write or submit, update the guide in `src/server/guides/` and `ORIENTATION_PROMPT` in `src/server/guides.ts` too.
 
 ## Engineering
 
-- **No backwards compatibility.** Change any internal API, message shape, or component boundary when a better design appears; update every caller and `DESIGN.md` in the same change.
+- **No backwards compatibility.** Change any internal API, message shape, or component boundary when a better design appears; update every caller and `docs/DESIGN.md` in the same change.
 - **One way to do each thing.** Prefer a single clear path over options and aliases.
 - **Verify before work is done.** `pnpm verify` (`biome check . && tsc --noEmit`), `pnpm test` (`pnpm test:unit && pnpm test:browser`), and `pnpm build` must pass. Use `pnpm format` to auto-format with Biome.
 - **Keep `src/cli/` zero-dependency.** `dist/cli.js` is bundled as a standalone Node 22+ executable (`vite.cli.config.ts`) using only Node built-ins (`fetch`, `WebSocket`, `node:child_process`, `node:fs`, `node:readline`). Never import `@agentclientprotocol/sdk`, `@modelcontextprotocol/sdk`, `ws`, or `src/server/` modules from `src/cli/`.

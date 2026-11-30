@@ -35,11 +35,11 @@ export type AgentEvent =
   | { type: "rewind_point"; point: RewindPoint };
 
 /**
- * Where `session/fork` cuts an agent session: before the cursor `cursorId`, or the whole session
+ * Where `session/fork` cuts an ACP session: before the cursor `cursorId`, or the whole session
  * without one. A cursor stays valid on its own session after BotDepot moves on.
  */
 export interface ForkPoint {
-  agentSessionId: string;
+  acpSessionId: string;
   cursorId?: string;
 }
 
@@ -69,7 +69,7 @@ export interface AgentAdapterCallbacks {
 /** Whether a steered message reached the running turn, or the turn had already ended. */
 export type SteerOutcome = "injected" | "not_running";
 
-/** How `connectAcpAgent` treated a request to reopen or fork an earlier agent session. */
+/** How `connectAcpAgent` treated a request to reopen or fork an earlier ACP session. */
 export type RestoreOutcome =
   | { kind: "restored" }
   | { kind: "forked" }
@@ -79,8 +79,8 @@ export interface AgentAdapter {
   readonly agentName: string;
   readonly features: AgentFeatures;
   readonly initialConfigOptions: ConfigOption[];
-  /** The agent's ACP session id; it changes on `newSession()`. */
-  readonly agentSessionId: string;
+  /** The ACP session id; it changes on `newSession()`. */
+  readonly acpSessionId: string;
   /** Set when `ConnectAcpOptions.restoreSessionId` was given. */
   readonly restore?: RestoreOutcome;
   sendPrompt(text: string): Promise<void>;
@@ -110,7 +110,7 @@ export interface ConnectAcpOptions {
   orientationPrompt?: string;
   getMcpServers?: (supportsHttp: boolean) => acp.McpServer[];
   /**
-   * Reopen this earlier agent session instead of starting a new one: `session/resume` when
+   * Reopen this earlier ACP session instead of starting a new one: `session/resume` when
    * advertised, else `session/load` with its replay dropped (BotDepot already has the transcript).
    * Falls back to `session/new` when neither works.
    */
@@ -254,7 +254,7 @@ export async function connectAcpAgent(
       throw new Error("the agent does not support session/fork");
     }
     return conn.agent.request(acp.methods.agent.session.fork, {
-      sessionId: point.agentSessionId,
+      sessionId: point.acpSessionId,
       ...(point.cursorId ? { cursorId: point.cursorId } : {}),
       cwd: opts.cwd,
       mcpServers: mcpServers(),
@@ -273,13 +273,14 @@ export async function connectAcpAgent(
     if (initRes.agentCapabilities?.loadSession) {
       replayingSessionId = sessionId;
       try {
-        // `noReplay` is a Kiro extension; other agents ignore it and their replay is dropped.
+        // Kiro extensions: `noReplay` skips the replay, `requireExisting` refuses an unknown id
+        // instead of creating an empty session. Other agents ignore them; their replay is dropped.
         return await conn.agent.request(acp.methods.agent.session.load, {
           sessionId,
           cwd: opts.cwd,
           mcpServers: mcpServers(),
-          noReplay: true,
-        } as acp.LoadSessionRequest);
+          _meta: { kiro: { noReplay: true, requireExisting: true } },
+        });
       } finally {
         replayingSessionId = undefined;
       }
@@ -365,7 +366,7 @@ class AcpV1Adapter implements AgentAdapter {
 
   private readonly transport: AgentTransport;
   private readonly conn: acp.ClientConnection;
-  private acpSessionId: string;
+  private currentAcpSessionId: string;
   private readonly callbacks: AgentAdapterCallbacks;
   private readonly orientationPrompt?: string;
   private readonly openSession: () => Promise<acp.NewSessionResponse>;
@@ -376,14 +377,14 @@ class AcpV1Adapter implements AgentAdapter {
   private pendingOrientation?: string;
   private cancelling = false;
 
-  get agentSessionId(): string {
-    return this.acpSessionId;
+  get acpSessionId(): string {
+    return this.currentAcpSessionId;
   }
 
   constructor(init: AcpV1AdapterInit) {
     this.transport = init.transport;
     this.conn = init.conn;
-    this.acpSessionId = init.acpSessionId;
+    this.currentAcpSessionId = init.acpSessionId;
     this.agentName = init.agentName;
     this.features = init.features;
     this.steerRoute = init.steerRoute;
@@ -415,7 +416,7 @@ class AcpV1Adapter implements AgentAdapter {
   private async replaceSession(
     open: () => Promise<SessionSetupResponse & { sessionId: string }>,
   ): Promise<SessionSetupResponse & { sessionId: string }> {
-    const previous = this.acpSessionId;
+    const previous = this.currentAcpSessionId;
     this.retiredSessionIds.add(previous);
     let res: SessionSetupResponse & { sessionId: string };
     try {
@@ -424,7 +425,7 @@ class AcpV1Adapter implements AgentAdapter {
       this.retiredSessionIds.delete(previous);
       throw err;
     }
-    this.acpSessionId = res.sessionId;
+    this.currentAcpSessionId = res.sessionId;
     if (this.canClose) {
       this.conn.agent
         .request(acp.methods.agent.session.close, { sessionId: previous })
@@ -443,7 +444,7 @@ class AcpV1Adapter implements AgentAdapter {
     }
     try {
       await this.conn.agent.request(acp.methods.agent.session.prompt, {
-        sessionId: this.acpSessionId,
+        sessionId: this.currentAcpSessionId,
         prompt: [{ type: "text", text: outgoing }],
       });
     } catch (err) {
@@ -457,7 +458,7 @@ class AcpV1Adapter implements AgentAdapter {
   }
 
   async steer(text: string): Promise<SteerOutcome> {
-    const sessionId = this.acpSessionId;
+    const sessionId = this.currentAcpSessionId;
     const prompt: acp.ContentBlock[] = [{ type: "text", text }];
     switch (this.steerRoute) {
       case "steering-ext": {
@@ -497,7 +498,7 @@ class AcpV1Adapter implements AgentAdapter {
     this.cancelling = true;
     try {
       await this.conn.agent.notify(acp.methods.agent.session.cancel, {
-        sessionId: this.acpSessionId,
+        sessionId: this.currentAcpSessionId,
       });
     } catch {
       // Ignore cancel errors if already closing.
@@ -507,7 +508,7 @@ class AcpV1Adapter implements AgentAdapter {
   async setConfigOption(configId: string, value: string): Promise<void> {
     try {
       const res = await this.conn.agent.request(acp.methods.agent.session.setConfigOption, {
-        sessionId: this.acpSessionId,
+        sessionId: this.currentAcpSessionId,
         configId,
         value,
       });
@@ -521,7 +522,7 @@ class AcpV1Adapter implements AgentAdapter {
       if (configId === "mode") {
         try {
           await this.conn.agent.request(acp.methods.agent.session.setMode, {
-            sessionId: this.acpSessionId,
+            sessionId: this.currentAcpSessionId,
             modeId: value,
           });
           this.callbacks.onEvent({ type: "current_mode", modeId: value });
@@ -561,7 +562,7 @@ class CursorTracker {
     }
     if (cursor.reported || !cursor.atPrompt || !update.capabilities?.fork) return undefined;
     cursor.reported = true;
-    return { agentSessionId: sessionId, cursorId: update.cursorId };
+    return { acpSessionId: sessionId, cursorId: update.cursorId };
   }
 }
 

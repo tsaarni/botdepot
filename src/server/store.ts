@@ -57,10 +57,10 @@ export type SessionLogRecord =
   | { type: "rewind_point"; itemId: string; point: RewindPoint; ts: number }
   /** A rewind: replay drops the prompt `itemId`, every later item, and the usage. */
   | { type: "rewind"; itemId: string; ts: number }
-  /** A copy's first agent forks this, unless an `agent_session` record follows. */
+  /** A copy's first agent forks this, unless an `acp_session` record follows. */
   | { type: "fork_source"; source: ForkSource; ts: number }
-  /** The agent's own ACP session id, written when it starts and after `/clear`. */
-  | { type: "agent_session"; agentSessionId: string; ts: number }
+  /** The ACP session id, written when it starts and after `/clear`. */
+  | { type: "acp_session"; acpSessionId: string; ts: number }
   /** Current config option values, written when they change, to restore them on continue. */
   | { type: "config"; values: Record<string, string>; ts: number };
 
@@ -80,8 +80,8 @@ export interface ArchivedSession {
   data: SessionData;
   /** The home directory the agent's host reported, kept for `SessionInfo.displayCwd`. */
   homeDir?: string;
-  /** The agent's ACP session id to reopen on continue. */
-  agentSessionId?: string;
+  /** The ACP session id to reopen on continue. */
+  acpSessionId?: string;
   configValues: Record<string, string>;
   /** The user named the session, so the agent's titles no longer replace the name. */
   titleByUser: boolean;
@@ -162,7 +162,7 @@ export function loadSessionArtifacts(sessionId: string): ArtifactEntry[] {
 }
 
 export function replaySessionLog(raw: string): ArchivedSession | null {
-  let agentSessionId: string | undefined;
+  let acpSessionId: string | undefined;
   let configValues: Record<string, string> = {};
   const rewindPoints = new Map<string, RewindPoint>();
   let header: Extract<SessionLogRecord, { type: "session" }> | null = null;
@@ -253,8 +253,8 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
         usage = undefined;
         break;
       }
-      case "agent_session":
-        agentSessionId = rec.agentSessionId;
+      case "acp_session":
+        acpSessionId = rec.acpSessionId;
         forkSource = undefined;
         break;
       case "fork_source":
@@ -305,7 +305,7 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
   return {
     data,
     homeDir: header.homeDir,
-    agentSessionId,
+    acpSessionId,
     configValues,
     titleByUser,
     copiedFrom: header.copiedFrom,

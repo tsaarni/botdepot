@@ -19,6 +19,7 @@ What the Pi ACP adapter supports, for BotDepot as an ACP client. Launch: `botdep
 | `/compact` | Built-in slash command; emits `compaction_update` |
 | Slash commands | `available_commands_update` with built-ins, extension commands, prompt templates, and `skill:<name>`; built-ins run without a model turn |
 | Steering | Yes: `_session/steering` extension method, or a second `session/prompt` during a turn. Reported only as `session_info_update` `_meta.pi.event: "queue"` snapshots |
+| Usage | `usage_update {used, size, cost?}`; `PromptResponse.usage` with token counts. No account quota or rate-limit reporting |
 | Permissions | None for tools; Pi has no approval step |
 | Modes, plans | No `modes`, no `plan` updates |
 | MCP | stdio and http; tools are deferred behind `tool_search` |
@@ -118,7 +119,7 @@ Agent -> client notifications:
 ## 4. session/update kinds emitted (CONFIRMED by grep of `sessionUpdate:`)
 `agent_message_chunk`, `agent_thought_chunk`, `user_message_chunk` (replay only), `tool_call`, `tool_call_update`, `usage_update`, `compaction_update`, `available_commands_update`, `config_option_update`, `session_info_update`. NOT emitted: `plan`, `current_mode_update`, `user_message_chunk` in live turns.
 - Streaming text/thought chunks carry `messageId` = `<parentEntryId>:<ordinal>` (message-id.ts), noted at assistant message_start (session.ts:504-511). At assistant `message_end`: `usage_update {used,size,cost?{amount,currency:"USD"}}` (used = input+cacheRead+cacheWrite+output of that message; size = model contextWindow; only if both known) then an empty-text `agent_message_chunk` with `_meta.pi {event:"assistant_message", stopReason, model}` (translate.ts:426-463).
-- Usage: also on `PromptResponse.usage` `{totalTokens,inputTokens,outputTokens,thoughtTokens?,cachedReadTokens?,cachedWriteTokens?}` accumulated per prompt (translate.ts:148-159; agent.ts prompt end).
+- Usage: also on `PromptResponse.usage` `{totalTokens,inputTokens,outputTokens,thoughtTokens?,cachedReadTokens?,cachedWriteTokens?}` accumulated per prompt (translate.ts:148-159; agent.ts prompt end). No account quota, credits, or rate-limit reporting (no RPC method, `_meta` field, or `/usage` command; `/status` only reports local session/model state).
 - Plans: none. Pi has no plan primitive here.
 - config_option_update: sent after builtin `/model`, `/thinking`, `/autocompact`, `/reload`, legacy `session/set_model`. NOT sent after `session/set_config_option` (response carries configOptions).
 - compaction: pi `compaction_start`/`compaction_end` -> `compaction_update {compactionId:"compaction-<msgSeq>-<n>", status:in_progress|completed|failed|cancelled, summary?:[text], error?, _meta.pi{reason,tokensBefore}}` (translate.ts:193-221). `/compact` runs through the builtin path and returns a plain text agent message with the summary (builtin-commands.ts:115-124) - and pi also emits compaction events into the session subscriber, so both can appear (INFERRED).

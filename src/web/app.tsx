@@ -345,32 +345,32 @@ export function App() {
                 copiedFrom={active.copiedFrom}
                 onOpenSession={selectSession}
               />
-              <Dock
-                key={`dock-${active.id}`}
-                status={active.status}
-                awaitingAgent={Boolean(active.awaitingAgent)}
-                queuedCount={active.queuedPrompts.length}
-                onCancel={handleCancel}
-              >
-                <PlanBar plans={active.plans} />
-                <Composer
-                  status={active.status}
-                  awaitingAgent={Boolean(active.awaitingAgent)}
-                  configOptions={active.configOptions}
-                  commands={active.availableCommands}
-                  continueCommand={continueCommand(active)}
-                  displayCwd={active.displayCwd}
-                  launchAgentName={activeLaunchAgent?.name}
-                  onLaunchAgent={activeLaunchAgent ? handleLaunchAgent : undefined}
-                  queuedPrompts={active.queuedPrompts}
-                  history={history}
-                  canSteer={active.features?.canSteer ?? false}
-                  onSend={handleSend}
-                  onSteerQueued={handleSteerQueued}
-                  onDequeue={handleDequeue}
-                  onCancel={handleCancel}
-                  onSetConfig={handleSetConfig}
-                />
+              <Dock key={`dock-${active.id}`}>
+                {({ expanded, expand }) => (
+                  <>
+                    {expanded && <PlanBar plans={active.plans} />}
+                    <Composer
+                      status={active.status}
+                      awaitingAgent={Boolean(active.awaitingAgent)}
+                      configOptions={active.configOptions}
+                      commands={active.availableCommands}
+                      continueCommand={continueCommand(active)}
+                      displayCwd={active.displayCwd}
+                      launchAgentName={activeLaunchAgent?.name}
+                      onLaunchAgent={activeLaunchAgent ? handleLaunchAgent : undefined}
+                      queuedPrompts={active.queuedPrompts}
+                      history={history}
+                      canSteer={active.features?.canSteer ?? false}
+                      compact={!expanded}
+                      onExpand={expand}
+                      onSend={handleSend}
+                      onSteerQueued={handleSteerQueued}
+                      onDequeue={handleDequeue}
+                      onCancel={handleCancel}
+                      onSetConfig={handleSetConfig}
+                    />
+                  </>
+                )}
               </Dock>
             </FileViewerContext>
           )}

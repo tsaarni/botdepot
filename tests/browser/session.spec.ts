@@ -67,7 +67,7 @@ test("streams mock replies, folds work trace, handles permissions, and switches 
 
     // Click the prose link to DESIGN.md to open the right-side FileDrawer.
     await page.getByRole("link", { name: "DESIGN.md" }).click();
-    const drawer = page.getByRole("complementary", { name: /File viewer: DESIGN\.md/i });
+    const drawer = page.getByRole("complementary", { name: /File viewer: docs\/DESIGN\.md/i });
     await expect(drawer).toBeVisible();
     await drawer.getByRole("button", { name: "Preview" }).click();
     await expect(drawer.getByRole("heading", { name: "BotDepot Design" })).toBeVisible();
@@ -106,7 +106,7 @@ test("streams mock replies, folds work trace, handles permissions, and switches 
   }
 });
 
-test("dock hides the composer behind a hint, opens on a click, typing, and focus, and never covers the end", async ({
+test("dock starts as a compact composer, expands on demand, aligns actions, and never covers the end", async ({
   page,
 }) => {
   const { url, child } = await attach();
@@ -115,53 +115,74 @@ test("dock hides the composer behind a hint, opens on a click, typing, and focus
     await expect(page.getByText("Mock Agent").first()).toBeVisible();
 
     const panel = page.locator(".dock-panel");
-    const hint = page.locator(".dock-hint");
     const prompt = page.getByRole("combobox", { name: "Prompt" });
+    const sendButton = page.locator(".send-button");
     await page.mouse.move(400, 200);
     await expect(panel).toHaveAttribute("data-open", "false");
-    await expect(hint).toContainText("Message the agent");
+    await expect(prompt).toHaveAttribute("placeholder", /Message the agent/);
+    await expect(sendButton).toBeVisible();
+    expect(await sendButton.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(
+      "rgba(0, 0, 0, 0)",
+    );
 
-    // Typing outside a text field opens the dock and types into the prompt.
+    // Typing outside a text field focuses the minimized prompt without expanding the dock.
     await page.keyboard.press("h");
-    await expect(panel).toHaveAttribute("data-open", "true");
+    await expect(panel).toHaveAttribute("data-open", "false");
     await expect(prompt).toBeFocused();
     await expect(prompt).toHaveValue("h");
 
-    // A draft keeps the dock open after focus leaves; Escape in an empty prompt closes it.
-    await page.locator(".timeline-scroller").click({ position: { x: 20, y: 20 } });
-    await expect(panel).toHaveAttribute("data-open", "true");
-    await prompt.focus();
-    await page.keyboard.press("Backspace");
-    await page.keyboard.press("Escape");
+    // Sending with Enter or the send button works in the minimized bar and keeps it minimized.
+    await page.keyboard.type("ello compact");
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("Echo (instant)")).toBeVisible();
     await expect(panel).toHaveAttribute("data-open", "false");
+    await expect(prompt).toBeFocused();
+    await page.keyboard.type("hello again");
+    await sendButton.click();
+    await expect(page.getByText("Echo (instant)")).toHaveCount(2);
+    await expect(panel).toHaveAttribute("data-open", "false");
+    await expect(prompt).toBeFocused();
 
-    // The pointer near the bottom does not open it; a click on the hint does.
+    // The pointer near the bottom does not expand the dock.
     const viewport = page.viewportSize();
     if (!viewport) throw new Error("no viewport");
     await page.mouse.move(viewport.width / 2, viewport.height - 20);
     await expect(panel).toHaveAttribute("data-open", "false");
-    await hint.getByText("Message the agent").click();
-    await expect(panel).toHaveAttribute("data-open", "true");
-    await expect(prompt).toBeFocused();
 
-    // Sending with Enter or the send button keeps the dock open with the prompt focused.
-    await page.keyboard.type("hello dock");
-    await page.keyboard.press("Enter");
-    await expect(page.getByText("Echo (instant)")).toBeVisible();
+    // Clicking the text field expands the full composer, keeps Send at the exact same square plate
+    // size and horizontal position with its accent background, and preserves any draft in the prompt.
+    await page.keyboard.type("keep me");
+    const compactSend = await sendButton.boundingBox();
+    await prompt.click();
     await expect(panel).toHaveAttribute("data-open", "true");
-    await expect(prompt).toBeFocused();
-    await page.keyboard.type("hello again");
-    await page.locator(".send-button").click();
-    await expect(page.getByText("Echo (instant)")).toHaveCount(2);
-    await expect(panel).toHaveAttribute("data-open", "true");
-    await expect(prompt).toBeFocused();
+    await expect(prompt).toHaveValue("keep me");
+    await expect(page.getByRole("button", { name: /^Model: Instant/ })).toBeVisible();
+    const expandedSend = await sendButton.boundingBox();
+    expect(compactSend && expandedSend).toBeTruthy();
+    if (compactSend && expandedSend) {
+      expect(Math.abs(compactSend.x - expandedSend.x)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(compactSend.width - expandedSend.width)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(compactSend.height - expandedSend.height)).toBeLessThanOrEqual(0.5);
+    }
+    expect(await sendButton.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(
+      "rgba(0, 0, 0, 0)",
+    );
 
-    // A click on the page closes the empty dock and puts the hint back.
+    // A draft keeps the expanded dock open on outside click; Escape in an empty prompt minimizes it.
+    await page.locator(".timeline-scroller").click({ position: { x: 20, y: 20 } });
+    await expect(panel).toHaveAttribute("data-open", "true");
+    await prompt.fill("");
+    await prompt.focus();
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveAttribute("data-open", "false");
+
+    // Clicking outside minimizes an empty expanded dock.
+    await prompt.click();
+    await expect(panel).toHaveAttribute("data-open", "true");
     await page.locator(".timeline-scroller").click({ position: { x: 20, y: 20 } });
     await expect(panel).toHaveAttribute("data-open", "false");
-    await expect(prompt).not.toBeFocused();
 
-    // At the end, opening lifts the last line of the reply above the open dock.
+    // At the end, expanding lifts the last line of the reply above the expanded dock.
     const scroller = page.locator(".timeline-scroller");
     await scroller.evaluate((el) => {
       el.scrollTop = 0;
@@ -171,13 +192,13 @@ test("dock hides the composer behind a hint, opens on a click, typing, and focus
     });
     const lastReply = page.getByText("Hello from the mock agent").last();
     const beforeOpen = await lastReply.boundingBox();
-    await hint.getByText("Message the agent").click();
+    await prompt.click();
     await expect(panel).toHaveAttribute("data-open", "true");
     const last = await lastReply.boundingBox();
     const open = await panel.boundingBox();
     expect(last && open && last.y + last.height <= open.y).toBe(true);
 
-    // Closing without sending puts the text back where it was before the dock opened.
+    // Minimizing without sending puts the text back where it was before the dock expanded.
     await page.keyboard.press("Escape");
     await expect(panel).toHaveAttribute("data-open", "false");
     await expect.poll(async () => (await lastReply.boundingBox())?.y).toBe(beforeOpen?.y);
@@ -192,18 +213,50 @@ test("a queued prompt or a Ctrl+Enter draft steers the running turn", async ({ p
     await page.goto(url);
     await expect(page.getByText("Mock Agent").first()).toBeVisible();
     const prompt = page.getByRole("combobox", { name: "Prompt" });
+    const panel = page.locator(".dock-panel");
 
     await prompt.focus();
     await page.keyboard.type("/forever");
     await page.keyboard.press("Enter");
     await expect(page.getByText("Tick 1.")).toBeVisible();
 
-    // Enter queues while the agent works; the queued row offers Steer.
-    const panel = page.locator(".dock-panel");
+    // Stop and Send share the same square plate size and horizontal alignment in compact and
+    // expanded modes, and compact Send matches Stop's color and opacity.
+    const stopButton = page.locator(".composer").getByRole("button", { name: "Stop" });
+    const sendButton = page.locator(".send-button");
+    const compactStop = await stopButton.boundingBox();
+    const compactSend = await sendButton.boundingBox();
+    expect(compactStop && compactSend).toBeTruthy();
+    if (compactStop && compactSend) {
+      expect(Math.abs(compactStop.width - compactSend.width)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(compactStop.height - compactSend.height)).toBeLessThanOrEqual(0.5);
+    }
+    const [stopStyle, sendStyle] = await Promise.all([
+      stopButton.evaluate((el) => {
+        const s = getComputedStyle(el);
+        return { color: s.color, opacity: s.opacity, backgroundColor: s.backgroundColor };
+      }),
+      sendButton.evaluate((el) => {
+        const s = getComputedStyle(el);
+        return { color: s.color, opacity: s.opacity, backgroundColor: s.backgroundColor };
+      }),
+    ]);
+    expect(sendStyle).toEqual(stopStyle);
+
+    // Enter queues while the agent works; clicking the queued pill expands to offer Steer.
     await prompt.focus();
     await page.keyboard.type("queued note");
     await page.keyboard.press("Enter");
+    await expect(panel).toHaveAttribute("data-open", "false");
+    await page.getByRole("button", { name: /1 queued/ }).click();
     await expect(panel).toHaveAttribute("data-open", "true");
+    const expandedStop = await stopButton.boundingBox();
+    expect(compactStop && expandedStop).toBeTruthy();
+    if (compactStop && expandedStop) {
+      expect(Math.abs(compactStop.x - expandedStop.x)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(compactStop.width - expandedStop.width)).toBeLessThanOrEqual(0.5);
+    }
+
     const queued = page.locator(".queued-prompts");
     await expect(queued).toContainText("queued note");
     await queued.getByRole("button", { name: "Steer" }).click();
@@ -219,8 +272,8 @@ test("a queued prompt or a Ctrl+Enter draft steers the running turn", async ({ p
 
     // Stop ends the turn that runs until Stop; the dock is still open from the send.
     await expect(panel).toHaveAttribute("data-open", "true");
-    await page.locator(".composer").getByRole("button", { name: "Stop" }).click();
-    await expect(page.locator(".dock-hint")).toContainText("Message the agent");
+    await stopButton.click();
+    await expect(prompt).toHaveAttribute("placeholder", /Message the agent/);
   } finally {
     if (!child.killed) child.kill("SIGTERM");
   }
@@ -236,7 +289,7 @@ test("slash commands complete from a popup and /clear starts a new conversation"
 
     // Pick a model other than the agent's default; /clear must keep it.
     const prompt = page.getByRole("combobox", { name: "Prompt" });
-    await prompt.focus();
+    await prompt.click();
     await page.getByRole("button", { name: /^Model: Instant/ }).click();
     await page.getByRole("button", { name: "Realistic" }).click();
     await expect(page.getByRole("button", { name: /^Model: Realistic/ })).toBeVisible();
@@ -533,9 +586,9 @@ test("an ended session continues with the agent's earlier conversation and model
     await page.goto(first.url);
     await expect(page.getByText("Mock Agent").first()).toBeVisible();
 
-    // Focus opens the dock, so the model picker is reachable.
+    // Clicking the prompt expands the dock so the model picker is reachable.
     const prompt = page.getByRole("combobox", { name: "Prompt" });
-    await prompt.focus();
+    await prompt.click();
     await page.getByRole("button", { name: /^Model: Instant/ }).click();
     await page.getByRole("button", { name: "Realistic" }).click();
     await expect(page.getByRole("button", { name: /^Model: Realistic/ })).toBeVisible();
@@ -557,7 +610,7 @@ test("an ended session continues with the agent's earlier conversation and model
       `&& botdepot attach --continue ${sessionId} --`,
     );
 
-    // Continuing by id reopens the agent session in the same BotDepot session and reapplies the model.
+    // Continuing by id reopens the ACP session in the same BotDepot session and reapplies the model.
     const continued = await attach(["--continue", sessionId]);
     second = continued.child;
     expect(continued.url).toBe(first.url);
