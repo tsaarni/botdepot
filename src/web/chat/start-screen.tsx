@@ -9,6 +9,12 @@ import { Tabs } from "../controls/tabs.tsx";
 import { matchingAgent } from "../matching-agent.ts";
 import { recentDirs } from "../recent-dirs.ts";
 import { formatShortRelative, isSessionUnread, type SeenMap } from "../seen-sessions.ts";
+import {
+  START_METHOD_TABS,
+  type StartMethod,
+  saveStartMethod,
+  storedStartMethod,
+} from "../start-method.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {
@@ -31,23 +37,6 @@ const RECENT_LIMIT = 6;
 /** How many earlier session directories the launch form offers. */
 const RECENT_DIR_LIMIT = 5;
 const noop = () => {};
-
-type NewSessionTab = "server" | "terminal";
-
-/** A browser that starts sessions one way usually keeps doing so, so the tab is remembered. */
-const TAB_STORAGE_KEY = "botdepot.newSessionTab";
-const NEW_SESSION_TABS = [
-  { id: "server", label: "On the server host" },
-  { id: "terminal", label: "From a terminal" },
-] as const;
-
-function storedTab(): NewSessionTab {
-  try {
-    return localStorage.getItem(TAB_STORAGE_KEY) === "terminal" ? "terminal" : "server";
-  } catch {
-    return "server";
-  }
-}
 
 export interface StartScreenProps {
   sessions: SessionInfo[];
@@ -85,14 +74,10 @@ export const StartScreen = memo(function StartScreen({
 }: StartScreenProps) {
   const [startingIds, setStartingIds] = useState<ReadonlySet<string>>(() => new Set());
   const [agentId, setAgentId] = useState<string | undefined>(undefined);
-  const [tab, setTab] = useState<NewSessionTab>(storedTab);
-  const selectTab = (next: NewSessionTab) => {
+  const [tab, setTab] = useState<StartMethod>(storedStartMethod);
+  const selectTab = (next: StartMethod) => {
     setTab(next);
-    try {
-      localStorage.setItem(TAB_STORAGE_KEY, next);
-    } catch {
-      // The choice is only a convenience.
-    }
+    saveStartMethod(next);
   };
   const agent = launchAgents.find((a) => a.id === agentId) ?? launchAgents[0];
   const recent = [...sessions].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, RECENT_LIMIT);
@@ -251,7 +236,7 @@ export const StartScreen = memo(function StartScreen({
           {launchEnabled ? (
             <Tabs
               label="How to start the agent"
-              tabs={NEW_SESSION_TABS}
+              tabs={START_METHOD_TABS}
               selected={tab}
               onSelect={selectTab}
             >

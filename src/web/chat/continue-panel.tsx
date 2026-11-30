@@ -1,11 +1,18 @@
 /**
- * The composer's place when a session has no agent: what happened, a button that launches the
- * agent on the server host, and the terminal command that attaches one instead.
+ * The composer's place when a session has no agent: what happened, then the start screen's two
+ * ways to start the agent again: launch it on the server host, or run the attach command.
  */
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { AppIcon, type AppIconName } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
+import { Tabs } from "../controls/tabs.tsx";
+import {
+  START_METHOD_TABS,
+  type StartMethod,
+  saveStartMethod,
+  storedStartMethod,
+} from "../start-method.ts";
 import { styled } from "../style/styled.ts";
 import {
   fontSize,
@@ -13,6 +20,7 @@ import {
   letterSpacing,
   lineHeight,
   radius,
+  sizes,
   space,
   theme,
 } from "../style/theme.stylex.ts";
@@ -25,7 +33,7 @@ export interface ContinuePanelProps {
   awaitingAgent: boolean;
   /** The terminal command that continues the session. */
   command: string;
-  /** The session's directory, shown beside the launch button. */
+  /** The session's directory, where the agent starts. */
   displayCwd: string;
   /** The configured agent that runs the session's command, when this browser may launch it. */
   launchAgentName?: string;
@@ -61,7 +69,7 @@ function panelText(failed: boolean, awaitingAgent: boolean): PanelText {
   };
 }
 
-/** Status, the launch action, and the terminal command for a session without an agent. */
+/** Status, and the launch form or terminal command that starts the agent again. */
 export function ContinuePanel({
   failed,
   awaitingAgent,
@@ -70,13 +78,63 @@ export function ContinuePanel({
   launchAgentName,
   onLaunch,
 }: ContinuePanelProps) {
+  const titleId = useId();
+  const [method, setMethod] = useState<StartMethod>(storedStartMethod);
+  const text = panelText(failed, awaitingAgent);
+
+  const terminalPanel = (
+    <div {...stylex.props(styles.panel)}>
+      <p {...stylex.props(styles.lead)}>
+        Run in a terminal on the session's host; the agent connects to this server.
+      </p>
+      <CommandLine command={command} />
+    </div>
+  );
+
+  return (
+    <section aria-labelledby={titleId} {...styled("continue-session", styles.root)}>
+      <div>
+        <h2 id={titleId} {...stylex.props(styles.caps, failed && styles.capsFailed)}>
+          <AppIcon name={text.icon} size={14} />
+          {text.title}
+        </h2>
+        <p {...stylex.props(styles.lead)}>{text.detail}</p>
+      </div>
+      {launchAgentName && onLaunch ? (
+        <Tabs
+          label="How to start the agent"
+          tabs={START_METHOD_TABS}
+          selected={method}
+          onSelect={(next) => {
+            setMethod(next);
+            saveStartMethod(next);
+          }}
+        >
+          {method === "server" ? (
+            <LaunchPanel agentName={launchAgentName} displayCwd={displayCwd} onLaunch={onLaunch} />
+          ) : (
+            terminalPanel
+          )}
+        </Tabs>
+      ) : (
+        terminalPanel
+      )}
+    </section>
+  );
+}
+
+interface LaunchPanelProps {
+  agentName: string;
+  displayCwd: string;
+  onLaunch: () => Promise<unknown>;
+}
+
+/** The session's agent and directory, fixed, with the Launch button as on the start screen. */
+function LaunchPanel({ agentName, displayCwd, onLaunch }: LaunchPanelProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const text = panelText(failed, awaitingAgent);
-  const canLaunch = Boolean(launchAgentName && onLaunch);
 
   const launch = () => {
-    if (!onLaunch) return;
     setBusy(true);
     setError(null);
     onLaunch().then(
@@ -89,125 +147,103 @@ export function ContinuePanel({
   };
 
   return (
-    <section aria-label={text.title} {...styled("continue-session", styles.panel)}>
-      <div {...stylex.props(styles.header)}>
-        <span aria-hidden="true" {...stylex.props(styles.mark, failed && styles.markFailed)}>
-          <AppIcon name={text.icon} size={16} />
-        </span>
-        <div {...stylex.props(styles.headerText)}>
-          <h2 {...stylex.props(styles.title)}>{text.title}</h2>
-          <p {...stylex.props(styles.detail)}>{text.detail}</p>
+    <div {...stylex.props(styles.panel)}>
+      <p {...stylex.props(styles.lead)}>
+        The server starts <strong {...stylex.props(styles.strong)}>{agentName}</strong> in the
+        session's directory.
+      </p>
+      <div {...stylex.props(styles.row)}>
+        <div title={displayCwd} {...stylex.props(styles.dir)}>
+          <AppIcon name="folder" size={14} />
+          <code {...stylex.props(styles.dirText)}>{displayCwd}</code>
         </div>
+        <Button variant="primary" disabled={busy} onClick={launch}>
+          <AppIcon name={busy ? "running" : "launch"} size={14} />
+          Launch
+        </Button>
       </div>
-
-      {canLaunch && (
-        <div {...stylex.props(styles.launchRow)}>
-          <Button variant="primary" disabled={busy} onClick={launch}>
-            <AppIcon name={busy ? "running" : "launch"} size={14} />
-            Launch {launchAgentName}
-          </Button>
-          <code title="The agent's directory" {...stylex.props(styles.cwd)}>
-            {displayCwd}
-          </code>
-        </div>
-      )}
       {error && (
         <p role="alert" {...stylex.props(styles.error)}>
           <AppIcon name="failed" size={14} />
           {error}
         </p>
       )}
-
-      <div {...stylex.props(styles.terminal)}>
-        <span {...stylex.props(styles.caps)}>
-          {canLaunch ? "Or from a terminal" : "Continue from a terminal"}
-        </span>
-        <CommandLine command={command} />
-      </div>
-    </section>
+    </div>
   );
 }
 
 const styles = stylex.create({
-  panel: {
+  root: {
     display: "flex",
     flexDirection: "column",
-    gap: space.lg,
+    gap: space.md,
     paddingBlock: space.lg,
     paddingInline: space.lg,
   },
-  header: {
+  caps: {
     display: "flex",
-    alignItems: "flex-start",
-    gap: space.md,
+    alignItems: "center",
+    gap: space.xs,
+    margin: 0,
+    marginBottom: space.xs,
+    color: theme.textMuted,
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.semibold,
+    letterSpacing: letterSpacing.caps,
+    textTransform: "uppercase",
   },
-  mark: {
-    display: "inline-grid",
-    placeItems: "center",
-    flexShrink: 0,
-    width: space.xl2,
-    height: space.xl2,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: theme.accentBorder,
-    borderRadius: radius.md,
-    backgroundColor: theme.accentSurface,
-    color: theme.accentStrong,
-  },
-  markFailed: {
-    borderColor: theme.errorBorder,
-    backgroundColor: theme.errorSurface,
+  capsFailed: {
     color: theme.error,
   },
-  headerText: {
-    minWidth: 0,
+  panel: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space.md,
   },
-  title: {
+  lead: {
     margin: 0,
-    color: theme.text,
-    fontSize: fontSize.base,
-    fontWeight: fontWeight.semibold,
-    lineHeight: lineHeight.tight,
-  },
-  detail: {
-    marginBlock: `${space.xxs} 0`,
     color: theme.textMuted,
     fontSize: fontSize.sm,
     lineHeight: lineHeight.normal,
   },
-  launchRow: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: space.md,
+  strong: {
+    color: theme.textBody,
+    fontWeight: fontWeight.medium,
   },
-  cwd: {
+  row: {
+    display: "flex",
+    gap: space.sm,
+  },
+  dir: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.sm,
+    flex: 1,
+    minWidth: 0,
+    minHeight: sizes.control,
+    paddingInline: space.md,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: theme.border,
+    borderRadius: radius.md,
+    backgroundColor: theme.surface,
+    color: theme.textMuted,
+  },
+  dirText: {
     minWidth: 0,
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
-    color: theme.textMuted,
+    color: theme.textBody,
     fontFamily: theme.mono,
     fontSize: fontSize.sm,
   },
   error: {
     display: "flex",
     alignItems: "center",
-    gap: space.xs,
+    gap: space.sm,
     margin: 0,
     color: theme.error,
     fontSize: fontSize.sm,
-  },
-  terminal: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space.sm,
-  },
-  caps: {
-    color: theme.textMuted,
-    fontSize: fontSize.xs,
-    fontWeight: fontWeight.semibold,
-    letterSpacing: letterSpacing.caps,
-    textTransform: "uppercase",
   },
 });

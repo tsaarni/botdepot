@@ -4,7 +4,7 @@ import { useState } from "react";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { styled } from "../style/styled.ts";
-import { fontSize, radius, space, theme } from "../style/theme.stylex.ts";
+import { fontSize, radius, sizes, space, theme } from "../style/theme.stylex.ts";
 
 export function CommandLine({ command }: { command: string }) {
   const [copied, setCopied] = useState(false);
@@ -37,8 +37,10 @@ const styles = stylex.create({
     display: "flex",
     alignItems: "center",
     gap: space.sm,
-    paddingBlock: space.xs,
-    paddingInline: `${space.md} ${space.xs}`,
+    boxSizing: "border-box",
+    minHeight: sizes.control,
+    paddingBlock: 0,
+    paddingInline: `${space.md} ${space.xxs}`,
     borderWidth: 1,
     borderStyle: "solid",
     borderColor: theme.border,

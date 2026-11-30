@@ -78,7 +78,7 @@ test("a copy of a launched session launches its first agent from a fork", async 
   await page.locator(".dock-hint").getByText("No agent attached yet").click();
 
   // Launch its agent from the composer: it forks the base after the first turn.
-  await page.getByRole("button", { name: "Launch Mock agent" }).click();
+  await page.locator(".continue-session").getByRole("button", { name: "Launch" }).click();
   await expect(
     page.getByText("The agent continues from a fork of the copied conversation."),
   ).toBeVisible();
@@ -106,7 +106,7 @@ test("terminating a launched agent from the drawer keeps the session to launch a
   await page.keyboard.press("Escape");
   await page.locator(".dock-hint").getByText("open to continue it").click();
   await expect(page.getByRole("heading", { name: "Session ended" })).toBeVisible();
-  await page.getByRole("button", { name: "Launch Mock agent" }).click();
+  await page.locator(".continue-session").getByRole("button", { name: "Launch" }).click();
   await expect(page.getByText("Continued the agent's earlier conversation.")).toBeVisible();
 
   // From the start screen, terminating and restarting a launchable session stays on the start screen.
