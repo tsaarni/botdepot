@@ -111,6 +111,10 @@ interface Turn {
 interface MockSession {
   speed: MockSpeed;
   mode: string;
+  /** A model setting (`thought_level`); it changes nothing in the turn plans. */
+  effort: string;
+  /** A session setting with no category; it changes nothing in the turn plans. */
+  approval: string;
   turn?: Turn;
   /** With `--steer steer`, a steer sent while idle waits for the next turn. */
   pendingSteers: string[];
@@ -147,11 +151,18 @@ function writeTurns(sessionId: string, turns: number): void {
 function session(sessionId: string): MockSession {
   let s = sessions.get(sessionId);
   if (!s) {
-    s = { speed: "instant", mode: "default", pendingSteers: [] };
+    s = { ...defaultSettings, pendingSteers: [] };
     sessions.set(sessionId, s);
   }
   return s;
 }
+
+const defaultSettings = {
+  speed: "instant",
+  mode: "default",
+  effort: "medium",
+  approval: "ask",
+} as const satisfies Partial<MockSession>;
 
 function configOptions(s: MockSession): acp.SessionConfigOption[] {
   return [
@@ -170,8 +181,30 @@ function configOptions(s: MockSession): acp.SessionConfigOption[] {
       type: "select",
       currentValue: s.mode,
       options: [
-        { value: "default", name: "Default" },
-        { value: "plan", name: "Plan" },
+        { value: "default", name: "Default", description: "Answer and run tools" },
+        { value: "plan", name: "Plan", description: "Plan without making changes" },
+      ],
+    },
+    {
+      id: "effort",
+      name: "Effort",
+      category: "thought_level",
+      type: "select",
+      currentValue: s.effort,
+      options: [
+        { value: "low", name: "Low", description: "Answer quickly" },
+        { value: "medium", name: "Medium", description: "Balance speed and depth" },
+        { value: "high", name: "High", description: "Think longer before answering" },
+      ],
+    },
+    {
+      id: "approval",
+      name: "Approve tools",
+      type: "select",
+      currentValue: s.approval,
+      options: [
+        { value: "ask", name: "Ask", description: "Ask before each tool call" },
+        { value: "allow", name: "Allow", description: "Run tool calls without asking" },
       ],
     },
   ];
@@ -282,7 +315,13 @@ const app = acp
     const sessionId = randomUUID();
     writeTurns(sessionId, match ? Number(match[1]) - 1 : turns);
     const source = session(params.sessionId);
-    sessions.set(sessionId, { speed: source.speed, mode: source.mode, pendingSteers: [] });
+    sessions.set(sessionId, {
+      speed: source.speed,
+      mode: source.mode,
+      effort: source.effort,
+      approval: source.approval,
+      pendingSteers: [],
+    });
     announceCommands(client, sessionId);
     return { sessionId, configOptions: configOptions(session(sessionId)) };
   })
@@ -294,6 +333,8 @@ const app = acp
     const s = session(params.sessionId);
     if (params.configId === "model") s.speed = String(params.value) as MockSpeed;
     if (params.configId === "mode") s.mode = String(params.value);
+    if (params.configId === "effort") s.effort = String(params.value);
+    if (params.configId === "approval") s.approval = String(params.value);
     return { configOptions: configOptions(s) };
   })
   .onNotification(acp.methods.agent.session.cancel, ({ params }) => {

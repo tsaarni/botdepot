@@ -96,13 +96,14 @@ describe("Session dispose", () => {
       });
       const adapter: AgentAdapter = {
         agentName: "mock",
-        features: { canSteer: false, canRestore: false },
+        features: { canSteer: false, canRestore: false, canCompact: false },
         initialConfigOptions: [],
         acpSessionId: "agent-1",
         sendPrompt: async () => {},
         steer: async () => "injected",
         newSession: async () => [],
         forkAt: async () => [],
+        compact: async () => {},
         cancel: async () => {},
         setConfigOption: async () => {},
         close: () => {},
@@ -125,19 +126,20 @@ describe("Session dispose", () => {
 });
 
 /**
- * A mock adapter that counts prompts, steers, and `newSession()` calls. `steer` sets whether the
- * agent can steer and how it answers.
+ * A mock adapter that counts prompts, steers, `newSession()`, and `compact()` calls. `steer` sets
+ * whether the agent can steer and how it answers; `canCompact` whether it can compact.
  */
-function countingAdapter(steer?: SteerOutcome | "refuse") {
+function countingAdapter(steer?: SteerOutcome | "refuse", { canCompact = false } = {}) {
   const calls = {
     prompts: [] as string[],
     steers: [] as string[],
     newSessions: 0,
+    compactions: 0,
     forks: [] as RewindPoint[],
   };
   const adapter: AgentAdapter = {
     agentName: "mock",
-    features: { canSteer: steer !== undefined, canRestore: false },
+    features: { canSteer: steer !== undefined, canRestore: false, canCompact },
     initialConfigOptions: [],
     acpSessionId: "agent-1",
     sendPrompt: async (text) => {
@@ -155,6 +157,9 @@ function countingAdapter(steer?: SteerOutcome | "refuse") {
     forkAt: async (point) => {
       calls.forks.push(point);
       return [];
+    },
+    compact: async () => {
+      calls.compactions++;
     },
     cancel: async () => {},
     setConfigOption: async () => {},
@@ -448,6 +453,186 @@ describe("Session /clear", () => {
       await session.sendPrompt("/clear");
       assert.equal(calls.newSessions, 0);
       assert.deepEqual(calls.prompts, ["/clear"]);
+    }),
+  );
+});
+
+describe("Session /compact", () => {
+  it(
+    "offers /compact only when the agent can compact, and runs it without a prompt",
+    withStateDir(async () => {
+      const plain = new Session({ id: "k0", cwd: "/tmp", command: "x", args: [], emit: () => {} });
+      await plain.startAdapter(countingAdapter().adapter);
+      assert.deepEqual(
+        plain.listCommands().map((c) => c.name),
+        ["clear"],
+      );
+
+      const session = new Session({
+        id: "k1",
+        cwd: "/tmp",
+        command: "x",
+        args: [],
+        emit: () => {},
+      });
+      const { adapter, calls } = countingAdapter(undefined, { canCompact: true });
+      await session.startAdapter(adapter);
+      assert.deepEqual(
+        session.listCommands().map((c) => [c.name, c.builtin]),
+        [
+          ["clear", true],
+          ["compact", true],
+        ],
+      );
+
+      await session.sendPrompt("/compact");
+      assert.equal(calls.compactions, 1);
+      assert.deepEqual(calls.prompts, []);
+      const items = session.data().items;
+      assert.equal(items.at(-1)?.kind, "notice");
+      assert.equal(session.info().status, "idle");
+    }),
+  );
+});
+
+describe("Session compaction", () => {
+  it(
+    "drops every rewind point when the agent compacts, also on replay",
+    withStateDir(async () => {
+      const session = new Session({
+        id: "r9",
+        cwd: "/tmp",
+        command: "x",
+        args: [],
+        emit: () => {},
+      });
+      await session.startAdapter(countingAdapter().adapter);
+      const handle = (session as unknown as { handleAgentEvent(e: unknown): void })
+        .handleAgentEvent;
+      const idle = () =>
+        (session as unknown as { handleTurnState(s: "idle"): Promise<void> }).handleTurnState(
+          "idle",
+        );
+      await session.sendPrompt("first");
+      await idle();
+      await session.sendPrompt("second");
+      handle.call(session, {
+        type: "rewind_point",
+        point: { acpSessionId: "agent-1", cursorId: "m1" },
+      });
+      const rewindable = () =>
+        session.data().items.filter((i) => i.kind === "user_message" && i.rewindable).length;
+      assert.equal(rewindable(), 1);
+
+      handle.call(session, { type: "compacted" });
+      assert.equal(rewindable(), 0);
+      await idle();
+      const replayed = replaySessionLog(readFileSync(sessionLogPath("r9"), "utf8"));
+      assert.equal(replayed?.rewindPoints.size, 0);
+      assert.equal(
+        replayed?.data.items.some((i) => i.kind === "user_message" && i.rewindable),
+        false,
+      );
+    }),
+  );
+});
+
+describe("Session agent extension data", () => {
+  it(
+    "merges partial usage updates and persists the merged usage",
+    withStateDir(async () => {
+      const session = new Session({
+        id: "u1",
+        cwd: "/tmp",
+        command: "x",
+        args: [],
+        emit: () => {},
+      });
+      await session.startAdapter(countingAdapter().adapter);
+      const handle = (session as unknown as { handleAgentEvent(e: unknown): void })
+        .handleAgentEvent;
+      handle.call(session, { type: "usage", usage: { context: { share: 0.25 } } });
+      handle.call(session, { type: "usage", usage: { cost: { amount: 0.5, unit: "credits" } } });
+      assert.deepEqual(session.data().usage, {
+        context: { share: 0.25 },
+        cost: { amount: 0.5, unit: "credits" },
+      });
+
+      await session.sendPrompt("flush");
+      await (session as unknown as { handleTurnState(s: "idle"): Promise<void> }).handleTurnState(
+        "idle",
+      );
+      const replayed = replaySessionLog(readFileSync(sessionLogPath("u1"), "utf8"));
+      assert.deepEqual(replayed?.data.usage, session.data().usage);
+    }),
+  );
+
+  it(
+    "keeps a tool call's auto-approval across updates that do not repeat it",
+    withStateDir(async () => {
+      const session = new Session({
+        id: "t1",
+        cwd: "/tmp",
+        command: "x",
+        args: [],
+        emit: () => {},
+      });
+      await session.startAdapter(countingAdapter().adapter);
+      const handle = (session as unknown as { handleAgentEvent(e: unknown): void })
+        .handleAgentEvent;
+      handle.call(session, {
+        type: "tool_call",
+        toolCall: { toolCallId: "c1", title: "ls", status: "pending" },
+      });
+      handle.call(session, {
+        type: "tool_call_update",
+        update: { toolCallId: "c1", status: "in_progress", autoApproved: true },
+      });
+      handle.call(session, {
+        type: "tool_call_update",
+        update: { toolCallId: "c1", status: "completed" },
+      });
+      const item = session.data().items.find((i) => i.kind === "tool_call");
+      assert.equal(item?.kind === "tool_call" && item.toolCall.autoApproved, true);
+    }),
+  );
+
+  it(
+    "passes an offered permission scope to the agent and drops one it did not offer",
+    withStateDir(async () => {
+      const session = new Session({
+        id: "p1",
+        cwd: "/tmp",
+        command: "x",
+        args: [],
+        emit: () => {},
+      });
+      await session.startAdapter(countingAdapter().adapter);
+      const ask = (
+        session as unknown as {
+          handlePermissionRequest(r: unknown): Promise<unknown>;
+        }
+      ).handlePermissionRequest.bind(session);
+      const prompt = {
+        title: "rm x",
+        options: [{ optionId: "always", name: "Always allow", kind: "allow_always" }],
+        scopes: ["session", "workspace"],
+      };
+
+      const first = ask(prompt);
+      const [req1] = session.listPermissionRequests();
+      assert.deepEqual(req1.scopes, ["session", "workspace"]);
+      session.respondToPermission(req1.requestId, "always", "workspace");
+      assert.deepEqual(await first, {
+        outcome: "selected",
+        optionId: "always",
+        scope: "workspace",
+      });
+
+      const second = ask(prompt);
+      const [req2] = session.listPermissionRequests();
+      session.respondToPermission(req2.requestId, "always", "user");
+      assert.deepEqual(await second, { outcome: "selected", optionId: "always" });
     }),
   );
 });

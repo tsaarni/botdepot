@@ -64,7 +64,7 @@ export const mockCommands: MockCommand[] = [
   { name: "long", description: "Reply with many paragraphs", inputHint: "paragraph count" },
   {
     name: "tools",
-    description: "Run tool calls: reads, a search, an edit, a failure",
+    description: "Think, then run tool calls (reads, a search, an edit, a failure) with narration",
     inputHint: "tool call count",
   },
   { name: "permission", description: "Ask for permission", inputHint: "always" },
@@ -103,6 +103,13 @@ function count(arg: string | undefined, fallback: number, max: number): number {
 const PARAGRAPH =
   "The mock writes fixed text, so every run of a test sees the same words in the same order. " +
   "This sentence pads the paragraph to a typical reply width.";
+
+/** A thought long enough to be clamped in the timeline. */
+const TOOLS_THOUGHT =
+  "I should read the session module first to see where steering is handled, then search for " +
+  "every caller so I know which paths a change would touch. After that I can bump the package " +
+  "version and run the tests and the linter to confirm nothing else broke. If the linter " +
+  "complains, I will look at the reported line before changing anything else.";
 
 /** The steps for one prompt. `turn` counts prompts in this ACP session, from 1. */
 export function planTurn(text: string, turn: number, speed: MockSpeed): MockStep[] {
@@ -159,7 +166,13 @@ export function planTurn(text: string, turn: number, speed: MockSpeed): MockStep
       const n = count(arg, 6, 100);
       return [
         ...steps,
-        ...Array.from({ length: n }, (_, i): MockStep => ({ type: "tool", call: toolCall(i, n) })),
+        { type: "thought", text: TOOLS_THOUGHT },
+        ...Array.from({ length: n }, (_, i): MockStep[] => {
+          const tool: MockStep = { type: "tool", call: toolCall(i, n) };
+          return i > 0 && i % 3 === 0
+            ? [{ type: "message", text: `Checked ${i} of ${n}. Going on with the rest.\n` }, tool]
+            : [tool];
+        }).flat(),
         { type: "message", text: `Ran ${n} tool calls.\n` },
       ];
     }

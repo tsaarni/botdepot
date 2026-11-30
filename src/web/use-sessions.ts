@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   ConnectInfo,
   LaunchAgent,
+  PermissionScope,
   ServerToUiMessage,
   SessionData,
   SessionInfo,
@@ -251,8 +252,14 @@ export function useSessions(selectedSessionId: string | null) {
     [send],
   );
   const respondPermission = useCallback(
-    (sessionId: string, requestId: string, optionId: string | null) =>
-      send({ type: "permission.respond", sessionId, requestId, optionId }),
+    (sessionId: string, requestId: string, optionId: string | null, scope?: PermissionScope) =>
+      send({
+        type: "permission.respond",
+        sessionId,
+        requestId,
+        optionId,
+        ...(scope ? { scope } : {}),
+      }),
     [send],
   );
   const deleteSessions = useCallback(

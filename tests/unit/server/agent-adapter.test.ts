@@ -1,0 +1,252 @@
+/**
+ * Unit tests for the ACP adapter's extension seams, against an in-process agent that answers like
+ * `kiro-cli acp` 3.7.1: opt-ins in `initialize`, rewind by message id, scoped permission answers,
+ * auto-approved tool calls, and compaction.
+ */
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import * as acp from "@agentclientprotocol/sdk/unstable";
+import {
+  type AgentEvent,
+  type AgentPermissionPrompt,
+  connectAcpAgent,
+} from "../../../src/server/agent-adapter.ts";
+import type {
+  AgentTransport,
+  AgentTransportCallbacks,
+} from "../../../src/server/agent-transport.ts";
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+/** An `AgentTransport` wired to an in-process ACP agent built by `build`. */
+function inProcessAgent(build: (app: ReturnType<typeof acp.agent>) => void): AgentTransport {
+  let callbacks: AgentTransportCallbacks = {};
+  let toAgent: ReadableStreamDefaultController<Uint8Array> | undefined;
+  const agentInput = new ReadableStream<Uint8Array>({
+    start(c) {
+      toAgent = c;
+    },
+  });
+  const agentOutput = new WritableStream<Uint8Array>({
+    write(chunk) {
+      callbacks.onData?.(decoder.decode(chunk));
+    },
+  });
+  const app = acp.agent({ name: "fake-kiro" });
+  build(app);
+  app.connect(acp.ndJsonStream(agentOutput, agentInput));
+  return {
+    send: (text) => toAgent?.enqueue(encoder.encode(text)),
+    close: () => {
+      try {
+        toAgent?.close();
+      } catch {
+        // Already closed.
+      }
+      callbacks.onClosed?.();
+    },
+    setCallbacks: (cb) => {
+      callbacks = cb;
+    },
+  };
+}
+
+const kiroInit: acp.InitializeResponse = {
+  protocolVersion: 1,
+  agentCapabilities: {
+    loadSession: true,
+    sessionCapabilities: { close: {}, fork: { _meta: { kiro: { messageId: true } } } },
+    _meta: { kiro: { extensionMethods: ["_kiro/session/compact"] } },
+  },
+};
+
+function info(kiro: Record<string, unknown>): acp.SessionUpdate {
+  return { sessionUpdate: "session_info_update", _meta: { kiro } } as acp.SessionUpdate;
+}
+
+describe("connectAcpAgent with Kiro", () => {
+  it("opts in, rewinds by message id, scopes permission answers, and compacts", async () => {
+    const seen: {
+      clientMeta?: unknown;
+      forks: unknown[];
+      permission?: unknown;
+      compacted: string[];
+    } = { forks: [], compacted: [] };
+    let turn = 0;
+    const transport = inProcessAgent((app) => {
+      app
+        .onRequest(acp.methods.agent.initialize, ({ params }) => {
+          seen.clientMeta = params.clientCapabilities?._meta;
+          return kiroInit;
+        })
+        .onRequest(acp.methods.agent.session.new, () => ({ sessionId: "s1" }))
+        .onRequest(acp.methods.agent.session.fork, ({ params }) => {
+          seen.forks.push(params);
+          return { sessionId: "s2" };
+        })
+        .onRequest(acp.methods.agent.session.close, () => ({}))
+        .onRequest(acp.methods.agent.session.prompt, async ({ params, client }) => {
+          turn++;
+          const update = (u: acp.SessionUpdate) =>
+            client.notify(acp.methods.client.session.update, {
+              sessionId: params.sessionId,
+              update: u,
+            });
+          await update(info({ kind: "user_message_id_assigned", userMessageId: `u${turn}` }));
+          await update({
+            sessionUpdate: "tool_call",
+            toolCallId: `c${turn}`,
+            title: "touch a.txt",
+            kind: "execute",
+            status: "pending",
+          });
+          const res = await client.request(acp.methods.client.session.requestPermission, {
+            sessionId: params.sessionId,
+            toolCall: { toolCallId: `c${turn}`, title: "touch a.txt" },
+            options: [
+              { optionId: "accept", name: "Allow", kind: "allow_once" },
+              { optionId: "always-accept", name: "Always allow", kind: "allow_always" },
+            ],
+            _meta: {
+              kiro: {
+                command: "touch a.txt",
+                consent: { scopes: ["session", "workspace", "user"] },
+              },
+            },
+          });
+          seen.permission = res;
+          await update({
+            sessionUpdate: "tool_call_update",
+            toolCallId: `c${turn}`,
+            status: "completed",
+            _meta: { kiro: { trustClassifierApproved: true } },
+          });
+          await update(info({ kind: "context_usage", usagePercentage: 50 }));
+          await update(info({ kind: "turn_end", messageId: `t${turn}-turn-end` }));
+          return { stopReason: "end_turn" };
+        })
+        .onRequest(
+          "_kiro/session/compact",
+          (params) => params as { sessionId: string },
+          ({ params }) => {
+            seen.compacted.push(params.sessionId);
+            return { success: true };
+          },
+        );
+    });
+
+    const events: AgentEvent[] = [];
+    const prompts: AgentPermissionPrompt[] = [];
+    const adapter = await connectAcpAgent(
+      transport,
+      { cwd: "/tmp", command: "kiro-cli" },
+      {
+        onEvent: (e) => events.push(e),
+        onTurnState: () => {},
+        onPermissionRequest: async (req) => {
+          prompts.push(req);
+          return { outcome: "selected", optionId: "always-accept", scope: "workspace" };
+        },
+        onError: (msg) => assert.fail(msg),
+        onDisconnect: () => {},
+      },
+    );
+
+    assert.deepEqual(seen.clientMeta, { kiro: { approveForMeOption: true } });
+    assert.deepEqual(adapter.features, { canSteer: true, canRestore: true, canCompact: true });
+
+    await adapter.sendPrompt("first");
+    await adapter.sendPrompt("second");
+
+    assert.deepEqual(prompts[0].scopes, ["session", "workspace", "user"]);
+    assert.deepEqual(prompts[0].rawInput, { command: "touch a.txt" });
+    assert.deepEqual(seen.permission, {
+      outcome: { outcome: "selected", optionId: "always-accept" },
+      _meta: { kiro: { consent: { scope: "workspace" } } },
+    });
+
+    const rewinds = events.filter((e) => e.type === "rewind_point");
+    assert.deepEqual(rewinds, [
+      { type: "rewind_point", point: { acpSessionId: "s1", cursorId: "t1-turn-end" } },
+    ]);
+    const approved = events.find(
+      (e) => e.type === "tool_call_update" && e.update.autoApproved === true,
+    );
+    assert.ok(approved, "the auto-approved tool call update is marked");
+    assert.ok(
+      events.some((e) => e.type === "usage" && e.usage.context?.share === 0.5),
+      "context usage arrives as a share",
+    );
+
+    await adapter.forkAt({ acpSessionId: "s1", cursorId: "t1-turn-end" });
+    assert.deepEqual(seen.forks, [
+      {
+        sessionId: "s1",
+        _meta: { kiro: { messageId: "t1-turn-end" } },
+        cwd: "/tmp",
+        mcpServers: [],
+      },
+    ]);
+    assert.equal(adapter.acpSessionId, "s2");
+
+    await adapter.compact();
+    assert.deepEqual(seen.compacted, ["s2"]);
+    adapter.close();
+  });
+
+  it("keeps choice groups and applies the extension's config option fixes", async () => {
+    const transport = inProcessAgent((app) => {
+      app
+        .onRequest(acp.methods.agent.initialize, () => kiroInit)
+        .onRequest(
+          acp.methods.agent.session.new,
+          (): acp.NewSessionResponse => ({
+            sessionId: "s1",
+            configOptions: [
+              {
+                id: "model",
+                name: "Model",
+                category: "model",
+                type: "select",
+                currentValue: "a/x",
+                options: [
+                  { group: "a", name: "Provider A", options: [{ value: "a/x", name: "X" }] },
+                  { group: "b", name: "Provider B", options: [{ value: "b/y", name: "Y" }] },
+                ],
+              },
+              {
+                id: "thinking",
+                name: "Thinking",
+                category: "thinking",
+                type: "select",
+                currentValue: "on",
+                options: [{ value: "on", name: "On" }],
+              },
+            ],
+          }),
+        );
+    });
+    const adapter = await connectAcpAgent(
+      transport,
+      { cwd: "/tmp", command: "kiro-cli" },
+      {
+        onEvent: () => {},
+        onTurnState: () => {},
+        onPermissionRequest: async () => ({ outcome: "cancelled" }),
+        onError: (msg) => assert.fail(msg),
+        onDisconnect: () => {},
+      },
+    );
+    const [model, thinking] = adapter.initialConfigOptions;
+    assert.deepEqual(
+      model.options.map((c) => [c.value, c.group]),
+      [
+        ["a/x", "Provider A"],
+        ["b/y", "Provider B"],
+      ],
+    );
+    assert.equal(thinking.category, "model_config");
+    adapter.close();
+  });
+});

@@ -17,6 +17,7 @@ import type {
   SessionData,
   TimelineItem,
   ToolCallState,
+  UsageInfo,
 } from "../protocol/ws-ui.ts";
 import { configDir, serverConfigPath, sessionsDir } from "../shared/paths.ts";
 import type { ForkPoint, RewindPoint } from "./agent-adapter.ts";
@@ -45,7 +46,7 @@ export type SessionLogRecord =
     }
   /** A title from the agent, or with `byUser` one the user gave, which the agent's no longer replace. */
   | { type: "session_info"; title: string; byUser?: true; ts: number }
-  | { type: "usage"; used: number; size: number; ts: number }
+  | { type: "usage"; usage: UsageInfo; ts: number }
   | { type: "user_message"; id: string; text: string; ts: number; steered?: true }
   | { type: "agent_thought"; id: string; text: string; ts: number }
   | { type: "agent_message"; id: string; text: string; ts: number }
@@ -55,6 +56,8 @@ export type SessionLogRecord =
   | { type: "clear"; ts: number }
   /** The agent can fork just before the prompt `itemId`; `point` is the adapter's, opaque here. */
   | { type: "rewind_point"; itemId: string; point: RewindPoint; ts: number }
+  /** `/compact`: the agent forgot its earlier messages, so replay drops every rewind point. */
+  | { type: "compact"; ts: number }
   /** A rewind: replay drops the prompt `itemId`, every later item, and the usage. */
   | { type: "rewind"; itemId: string; ts: number }
   /** A copy's first agent forks this, unless an `acp_session` record follows. */
@@ -169,7 +172,7 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
   let title: string | undefined;
   let titleByUser = false;
   let forkSource: ForkSource | undefined;
-  let usage: { used: number; size: number } | undefined;
+  let usage: UsageInfo | undefined;
   let updatedAt = 0;
   const itemsById = new Map<string, TimelineItem>();
 
@@ -195,7 +198,7 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
         titleByUser ||= Boolean(rec.byUser);
         break;
       case "usage":
-        usage = { used: rec.used, size: rec.size };
+        usage = rec.usage;
         break;
       case "user_message":
         itemsById.set(rec.id, {
@@ -234,6 +237,16 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
         itemsById.clear();
         rewindPoints.clear();
         usage = undefined;
+        break;
+      case "compact":
+        for (const id of rewindPoints.keys()) {
+          const item = itemsById.get(id);
+          if (item?.kind === "user_message") {
+            const { rewindable: _, ...rest } = item;
+            itemsById.set(id, rest);
+          }
+        }
+        rewindPoints.clear();
         break;
       case "rewind_point": {
         const item = itemsById.get(rec.itemId);

@@ -13,6 +13,7 @@ import type {
   ConfigOption,
   NoticeSeverity,
   PermissionRequest,
+  PermissionScope,
   Plan,
   QueuedPrompt,
   ServerToUiMessage,
@@ -62,6 +63,13 @@ const STDERR_NOTICE_LINES = 8;
 const CLEAR_COMMAND: AvailableCommand = {
   name: "clear",
   description: "Start a new conversation with the same agent and hide the earlier one",
+  builtin: true,
+};
+
+/** `/compact`, run by BotDepot when the agent can compact but has no `compact` command. */
+const COMPACT_COMMAND: AvailableCommand = {
+  name: "compact",
+  description: "Summarize the conversation so far to free context",
   builtin: true,
 };
 
@@ -322,8 +330,16 @@ export class Session {
 
   /** The agent's slash commands, plus BotDepot's own while an agent is attached. */
   listCommands(): AvailableCommand[] {
-    if (!this.adapter || this.agentHasCommand(CLEAR_COMMAND.name)) return this.availableCommands;
-    return [...this.availableCommands, CLEAR_COMMAND];
+    return [...this.availableCommands, ...this.builtinCommands()];
+  }
+
+  /** BotDepot's commands the attached agent can run and does not offer itself. */
+  private builtinCommands(): AvailableCommand[] {
+    if (!this.adapter) return [];
+    const builtins = this.adapter.features.canCompact
+      ? [CLEAR_COMMAND, COMPACT_COMMAND]
+      : [CLEAR_COMMAND];
+    return builtins.filter((c) => !this.agentHasCommand(c.name));
   }
 
   private agentHasCommand(name: string): boolean {
@@ -601,8 +617,13 @@ export class Session {
       return;
     }
 
-    if (isCommand(trimmed, CLEAR_COMMAND.name) && !this.agentHasCommand(CLEAR_COMMAND.name)) {
+    const builtin = this.builtinCommands().find((c) => isCommand(trimmed, c.name));
+    if (builtin === CLEAR_COMMAND) {
       await this.clearConversation(this.adapter);
+      return;
+    }
+    if (builtin === COMPACT_COMMAND) {
+      await this.compactConversation(this.adapter);
       return;
     }
 
@@ -683,6 +704,25 @@ export class Session {
     };
     this.pushItem(item);
     this.logRecord({ type: "user_message", id: item.id, text, ts: item.timestamp, ...flags });
+  }
+
+  /**
+   * Run `/compact`: the agent summarizes its history; the timeline stays as it is. The agent reports
+   * the compaction with a `compacted` event, which drops the rewind points.
+   */
+  private async compactConversation(adapter: AgentAdapter): Promise<void> {
+    this.turnActive = true;
+    this.setStatus("running");
+    try {
+      await adapter.compact();
+      this.pushNotice("info", "Compacted the conversation. The agent now sees a summary of it.");
+    } catch (err) {
+      this.pushNotice(
+        "error",
+        `Failed to compact the conversation: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    await this.handleTurnState("idle");
   }
 
   /**
@@ -908,13 +948,18 @@ export class Session {
     await this.adapter.setConfigOption(configId, value);
   }
 
-  respondToPermission(requestId: string, optionId: string | null): void {
+  /**
+   * Answer a permission request with `optionId`, or cancel it with `null`. `scope` says where an
+   * "always" answer is remembered; it is dropped unless the request offered it.
+   */
+  respondToPermission(requestId: string, optionId: string | null, scope?: PermissionScope): void {
     const pending = this.permissionRequests.get(requestId);
     if (!pending) return;
     this.permissionRequests.delete(requestId);
 
     if (optionId) {
-      pending.resolve({ outcome: "selected", optionId });
+      const offered = scope && pending.request.scopes?.includes(scope);
+      pending.resolve({ outcome: "selected", optionId, ...(offered ? { scope } : {}) });
     } else {
       pending.resolve({ outcome: "cancelled" });
     }
@@ -998,6 +1043,7 @@ export class Session {
       kind: req.kind,
       rawInput: req.rawInput,
       options: req.options,
+      ...(req.scopes?.length ? { scopes: req.scopes } : {}),
     };
 
     return new Promise<PermissionDecision>((resolve) => {
@@ -1019,6 +1065,10 @@ export class Session {
       }
       case "rewind_point": {
         this.recordRewindPoint(event.point);
+        return;
+      }
+      case "compacted": {
+        this.dropRewindPoints();
         return;
       }
       case "agent_thought_delta": {
@@ -1064,6 +1114,7 @@ export class Session {
           rawOutput: u.rawOutput !== undefined ? u.rawOutput : prev?.rawOutput,
           content: u.content !== undefined ? u.content : prev?.content,
           locations: u.locations !== undefined ? u.locations : prev?.locations,
+          ...((u.autoApproved ?? prev?.autoApproved) ? { autoApproved: true as const } : {}),
           startedAt: prev?.startedAt ?? now,
           completedAt: prev?.completedAt ?? (isTerminalToolStatus(nextStatus) ? now : undefined),
         };
@@ -1124,8 +1175,8 @@ export class Session {
         return;
       }
       case "usage": {
-        this.usage = { used: event.used, size: event.size };
-        if (event.used > 0) this.usageDirty = true;
+        this.usage = { ...this.usage, ...event.usage };
+        this.usageDirty = true;
         this.emitPatch({ usage: this.usage });
         return;
       }
@@ -1201,12 +1252,7 @@ export class Session {
     if (compilePromise) await compilePromise;
     if (this.usageDirty && this.usage) {
       this.usageDirty = false;
-      this.logRecord({
-        type: "usage",
-        used: this.usage.used,
-        size: this.usage.size,
-        ts: Date.now(),
-      });
+      this.logRecord({ type: "usage", usage: this.usage, ts: Date.now() });
     }
   }
 
@@ -1247,6 +1293,23 @@ export class Session {
 
     this.pushItem({ kind, id, text: delta, timestamp: Date.now() });
     return id;
+  }
+
+  /**
+   * The agent replaced its history with a summary (`/compact` or on its own), so the messages its
+   * rewind points cut at are gone: make every prompt unrewindable, and log it for replay.
+   */
+  private dropRewindPoints(): void {
+    this.logRecord({ type: "compact", ts: Date.now() });
+    for (const id of this.rewindPoints.keys()) {
+      const item = this.items.find((i) => i.id === id);
+      if (item?.kind === "user_message") {
+        const { rewindable: _, ...rest } = item;
+        this.upsertItem(rest);
+      }
+    }
+    this.rewindPoints.clear();
+    this.forkedAt = undefined;
   }
 
   /** Attach a rewind point to the prompt just sent, unless the agent has answered it already. */

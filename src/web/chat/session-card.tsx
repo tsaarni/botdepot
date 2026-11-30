@@ -3,6 +3,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { SessionInfo } from "../../protocol/ws-ui.ts";
 import { AppIcon, type AppIconName } from "../controls/app-icon.tsx";
+import { costLabel } from "../cost-label.ts";
 import { formatShortRelative } from "../seen-sessions.ts";
 import { styled } from "../style/styled.ts";
 import {
@@ -73,7 +74,16 @@ export function SessionCard({
 
   const summary = session.summary;
   const usage = summary?.usage;
-  const usageRatio = usage && usage.size > 0 ? Math.min(1, usage.used / usage.size) : undefined;
+  const context = usage?.context;
+  const usageRatio = context ? Math.max(0, Math.min(1, context.share)) : undefined;
+  const usageSub = [
+    context?.used !== undefined && context.size !== undefined
+      ? `${formatTokens(context.used)} / ${formatTokens(context.size)}`
+      : undefined,
+    usage?.cost ? costLabel(usage.cost) : undefined,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const live = session.status !== "ended" && session.status !== "error";
   const agent = session.agentName ?? session.command;
   const commandLine = [session.command, ...session.args].join(" ");
@@ -138,14 +148,12 @@ export function SessionCard({
             </dt>
             <dd {...stylex.props(styles.statValue)}>{summary.toolCalls}</dd>
           </div>
-          {usage && usageRatio !== undefined && (
+          {usageRatio !== undefined && (
             <div {...stylex.props(styles.stat, styles.statWide)}>
               <dt {...stylex.props(styles.statLabel)}>context</dt>
               <dd {...stylex.props(styles.statValue)}>
                 {Math.round(usageRatio * 100)}%
-                <span {...stylex.props(styles.statSub)}>
-                  {formatTokens(usage.used)} / {formatTokens(usage.size)}
-                </span>
+                {usageSub && <span {...stylex.props(styles.statSub)}>{usageSub}</span>}
               </dd>
               <span aria-hidden="true" {...stylex.props(styles.meter)}>
                 <span

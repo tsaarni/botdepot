@@ -5,11 +5,14 @@ import type {
   AvailableCommand,
   ConfigOption,
   PermissionOption,
+  PermissionScope,
   Plan,
   ToolCallContentItem,
   ToolCallState,
+  UsageInfo,
 } from "../protocol/ws-ui.ts";
-import { resolveAgentProfile, type SteerRoute } from "./agent-profiles.ts";
+import type { AgentHooks, SteerRoute } from "./agent-extension.ts";
+import { clientCapabilityMeta, resolveAgentExtension } from "./agent-extensions.ts";
 import type { AgentTransport } from "./agent-transport.ts";
 
 const encoder = new TextEncoder();
@@ -26,24 +29,29 @@ export type AgentEvent =
   | { type: "current_mode"; modeId: string }
   | { type: "available_commands"; commands: AvailableCommand[] }
   | { type: "session_info"; title: string }
-  | { type: "usage"; used: number; size: number }
+  /** The parts of the usage that changed; the others keep their last value. */
+  | { type: "usage"; usage: UsageInfo }
   /**
-   * A cursor `session/fork` accepts. Announced as a prompt is taken in, it lies just before that
-   * prompt: anchored `before` it, or, since ACP v1 does not echo the client's prompt, `after` the
-   * entity before it.
+   * A point `session/fork` accepts, announced as a prompt is taken in, just before that prompt: an
+   * ACP cursor anchored `before` it or, since ACP v1 does not echo the client's prompt, `after`
+   * the entity before it; or the agent's last message before it.
    */
-  | { type: "rewind_point"; point: RewindPoint };
+  | { type: "rewind_point"; point: RewindPoint }
+  /** The agent replaced its history with a summary; earlier rewind points no longer fork. */
+  | { type: "compacted" };
 
 /**
- * Where `session/fork` cuts an ACP session: before the cursor `cursorId`, or the whole session
- * without one. A cursor stays valid on its own session after BotDepot moves on.
+ * Where `session/fork` cuts an ACP session: at `cursorId`, or the whole session without one.
+ * `cursorId` is opaque outside the adapter: an ACP cursor id, or for agents that fork by message
+ * (`AgentHooks.forkParams`) the id of the last message to keep. It stays valid on its own session
+ * after BotDepot moves on.
  */
 export interface ForkPoint {
   acpSessionId: string;
   cursorId?: string;
 }
 
-/** A fork point at a cursor just before a user message, which `forkAt()` rewinds to. */
+/** A fork point just before a user message, which `forkAt()` rewinds to. */
 export type RewindPoint = Required<ForkPoint>;
 
 export interface AgentPermissionPrompt {
@@ -51,10 +59,12 @@ export interface AgentPermissionPrompt {
   kind?: string;
   rawInput?: unknown;
   options: PermissionOption[];
+  /** Where an "always" answer can be remembered, when the agent lets the user choose. */
+  scopes?: PermissionScope[];
 }
 
 export type PermissionDecision =
-  | { outcome: "selected"; optionId: string }
+  | { outcome: "selected"; optionId: string; scope?: PermissionScope }
   | { outcome: "cancelled" };
 
 export interface AgentAdapterCallbacks {
@@ -99,6 +109,8 @@ export interface AgentAdapter {
    * refuses it. The agent does not echo the message, so the caller adds it to the timeline.
    */
   steer(text: string): Promise<SteerOutcome>;
+  /** Summarize the conversation to free context. Call only when `features.canCompact`. */
+  compact(): Promise<void>;
   cancel(): Promise<void>;
   setConfigOption(configId: string, value: string): Promise<void>;
   close(): void;
@@ -174,6 +186,8 @@ export async function connectAcpAgent(
   /** A session being reopened with `session/load`; its history replay is dropped. */
   let replayingSessionId: string | undefined;
   const cursors = new CursorTracker();
+  /** Set once `initialize` has answered; no session updates arrive before that. */
+  let hooks: AgentHooks = { orientation: "first-prompt" };
 
   const app = acp
     .client({ name: "botdepot" })
@@ -181,12 +195,17 @@ export async function connectAcpAgent(
       if (retiredSessionIds.has(params.sessionId) || params.sessionId === replayingSessionId)
         return;
       const { update } = params;
+      const extended = hooks.sessionUpdate?.(params.sessionId, update);
+      if (extended) {
+        for (const event of extended) callbacks.onEvent(event);
+        return;
+      }
       if (update.sessionUpdate === "cursor_update") {
         const point = cursors.update(params.sessionId, update);
         if (point) callbacks.onEvent({ type: "rewind_point", point });
         return;
       }
-      const event = normalizeSessionUpdate(update);
+      const event = normalizeSessionUpdate(update, hooks);
       if (event) callbacks.onEvent(event);
     })
     .onRequest(acp.methods.client.session.requestPermission, async ({ params }) => {
@@ -199,8 +218,16 @@ export async function connectAcpAgent(
           name: o.name,
           kind: o.kind,
         })),
+        ...hooks.permissionPrompt?.(params),
       });
-      return { outcome: decision };
+      const meta = hooks.permissionResponseMeta?.(decision);
+      return {
+        outcome:
+          decision.outcome === "selected"
+            ? { outcome: "selected" as const, optionId: decision.optionId }
+            : { outcome: "cancelled" as const },
+        ...(meta ? { _meta: meta } : {}),
+      };
     });
 
   const conn = app.connect(stream);
@@ -212,7 +239,7 @@ export async function connectAcpAgent(
     protocolVersion: acp.PROTOCOL_VERSION,
     clientInfo: { name: "botdepot", version: "0.1.0" },
     // `session.cursors` asks for `cursor_update`, which marks where `session/fork` can cut.
-    clientCapabilities: { session: { cursors: {} } },
+    clientCapabilities: { session: { cursors: {} }, _meta: clientCapabilityMeta() },
   });
 
   // `title` is ACP's display name (Claude Code: "Claude Agent"); `name` may be a package name.
@@ -221,23 +248,26 @@ export async function connectAcpAgent(
     (initRes.agentCapabilities as { mcpCapabilities?: { http?: boolean } } | undefined)
       ?.mcpCapabilities?.http,
   );
-  const profile = resolveAgentProfile(initRes, opts.command);
+  hooks = resolveAgentExtension(initRes).open(initRes, {
+    request: (method, params) => conn.agent.request(method, params),
+  });
   const steerRoute: SteerRoute | undefined = (
     initRes._meta as { steering?: { supported?: boolean } } | undefined
   )?.steering?.supported
     ? "steering-ext"
-    : profile.steer;
+    : hooks.steer;
   const features: AgentFeatures = {
     canSteer: steerRoute !== undefined,
     canRestore: Boolean(
       initRes.agentCapabilities?.sessionCapabilities?.resume ||
         initRes.agentCapabilities?.loadSession,
     ),
+    canCompact: hooks.compact !== undefined,
   };
 
   const sessionNewMeta =
-    opts.orientationPrompt && profile.orientation === "meta" && profile.sessionNewMeta
-      ? profile.sessionNewMeta(opts.orientationPrompt)
+    opts.orientationPrompt && hooks.orientation === "meta" && hooks.sessionNewMeta
+      ? hooks.sessionNewMeta(opts.orientationPrompt)
       : undefined;
   const pendingOrientation =
     opts.orientationPrompt && !sessionNewMeta ? opts.orientationPrompt : undefined;
@@ -255,7 +285,11 @@ export async function connectAcpAgent(
     }
     return conn.agent.request(acp.methods.agent.session.fork, {
       sessionId: point.acpSessionId,
-      ...(point.cursorId ? { cursorId: point.cursorId } : {}),
+      ...(hooks.forkParams
+        ? hooks.forkParams(point)
+        : point.cursorId
+          ? { cursorId: point.cursorId }
+          : {}),
       cwd: opts.cwd,
       mcpServers: mcpServers(),
     });
@@ -273,13 +307,11 @@ export async function connectAcpAgent(
     if (initRes.agentCapabilities?.loadSession) {
       replayingSessionId = sessionId;
       try {
-        // Kiro extensions: `noReplay` skips the replay, `requireExisting` refuses an unknown id
-        // instead of creating an empty session. Other agents ignore them; their replay is dropped.
         return await conn.agent.request(acp.methods.agent.session.load, {
           sessionId,
           cwd: opts.cwd,
           mcpServers: mcpServers(),
-          _meta: { kiro: { noReplay: true, requireExisting: true } },
+          ...(hooks.reopenMeta ? { _meta: hooks.reopenMeta } : {}),
         });
       } finally {
         replayingSessionId = undefined;
@@ -325,13 +357,14 @@ export async function connectAcpAgent(
     agentName,
     features,
     steerRoute,
-    initialConfigOptions: extractInitialConfigOptions(setup),
+    initialConfigOptions: extractInitialConfigOptions(setup, hooks),
     // A reopened session already received the orientation; `newSession()` sends it again.
     orientationPrompt: pendingOrientation,
     orientationPending: restore?.kind !== "restored" && restore?.kind !== "forked",
     restore,
     openSession,
     forkSession,
+    hooks,
     canClose: Boolean(initRes.agentCapabilities?.sessionCapabilities?.close),
     retiredSessionIds,
     callbacks,
@@ -353,6 +386,8 @@ interface AcpV1AdapterInit {
   restore?: RestoreOutcome;
   openSession: () => Promise<acp.NewSessionResponse>;
   forkSession: (point: ForkPoint) => Promise<acp.ForkSessionResponse>;
+  /** The extension's hooks: compaction and config option fixes. */
+  hooks: AgentHooks;
   canClose: boolean;
   retiredSessionIds: Set<string>;
   callbacks: AgentAdapterCallbacks;
@@ -371,6 +406,7 @@ class AcpV1Adapter implements AgentAdapter {
   private readonly orientationPrompt?: string;
   private readonly openSession: () => Promise<acp.NewSessionResponse>;
   private readonly forkSession: (point: ForkPoint) => Promise<acp.ForkSessionResponse>;
+  private readonly hooks: AgentHooks;
   private readonly canClose: boolean;
   private readonly retiredSessionIds: Set<string>;
   private readonly steerRoute: SteerRoute | undefined;
@@ -394,6 +430,7 @@ class AcpV1Adapter implements AgentAdapter {
     this.restore = init.restore;
     this.openSession = init.openSession;
     this.forkSession = init.forkSession;
+    this.hooks = init.hooks;
     this.canClose = init.canClose;
     this.retiredSessionIds = init.retiredSessionIds;
     this.callbacks = init.callbacks;
@@ -402,14 +439,14 @@ class AcpV1Adapter implements AgentAdapter {
   async newSession(): Promise<ConfigOption[]> {
     const res = await this.replaceSession(this.openSession);
     this.pendingOrientation = this.orientationPrompt;
-    return extractInitialConfigOptions(res);
+    return extractInitialConfigOptions(res, this.hooks);
   }
 
   async forkAt(point: RewindPoint): Promise<ConfigOption[]> {
     // The fork keeps the history before the cursor, which already holds the orientation.
     const res = await this.replaceSession(() => this.forkSession(point));
     this.pendingOrientation = undefined;
-    return extractInitialConfigOptions(res);
+    return extractInitialConfigOptions(res, this.hooks);
   }
 
   /** Switch to the session `open` returns, dropping the old one's late updates and closing it. */
@@ -494,6 +531,11 @@ class AcpV1Adapter implements AgentAdapter {
     }
   }
 
+  async compact(): Promise<void> {
+    if (!this.hooks.compact) throw new Error("the agent does not support compaction");
+    await this.hooks.compact(this.currentAcpSessionId);
+  }
+
   async cancel(): Promise<void> {
     this.cancelling = true;
     try {
@@ -515,7 +557,7 @@ class AcpV1Adapter implements AgentAdapter {
       if (res.configOptions) {
         this.callbacks.onEvent({
           type: "config_options",
-          configOptions: normalizeConfigOptions(res.configOptions),
+          configOptions: normalizeConfigOptions(res.configOptions, this.hooks),
         });
       }
     } catch (err) {
@@ -566,7 +608,7 @@ class CursorTracker {
   }
 }
 
-function normalizeSessionUpdate(update: acp.SessionUpdate): AgentEvent | null {
+function normalizeSessionUpdate(update: acp.SessionUpdate, hooks: AgentHooks): AgentEvent | null {
   switch (update.sessionUpdate) {
     case "agent_message_chunk": {
       const text = extractTextContent(update.content);
@@ -588,6 +630,7 @@ function normalizeSessionUpdate(update: acp.SessionUpdate): AgentEvent | null {
           rawOutput: update.rawOutput,
           content: normalizeToolCallContent(update.content),
           locations: update.locations?.map((l) => ({ path: l.path, line: l.line ?? undefined })),
+          ...hooks.toolCall?.(update._meta),
         },
       };
     case "tool_call_update":
@@ -613,6 +656,7 @@ function normalizeSessionUpdate(update: acp.SessionUpdate): AgentEvent | null {
                 })),
               }
             : {}),
+          ...hooks.toolCall?.(update._meta),
         },
       };
     case "plan":
@@ -647,7 +691,7 @@ function normalizeSessionUpdate(update: acp.SessionUpdate): AgentEvent | null {
     case "config_option_update":
       return {
         type: "config_options",
-        configOptions: normalizeConfigOptions(update.configOptions ?? []),
+        configOptions: normalizeConfigOptions(update.configOptions ?? [], hooks),
       };
     case "current_mode_update":
       return { type: "current_mode", modeId: update.currentModeId };
@@ -664,7 +708,16 @@ function normalizeSessionUpdate(update: acp.SessionUpdate): AgentEvent | null {
       return update.title ? { type: "session_info", title: update.title } : null;
     case "usage_update":
       if (typeof update.used === "number" && typeof update.size === "number") {
-        return { type: "usage", used: update.used, size: update.size };
+        const { used, size } = update;
+        return {
+          type: "usage",
+          usage: {
+            context: { share: size > 0 ? used / size : 0, used, size },
+            ...(update.cost
+              ? { cost: { amount: update.cost.amount, unit: update.cost.currency } }
+              : {}),
+          },
+        };
       }
       return null;
     default:
@@ -752,9 +805,9 @@ function extractTextContent(content: acp.ContentBlock | undefined): string {
 /** The fields `session/new`, `session/resume`, and `session/load` responses share. */
 type SessionSetupResponse = Pick<acp.NewSessionResponse, "configOptions" | "modes">;
 
-function extractInitialConfigOptions(res: SessionSetupResponse): ConfigOption[] {
+function extractInitialConfigOptions(res: SessionSetupResponse, hooks: AgentHooks): ConfigOption[] {
   if (res.configOptions && res.configOptions.length > 0) {
-    return normalizeConfigOptions(res.configOptions);
+    return normalizeConfigOptions(res.configOptions, hooks);
   }
   if (res.modes?.availableModes?.length) {
     return [
@@ -774,7 +827,8 @@ function extractInitialConfigOptions(res: SessionSetupResponse): ConfigOption[] 
   return [];
 }
 
-function normalizeConfigOptions(raw: acp.SessionConfigOption[]): ConfigOption[] {
+/** BotDepot's select options from ACP's, choice groups kept, with the extension's fixes applied. */
+function normalizeConfigOptions(raw: acp.SessionConfigOption[], hooks: AgentHooks): ConfigOption[] {
   const result: ConfigOption[] = [];
   for (const opt of raw) {
     if (opt.type !== "select") continue;
@@ -784,6 +838,7 @@ function normalizeConfigOptions(raw: acp.SessionConfigOption[]): ConfigOption[] 
             value: o.value,
             name: o.name,
             description: o.description ?? undefined,
+            group: entry.name,
           }))
         : [
             {
@@ -801,5 +856,5 @@ function normalizeConfigOptions(raw: acp.SessionConfigOption[]): ConfigOption[] 
       options: choices,
     });
   }
-  return result;
+  return hooks.configOptions ? hooks.configOptions(result) : result;
 }

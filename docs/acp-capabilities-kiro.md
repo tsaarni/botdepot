@@ -26,9 +26,9 @@ What Kiro CLI's ACP server supports, for BotDepot as an ACP client. Launch: `bot
 | Steering | Yes: `_session/steer`, or a second text-only `session/prompt` during a turn. Reported with `session_info_update` `_meta.kiro.kind` `steering_queued` / `steering_injected` / `steering_cleared` |
 | Usage | No `usage_update`; `session_info_update` kinds `context_usage` (percent) and `session_usage` (credits) |
 | Plans | No `plan` updates |
-| Modes | `vibe` (default), `spec`, `quick-spec`, `bug-fix`, `plan`, `autonomous`, `default-v2`, custom agents |
-| Permissions | `allow_once`, `allow_always`, `reject_once`, `reject_always`, plus `_meta.kiro.consent` scopes |
-| MCP | Client stdio, http, sse servers; `_kiro/mcp/status` notifications |
+| Modes | `vibe` (built-in default), `spec`, `quick-spec`, `bug-fix`, `plan`, `autonomous`, `default-v2`, custom agents; a new session starts in the user's `chat.defaultAgent` (§9) |
+| Permissions | `allow_once`, `allow_always`, `reject_once`, `reject_always`, plus `_meta.kiro.consent` scopes (session, workspace, user); Approve for me with the `approveForMeOption` opt-in and `KIRO_TRUST_CLASSIFIER_MODE=enforce`; `autopilot` only skips the file-change review (§9) |
+| MCP | Client stdio, http, sse servers; `_kiro/mcp/status` notifications; a custom agent's `tools` list hides client servers it does not name (§9) |
 
 ## 0. Corrections to the migration doc
 
@@ -203,7 +203,7 @@ Brief shapes:
 ### session/new (@17753311)
 Params read [C]:
 - `cwd` (absolute), `additionalDirectories`, `mcpServers`.
-- `_meta.kiro` schema (`Aee` @17636132): `modeId` (default `"vibe"`), `modelId`, `effortLevel`, `overrideSessionId`, `shellType`, `idempotent` (create-or-load), `noReplay`, `settings`, `workflow`, `repositories`, `kiroInstanceId`, `kiroSessionId`, `firstMessageWaitMs`, `replayLimit`, `filter.workflowSessions`, `introspectArtifactsPath`, `steering[{name,inclusion,fileMatchPattern,content}]`, `customAgents[]`, `createdReason`, `titleSetByUser`, `isEmptyWorkspace`, `policyPreset[]`, `language`, `nonInteractive`, `shellEnvironment`, `autoCompactionThreshold`, `sessionSource`, `executionTarget`.
+- `_meta.kiro` schema (`Aee` @17636132): `modeId` (default `"vibe"`; [L] without it, `kiro-cli acp` starts in the user's `chat.defaultAgent`), `modelId`, `effortLevel`, `overrideSessionId`, `shellType`, `idempotent` (create-or-load), `noReplay`, `settings`, `workflow`, `repositories`, `kiroInstanceId`, `kiroSessionId`, `firstMessageWaitMs`, `replayLimit`, `filter.workflowSessions`, `introspectArtifactsPath`, `steering[{name,inclusion,fileMatchPattern,content}]`, `customAgents[]`, `createdReason`, `titleSetByUser`, `isEmptyWorkspace`, `policyPreset[]`, `language`, `nonInteractive`, `shellEnvironment`, `autoCompactionThreshold`, `sessionSource`, `executionTarget`.
 - Errors: a duplicate id with exclusive create gives `InvalidClientError -32600 "Session already exists"`.
 
 Response [C] (@17766483):
@@ -227,12 +227,12 @@ configOption ids (`buildConfigOptions` @17631458; all `type:"select"`):
 | `effortLevel` | thought_level | low/medium/high/xhigh/max (model-dependent) |
 | `thinking` | thinking | on/off (if toggleable) |
 | `memoryReflection` | — | on/off (when memory is configured) |
-| `autopilot` | — | on (Autopilot) / off (Supervised) |
+| `autopilot` | — | on (Autopilot) / off (Supervised); off adds a "Review changes" request after file changes, tool permissions are unaffected (§9) |
 | `workflowLaunch` | — | when-asked/large-tasks/delegate-all (when offered) |
 | session messaging setting | — | on/off |
 | `codeReviewLaunch` | — | when-asked/before-pr/autofix |
 | `contentCollection` | — | enabled/disabled |
-| `approveForMe` | — | files/on/off (only if client `approveForMeOption`) |
+| `approveForMe` | — | files/on/off (only with client `approveForMeOption` and `KIRO_TRUST_CLASSIFIER_MODE=enforce`) |
 
 `_kiro/config/template` also returns `outputStyle` (category output_style, `_meta.kiro.promptScoped`): default/proactive/concise/explanatory/learning. `set_config_option` additionally accepts sandbox ids (`sandbox`, `sandboxNetworkMode`, `sandboxFsMode`, `mcpSandboxing`) and `_meta.kiro.mcpServers`, which replaces the client MCP set. The response is `{configOptions}`, and KAS broadcasts `config_option_update`.
 
@@ -470,3 +470,85 @@ Not listed in `extensionMethods`, but handled.
 - `session/cancel` clears unread user steers and emits `steering_cleared{messageIds}`. Unread workflow and job notifications are kept and re-woken.
 - If persisting a steer fails before it is read, the steer is withdrawn and `steering_cleared` is emitted.
 - Steering in subagents: injected steers may be forwarded to the parent (`forwardToParent`).
+
+---
+
+## 9. Observed live (logged in, Kiro CLI 3.7.1, 2026-11-30) [L]
+
+Probed with a plain ACP client and through BotDepot, on `claude-haiku-5.5`. **[L]** = observed live.
+
+- `initialize` with `clientCapabilities._meta.kiro.approveForMeOption: true` adds config option `approveForMe` (see "Modes, permissions and MCP tools" below). `autopilot` (`on` Autopilot / `off` Supervised) is offered either way.
+- `sessionCapabilities.fork` is `{ _meta: { kiro: { messageId: true } } }`; `_kiro/session/compact` is in `extensionMethods`.
+- Each prompt gets `session_info_update` `user_message_id_assigned{userMessageId}` first, and `turn_end{messageId:"<executionId>-turn-end"}` last.
+- `session/fork` with `_meta.kiro.messageId`:
+  - keeps that message: a user message id keeps its whole turn; a `turn_end` id keeps everything through that turn.
+  - the fork can be prompted without `session/load`.
+  - the fork starts on the default model (`auto`) and effort, not the source's.
+  - after a compaction, a message id from before it fails with `-32603 Internal error`, `data.details: "Message \"…\" not found"`. Message ids after the compaction still fork.
+- `context_usage` comes as `{usagePercentage}` (percent, not a fraction), often twice in a row (with and without `breakdown`). `session_usage` comes as `credits[{usage,unit:"credit",unitPlural:"credits"}]` after each turn and is cumulative.
+- Permission request (`session/request_permission`):
+  - `toolCall` carries only `{toolCallId,status,title}`: the title is the command, and there is no `rawInput`.
+  - `_meta.kiro` has `command`, `consent{capability,resource,askType,triggeringResource,workspaceRoot,scopes:["session","workspace","user"]}`, `consentRound`, `askId`, `askKind:"tool_call_approval"`.
+- Answering `always-accept` with `_meta.kiro.consent.scope:"session"` is applied: the following `interaction_resolved` reports `consentOutcome{scope:"session",applied:true}`. Without a scope, a plain `accept` reports `{scope:"invocation",applied:false}`.
+- `_kiro/session/compact {sessionId}` returns `{success:true}` and sends `summarization_completed` and a fresh `context_usage` (`summarizationThreshold: 80`).
+
+### Modes, permissions and MCP tools [L]
+
+Probed on 2026-11-30 through BotDepot's `connectAcpAgent` and `ProcessAgentTransport`, on `claude-haiku-5.5`, in empty temporary directories, plus non-interactive `kiro-cli chat` runs.
+
+Modes:
+- `vibe` is the built-in default mode: plain chat and coding with Kiro's own system prompt, no `tools` allowlist, and no permission rules beyond Kiro's defaults. The other built-in modes (`spec`, `quick-spec`, `bug-fix`, `plan`, `autonomous`, `default-v2`) add workflows; custom agents from `~/.kiro/agents/` and `<ws>/.kiro/agents/` join the same mode list.
+- `session/new` starts in the user's `chat.defaultAgent` (`~/.kiro/settings/cli.json`), not in `vibe`: with `"chat.defaultAgent": "kiro"`, a new session reports `mode=kiro`.
+- In the terminal UI the same mode is `kiro-cli chat --agent vibe` or `--agent kiro_default` (both start; an unknown name exits with `agent "…" not found`). The UI maps the agent names `default` and `vibe` to each other. `/agent swap` switches agents in a running chat [I].
+
+`approveForMe` ("Approve for me", no category, values `files` "Follow permission files" (default), `on`, `off`):
+- KAS offers it only when its environment has `KIRO_TRUST_CLASSIFIER_MODE=enforce` [C] (`resolveClassifierMode`; `hasApproveForMeOption` also needs the client opt-in and a top-level session). `kiro-cli chat` sets the variable for its KAS child; `kiro-cli acp` does not. An agent BotDepot launches gets the option only when the variable is in its environment, for example from `config.yaml`:
+  ```yaml
+  agents:
+    kiro:
+      env:
+        KIRO_TRUST_CLASSIFIER_MODE: enforce
+  ```
+  [L] With the variable the option is offered; with it removed from the environment it is not.
+- `on` applies the `approve-for-me` preset [C]: "Let the trust classifier approve what no rule settles; allow workspace edits and read-only shell". [L] In `vibe` it let a workspace file write and `touch probe.txt && ls` run without a permission request.
+- A call the classifier approves sends no permission request; its `tool_call_update`s (not the first `tool_call`) carry `_meta.kiro.trustClassifierApproved: true`.
+- A custom agent can send unsettled actions to the classifier itself with a `capability: all, effect: evaluate` rule.
+
+`autopilot` does not decide tool permissions, despite its description "Agent executes tools without confirmation" [C][L]:
+- It sets the session's autonomy mode (`Autopilot` / `Supervised`), which decides only whether file changes wait for review.
+- [L] In `vibe` with `approveForMe: files`, a shell command and a file write each ask through `session/request_permission` (`accept`, `always-accept`, `reject`, `always-reject`), whether `autopilot` is `on` or `off`.
+- [L] `off` (Supervised) adds a second request after each file change, title "Review changes", options `accept`/`reject` only. `on` skips only that request.
+- [L] A custom agent whose permission rules allow its tools asked nothing even with `autopilot: off`.
+
+Client MCP servers and custom agents [L]:
+- A custom agent's `tools` list also filters the servers the client passes in `session/new` `mcpServers`. With a stdio server named `botdepot` exposing `get_guide`:
+  - in a custom agent whose `tools` omits `@botdepot/*`, the model does not see the tool and lists only the agent's own servers;
+  - in `vibe`, or in a custom agent with `'@botdepot/*'` in `tools`, the model calls it (tool title `@botdepot/get_guide`).
+- Each call then asks for permission unless a rule allows it:
+  ```yaml
+  tools:
+  - '@botdepot/*'
+  permissions:
+    rules:
+    - capability: mcp
+      match:
+      - botdepot/*
+      effect: allow
+  ```
+
+### How BotDepot uses it (`src/server/kiro-extension.ts`)
+| Kiro | BotDepot |
+|---|---|
+| `approveForMeOption` opt-in | `clientMeta`; the option shows in the composer's session settings when Kiro offers it (needs `KIRO_TRUST_CLASSIFIER_MODE=enforce` in `agents.kiro.env`) |
+| `thinking` config option category (not an ACP category) | `configOptions` hook maps it to `model_config`, so it shows with the model |
+| `trustClassifierApproved` | `ToolCallState.autoApproved`, an "Approved for you" icon |
+| `consent.scopes` / `consent.scope` | `PermissionRequest.scopes`, the "Remember “always” for" choice |
+| `_meta.kiro.command` | `rawInput.command` on the permission card when `rawInput` is absent |
+| `user_message_id_assigned`, `turn_end`, fork by `messageId` | Rewind points and `forkParams` |
+| `summarization_completed` | `compacted`: drop rewind points |
+| `context_usage`, `session_usage` | `UsageInfo.context.share`, `UsageInfo.cost` in credits |
+| `_kiro/session/compact` | `/compact` (`canCompact`) |
+| `noReplay`, `requireExisting` | `reopenMeta` on `session/load` |
+| `_session/steer` | steer route `steer-ext` |
+
+Not used yet: `_kiro/userInput` (without the `userInput` opt-in Kiro asks through `session/request_permission`, which BotDepot shows), `_kiro/mcp/elicitation`, jobs, checkpoints, workflows, specs, memory, the steering feedback kinds, and `_kiro/session/history`.

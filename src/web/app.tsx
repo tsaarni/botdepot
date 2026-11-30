@@ -1,6 +1,7 @@
 /** Top-level application shell: foldable sessions drawer, URL routing, and session wiring. */
 import * as stylex from "@stylexjs/stylex";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { PermissionScope } from "../protocol/ws-ui.ts";
 import { Composer } from "./chat/composer.tsx";
 import { Dock } from "./chat/dock.tsx";
 import { FileDrawer } from "./chat/file-drawer.tsx";
@@ -271,8 +272,8 @@ export function App() {
   );
 
   const handleRespondPermission = useCallback(
-    (requestId: string, optionId: string | null) => {
-      if (activeId) respondPermission(activeId, requestId, optionId);
+    (requestId: string, optionId: string | null, scope?: PermissionScope) => {
+      if (activeId) respondPermission(activeId, requestId, optionId, scope);
     },
     [activeId, respondPermission],
   );

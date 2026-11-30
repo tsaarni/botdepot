@@ -1,0 +1,203 @@
+/**
+ * Unit tests for the Kiro extension. The fixtures are shaped like what `kiro-cli acp` 3.7.1 sent in
+ * a live session (`docs/acp-capabilities-kiro.md`).
+ */
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type * as acp from "@agentclientprotocol/sdk/unstable";
+import type { ExtensionConnection } from "../../../src/server/agent-extension.ts";
+import { kiroExtension } from "../../../src/server/kiro-extension.ts";
+
+const initResponse = {
+  protocolVersion: 1,
+  agentCapabilities: {
+    loadSession: true,
+    sessionCapabilities: { list: {}, close: {}, fork: { _meta: { kiro: { messageId: true } } } },
+    _meta: { kiro: { extensionMethods: ["_kiro/session/compact", "_kiro/session/history"] } },
+  },
+} as unknown as acp.InitializeResponse;
+
+function open(
+  init = initResponse,
+  conn: ExtensionConnection = { request: async () => ({}) as never },
+) {
+  return kiroExtension.open(init, conn);
+}
+
+function info(kiro: Record<string, unknown>): acp.SessionUpdate {
+  return { sessionUpdate: "session_info_update", _meta: { kiro } } as acp.SessionUpdate;
+}
+
+describe("kiroExtension", () => {
+  it("announces a rewind point at the last message before each prompt after the first", () => {
+    const hooks = open();
+    const update = (kiro: Record<string, unknown>) => hooks.sessionUpdate?.("s1", info(kiro));
+
+    assert.deepEqual(update({ kind: "user_message_id_assigned", userMessageId: "u1" }), []);
+    assert.deepEqual(
+      update({ kind: "turn_end", messageId: "t1-turn-end", stopReason: "end_turn" }),
+      [],
+    );
+    assert.deepEqual(update({ kind: "user_message_id_assigned", userMessageId: "u2" }), [
+      { type: "rewind_point", point: { acpSessionId: "s1", cursorId: "t1-turn-end" } },
+    ]);
+    // A cancelled turn may end without `turn_end`; the fork then keeps that prompt's whole turn.
+    assert.deepEqual(update({ kind: "user_message_id_assigned", userMessageId: "u3" }), [
+      { type: "rewind_point", point: { acpSessionId: "s1", cursorId: "u2" } },
+    ]);
+    assert.deepEqual(hooks.forkParams?.({ acpSessionId: "s1", cursorId: "t1-turn-end" }), {
+      _meta: { kiro: { messageId: "t1-turn-end" } },
+    });
+    assert.deepEqual(hooks.forkParams?.({ acpSessionId: "s1" }), {});
+  });
+
+  it("does not rewind or fork by message id unless the agent advertises it", () => {
+    const init = {
+      ...initResponse,
+      agentCapabilities: { ...initResponse.agentCapabilities, sessionCapabilities: { fork: {} } },
+    } as acp.InitializeResponse;
+    const hooks = open(init);
+    hooks.sessionUpdate?.("s1", info({ kind: "user_message_id_assigned", userMessageId: "u1" }));
+    assert.deepEqual(
+      hooks.sessionUpdate?.("s1", info({ kind: "user_message_id_assigned", userMessageId: "u2" })),
+      [],
+    );
+    assert.equal(hooks.forkParams, undefined);
+  });
+
+  it("reports context usage as a share and session usage as credits", () => {
+    const hooks = open();
+    assert.deepEqual(
+      hooks.sessionUpdate?.(
+        "s1",
+        info({
+          kind: "context_usage",
+          usagePercentage: 2.3,
+          contextUsage: { usagePercentage: 2.3 },
+        }),
+      ),
+      [{ type: "usage", usage: { context: { share: 0.023 } } }],
+    );
+    assert.deepEqual(
+      hooks.sessionUpdate?.(
+        "s1",
+        info({
+          kind: "session_usage",
+          credits: [{ usage: 0.036, unit: "credit", unitPlural: "credits" }],
+        }),
+      ),
+      [{ type: "usage", usage: { cost: { amount: 0.036, unit: "credits" } } }],
+    );
+  });
+
+  it("reports a finished summary, manual or automatic, as a compaction", () => {
+    const hooks = open();
+    const update = (kiro: Record<string, unknown>) => hooks.sessionUpdate?.("s1", info(kiro));
+    update({ kind: "user_message_id_assigned", userMessageId: "u1" });
+    update({ kind: "turn_end", messageId: "t1-turn-end" });
+    assert.deepEqual(update({ kind: "summarization_completed", summarization: {} }), [
+      { type: "compacted" },
+    ]);
+    // The next prompt has no message before it that the agent still knows.
+    assert.deepEqual(update({ kind: "user_message_id_assigned", userMessageId: "u2" }), []);
+    assert.equal(hooks.sessionUpdate?.("s1", info({ kind: "summarization_started" })), undefined);
+  });
+
+  it("leaves other updates, such as titles, to standard ACP", () => {
+    const hooks = open();
+    const titled = {
+      sessionUpdate: "session_info_update",
+      title: "Run a command",
+      _meta: { kiro: { kind: "focus_update", title: "Run a command" } },
+    } as acp.SessionUpdate;
+    assert.equal(hooks.sessionUpdate?.("s1", titled), undefined);
+    assert.equal(
+      hooks.sessionUpdate?.("s1", { sessionUpdate: "agent_message_chunk" } as acp.SessionUpdate),
+      undefined,
+    );
+  });
+
+  it("marks tool calls Approve for me let through", () => {
+    const hooks = open();
+    assert.deepEqual(hooks.toolCall?.({ kiro: { trustClassifierApproved: true } }), {
+      autoApproved: true,
+    });
+    assert.deepEqual(hooks.toolCall?.({ kiro: { toolOrigin: "default" } }), {});
+  });
+
+  it("offers the consent scopes and the command of a permission request, and sends the chosen scope", () => {
+    const hooks = open();
+    const params = {
+      sessionId: "s1",
+      toolCall: { toolCallId: "c1", status: "pending", title: "touch a.txt" },
+      options: [],
+      _meta: {
+        kiro: {
+          command: "touch a.txt",
+          consent: {
+            capability: "shell",
+            scopes: ["session", "launching-session", "workspace", "user"],
+          },
+        },
+      },
+    } as unknown as acp.RequestPermissionRequest;
+    assert.deepEqual(hooks.permissionPrompt?.(params), {
+      scopes: ["session", "workspace", "user"],
+      rawInput: { command: "touch a.txt" },
+    });
+    assert.deepEqual(
+      hooks.permissionResponseMeta?.({
+        outcome: "selected",
+        optionId: "always-accept",
+        scope: "workspace",
+      }),
+      { kiro: { consent: { scope: "workspace" } } },
+    );
+    assert.equal(
+      hooks.permissionResponseMeta?.({ outcome: "selected", optionId: "accept" }),
+      undefined,
+    );
+  });
+
+  it("compacts with `_kiro/session/compact` and reports a busy agent", async () => {
+    const sent: Array<[string, unknown]> = [];
+    let success = true;
+    const hooks = open(initResponse, {
+      request: async (method, params) => {
+        sent.push([method, params]);
+        return { success } as never;
+      },
+    });
+    await hooks.compact?.("s1");
+    assert.deepEqual(sent, [["_kiro/session/compact", { sessionId: "s1" }]]);
+    success = false;
+    await assert.rejects(() => hooks.compact?.("s1") ?? Promise.resolve(), /busy/);
+
+    const without = open({
+      ...initResponse,
+      agentCapabilities: { ...initResponse.agentCapabilities, _meta: { kiro: {} } },
+    } as acp.InitializeResponse);
+    assert.equal(without.compact, undefined);
+  });
+
+  it("reopens without replay and refuses unknown sessions", () => {
+    assert.deepEqual(open().reopenMeta, { kiro: { noReplay: true, requireExisting: true } });
+    assert.equal(open().steer, "steer-ext");
+  });
+
+  it("files Kiro's non-standard `thinking` category under `model_config`", () => {
+    const options = [
+      { id: "thinking", name: "Thinking", category: "thinking", currentValue: "on", options: [] },
+      { id: "autopilot", name: "Autopilot", currentValue: "on", options: [] },
+    ];
+    assert.deepEqual(
+      open()
+        .configOptions?.(options)
+        .map((o) => [o.id, o.category]),
+      [
+        ["thinking", "model_config"],
+        ["autopilot", undefined],
+      ],
+    );
+  });
+});

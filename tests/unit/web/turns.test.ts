@@ -1,7 +1,7 @@
 /** Unit tests for pure timeline-to-turn grouping and tool display titles. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { TimelineItem } from "../../../src/protocol/ws-ui.ts";
+import type { TimelineItem, ToolCallState } from "../../../src/protocol/ws-ui.ts";
 import {
   commandOf,
   formatRelative,
@@ -9,7 +9,11 @@ import {
   groupStepEntries,
   groupTimelineIntoTurns,
   messageTimeLabel,
+  segmentSteps,
   stabilizeTurns,
+  summarizeToolCalls,
+  type ToolCallTimelineItem,
+  toolCallsElapsedMs,
   toolDisplayTitle,
 } from "../../../src/web/turns.ts";
 
@@ -75,6 +79,71 @@ describe("groupTimelineIntoTurns", () => {
       }),
       "Diagram guide lookup",
     );
+  });
+});
+
+describe("segmentSteps", () => {
+  const tool = (
+    id: string,
+    kind: string,
+    extra: Partial<ToolCallState> = {},
+  ): ToolCallTimelineItem => ({
+    kind: "tool_call",
+    id,
+    toolCall: { toolCallId: id, title: `Tool ${id}`, kind, status: "completed", ...extra },
+    timestamp: 0,
+  });
+
+  it("starts a segment at each thought or narration and attaches the tool calls after it", () => {
+    const steps: TimelineItem[] = [
+      tool("t0", "read"),
+      { kind: "agent_thought", id: "th1", text: "plan", timestamp: 0 },
+      tool("t1", "read"),
+      tool("t2", "edit"),
+      { kind: "agent_message", id: "m1", text: "   ", timestamp: 0 },
+      { kind: "agent_message", id: "m2", text: "Now the tests.", timestamp: 0 },
+      { kind: "agent_thought", id: "th2", text: "check", timestamp: 0 },
+      tool("t3", "execute"),
+    ];
+    const segments = segmentSteps(steps);
+    assert.deepEqual(
+      segments.map((s) => [s.lead?.id, s.tools.map((t) => t.id)]),
+      [
+        [undefined, ["t0"]],
+        ["th1", ["t1", "t2"]],
+        ["m2", []],
+        ["th2", ["t3"]],
+      ],
+    );
+  });
+
+  it("summarizes tool calls by kind in order of first use, counting distinct files", () => {
+    const at = (path: string) => ({ locations: [{ path }] });
+    const tools = [
+      tool("1", "edit", at("a.ts")),
+      tool("2", "execute"),
+      tool("3", "edit", at("a.ts")),
+      tool("4", "edit", at("b.ts")),
+      tool("5", "search"),
+      tool("6", "execute"),
+      tool("7", "think"),
+      tool("8", "read"),
+    ];
+    assert.equal(
+      summarizeToolCalls(tools),
+      "Edited 2 files, ran 2 commands, searched once, used 1 tool, read 1 file",
+    );
+  });
+
+  it("measures tool calls from the first start to the last end", () => {
+    assert.equal(
+      toolCallsElapsedMs([
+        tool("1", "read", { startedAt: 2000, completedAt: 3000 }),
+        tool("2", "read", { startedAt: 1000, completedAt: 4500 }),
+      ]),
+      3500,
+    );
+    assert.equal(toolCallsElapsedMs([tool("1", "read")]), undefined);
   });
 });
 

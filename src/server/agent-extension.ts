@@ -1,0 +1,80 @@
+/**
+ * The seams where agent-specific behavior plugs into the ACP adapter. An `AgentExtension` turns an
+ * agent's vendor extensions (`_meta.<vendor>`, `_<vendor>/*` methods) into BotDepot's own events and
+ * types, so `Session` and the browser never see vendor names. Facts cite
+ * `docs/acp-capabilities-<agent>.md`.
+ */
+import type * as acp from "@agentclientprotocol/sdk/unstable";
+import type { ConfigOption, ToolCallState } from "../protocol/ws-ui.ts";
+import type {
+  AgentEvent,
+  AgentPermissionPrompt,
+  ForkPoint,
+  PermissionDecision,
+} from "./agent-adapter.ts";
+
+/**
+ * How a message reaches a running turn: `_session/steering` (advertised by `_meta.steering`),
+ * Kiro's `_session/steer`, or a second `session/prompt` that the agent folds into the turn.
+ */
+export type SteerRoute = "steering-ext" | "steer-ext" | "concurrent-prompt";
+
+/** Requests an extension sends to the agent over the adapter's connection. */
+export interface ExtensionConnection {
+  request<T>(method: string, params: Record<string, unknown>): Promise<T>;
+}
+
+/** One agent's extension, picked once per connection from the `initialize` response. */
+export interface AgentExtension {
+  /** Stable identifier, for logs and tests. */
+  readonly id: string;
+  /**
+   * `clientCapabilities._meta` opt-ins. They are sent to every agent, because the agent is known
+   * only after `initialize`; agents ignore `_meta` keys they do not know. Declare only what
+   * `open()`'s hooks handle.
+   */
+  readonly clientMeta?: Record<string, unknown>;
+  /** True when the `initialize` response shows this agent, by capability shape, not by name. */
+  match(init: acp.InitializeResponse): boolean;
+  /** The hooks for one connection; they may keep per-connection state. */
+  open(init: acp.InitializeResponse, conn: ExtensionConnection): AgentHooks;
+}
+
+/**
+ * What an extension changes. Every hook is optional; standard ACP handling applies where a hook is
+ * absent or returns `undefined`.
+ */
+export interface AgentHooks {
+  /** How the orientation reaches the agent: in `session/new` `_meta`, or before the first prompt. */
+  readonly orientation: "meta" | "first-prompt";
+  /** The `session/new` `_meta` that carries the orientation, when `orientation` is `"meta"`. */
+  sessionNewMeta?(orientationPrompt: string): Record<string, unknown>;
+  /** `session/load` `_meta` for reopening a session whose transcript BotDepot already has. */
+  readonly reopenMeta?: Record<string, unknown>;
+  /** Steering the agent supports without advertising it. */
+  readonly steer?: SteerRoute;
+  /**
+   * The `session/fork` params that cut at `point`, for agents that fork by their own position ids
+   * instead of ACP cursors. Replaces the standard `cursorId` param.
+   */
+  forkParams?(point: ForkPoint): Partial<acp.ForkSessionRequest>;
+  /** Summarize the conversation to free context; present when the agent can. */
+  compact?(acpSessionId: string): Promise<void>;
+  /** Translate a `session/update` the extension understands; `undefined` leaves it to ACP. */
+  sessionUpdate?(acpSessionId: string, update: acp.SessionUpdate): AgentEvent[] | undefined;
+  /** Fields read from a `tool_call` or `tool_call_update` `_meta`. */
+  toolCall?(meta: unknown): Partial<ToolCallState>;
+  /** Fields read from a `session/request_permission` request. */
+  permissionPrompt?(params: acp.RequestPermissionRequest): Partial<AgentPermissionPrompt>;
+  /** `_meta` for the permission response that carries `decision`. */
+  permissionResponseMeta?(decision: PermissionDecision): Record<string, unknown> | undefined;
+  /** Fix the agent's config options, such as a non-standard `category`, before BotDepot places them. */
+  configOptions?(options: ConfigOption[]): ConfigOption[];
+}
+
+/** The fields of `value` when it is a plain object, else undefined. */
+export function record(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}

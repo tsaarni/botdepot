@@ -1,8 +1,11 @@
-/** Foldable per-turn work steps: quoted thoughts within reading measure, tool cards in wide track. */
+/**
+ * A turn's work steps: each thought and narration stays visible, and the tool calls after it fold
+ * under a one-line summary of what they did. Tool cards widen into the breakout track.
+ */
 import * as stylex from "@stylexjs/stylex";
-import { memo, useEffect, useMemo, useState } from "react";
-import type { TimelineItem } from "../../protocol/ws-ui.ts";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Disclosure } from "../controls/disclosure.tsx";
+import { focus } from "../style/focus.ts";
 import {
   duration,
   fontSize,
@@ -17,75 +20,176 @@ import {
   formatDuration,
   formatToolGroupSummary,
   groupStepEntries,
+  type StepSegment,
+  segmentSteps,
+  summarizeToolCalls,
   type ToolCallTimelineItem,
   type Turn,
+  toolCallsElapsedMs,
+  toolDisplayTitle,
 } from "../turns.ts";
 import { ToolCard } from "./tool-card.tsx";
 
-/** A turn's folded work steps under a one-line summary. */
+/** A turn's thoughts and narration with their folded tool calls, and a live status while it runs. */
 export const TurnSteps = memo(function TurnSteps({ turn }: { turn: Turn }) {
+  const segments = useMemo(() => segmentSteps(turn.steps), [turn.steps]);
+  /** A turn that ended on a failure with no reply opens its tool calls, so the error is in view. */
+  const openFailures = !turn.isActive && !turn.finalMessage && turn.stats.failedToolCount > 0;
+  /** A running tool call shows its own live summary, so the turn's status line would repeat it. */
+  const toolRunning = turn.steps.some(
+    (s) =>
+      s.kind === "tool_call" &&
+      (s.toolCall.status === "in_progress" || s.toolCall.status === "pending"),
+  );
+
+  return (
+    <div {...stylex.props(styles.steps)}>
+      {segments.map((segment) => (
+        <Segment key={segment.id} segment={segment} openFailures={openFailures} />
+      ))}
+      {turn.isActive && !toolRunning && <LiveStatus turn={turn} />}
+    </div>
+  );
+});
+
+const Segment = memo(function Segment({
+  segment,
+  openFailures,
+}: {
+  segment: StepSegment;
+  openFailures: boolean;
+}) {
+  const { lead, tools } = segment;
+  const marker = lead?.kind === "agent_message" ? "narration" : lead ? "thought" : "tools";
+  return (
+    <div {...stylex.props(styles.segment)}>
+      <Marker kind={marker} />
+      <div {...stylex.props(styles.segmentBody)}>
+        {lead?.kind === "agent_thought" && <Thought text={lead.text.trim()} />}
+        {lead?.kind === "agent_message" && (
+          <div {...stylex.props(styles.narration)}>{lead.text.trim()}</div>
+        )}
+        {tools.length > 0 && <ToolRun tools={tools} openFailures={openFailures} />}
+      </div>
+    </div>
+  );
+});
+
+/**
+ * A segment's mark on the rail, centered on its first line: a filled dot for narration, a hollow
+ * ring for a thought, a small dot for tool calls with no text before them, and a pulsing dot for
+ * the live status. Shape, not color, tells them apart.
+ */
+function Marker({ kind }: { kind: "narration" | "thought" | "tools" | "live" }) {
+  return (
+    <span
+      aria-hidden="true"
+      {...stylex.props(styles.markerSlot, (kind === "tools" || kind === "live") && styles.slotTool)}
+    >
+      <span
+        {...stylex.props(
+          styles.marker,
+          kind === "narration" && styles.markerNarration,
+          kind === "thought" && styles.markerThought,
+          kind === "tools" && styles.markerTools,
+          kind === "live" && styles.liveDot,
+        )}
+      />
+    </span>
+  );
+}
+
+/** A quoted thought, clamped to a few lines until the user asks for the rest. */
+function Thought({ text }: { text: string }) {
+  const ref = useRef<HTMLQuoteElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a clamped box keeps its size as text streams in, so measure again on every text change.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || expanded) return;
+    const measure = () => setOverflows(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [text, expanded]);
+
+  return (
+    <div {...stylex.props(styles.thought)}>
+      <blockquote ref={ref} {...stylex.props(styles.thoughtQuote, !expanded && styles.clamped)}>
+        {text}
+      </blockquote>
+      {(overflows || expanded) && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+          {...stylex.props(styles.moreButton, focus.ring)}
+        >
+          {expanded ? "Show less" : "Show more"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** The tool calls after one thought or narration, folded under what they did. */
+function ToolRun({
+  tools,
+  openFailures,
+}: {
+  tools: ToolCallTimelineItem[];
+  openFailures: boolean;
+}) {
+  const running = tools.find(
+    (t) => t.toolCall.status === "in_progress" || t.toolCall.status === "pending",
+  );
+  const failedCount = tools.filter((t) => t.toolCall.status === "failed").length;
   const [userExpanded, setUserExpanded] = useState<boolean | null>(null);
-  const [now, setNow] = useState(() => Date.now());
+  const expanded = userExpanded ?? (openFailures && failedCount > 0);
+  const groups = useMemo(() => groupStepEntries(tools), [tools]);
 
-  useEffect(() => {
-    if (!turn.isActive) return;
-    const id = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, [turn.isActive]);
-
-  const unrecoveredFailure = !turn.isActive && !turn.finalMessage && turn.stats.failedToolCount > 0;
-  const expanded = userExpanded ?? unrecoveredFailure;
-
-  const { toolCount, failedToolCount, thoughtCount, startTs, endTs, activeLabel } = turn.stats;
-  const elapsedMs =
-    turn.isActive && startTs
-      ? Math.max(0, now - startTs)
-      : startTs && endTs && endTs > startTs
-        ? endTs - startTs
-        : undefined;
-
-  const summaryText = buildSummaryText({
-    isActive: turn.isActive,
-    activeLabel,
-    toolCount,
-    failedToolCount,
-    thoughtCount,
-    elapsedMs,
-  });
-
-  const canExpand = turn.steps.length > 0;
-  const groupedSteps = useMemo(() => groupStepEntries(turn.steps), [turn.steps]);
+  const label = running
+    ? toolDisplayTitle(running.toolCall)
+    : tools.length === 1
+      ? toolDisplayTitle(tools[0].toolCall)
+      : summarizeToolCalls(tools);
+  const elapsedMs = running ? undefined : toolCallsElapsedMs(tools);
+  const elapsed = elapsedMs !== undefined && elapsedMs >= 1000 ? formatDuration(elapsedMs) : "";
 
   return (
     <Disclosure
       variant="inline"
       expanded={expanded}
       onExpandedChange={setUserExpanded}
-      disabled={!canExpand}
-      leading={
-        turn.isActive ? <span {...stylex.props(styles.liveDot)} aria-hidden="true" /> : undefined
-      }
+      leading={running ? <span {...stylex.props(styles.liveDot)} aria-hidden="true" /> : undefined}
       summary={
         <>
-          <span {...stylex.props(styles.summaryText, turn.isActive && styles.summaryActive)}>
-            {summaryText}
+          <span {...stylex.props(styles.summaryText, running && styles.summaryActive)}>
+            {label}
           </span>
-          {turn.isActive && canExpand && (
-            <span {...stylex.props(styles.hint)}>{expanded ? "Hide steps" : "Show steps"}</span>
+          {running && tools.length > 1 && (
+            <span {...stylex.props(styles.meta)}>{tools.length} steps</span>
           )}
+          {failedCount > 0 && (
+            <span {...stylex.props(styles.failedNote)}>{failedCount} failed</span>
+          )}
+          {elapsed && <span {...stylex.props(styles.meta)}>{elapsed}</span>}
         </>
       }
     >
-      {groupedSteps.map((entry) =>
+      {groups.map((entry) =>
         entry.kind === "tool_group" ? (
           <ToolGroup key={entry.id} items={entry.items} />
-        ) : (
-          <StepEntry key={entry.item.id} item={entry.item} />
-        ),
+        ) : entry.item.kind === "tool_call" ? (
+          <ToolCard key={entry.item.id} toolCall={entry.item.toolCall} />
+        ) : null,
       )}
     </Disclosure>
   );
-});
+}
 
 const ToolGroup = memo(function ToolGroup({ items }: { items: ToolCallTimelineItem[] }) {
   const hasRunning = items.some(
@@ -118,57 +222,106 @@ const ToolGroup = memo(function ToolGroup({ items }: { items: ToolCallTimelineIt
   );
 });
 
-function buildSummaryText(opts: {
-  isActive: boolean;
-  activeLabel?: string;
-  toolCount: number;
-  failedToolCount: number;
-  thoughtCount: number;
-  elapsedMs?: number;
-}): string {
-  const { isActive, activeLabel, toolCount, failedToolCount, thoughtCount, elapsedMs } = opts;
-  const elapsed =
-    elapsedMs !== undefined && elapsedMs >= 1000 ? formatDuration(elapsedMs) : undefined;
+/** What the running turn is doing now and how long it has run. */
+function LiveStatus({ turn }: { turn: Turn }) {
+  const [now, setNow] = useState(() => Date.now());
 
-  if (isActive) {
-    const parts: string[] = [activeLabel ?? "Working…"];
-    if (toolCount > 0) parts.push(`${toolCount} ${toolCount === 1 ? "step" : "steps"}`);
-    if (elapsed) parts.push(elapsed);
-    return parts.join(" · ");
-  }
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
-  const parts: string[] = [];
-  if (elapsed) parts.push(`Worked for ${elapsed}`);
-  if (toolCount > 0) {
-    const retryNote =
-      failedToolCount > 0
-        ? ` (${failedToolCount} ${failedToolCount === 1 ? "retry" : "retries"})`
-        : "";
-    parts.push(`${toolCount} ${toolCount === 1 ? "tool call" : "tool calls"}${retryNote}`);
-  } else if (thoughtCount > 0) {
-    parts.push(thoughtCount === 1 ? "Thought" : `${thoughtCount} thoughts`);
-  }
-  return parts.length > 0 ? parts.join(" · ") : "Activity";
+  const { startTs, activeLabel } = turn.stats;
+  const elapsedMs = startTs ? Math.max(0, now - startTs) : undefined;
+  const elapsed = elapsedMs !== undefined && elapsedMs >= 1000 ? formatDuration(elapsedMs) : "";
+
+  return (
+    <div role="status" {...stylex.props(styles.segment)}>
+      <Marker kind="live" />
+      <div {...stylex.props(styles.live)}>
+        <span {...stylex.props(styles.summaryText, styles.summaryActive)}>
+          {activeLabel ?? "Working…"}
+        </span>
+        {elapsed && <span {...stylex.props(styles.meta)}>{elapsed}</span>}
+      </div>
+    </div>
+  );
 }
-
-const StepEntry = memo(function StepEntry({ item }: { item: TimelineItem }) {
-  switch (item.kind) {
-    case "agent_thought":
-      return <blockquote {...stylex.props(styles.thoughtQuote)}>{item.text.trim()}</blockquote>;
-    case "agent_message":
-      return <div {...stylex.props(styles.narration)}>{item.text.trim()}</div>;
-    case "tool_call":
-      return <ToolCard toolCall={item.toolCall} />;
-    default:
-      return null;
-  }
-});
 
 const pulse = stylex.keyframes({
   "50%": { opacity: 0.35 },
 });
 
+/** The rail's marker column plus the gap to the text: the indent of everything on the rail. */
+const RAIL_INDENT = `calc(${space.lg} + ${space.sm})`;
+
 const styles = stylex.create({
+  /** The work trace hangs on a thin rail, so it reads apart from the reply below it. */
+  steps: {
+    position: "relative",
+    display: "flex",
+    flexDirection: "column",
+    gap: space.md,
+    /** Extra space before the reply, so the trace's end is plain. */
+    marginBlockEnd: space.sm,
+    "::before": {
+      content: '""',
+      position: "absolute",
+      insetBlockStart: space.sm,
+      insetBlockEnd: space.sm,
+      insetInlineStart: `calc(${space.sm} - 0.5px)`,
+      width: 1,
+      backgroundColor: theme.border,
+    },
+  },
+  segment: {
+    position: "relative",
+    display: "grid",
+    gridTemplateColumns: `${space.lg} minmax(0, 1fr)`,
+    columnGap: space.sm,
+    alignItems: "start",
+  },
+  segmentBody: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space.xxs,
+    minWidth: 0,
+  },
+  /** As tall as the first line of a thought or narration, so the marker sits on it. */
+  markerSlot: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    height: `calc(${fontSize.sm} * ${lineHeight.normal})`,
+  },
+  /** As tall as a tool summary or status row. */
+  slotTool: {
+    height: `calc(${fontSize.xs} * ${lineHeight.snug} + 2 * ${space.xs})`,
+  },
+  /** A ring of the page color cuts the rail around each marker. */
+  marker: {
+    boxSizing: "border-box",
+    borderRadius: radius.full,
+    boxShadow: `0 0 0 3px ${theme.canvas}`,
+  },
+  markerNarration: {
+    width: 7,
+    height: 7,
+    backgroundColor: theme.textBody,
+  },
+  markerThought: {
+    width: 7,
+    height: 7,
+    borderWidth: 1.5,
+    borderStyle: "solid",
+    borderColor: theme.textMuted,
+    backgroundColor: theme.canvas,
+  },
+  markerTools: {
+    width: 5,
+    height: 5,
+    backgroundColor: theme.borderStrong,
+  },
   liveDot: {
     animationName: pulse,
     animationDuration: duration.live,
@@ -180,6 +333,15 @@ const styles = stylex.create({
     backgroundColor: theme.accent,
     flexShrink: 0,
   },
+  live: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.sm,
+    paddingBlock: space.xs,
+    color: theme.textMuted,
+    fontSize: fontSize.xs,
+    lineHeight: lineHeight.snug,
+  },
   summaryText: {
     overflow: "hidden",
     textOverflow: "ellipsis",
@@ -190,9 +352,10 @@ const styles = stylex.create({
     color: theme.textBody,
     fontWeight: fontWeight.medium,
   },
-  hint: {
+  meta: {
     color: theme.textMuted,
     fontSize: fontSize.xs,
+    fontVariantNumeric: "tabular-nums",
     flexShrink: 0,
   },
   failedNote: {
@@ -201,22 +364,49 @@ const styles = stylex.create({
     fontWeight: fontWeight.medium,
     flexShrink: 0,
   },
-  thoughtQuote: {
-    /** Reading text wraps at the text column; only tool output widens the steps. */
+  thought: {
+    /** Reading text ends on the text column's right edge; only tool output widens the steps. */
     contain: "inline-size",
+    maxWidth: `calc(${sizes.textWidth} - ${RAIL_INDENT})`,
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "flex-start",
+    gap: space.xxs,
+  },
+  /** Muted: the agent thinking to itself, not speaking to the user. */
+  thoughtQuote: {
     margin: 0,
-    maxWidth: sizes.textWidth,
     color: theme.textMuted,
     fontSize: fontSize.sm,
     lineHeight: lineHeight.normal,
     whiteSpace: "pre-wrap",
     overflowWrap: "break-word",
   },
+  clamped: {
+    display: "-webkit-box",
+    WebkitBoxOrient: "vertical",
+    WebkitLineClamp: 3,
+    overflow: "hidden",
+  },
+  moreButton: {
+    paddingBlock: 0,
+    paddingInline: 0,
+    backgroundColor: "transparent",
+    borderWidth: 0,
+    borderRadius: radius.sm,
+    color: { default: theme.textMuted, ":hover": theme.text },
+    transitionProperty: "color",
+    transitionDuration: duration.fast,
+    fontFamily: "inherit",
+    fontSize: fontSize.xs,
+    lineHeight: lineHeight.snug,
+    cursor: "pointer",
+  },
   narration: {
-    /** Reading text wraps at the text column; only tool output widens the steps. */
+    /** Reading text ends on the text column's right edge; only tool output widens the steps. */
     contain: "inline-size",
-    maxWidth: sizes.textWidth,
-    color: theme.textMuted,
+    maxWidth: `calc(${sizes.textWidth} - ${RAIL_INDENT})`,
+    color: theme.textBody,
     fontSize: fontSize.sm,
     lineHeight: lineHeight.normal,
     whiteSpace: "pre-wrap",

@@ -29,6 +29,8 @@ export interface ConfigOptionChoice {
   value: string;
   name: string;
   description?: string;
+  /** The heading of the agent's group this choice is listed under, when it groups choices. */
+  group?: string;
 }
 
 export interface ConfigOption {
@@ -49,9 +51,12 @@ export interface AvailableCommand {
   builtin?: boolean;
 }
 
+/** What a session uses: its context window and, when the agent reports it, its cost so far. */
 export interface UsageInfo {
-  used: number;
-  size: number;
+  /** The context window in use: a share from 0 to 1, with token counts when the agent sends them. */
+  context?: { share: number; used?: number; size?: number };
+  /** The session's cost so far, in the agent's unit (`USD`, `credits`). */
+  cost?: { amount: number; unit: string };
 }
 
 export interface PermissionOption {
@@ -60,12 +65,17 @@ export interface PermissionOption {
   kind?: string;
 }
 
+/** Where the agent remembers an "always" answer: this session, this workspace, or every workspace. */
+export type PermissionScope = "session" | "workspace" | "user";
+
 export interface PermissionRequest {
   requestId: string;
   title: string;
   kind?: string;
   rawInput?: unknown;
   options: PermissionOption[];
+  /** Where an `allow_always` or `reject_always` answer can be remembered; the first is the default. */
+  scopes?: PermissionScope[];
 }
 
 export interface ToolCallLocation {
@@ -104,6 +114,8 @@ export interface ToolCallState {
   rawOutput?: unknown;
   content?: ToolCallContentItem[];
   locations?: ToolCallLocation[];
+  /** The agent's own reviewer approved the call instead of asking the user. */
+  autoApproved?: true;
   startedAt?: number;
   completedAt?: number;
 }
@@ -175,6 +187,8 @@ export interface AgentFeatures {
   canSteer: boolean;
   /** The agent can reopen one of its earlier sessions (`session/resume` or `session/load`). */
   canRestore: boolean;
+  /** The agent can summarize the conversation to free context (`/compact`). */
+  canCompact: boolean;
 }
 
 /** Counts and recent context the sessions drawer shows in its hover card. */
@@ -288,4 +302,6 @@ export type UiToServerMessage =
       sessionId: string;
       requestId: string;
       optionId: string | null;
+      /** Where an "always" answer is remembered, one of the request's `scopes`. */
+      scope?: PermissionScope;
     };

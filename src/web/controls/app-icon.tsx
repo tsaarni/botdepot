@@ -46,7 +46,9 @@ import Refresh from "~icons/lucide/refresh-cw";
 import Rewind from "~icons/lucide/rotate-ccw";
 import Search from "~icons/lucide/search";
 import Mode from "~icons/lucide/shield";
+import AutoApproved from "~icons/lucide/shield-check";
 import Permission from "~icons/lucide/shield-question";
+import Settings from "~icons/lucide/sliders-horizontal";
 import Model from "~icons/lucide/sparkles";
 import Stop from "~icons/lucide/square";
 import Terminal from "~icons/lucide/square-terminal";
@@ -64,6 +66,7 @@ const appIcons = {
   active: Active,
   arrowDown: ArrowDown,
   arrowUp: Send,
+  autoApproved: AutoApproved,
   bot: Bot,
   branch: Branch,
   caution: Caution,
@@ -109,6 +112,7 @@ const appIcons = {
   send: Send,
   sessions: Sessions,
   sessionsClose: SessionsClose,
+  settings: Settings,
   stop: Stop,
   system: System,
   terminal: Terminal,

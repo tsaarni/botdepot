@@ -63,6 +63,16 @@ export const ToolCard = memo(function ToolCard({ toolCall }: { toolCall: ToolCal
           <span {...stylex.props(styles.title)}>{displayTitle}</span>
           {showRawTitle && <span {...stylex.props(styles.rawTitle)}>{toolCall.title}</span>}
           <span {...stylex.props(styles.trailing)}>
+            {toolCall.autoApproved && (
+              <span
+                role="img"
+                aria-label="Approved for you"
+                title="Approved for you: the agent's reviewer allowed this without asking"
+                {...stylex.props(styles.autoApproved)}
+              >
+                <AppIcon name="autoApproved" />
+              </span>
+            )}
             {durationLabel && (
               <span {...stylex.props(styles.duration, isRunning && styles.durationRunning)}>
                 {durationLabel}
@@ -361,6 +371,11 @@ const styles = stylex.create({
     gap: space.sm,
     marginInlineStart: "auto",
     flexShrink: 0,
+  },
+  autoApproved: {
+    display: "inline-flex",
+    flexShrink: 0,
+    color: theme.textMuted,
   },
   duration: {
     fontFamily: theme.mono,

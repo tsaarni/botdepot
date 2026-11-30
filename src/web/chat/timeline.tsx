@@ -1,7 +1,7 @@
 /** Scrollable conversation timeline: one left edge in a centered frame, text at 600px, wide blocks snapped wider. */
 import * as stylex from "@stylexjs/stylex";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { PermissionRequest, TimelineItem } from "../../protocol/ws-ui.ts";
+import type { PermissionRequest, PermissionScope, TimelineItem } from "../../protocol/ws-ui.ts";
 import { AppIcon, type AppIconName } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { AssistantMessage } from "../mdx-renderer.tsx";
@@ -33,7 +33,11 @@ export interface TimelineProps {
   items: TimelineItem[];
   isBusy: boolean;
   permissionRequests: PermissionRequest[];
-  onRespondPermission: (requestId: string, optionId: string | null) => void;
+  onRespondPermission: (
+    requestId: string,
+    optionId: string | null,
+    scope?: PermissionScope,
+  ) => void;
   /** Rewind to the reply before the prompt `itemId`, dropping that prompt and what follows. */
   onRewind: (itemId: string) => void;
   /** Copy the session up to the reply `itemId` into a new one. */

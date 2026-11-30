@@ -1,4 +1,4 @@
-/** Seamless prompt composer integrated into the chat panel with auto-grow, slash commands, and ModelPicker. */
+/** Seamless prompt composer integrated into the chat panel with auto-grow, slash commands, and the model, mode, and session settings pickers. */
 import * as stylex from "@stylexjs/stylex";
 import {
   type ChangeEvent,
@@ -15,6 +15,7 @@ import type {
   QueuedPrompt,
   SessionStatus,
 } from "../../protocol/ws-ui.ts";
+import { placeConfigOptions } from "../config-placement.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import {
@@ -44,8 +45,9 @@ import {
   when,
 } from "../style/theme.stylex.ts";
 import { ContinuePanel } from "./continue-panel.tsx";
-import { isModeOption, ModePicker } from "./mode-picker.tsx";
+import { ModePicker } from "./mode-picker.tsx";
 import { ModelPicker } from "./model-picker.tsx";
+import { SessionSettings } from "./session-settings.tsx";
 import { SessionStatusIcon } from "./session-status-icon.tsx";
 import { SlashCommandMenu, slashCommandOptionId } from "./slash-command-menu.tsx";
 
@@ -133,10 +135,7 @@ export const Composer = memo(function Composer({
   const isBusy = status === "running" || status === "waiting_permission";
   const offerSteer = canSteer && isBusy;
   const canSubmit = !isEnded && status !== "connecting" && Boolean(draft.trim());
-  const modeOption = configOptions.find(isModeOption);
-  const modelOptions = modeOption
-    ? configOptions.filter((opt) => opt.id !== modeOption.id)
-    : configOptions;
+  const { model, modelSettings, mode, sessionSettings } = placeConfigOptions(configOptions);
 
   const query = isEnded || menuDismissed ? null : commandQuery(draft);
   const matches = query === null ? [] : matchCommands(commands, query);
@@ -378,14 +377,20 @@ export const Composer = memo(function Composer({
               >
                 {!compact && (
                   <div {...stylex.props(styles.pickers)}>
-                    <ModelPicker
-                      configOptions={modelOptions}
-                      disabled={isEnded}
-                      onSetConfig={onSetConfig}
-                    />
-                    {modeOption && (
-                      <ModePicker
-                        option={modeOption}
+                    {model && (
+                      <ModelPicker
+                        model={model}
+                        settings={modelSettings}
+                        disabled={isEnded}
+                        onSetConfig={onSetConfig}
+                      />
+                    )}
+                    {mode && (
+                      <ModePicker option={mode} disabled={isEnded} onSetConfig={onSetConfig} />
+                    )}
+                    {sessionSettings.length > 0 && (
+                      <SessionSettings
+                        options={sessionSettings}
                         disabled={isEnded}
                         onSetConfig={onSetConfig}
                       />

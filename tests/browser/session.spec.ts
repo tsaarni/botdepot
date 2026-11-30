@@ -34,12 +34,12 @@ test("streams mock replies, folds work trace, handles permissions, and switches 
     await expect(page.getByText("Echo (instant)")).toBeVisible();
     await expect(page.getByText("hello world").last()).toBeVisible();
 
-    // Work trace is folded by default and expands on click to reveal tool calls.
-    const traceToggle = page.getByRole("button", { name: /1 tool call/i });
-    await expect(traceToggle).toBeVisible();
-    await expect(page.getByText("Inspect workspace")).not.toBeVisible();
-    await traceToggle.click();
-    await expect(page.getByText("Inspect workspace")).toBeVisible();
+    // Thoughts stay visible; the tool calls after them fold under a one-line summary.
+    await expect(page.getByText('Thinking about: "hello world"', { exact: false })).toBeVisible();
+    const toolRun = page.getByRole("button", { name: "Inspect workspace", exact: true });
+    await expect(toolRun).toHaveAttribute("aria-expanded", "false");
+    await toolRun.click();
+    await expect(page.getByRole("button", { name: /Inspect workspace.*completed/i })).toBeVisible();
 
     // Trigger a permission request and approve it.
     // Enter first completes the command, which takes an optional argument, then sends it.
@@ -50,7 +50,6 @@ test("streams mock replies, folds work trace, handles permissions, and switches 
     await page.getByRole("button", { name: "Allow once" }).click();
     await expect(page.getByRole("alert")).toBeHidden();
     await expect(page.getByText(/Permission outcome/)).toBeVisible();
-    const traceToggles = page.getByRole("button", { name: /1 tool call/i });
 
     // Trigger file excerpt, prose file link, and rich diff tool_call card.
     await composer.fill("/diff");
@@ -58,9 +57,8 @@ test("streams mock replies, folds work trace, handles permissions, and switches 
     await expect(page.getByText("File & Diff Demo")).toBeVisible();
     await expect(page.getByText("Package header")).toBeVisible();
 
-    // Wait for the turn to settle, expand its work trace, and verify the inline diff renders.
-    await expect(traceToggles).toHaveCount(2);
-    await traceToggles.last().click();
+    // Expand the turn's folded tool call and verify the inline diff renders.
+    await page.getByRole("button", { name: "Update package version", exact: true }).click();
     await page.getByRole("button", { name: /Update package version.*completed/i }).click();
     await expect(page.getByText("+1", { exact: true })).toBeVisible();
     await expect(page.getByText("-1", { exact: true })).toBeVisible();
@@ -101,6 +99,46 @@ test("streams mock replies, folds work trace, handles permissions, and switches 
     await toDark.click();
     await expect(page.locator("html")).toHaveAttribute("data-appearance", "dark");
     await expect(page.getByRole("button", { name: /Switch to System/i })).toBeVisible();
+  } finally {
+    if (!child.killed) child.kill("SIGTERM");
+  }
+});
+
+test("shows thoughts and narration and folds each run of tool calls under a summary", async ({
+  page,
+}) => {
+  const { url, child } = await attach();
+  try {
+    await page.goto(url);
+    const composer = page.getByPlaceholder(/Message the agent/i);
+    await composer.fill("/tools 6");
+    await composer.press("Enter");
+    await expect(page.getByText("Ran 6 tool calls.")).toBeVisible();
+
+    // The narration between tool runs stays visible.
+    await expect(page.getByText("Checked 3 of 6. Going on with the rest.")).toBeVisible();
+
+    // A long thought is clamped until the user asks for the rest.
+    const more = page.getByRole("button", { name: "Show more" });
+    await expect(more).toHaveAttribute("aria-expanded", "false");
+    await more.click();
+    await expect(page.getByRole("button", { name: "Show less" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+
+    // Each run of tool calls folds under what it did, with failures named in text.
+    const firstRun = page.getByRole("button", { name: "Read 2 files, searched once" });
+    await expect(firstRun).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByRole("button", { name: /Edit package\.json.*completed/i })).toHaveCount(
+      0,
+    );
+    const secondRun = page.getByRole("button", { name: /Edited 1 file, ran 2 commands.*1 failed/ });
+    await secondRun.click();
+    await expect(
+      page.getByRole("button", { name: /Edit package\.json.*completed/i }),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: /pnpm lint.*failed/i })).toBeVisible();
   } finally {
     if (!child.killed) child.kill("SIGTERM");
   }
@@ -291,7 +329,7 @@ test("slash commands complete from a popup and /clear starts a new conversation"
     const prompt = page.getByRole("combobox", { name: "Prompt" });
     await prompt.click();
     await page.getByRole("button", { name: /^Model: Instant/ }).click();
-    await page.getByRole("button", { name: "Realistic" }).click();
+    await page.getByRole("option", { name: "Realistic" }).click();
     await expect(page.getByRole("button", { name: /^Model: Realistic/ })).toBeVisible();
     await prompt.focus();
     await prompt.fill("hello before clear");
@@ -351,6 +389,67 @@ test("slash commands complete from a popup and /clear starts a new conversation"
     await prompt.fill("after clear");
     await prompt.press("Enter");
     await expect(page.getByText("Echo (realistic)")).toBeVisible();
+  } finally {
+    if (!child.killed) child.kill("SIGTERM");
+  }
+});
+
+test("the model, mode, and session settings each have their own picker", async ({ page }) => {
+  const { url, child } = await attach();
+  try {
+    await page.goto(url);
+    await expect(page.getByText("Mock Agent").first()).toBeVisible();
+    await page.getByRole("combobox", { name: "Prompt" }).click();
+
+    // The model picker lists the models and the model's effort, not the session settings.
+    await page.getByRole("button", { name: /^Model: Instant, Effort: Medium/ }).click();
+    const modelMenu = page.getByRole("dialog", { name: "Model" });
+    await expect(modelMenu.getByRole("listbox", { name: "Model" }).getByRole("option")).toHaveText([
+      "Instant",
+      "Realistic",
+      "Slow",
+    ]);
+    await expect(modelMenu.getByRole("option", { name: "Instant" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(modelMenu.getByText("Approve tools")).toHaveCount(0);
+
+    // Opening it moves the keyboard into the list; Enter picks and keeps it open for the effort.
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("button", { name: /^Model: Realistic/ })).toBeVisible();
+    const high = modelMenu.getByRole("button", { name: "High" });
+    await high.hover();
+    await expect(modelMenu.locator(".description-footer")).toHaveText(
+      "Think longer before answering",
+    );
+    await high.click();
+    await expect(high).toHaveAttribute("aria-pressed", "true");
+    await expect(
+      page.getByRole("button", { name: /^Model: Realistic, Effort: High/ }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(modelMenu).toBeHidden();
+
+    // The mode list shows the current mode's description and closes on a pick.
+    await page.getByRole("button", { name: "Mode: Default" }).click();
+    const modeMenu = page.getByRole("dialog", { name: "Mode" });
+    await expect(modeMenu.locator(".description-footer")).toHaveText("Answer and run tools");
+    await modeMenu.getByRole("option", { name: "Plan" }).click();
+    await expect(modeMenu).toBeHidden();
+    await expect(page.getByRole("button", { name: "Mode: Plan" })).toBeVisible();
+
+    // Settings that are neither model nor mode have their own composer button.
+    await page.getByRole("button", { name: "Session settings" }).click();
+    const settings = page.getByRole("dialog", { name: "Session settings" });
+    const allow = settings.getByRole("button", { name: "Allow" });
+    await allow.click();
+    await expect(allow).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: "Session settings" })).toHaveAttribute(
+      "title",
+      "Session settings: Approve tools: Allow",
+    );
   } finally {
     if (!child.killed) child.kill("SIGTERM");
   }
@@ -590,7 +689,7 @@ test("an ended session continues with the agent's earlier conversation and model
     const prompt = page.getByRole("combobox", { name: "Prompt" });
     await prompt.click();
     await page.getByRole("button", { name: /^Model: Instant/ }).click();
-    await page.getByRole("button", { name: "Realistic" }).click();
+    await page.getByRole("option", { name: "Realistic" }).click();
     await expect(page.getByRole("button", { name: /^Model: Realistic/ })).toBeVisible();
     await prompt.focus();
     await prompt.fill("first question");

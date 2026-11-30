@@ -1,9 +1,10 @@
 /** Slim single-line top bar: sessions drawer toggle with signal dot, session metadata, and controls. */
 import * as stylex from "@stylexjs/stylex";
 import { type KeyboardEvent, memo, useLayoutEffect, useRef, useState } from "react";
-import type { ConnectInfo, SessionData } from "../../protocol/ws-ui.ts";
+import type { ConnectInfo, SessionData, UsageInfo } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
+import { costLabel } from "../cost-label.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {
@@ -222,7 +223,7 @@ export const SessionHeader = memo(function SessionHeader({
             </span>
           </button>
         )}
-        {session?.usage && <ContextGauge used={session.usage.used} size={session.usage.size} />}
+        {session?.usage?.context && <ContextGauge usage={session.usage} />}
         {connectInfo && <RemoteConnectButton connectInfo={connectInfo} />}
         <ThemeButton />
       </div>
@@ -233,12 +234,19 @@ export const SessionHeader = memo(function SessionHeader({
 /** Share of the context window above which the gauge turns to the warning color. */
 const CONTEXT_WARNING = 0.8;
 
-/** The context window as a small meter; the exact token counts are in its tooltip. */
-function ContextGauge({ used, size }: { used: number; size: number }) {
-  const share = size > 0 ? Math.min(1, used / size) : 0;
+/** The context window as a small meter; token counts and the cost, when known, are in its tooltip. */
+function ContextGauge({ usage }: { usage: UsageInfo }) {
+  const share = Math.max(0, Math.min(1, usage.context?.share ?? 0));
   const percent = Math.round(share * 100);
   const high = share >= CONTEXT_WARNING;
-  const label = `Context window: ${Math.round(used / 1000)}k of ${Math.round(size / 1000)}k tokens (${percent}%)`;
+  const used = usage.context?.used;
+  const size = usage.context?.size;
+  const tokens =
+    used !== undefined && size !== undefined
+      ? `${Math.round(used / 1000)}k of ${Math.round(size / 1000)}k tokens (${percent}%)`
+      : `${percent}% used`;
+  const cost = usage.cost ? `, ${costLabel(usage.cost)} so far` : "";
+  const label = `Context window: ${tokens}${cost}`;
   return (
     <span title={label} {...styled("context-gauge", styles.gauge, high && styles.gaugeHigh)}>
       <AppIcon name="gauge" />

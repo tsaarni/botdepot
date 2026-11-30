@@ -69,6 +69,90 @@ export function groupStepEntries(steps: TimelineItem[]): StepGroup[] {
   return result;
 }
 
+export type StepText = Extract<TimelineItem, { kind: "agent_thought" | "agent_message" }>;
+
+/** A thought or narration shown unfolded, followed by the tool calls the agent made after it. */
+export interface StepSegment {
+  id: string;
+  /** Missing when tool calls come before any text in the turn. */
+  lead?: StepText;
+  tools: ToolCallTimelineItem[];
+}
+
+/**
+ * Split a turn's steps at each thought or narration, so the timeline shows what the agent
+ * said or thought and folds only the tool calls that followed it.
+ */
+export function segmentSteps(steps: TimelineItem[]): StepSegment[] {
+  const segments: StepSegment[] = [];
+  for (const item of steps) {
+    if (item.kind === "agent_thought" || item.kind === "agent_message") {
+      if (!item.text.trim()) continue;
+      segments.push({ id: item.id, lead: item, tools: [] });
+    } else if (item.kind === "tool_call") {
+      let current = segments[segments.length - 1];
+      if (!current) {
+        current = { id: `tools-${item.id}`, tools: [] };
+        segments.push(current);
+      }
+      current.tools.push(item);
+    }
+  }
+  return segments;
+}
+
+/** Past-tense phrase per tool kind, counting distinct files where the call names them. */
+const TOOL_KIND_PHRASES: Record<string, { one: string; many: string; byFile: boolean }> = {
+  edit: { one: "edited 1 file", many: "edited # files", byFile: true },
+  delete: { one: "deleted 1 file", many: "deleted # files", byFile: true },
+  move: { one: "moved 1 file", many: "moved # files", byFile: true },
+  read: { one: "read 1 file", many: "read # files", byFile: true },
+  search: { one: "searched once", many: "searched # times", byFile: false },
+  execute: { one: "ran 1 command", many: "ran # commands", byFile: false },
+  fetch: { one: "fetched 1 page", many: "fetched # pages", byFile: false },
+};
+const OTHER_TOOL_PHRASE = { one: "used 1 tool", many: "used # tools", byFile: false };
+
+/** What a run of tool calls did, as in "edited 2 files, ran 1 command", in order of first use. */
+export function summarizeToolCalls(tools: ToolCallTimelineItem[]): string {
+  const counts = new Map<
+    (typeof TOOL_KIND_PHRASES)[string],
+    { calls: number; files: Set<string> }
+  >();
+  for (const { toolCall } of tools) {
+    const phrase = TOOL_KIND_PHRASES[toolCall.kind ?? ""] ?? OTHER_TOOL_PHRASE;
+    let entry = counts.get(phrase);
+    if (!entry) {
+      entry = { calls: 0, files: new Set() };
+      counts.set(phrase, entry);
+    }
+    entry.calls += 1;
+    for (const loc of toolCall.locations ?? []) entry.files.add(loc.path);
+  }
+  const parts: string[] = [];
+  for (const [phrase, { calls, files }] of counts) {
+    const n = phrase.byFile && files.size > 0 ? files.size : calls;
+    parts.push(n === 1 ? phrase.one : phrase.many.replace("#", String(n)));
+  }
+  const text = parts.join(", ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** Time from the first tool call's start to the last one's end, if the agent reported both. */
+export function toolCallsElapsedMs(tools: ToolCallTimelineItem[]): number | undefined {
+  let start: number | undefined;
+  let end: number | undefined;
+  for (const { toolCall } of tools) {
+    if (toolCall.startedAt !== undefined && (start === undefined || toolCall.startedAt < start)) {
+      start = toolCall.startedAt;
+    }
+    if (toolCall.completedAt !== undefined && (end === undefined || toolCall.completedAt > end)) {
+      end = toolCall.completedAt;
+    }
+  }
+  return start !== undefined && end !== undefined && end > start ? end - start : undefined;
+}
+
 /** Build a compact summary label for a grouped run of `read`/`search` tool calls. */
 export function formatToolGroupSummary(items: ToolCallTimelineItem[]): string {
   let reads = 0;

@@ -1,7 +1,7 @@
 /** The card that asks the user to answer an agent's permission request. */
 import * as stylex from "@stylexjs/stylex";
-import { memo } from "react";
-import type { PermissionOption, PermissionRequest } from "../../protocol/ws-ui.ts";
+import { memo, useId, useState } from "react";
+import type { PermissionOption, PermissionRequest, PermissionScope } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { Disclosure } from "../controls/disclosure.tsx";
@@ -15,8 +15,16 @@ export interface PermissionCardProps {
   /** Position among the open requests, shown when there is more than one. */
   index: number;
   count: number;
-  onRespond: (requestId: string, optionId: string | null) => void;
+  /** `scope` is set for an "always" answer when the request offers scopes. */
+  onRespond: (requestId: string, optionId: string | null, scope?: PermissionScope) => void;
 }
+
+/** How the scope picker names each place an "always" answer is remembered. */
+const SCOPE_LABELS: Record<PermissionScope, string> = {
+  session: "This session",
+  workspace: "This workspace",
+  user: "All workspaces",
+};
 
 /** One permission request: what the agent wants to do, and one button per answer. */
 export const PermissionCard = memo(function PermissionCard({
@@ -27,6 +35,9 @@ export const PermissionCard = memo(function PermissionCard({
 }: PermissionCardProps) {
   const command = commandOf(request.rawInput);
   const primary = primaryOption(request.options);
+  const scopes = request.options.some(isAlways) ? (request.scopes ?? []) : [];
+  const [scope, setScope] = useState<PermissionScope | undefined>(scopes[0]);
+  const scopeName = useId();
 
   return (
     <Breakout className="permission-breakout">
@@ -60,6 +71,24 @@ export const PermissionCard = memo(function PermissionCard({
             <pre {...stylex.props(styles.code)}>{formatPayload(request.rawInput)}</pre>
           ))}
 
+        {scopes.length > 1 && (
+          <fieldset {...stylex.props(styles.scopes)}>
+            <legend {...stylex.props(styles.scopesLegend)}>Remember “always” for</legend>
+            {scopes.map((s) => (
+              <label key={s} {...stylex.props(styles.scope)}>
+                <input
+                  type="radio"
+                  name={scopeName}
+                  value={s}
+                  checked={scope === s}
+                  onChange={() => setScope(s)}
+                />
+                {SCOPE_LABELS[s]}
+              </label>
+            ))}
+          </fieldset>
+        )}
+
         <div {...stylex.props(styles.actions)}>
           {request.options.map((opt) => (
             <Button
@@ -68,7 +97,9 @@ export const PermissionCard = memo(function PermissionCard({
               variant={
                 opt === primary ? "primary" : opt.kind?.startsWith("reject") ? "ghost" : "default"
               }
-              onClick={() => onRespond(request.requestId, opt.optionId)}
+              onClick={() =>
+                onRespond(request.requestId, opt.optionId, isAlways(opt) ? scope : undefined)
+              }
             >
               {opt.name}
             </Button>
@@ -83,6 +114,11 @@ export const PermissionCard = memo(function PermissionCard({
     </Breakout>
   );
 });
+
+/** An answer the agent remembers for later requests. */
+function isAlways(opt: PermissionOption): boolean {
+  return opt.kind === "allow_always" || opt.kind === "reject_always";
+}
 
 /** The one option drawn as the primary action: allow once, else the first allowing option. */
 function primaryOption(options: PermissionOption[]): PermissionOption | undefined {
@@ -177,6 +213,30 @@ const styles = stylex.create({
     fontSize: fontSize.xs,
     lineHeight: lineHeight.normal,
     overflowX: "auto",
+  },
+  scopes: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: space.md,
+    rowGap: space.xs,
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
+    color: theme.textBody,
+    fontSize: fontSize.xs,
+  },
+  scopesLegend: {
+    float: "left",
+    padding: 0,
+    marginInlineEnd: space.xs,
+    color: theme.textMuted,
+  },
+  scope: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.xs,
+    cursor: "pointer",
   },
   actions: {
     display: "flex",

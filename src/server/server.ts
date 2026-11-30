@@ -873,7 +873,7 @@ export class Server {
         }
         case "permission.respond": {
           const session = this.sessions.get(msg.sessionId);
-          if (session) session.respondToPermission(msg.requestId, msg.optionId);
+          if (session) session.respondToPermission(msg.requestId, msg.optionId, msg.scope);
           return;
         }
       }
