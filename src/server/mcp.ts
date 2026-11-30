@@ -75,7 +75,7 @@ export function createBotdepotMcpServer(
           .string()
           .min(1)
           .describe(
-            "Short kebab-case identifier (e.g. 'request-flow'). Reusing the same id updates the diagram in place.",
+            "Short kebab-case identifier, unique in the session (e.g. 'request-flow'). Reusing an id updates that diagram in place.",
           ),
         source: z
           .string()

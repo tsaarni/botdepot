@@ -22,8 +22,18 @@ import {
 import { isDiagnosticCode } from "../../document/diagnostic.ts";
 import type { ArtifactDiagnostic } from "../../protocol/ws-ui.ts";
 import { Diagnostics } from "../components/figure-diagnostics.tsx";
+import { AppIcon } from "../controls/app-icon.tsx";
+import { figureTitle } from "../figure-title.ts";
 import { styled } from "../style/styled.ts";
-import { fontSize, radius, space, theme } from "../style/theme.stylex.ts";
+import {
+  fontSize,
+  fontWeight,
+  lineHeight,
+  radius,
+  sizes,
+  space,
+  theme,
+} from "../style/theme.stylex.ts";
 import { DiagramView } from "./diagram-view.tsx";
 import { Legend } from "./legend.tsx";
 import { StepControls, type StepItem } from "./step-controls.tsx";
@@ -45,7 +55,10 @@ export interface DiagramFigureProps {
   drawing: CompiledDiagram;
   id?: string;
   caption?: string;
-  revLabel?: string;
+  /** The revision shown; the header names it from 2 on. */
+  revision?: number;
+  /** A later revision that failed to compile, while `revision` stays on screen. */
+  failedRevision?: number;
   build?: boolean;
   debug?: boolean;
   stale?: boolean;
@@ -57,7 +70,8 @@ export function DiagramFigure({
   drawing,
   id,
   caption,
-  revLabel,
+  revision,
+  failedRevision,
   build,
   debug,
   stale = false,
@@ -116,30 +130,42 @@ export function DiagramFigure({
   );
 
   return (
-    <figure {...stylex.props(styles.card)}>
-      {(id || revLabel) && (
+    <figure {...stylex.props(styles.figure)}>
+      {id && (
         <div {...stylex.props(styles.header)}>
-          <span {...stylex.props(styles.id)}>{id ?? "diagram"}</span>
-          {revLabel && <span>{revLabel}</span>}
+          <span {...stylex.props(styles.title)} title={id}>
+            {figureTitle(id)}
+          </span>
+          {failedRevision !== undefined ? (
+            <span {...stylex.props(styles.revision, styles.failed)}>
+              <AppIcon name="warning" />
+              Revision {failedRevision} failed
+            </span>
+          ) : (
+            revision !== undefined &&
+            revision > 1 && <span {...stylex.props(styles.revision)}>Revision {revision}</span>
+          )}
         </div>
       )}
-      <div {...styled("figure-scroll", styles.body)}>
-        <DiagramView
-          diagram={drawing}
-          title={label}
-          debug={debug ?? false}
-          stale={stale}
-          marker={marker}
-          figure={id}
-          stateOf={stateOf}
-          stepped={(element) => stepsOf(element).length > 0}
-          {...(steps.length
-            ? { onClick: (event: MouseEvent) => openElement(elementOf(event.target)), onKeyDown }
-            : {})}
-        />
-        {drawing.legend.length > 0 && <Legend legend={drawing.legend} preview={setPreview} />}
-        {steps.length > 0 && <StepControls steps={steps} active={active} go={go} />}
-        {yapparatusDiagnostics.length > 0 && <Diagnostics items={yapparatusDiagnostics} />}
+      <div {...stylex.props(styles.card)}>
+        <div {...styled("figure-scroll", styles.body)}>
+          <DiagramView
+            diagram={drawing}
+            title={label}
+            debug={debug ?? false}
+            stale={stale}
+            marker={marker}
+            figure={id}
+            stateOf={stateOf}
+            stepped={(element) => stepsOf(element).length > 0}
+            {...(steps.length
+              ? { onClick: (event: MouseEvent) => openElement(elementOf(event.target)), onKeyDown }
+              : {})}
+          />
+          {drawing.legend.length > 0 && <Legend legend={drawing.legend} preview={setPreview} />}
+          {steps.length > 0 && <StepControls steps={steps} active={active} go={go} />}
+          {yapparatusDiagnostics.length > 0 && <Diagnostics items={yapparatusDiagnostics} />}
+        </div>
       </div>
       {caption && <figcaption {...stylex.props(styles.caption)}>{caption}</figcaption>}
     </figure>
@@ -180,9 +206,12 @@ function revealFocused(marker: string) {
 }
 
 const styles = stylex.create({
-  card: {
+  /** The title above the card and the caption below it sit on the page, so the card holds only the drawing. */
+  figure: {
     marginBlock: space.md,
     marginInline: 0,
+  },
+  card: {
     backgroundColor: theme.surface,
     borderWidth: 1,
     borderStyle: "solid",
@@ -194,18 +223,30 @@ const styles = stylex.create({
     display: "flex",
     justifyContent: "space-between",
     alignItems: "center",
-    paddingBlock: space.xs,
-    paddingInline: space.md,
-    borderBottomWidth: 1,
-    borderBottomStyle: "solid",
-    borderBottomColor: theme.border,
-    fontFamily: theme.mono,
+    gap: space.md,
+    marginBottom: space.sm,
+    fontFamily: theme.sans,
+    lineHeight: lineHeight.tight,
+  },
+  title: {
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold,
+    color: theme.text,
+  },
+  revision: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.xs,
+    flexShrink: 0,
     fontSize: fontSize.xs,
     color: theme.textMuted,
   },
-  id: {
-    color: theme.text,
-    fontWeight: 500,
+  failed: {
+    color: theme.warning,
   },
   body: {
     padding: space.lg,
@@ -213,13 +254,10 @@ const styles = stylex.create({
     "--figure-bg": theme.surface,
   },
   caption: {
-    paddingBlock: space.sm,
-    paddingInline: space.md,
-    borderTopWidth: 1,
-    borderTopStyle: "solid",
-    borderTopColor: theme.border,
-    fontSize: fontSize.xs,
+    maxWidth: sizes.textWidth,
+    marginTop: space.sm,
+    fontSize: fontSize.sm,
+    lineHeight: lineHeight.normal,
     color: theme.textMuted,
-    textAlign: "center",
   },
 });

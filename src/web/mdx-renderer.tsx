@@ -89,7 +89,6 @@ function DiagramSlot({ id, caption, build, debug, children }: DiagramSlotProps) 
     );
   }
 
-  const revLabel = `rev ${entry.error ? `${entry.rev} (failed rev ${entry.error.rev})` : entry.rev}`;
   const activeDiagnostics = entry.error ? entry.error.diagnostics : entry.diagnostics;
   const displayCaption = caption ?? entry.caption;
 
@@ -100,7 +99,8 @@ function DiagramSlot({ id, caption, build, debug, children }: DiagramSlotProps) 
           drawing={entry.compiled}
           id={entry.id}
           caption={displayCaption}
-          revLabel={revLabel}
+          revision={entry.rev}
+          failedRevision={entry.error?.rev}
           build={build}
           debug={debug}
           stale={Boolean(entry.error)}
@@ -113,7 +113,8 @@ function DiagramSlot({ id, caption, build, debug, children }: DiagramSlotProps) 
           drawing={emptyFailedDiagram}
           id={entry.id}
           caption={displayCaption}
-          revLabel={revLabel}
+          revision={entry.rev}
+          failedRevision={entry.error?.rev}
           diagnostics={activeDiagnostics}
         />
       )}

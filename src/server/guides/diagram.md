@@ -11,9 +11,11 @@ Other guides: `diagram-sequences` (messages over time), `diagram-structures` (ta
 
 ## Workflow
 
-1. Submit the diagram with an `id`, its `source`, and an optional `caption`. `caption` says in one sentence what the figure shows. `source` uses only `d` and what it defines, runs within 1 second, and makes at most 2000 elements.
-2. Fix every error and warning in `diagnostics` (overlap, crossing, crowded label, unknown icon) and resubmit with the same `id`. The figure updates in place; a broken revision never replaces a working one.
+1. Submit the diagram with an `id`, its `source`, and an optional `caption` (one sentence on what the figure shows). `source` uses only `d` and what it defines, runs within 1 second, and makes at most 2000 elements.
+2. Fix every error and warning in `diagnostics` (overlap, crossing, crowded label, unknown icon) and resubmit with the same `id`; a broken revision never replaces a working one.
 3. Put the reference on its own line in the reply.
+
+The `id` is the figure's title: unique in the session, in short lowercase words with dashes (`checkout-flow` shows as "Checkout flow"). Name the figure by it in prose. To change a figure later, resubmit its `id`: it updates in every reply that shows it, so avoid placing its reference again. A new figure needs a new `id`.
 
 ```js
 (d) => {
