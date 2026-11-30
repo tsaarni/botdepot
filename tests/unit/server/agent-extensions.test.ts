@@ -19,11 +19,11 @@ describe("resolveAgentExtension", () => {
     const ext = resolveAgentExtension(res);
     assert.equal(ext.id, "antigravity");
     const hooks = ext.open(res, conn);
-    assert.equal(hooks.orientation, "meta");
     assert.equal(hooks.steer, "concurrent-prompt");
-    assert.deepEqual(hooks.sessionNewMeta?.("hello"), {
+    assert.deepEqual(hooks.orientationMeta?.("hello", "new"), {
       antigravity: { systemPrompt: { append: "hello" } },
     });
+    assert.equal(hooks.orientationMeta?.("hello", "load"), undefined);
   });
 
   it("picks kiro by `agentCapabilities._meta.kiro`", () => {
@@ -35,7 +35,7 @@ describe("resolveAgentExtension", () => {
     const res = init({});
     const ext = resolveAgentExtension(res);
     assert.equal(ext.id, "generic");
-    assert.deepEqual(ext.open(res, conn), { orientation: "first-prompt" });
+    assert.deepEqual(ext.open(res, conn), {});
   });
 });
 

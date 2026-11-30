@@ -156,6 +156,7 @@ All ACP protocol logic lives on the server using `@agentclientprotocol/sdk/unsta
   1. Call `initialize` with minimal `clientCapabilities` (leaving file and terminal execution to the CLI agent's own tools initially).
   2. Call `session/new` with the `cwd` reported by the CLI launcher (or `session/load` when resuming).
 - **Prompting & control**: Forward browser requests to `session/prompt`, `session/cancel`, `session/set_config_option` (generic model / thinking-level / mode selectors), and `session/set_mode` (fallback for agents that only expose `modes`).
+- **Remembered config per agent**: `AgentPreferences` (`src/server/agent-preferences.ts`) keeps, in `$XDG_STATE_HOME/botdepot/agent-preferences.json`, the config values the user last picked for each agent, keyed by `AgentAdapter.agentId`: ACP `agentInfo.name` (stable across versions and launch commands, unlike `title` or the command line), else the agent command. Only a pick from the UI (`config.set`) updates it, never a change the agent makes itself; each pick also refreshes the options remembered earlier, since a model change can reset the effort. A new session (no saved values of its own) applies them the way continue does, model first, skipping values the agent no longer offers. Continue, `/clear`, and rewind keep using the session's own last values. From the start of opening an ACP session until those values are applied, config updates show in the UI but are not persisted, because an agent may announce the new session's defaults first (Kiro sends `config_option_update` during `session/new`), and persisting them would replace the values about to be applied. There is no default in `config.yaml`: the menu is the one way to choose.
 - **Ordered event normalization**: Subscribe to `session/update` notifications synchronously so arrival order is strictly preserved before async MDX compilation. Normalized events include:
   - `agent_message_chunk` (assistant text)
   - `agent_thought_chunk` (collapsible reasoning)
@@ -176,7 +177,8 @@ All ACP protocol logic lives on the server using `@agentclientprotocol/sdk/unsta
 
 | Record `type` | ACP Source / Concept | Key Fields | Notes |
 |---|---|---|---|
-| `session` | `initialize` + `session/new` | `id`, `cwd`, `command`, `args`, `agentName`, `ts` | Line 1 header, written once |
+| `session` | Session created | `id`, `cwd`, `command`, `args`, `ts` | Line 1 header, written once, whatever record comes first |
+| `agent` | `initialize` (`agentInfo.title`, else `name`) | `agentName`, `ts` | Written each time an agent connects; the latest names the session |
 | `user_message` | `session/prompt` (`user_message_chunk`) | `id`, `text`, `ts` | User prompt (without hidden orientation) |
 | `agent_thought` | `agent_thought_chunk` | `id`, `text`, `ts` | Coalesced thought block |
 | `agent_message` | `agent_message_chunk` | `id`, `text`, `ts` | Coalesced Markdown/MDX reply |
@@ -219,7 +221,9 @@ CLI agents stream plain Markdown by default, and can emit MDX components (`<Diag
 - A Zod-validated `AppConfig` (`src/server/config.ts`, loaded from `<configDir>/config.yaml`) controls global policy such as `orientation.enabled` (default `true`). README.md shows a complete example.
 - The dynamic MCP server (`src/server/mcp.ts`) exposes `ORIENTATION_PROMPT` via MCP `InitializeResult.instructions` (when enabled) alongside self-describing tool schemas (`draw_diagram`, `get_guide`).
 - The agent's extension (see Agent extensions above) sets how the orientation is delivered:
-  - **Native system-prompt append (`antigravity`)**: when `agentCapabilities._meta.antigravity.systemPrompt.append === true`, `session/new` sends `_meta.antigravity.systemPrompt.append` directly (verified live on `agy acp`: zero extra LLM turn, zero `/slash` command conflict).
+  - In `_meta` (`AgentHooks.orientationMeta(prompt, "new" | "load")`): the adapter adds it to `session/new`, and to `session/load` and `session/resume` when the hook returns one for `"load"` (merged with `reopenMeta`). The orientation then never enters the conversation.
+    - **Native system-prompt append (`antigravity`)**: when `agentCapabilities._meta.antigravity.systemPrompt.append === true`, `session/new` sends `_meta.antigravity.systemPrompt.append` directly (verified live on `agy acp`: zero extra LLM turn, zero `/slash` command conflict).
+    - **Client steering document (`kiro`)**: `_meta.kiro.steering: [{ name: "botdepot", inclusion: "always", content }]` on `session/new` and `session/load`. Kiro adds always-included steering to the system prompt but does not store client steering with the session, so every load sends it again. Kiro's `session/fork` ignores it and only stores the copy, so the adapter loads the fork next (`loadAfterFork`), as Kiro's own client does. Before this, the orientation went into the first prompt, and Kiro briefly titled each new session with its first line.
   - **First non-slash prompt (`generic`)**: prepends `ORIENTATION_PROMPT` inside `AcpV1Adapter.sendPrompt` on the first prompt that does not start with `/`.
 
 ### 5. Per-Session Artifact Registry

@@ -32,7 +32,18 @@ export const kiroExtension: AgentExtension = {
     const lastMessage = new Map<string, string>();
 
     const hooks: AgentHooks = {
-      orientation: "first-prompt",
+      // §3 session/new: client steering documents join the system prompt, so the orientation
+      // stays out of the conversation and the title Kiro derives from the first prompt. They are
+      // not stored with the session, so `session/load` takes them again.
+      orientationMeta(orientationPrompt) {
+        return {
+          kiro: {
+            steering: [{ name: "botdepot", inclusion: "always", content: orientationPrompt }],
+          },
+        };
+      },
+      // §3 session/fork only writes the copy; Kiro's own client loads it next.
+      loadAfterFork: true,
       // §8: `_session/steer` is handled but not in `extensionMethods`.
       steer: "steer-ext",
       // §3 session/load: `noReplay` skips the replay, `requireExisting` refuses an unknown id.

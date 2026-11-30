@@ -14,6 +14,14 @@ const testConfigDir = path.join(
 );
 
 /** Run `botdepot attach` with the mock agent; `attachArgs` go before `--`, `agentArgs` after the agent command. */
+/**
+ * Mock agent flags that give it its own agent name, for a test that picks config values: they are
+ * remembered per agent name, and later tests expect the mock's defaults.
+ */
+function ownAgentName(name: string): string[] {
+  return ["--set", `agentInfo.name="${name}"`, "--set", 'agentInfo.title="Mock Agent"'];
+}
+
 function attach(attachArgs: string[] = [], agentArgs: string[] = []) {
   return attachMockAgent({ configDir: testConfigDir, attachArgs, agentArgs });
 }
@@ -319,7 +327,7 @@ test("a queued prompt or a Ctrl+Enter draft steers the running turn", async ({ p
 test("slash commands complete from a popup and /clear starts a new conversation", async ({
   page,
 }) => {
-  const { url, child } = await attach();
+  const { url, child } = await attach([], ownAgentName("mock-clear"));
   try {
     await page.goto(url);
     await expect(page.getByText("Mock Agent").first()).toBeVisible();
@@ -432,7 +440,7 @@ test("@ mentions complete workspace paths and the prompt has readline keys", asy
 });
 
 test("the model, mode, and session settings each have their own picker", async ({ page }) => {
-  const { url, child } = await attach();
+  const { url, child } = await attach([], ownAgentName("mock-pickers"));
   try {
     await page.goto(url);
     await expect(page.getByText("Mock Agent").first()).toBeVisible();
@@ -716,7 +724,8 @@ test("a session copied from a reply or the drawer starts its agent from a fork",
 test("an ended session continues with the agent's earlier conversation and model", async ({
   page,
 }) => {
-  const first = await attach();
+  const agentArgs = ownAgentName("mock-continue");
+  const first = await attach([], agentArgs);
   let second: ChildProcess | undefined;
   try {
     await page.goto(first.url);
@@ -747,7 +756,7 @@ test("an ended session continues with the agent's earlier conversation and model
     );
 
     // Continuing by id reopens the ACP session in the same BotDepot session and reapplies the model.
-    const continued = await attach(["--continue", sessionId]);
+    const continued = await attach(["--continue", sessionId], agentArgs);
     second = continued.child;
     expect(continued.url).toBe(first.url);
     await expect(page.getByText("Continued the agent's earlier conversation.")).toBeVisible();

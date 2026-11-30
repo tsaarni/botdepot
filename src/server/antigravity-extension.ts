@@ -9,11 +9,12 @@ export const antigravityExtension: AgentExtension = {
   },
   open() {
     return {
-      orientation: "meta",
       // docs/acp-capabilities-agy.md "Steering": a second prompt joins the running turn.
       steer: "concurrent-prompt",
-      sessionNewMeta(orientationPrompt) {
-        return { antigravity: { systemPrompt: { append: orientationPrompt } } };
+      orientationMeta(orientationPrompt, request) {
+        return request === "new"
+          ? { antigravity: { systemPrompt: { append: orientationPrompt } } }
+          : undefined;
       },
     };
   },

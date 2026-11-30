@@ -11,7 +11,7 @@ import type {
   ToolCallState,
   UsageInfo,
 } from "../protocol/ws-ui.ts";
-import type { AgentHooks, SteerRoute } from "./agent-extension.ts";
+import { type AgentHooks, record, type SteerRoute } from "./agent-extension.ts";
 import { clientCapabilityMeta, resolveAgentExtension } from "./agent-extensions.ts";
 import type { AgentTransport } from "./agent-transport.ts";
 
@@ -87,6 +87,8 @@ export type RestoreOutcome =
 
 export interface AgentAdapter {
   readonly agentName: string;
+  /** Stable agent identity for remembered preferences: ACP `agentInfo.name`, else the command. */
+  readonly agentId: string;
   readonly features: AgentFeatures;
   readonly initialConfigOptions: ConfigOption[];
   /** The ACP session id; it changes on `newSession()`. */
@@ -187,7 +189,7 @@ export async function connectAcpAgent(
   let replayingSessionId: string | undefined;
   const cursors = new CursorTracker();
   /** Set once `initialize` has answered; no session updates arrive before that. */
-  let hooks: AgentHooks = { orientation: "first-prompt" };
+  let hooks: AgentHooks = {};
 
   const app = acp
     .client({ name: "botdepot" })
@@ -244,6 +246,7 @@ export async function connectAcpAgent(
 
   // `title` is ACP's display name (Claude Code: "Claude Agent"); `name` may be a package name.
   const agentName = initRes.agentInfo?.title || initRes.agentInfo?.name || opts.command;
+  const agentId = initRes.agentInfo?.name || opts.command;
   const supportsHttpMcp = Boolean(
     (initRes.agentCapabilities as { mcpCapabilities?: { http?: boolean } } | undefined)
       ?.mcpCapabilities?.http,
@@ -265,25 +268,42 @@ export async function connectAcpAgent(
     canCompact: hooks.compact !== undefined,
   };
 
-  const sessionNewMeta =
-    opts.orientationPrompt && hooks.orientation === "meta" && hooks.sessionNewMeta
-      ? hooks.sessionNewMeta(opts.orientationPrompt)
-      : undefined;
-  const pendingOrientation =
-    opts.orientationPrompt && !sessionNewMeta ? opts.orientationPrompt : undefined;
+  /** The orientation as `_meta` for a `request`, when the extension sends it that way. */
+  const orientationMeta = (request: "new" | "load") =>
+    opts.orientationPrompt ? hooks.orientationMeta?.(opts.orientationPrompt, request) : undefined;
+  const pendingOrientation = hooks.orientationMeta ? undefined : opts.orientationPrompt;
+  const withMeta = (meta: Record<string, unknown> | undefined) => (meta ? { _meta: meta } : {});
 
+  const mcpServers = () => opts.getMcpServers?.(supportsHttpMcp) ?? [];
   const openSession = () =>
     conn.agent.request(acp.methods.agent.session.new, {
       cwd: opts.cwd,
-      mcpServers: opts.getMcpServers?.(supportsHttpMcp) ?? [],
-      ...(sessionNewMeta ? { _meta: sessionNewMeta } : {}),
+      mcpServers: mcpServers(),
+      ...withMeta(orientationMeta("new")),
     });
-  const mcpServers = () => opts.getMcpServers?.(supportsHttpMcp) ?? [];
-  const forkSession = (point: ForkPoint) => {
+
+  /** `session/load` with its history replay dropped: BotDepot already has the transcript. */
+  const loadSession = async (sessionId: string) => {
+    replayingSessionId = sessionId;
+    try {
+      return await conn.agent.request(acp.methods.agent.session.load, {
+        sessionId,
+        cwd: opts.cwd,
+        mcpServers: mcpServers(),
+        ...withMeta(mergeMeta(hooks.reopenMeta, orientationMeta("load"))),
+      });
+    } finally {
+      replayingSessionId = undefined;
+    }
+  };
+
+  const forkSession = async (
+    point: ForkPoint,
+  ): Promise<SessionSetupResponse & { sessionId: string }> => {
     if (!initRes.agentCapabilities?.sessionCapabilities?.fork) {
       throw new Error("the agent does not support session/fork");
     }
-    return conn.agent.request(acp.methods.agent.session.fork, {
+    const fork = await conn.agent.request(acp.methods.agent.session.fork, {
       sessionId: point.acpSessionId,
       ...(hooks.forkParams
         ? hooks.forkParams(point)
@@ -293,6 +313,8 @@ export async function connectAcpAgent(
       cwd: opts.cwd,
       mcpServers: mcpServers(),
     });
+    if (!hooks.loadAfterFork) return fork;
+    return { ...(await loadSession(fork.sessionId)), sessionId: fork.sessionId };
   };
 
   /** Reopen an earlier session; throws when the agent cannot. */
@@ -302,21 +324,10 @@ export async function connectAcpAgent(
         sessionId,
         cwd: opts.cwd,
         mcpServers: mcpServers(),
+        ...withMeta(orientationMeta("load")),
       });
     }
-    if (initRes.agentCapabilities?.loadSession) {
-      replayingSessionId = sessionId;
-      try {
-        return await conn.agent.request(acp.methods.agent.session.load, {
-          sessionId,
-          cwd: opts.cwd,
-          mcpServers: mcpServers(),
-          ...(hooks.reopenMeta ? { _meta: hooks.reopenMeta } : {}),
-        });
-      } finally {
-        replayingSessionId = undefined;
-      }
-    }
+    if (initRes.agentCapabilities?.loadSession) return loadSession(sessionId);
     throw new Error("the agent does not support session/resume or session/load");
   };
 
@@ -355,6 +366,7 @@ export async function connectAcpAgent(
     conn,
     acpSessionId: sessionId,
     agentName,
+    agentId,
     features,
     steerRoute,
     initialConfigOptions: extractInitialConfigOptions(setup, hooks),
@@ -376,6 +388,7 @@ interface AcpV1AdapterInit {
   conn: acp.ClientConnection;
   acpSessionId: string;
   agentName: string;
+  agentId: string;
   features: AgentFeatures;
   steerRoute: SteerRoute | undefined;
   initialConfigOptions: ConfigOption[];
@@ -385,7 +398,7 @@ interface AcpV1AdapterInit {
   orientationPending: boolean;
   restore?: RestoreOutcome;
   openSession: () => Promise<acp.NewSessionResponse>;
-  forkSession: (point: ForkPoint) => Promise<acp.ForkSessionResponse>;
+  forkSession: (point: ForkPoint) => Promise<SessionSetupResponse & { sessionId: string }>;
   /** The extension's hooks: compaction and config option fixes. */
   hooks: AgentHooks;
   canClose: boolean;
@@ -395,6 +408,7 @@ interface AcpV1AdapterInit {
 
 class AcpV1Adapter implements AgentAdapter {
   readonly agentName: string;
+  readonly agentId: string;
   readonly features: AgentFeatures;
   readonly initialConfigOptions: ConfigOption[];
   readonly restore?: RestoreOutcome;
@@ -405,7 +419,9 @@ class AcpV1Adapter implements AgentAdapter {
   private readonly callbacks: AgentAdapterCallbacks;
   private readonly orientationPrompt?: string;
   private readonly openSession: () => Promise<acp.NewSessionResponse>;
-  private readonly forkSession: (point: ForkPoint) => Promise<acp.ForkSessionResponse>;
+  private readonly forkSession: (
+    point: ForkPoint,
+  ) => Promise<SessionSetupResponse & { sessionId: string }>;
   private readonly hooks: AgentHooks;
   private readonly canClose: boolean;
   private readonly retiredSessionIds: Set<string>;
@@ -422,6 +438,7 @@ class AcpV1Adapter implements AgentAdapter {
     this.conn = init.conn;
     this.currentAcpSessionId = init.acpSessionId;
     this.agentName = init.agentName;
+    this.agentId = init.agentId;
     this.features = init.features;
     this.steerRoute = init.steerRoute;
     this.initialConfigOptions = init.initialConfigOptions;
@@ -825,6 +842,21 @@ function extractInitialConfigOptions(res: SessionSetupResponse, hooks: AgentHook
     ];
   }
   return [];
+}
+
+/** `a` and `b` merged, the objects under each agent's key merged one level deep. */
+function mergeMeta(
+  a: Record<string, unknown> | undefined,
+  b: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+  if (!a || !b) return a ?? b;
+  const merged = { ...a };
+  for (const [key, value] of Object.entries(b)) {
+    const left = record(merged[key]);
+    const right = record(value);
+    merged[key] = left && right ? { ...left, ...right } : value;
+  }
+  return merged;
 }
 
 /** BotDepot's select options from ACP's, choice groups kept, with the extension's fixes applied. */

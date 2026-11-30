@@ -39,11 +39,12 @@ export type SessionLogRecord =
       homeDir?: string;
       hostCommand?: string;
       hostArgs?: string[];
-      agentName?: string;
       /** The session this one is a copy of, by id and its title then. */
       copiedFrom?: { sessionId: string; title: string };
       ts: number;
     }
+  /** The agent's display name, written each time an agent connects. */
+  | { type: "agent"; agentName: string; ts: number }
   /** A title from the agent, or with `byUser` one the user gave, which the agent's no longer replace. */
   | { type: "session_info"; title: string; byUser?: true; ts: number }
   | { type: "usage"; usage: UsageInfo; ts: number }
@@ -165,6 +166,7 @@ export function loadSessionArtifacts(sessionId: string): ArtifactEntry[] {
 }
 
 export function replaySessionLog(raw: string): ArchivedSession | null {
+  let agentName: string | undefined;
   let acpSessionId: string | undefined;
   let configValues: Record<string, string> = {};
   const rewindPoints = new Map<string, RewindPoint>();
@@ -192,6 +194,9 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
       case "session":
         header = rec;
         titleByUser = Boolean(rec.title);
+        break;
+      case "agent":
+        agentName = rec.agentName;
         break;
       case "session_info":
         title = rec.title;
@@ -302,7 +307,7 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
     displayCwd: header.cwd,
     ...(header.hostCommand ? { hostCommand: header.hostCommand } : {}),
     ...(header.hostArgs ? { hostArgs: header.hostArgs } : {}),
-    agentName: header.agentName,
+    agentName,
     status: "ended",
     createdAt: header.ts,
     updatedAt: updatedAt || header.ts,

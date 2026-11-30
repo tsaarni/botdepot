@@ -24,6 +24,7 @@ import type {
 } from "../protocol/ws-ui.ts";
 import { HostFsError } from "../shared/host-fs.ts";
 import { type AgentCommand, resolveAgentCommands } from "./agent-commands.ts";
+import { AgentPreferences } from "./agent-preferences.ts";
 import { type AppConfig, defaultConfig } from "./config.ts";
 import { copyTitle } from "./copy-title.ts";
 import { loadSessionFileView, loadSessionRawFile } from "./files.ts";
@@ -80,6 +81,7 @@ export class Server {
   private baseUrl = "https://127.0.0.1:5173";
   private listenHost = "127.0.0.1";
   private readonly sessions = new Map<string, Session>();
+  private readonly agentPreferences = new AgentPreferences();
   private readonly uiClients = new Map<WebSocket, UiClientState>();
   private readonly agentWss = new WebSocketServer({ noServer: true });
   private readonly hostWss = new WebSocketServer({ noServer: true });
@@ -616,6 +618,7 @@ export class Server {
       os: serverOs(),
       homeDir: os.homedir(),
       config: this.config,
+      agentPreferences: this.agentPreferences,
       emit: (m) => this.broadcast(m),
       getMcpServers: (id) => this.buildMcpServers(id),
       continueFrom,
@@ -692,6 +695,7 @@ export class Server {
         hostCommand: hello.hostCommand,
         hostArgs: hello.hostArgs,
         config: this.config,
+        agentPreferences: this.agentPreferences,
         emit: (msg) => this.broadcast(msg),
         getMcpServers: (id) => this.buildMcpServers(id, hello.hostCommand, hello.hostArgs),
         continueFrom: previous,

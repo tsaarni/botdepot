@@ -66,13 +66,16 @@ function info(kiro: Record<string, unknown>): acp.SessionUpdate {
 }
 
 describe("connectAcpAgent with Kiro", () => {
-  it("opts in, rewinds by message id, scopes permission answers, and compacts", async () => {
+  it("opts in, steers in the orientation, rewinds by message id, scopes permission answers, and compacts", async () => {
     const seen: {
       clientMeta?: unknown;
+      newMeta?: unknown;
+      prompts: string[];
       forks: unknown[];
+      loads: unknown[];
       permission?: unknown;
       compacted: string[];
-    } = { forks: [], compacted: [] };
+    } = { prompts: [], forks: [], loads: [], compacted: [] };
     let turn = 0;
     const transport = inProcessAgent((app) => {
       app
@@ -80,14 +83,22 @@ describe("connectAcpAgent with Kiro", () => {
           seen.clientMeta = params.clientCapabilities?._meta;
           return kiroInit;
         })
-        .onRequest(acp.methods.agent.session.new, () => ({ sessionId: "s1" }))
+        .onRequest(acp.methods.agent.session.new, ({ params }) => {
+          seen.newMeta = params._meta;
+          return { sessionId: "s1" };
+        })
         .onRequest(acp.methods.agent.session.fork, ({ params }) => {
           seen.forks.push(params);
           return { sessionId: "s2" };
         })
+        .onRequest(acp.methods.agent.session.load, ({ params }) => {
+          seen.loads.push(params);
+          return {};
+        })
         .onRequest(acp.methods.agent.session.close, () => ({}))
         .onRequest(acp.methods.agent.session.prompt, async ({ params, client }) => {
           turn++;
+          seen.prompts.push(params.prompt.map((b) => (b.type === "text" ? b.text : "")).join(""));
           const update = (u: acp.SessionUpdate) =>
             client.notify(acp.methods.client.session.update, {
               sessionId: params.sessionId,
@@ -140,7 +151,7 @@ describe("connectAcpAgent with Kiro", () => {
     const prompts: AgentPermissionPrompt[] = [];
     const adapter = await connectAcpAgent(
       transport,
-      { cwd: "/tmp", command: "kiro-cli" },
+      { cwd: "/tmp", command: "kiro-cli", orientationPrompt: "orient" },
       {
         onEvent: (e) => events.push(e),
         onTurnState: () => {},
@@ -153,11 +164,15 @@ describe("connectAcpAgent with Kiro", () => {
       },
     );
 
+    const steering = { steering: [{ name: "botdepot", inclusion: "always", content: "orient" }] };
     assert.deepEqual(seen.clientMeta, { kiro: { approveForMeOption: true } });
+    assert.deepEqual(seen.newMeta, { kiro: steering });
     assert.deepEqual(adapter.features, { canSteer: true, canRestore: true, canCompact: true });
 
     await adapter.sendPrompt("first");
     await adapter.sendPrompt("second");
+    // The orientation reached Kiro as steering, so the prompts carry only the user's text.
+    assert.deepEqual(seen.prompts, ["first", "second"]);
 
     assert.deepEqual(prompts[0].scopes, ["session", "workspace", "user"]);
     assert.deepEqual(prompts[0].rawInput, { command: "touch a.txt" });
@@ -186,6 +201,15 @@ describe("connectAcpAgent with Kiro", () => {
         _meta: { kiro: { messageId: "t1-turn-end" } },
         cwd: "/tmp",
         mcpServers: [],
+      },
+    ]);
+    // Kiro's fork only stores the copy; loading it opens it, with the orientation again.
+    assert.deepEqual(seen.loads, [
+      {
+        sessionId: "s2",
+        cwd: "/tmp",
+        mcpServers: [],
+        _meta: { kiro: { noReplay: true, requireExisting: true, ...steering } },
       },
     ]);
     assert.equal(adapter.acpSessionId, "s2");

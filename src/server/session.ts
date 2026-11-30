@@ -37,6 +37,7 @@ import {
   type RewindPoint,
   type SteerOutcome,
 } from "./agent-adapter.ts";
+import type { AgentPreferences } from "./agent-preferences.ts";
 import type { AgentTransport } from "./agent-transport.ts";
 import { artifactKey, artifactReferenceTag, compileArtifact } from "./artifacts.ts";
 import { type AppConfig, defaultConfig } from "./config.ts";
@@ -91,6 +92,8 @@ export interface SessionInit {
   hostCommand?: string;
   hostArgs?: string[];
   config?: AppConfig;
+  /** The config values users chose per agent: a new session starts with them, and user picks update them. */
+  agentPreferences?: AgentPreferences;
   emit: (msg: ServerToUiMessage) => void;
   getMcpServers?: (sessionId: string, supportsHttp: boolean) => acp.McpServer[];
   /**
@@ -137,8 +140,13 @@ export class Session {
   private copiedFrom?: { sessionId: string; title: string };
   /** A copy's source to fork, until its first agent has started. */
   private forkSource?: ForkSource;
-  /** Set while saved config values are being applied, so the halfway state is not persisted. */
-  private restoringConfig = false;
+  /**
+   * Set from the start of opening an ACP session (attach, `/clear`, rewind) until the saved config
+   * values are applied to it. Meanwhile config updates show but are not persisted: the agent may
+   * announce the new session's defaults (Kiro does during `session/new`), and they must not
+   * replace the values that are about to be applied.
+   */
+  private openingSession = false;
   private availableCommands: AvailableCommand[] = [];
   private usage?: UsageInfo;
   private usageDirty = false;
@@ -159,6 +167,7 @@ export class Session {
   private plans = new Map<string, Plan>();
   private sessionHeaderWritten = false;
   private readonly config: AppConfig;
+  private readonly agentPreferences?: AgentPreferences;
   private toolCalls = new Map<string, ToolCallState>();
   private dirtyToolCalls = new Set<string>();
   private artifacts = new Map<string, ArtifactEntry>();
@@ -182,6 +191,7 @@ export class Session {
     this.hostCommand = init.hostCommand;
     this.hostArgs = init.hostArgs;
     this.config = init.config ?? defaultConfig;
+    this.agentPreferences = init.agentPreferences;
     const explicitTitle = init.title?.trim();
     this.title = explicitTitle || path.basename(init.cwd) || init.cwd;
     this.titleByUser = Boolean(explicitTitle);
@@ -491,6 +501,7 @@ export class Session {
     const getMcpServers = this.getMcpServers;
     if (this.status !== "connecting") this.setStatus("connecting");
     this.transport = transport;
+    this.openingSession = true;
     try {
       const adapter = await connectAcpAgent(
         transport,
@@ -516,6 +527,7 @@ export class Session {
       );
       await this.startAdapter(adapter);
     } catch (err) {
+      this.openingSession = false;
       this.ensureSessionHeader();
       if (this.terminated) {
         this.setStatus("ended");
@@ -536,11 +548,16 @@ export class Session {
    * saved config values, then accept prompts. Prompts sent meanwhile queue.
    */
   async startAdapter(adapter: AgentAdapter): Promise<void> {
+    this.openingSession = true;
     this.adapter = adapter;
     this.agentName = adapter.agentName;
+    this.logRecord({ type: "agent", agentName: adapter.agentName, ts: Date.now() });
     this.features = adapter.features;
     this.configOptions = adapter.initialConfigOptions;
-    this.ensureSessionHeader();
+    if (Object.keys(this.configValues).length === 0 && this.agentPreferences) {
+      // A new session starts with what the user last chose for this agent.
+      this.configValues = this.agentPreferences.get(adapter.agentId);
+    }
     this.recordAcpSession();
     this.emitPatch({ configOptions: this.configOptions, availableCommands: this.listCommands() });
     this.turnActive = true;
@@ -559,19 +576,15 @@ export class Session {
   }
 
   /**
-   * Set the saved config values again after the agent opens a new or reopened session (continue,
-   * `/clear`), model first, where they still exist.
+   * Set the saved config values after the agent opens a session (the agent's remembered preferences
+   * for a new one; the session's own on continue, `/clear`, and rewind), model first, where they
+   * still exist. Ends `openingSession`.
    */
   private async applySavedConfig(adapter: AgentAdapter): Promise<void> {
     const saved = Object.entries(this.configValues);
-    if (saved.length === 0) {
-      this.recordConfigValues();
-      return;
-    }
     const isModel = (id: string) =>
       this.configOptions.find((o) => o.id === id)?.category === "model";
     saved.sort(([a], [b]) => Number(isModel(b)) - Number(isModel(a)));
-    this.restoringConfig = true;
     try {
       for (const [configId, value] of saved) {
         const option = this.configOptions.find((o) => o.id === configId);
@@ -580,7 +593,7 @@ export class Session {
         await adapter.setConfigOption(configId, value);
       }
     } finally {
-      this.restoringConfig = false;
+      this.openingSession = false;
     }
     this.recordConfigValues();
   }
@@ -596,7 +609,7 @@ export class Session {
 
   /** Persist the current config option values when they change. */
   private recordConfigValues(): void {
-    if (this.restoringConfig) return;
+    if (this.openingSession) return;
     const values = Object.fromEntries(this.configOptions.map((o) => [o.id, o.currentValue]));
     if (JSON.stringify(values) === JSON.stringify(this.configValues)) return;
     this.configValues = values;
@@ -732,10 +745,12 @@ export class Session {
   private async clearConversation(adapter: AgentAdapter): Promise<void> {
     this.turnActive = true;
     this.setStatus("running");
+    this.openingSession = true;
     try {
       this.configOptions = await adapter.newSession();
       this.recordAcpSession();
     } catch (err) {
+      this.openingSession = false;
       this.pushNotice(
         "error",
         `Failed to start a new conversation: ${err instanceof Error ? err.message : String(err)}`,
@@ -776,10 +791,12 @@ export class Session {
     }
     this.turnActive = true;
     this.setStatus("running");
+    this.openingSession = true;
     try {
       this.configOptions = await adapter.forkAt(point);
       this.recordAcpSession();
     } catch (err) {
+      this.openingSession = false;
       this.pushNotice(
         "error",
         `Failed to rewind the conversation: ${err instanceof Error ? err.message : String(err)}`,
@@ -865,10 +882,10 @@ export class Session {
         ...(this.homeDir ? { homeDir: this.homeDir } : {}),
         ...(this.hostCommand ? { hostCommand: this.hostCommand } : {}),
         ...(this.hostArgs ? { hostArgs: this.hostArgs } : {}),
-        agentName: this.agentName,
         copiedFrom: { sessionId: this.id, title: this.title },
         ts,
       },
+      ...(this.agentName ? [{ type: "agent" as const, agentName: this.agentName, ts }] : []),
     ];
     for (const item of kept) {
       switch (item.kind) {
@@ -943,9 +960,13 @@ export class Session {
     await this.adapter.cancel();
   }
 
+  /** Set a config option the user picked, and remember the pick for the agent's next sessions. */
   async setConfigOption(configId: string, value: string): Promise<void> {
-    if (!this.adapter) return;
-    await this.adapter.setConfigOption(configId, value);
+    const adapter = this.adapter;
+    if (!adapter) return;
+    await adapter.setConfigOption(configId, value);
+    if (this.configOptions.find((o) => o.id === configId)?.currentValue !== value) return;
+    this.agentPreferences?.remember(adapter.agentId, configId, this.configOptions);
   }
 
   /**
@@ -1396,7 +1417,6 @@ export class Session {
         ...(this.homeDir ? { homeDir: this.homeDir } : {}),
         ...(this.hostCommand ? { hostCommand: this.hostCommand } : {}),
         ...(this.hostArgs ? { hostArgs: this.hostArgs } : {}),
-        agentName: this.agentName,
         ts: this.createdAt,
       });
     } catch {

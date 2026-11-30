@@ -22,6 +22,7 @@ What Kiro CLI's ACP server supports, for BotDepot as an ACP client. Launch: `bot
 | `session/resume` | No |
 | `session/fork` | Yes, fork point by `_meta.kiro.messageId`; no `cursor_update`. The fork is not loaded; call `session/load` |
 | `/clear`, `/compact`, `/rewind` | Not slash commands in V3. Clear = `session/new`; compact = `_kiro/session/compact`; rewind = `session/fork` + `session/load` |
+| Client instructions | `_meta.kiro.steering` documents on `session/new` and `session/load`, not stored with the session (§3) |
 | `available_commands_update` | Prompts, skills, custom agents, workflows, `goal`; sent as `session/prompt` text |
 | Steering | Yes: `_session/steer`, or a second text-only `session/prompt` during a turn. Reported with `session_info_update` `_meta.kiro.kind` `steering_queued` / `steering_injected` / `steering_cleared` |
 | Usage | No `usage_update`; `session_info_update` kinds `context_usage` (percent) and `session_usage` (credits) |
@@ -205,6 +206,9 @@ Params read [C]:
 - `cwd` (absolute), `additionalDirectories`, `mcpServers`.
 - `_meta.kiro` schema (`Aee` @17636132): `modeId` (default `"vibe"`; [L] without it, `kiro-cli acp` starts in the user's `chat.defaultAgent`), `modelId`, `effortLevel`, `overrideSessionId`, `shellType`, `idempotent` (create-or-load), `noReplay`, `settings`, `workflow`, `repositories`, `kiroInstanceId`, `kiroSessionId`, `firstMessageWaitMs`, `replayLimit`, `filter.workflowSessions`, `introspectArtifactsPath`, `steering[{name,inclusion,fileMatchPattern,content}]`, `customAgents[]`, `createdReason`, `titleSetByUser`, `isEmptyWorkspace`, `policyPreset[]`, `language`, `nonInteractive`, `shellEnvironment`, `autoCompactionThreshold`, `sessionSource`, `executionTarget`.
 - Errors: a duplicate id with exclusive create gives `InvalidClientError -32600 "Session already exists"`.
+- [C] Client steering (`gwt`): each `steering` item is `{name (min 1, unique), inclusion: "always"|"fileMatch"|"manual", fileMatchPattern?, content (max 1e6)}`, at most 100; invalid or duplicate items are dropped with a warning. They join the session's steering documents, and `always` ones go into the system prompt ("# Additional Instructions"). They are kept in the live session state only: `session/load` takes them from its own `_meta.kiro.steering`, and `session/fork` ignores them. Checked in KAS 3.7.1 on Linux, 2026-11-30.
+- [L] `config_option_update` for the new session (its default model and mode) can arrive before the `session/new` response. A BotDepot log showed the defaults recorded 35 ms before the response; a client that reapplies its own values must not treat this update as the user's choice.
+- [L] Kiro titles a new session from its first prompt, so text prepended to that prompt shows briefly as the title.
 
 Response [C] (@17766483):
 ```

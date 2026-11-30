@@ -8,7 +8,7 @@ import { kiroExtension } from "./kiro-extension.ts";
 const genericExtension: AgentExtension = {
   id: "generic",
   match: () => true,
-  open: () => ({ orientation: "first-prompt" }),
+  open: () => ({}),
 };
 
 const extensions: readonly AgentExtension[] = [antigravityExtension, kiroExtension];

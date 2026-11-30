@@ -11,6 +11,7 @@ import type {
   RewindPoint,
   SteerOutcome,
 } from "../../../src/server/agent-adapter.ts";
+import { AgentPreferences } from "../../../src/server/agent-preferences.ts";
 import { Session } from "../../../src/server/session.ts";
 import {
   appendSessionLog,
@@ -96,6 +97,7 @@ describe("Session dispose", () => {
       });
       const adapter: AgentAdapter = {
         agentName: "mock",
+        agentId: "mock",
         features: { canSteer: false, canRestore: false, canCompact: false },
         initialConfigOptions: [],
         acpSessionId: "agent-1",
@@ -139,6 +141,7 @@ function countingAdapter(steer?: SteerOutcome | "refuse", { canCompact = false }
   };
   const adapter: AgentAdapter = {
     agentName: "mock",
+    agentId: "mock",
     features: { canSteer: steer !== undefined, canRestore: false, canCompact },
     initialConfigOptions: [],
     acpSessionId: "agent-1",
@@ -429,6 +432,54 @@ describe("Session /clear", () => {
   );
 
   it(
+    "keeps the picked model when the agent announces its defaults during session/new",
+    withStateDir(async () => {
+      const model = (current: string): ConfigOption => ({
+        id: "model",
+        name: "Model",
+        category: "model",
+        currentValue: current,
+        options: [
+          { value: "auto", name: "Auto" },
+          { value: "pro", name: "Pro" },
+        ],
+      });
+      const session = new Session({
+        id: "c3",
+        cwd: "/tmp",
+        command: "kiro",
+        args: [],
+        emit: () => {},
+      });
+      const set: string[] = [];
+      const announce = (value: string) =>
+        agentSide(session).handleAgentEvent({
+          type: "config_options",
+          configOptions: [model(value)],
+        });
+      await session.startAdapter({
+        ...countingAdapter().adapter,
+        initialConfigOptions: [model("pro")],
+        newSession: async () => {
+          // Kiro sends `config_option_update` with the new session's defaults before answering.
+          announce("auto");
+          return [model("auto")];
+        },
+        setConfigOption: async (_configId, value) => {
+          set.push(value);
+          announce(value);
+        },
+      });
+
+      await session.sendPrompt("/clear");
+      assert.deepEqual(set, ["pro"]);
+      assert.equal(session.data().configOptions[0]?.currentValue, "pro");
+      const archived = replaySessionLog(readFileSync(sessionLogPath("c3"), "utf8"));
+      assert.deepEqual(archived?.configValues, { model: "pro" });
+    }),
+  );
+
+  it(
     "sends /clear to the agent when the agent advertises its own clear command",
     withStateDir(async () => {
       const session = new Session({
@@ -659,6 +710,7 @@ describe("Session continue", () => {
     assert.ok(archived);
     assert.equal(archived.acpSessionId, "agent-1");
     assert.deepEqual(archived.configValues, { model: "pro" });
+    assert.equal(archived.data.agentName, "mock");
     return Session.fromArchived({ ...archived, data: { ...archived.data } }, () => {});
   }
 
@@ -725,6 +777,78 @@ describe("Session continue", () => {
       );
       const archived = replaySessionLog(readFileSync(sessionLogPath("k1"), "utf8"));
       assert.equal(archived?.acpSessionId, "agent-2");
+    }),
+  );
+});
+
+describe("Session agent preferences", () => {
+  const options = (model: string, effort: string): ConfigOption[] => [
+    {
+      id: "model",
+      name: "Model",
+      category: "model",
+      currentValue: model,
+      options: [
+        { value: "fast", name: "Fast" },
+        { value: "pro", name: "Pro" },
+      ],
+    },
+    {
+      id: "effort",
+      name: "Effort",
+      category: "thought_level",
+      currentValue: effort,
+      options: [
+        { value: "low", name: "Low" },
+        { value: "high", name: "High" },
+      ],
+    },
+  ];
+
+  /** Start a new session for `agentId` on the agent's defaults (fast, low); returns its `set` calls. */
+  async function start(id: string, agentId: string, preferences: AgentPreferences) {
+    const session = new Session({
+      id,
+      cwd: "/tmp",
+      command: "agent",
+      args: [],
+      agentPreferences: preferences,
+      emit: () => {},
+    });
+    let current = options("fast", "low");
+    const set: string[] = [];
+    await session.startAdapter({
+      ...countingAdapter().adapter,
+      agentId,
+      initialConfigOptions: current,
+      setConfigOption: async (configId, value) => {
+        set.push(`${configId}=${value}`);
+        // Picking a model resets the effort, as some agents do.
+        current =
+          configId === "model"
+            ? options(value, "low")
+            : current.map((o) => (o.id === configId ? { ...o, currentValue: value } : o));
+        agentSide(session).handleAgentEvent({ type: "config_options", configOptions: current });
+      },
+    });
+    return { session, set };
+  }
+
+  it(
+    "starts a new session with the values the user last picked for the same agent",
+    withStateDir(async () => {
+      const file = path.join(process.env.BOTDEPOT_STATE_DIR ?? "", "agent-preferences.json");
+      const first = await start("p1", "claude", new AgentPreferences(file));
+      await first.session.setConfigOption("effort", "high");
+      await first.session.setConfigOption("model", "pro");
+      assert.deepEqual(new AgentPreferences(file).get("claude"), { effort: "low", model: "pro" });
+      await first.session.setConfigOption("effort", "high");
+
+      const preferences = new AgentPreferences(file);
+      const second = await start("p2", "claude", preferences);
+      assert.deepEqual(second.set, ["model=pro", "effort=high"]);
+      const other = await start("p3", "kiro", preferences);
+      assert.deepEqual(other.set, []);
     }),
   );
 });

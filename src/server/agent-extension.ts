@@ -45,12 +45,19 @@ export interface AgentExtension {
  * absent or returns `undefined`.
  */
 export interface AgentHooks {
-  /** How the orientation reaches the agent: in `session/new` `_meta`, or before the first prompt. */
-  readonly orientation: "meta" | "first-prompt";
-  /** The `session/new` `_meta` that carries the orientation, when `orientation` is `"meta"`. */
-  sessionNewMeta?(orientationPrompt: string): Record<string, unknown>;
+  /**
+   * The `_meta` that carries the orientation on a `session/new` or `session/load`; without this hook
+   * the orientation goes before the session's first prompt. Undefined for `load` when the agent
+   * keeps the orientation with the session.
+   */
+  orientationMeta?(
+    orientationPrompt: string,
+    request: "new" | "load",
+  ): Record<string, unknown> | undefined;
   /** `session/load` `_meta` for reopening a session whose transcript BotDepot already has. */
   readonly reopenMeta?: Record<string, unknown>;
+  /** The agent's `session/fork` only stores the copy; a `session/load` opens it (Kiro). */
+  readonly loadAfterFork?: boolean;
   /** Steering the agent supports without advertising it. */
   readonly steer?: SteerRoute;
   /**

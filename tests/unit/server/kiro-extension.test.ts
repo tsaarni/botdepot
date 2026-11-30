@@ -185,6 +185,15 @@ describe("kiroExtension", () => {
     assert.equal(open().steer, "steer-ext");
   });
 
+  it("sends the orientation as an always-included steering document and loads forks", () => {
+    const steering = {
+      kiro: { steering: [{ name: "botdepot", inclusion: "always", content: "hello" }] },
+    };
+    assert.deepEqual(open().orientationMeta?.("hello", "new"), steering);
+    assert.deepEqual(open().orientationMeta?.("hello", "load"), steering);
+    assert.equal(open().loadAfterFork, true);
+  });
+
   it("files Kiro's non-standard `thinking` category under `model_config`", () => {
     const options = [
       { id: "thinking", name: "Thinking", category: "thinking", currentValue: "on", options: [] },
