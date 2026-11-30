@@ -31,7 +31,10 @@ export function LaunchForm({
   onLaunch,
   onLaunched,
 }: LaunchFormProps) {
-  const [dir, setDir] = useState("~/");
+  // Until the user edits the field, it follows the newest recent directory, since sessions can
+  // arrive after the form mounts.
+  const [editedDir, setDir] = useState<string | null>(null);
+  const dir = editedDir ?? defaultDir(recentDirs);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const agent = agents.find((a) => a.id === agentId);
@@ -105,6 +108,12 @@ export function LaunchForm({
       )}
     </form>
   );
+}
+
+/** The newest recent directory with a trailing `/`, or `~/` when there is none. */
+function defaultDir(recentDirs: readonly RecentDir[]): string {
+  const newest = recentDirs[0];
+  return newest ? `${newest.displayCwd.replace(/\/$/, "")}/` : "~/";
 }
 
 const styles = stylex.create({
