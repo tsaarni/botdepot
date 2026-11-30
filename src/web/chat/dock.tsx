@@ -278,10 +278,19 @@ const styles = stylex.create({
     position: { default: "absolute", [when.noHover]: "relative" },
     left: 0,
     /**
-     * Stops at the timeline's scrollbar so it stays reachable: its measured width
-     * (`--dock-scrollbar`), or at least a strip for overlay scrollbars, which take no width.
+     * How far the dock stops short of the timeline's content box: a strip beside overlay
+     * scrollbars, which take no width. The composer pads its right side by this much less,
+     * so it stays centred on the timeline frame.
      */
-    right: { default: `max(var(--dock-scrollbar, 0px), ${space.lg})`, [when.noHover]: "auto" },
+    "--dock-overlap": {
+      default: `max(0px, ${space.lg} - var(--dock-scrollbar, 0px))`,
+      [when.noHover]: "0px",
+    },
+    /** Stops at the timeline's scrollbar (`--dock-scrollbar`) so it stays reachable. */
+    right: {
+      default: "calc(var(--dock-scrollbar, 0px) + var(--dock-overlap))",
+      [when.noHover]: "auto",
+    },
     bottom: 0,
     flexShrink: 0,
     zIndex: layer.raised,

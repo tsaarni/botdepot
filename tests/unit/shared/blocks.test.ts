@@ -28,4 +28,28 @@ describe("splitMarkdownBlocks", () => {
     assert.ok(blocks[2]?.startsWith('<Diagram id="flow" build>'));
     assert.equal(blocks[3], "Closing line.");
   });
+
+  it("keeps a list whole across blank lines inside its items", () => {
+    const list = [
+      "1. First item:",
+      "",
+      "   | a | b |",
+      "   |---|---|",
+      "   | 1 | 2 |",
+      "",
+      "   More about the first item.",
+      "2. Second item.",
+      "",
+      "- Loose bullet.",
+      "",
+      "  ```ts",
+      "  const a = 1;",
+      "  ```",
+    ].join("\n");
+
+    assert.deepEqual(splitMarkdownBlocks(["## Problems", list, "", "After the list."].join("\n")), [
+      `## Problems\n${list}`,
+      "After the list.",
+    ]);
+  });
 });

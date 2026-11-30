@@ -565,9 +565,14 @@ const styles = stylex.create({
     flexShrink: 0,
     width: "100%",
     paddingBlock: `${space.xs} ${space.lg}`,
-    paddingInline: {
+    paddingInlineStart: {
       default: space.xl3,
       [when.narrow]: space.lg,
+    },
+    /** Less the dock's `--dock-overlap`, so the box lines up with the timeline frame. */
+    paddingInlineEnd: {
+      default: `calc(${space.xl3} - var(--dock-overlap, 0px))`,
+      [when.narrow]: `calc(${space.lg} - var(--dock-overlap, 0px))`,
     },
   },
   track: {
@@ -702,7 +707,8 @@ const styles = stylex.create({
     backgroundColor: "transparent",
     color: theme.text,
     fontFamily: theme.sans,
-    fontSize: fontSize.sm,
+    /** 16px on touch screens, where iOS Safari zooms into smaller text fields on focus. */
+    fontSize: { default: fontSize.sm, [when.noHover]: fontSize.base },
     lineHeight: lineHeight.normal,
     "::placeholder": { color: theme.textMuted },
   },
