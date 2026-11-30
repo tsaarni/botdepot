@@ -41,7 +41,7 @@ export type MockStep =
   | { type: "permission"; title: string; command: string; allowAlways: boolean }
   /** Shows a plan and completes its entries one by one. */
   | { type: "plan"; entries: string[] }
-  | { type: "usage"; used: number; size: number }
+  | { type: "usage"; used: number; size: number; costUsd: number }
   /** Waits until a steer arrives (answered, then the turn goes on) or the turn is cancelled. */
   | { type: "await-steer" }
   /** Streams "Tick n." until the turn is cancelled, answering steers as they come. */
@@ -73,7 +73,7 @@ export const mockCommands: MockCommand[] = [
     description: "Show a plan and complete it step by step",
     inputHint: "step count",
   },
-  { name: "usage", description: "Report context usage", inputHint: "percent" },
+  { name: "usage", description: "Report context usage and cost", inputHint: "percent" },
   { name: "diff", description: "File link, excerpt, and an edit with a diff" },
   { name: "markdown", description: "Alert, file tree, and columns components" },
   { name: "title", description: "Rename the session", inputHint: "title" },
@@ -198,7 +198,7 @@ export function planTurn(text: string, turn: number, speed: MockSpeed): MockStep
       const percent = count(arg, 85, 100);
       return [
         ...steps,
-        { type: "usage", used: percent * 1280, size: 128000 },
+        { type: "usage", used: percent * 1280, size: 128000, costUsd: percent / 100 },
         { type: "message", text: `Context usage is now ${percent}%.\n` },
       ];
     }

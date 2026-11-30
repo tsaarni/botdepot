@@ -774,6 +774,23 @@ test("an ended session continues with the agent's earlier conversation and model
   }
 });
 
+test("the top bar shows the cost so far beside the context gauge", async ({ page }) => {
+  const { url, child } = await attach();
+  try {
+    await page.goto(url);
+    const prompt = page.getByRole("combobox", { name: "Prompt" });
+    await prompt.fill("/usage 40");
+    await prompt.press("Enter");
+    await expect(page.getByText("Context usage is now 40%.")).toBeVisible();
+    const cost = page.locator(".cost-chip");
+    await expect(cost).toHaveText("0.40 USD");
+    await expect(cost).toHaveAttribute("title", "Cost so far: 0.40 USD");
+    await expect(page.locator(".context-gauge")).toHaveText("40%");
+  } finally {
+    if (!child.killed) child.kill("SIGTERM");
+  }
+});
+
 test("turn rail shows at a narrow window, lists prompts, jumps to a turn, and returns", async ({
   page,
 }) => {

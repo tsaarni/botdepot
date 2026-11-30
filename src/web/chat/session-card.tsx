@@ -1,9 +1,9 @@
 /** `SessionCard`, the hover card beside a sessions drawer row: status, last prompt, and details. */
 import * as stylex from "@stylexjs/stylex";
-import { useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import type { SessionInfo } from "../../protocol/ws-ui.ts";
 import { AppIcon, type AppIconName } from "../controls/app-icon.tsx";
-import { costLabel } from "../cost-label.ts";
+import { costAmount } from "../cost-label.ts";
 import { formatShortRelative } from "../seen-sessions.ts";
 import { styled } from "../style/styled.ts";
 import {
@@ -76,24 +76,15 @@ export function SessionCard({
   const usage = summary?.usage;
   const context = usage?.context;
   const usageRatio = context ? Math.max(0, Math.min(1, context.share)) : undefined;
-  const usageSub = [
+  const tokens =
     context?.used !== undefined && context.size !== undefined
-      ? `${formatTokens(context.used)} / ${formatTokens(context.size)}`
-      : undefined,
-    usage?.cost ? costLabel(usage.cost) : undefined,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+      ? `${formatTokens(context.used)} of ${formatTokens(context.size)}`
+      : undefined;
   const live = session.status !== "ended" && session.status !== "error";
   const agent = session.agentName ?? session.command;
-  const commandLine = [session.command, ...session.args].join(" ");
 
-  const facts: [AppIconName, string, string?][] = [
-    [
-      "bot",
-      summary?.model ? `${agent} · ${summary.model}` : agent,
-      commandLine !== agent ? commandLine : undefined,
-    ],
+  const facts: [AppIconName, string][] = [
+    ["bot", summary?.model ? `${agent} · ${summary.model}` : agent],
     ["folder", session.displayCwd],
   ];
   if (showHost && session.hostname) {
@@ -121,47 +112,37 @@ export function SessionCard({
       )}
 
       <ul {...stylex.props(styles.facts)}>
-        {facts.map(([icon, text, full]) => (
+        {facts.map(([icon, text]) => (
           <li key={icon} {...stylex.props(styles.fact)}>
             <span {...stylex.props(styles.factIcon)}>
               <AppIcon name={icon} size={12} />
             </span>
-            <span {...stylex.props(styles.factText)}>
-              {text}
-              {full && full !== text && <span {...stylex.props(styles.factFull)}>{full}</span>}
-            </span>
+            <span {...stylex.props(styles.factText)}>{text}</span>
           </li>
         ))}
       </ul>
 
       {summary && (
         <dl {...stylex.props(styles.stats)}>
-          <div {...stylex.props(styles.stat)}>
-            <dt {...stylex.props(styles.statLabel)}>
-              {summary.prompts === 1 ? "prompt" : "prompts"}
-            </dt>
-            <dd {...stylex.props(styles.statValue)}>{summary.prompts}</dd>
-          </div>
-          <div {...stylex.props(styles.stat)}>
-            <dt {...stylex.props(styles.statLabel)}>
-              {summary.toolCalls === 1 ? "tool call" : "tool calls"}
-            </dt>
-            <dd {...stylex.props(styles.statValue)}>{summary.toolCalls}</dd>
-          </div>
+          <Stat label={summary.prompts === 1 ? "prompt" : "prompts"} value={summary.prompts} />
+          <Stat
+            label={summary.toolCalls === 1 ? "tool call" : "tool calls"}
+            value={summary.toolCalls}
+          />
+          {usage?.cost && <Stat label={usage.cost.unit} value={costAmount(usage.cost)} />}
           {usageRatio !== undefined && (
-            <div {...stylex.props(styles.stat, styles.statWide)}>
-              <dt {...stylex.props(styles.statLabel)}>context</dt>
-              <dd {...stylex.props(styles.statValue)}>
-                {Math.round(usageRatio * 100)}%
-                {usageSub && <span {...stylex.props(styles.statSub)}>{usageSub}</span>}
-              </dd>
+            <Stat
+              label={tokens ? `context · ${tokens}` : "context"}
+              value={`${Math.round(usageRatio * 100)}%`}
+              grow
+            >
               <span aria-hidden="true" {...stylex.props(styles.meter)}>
                 <span
                   style={{ width: `${usageRatio * 100}%` }}
                   {...stylex.props(styles.meterFill, usageRatio > 0.8 && styles.meterHigh)}
                 />
               </span>
-            </div>
+            </Stat>
           )}
         </dl>
       )}
@@ -175,6 +156,27 @@ export function SessionCard({
         </span>
         <span {...stylex.props(styles.id)}>{session.id}</span>
       </div>
+    </div>
+  );
+}
+
+/** One figure of the card: the value over a quiet label, with an optional meter under them. */
+function Stat({
+  label,
+  value,
+  grow,
+  children,
+}: {
+  label: string;
+  value: ReactNode;
+  grow?: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <div {...stylex.props(styles.stat, grow && styles.statGrow)}>
+      <dt {...stylex.props(styles.statLabel)}>{label}</dt>
+      <dd {...stylex.props(styles.statValue)}>{value}</dd>
+      {children}
     </div>
   );
 }
@@ -267,59 +269,52 @@ const styles = stylex.create({
   },
   factText: {
     minWidth: 0,
-    display: "flex",
-    flexDirection: "column",
     overflowWrap: "anywhere",
   },
-  /** The exact command or path behind a shortened fact. */
-  factFull: {
-    color: theme.textMuted,
-    fontFamily: theme.mono,
-    fontSize: "11px",
-  },
+  /** The figures sit on a quiet inset panel instead of between rules. */
   stats: {
     margin: 0,
-    display: "grid",
-    gridTemplateColumns: "auto auto 1fr",
-    columnGap: space.lg,
+    display: "flex",
+    alignItems: "flex-start",
+    columnGap: space.xl,
+    rowGap: space.sm,
+    flexWrap: "wrap",
     paddingBlock: space.sm,
-    borderBlockWidth: 1,
-    borderBlockStyle: "solid",
-    borderBlockColor: theme.border,
+    paddingInline: space.md,
+    borderRadius: radius.md,
+    backgroundColor: theme.surfaceHover,
   },
   stat: {
-    display: "flex",
-    flexDirection: "column-reverse",
-    justifyContent: "flex-end",
-    position: "relative",
+    display: "grid",
+    gridTemplateAreas: '"value" "label" "meter"',
+    rowGap: space.xxs,
   },
-  statWide: {
+  statGrow: {
+    flexGrow: 1,
     minWidth: 0,
   },
   statValue: {
+    gridArea: "value",
     margin: 0,
-    display: "flex",
-    alignItems: "baseline",
-    gap: space.xs,
     color: theme.text,
     fontSize: fontSize.sm,
     fontWeight: fontWeight.semibold,
+    lineHeight: lineHeight.snug,
     fontVariantNumeric: "tabular-nums",
   },
-  statSub: {
-    color: theme.textMuted,
-    fontSize: "11px",
-    fontWeight: fontWeight.regular,
-  },
   statLabel: {
+    gridArea: "label",
     color: theme.textMuted,
     fontSize: "11px",
+    whiteSpace: "nowrap",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
   },
   meter: {
-    order: -1,
+    gridArea: "meter",
     display: "block",
     height: 3,
-    marginTop: space.xs,
+    marginTop: space.xxs,
     borderRadius: radius.full,
     backgroundColor: theme.border,
     overflow: "hidden",

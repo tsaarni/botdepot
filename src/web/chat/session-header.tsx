@@ -223,6 +223,7 @@ export const SessionHeader = memo(function SessionHeader({
             </span>
           </button>
         )}
+        {session?.usage?.cost && <CostChip cost={session.usage.cost} />}
         {session?.usage?.context && <ContextGauge usage={session.usage} />}
         {connectInfo && <RemoteConnectButton connectInfo={connectInfo} />}
         <ThemeButton />
@@ -234,7 +235,18 @@ export const SessionHeader = memo(function SessionHeader({
 /** Share of the context window above which the gauge turns to the warning color. */
 const CONTEXT_WARNING = 0.8;
 
-/** The context window as a small meter; token counts and the cost, when known, are in its tooltip. */
+/** The session's cost so far in the agent's unit (USD, Kiro credits); the text hides on small screens. */
+function CostChip({ cost }: { cost: NonNullable<UsageInfo["cost"]> }) {
+  const label = costLabel(cost);
+  return (
+    <span title={`Cost so far: ${label}`} {...styled("cost-chip", styles.gauge)}>
+      <AppIcon name="cost" />
+      <span {...stylex.props(styles.gaugeText)}>{label}</span>
+    </span>
+  );
+}
+
+/** The context window as a small meter; token counts, when known, are in its tooltip. */
 function ContextGauge({ usage }: { usage: UsageInfo }) {
   const share = Math.max(0, Math.min(1, usage.context?.share ?? 0));
   const percent = Math.round(share * 100);
@@ -245,8 +257,7 @@ function ContextGauge({ usage }: { usage: UsageInfo }) {
     used !== undefined && size !== undefined
       ? `${Math.round(used / 1000)}k of ${Math.round(size / 1000)}k tokens (${percent}%)`
       : `${percent}% used`;
-  const cost = usage.cost ? `, ${costLabel(usage.cost)} so far` : "";
-  const label = `Context window: ${tokens}${cost}`;
+  const label = `Context window: ${tokens}`;
   return (
     <span title={label} {...styled("context-gauge", styles.gauge, high && styles.gaugeHigh)}>
       <AppIcon name="gauge" />

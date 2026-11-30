@@ -92,6 +92,8 @@ export interface SessionInit {
   hostCommand?: string;
   hostArgs?: string[];
   config?: AppConfig;
+  /** When the session started, for one loaded from its log; otherwise now (or the continued one's). */
+  createdAt?: number;
   /** The config values users chose per agent: a new session starts with them, and user picks update them. */
   agentPreferences?: AgentPreferences;
   emit: (msg: ServerToUiMessage) => void;
@@ -195,7 +197,7 @@ export class Session {
     const explicitTitle = init.title?.trim();
     this.title = explicitTitle || path.basename(init.cwd) || init.cwd;
     this.titleByUser = Boolean(explicitTitle);
-    this.createdAt = init.continueFrom?.createdAt ?? Date.now();
+    this.createdAt = init.continueFrom?.createdAt ?? init.createdAt ?? Date.now();
     this.updatedAt = this.createdAt;
     this.emit = init.emit;
     this.getMcpServers = init.getMcpServers;
@@ -233,6 +235,7 @@ export class Session {
       homeDir: archived.homeDir,
       hostCommand: data.hostCommand,
       hostArgs: data.hostArgs,
+      createdAt: data.createdAt,
       emit,
     });
     s.title = data.title;

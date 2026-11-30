@@ -506,7 +506,12 @@ class TurnRunner {
         await this.plan(step.entries);
         return;
       case "usage":
-        await this.update({ sessionUpdate: "usage_update", used: step.used, size: step.size });
+        await this.update({
+          sessionUpdate: "usage_update",
+          used: step.used,
+          size: step.size,
+          cost: { amount: step.costUsd, currency: "USD" },
+        });
         return;
       case "await-steer":
         while (this.turn.steers.length === 0 && !this.turn.cancelled) {

@@ -17,6 +17,7 @@ import Pending from "~icons/lucide/circle-dashed";
 import Active from "~icons/lucide/circle-dot";
 import Failed from "~icons/lucide/circle-x";
 import Clock from "~icons/lucide/clock";
+import Cost from "~icons/lucide/coins";
 import Copy from "~icons/lucide/copy";
 import Steer from "~icons/lucide/corner-down-right";
 import More from "~icons/lucide/ellipsis";
@@ -75,6 +76,7 @@ const appIcons = {
   close: Close,
   collapseAll: CollapseAll,
   copy: Copy,
+  cost: Cost,
   dark: Dark,
   done: Done,
   down: Down,
