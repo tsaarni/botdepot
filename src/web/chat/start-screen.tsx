@@ -2,7 +2,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { memo, useState } from "react";
 import type { ConnectInfo, LaunchAgent, SessionInfo } from "../../protocol/ws-ui.ts";
-import logoUrl from "../assets/logo.svg";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { IconAction } from "../controls/icon-action.tsx";
@@ -24,6 +23,7 @@ import {
 } from "../style/theme.stylex.ts";
 import { AttachPanel } from "./attach-panel.tsx";
 import { LaunchForm } from "./launch-form.tsx";
+import { Logo } from "./logo.tsx";
 import { formatStatus, SessionStatusIcon } from "./session-status-icon.tsx";
 
 /** How many sessions the start screen lists; the drawer lists all of them. */
@@ -164,7 +164,7 @@ export const StartScreen = memo(function StartScreen({
     <div {...styled("start-screen", styles.page)}>
       <div {...stylex.props(styles.column)}>
         <div {...styled("start-brand", styles.brand)}>
-          <img src={logoUrl} alt="" {...stylex.props(styles.logo)} />
+          <Logo style={styles.logo} />
           <h1 {...stylex.props(styles.wordmark)}>botdepot</h1>
           <span {...stylex.props(styles.brandEnd)}>
             <Button variant="ghost" size="small" onClick={onOpenSettings}>
