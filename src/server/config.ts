@@ -25,8 +25,9 @@ export const listenConfigSchema = z.object({
 });
 
 /**
- * One `agents.<id>` entry: a new agent (needs `name` and `command`) or fields that override a
- * built-in agent. `env` is set over the server's environment when the agent starts.
+ * One `agents.<id>` entry: an agent the web UI can launch. A built-in id (`claude`, `kiro`, `agy`,
+ * `pi`) fills in the fields not set; any other id needs `name` and `command`. `env` is set over
+ * the server's environment when the agent starts.
  */
 export const agentConfigSchema = z
   .object({
@@ -34,7 +35,6 @@ export const agentConfigSchema = z
     command: z.string().min(1),
     args: z.array(z.string()),
     env: z.record(z.string(), z.string()),
-    enabled: z.boolean(),
   })
   .partial()
   .strict();

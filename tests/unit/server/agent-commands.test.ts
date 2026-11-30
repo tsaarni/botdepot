@@ -1,4 +1,4 @@
-/** Unit tests for merging `config.yaml` `agents` over the built-in agents. */
+/** Unit tests for resolving `config.yaml` `agents` with built-in defaults. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { builtinAgents, resolveAgentCommands } from "../../../src/server/agent-commands.ts";
@@ -6,39 +6,27 @@ import { builtinAgents, resolveAgentCommands } from "../../../src/server/agent-c
 const home = "/home/me";
 
 describe("resolveAgentCommands", () => {
-  it("lists the built-in agents when nothing is configured", () => {
-    const agents = resolveAgentCommands({}, home);
-    assert.deepEqual(
-      agents.map((a) => a.id),
-      Object.keys(builtinAgents),
-    );
-    assert.equal(agents[0]?.name, "Claude Code");
+  it("lists no agents when nothing is configured", () => {
+    assert.deepEqual(resolveAgentCommands({}, home), []);
   });
 
-  it("puts configured agents first in file order, then the remaining built-ins", () => {
+  it("lists only configured agents, in file order", () => {
     const agents = resolveAgentCommands(
       { kiro: {}, goose: { name: "Goose", command: "goose", args: ["acp"] } },
       home,
     );
     assert.deepEqual(
       agents.map((a) => a.id),
-      ["kiro", "goose", "claude", "agy", "pi"],
+      ["kiro", "goose"],
     );
+    assert.equal(agents[0]?.name, "Kiro");
   });
 
-  it("overrides only the fields set and hides disabled agents", () => {
-    const agents = resolveAgentCommands(
-      { claude: { env: { ANTHROPIC_API_KEY: "k" } }, pi: { enabled: false } },
-      home,
-    );
-    const claude = agents.find((a) => a.id === "claude");
+  it("fills in a built-in agent's fields that are not set", () => {
+    const [claude] = resolveAgentCommands({ claude: { env: { ANTHROPIC_API_KEY: "k" } } }, home);
     assert.equal(claude?.command, "npx");
     assert.deepEqual(claude?.args, builtinAgents.claude?.args);
     assert.deepEqual(claude?.env, { ANTHROPIC_API_KEY: "k" });
-    assert.equal(
-      agents.some((a) => a.id === "pi"),
-      false,
-    );
   });
 
   it("expands ~ in command and args", () => {

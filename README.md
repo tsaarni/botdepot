@@ -64,29 +64,19 @@ orientation:
   enabled: true
 
 # Agents the web UI can launch, in the order it lists them; the first is selected.
-# The four below are built in; an entry here changes only the fields it sets.
-# A new agent needs `name` and `command`. `enabled: false` hides an agent.
+# Only agents listed here are shown. The ids claude, kiro, agy, and pi are built in:
+# an empty entry (`claude: {}`) uses the built-in command, and fields set here replace it.
+# Any other id needs `name` and `command`.
 agents:
-  claude:
-    name: Claude Code
-    command: npx
-    args: [-y, "@agentclientprotocol/claude-agent-acp"]
+  claude: {}
 
   kiro:
-    name: Kiro
-    command: kiro-cli
     args: [acp, --agent-engine, v3]
 
   agy:
     name: Antigravity
     command: agy
     args: [acp]
-
-  pi:
-    name: Pi
-    command: npx
-    args: [-y, "@openma/pi-acp"]
-    enabled: false
 
   mock:
     name: Mock agent

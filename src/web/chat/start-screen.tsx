@@ -2,7 +2,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { memo, useState } from "react";
 import type { LaunchAgent, SessionInfo } from "../../protocol/ws-ui.ts";
-import { AppIcon } from "../controls/app-icon.tsx";
+import { shellQuote } from "../continue-command.ts";
 import { IconAction } from "../controls/icon-action.tsx";
 import { matchingAgent } from "../matching-agent.ts";
 import { recentDirs } from "../recent-dirs.ts";
@@ -29,13 +29,11 @@ const RECENT_LIMIT = 6;
 const RECENT_DIR_LIMIT = 5;
 const noop = () => {};
 
-const attachSteps = [
-  { text: "Attach an agent in your project directory:", command: "botdepot attach -- <acp agent>" },
-  {
-    text: "Or try the built-in mock agent:",
-    command: "pnpm attach -- node tests/mock-agent/mock-agent.ts",
-  },
-];
+/** The `botdepot attach` command for `agent`, or a placeholder when no agent is configured. */
+function attachCommand(agent: LaunchAgent | undefined): string {
+  if (!agent) return "botdepot attach -- <agent command>";
+  return ["botdepot", "attach", "--", agent.command, ...agent.args].map(shellQuote).join(" ");
+}
 
 export interface StartScreenProps {
   sessions: SessionInfo[];
@@ -64,7 +62,8 @@ export const StartScreen = memo(function StartScreen({
   onContinueSession,
 }: StartScreenProps) {
   const [startingIds, setStartingIds] = useState<ReadonlySet<string>>(() => new Set());
-  const canLaunch = launchAgents.length > 0;
+  const [agentId, setAgentId] = useState<string | undefined>(undefined);
+  const agent = launchAgents.find((a) => a.id === agentId) ?? launchAgents[0];
   const recent = [...sessions].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, RECENT_LIMIT);
 
   function handleContinue(id: string) {
@@ -84,46 +83,35 @@ export const StartScreen = memo(function StartScreen({
   return (
     <div {...styled("start-screen", styles.page)}>
       <div {...stylex.props(styles.column)}>
-        <div aria-hidden="true" {...stylex.props(styles.mark)}>
-          <AppIcon name="bot" size={24} />
-        </div>
         <h1 {...stylex.props(styles.heading)}>
-          {canLaunch ? "Start a coding agent" : "Attach a coding agent"}
+          {agent ? "Start a coding agent" : "Attach a coding agent"}
         </h1>
         <p {...stylex.props(styles.lead)}>
-          {canLaunch
-            ? "Launch an agent in a project directory, or attach one from your terminal."
-            : "Run an ACP agent from your terminal."}{" "}
-          Its session shows up here, and you can follow it from any browser.
+          {agent
+            ? "Launch an agent in a project directory and follow it from any browser."
+            : "Run an ACP agent from your project directory. Its session shows up here, and you can follow it from any browser."}
         </p>
 
-        {canLaunch && (
-          <>
-            <LaunchForm
-              agents={launchAgents}
-              recentDirs={recentDirs(sessions, launchHostname, RECENT_DIR_LIMIT)}
-              onLaunch={onLaunch}
-              onLaunched={onSelectSession}
-            />
-            <h2 {...stylex.props(styles.caps, styles.attachHeading)}>Or attach from a terminal</h2>
-          </>
+        {agent && (
+          <LaunchForm
+            agents={launchAgents}
+            agentId={agent.id}
+            onAgentChange={setAgentId}
+            recentDirs={recentDirs(sessions, launchHostname, RECENT_DIR_LIMIT)}
+            onLaunch={onLaunch}
+            onLaunched={onSelectSession}
+          />
         )}
-        <ol {...stylex.props(styles.steps)}>
-          {attachSteps.map((step, idx) => (
-            <li key={step.command} {...stylex.props(styles.step)}>
-              <span aria-hidden="true" {...stylex.props(styles.stepNumber)}>
-                {idx + 1}
-              </span>
-              <div {...stylex.props(styles.stepBody)}>
-                <p {...stylex.props(styles.stepText)}>{step.text}</p>
-                <CommandLine command={step.command} />
-              </div>
-            </li>
-          ))}
-        </ol>
+
+        <section aria-labelledby="attach-agent" {...stylex.props(styles.section)}>
+          <h2 id="attach-agent" {...stylex.props(styles.caps)}>
+            {agent ? "Or attach from a terminal" : "From your project directory"}
+          </h2>
+          <CommandLine command={attachCommand(agent)} />
+        </section>
 
         {recent.length > 0 && (
-          <section aria-labelledby="recent-sessions" {...stylex.props(styles.recent)}>
+          <section aria-labelledby="recent-sessions" {...stylex.props(styles.section)}>
             <h2 id="recent-sessions" {...stylex.props(styles.caps)}>
               Recent sessions
             </h2>
@@ -211,19 +199,6 @@ const styles = stylex.create({
     width: "100%",
     maxWidth: sizes.textWidth,
   },
-  mark: {
-    display: "inline-grid",
-    placeItems: "center",
-    width: space.xl3,
-    height: space.xl3,
-    marginBottom: space.lg,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: theme.accentBorder,
-    borderRadius: radius.lg,
-    backgroundColor: theme.accentSurface,
-    color: theme.accentStrong,
-  },
   heading: {
     margin: 0,
     marginBottom: space.sm,
@@ -235,53 +210,13 @@ const styles = stylex.create({
   },
   lead: {
     margin: 0,
-    marginBottom: space.xl,
+    marginBottom: space.xl2,
     color: theme.textMuted,
     fontSize: fontSize.base,
     lineHeight: lineHeight.normal,
   },
-  attachHeading: {
+  section: {
     marginTop: space.xl2,
-    marginBottom: space.md,
-  },
-  steps: {
-    margin: 0,
-    padding: 0,
-    listStyle: "none",
-    display: "flex",
-    flexDirection: "column",
-    gap: space.lg,
-  },
-  step: {
-    display: "flex",
-    alignItems: "baseline",
-    gap: space.md,
-  },
-  stepNumber: {
-    display: "grid",
-    placeItems: "center",
-    flexShrink: 0,
-    width: space.xl,
-    height: space.xl,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: theme.borderControl,
-    borderRadius: radius.full,
-    color: theme.textBody,
-    fontSize: fontSize.xs,
-    fontWeight: fontWeight.semibold,
-  },
-  stepBody: {
-    flex: 1,
-    minWidth: 0,
-  },
-  stepText: {
-    marginBlock: `0 ${space.sm}`,
-    color: theme.textBody,
-    fontSize: fontSize.sm,
-  },
-  recent: {
-    marginTop: space.xl3,
   },
   caps: {
     margin: 0,
@@ -305,7 +240,7 @@ const styles = stylex.create({
   item: {
     display: "flex",
     alignItems: "center",
-    borderBottomWidth: 1,
+    borderBottomWidth: { default: 1, ":last-child": 0 },
     borderBottomStyle: "solid",
     borderBottomColor: theme.border,
     backgroundColor: { default: theme.surface, ":hover": theme.surfaceRaised },

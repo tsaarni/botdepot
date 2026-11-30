@@ -61,7 +61,6 @@ writeFileSync(
     "    name: Mock agent",
     `    command: ${JSON.stringify(process.execPath)}`,
     `    args: [${JSON.stringify(path.join(root, "tests", "mock-agent", "mock-agent.ts"))}]`,
-    ...["claude", "kiro", "agy", "pi"].flatMap((id) => [`  ${id}:`, "    enabled: false"]),
     "",
   ].join("\n"),
 );

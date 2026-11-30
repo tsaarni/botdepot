@@ -1,4 +1,4 @@
-/** The agents the server can launch: built-in agents merged with `config.yaml` `agents`. */
+/** The agents the server can launch: the `config.yaml` `agents`, filled in from built-in defaults. */
 import os from "node:os";
 import type { AgentConfig } from "./config.ts";
 import { expandTilde } from "./home-path.ts";
@@ -15,7 +15,7 @@ export interface AgentCommand {
 
 type BuiltinAgent = Omit<AgentCommand, "id" | "env">;
 
-/** The agents listed in docs/DESIGN.md "Agent compatibility", in the order the launch form shows them. */
+/** Defaults for the agents listed in docs/DESIGN.md "Agent compatibility", by `agents.<id>` key. */
 export const builtinAgents: Record<string, BuiltinAgent> = {
   claude: {
     name: "Claude Code",
@@ -28,23 +28,16 @@ export const builtinAgents: Record<string, BuiltinAgent> = {
 };
 
 /**
- * Merge `config.yaml` `agents` over the built-in agents: configured agents first in file order,
- * then the remaining built-ins. A field set in the config replaces the built-in's field, `env`
- * merges key by key, and `enabled: false` removes the agent. Throws when a new agent lacks
- * `name` or `command`.
+ * Resolve `config.yaml` `agents` in file order. Only configured agents are listed; an entry whose
+ * id is a built-in takes the built-in's fields it does not set. Throws when an agent that is not
+ * built in lacks `name` or `command`.
  */
 export function resolveAgentCommands(
   configured: Readonly<Record<string, AgentConfig>>,
   home = os.homedir(),
 ): AgentCommand[] {
-  const ids = [
-    ...Object.keys(configured),
-    ...Object.keys(builtinAgents).filter((id) => !(id in configured)),
-  ];
   const agents: AgentCommand[] = [];
-  for (const id of ids) {
-    const entry = configured[id] ?? {};
-    if (entry.enabled === false) continue;
+  for (const [id, entry] of Object.entries(configured)) {
     const builtin = builtinAgents[id];
     const name = entry.name ?? builtin?.name;
     const command = entry.command ?? builtin?.command;

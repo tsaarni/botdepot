@@ -7,11 +7,21 @@ import { Button } from "../controls/button.tsx";
 import type { RecentDir } from "../recent-dirs.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
-import { fontSize, fontWeight, radius, space, theme } from "../style/theme.stylex.ts";
+import {
+  fontSize,
+  fontWeight,
+  letterSpacing,
+  radius,
+  space,
+  theme,
+} from "../style/theme.stylex.ts";
 import { DirectoryInput } from "./directory-input.tsx";
 
 export interface LaunchFormProps {
   agents: LaunchAgent[];
+  /** The selected agent's id; the start screen owns it to show the matching attach command. */
+  agentId: string;
+  onAgentChange: (agentId: string) => void;
   /** Directories of earlier sessions on the server host, newest first. */
   recentDirs: RecentDir[];
   /** Start `agentId` in `cwd`; resolves with the new session's id. */
@@ -20,12 +30,18 @@ export interface LaunchFormProps {
 }
 
 /** Agent choice, directory field with completion, and the Launch button. */
-export function LaunchForm({ agents, recentDirs, onLaunch, onLaunched }: LaunchFormProps) {
-  const [agentId, setAgentId] = useState<string | undefined>(undefined);
+export function LaunchForm({
+  agents,
+  agentId,
+  onAgentChange,
+  recentDirs,
+  onLaunch,
+  onLaunched,
+}: LaunchFormProps) {
   const [dir, setDir] = useState("~/");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const agent = agents.find((a) => a.id === agentId) ?? agents[0];
+  const agent = agents.find((a) => a.id === agentId);
 
   const launch = () => {
     if (!agent || busy) return;
@@ -65,7 +81,7 @@ export function LaunchForm({ agents, recentDirs, onLaunch, onLaunched }: LaunchF
                 name="launch-agent"
                 value={a.id}
                 checked={a.id === agent?.id}
-                onChange={() => setAgentId(a.id)}
+                onChange={() => onAgentChange(a.id)}
                 {...stylex.props(styles.radio, focus.ring)}
               />
               {a.id === agent?.id && <AppIcon name="check" size={14} />}
@@ -102,7 +118,7 @@ const styles = stylex.create({
   form: {
     display: "flex",
     flexDirection: "column",
-    gap: space.lg,
+    gap: space.xl,
   },
   fieldset: {
     margin: 0,
@@ -113,9 +129,11 @@ const styles = stylex.create({
     display: "block",
     padding: 0,
     marginBottom: space.sm,
-    color: theme.textBody,
-    fontSize: fontSize.sm,
-    fontWeight: fontWeight.medium,
+    color: theme.textMuted,
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.semibold,
+    letterSpacing: letterSpacing.caps,
+    textTransform: "uppercase",
   },
   agents: {
     display: "flex",
