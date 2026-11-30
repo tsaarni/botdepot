@@ -1,10 +1,31 @@
 {
   "name": "botdepot",
   "version": "0.1.0",
-  "private": true,
+  "description": "Local web UI for ACP-compatible CLI coding agents with streaming Markdown/MDX and interactive diagrams",
+  "keywords": [
+    "acp",
+    "agent-client-protocol",
+    "coding-agent",
+    "claude-code",
+    "web-ui",
+    "mcp",
+    "kiro",
+    "antigravity",
+    "pi"
+  ],
+  "homepage": "https://github.com/tsaarni/botdepot#readme",
+  "bugs": {
+    "url": "https://github.com/tsaarni/botdepot/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tsaarni/botdepot.git"
+  },
+  "license": "Apache-2.0",
+  "author": "Tero Saarni (https://github.com/tsaarni)",
   "type": "module",
   "bin": {
-    "botdepot": "./dist/cli.js"
+    "botdepot": "dist/cli.js"
   },
   "files": [
     "dist"
@@ -15,7 +36,6 @@
     "build:web": "vite build",
     "build:cli": "vite build --config vite.cli.config.ts && chmod +x dist/cli.js",
     "build:server": "vite build --config vite.server.config.ts",
-    "prepare": "npm run build",
     "typecheck": "tsc --noEmit",
     "verify": "biome check . && tsc --noEmit",
     "format": "biome check --write .",
@@ -23,7 +43,8 @@
     "test:unit": "node --test \"tests/unit/**/*.test.ts\"",
     "test:browser": "playwright test",
     "attach": "node src/cli/index.ts attach",
-    "mock-agent": "node scripts/mock-agent.ts"
+    "mock-agent": "node scripts/mock-agent.ts",
+    "prepack": "pnpm build"
   },
   "engines": {
     "node": ">=22.18.0"
@@ -38,13 +59,8 @@
     "@iconify-json/lucide": "^1.2.160",
     "@mdx-js/mdx": "^3.1.1",
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@stylexjs/stylex": "^0.19.2",
-    "@stylexjs/unplugin": "^0.19.2",
     "diff": "^9.0.0",
     "fontkit": "^3.0.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
     "shiki": "^4.6.0",
     "ws": "^8.23.0",
@@ -54,6 +70,8 @@
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
     "@playwright/test": "^1.65.1",
+    "@stylexjs/stylex": "^0.19.2",
+    "@stylexjs/unplugin": "^0.19.2",
     "@svgr/core": "^8.1.0",
     "@svgr/plugin-jsx": "^8.1.0",
     "@types/diff": "^8.0.0",
@@ -63,6 +81,9 @@
     "@types/react-dom": "^19.1.0",
     "@types/ws": "^8.18.1",
     "@vitejs/plugin-react": "^6.2.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
     "typescript": "^5.8.3",
     "unplugin-icons": "24.0.0",
     "vite": "^8.4.0"

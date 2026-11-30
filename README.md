@@ -9,8 +9,7 @@ Local web UI for ACP-compatible CLI coding agents with streaming Markdown/MDX an
 ## Install
 
 ```bash
-npm install -g github:tsaarni/botdepot
-# or: pnpm add -g github:tsaarni/botdepot
+npm install -g botdepot
 ```
 
 ## Usage
