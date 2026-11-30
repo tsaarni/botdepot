@@ -43,7 +43,7 @@ Or launch an agent from the web UI: pick an agent, type the project directory (T
 
 ## Configuration
 
-The server reads `~/.config/botdepot/config.yaml` (`$XDG_CONFIG_HOME/botdepot/config.yaml`, or `$BOTDEPOT_CONFIG_DIR/config.yaml`). Edit it in a text editor, or on the settings page (the gear button in the web UI). Agents and orientation apply when saved; listener settings apply after a restart. Every setting is optional. This example sets all of them:
+The server reads `~/.config/botdepot/config.yaml` (`$XDG_CONFIG_HOME/botdepot/config.yaml`, or `$BOTDEPOT_CONFIG_DIR/config.yaml`). Edit it in a text editor, or on the settings page (the gear button in the web UI). Agents, orientation, and tools apply to new sessions when saved; listener settings apply after a restart. Every setting is optional. This example sets all of them:
 
 ```yaml
 # Where the server listens for the web UI, agents, and MCP. Default 127.0.0.1:5173,
@@ -70,6 +70,11 @@ launch:
 # Teach connected agents to write diagrams and MDX.
 orientation:
   enabled: true
+
+# How agents submit diagrams: mcp (the default) gives each session the botdepot MCP
+# server; cli tells agents to run `botdepot guide` and `botdepot submit` in their shell,
+# for agents without MCP. botdepot must then be on the agent's PATH.
+tools: mcp
 
 # Agents the web UI can launch, in the order it lists them; the first is selected.
 # Only agents listed here are shown. The ids claude, kiro, agy, and pi are built in:

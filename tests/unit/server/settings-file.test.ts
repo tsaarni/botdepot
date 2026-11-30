@@ -20,6 +20,7 @@ describe("settings file", () => {
     assert.deepEqual(readSettings(file), {
       agents: [],
       orientation: true,
+      tools: "mcp",
       launch: true,
       listen: { insecure: true },
     });
@@ -58,6 +59,7 @@ describe("settings file", () => {
       ...readSettings(file),
       agents: [{ id: "claude" }, { id: "goose", name: "Goose", command: "goose", env: { A: "1" } }],
       orientation: false,
+      tools: "cli",
     };
     writeSettings(file, settings);
     const text = readFileSync(file, "utf8");
@@ -68,10 +70,11 @@ describe("settings file", () => {
   });
 
   it("removes sections that are back to their defaults", () => {
-    writeFileSync(file, "orientation:\n  enabled: false\nlaunch:\n  enabled: false\n");
+    writeFileSync(file, "orientation:\n  enabled: false\ntools: cli\nlaunch:\n  enabled: false\n");
     writeSettings(file, {
       agents: [],
       orientation: true,
+      tools: "mcp",
       launch: true,
       listen: { insecure: true },
     });

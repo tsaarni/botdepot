@@ -237,8 +237,9 @@ CLI agents stream plain Markdown by default, and can emit MDX components (`<Diag
 
 #### Agent orientation (global config + extension delivery + MCP `instructions`)
 
-- A Zod-validated `AppConfig` (`src/server/config.ts`, loaded from `<configDir>/config.yaml`) controls global policy such as `orientation.enabled` (default `true`). README.md shows a complete example.
-- The dynamic MCP server (`src/server/mcp.ts`) exposes `ORIENTATION_PROMPT` via MCP `InitializeResult.instructions` (when enabled) alongside self-describing tool schemas (`draw_diagram`, `get_guide`).
+- A Zod-validated `AppConfig` (`src/server/config.ts`, loaded from `<configDir>/config.yaml`) controls global policy such as `orientation.enabled` (default `true`) and `tools` (`mcp` or `cli`, default `mcp`; see [Per-Session Artifact Registry](#5-per-session-artifact-registry)). README.md shows a complete example.
+- `orientationPrompt(tools)` (`src/server/guides.ts`) returns one of two fixed texts: the `mcp` one names `get_guide` and `draw_diagram`; the `cli` one names `botdepot guide` and `botdepot submit` for the agent's shell tool. The orientation is the only place that names them: the guides describe operations ("submit the diagram with an `id`…"), so one guide text serves both channels without templating.
+- The dynamic MCP server (`src/server/mcp.ts`) exposes the `mcp` orientation via MCP `InitializeResult.instructions` (when enabled) alongside self-describing tool schemas (`draw_diagram`, `get_guide`).
 - The agent's extension (see Agent extensions above) sets how the orientation is delivered:
   - In `_meta` (`AgentHooks.orientationMeta(prompt, "new" | "load")`): the adapter adds it to `session/new`, and to `session/load` and `session/resume` when the hook returns one for `"load"` (merged with `reopenMeta`). The orientation then never enters the conversation.
     - **Native system-prompt append (`antigravity`)**: when `agentCapabilities._meta.antigravity.systemPrompt.append === true`, `session/new` sends `_meta.antigravity.systemPrompt.append` directly (verified live on `agy acp`: zero extra LLM turn, zero `/slash` command conflict).
@@ -281,10 +282,12 @@ artifacts: Map<string, ArtifactEntry> // key: `${kind}:${id}`, e.g. "diagram:req
     - `get_guide({ topic? })`: calls the same internal handler as `GET /api/guides/:topic` (or `GET /api/guides` to list topics) and returns concise syntax guides on demand (`diagram`, which points to `diagram-sequences`, `diagram-structures`, and `diagram-trees` for those forms, and `mdx`). Each guide is a Markdown file, `src/server/guides/<topic>.md`, whose file name is its topic and whose `---` frontmatter holds `title` and `summary` (one `key: value` per line). `src/server/guides.ts` reads the directory beside it once at startup and strips the frontmatter before serving; the server build copies the files to `dist/guides/` beside `dist/server.js`. Adding a guide is adding a file.
     - Future artifact kinds add their own typed tools (e.g., `submit_chart`) or a generic `submit_artifact` tool backed by the same endpoint.
   - Because our server handles `session/request_permission`, it safely auto-approves calls belonging to its own `botdepot` MCP server.
-- **Fallback & scripting channel — CLI Subcommand (`botdepot submit`)**:
-  - For ACP agents that do not support `mcpServers` (or for manual/script testing), the same globally runnable `botdepot` CLI exposes subcommands backed by the shared thin REST client—e.g. `botdepot submit diagram request-flow` reading TypeScript from stdin (`<<'EOF'`), or `botdepot guide diagram`.
-  - Automatically discovers `~/.config/botdepot/server.json` and reads `BOTDEPOT_SESSION_ID` from the environment injected by `attach`, so it works in any repository (including non-Node repos) without `node_modules` resolution or fragile inline `node -e` quoting.
-  - Both the dynamic MCP shim and the CLI subcommand call the exact same thin client and server REST endpoint.
+- **Shell channel — CLI subcommands (`config.yaml` `tools: cli`)**:
+  - For agents without MCP (Kiro can have MCP turned off by enterprise policy), one server-wide setting, `tools: cli`, replaces the MCP channel. It is global so the server never has to recognize the agent: `Session` attaches no `mcpServers` and sends the `cli` orientation, which tells the agent to run `botdepot guide <topic>` and `botdepot submit diagram <id> [--caption "…"] <<'EOF'` with its shell tool. The settings page offers it as a two-way choice; a change applies to new sessions. An agent reopened after the setting changed may still remember the other channel's tools from its earlier turns.
+  - `botdepot` must be on the agent's `PATH` (a global install, or `pnpm link --global` in development). The CLI finds the server through the variables the agent process inherits: `BOTDEPOT_SESSION_ID`, plus `BOTDEPOT_CONNECT`/`BOTDEPOT_AUTH` or `BOTDEPOT_CONFIG_DIR` from `attach`, or the server's own environment for launched agents (`serve --config-dir` sets `BOTDEPOT_CONFIG_DIR`).
+  - `botdepot submit` prints a report for the agent to read (`src/cli/submit-report.ts`): the status and revision, each diagnostic as `- <severity> <code>: <message>`, and the `<Diagram id="…" />` reference. It exits 1 when `ok` is false, so the shell tool shows the failure; warnings alone exit 0.
+  - Shell commands go through the agent's own permission prompts; allowing them is the user's choice in the agent's settings.
+  - Both channels call the same thin client and server REST endpoint.
 
 ### 6. Vendoring from `yapparatus`
 
@@ -426,6 +429,7 @@ botdepot/
     │   ├── attach.ts        # Spawns the agent, relays NDJSON, resumes, serves /ws/host
     │   ├── client.ts        # REST client (server.json discovery or pinned HTTPS)
     │   ├── mcp.ts           # stdio-to-HTTP MCP bridge (`botdepot mcp`)
+    │   ├── submit-report.ts # `botdepot submit` result as text for the agent's shell
     │   └── tls-client.ts    # Fingerprint-pinned HTTPS + WSS client
     ├── server/
     │   ├── plugin.ts        # Vite plugin: sets Vite's server from the listener, server.json

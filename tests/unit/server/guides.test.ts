@@ -1,7 +1,7 @@
 /** Unit tests for guide files: frontmatter parsing and the guides shipped in `src/server/guides/`. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getGuide, listGuides, parseGuide } from "../../../src/server/guides.ts";
+import { getGuide, listGuides, orientationPrompt, parseGuide } from "../../../src/server/guides.ts";
 
 test("parseGuide splits frontmatter fields from the Markdown body", () => {
   const guide = parseGuide(
@@ -32,4 +32,19 @@ test("the shipped guides load by file name, without their frontmatter", () => {
   assert.ok(mdx.content.startsWith("# MDX in BotDepot"));
   assert.doesNotMatch(mdx.content, /^---/);
   assert.equal(getGuide("missing"), null);
+});
+
+test("the orientation names MCP tools or botdepot commands, and the guides name neither", () => {
+  const mcp = orientationPrompt("mcp");
+  const cli = orientationPrompt("cli");
+  assert.match(mcp, /draw_diagram/);
+  assert.doesNotMatch(mcp, /botdepot submit/);
+  assert.match(cli, /botdepot submit diagram <id>/);
+  assert.match(cli, /botdepot guide diagram/);
+  assert.doesNotMatch(cli, /draw_diagram|get_guide/);
+  for (const { topic, summary } of listGuides()) {
+    const guide = getGuide(topic);
+    assert.ok(guide);
+    assert.doesNotMatch(`${summary}\n${guide.content}`, /draw_diagram|get_guide|botdepot submit/);
+  }
 });

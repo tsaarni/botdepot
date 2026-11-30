@@ -1,7 +1,8 @@
-/** The settings page: edit `config.yaml` (agents, orientation, remote access) from the loopback UI. */
+/** The settings page: edit `config.yaml` (agents, orientation, tools, remote access) from the loopback UI. */
 import * as stylex from "@stylexjs/stylex";
 import { type ReactNode, useEffect, useId, useState } from "react";
-import type { BuiltinAgentInfo, SettingsResponse } from "../../protocol/rest-api.ts";
+import type { BuiltinAgentInfo, Settings, SettingsResponse } from "../../protocol/rest-api.ts";
+import type { ConfigOptionChoice } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { IconAction } from "../controls/icon-action.tsx";
@@ -26,6 +27,7 @@ import {
   space,
   theme,
 } from "../style/theme.stylex.ts";
+import { SettingRow } from "./setting-row.tsx";
 
 async function requestSettings(init?: RequestInit): Promise<SettingsResponse> {
   const res = await fetch("/api/settings", {
@@ -45,7 +47,7 @@ interface Loaded {
   saved: SettingsDraft;
 }
 
-/** Loads the settings on open; Save writes them, and agents and orientation apply at once. */
+/** Loads the settings on open; Save writes them, and agents, orientation, and tools apply at once. */
 export function SettingsPage() {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [draft, setDraft] = useState<SettingsDraft | null>(null);
@@ -184,6 +186,7 @@ export function SettingsPage() {
                 onChange={(orientation) => update({ orientation })}
                 label="Teach connected agents to write diagrams and MDX"
               />
+              <ToolsField value={draft.tools} onChange={(tools) => update({ tools })} />
             </Section>
 
             <Section title="Listener" hint="Applies after a restart.">
@@ -408,6 +411,47 @@ function TextField({
   );
 }
 
+const TOOL_CHOICES: ConfigOptionChoice[] = [
+  {
+    value: "mcp",
+    name: "MCP tools",
+    description: "Agents call BotDepot directly. Use this unless your agent lacks MCP.",
+  },
+  {
+    value: "cli",
+    name: "Shell commands",
+    description:
+      "For agents without MCP. Install botdepot where they run; they call it in their shell.",
+  },
+];
+
+/** How agents submit diagrams: a segmented choice, with the description of the hovered or selected one. */
+function ToolsField({
+  value,
+  onChange,
+}: {
+  value: Settings["tools"];
+  onChange: (value: Settings["tools"]) => void;
+}) {
+  const [hint, setHint] = useState<string | undefined>();
+  const selected = TOOL_CHOICES.find((c) => c.value === value);
+  return (
+    <div {...stylex.props(styles.flush)}>
+      <SettingRow
+        option={{
+          id: "tools",
+          name: "Agents submit diagrams with",
+          currentValue: value,
+          options: TOOL_CHOICES,
+        }}
+        onPick={(picked) => onChange(picked === "cli" ? "cli" : "mcp")}
+        onDescribe={setHint}
+      />
+      <p {...stylex.props(styles.hint, styles.choiceHint)}>{hint ?? selected?.description}</p>
+    </div>
+  );
+}
+
 function Checkbox({
   checked,
   label,
@@ -581,6 +625,14 @@ const styles = stylex.create({
     display: "flex",
     flexWrap: "wrap",
     gap: space.sm,
+  },
+  /** Cancels `SettingRow`'s inset so the choice lines up with the checkboxes. */
+  flush: {
+    marginInline: `calc(-1 * ${space.sm})`,
+  },
+  choiceHint: {
+    marginBottom: 0,
+    paddingInline: space.sm,
   },
   checkboxRow: {
     display: "flex",

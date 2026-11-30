@@ -18,6 +18,7 @@ export interface AgentDraft {
 export interface SettingsDraft {
   agents: AgentDraft[];
   orientation: boolean;
+  tools: Settings["tools"];
   listenAddress: string;
   tlsCert: string;
   tlsKey: string;
@@ -46,6 +47,7 @@ export function draftFromSettings(settings: Settings): SettingsDraft {
         .join("\n"),
     })),
     orientation: settings.orientation,
+    tools: settings.tools,
     listenAddress: settings.listen.address ?? "",
     tlsCert: settings.listen.tlsCert ?? "",
     tlsKey: settings.listen.tlsKey ?? "",
@@ -71,6 +73,7 @@ export function settingsFromDraft(draft: SettingsDraft): Settings {
       };
     }),
     orientation: draft.orientation,
+    tools: draft.tools,
     listen: {
       ...(text(draft.listenAddress) ? { address: text(draft.listenAddress) } : {}),
       ...(!draft.insecure && text(draft.tlsCert) ? { tlsCert: text(draft.tlsCert) } : {}),

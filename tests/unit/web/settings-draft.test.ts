@@ -52,6 +52,7 @@ describe("settings draft", () => {
         },
       ],
       orientation: false,
+      tools: "cli",
       launch: false,
       listen: { address: "0.0.0.0:5174", insecure: true },
       authToken: "abcdefghijklmnop",
@@ -63,6 +64,7 @@ describe("settings draft", () => {
     const draft = draftFromSettings({
       agents: [{ id: "kiro" }],
       orientation: true,
+      tools: "mcp",
       launch: true,
       listen: { insecure: false },
     });
@@ -71,6 +73,7 @@ describe("settings draft", () => {
     assert.deepEqual(settingsFromDraft(draft), {
       agents: [{ id: "kiro" }],
       orientation: true,
+      tools: "mcp",
       launch: true,
       listen: { insecure: false },
     });

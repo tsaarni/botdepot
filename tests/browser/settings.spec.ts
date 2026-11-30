@@ -73,3 +73,23 @@ test("with no agents, the start screen points to the settings page", async ({ pa
   await page.goto("/");
   await expect(page.getByRole("radio", { name: "Mock agent" })).toBeChecked();
 });
+
+test("the tools choice saves and loads again", async ({ page }) => {
+  await page.goto("/settings");
+  const tools = page.getByRole("group", { name: "Agents submit diagrams with" });
+  const mcp = tools.getByRole("button", { name: "MCP tools" });
+  const shell = tools.getByRole("button", { name: "Shell commands" });
+  await expect(mcp).toHaveAttribute("aria-pressed", "true");
+  await shell.click();
+  const save = page.getByRole("button", { name: "Save" });
+  await save.click();
+  await expect(page.getByText("Up to date")).toBeVisible();
+
+  await page.reload();
+  await expect(shell).toHaveAttribute("aria-pressed", "true");
+
+  // Back to the default so other tests attach the MCP server.
+  await mcp.click();
+  await save.click();
+  await expect(page.getByText("Up to date")).toBeVisible();
+});

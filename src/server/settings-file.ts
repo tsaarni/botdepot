@@ -23,6 +23,7 @@ const settingsSchema = z.object({
     }),
   ),
   orientation: z.boolean(),
+  tools: z.enum(["mcp", "cli"]),
   launch: z.boolean(),
   listen: z.object({
     address: z.string().optional(),
@@ -57,6 +58,7 @@ export function writeSettings(file: string, input: unknown): void {
   const sections: [keyof Settings, string, unknown][] = [
     ["agents", "agents", agentsSection(next.agents)],
     ["orientation", "orientation", next.orientation ? undefined : { enabled: false }],
+    ["tools", "tools", next.tools === "mcp" ? undefined : next.tools],
     ["launch", "launch", next.launch ? undefined : { enabled: false }],
     ["listen", "listen", listenSection(next.listen)],
     ["authToken", "auth", next.authToken ? { token: next.authToken } : undefined],
@@ -89,6 +91,7 @@ function settingsOf(config: AppConfig): Settings {
   return {
     agents: Object.entries(config.agents).map(([id, entry]) => ({ id, ...entry })),
     orientation: config.orientation.enabled,
+    tools: config.tools,
     launch: config.launch.enabled,
     listen: {
       ...(listen?.address ? { address: listen.address } : {}),

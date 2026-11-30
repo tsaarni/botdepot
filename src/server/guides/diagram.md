@@ -1,6 +1,6 @@
 ---
 title: Drawing Diagrams
-summary: Author diagrams as `(d) => { ... }`, submit with draw_diagram, and embed <Diagram id /> with <Step> walkthroughs. Read first; sequences, structures, and trees have their own guides.
+summary: Author diagrams as `(d) => { ... }`, submit them, and embed <Diagram id /> with <Step> walkthroughs. Read first; sequences, structures, and trees have their own guides.
 ---
 
 # Drawing Diagrams
@@ -11,7 +11,7 @@ Other guides: `diagram-sequences` (messages over time), `diagram-structures` (ta
 
 ## Workflow
 
-1. `draw_diagram({ id, source, caption? })`. `caption` says in one sentence what the figure shows. `source` uses only `d` and what it defines, runs within 1 second, and makes at most 2000 elements.
+1. Submit the diagram with an `id`, its `source`, and an optional `caption`. `caption` says in one sentence what the figure shows. `source` uses only `d` and what it defines, runs within 1 second, and makes at most 2000 elements.
 2. Fix every error and warning in `diagnostics` (overlap, crossing, crowded label, unknown icon) and resubmit with the same `id`. The figure updates in place; a broken revision never replaces a working one.
 3. Put the reference on its own line in the reply.
 

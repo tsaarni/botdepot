@@ -8,7 +8,7 @@ summary: Available MDX components and formatting tips for rich web UI responses.
 Assistant replies are rendered as Markdown + MDX.
 
 ## Available Components
-- `<Diagram id="my-diagram" />` — renders a diagram previously submitted via `draw_diagram` (or `botdepot submit diagram my-diagram`). Place it on its own line with blank lines around it.
+- `<Diagram id="my-diagram" />` — renders the diagram you submitted with that `id`. Place it on its own line with blank lines around it.
 - `<Diagram id="my-diagram" caption="Optional override" build><Step focus="a b">Walkthrough text.</Step></Diagram>` — adds interactive step-by-step highlighting (with `build`, elements appear progressively).
 - `<Excerpt path="src/server/mdx.ts" lines="15-40" highlight="24-28" caption="Optional caption" />` — renders a syntax-highlighted inline file excerpt read from the attached host, with a button to open the full file in the viewer.
 - `<FileTree>` — renders a directory layout from a Markdown bullet list (include a blank line after `<FileTree>` and before `</FileTree>`). Trailing `/` or a nested list marks a directory; `**name**` highlights an entry; `...` or `…` marks omitted entries; words after the name become an inline comment:

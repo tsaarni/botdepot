@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 /** Standalone CLI entry point (bundled to `dist/cli.js` for global link and `npx`). */
 import { existsSync } from "node:fs";
+import type { SubmitArtifactResult } from "../protocol/rest-api.ts";
 import { runAttach } from "./attach.ts";
 import { ServerClient } from "./client.ts";
 import { runMcpBridge } from "./mcp.ts";
+import { submitReport } from "./submit-report.ts";
 
 function printHelp(): void {
   console.error(
@@ -70,8 +72,9 @@ async function runSubmit(argv: string[]): Promise<void> {
 
   const source = await readStdin();
   const client = new ServerClient({ configDir, sessionId });
-  const result = await client.submitArtifact(kind, id, { source, caption });
-  console.log(JSON.stringify(result, null, 2));
+  const result = await client.submitArtifact<SubmitArtifactResult>(kind, id, { source, caption });
+  console.log(submitReport(kind, id, result));
+  if (!result.ok) process.exitCode = 1;
 }
 
 async function runGuide(argv: string[]): Promise<void> {

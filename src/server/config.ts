@@ -58,6 +58,12 @@ export const appConfigSchema = z.object({
       enabled: z.boolean().default(true),
     })
     .default({ enabled: true }),
+  /**
+   * How agents reach BotDepot's tools: `mcp` attaches the `botdepot` MCP server to each session;
+   * `cli` attaches none and the orientation tells agents to run `botdepot` commands in their shell,
+   * for agents without MCP.
+   */
+  tools: z.enum(["mcp", "cli"]).default("mcp"),
   /** Whether the web UI can start configured agents on the server host, for every browser alike. */
   launch: z
     .object({
@@ -70,6 +76,7 @@ export type ListenTlsConfig = Readonly<z.infer<typeof listenTlsSchema>>;
 export type ListenConfig = Readonly<z.infer<typeof listenConfigSchema>>;
 export type AuthConfig = Readonly<z.infer<typeof authConfigSchema>>;
 export type AgentConfig = Readonly<z.infer<typeof agentConfigSchema>>;
+export type ToolChannel = AppConfig["tools"];
 export type AppConfig = Readonly<z.infer<typeof appConfigSchema>>;
 
 export const defaultConfig: AppConfig = appConfigSchema.parse({});

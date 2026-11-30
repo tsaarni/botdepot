@@ -113,6 +113,8 @@ export interface Settings {
   /** In file order; the first is preselected in the launch form. */
   agents: AgentSettings[];
   orientation: boolean;
+  /** How agents reach BotDepot's tools: MCP, or `botdepot` commands in their shell. */
+  tools: "mcp" | "cli";
   /** The web UI can start configured agents on the server host. */
   launch: boolean;
   listen: {

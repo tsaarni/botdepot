@@ -11,7 +11,7 @@ Rules for agents working on this project.
 | What diagram and MDX syntax do connected agents read? | `src/server/guides/<topic>.md` (loaded by [src/server/guides.ts](src/server/guides.ts)) |
 | What does each target agent support over ACP (sessions, commands, steering, extensions)? | `docs/acp-capabilities-<agent>.md` (agy, Kiro, Claude Code, Pi) |
 
-Follow `docs/DESIGN.md` when changing the server, ACP adapter, CLI, or web app. When a change settles a design question, update `docs/DESIGN.md` in the same change. When a change affects what connected agents write or submit, update the guide in `src/server/guides/` and `ORIENTATION_PROMPT` in `src/server/guides.ts` too.
+Follow `docs/DESIGN.md` when changing the server, ACP adapter, CLI, or web app. When a change settles a design question, update `docs/DESIGN.md` in the same change. When a change affects what connected agents write or submit, update the guide in `src/server/guides/` and `orientationPrompt` in `src/server/guides.ts` too. Guides describe operations (submit a diagram, read a guide) without naming MCP tools or `botdepot` commands; only the orientation names them, for the configured `tools` channel.
 
 ## Engineering
 

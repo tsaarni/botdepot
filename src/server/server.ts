@@ -29,7 +29,7 @@ import { AgentPreferences } from "./agent-preferences.ts";
 import { type AppConfig, defaultConfig, loadConfig } from "./config.ts";
 import { copyTitle } from "./copy-title.ts";
 import { loadSessionFileView, loadSessionRawFile } from "./files.ts";
-import { getGuide, listGuides, ORIENTATION_PROMPT } from "./guides.ts";
+import { getGuide, listGuides, orientationPrompt } from "./guides.ts";
 import { computeHighlightedDiff } from "./highlight.ts";
 import { resolveHomePath } from "./home-path.ts";
 import { HostRpcClient } from "./host-rpc.ts";
@@ -126,7 +126,7 @@ export class Server {
     };
   }
 
-  /** Use a config saved from the settings page: its agents and orientation apply from now on. */
+  /** Use a config saved from the settings page: its agents, orientation, and tools apply to new sessions. */
   private applyConfig(config: AppConfig): void {
     this.launchAgents = resolveAgentCommands(config.agents);
     this.config = config;
@@ -386,7 +386,7 @@ export class Server {
       const rawSessionId = req.headers["x-botdepot-session"];
       const sessionId = typeof rawSessionId === "string" ? rawSessionId.trim() : "";
       const session = sessionId ? this.sessions.get(sessionId) : undefined;
-      const instructions = this.config.orientation.enabled ? ORIENTATION_PROMPT : undefined;
+      const instructions = this.config.orientation.enabled ? orientationPrompt("mcp") : undefined;
       await handleMcpHttpRequest(session, req, res, body, instructions);
       return true;
     }

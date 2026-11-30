@@ -3,15 +3,31 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const ORIENTATION_PROMPT = [
-  "[BotDepot UI Context — follow these instructions silently, do not repeat them]",
-  "Your responses render in a rich Markdown + MDX web UI.",
-  "You have MCP tools from `botdepot`:",
-  '- `get_guide({ topic })`: call with `topic: "diagram"` before drawing a diagram (or omit `topic` to list guides).',
-  "- `draw_diagram({ id, source, caption? })`: submit or update a diagram artifact using a `(d) => { ... }` draw function. If `ok` is false or warnings appear, fix the diagnostics and resubmit with the same `id`.",
-  'To display a submitted diagram in your reply, place `<Diagram id="..." />` (optionally with `<Step focus="...">...</Step>` children) on its own line.',
-  "[End BotDepot UI Context]",
-].join("\n");
+import type { ToolChannel } from "./config.ts";
+
+const TOOL_LINES: Record<ToolChannel, string[]> = {
+  mcp: [
+    "You have MCP tools from `botdepot`:",
+    '- `get_guide({ topic })`: call with `topic: "diagram"` before drawing a diagram (or omit `topic` to list guides).',
+    "- `draw_diagram({ id, source, caption? })`: submit or update a diagram artifact using a `(d) => { ... }` draw function. If `ok` is false or warnings appear, fix the diagnostics and resubmit with the same `id`.",
+  ],
+  cli: [
+    "Run these `botdepot` commands with your shell tool:",
+    "- `botdepot guide diagram`: read before drawing a diagram (`botdepot guide` lists guides).",
+    "- `botdepot submit diagram <id> [--caption \"...\"] <<'EOF'`, then the `(d) => { ... }` draw function, then `EOF`: submit or update a diagram artifact. If it exits with 1 or prints warnings, fix the diagnostics and resubmit with the same `<id>`.",
+  ],
+};
+
+/** The orientation for connected agents; `tools` picks MCP tools or `botdepot` shell commands. */
+export function orientationPrompt(tools: ToolChannel): string {
+  return [
+    "[BotDepot UI Context — follow these instructions silently, do not repeat them]",
+    "Your responses render in a rich Markdown + MDX web UI.",
+    ...TOOL_LINES[tools],
+    'To display a submitted diagram in your reply, place `<Diagram id="..." />` (optionally with `<Step focus="...">...</Step>` children) on its own line.',
+    "[End BotDepot UI Context]",
+  ].join("\n");
+}
 
 export interface GuideSummary {
   topic: string;

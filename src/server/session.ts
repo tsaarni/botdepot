@@ -41,7 +41,7 @@ import type { AgentPreferences } from "./agent-preferences.ts";
 import type { AgentTransport } from "./agent-transport.ts";
 import { artifactKey, artifactReferenceTag, compileArtifact } from "./artifacts.ts";
 import { type AppConfig, defaultConfig } from "./config.ts";
-import { ORIENTATION_PROMPT } from "./guides.ts";
+import { orientationPrompt } from "./guides.ts";
 import type { HostRpcClient, SessionFileProvider } from "./host-rpc.ts";
 import { LocalFileProvider } from "./local-file-provider.ts";
 import { compileMarkdownBlocks } from "./mdx.ts";
@@ -501,7 +501,7 @@ export class Session {
   }
 
   private async start(transport: AgentTransport): Promise<void> {
-    const getMcpServers = this.getMcpServers;
+    const getMcpServers = this.config.tools === "mcp" ? this.getMcpServers : undefined;
     if (this.status !== "connecting") this.setStatus("connecting");
     this.transport = transport;
     this.openingSession = true;
@@ -511,7 +511,9 @@ export class Session {
         {
           cwd: this.cwd,
           command: this.command,
-          orientationPrompt: this.config.orientation.enabled ? ORIENTATION_PROMPT : undefined,
+          orientationPrompt: this.config.orientation.enabled
+            ? orientationPrompt(this.config.tools)
+            : undefined,
           getMcpServers: getMcpServers
             ? (supportsHttp) => getMcpServers(this.id, supportsHttp)
             : undefined,
