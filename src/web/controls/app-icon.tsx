@@ -29,6 +29,7 @@ import Folder from "~icons/lucide/folder";
 import Gauge from "~icons/lucide/gauge";
 import Branch from "~icons/lucide/git-branch";
 import Globe from "~icons/lucide/globe";
+import Grip from "~icons/lucide/grip-vertical";
 import Note from "~icons/lucide/info";
 import Tip from "~icons/lucide/lightbulb";
 import Prompts from "~icons/lucide/list";
@@ -94,6 +95,7 @@ const appIcons = {
   folder: Folder,
   gauge: Gauge,
   globe: Globe,
+  grip: Grip,
   important: Important,
   launch: Launch,
   light: Light,

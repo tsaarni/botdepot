@@ -5,6 +5,7 @@ import type { Settings } from "../../../src/protocol/rest-api.ts";
 import {
   draftFromSettings,
   isLoopbackAddress,
+  moveItem,
   parseEnv,
   settingsFromDraft,
   splitArgs,
@@ -54,7 +55,7 @@ describe("settings draft", () => {
       orientation: false,
       tools: "cli",
       launch: false,
-      colorScheme: "dark",
+      ui: { colorScheme: "dark", lineEditing: "browser" },
       listen: { address: "0.0.0.0:5174", insecure: true },
       authToken: "abcdefghijklmnop",
     };
@@ -67,7 +68,7 @@ describe("settings draft", () => {
       orientation: true,
       tools: "mcp",
       launch: true,
-      colorScheme: "system",
+      ui: { colorScheme: "system", lineEditing: "readline" },
       listen: { insecure: false },
     });
     draft.agents[0].name = "  ";
@@ -77,7 +78,7 @@ describe("settings draft", () => {
       orientation: true,
       tools: "mcp",
       launch: true,
-      colorScheme: "system",
+      ui: { colorScheme: "system", lineEditing: "readline" },
       listen: { insecure: false },
     });
   });
@@ -94,5 +95,14 @@ describe("isLoopbackAddress", () => {
     for (const a of ["0.0.0.0", "0.0.0.0:5173", "192.168.1.10:5173", "[::]:5173", "::"]) {
       assert.equal(isLoopbackAddress(a), false, a);
     }
+  });
+});
+
+describe("moveItem", () => {
+  it("moves an item up or down and clamps the target", () => {
+    assert.deepEqual(moveItem(["a", "b", "c"], 2, 0), ["c", "a", "b"]);
+    assert.deepEqual(moveItem(["a", "b", "c"], 0, 2), ["b", "c", "a"]);
+    assert.deepEqual(moveItem(["a", "b", "c"], 0, -1), ["a", "b", "c"]);
+    assert.deepEqual(moveItem(["a", "b", "c"], 2, 9), ["a", "b", "c"]);
   });
 });

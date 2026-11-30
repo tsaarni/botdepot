@@ -25,7 +25,10 @@ const settingsSchema = z.object({
   orientation: z.boolean(),
   tools: z.enum(["mcp", "cli"]),
   launch: z.boolean(),
-  colorScheme: z.enum(["system", "light", "dark"]),
+  ui: z.object({
+    colorScheme: z.enum(["system", "light", "dark"]),
+    lineEditing: z.enum(["readline", "browser"]),
+  }),
   listen: z.object({
     address: z.string().optional(),
     tlsCert: z.string().optional(),
@@ -61,11 +64,7 @@ export function writeSettings(file: string, input: unknown): void {
     ["orientation", "orientation", next.orientation ? undefined : { enabled: false }],
     ["tools", "tools", next.tools === "mcp" ? undefined : next.tools],
     ["launch", "launch", next.launch ? undefined : { enabled: false }],
-    [
-      "colorScheme",
-      "appearance",
-      next.colorScheme === "system" ? undefined : { colorScheme: next.colorScheme },
-    ],
+    ["ui", "ui", uiSection(next.ui)],
     ["listen", "listen", listenSection(next.listen)],
     ["authToken", "auth", next.authToken ? { token: next.authToken } : undefined],
   ];
@@ -85,6 +84,15 @@ export function writeSettings(file: string, input: unknown): void {
   chmodSync(file, 0o600);
 }
 
+/** The `ui` section without its defaults, or `undefined` when every value is the default. */
+function uiSection(ui: Settings["ui"]): Record<string, string> | undefined {
+  const section = {
+    ...(ui.colorScheme === "system" ? {} : { colorScheme: ui.colorScheme }),
+    ...(ui.lineEditing === "readline" ? {} : { lineEditing: ui.lineEditing }),
+  };
+  return Object.keys(section).length > 0 ? section : undefined;
+}
+
 function readDocument(file: string): Document {
   if (!existsSync(file)) return new Document({});
   const doc = parseDocument(readFileSync(file, "utf8"));
@@ -99,7 +107,7 @@ function settingsOf(config: AppConfig): Settings {
     orientation: config.orientation.enabled,
     tools: config.tools,
     launch: config.launch.enabled,
-    colorScheme: config.appearance.colorScheme,
+    ui: config.ui,
     listen: {
       ...(listen?.address ? { address: listen.address } : {}),
       ...(listen?.tls?.cert ? { tlsCert: listen.tls.cert } : {}),

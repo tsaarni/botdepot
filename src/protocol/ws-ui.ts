@@ -263,8 +263,20 @@ export interface SessionData extends SessionInfo, SessionLiveState {
   artifacts: ArtifactEntry[];
 }
 
-/** Light or dark web UI (`config.yaml` `appearance.colorScheme`); `system` follows the browser's preference. */
+/** Light or dark web UI (`config.yaml` `ui.colorScheme`); `system` follows the browser's preference. */
 export type ColorScheme = "system" | "light" | "dark";
+
+/**
+ * Keys in the web UI's text fields (`config.yaml` `ui.lineEditing`): `readline` runs shell-style
+ * Ctrl and Alt chords, `browser` leaves every key to the browser and the operating system.
+ */
+export type LineEditing = "readline" | "browser";
+
+/** How the web UI looks and behaves (`config.yaml` `ui`), the same for every browser. */
+export interface UiSettings {
+  colorScheme: ColorScheme;
+  lineEditing: LineEditing;
+}
 
 export type ServerToUiMessage =
   /** `launch` is absent while launching from the web UI is turned off (`launch.enabled`). */
@@ -272,7 +284,7 @@ export type ServerToUiMessage =
       type: "server.info";
       connectInfo?: ConnectInfo;
       launch?: LaunchInfo;
-      colorScheme: ColorScheme;
+      ui: UiSettings;
     }
   /** Sent only to the browser that asked for the launch. */
   | { type: "session.launched"; requestId: string; sessionId: string }

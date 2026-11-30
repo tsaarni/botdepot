@@ -1,5 +1,5 @@
 /**
- * Color scheme lifecycle: the server's `appearance.colorScheme` (System, Light, or Dark) applied to
+ * Color scheme lifecycle: the server's `ui.colorScheme` (System, Light, or Dark) applied to
  * the document root. The last value is kept in `localStorage` so the first paint has the right
  * colors before the server's `server.info` arrives.
  */

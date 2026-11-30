@@ -11,6 +11,7 @@ import type {
 } from "../protocol/ws-ui.ts";
 import { applyColorScheme } from "./appearance.ts";
 import { artifactStore } from "./artifact-store.ts";
+import { setLineEditing } from "./line-editor.ts";
 
 export function useSessions(selectedSessionId: string | null) {
   const [connected, setConnected] = useState(false);
@@ -96,7 +97,8 @@ export function useSessions(selectedSessionId: string | null) {
             setLaunchAgents(msg.launch?.agents ?? []);
             setLaunchHostname(msg.launch?.hostname);
             setLaunchEnabled(Boolean(msg.launch));
-            applyColorScheme(msg.colorScheme);
+            applyColorScheme(msg.ui.colorScheme);
+            setLineEditing(msg.ui.lineEditing);
             break;
           case "session.launched":
             pendingLaunches.current.get(msg.requestId)?.resolve(msg.sessionId);

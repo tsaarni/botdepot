@@ -7,12 +7,13 @@ test("the settings page adds an agent that the start screen then lists", async (
   await expect(page).toHaveURL(/\/settings$/);
 
   // `scripts/test-server.ts` configures only the mock agent.
+  await page.getByRole("button", { name: "Edit Mock agent" }).click();
   const mock = page.getByRole("group", { name: "Mock agent" });
   await expect(mock.getByLabel("Id")).toHaveValue("mock");
   const command = await mock.getByLabel("Command").inputValue();
   const args = await mock.getByLabel("Arguments").inputValue();
   const save = page.getByRole("button", { name: "Save" });
-  await expect(save).toBeDisabled();
+  await expect(save).toBeHidden();
 
   // A new agent that is not built in needs a name and command.
   await page.getByRole("button", { name: "Other agent" }).click();
@@ -26,7 +27,7 @@ test("the settings page adds an agent that the start screen then lists", async (
   await second.getByLabel("Command").fill(command);
   await second.getByLabel("Arguments").fill(args);
   await save.click();
-  await expect(page.getByText("Up to date")).toBeVisible();
+  await expect(save).toBeHidden();
 
   // The launch form lists it at once, without a restart.
   await page.getByTitle("Back to start screen").click();
@@ -37,7 +38,7 @@ test("the settings page adds an agent that the start screen then lists", async (
   await expect(page).toHaveURL(/\/settings$/);
   await page.getByRole("button", { name: "Remove Second mock" }).click();
   await save.click();
-  await expect(page.getByText("Up to date")).toBeVisible();
+  await expect(save).toBeHidden();
   await page.goto("/");
   await expect(page.getByRole("radio", { name: "Mock agent" })).toBeChecked();
   await expect(page.getByRole("radio", { name: "Second mock" })).toHaveCount(0);
@@ -46,13 +47,14 @@ test("the settings page adds an agent that the start screen then lists", async (
 test("with no agents, the start screen points to the settings page", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Settings" }).first().click();
+  await page.getByRole("button", { name: "Edit Mock agent" }).click();
   const mock = page.getByRole("group", { name: "Mock agent" });
   const command = await mock.getByLabel("Command").inputValue();
   const args = await mock.getByLabel("Arguments").inputValue();
   const save = page.getByRole("button", { name: "Save" });
   await page.getByRole("button", { name: "Remove Mock agent" }).click();
   await save.click();
-  await expect(page.getByText("Up to date")).toBeVisible();
+  await expect(save).toBeHidden();
 
   await page.goto("/");
   const tip = page.locator(".settings-tip");
@@ -69,7 +71,7 @@ test("with no agents, the start screen points to the settings page", async ({ pa
   await restored.getByLabel("Command").fill(command);
   await restored.getByLabel("Arguments").fill(args);
   await save.click();
-  await expect(page.getByText("Up to date")).toBeVisible();
+  await expect(save).toBeHidden();
   await page.goto("/");
   await expect(page.getByRole("radio", { name: "Mock agent" })).toBeChecked();
 });
@@ -83,7 +85,7 @@ test("the tools choice saves and loads again", async ({ page }) => {
   await shell.click();
   const save = page.getByRole("button", { name: "Save" });
   await save.click();
-  await expect(page.getByText("Up to date")).toBeVisible();
+  await expect(save).toBeHidden();
 
   await page.reload();
   await expect(shell).toHaveAttribute("aria-pressed", "true");
@@ -91,7 +93,7 @@ test("the tools choice saves and loads again", async ({ page }) => {
   // Back to the default so other tests attach the MCP server.
   await mcp.click();
   await save.click();
-  await expect(page.getByText("Up to date")).toBeVisible();
+  await expect(save).toBeHidden();
 });
 
 test("the color scheme applies to open pages and saves", async ({ page }) => {
@@ -118,5 +120,66 @@ test("the color scheme applies to open pages and saves", async ({ page }) => {
   // Back to the default for the other tests.
   await schemes.getByRole("button", { name: "System" }).click();
   await save.click();
-  await expect(page.getByText("Up to date")).toBeVisible();
+  await expect(save).toBeHidden();
+});
+
+test("browser line editing leaves Ctrl chords to the browser", async ({ page }) => {
+  await page.goto("/settings");
+  const keys = page.getByRole("group", { name: "Text field keys" });
+  const save = page.getByRole("button", { name: "Save" });
+  await expect(keys.getByRole("button", { name: "Readline" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await keys.getByRole("button", { name: "Browser" }).click();
+  await save.click();
+  await expect(save).toBeHidden();
+
+  await page.goto("/");
+  const dir = page.getByRole("combobox", { name: "Project directory" });
+  await dir.fill("/tmp/x");
+  await dir.press("Control+u");
+  await expect(dir).toHaveValue("/tmp/x");
+
+  // Back to the default for the other tests.
+  await page.goto("/settings");
+  await keys.getByRole("button", { name: "Readline" }).click();
+  await save.click();
+  await expect(save).toBeHidden();
+
+  await page.goto("/");
+  await dir.fill("/tmp/x");
+  await dir.press("Control+u");
+  await expect(dir).toHaveValue("");
+});
+
+test("agents reorder by keyboard or drag, and Discard drops the changes", async ({ page }) => {
+  await page.goto("/settings");
+  const rows = page.locator(".agent-list > li");
+  const names = () => rows.locator("span > span:first-child").allInnerTexts();
+  await page.getByRole("button", { name: "Kiro" }).click();
+  await page.getByRole("button", { name: "Pi" }).click();
+  await expect.poll(names).toEqual(["Mock agent", "Kiro", "Pi"]);
+
+  // ↑ on a grip moves its agent up and keeps the focus on it.
+  const piGrip = page.getByRole("button", { name: "Reorder Pi" });
+  await piGrip.focus();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowUp");
+  await expect.poll(names).toEqual(["Pi", "Mock agent", "Kiro"]);
+  await expect(piGrip).toBeFocused();
+
+  // Dragging a grip below the last row moves the agent to the end.
+  const box = await piGrip.boundingBox();
+  const last = await rows.last().boundingBox();
+  if (!box || !last) throw new Error("no layout");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, last.y + last.height - 2, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(names).toEqual(["Mock agent", "Kiro", "Pi"]);
+
+  await page.getByRole("button", { name: "Discard" }).click();
+  await expect.poll(names).toEqual(["Mock agent"]);
+  await expect(page.getByRole("button", { name: "Save" })).toBeHidden();
 });

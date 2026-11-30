@@ -70,13 +70,15 @@ export const appConfigSchema = z.object({
       enabled: z.boolean().default(true),
     })
     .default({ enabled: true }),
-  /** How the web UI looks, for every browser. */
-  appearance: z
+  /** How the web UI looks and behaves, for every browser. */
+  ui: z
     .object({
       /** Light or dark; `system` follows each browser's preference. */
       colorScheme: z.enum(["system", "light", "dark"]).default("system"),
+      /** Keys in text fields: `readline` chords, or the browser's own keys. */
+      lineEditing: z.enum(["readline", "browser"]).default("readline"),
     })
-    .default({ colorScheme: "system" }),
+    .default({ colorScheme: "system", lineEditing: "readline" }),
 });
 
 export type ListenTlsConfig = Readonly<z.infer<typeof listenTlsSchema>>;

@@ -1,0 +1,70 @@
+/** `TextInput`, the settings page's one-line or multi-line text field. */
+import * as stylex from "@stylexjs/stylex";
+import { styled } from "../style/styled.ts";
+import { fontSize, lineHeight, radius, sizes, space, theme } from "../style/theme.stylex.ts";
+
+export interface TextInputProps {
+  id?: string;
+  value: string;
+  placeholder?: string;
+  /** Monospace, for commands, paths, and tokens. */
+  mono?: boolean;
+  multiline?: boolean;
+  describedBy?: string;
+  onChange: (value: string) => void;
+}
+
+export function TextInput({
+  id,
+  value,
+  placeholder,
+  mono,
+  multiline,
+  describedBy,
+  onChange,
+}: TextInputProps) {
+  const props = {
+    id,
+    value,
+    placeholder,
+    spellCheck: false,
+    "aria-describedby": describedBy,
+    ...styled("text-input", styles.input, mono && styles.mono, multiline && styles.textarea),
+  };
+  return multiline ? (
+    <textarea
+      rows={Math.max(2, value.split("\n").length)}
+      onChange={(e) => onChange(e.target.value)}
+      {...props}
+    />
+  ) : (
+    <input autoComplete="off" onChange={(e) => onChange(e.target.value)} {...props} />
+  );
+}
+
+const styles = stylex.create({
+  input: {
+    boxSizing: "border-box",
+    width: "100%",
+    minWidth: 0,
+    minHeight: sizes.control,
+    paddingBlock: space.xs,
+    paddingInline: space.md,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: { default: theme.borderControl, ":focus": theme.accent },
+    borderRadius: radius.md,
+    backgroundColor: theme.canvas,
+    color: theme.text,
+    fontFamily: theme.sans,
+    fontSize: fontSize.sm,
+    outline: "none",
+  },
+  mono: {
+    fontFamily: theme.mono,
+  },
+  textarea: {
+    resize: "vertical",
+    lineHeight: lineHeight.normal,
+  },
+});

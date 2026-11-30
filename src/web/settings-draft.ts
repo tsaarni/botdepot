@@ -24,7 +24,7 @@ export interface SettingsDraft {
   tlsKey: string;
   insecure: boolean;
   launch: boolean;
-  colorScheme: Settings["colorScheme"];
+  ui: Settings["ui"];
   authToken: string;
 }
 
@@ -34,6 +34,16 @@ let nextKey = 0;
 export function newAgentDraft(id: string): AgentDraft {
   nextKey += 1;
   return { key: `agent-${nextKey}`, id, name: "", command: "", args: "", env: "" };
+}
+
+/** `items` with the item at `from` moved to `to`, both indexes clamped to the list. */
+export function moveItem<T>(items: readonly T[], from: number, to: number): T[] {
+  const next = [...items];
+  const target = Math.max(0, Math.min(next.length - 1, to));
+  if (from < 0 || from >= next.length || from === target) return next;
+  const [item] = next.splice(from, 1);
+  next.splice(target, 0, item);
+  return next;
 }
 
 export function draftFromSettings(settings: Settings): SettingsDraft {
@@ -54,7 +64,7 @@ export function draftFromSettings(settings: Settings): SettingsDraft {
     tlsKey: settings.listen.tlsKey ?? "",
     insecure: settings.listen.insecure,
     launch: settings.launch,
-    colorScheme: settings.colorScheme,
+    ui: settings.ui,
     authToken: settings.authToken ?? "",
   };
 }
@@ -83,7 +93,7 @@ export function settingsFromDraft(draft: SettingsDraft): Settings {
       insecure: draft.insecure,
     },
     launch: draft.launch,
-    colorScheme: draft.colorScheme,
+    ui: draft.ui,
     ...(text(draft.authToken) ? { authToken: text(draft.authToken) } : {}),
   };
 }
