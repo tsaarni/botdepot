@@ -822,6 +822,32 @@ test("terminating an attached agent from the drawer ends it and keeps the sessio
   }
 });
 
+test("terminating an attached agent from the start screen ends it and keeps the session", async ({
+  page,
+}) => {
+  const { url, child } = await attach(["--title", "Terminate from home"]);
+  try {
+    await page.goto(new URL("/", url).toString());
+    const item = page.locator(".recent-session-item", { hasText: "Terminate from home" });
+    await expect(item).toBeVisible();
+    const exited = new Promise((resolve) => child.once("exit", resolve));
+
+    const terminateBtn = item.getByRole("button", {
+      name: "Terminate agent of Terminate from home",
+    });
+    await expect(terminateBtn).toBeVisible();
+    await terminateBtn.click();
+    await exited;
+    await expect(item).toContainText("ended");
+    await expect(terminateBtn).toHaveCount(0);
+    await expect(
+      item.getByRole("button", { name: "Attach from terminal to continue" }),
+    ).toBeDisabled();
+  } finally {
+    if (!child.killed) child.kill("SIGTERM");
+  }
+});
+
 test("the title bar names the agent by the title it sends, not its package name", async ({
   page,
 }) => {

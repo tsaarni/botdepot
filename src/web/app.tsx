@@ -323,6 +323,8 @@ export function App() {
               launchAgents={launchAgents}
               onLaunch={launchSession}
               onSelectSession={selectSession}
+              onTerminateSession={terminateSession}
+              onContinueSession={continueSession}
             />
           ) : !active ? (
             <div {...stylex.props(styles.emptyMain)}>

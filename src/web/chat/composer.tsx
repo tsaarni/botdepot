@@ -519,7 +519,7 @@ const styles = stylex.create({
   compactStatus: {
     display: "inline-flex",
     alignItems: "center",
-    alignSelf: "flex-start",
+    alignSelf: "center",
     minHeight: sizes.controlSmall,
     flexShrink: 0,
   },

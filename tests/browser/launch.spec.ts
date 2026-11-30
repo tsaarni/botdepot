@@ -91,4 +91,16 @@ test("terminating a launched agent from the drawer keeps the session to launch a
   await expect(page.getByRole("heading", { name: "Session ended" })).toBeVisible();
   await page.getByRole("button", { name: "Launch Mock agent" }).click();
   await expect(page.getByText("Continued the agent's earlier conversation.")).toBeVisible();
+
+  // From the start screen, terminating and restarting a launchable session stays on the start screen.
+  await page.goto("/");
+  const recentItem = page.locator(".recent-session-item", { hasText: "scripts" }).first();
+  await recentItem.getByRole("button", { name: "Terminate agent of scripts" }).click();
+  const restartBtn = recentItem.getByRole("button", { name: "Continue scripts with Mock agent" });
+  await expect(restartBtn).toBeEnabled();
+  await restartBtn.click();
+  await expect(
+    recentItem.getByRole("button", { name: "Terminate agent of scripts" }),
+  ).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe("/");
 });
