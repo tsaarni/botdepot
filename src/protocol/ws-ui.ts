@@ -263,9 +263,17 @@ export interface SessionData extends SessionInfo, SessionLiveState {
   artifacts: ArtifactEntry[];
 }
 
+/** Light or dark web UI (`config.yaml` `appearance.colorScheme`); `system` follows the browser's preference. */
+export type ColorScheme = "system" | "light" | "dark";
+
 export type ServerToUiMessage =
   /** `launch` is absent while launching from the web UI is turned off (`launch.enabled`). */
-  | { type: "server.info"; connectInfo?: ConnectInfo; launch?: LaunchInfo }
+  | {
+      type: "server.info";
+      connectInfo?: ConnectInfo;
+      launch?: LaunchInfo;
+      colorScheme: ColorScheme;
+    }
   /** Sent only to the browser that asked for the launch. */
   | { type: "session.launched"; requestId: string; sessionId: string }
   | { type: "launch.failed"; requestId: string; error: string }

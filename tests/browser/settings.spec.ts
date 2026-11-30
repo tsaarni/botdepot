@@ -93,3 +93,30 @@ test("the tools choice saves and loads again", async ({ page }) => {
   await save.click();
   await expect(page.getByText("Up to date")).toBeVisible();
 });
+
+test("the color scheme applies to open pages and saves", async ({ page }) => {
+  await page.goto("/settings");
+  const schemes = page.getByRole("group", { name: "Color scheme" });
+  const save = page.getByRole("button", { name: "Save" });
+  await expect(schemes.getByRole("button", { name: "System" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await schemes.getByRole("button", { name: "Light" }).click();
+  await save.click();
+  await expect(page.locator("html")).toHaveAttribute("data-appearance", "light");
+
+  await schemes.getByRole("button", { name: "Dark" }).click();
+  await save.click();
+  await expect(page.locator("html")).toHaveAttribute("data-appearance", "dark");
+  await page.reload();
+  await expect(schemes.getByRole("button", { name: "Dark" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  // Back to the default for the other tests.
+  await schemes.getByRole("button", { name: "System" }).click();
+  await save.click();
+  await expect(page.getByText("Up to date")).toBeVisible();
+});

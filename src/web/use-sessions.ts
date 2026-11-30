@@ -9,6 +9,7 @@ import type {
   SessionInfo,
   UiToServerMessage,
 } from "../protocol/ws-ui.ts";
+import { applyColorScheme } from "./appearance.ts";
 import { artifactStore } from "./artifact-store.ts";
 
 export function useSessions(selectedSessionId: string | null) {
@@ -95,6 +96,7 @@ export function useSessions(selectedSessionId: string | null) {
             setLaunchAgents(msg.launch?.agents ?? []);
             setLaunchHostname(msg.launch?.hostname);
             setLaunchEnabled(Boolean(msg.launch));
+            applyColorScheme(msg.colorScheme);
             break;
           case "session.launched":
             pendingLaunches.current.get(msg.requestId)?.resolve(msg.sessionId);

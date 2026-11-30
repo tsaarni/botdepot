@@ -327,7 +327,7 @@ artifacts: Map<string, ArtifactEntry> // key: `${kind}:${id}`, e.g. "diagram:req
     - Everything else (no category, an unknown one, or a model setting when there is no model selector) → `SessionSettings`, an icon-only sliders button after the mode picker. Settings such as Autopilot change how the agent handles the next prompt, so they sit with the model and mode, not in the top bar, which describes the session.
     - An extension fixes a non-standard category on the server (`AgentHooks.configOptions`); Kiro's `thinking` becomes `model_config`. The adapter keeps ACP select groups as `ConfigOptionChoice.group`.
   - The model and mode pickers list choices on one line each (`OptionList`): a search field replaces the heading when there are more than 8, the agent's groups show as quiet headings, arrow keys and Enter pick, and the keyboard moves into the list when it opens. Settings are `SettingRow`s: the label above a segmented control, or a short list when the choices do not fit on one row (`fitsSegmented`). The selected choice has a check icon as well as the accent color. A fixed two-line `DescriptionFooter` shows the description of the choice under the pointer or keyboard, else the current one (session settings: a short placeholder), so the popover never resizes; screen readers get each description from its choice (`aria-describedby`). The model trigger reads `model · effort`; picking a model keeps the popover open when there are model settings, and closes it otherwise. A mode pick closes it.
-  - Pre-render 3-state theme (`System` / `Light` / `Dark`) installed on `document.documentElement` with root typography smoothing, `tabular-nums` counters, and `theme-color` sync.
+  - 3-state color scheme (`System` / `Light` / `Dark`) from `config.yaml` `appearance.colorScheme`, chosen on the settings page and the same for every browser. `appearance.theme` is reserved for named StyleX themes, each with a light and a dark variant that the color scheme picks between. `server.info` carries it, so a save applies it to every open page; the browser caches the last value in `localStorage` only to install it on `document.documentElement` before first paint, with root typography smoothing, `tabular-nums` counters, and `theme-color` sync.
 - **Timeline & live workspace panels**:
   - User prompt bubble (neutral, right-aligned, opens each turn)
   - Agent thoughts (`agent_thought_chunk`) and narration shown in the work trace
@@ -386,7 +386,7 @@ One multiplexed WebSocket serves both the sidebar (all sessions) and the current
 
 | `type` | Scope | Purpose |
 |---|---|---|
-| `server.info` | Each client (on connect, once the listener is bound, after settings are saved) | `connectInfo` (connect URLs, `--auth` value, `insecure`, `loopbackOnly`, `discoveryFile`), and `launch: { agents, hostname }` while `launch.enabled` is on |
+| `server.info` | Each client (on connect, once the listener is bound, after settings are saved) | `connectInfo` (connect URLs, `--auth` value, `insecure`, `loopbackOnly`, `discoveryFile`), `colorScheme`, and `launch: { agents, hostname }` while `launch.enabled` is on |
 | `session.launched` | Launching client | The launched session's id, by `requestId` |
 | `launch.failed` | Launching client | Why a launch was refused, by `requestId` |
 | `session.list` | All clients (on connect) | Initial sidebar list of `SessionInfo[]` (active and archived sessions) |

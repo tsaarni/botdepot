@@ -1,4 +1,4 @@
-/** The settings page: edit `config.yaml` (agents, orientation, tools, remote access) from the loopback UI. */
+/** The settings page: edit `config.yaml` (agents, orientation, tools, appearance, remote access) from the web UI. */
 import * as stylex from "@stylexjs/stylex";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import type { BuiltinAgentInfo, Settings, SettingsResponse } from "../../protocol/rest-api.ts";
@@ -47,7 +47,7 @@ interface Loaded {
   saved: SettingsDraft;
 }
 
-/** Loads the settings on open; Save writes them, and agents, orientation, and tools apply at once. */
+/** Loads the settings on open; Save writes them, and all but the listener settings apply at once. */
 export function SettingsPage() {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [draft, setDraft] = useState<SettingsDraft | null>(null);
@@ -187,6 +187,21 @@ export function SettingsPage() {
                 label="Teach connected agents to write diagrams and MDX"
               />
               <ToolsField value={draft.tools} onChange={(tools) => update({ tools })} />
+            </Section>
+
+            <Section title="Appearance">
+              <div {...stylex.props(styles.flush)}>
+                <SettingRow
+                  option={{
+                    id: "colorScheme",
+                    name: "Color scheme",
+                    currentValue: draft.colorScheme,
+                    options: COLOR_SCHEME_CHOICES,
+                  }}
+                  onPick={(value) => update({ colorScheme: colorSchemeOf(value) })}
+                  onDescribe={() => {}}
+                />
+              </div>
             </Section>
 
             <Section title="Listener" hint="Applies after a restart.">
@@ -409,6 +424,16 @@ function TextField({
       )}
     </div>
   );
+}
+
+const COLOR_SCHEME_CHOICES: ConfigOptionChoice[] = [
+  { value: "system", name: "System" },
+  { value: "light", name: "Light" },
+  { value: "dark", name: "Dark" },
+];
+
+function colorSchemeOf(value: string): Settings["colorScheme"] {
+  return value === "light" || value === "dark" ? value : "system";
 }
 
 const TOOL_CHOICES: ConfigOptionChoice[] = [

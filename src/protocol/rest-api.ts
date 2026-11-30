@@ -1,6 +1,6 @@
 /** `/api/*` HTTP REST payloads shared by the server, browser UI, CLI, and MCP handlers. */
 import type { HostDirEntry } from "./ws-host.ts";
-import type { ArtifactDiagnostic, CompiledBlock } from "./ws-ui.ts";
+import type { ArtifactDiagnostic, ColorScheme, CompiledBlock } from "./ws-ui.ts";
 
 export interface HighlightToken {
   content: string;
@@ -117,6 +117,8 @@ export interface Settings {
   tools: "mcp" | "cli";
   /** The web UI can start configured agents on the server host. */
   launch: boolean;
+  /** Light or dark web UI, the same for every browser. */
+  colorScheme: ColorScheme;
   listen: {
     address?: string;
     tlsCert?: string;

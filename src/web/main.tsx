@@ -6,7 +6,7 @@ import * as stylex from "@stylexjs/stylex";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app.tsx";
-import { installTheme } from "./appearance.ts";
+import { installColorScheme } from "./appearance.ts";
 import { fontSize, lineHeight, theme } from "./style/theme.stylex.ts";
 
 const page = stylex.create({
@@ -35,7 +35,7 @@ if (rootStyle.className) {
   document.documentElement.classList.add(...rootStyle.className.split(" "));
 }
 
-installTheme();
+installColorScheme();
 
 const root = document.getElementById("root");
 if (root) {

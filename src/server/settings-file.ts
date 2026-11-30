@@ -25,6 +25,7 @@ const settingsSchema = z.object({
   orientation: z.boolean(),
   tools: z.enum(["mcp", "cli"]),
   launch: z.boolean(),
+  colorScheme: z.enum(["system", "light", "dark"]),
   listen: z.object({
     address: z.string().optional(),
     tlsCert: z.string().optional(),
@@ -60,6 +61,11 @@ export function writeSettings(file: string, input: unknown): void {
     ["orientation", "orientation", next.orientation ? undefined : { enabled: false }],
     ["tools", "tools", next.tools === "mcp" ? undefined : next.tools],
     ["launch", "launch", next.launch ? undefined : { enabled: false }],
+    [
+      "colorScheme",
+      "appearance",
+      next.colorScheme === "system" ? undefined : { colorScheme: next.colorScheme },
+    ],
     ["listen", "listen", listenSection(next.listen)],
     ["authToken", "auth", next.authToken ? { token: next.authToken } : undefined],
   ];
@@ -93,6 +99,7 @@ function settingsOf(config: AppConfig): Settings {
     orientation: config.orientation.enabled,
     tools: config.tools,
     launch: config.launch.enabled,
+    colorScheme: config.appearance.colorScheme,
     listen: {
       ...(listen?.address ? { address: listen.address } : {}),
       ...(listen?.tls?.cert ? { tlsCert: listen.tls.cert } : {}),

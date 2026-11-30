@@ -54,6 +54,7 @@ describe("settings draft", () => {
       orientation: false,
       tools: "cli",
       launch: false,
+      colorScheme: "dark",
       listen: { address: "0.0.0.0:5174", insecure: true },
       authToken: "abcdefghijklmnop",
     };
@@ -66,6 +67,7 @@ describe("settings draft", () => {
       orientation: true,
       tools: "mcp",
       launch: true,
+      colorScheme: "system",
       listen: { insecure: false },
     });
     draft.agents[0].name = "  ";
@@ -75,6 +77,7 @@ describe("settings draft", () => {
       orientation: true,
       tools: "mcp",
       launch: true,
+      colorScheme: "system",
       listen: { insecure: false },
     });
   });

@@ -24,6 +24,7 @@ export interface SettingsDraft {
   tlsKey: string;
   insecure: boolean;
   launch: boolean;
+  colorScheme: Settings["colorScheme"];
   authToken: string;
 }
 
@@ -53,6 +54,7 @@ export function draftFromSettings(settings: Settings): SettingsDraft {
     tlsKey: settings.listen.tlsKey ?? "",
     insecure: settings.listen.insecure,
     launch: settings.launch,
+    colorScheme: settings.colorScheme,
     authToken: settings.authToken ?? "",
   };
 }
@@ -81,6 +83,7 @@ export function settingsFromDraft(draft: SettingsDraft): Settings {
       insecure: draft.insecure,
     },
     launch: draft.launch,
+    colorScheme: draft.colorScheme,
     ...(text(draft.authToken) ? { authToken: text(draft.authToken) } : {}),
   };
 }

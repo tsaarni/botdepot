@@ -21,7 +21,6 @@ import {
   when,
 } from "../style/theme.stylex.ts";
 import { StepsButton } from "./steps-button.tsx";
-import { ThemeButton } from "./theme-button.tsx";
 
 export interface SessionAttention {
   permissionCount: number;
@@ -238,7 +237,6 @@ export const SessionHeader = memo(function SessionHeader({
         >
           <AppIcon name="preferences" size={16} />
         </Button>
-        <ThemeButton />
       </div>
     </header>
   );

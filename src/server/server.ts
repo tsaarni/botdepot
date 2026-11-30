@@ -120,13 +120,14 @@ export class Server {
     return {
       type: "server.info",
       connectInfo: this.connectInfo,
+      colorScheme: this.config.appearance.colorScheme,
       ...(this.config.launch.enabled
         ? { launch: { agents: launchAgents, hostname: os.hostname() } }
         : {}),
     };
   }
 
-  /** Use a config saved from the settings page: its agents, orientation, and tools apply to new sessions. */
+  /** Use a config saved from the settings page: the color scheme applies at once, agents, orientation, and tools to new sessions. */
   private applyConfig(config: AppConfig): void {
     this.launchAgents = resolveAgentCommands(config.agents);
     this.config = config;

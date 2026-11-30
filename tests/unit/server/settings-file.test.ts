@@ -22,6 +22,7 @@ describe("settings file", () => {
       orientation: true,
       tools: "mcp",
       launch: true,
+      colorScheme: "system",
       listen: { insecure: true },
     });
   });
@@ -60,22 +61,28 @@ describe("settings file", () => {
       agents: [{ id: "claude" }, { id: "goose", name: "Goose", command: "goose", env: { A: "1" } }],
       orientation: false,
       tools: "cli",
+      colorScheme: "light",
     };
     writeSettings(file, settings);
     const text = readFileSync(file, "utf8");
     assert.match(text, /# Remote access/);
     assert.match(text, /# home network/);
+    assert.match(text, /^appearance:\n {2}colorScheme: light$/m);
     assert.deepEqual(readSettings(file), settings);
     assert.equal(statSync(file).mode & 0o777, 0o600);
   });
 
   it("removes sections that are back to their defaults", () => {
-    writeFileSync(file, "orientation:\n  enabled: false\ntools: cli\nlaunch:\n  enabled: false\n");
+    writeFileSync(
+      file,
+      "orientation:\n  enabled: false\ntools: cli\nlaunch:\n  enabled: false\nappearance:\n  colorScheme: dark\n",
+    );
     writeSettings(file, {
       agents: [],
       orientation: true,
       tools: "mcp",
       launch: true,
+      colorScheme: "system",
       listen: { insecure: true },
     });
     assert.equal(readFileSync(file, "utf8").trim(), "{}");

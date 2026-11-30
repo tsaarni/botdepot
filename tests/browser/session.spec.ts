@@ -29,9 +29,7 @@ function attach(attachArgs: string[] = [], agentArgs: string[] = []) {
   return attachMockAgent({ configDir: testConfigDir, attachArgs, agentArgs });
 }
 
-test("streams mock replies, folds work trace, handles permissions, and switches theme", async ({
-  page,
-}) => {
+test("streams mock replies, folds work trace, and handles permissions", async ({ page }) => {
   const { url, child } = await attach();
   try {
     await page.goto(url);
@@ -100,16 +98,6 @@ test("streams mock replies, folds work trace, handles permissions, and switches 
     await expect(page.getByRole("region", { name: "After", exact: true })).toContainText(
       "await cache.get(id)",
     );
-
-    // Cycle System -> Light -> Dark theme on the document root.
-    const toLight = page.getByRole("button", { name: /Switch to Light/i });
-    await toLight.click();
-    await expect(page.locator("html")).toHaveAttribute("data-appearance", "light");
-    const toDark = page.getByRole("button", { name: /Switch to Dark/i });
-    await expect(toDark).toBeVisible();
-    await toDark.click();
-    await expect(page.locator("html")).toHaveAttribute("data-appearance", "dark");
-    await expect(page.getByRole("button", { name: /Switch to System/i })).toBeVisible();
   } finally {
     if (!child.killed) child.kill("SIGTERM");
   }
