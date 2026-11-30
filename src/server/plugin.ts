@@ -1,53 +1,53 @@
-/** Vite plugin mounting BotDepot on local HTTP (127.0.0.1) + optional network HTTPS via `--listen`/`BOTDEPOT_LISTEN`. */
-import { randomBytes } from "node:crypto";
-import { createServer as createHttpsServer, type Server as HttpsServer } from "node:https";
+/**
+ * Vite plugin mounting BotDepot on Vite's own server, which it sets up as the one listener
+ * (`listen.address` or `BOTDEPOT_LISTEN`, `127.0.0.1:5173` by default).
+ */
 import type { AddressInfo } from "node:net";
 import type { Plugin } from "vite";
-import { formatAuth } from "../protocol/connect.ts";
-import { loadConfig } from "./config.ts";
-import { formatHostPort, formatListenUrl, formatUrlHost, parseListenAddress } from "./listen.ts";
-import { type ListenerContext, Server } from "./server.ts";
+import { type AppConfig, loadConfig } from "./config.ts";
+import { isLoopbackHost } from "./listen.ts";
+import {
+  type ListenerSetup,
+  listenerConnectInfo,
+  listenerLogLines,
+  localUrl,
+  resolveListener,
+} from "./listener.ts";
+import { Server } from "./server.ts";
 import { removeServerConfig, writeServerConfig } from "./store.ts";
-import { detectConnectHosts, loadOrCreateServerCredentials } from "./tls.ts";
-
-const DEFAULT_HTTPS_PORT = 5174;
 
 export function botdepotPlugin(): Plugin {
+  let config: AppConfig;
+  let setup: ListenerSetup;
   return {
     name: "botdepot:server",
+    config(userConfig) {
+      config = loadConfig();
+      setup = resolveListener(config, {
+        rotate: process.env.BOTDEPOT_ROTATE_CREDENTIALS === "1",
+      });
+      return {
+        server: {
+          host: setup.host,
+          // Browser tests pass their own free port.
+          port: userConfig.server?.port ?? setup.port,
+          ...(setup.tls ? { https: { key: setup.tls.keyPem, cert: setup.tls.certPem } } : {}),
+          // On a network address every route answers whatever name the host is reached by, as
+          // the server's own Host check does; on loopback Vite keeps blocking other names.
+          ...(isLoopbackHost(setup.host) ? {} : { allowedHosts: true as const }),
+        },
+      };
+    },
     configureServer(viteServer) {
-      const config = loadConfig();
-      const envListenRaw = process.env.BOTDEPOT_LISTEN?.trim();
-      const httpsParsed = envListenRaw
-        ? parseListenAddress(envListenRaw)
-        : config.listen?.address
-          ? parseListenAddress(config.listen.address)
-          : undefined;
-
-      const creds = httpsParsed
-        ? loadOrCreateServerCredentials({
-            tls: config.listen?.tls,
-            token: config.auth?.token,
-            rotate: process.env.BOTDEPOT_ROTATE_CREDENTIALS === "1",
-          })
-        : undefined;
-      const token = creds?.token ?? config.auth?.token ?? randomBytes(32).toString("base64url");
-      const backend = new Server(token, config);
+      const backend = new Server(setup.token, config);
       const pid = process.pid;
 
       const httpServer = viteServer.httpServer;
       if (!httpServer) return;
 
-      const localCtx: ListenerContext = {
-        allowAgents: true,
-        allowUi: true,
-        allowLaunch: true,
-        listenHost: "127.0.0.1",
-      };
-
       viteServer.middlewares.use((req, res, next) => {
         void backend
-          .handleApi(req, res, localCtx)
+          .handleApi(req, res)
           .then((handled) => {
             if (!handled) next();
           })
@@ -61,87 +61,29 @@ export function botdepotPlugin(): Plugin {
       });
 
       httpServer.on("upgrade", (req, socket, head) => {
-        backend.handleUpgrade(req, socket, head, localCtx);
+        backend.handleUpgrade(req, socket, head);
       });
-
-      let httpsServer: HttpsServer | undefined;
 
       httpServer.once("listening", () => {
         const addr = httpServer.address() as AddressInfo | null;
-        const localPort = addr?.port ?? 5173;
-        const localUrl = formatListenUrl("127.0.0.1", localPort, "http");
-        backend.setBaseUrl(localUrl);
-        const file = writeServerConfig({ url: localUrl, token, pid });
+        const boundHost = addr?.address ?? setup.host;
+        const boundPort = addr?.port ?? setup.port;
+        const url = localUrl(setup, boundHost, boundPort);
+        backend.setBaseUrl(url);
+        backend.setListenHost(boundHost);
+        const info = listenerConnectInfo(setup, boundHost, boundPort);
+        backend.setConnectInfo(info);
+        const file = writeServerConfig({
+          url,
+          token: setup.token,
+          ...(setup.tls ? { fingerprint: setup.tls.fingerprint } : {}),
+          pid,
+        });
+        for (const line of listenerLogLines(url, info)) viteServer.config.logger.info(`  ${line}`);
         viteServer.config.logger.info(`  botdepot server.json -> ${file}`);
-
-        if (!httpsParsed || !creds) return;
-
-        const httpsPort = httpsParsed.port ?? DEFAULT_HTTPS_PORT;
-        const httpsCtx: ListenerContext = {
-          allowAgents: true,
-          allowUi: true,
-          allowLaunch: config.listen?.launch ?? false,
-          listenHost: httpsParsed.host,
-        };
-
-        httpsServer = createHttpsServer({ key: creds.keyPem, cert: creds.certPem }, (req, res) => {
-          void backend
-            .handleApi(req, res, httpsCtx)
-            .then((handled) => {
-              if (!handled) viteServer.middlewares(req, res);
-            })
-            .catch((err) => {
-              if (!res.headersSent) {
-                res.statusCode = 500;
-                res.setHeader("content-type", "application/json");
-                res.end(
-                  JSON.stringify({ error: err instanceof Error ? err.message : String(err) }),
-                );
-              }
-            });
-        });
-
-        httpsServer.on("upgrade", (req, socket, head) => {
-          if (!backend.handleUpgrade(req, socket, head, httpsCtx)) {
-            socket.destroy();
-          }
-        });
-
-        httpsServer.on("error", (err) => {
-          viteServer.config.logger.error(
-            `  botdepot HTTPS listener error: ${err instanceof Error ? err.message : String(err)}`,
-          );
-        });
-
-        httpsServer.listen(httpsPort, httpsParsed.host, () => {
-          const hAddr = httpsServer?.address() as AddressInfo | null;
-          const boundHost = hAddr?.address ?? httpsParsed.host;
-          const boundPort = hAddr?.port ?? httpsPort;
-          httpsCtx.listenHost = boundHost;
-
-          const auth = formatAuth(creds.token, creds.fingerprint);
-          const connectUrls = detectConnectHosts(boundHost).map(
-            (h) => `https://${formatUrlHost(h)}:${boundPort}`,
-          );
-          backend.setConnectInfo({
-            listen: formatHostPort(boundHost, boundPort),
-            urls: connectUrls,
-            auth,
-          });
-
-          viteServer.config.logger.info(
-            `  botdepot HTTPS -> https://${formatHostPort(boundHost, boundPort)}`,
-          );
-          for (const connectUrl of connectUrls) {
-            viteServer.config.logger.info(
-              `  botdepot attach -> botdepot attach --connect ${connectUrl} --auth ${auth} -- <agent>`,
-            );
-          }
-        });
       });
 
       const cleanup = () => {
-        httpsServer?.close();
         backend.close();
         removeServerConfig(pid);
       };

@@ -1,0 +1,111 @@
+/** Unit tests for reading and writing the settings page's view of `config.yaml`. */
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, it } from "node:test";
+import type { Settings } from "../../../src/protocol/rest-api.ts";
+import { readSettings, writeSettings } from "../../../src/server/settings-file.ts";
+
+describe("settings file", () => {
+  let dir: string;
+  let file: string;
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(os.tmpdir(), "botdepot-settings-"));
+    file = path.join(dir, "config.yaml");
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("reads defaults when the file does not exist", () => {
+    assert.deepEqual(readSettings(file), {
+      agents: [],
+      orientation: true,
+      launch: true,
+      listen: { insecure: true },
+    });
+  });
+
+  it("reads agents in file order with only the fields they set", () => {
+    writeFileSync(
+      file,
+      [
+        "agents:",
+        "  kiro:",
+        "    args: [acp]",
+        "  claude: {}",
+        "auth:",
+        "  token: abcdefghijklmnop",
+      ].join("\n"),
+    );
+    const settings = readSettings(file);
+    assert.deepEqual(settings.agents, [{ id: "kiro", args: ["acp"] }, { id: "claude" }]);
+    assert.equal(settings.authToken, "abcdefghijklmnop");
+  });
+
+  it("rewrites only the changed sections, so comments elsewhere stay", () => {
+    writeFileSync(
+      file,
+      [
+        "# Remote access",
+        "listen:",
+        "  address: 0.0.0.0:5174 # home network",
+        "agents:",
+        "  claude: {}",
+        "",
+      ].join("\n"),
+    );
+    const settings: Settings = {
+      ...readSettings(file),
+      agents: [{ id: "claude" }, { id: "goose", name: "Goose", command: "goose", env: { A: "1" } }],
+      orientation: false,
+    };
+    writeSettings(file, settings);
+    const text = readFileSync(file, "utf8");
+    assert.match(text, /# Remote access/);
+    assert.match(text, /# home network/);
+    assert.deepEqual(readSettings(file), settings);
+    assert.equal(statSync(file).mode & 0o777, 0o600);
+  });
+
+  it("removes sections that are back to their defaults", () => {
+    writeFileSync(file, "orientation:\n  enabled: false\nlaunch:\n  enabled: false\n");
+    writeSettings(file, {
+      agents: [],
+      orientation: true,
+      launch: true,
+      listen: { insecure: true },
+    });
+    assert.equal(readFileSync(file, "utf8").trim(), "{}");
+  });
+
+  it("rejects invalid settings and leaves the file as it was", () => {
+    writeFileSync(file, "agents:\n  claude: {}\n");
+    const before = readFileSync(file, "utf8");
+    const base = readSettings(file);
+    assert.throws(
+      () => writeSettings(file, { ...base, agents: [{ id: "goose" }] }),
+      /needs "name" and "command"/,
+    );
+    assert.throws(() => writeSettings(file, { ...base, agents: [{ id: "Bad Id" }] }));
+    assert.throws(
+      () => writeSettings(file, { ...base, agents: [{ id: "claude" }, { id: "claude" }] }),
+      /used twice/,
+    );
+    assert.throws(() =>
+      writeSettings(file, {
+        ...base,
+        listen: { tlsCert: "c.pem", insecure: false },
+      }),
+    );
+    assert.throws(() => writeSettings(file, { ...base, authToken: "short" }));
+    assert.throws(
+      () =>
+        writeSettings(file, {
+          ...base,
+          listen: { tlsCert: "c.pem", tlsKey: "k.pem", insecure: true },
+        }),
+      /listen.insecure/,
+    );
+    assert.equal(readFileSync(file, "utf8"), before);
+  });
+});

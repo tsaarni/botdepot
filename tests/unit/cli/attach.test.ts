@@ -7,7 +7,7 @@ import {
   parseMacOsPlatformUuid,
   resolveAttachTarget,
 } from "../../../src/cli/attach.ts";
-import { formatAuth, parseAuth, parseHttpsConnection } from "../../../src/protocol/connect.ts";
+import { formatAuth, parseAuth, parseConnection } from "../../../src/protocol/connect.ts";
 
 const SAMPLE_TOKEN = "a".repeat(43);
 const SAMPLE_FP = "b".repeat(43);
@@ -43,7 +43,7 @@ describe("HTTPS connection & auth codec", () => {
   it("parses https:// URLs and <token>.<fp> auth values", () => {
     assert.deepEqual(parseAuth(SAMPLE_AUTH), { token: SAMPLE_TOKEN, fingerprint: SAMPLE_FP });
 
-    const ipv4 = parseHttpsConnection(SAMPLE_URL, SAMPLE_AUTH);
+    const ipv4 = parseConnection(SAMPLE_URL, SAMPLE_AUTH);
     assert.equal(ipv4.host, "192.168.1.10");
     assert.equal(ipv4.port, 5173);
     assert.equal(ipv4.url, "https://192.168.1.10:5173");
@@ -51,20 +51,36 @@ describe("HTTPS connection & auth codec", () => {
     assert.equal(ipv4.fingerprint, SAMPLE_FP);
     assert.equal(ipv4.auth, SAMPLE_AUTH);
 
-    const ipv6 = parseHttpsConnection("https://[::1]:6443/", SAMPLE_AUTH);
+    const ipv6 = parseConnection("https://[::1]:6443/", SAMPLE_AUTH);
     assert.equal(ipv6.host, "::1");
     assert.equal(ipv6.port, 6443);
     assert.equal(ipv6.url, "https://[::1]:6443");
   });
 
-  it("rejects non-https URLs and malformed --auth values", () => {
+  it("parses http:// URLs with a bare token for insecure servers", () => {
+    const plain = parseConnection("http://192.168.1.10:5174", SAMPLE_TOKEN);
+    assert.equal(plain.secure, false);
+    assert.equal(plain.url, "http://192.168.1.10:5174");
+    assert.equal(plain.token, SAMPLE_TOKEN);
+    assert.equal(plain.fingerprint, undefined);
+    assert.equal(plain.auth, SAMPLE_TOKEN);
+    assert.equal(parseConnection(SAMPLE_URL, SAMPLE_AUTH).secure, true);
+  });
+
+  it("rejects other schemes, mismatched --auth forms, and malformed --auth values", () => {
     assert.throws(
-      () => parseHttpsConnection("http://192.168.1.10:5173", SAMPLE_AUTH),
-      /https:\/\//,
+      () => parseConnection("http://192.168.1.10:5173", SAMPLE_AUTH),
+      /without a fingerprint/,
     );
-    assert.throws(() => parseHttpsConnection("ws://192.168.1.10:5173", SAMPLE_AUTH), /https:\/\//);
+    assert.throws(() => parseConnection(SAMPLE_URL, SAMPLE_TOKEN), /<token>\.<fingerprint>/);
+    assert.throws(() => parseConnection("ws://192.168.1.10:5173", SAMPLE_AUTH), /https:\/\//);
     assert.throws(() => parseAuth("nodot"), /expected <token>\.<fingerprint>/);
-    assert.throws(() => parseAuth("short.fp"), /base64url/);
+    assert.throws(() => parseAuth("short.fp"), /letters and digits/);
+    assert.throws(() => parseAuth(`${"a".repeat(20)}_x.${"b".repeat(43)}`), /letters and digits/);
+    assert.throws(
+      () => parseConnection("http://192.168.1.10:5173", `${"a".repeat(20)}-x`),
+      /<token>/,
+    );
   });
 });
 

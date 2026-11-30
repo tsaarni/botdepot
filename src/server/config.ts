@@ -4,9 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
+import { TOKEN_RE } from "../protocol/connect.ts";
 import { configDir } from "../shared/paths.ts";
-
-const BASE64URL_TOKEN_RE = /^[A-Za-z0-9_-]{16,128}$/;
 
 export const listenTlsSchema = z
   .object({
@@ -17,12 +16,19 @@ export const listenTlsSchema = z
     message: "Both listen.tls.cert and listen.tls.key must be specified together",
   });
 
-export const listenConfigSchema = z.object({
-  address: z.string().min(1).optional(),
-  tls: listenTlsSchema.optional(),
-  /** Whether the web UI on the HTTPS listener can launch agents; the loopback UI always can. */
-  launch: z.boolean().default(false),
-});
+export const listenConfigSchema = z
+  .object({
+    address: z.string().min(1).optional(),
+    tls: listenTlsSchema.optional(),
+    /**
+     * Plain HTTP and WS without TLS (the default): the token and all traffic travel unencrypted,
+     * which is fine on loopback. `false` serves HTTPS with `tls` or a generated certificate.
+     */
+    insecure: z.boolean().default(true),
+  })
+  .refine((v) => !(v.insecure && v.tls), {
+    message: "listen.tls needs listen.insecure: false",
+  });
 
 /**
  * One `agents.<id>` entry: an agent the web UI can launch. A built-in id (`claude`, `kiro`, `agy`,
@@ -40,10 +46,7 @@ export const agentConfigSchema = z
   .strict();
 
 export const authConfigSchema = z.object({
-  token: z
-    .string()
-    .regex(BASE64URL_TOKEN_RE, "auth.token must be a 16-128 character base64url string")
-    .optional(),
+  token: z.string().regex(TOKEN_RE, "auth.token must be 16-128 letters and digits").optional(),
 });
 
 export const appConfigSchema = z.object({
@@ -51,6 +54,12 @@ export const appConfigSchema = z.object({
   auth: authConfigSchema.optional(),
   agents: z.record(z.string().regex(/^[a-z0-9][a-z0-9-]*$/), agentConfigSchema).default({}),
   orientation: z
+    .object({
+      enabled: z.boolean().default(true),
+    })
+    .default({ enabled: true }),
+  /** Whether the web UI can start configured agents on the server host, for every browser alike. */
+  launch: z
     .object({
       enabled: z.boolean().default(true),
     })

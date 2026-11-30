@@ -17,9 +17,5 @@ export default defineConfig({
     Icons({ compiler: "jsx", jsx: "react", autoInstall: false, scale: 1 }),
     botdepotPlugin(),
   ],
-  server: {
-    host: "127.0.0.1",
-    port: 5173,
-    strictPort: false,
-  },
+  // The botdepot plugin sets server.host, port, and https from `listen.address`.
 });

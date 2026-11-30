@@ -1,18 +1,28 @@
-/** Pure parser/formatter for HTTPS `--connect` URLs and `--auth <token>.<fingerprint>` credentials. */
+/** Pure parser/formatter for `--connect` URLs and `--auth <token>[.<fingerprint>]` credentials. */
+import type { ServerConfig } from "./server-config.ts";
 
 export interface AuthParts {
   token: string;
   fingerprint: string;
 }
 
-export interface ConnectionTarget extends AuthParts {
+export interface ConnectionTarget {
   host: string;
   port: number;
   url: string;
+  token: string;
+  /** The pinned certificate fingerprint; absent for an `http://` (insecure) server. */
+  fingerprint?: string;
+  /** The `--auth` value: `<token>.<fingerprint>`, or `<token>` for an insecure server. */
   auth: string;
+  /** `https://` with a pinned certificate; false for a server with `listen.insecure`. */
+  secure: boolean;
 }
 
-const BASE64URL_RE = /^[A-Za-z0-9_-]{16,128}$/;
+/** The bearer token: letters and digits only, so it reads and selects as one word. */
+export const TOKEN_RE = /^[A-Za-z0-9]{16,128}$/;
+/** The certificate's SHA-256 fingerprint, base64url. */
+const FINGERPRINT_RE = /^[A-Za-z0-9_-]{16,128}$/;
 
 export function formatAuth(token: string, fingerprint: string): string {
   return `${token}.${fingerprint}`;
@@ -26,13 +36,19 @@ export function parseAuth(raw: string): AuthParts {
   }
   const token = trimmed.slice(0, dotIdx);
   const fingerprint = trimmed.slice(dotIdx + 1);
-  if (!BASE64URL_RE.test(token) || !BASE64URL_RE.test(fingerprint)) {
-    throw new Error("Invalid --auth value: token and fingerprint must be base64url strings");
+  if (!TOKEN_RE.test(token) || !FINGERPRINT_RE.test(fingerprint)) {
+    throw new Error(
+      "Invalid --auth value: the token must be letters and digits, the fingerprint base64url",
+    );
   }
   return { token, fingerprint };
 }
 
-export function parseHttpsConnection(connectUrl: string, authRaw: string): ConnectionTarget {
+/**
+ * Parse `--connect` and `--auth`. An `https://` URL needs `<token>.<fingerprint>` and pins the
+ * certificate; an `http://` URL (a server with `listen.insecure`) takes the bare `<token>`.
+ */
+export function parseConnection(connectUrl: string, authRaw: string): ConnectionTarget {
   const trimmedUrl = connectUrl.trim();
   let parsed: URL;
   try {
@@ -40,19 +56,41 @@ export function parseHttpsConnection(connectUrl: string, authRaw: string): Conne
   } catch {
     throw new Error(`Invalid --connect URL: ${connectUrl}`);
   }
-  if (parsed.protocol !== "https:") {
-    throw new Error(`--connect URL must use https:// (got ${parsed.protocol})`);
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error(`--connect URL must use https:// or http:// (got ${parsed.protocol})`);
   }
+  const secure = parsed.protocol === "https:";
   const host = parsed.hostname.replace(/^\[|\]$/g, "");
   if (!host) {
     throw new Error(`Missing host in --connect URL: ${connectUrl}`);
   }
-  const port = parsed.port ? Number(parsed.port) : 443;
+  const port = parsed.port ? Number(parsed.port) : secure ? 443 : 80;
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error(`Invalid port in --connect URL: ${connectUrl}`);
   }
-  const { token, fingerprint } = parseAuth(authRaw);
   const formattedHost = host.includes(":") ? `[${host}]` : host;
-  const url = `https://${formattedHost}:${port}`;
-  return { host, port, url, token, fingerprint, auth: formatAuth(token, fingerprint) };
+  const url = `${secure ? "https" : "http"}://${formattedHost}:${port}`;
+  if (!secure) {
+    const token = authRaw.trim();
+    if (!TOKEN_RE.test(token)) {
+      throw new Error(
+        "Invalid --auth value: an http:// --connect URL takes <token> without a fingerprint",
+      );
+    }
+    return { host, port, url, token, auth: token, secure };
+  }
+  const { token, fingerprint } = parseAuth(authRaw);
+  return { host, port, url, token, fingerprint, auth: formatAuth(token, fingerprint), secure };
+}
+
+/** The connection `server.json` describes: the same target `--connect` and `--auth` give. */
+export function connectionFromServerConfig(config: ServerConfig): ConnectionTarget {
+  const auth = config.fingerprint ? formatAuth(config.token, config.fingerprint) : config.token;
+  return parseConnection(config.url, auth);
+}
+
+/** The target is plain HTTP to another host, so the token and traffic cross the network unencrypted. */
+export function isUnencryptedRemote(target: ConnectionTarget): boolean {
+  const host = target.host.toLowerCase();
+  return !target.secure && host !== "127.0.0.1" && host !== "localhost" && host !== "::1";
 }

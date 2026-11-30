@@ -3,6 +3,7 @@ import { createHash, generateKeyPairSync, randomBytes, sign, X509Certificate } f
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { TOKEN_RE } from "../protocol/connect.ts";
 import { configDir } from "../shared/paths.ts";
 import { isWildcardHost, stripHostBrackets } from "./listen.ts";
 
@@ -192,12 +193,10 @@ export function loadOrCreateServerCredentials(opts?: {
   const tlsDir = path.join(baseDir, "tls");
   const certPath = path.join(tlsDir, "cert.pem");
   const keyPath = path.join(tlsDir, "key.pem");
-  const authPath = path.join(baseDir, "auth.json");
 
   let certPem: string | undefined;
   let keyPem: string | undefined;
   let fingerprint: string | undefined;
-  let token: string | undefined = opts?.token;
 
   if (opts?.tls?.cert && opts?.tls?.key) {
     certPem = readFileSync(opts.tls.cert, "utf8");
@@ -217,17 +216,6 @@ export function loadOrCreateServerCredentials(opts?: {
     }
   }
 
-  if (!token && !opts?.rotate && existsSync(authPath)) {
-    try {
-      const parsed = JSON.parse(readFileSync(authPath, "utf8")) as { token?: unknown };
-      if (typeof parsed.token === "string" && parsed.token.length >= 16) {
-        token = parsed.token;
-      }
-    } catch {
-      // Regenerate below.
-    }
-  }
-
   if (!certPem || !keyPem || !fingerprint) {
     const generated = generateSelfSignedCert();
     certPem = generated.certPem;
@@ -238,13 +226,37 @@ export function loadOrCreateServerCredentials(opts?: {
     writeFileSync(keyPath, keyPem, { mode: 0o600 });
   }
 
-  if (!token) {
-    token = randomBytes(32).toString("base64url");
-    mkdirSync(baseDir, { recursive: true, mode: 0o700 });
-    writeFileSync(authPath, `${JSON.stringify({ token }, null, 2)}\n`, { mode: 0o600 });
-  }
-
+  const token = loadOrCreateAuthToken(opts);
   return { certPem, keyPem, fingerprint, token };
+}
+
+/**
+ * The bearer token remote agents use: `auth.token` when configured, else the one persisted in
+ * `<configDir>/auth.json` (`0600`), generated on first use. `rotate: true` generates a new one.
+ */
+export function loadOrCreateAuthToken(opts?: {
+  configDir?: string;
+  token?: string;
+  rotate?: boolean;
+}): string {
+  if (opts?.token) return opts.token;
+  const baseDir = configDir(opts?.configDir);
+  const authPath = path.join(baseDir, "auth.json");
+  if (!opts?.rotate && existsSync(authPath)) {
+    try {
+      const parsed = JSON.parse(readFileSync(authPath, "utf8")) as { token?: unknown };
+      // A token of another form (an earlier base64url one) is replaced.
+      if (typeof parsed.token === "string" && TOKEN_RE.test(parsed.token)) {
+        return parsed.token;
+      }
+    } catch {
+      // Regenerate below.
+    }
+  }
+  const token = generateToken();
+  mkdirSync(baseDir, { recursive: true, mode: 0o700 });
+  writeFileSync(authPath, `${JSON.stringify({ token }, null, 2)}\n`, { mode: 0o600 });
+  return token;
 }
 
 /** Return concrete connectable host addresses for a bound remote listen host. */
@@ -272,4 +284,20 @@ export function detectConnectHosts(boundHost: string): string[] {
   }
   const combined = [...ipv4, ...ipv6];
   return combined.length > 0 ? combined : ["::1"];
+}
+
+const TOKEN_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+/** 43 letters and digits carry 256 bits, as many as the 32 random bytes they are drawn from. */
+const TOKEN_LENGTH = 43;
+
+/** A random bearer token of letters and digits, drawn without modulo bias. */
+export function generateToken(): string {
+  let token = "";
+  while (token.length < TOKEN_LENGTH) {
+    for (const byte of randomBytes(64)) {
+      // 248 = 4 * 62: bytes at or above it would favor the first characters.
+      if (byte < 248 && token.length < TOKEN_LENGTH) token += TOKEN_ALPHABET[byte % 62];
+    }
+  }
+  return token;
 }

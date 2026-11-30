@@ -7,14 +7,7 @@ import { Button } from "../controls/button.tsx";
 import type { RecentDir } from "../recent-dirs.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
-import {
-  fontSize,
-  fontWeight,
-  letterSpacing,
-  radius,
-  space,
-  theme,
-} from "../style/theme.stylex.ts";
+import { fontSize, fontWeight, radius, space, theme } from "../style/theme.stylex.ts";
 import { DirectoryInput } from "./directory-input.tsx";
 
 export interface LaunchFormProps {
@@ -118,7 +111,7 @@ const styles = stylex.create({
   form: {
     display: "flex",
     flexDirection: "column",
-    gap: space.xl,
+    gap: space.lg,
   },
   fieldset: {
     margin: 0,
@@ -128,12 +121,10 @@ const styles = stylex.create({
   label: {
     display: "block",
     padding: 0,
-    marginBottom: space.sm,
+    marginBottom: space.xs,
     color: theme.textMuted,
     fontSize: fontSize.xs,
-    fontWeight: fontWeight.semibold,
-    letterSpacing: letterSpacing.caps,
-    textTransform: "uppercase",
+    fontWeight: fontWeight.medium,
   },
   agents: {
     display: "flex",

@@ -10,10 +10,18 @@ export type SessionStatus =
   | "ended"
   | "error";
 
+/** How agents run by hand attach to this server. */
 export interface ConnectInfo {
-  listen: string;
+  /** `attach --connect` URLs for the listener, preferred first. */
   urls: string[];
+  /** The `--auth` value: `<token>.<fingerprint>` over HTTPS, `<token>` over plain HTTP. */
   auth: string;
+  /** Plain HTTP on a network address (`listen.insecure`): the token travels unencrypted. */
+  insecure: boolean;
+  /** The listener is bound to a loopback address, so only this host can connect. */
+  loopbackOnly: boolean;
+  /** `server.json`, which `attach` without `--connect` reads, with the home directory as `~`. */
+  discoveryFile: string;
 }
 
 /** An agent the server can launch: a built-in agent or a `config.yaml` `agents` entry. */
@@ -25,7 +33,7 @@ export interface LaunchAgent {
   args: string[];
 }
 
-/** What a browser that may launch agents needs: the agents, and the host they run on. */
+/** What the launch form needs: the agents, and the host they run on. */
 export interface LaunchInfo {
   agents: LaunchAgent[];
   /** The server host's name, as sessions report it in `SessionInfo.hostname`. */
@@ -256,7 +264,7 @@ export interface SessionData extends SessionInfo, SessionLiveState {
 }
 
 export type ServerToUiMessage =
-  /** `launch` is absent when this browser may not launch agents (`listen.launch`). */
+  /** `launch` is absent while launching from the web UI is turned off (`launch.enabled`). */
   | { type: "server.info"; connectInfo?: ConnectInfo; launch?: LaunchInfo }
   /** Sent only to the browser that asked for the launch. */
   | { type: "session.launched"; requestId: string; sessionId: string }

@@ -1,7 +1,7 @@
 /** Slim single-line top bar: sessions drawer toggle with signal dot, session metadata, and controls. */
 import * as stylex from "@stylexjs/stylex";
 import { type KeyboardEvent, memo, useLayoutEffect, useRef, useState } from "react";
-import type { ConnectInfo, SessionData, UsageInfo } from "../../protocol/ws-ui.ts";
+import type { SessionData, UsageInfo } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { costLabel } from "../cost-label.ts";
@@ -20,7 +20,6 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
-import { RemoteConnectButton } from "./remote-connect-button.tsx";
 import { ThemeButton } from "./theme-button.tsx";
 
 export interface SessionAttention {
@@ -36,9 +35,10 @@ export interface SessionHeaderProps {
   attention: SessionAttention;
   onToggleDrawer: () => void;
   onGoHome: () => void;
+  onOpenSettings: () => void;
+  settingsOpen: boolean;
   onJumpToSession: (id: string) => void;
   connected: boolean;
-  connectInfo?: ConnectInfo;
   session:
     | Pick<SessionData, "title" | "agentName" | "command" | "cwd" | "displayCwd" | "usage">
     | null
@@ -121,9 +121,10 @@ export const SessionHeader = memo(function SessionHeader({
   attention,
   onToggleDrawer,
   onGoHome,
+  onOpenSettings,
+  settingsOpen,
   onJumpToSession,
   connected,
-  connectInfo,
   session,
   onRename,
 }: SessionHeaderProps) {
@@ -225,7 +226,16 @@ export const SessionHeader = memo(function SessionHeader({
         )}
         {session?.usage?.cost && <CostChip cost={session.usage.cost} />}
         {session?.usage?.context && <ContextGauge usage={session.usage} />}
-        {connectInfo && <RemoteConnectButton connectInfo={connectInfo} />}
+        <Button
+          variant="icon"
+          size="small"
+          aria-label="Settings"
+          aria-pressed={settingsOpen}
+          title="Settings"
+          onClick={onOpenSettings}
+        >
+          <AppIcon name="preferences" size={16} />
+        </Button>
         <ThemeButton />
       </div>
     </header>

@@ -38,7 +38,14 @@ Terminal A (repo-1)                      Terminal B (repo-2)
 
 ### 1. Explicit Vite Server
 
-The user starts the server explicitly (`pnpm dev` during development or `botdepot serve`). By default it runs on `http://127.0.0.1:5173` only (no browser cert warnings, local `attach` discovers `server.json` over loopback). Passing `--listen <host[:port]>` (or `BOTDEPOT_LISTEN` or `listen.address` in `<configDir>/config.yaml`) adds an **HTTPS/WSS** listener (default port `5174`) for the home network serving both remote agents and remote HTTPS Web UI, using either user-configured `listen.tls: { cert, key }` or an auto-generated persisted ECDSA P-256 cert (`tls/{cert,key}.pem`, `0600`) and persisted token (`auth.json` or `auth.token`, `0600`). Startup logs and a masked popover in the chat header surface a copyable `botdepot attach --connect https://<host>:<port> --auth <token>.<fp> -- <agent>` command (`--rotate-credentials` regenerates auto-generated credentials without editing `config.yaml`).
+The user starts the server explicitly (`pnpm dev` during development or `botdepot serve`). It serves **one listener** (`src/server/listener.ts`) for the web UI, agents, and MCP: `--listen <host[:port]>` > `BOTDEPOT_LISTEN` > `listen.address` in `<configDir>/config.yaml` > `127.0.0.1:5173`.
+
+- **Plain HTTP by default** (`listen.insecure: true`): no certificate warnings, and on loopback nothing leaves the host. On a network address the token and all traffic are unencrypted, so startup logs a warning and the CLI warns on attach.
+- **HTTPS** with `listen.insecure: false`: user-configured `listen.tls: { cert, key }` or an auto-generated persisted ECDSA P-256 cert (`tls/{cert,key}.pem`, `0600`). The browser shows a warning for a generated certificate; the CLI pins its SHA-256 fingerprint.
+- The token is `auth.token` or persisted in `auth.json` (`0600`), so connect strings stay valid across restarts. It is letters and digits only (`TOKEN_RE`; a generated one is 43 characters, 256 bits), so it reads and selects as one word; `--auth` is the token alone over HTTP, or the token, a `.`, and the base64url certificate fingerprint over HTTPS. A persisted token of another form is replaced; `--rotate-credentials` (or `BOTDEPOT_ROTATE_CREDENTIALS=1` with `pnpm dev`) regenerates the generated token and certificate without editing `config.yaml`.
+- **No web UI login.** Anyone who can open the web UI can prompt agents, which run commands as the server's user. Every browser gets the same rights, wherever it connects from: the settings page, and launching agents while `launch.enabled` is on (the default). An earlier design gave loopback peers more rights than other machines, but without a login it protected little (a remote browser could already prompt agents), hid Settings from a browser on the same host that used a LAN address, and treated every request behind a local reverse proxy as local. The settings page states the exposure above the listener fields.
+- One design was rejected: a loopback HTTP listener plus a second HTTPS listener for the network. It kept the local browser free of certificate warnings, but needed two ports, two ways to attach, and two copies of the listener setup. With plain HTTP as the default, the common case has no warning, and TLS is one switch.
+- `pnpm dev`: the Vite plugin's `config` hook sets Vite's own `server.host`, `port`, and `https` from the listener, so dev and `botdepot serve` behave the same.
 
 - Vite's `configureServer` mounts the backend: WebSocket upgrade handlers (`/ws/agent`, `/ws/ui`), HTTP API (`/api/*`), ACP session manager, and the MDX/artifact compiler.
 - On listen, the server writes a discovery file with `0600` permissions using XDG paths:
@@ -54,10 +61,13 @@ The user starts the server explicitly (`pnpm dev` during development or `botdepo
 ```json
 {
   "url": "http://127.0.0.1:5173",
-  "token": "<random-32-byte-hex>",
+  "token": "<43 random letters and digits>",
+  "fingerprint": "<sha-256 of the certificate, only when url is https>",
   "pid": 12345
 }
 ```
+
+For a wildcard address (`0.0.0.0`, `::`) the URL uses the loopback address.
 
 ### 2. Thin CLI Launcher
 
@@ -90,7 +100,7 @@ What each target agent supports over ACP is recorded per agent in `docs/acp-capa
 
 #### `attach` lifecycle
 
-1. **Resolve server**: If `--connect https://<host>:<port>` and `--auth <token>.<fp>` (or `BOTDEPOT_CONNECT` and `BOTDEPOT_AUTH`) are provided, connect over fingerprint-pinned TLS without reading `server.json`. Otherwise walk up from `process.cwd()` looking for `.botdepot/server.json`, then fall back to `$XDG_CONFIG_HOME/botdepot/server.json` (`~/.config/botdepot/server.json`) and connect over the same fingerprint-pinned TLS transport. If missing or unreachable, exit with a clear message telling the user to start the server.
+1. **Resolve server**: If `--connect` and `--auth` (or `BOTDEPOT_CONNECT` and `BOTDEPOT_AUTH`) are provided, use them without reading `server.json`: `https://<host>:<port>` with `<token>.<fp>` connects over fingerprint-pinned TLS, `http://<host>:<port>` with the bare `<token>` over plain HTTP (with a warning unless the host is loopback). Otherwise walk up from `process.cwd()` looking for `.botdepot/server.json`, then fall back to `$XDG_CONFIG_HOME/botdepot/server.json` (`~/.config/botdepot/server.json`); its URL, token, and fingerprint give the same connection target (`connectionFromServerConfig` in `src/protocol/connect.ts`), so both ways share one transport. If missing or unreachable, exit with a clear message telling the user to start the server.
 2. **Connect & register**: Open a WebSocket to `${wsUrl}/ws/agent` (using Node 22+'s built-in `WebSocket`) authenticated with `Authorization: Bearer <token>` on the HTTP upgrade request, and send a single JSON handshake message:
    ```json
    {
@@ -126,11 +136,20 @@ What each target agent supports over ACP is recorded per agent in `docs/acp-capa
 
 The server can start an agent itself, as an alternative to `attach`. One agent process serves one BotDepot session, as with `attach`, so a crash or stop affects only that session.
 
-1. **Agents**: `resolveAgentCommands` (`src/server/agent-commands.ts`) lists only the agents in `config.yaml` `agents`, in file order, and the first is preselected; with none configured the start screen shows only the attach command. The start screen lists the launch form (agent and directory), one `botdepot attach -- <command>` line for the selected agent (a placeholder when none is configured), and recent sessions; it does not advertise the mock agent. Each `agents.<id>` entry sets `name`, `command`, `args`, `env`. A built-in id (`claude`, `kiro`, `agy`, `pi`, the commands in the table above) fills in the fields the entry does not set, so `claude: {}` is enough; any other id needs `name` and `command`. `env` is merged over the server's environment. `~` in `command` and `args` is the home directory. The key is the agent's id; `name` is only shown.
-2. **Who may launch**: the loopback listener always allows it. The HTTPS listener allows it only with `listen.launch: true`, because launching runs a process on the server host. `ListenerContext.allowLaunch` carries this; a browser that may launch gets `launch: { agents, hostname }` in `server.info`, and the start screen shows the form only then.
+1. **Agents**: `resolveAgentCommands` (`src/server/agent-commands.ts`) lists only the agents in `config.yaml` `agents`, in file order, and the first is preselected. The start screen reads top-down: the brand row (the wordmark is the page's `h1`, with a Settings button), *Recent sessions* when there are any, then *New session*. A session starts one way or the other, so *New session* is two tabs (`Tabs`, `src/web/controls/tabs.tsx`: underlined tabs, tab roles, arrow keys) with one panel shown; the browser remembers the last tab in `localStorage`. *On the server host* ("The server starts the agent on *host*") holds the launch form (agent and directory, with small sentence-case field labels so they do not read as section headings); with no agents configured, a tip that links to the settings page takes its place. While `launch.enabled` is off there are no tabs, only the terminal panel. *From a terminal* (`AttachPanel`, `src/web/chat/attach-panel.tsx`) shows the `botdepot attach` command for the selected agent (a placeholder when none is configured), under small nested tabs (the same `Tabs`, `size="small"`): *This machine* finds the server through `server.json` (the note names the file, `ConnectInfo.discoveryFile`), and *Connect string* adds `--connect` and `--auth` with the token and, over HTTPS, the fingerprint, one line per URL the listener can be reached at (`server.info` `connectInfo`). The note says when the server listens on loopback only, and warns when plain HTTP serves a network address. The commands come from `attachCommand` (`src/web/attach-command.ts`, pure). The start screen does not advertise the mock agent. Each `agents.<id>` entry sets `name`, `command`, `args`, `env`. A built-in id (`claude`, `kiro`, `agy`, `pi`, the commands in the table above) fills in the fields the entry does not set, so `claude: {}` is enough; any other id needs `name` and `command`. `env` is merged over the server's environment. `~` in `command` and `args` is the home directory. The key is the agent's id; `name` is only shown.
+2. **Who may launch**: every browser, while `launch.enabled` is on (the default; a checkbox in the settings page's Agents section). The switch applies when saved: `server.info` carries `launch: { agents, hostname }` only while it is on, and `session.launch`, `session.continue`, and `/api/dirs` refuse while it is off.
 3. **Directory completion**: `GET /api/dirs?path=<dir>` (absolute or `~`-relative, same UI checks as the file routes plus `allowLaunch`) returns the subdirectory names of `<dir>` on the server host. The browser lists each parent directory once per page view and completes locally as the user types (`src/web/path-completion.ts`, see [Text fields: line editing and completion](#text-fields-line-editing-and-completion)): the matches show in the completion menu and as ghost text, Tab completes the chosen match, the only match, or the common prefix, arrow keys pick a match, and Enter fills the chosen match or launches. Dot directories show only after a typed `.`. Above the subdirectories the menu offers **recent directories** (`recentDirs` in `src/web/recent-dirs.ts`): the distinct `cwd`s of known sessions whose `hostname` is the server host's (`server.info` `launch.hostname`), newest first, matched by substring until the input has a `/` and by prefix after it. Picking one fills its `displayCwd` and a `/`. Completion is not confined: an agent started there can read anything the server user can.
 4. **Start**: `session.launch { requestId, agentId, cwd }` creates a `Session` whose host is the server (`hostname`, `os`, `homeDir` of the server, no `hostId`) and answers only the asking browser with `session.launched { requestId, sessionId }`, which opens it, or `launch.failed { requestId, error }` for an unknown agent, a relative path, or a missing directory. `Session.launch` runs the agent through `ProcessAgentTransport` (`src/server/process-transport.ts`) in its own process group with the server's environment, the agent's `env`, and `BOTDEPOT_SESSION_ID`. The MCP bridge is the server's own CLI entry. Workspace files open through `LocalFileProvider` (the server's file system, relative to `cwd`) instead of `/ws/host`.
 5. **End**: when the process exits the session ends as an attached one does; a failed start, a non-zero exit code, or a crash signal adds an error notice with the last stderr lines. Deleting the session or stopping the server sends SIGTERM to the process group, then SIGKILL after 3 s; a process `exit` hook kills any agent still running. An ended session, or a copy waiting for its first agent, can be launched again from its composer when its command and arguments exactly match a configured agent (`matchingAgent`, `src/web/matching-agent.ts`) and the browser may launch: `session.continue { requestId, sessionId }` makes the server check the same match itself, so a command an attached session recorded never runs on the server unless it is configured, then continue the session in its `cwd` like `attach --continue` (same id, timeline, and ACP session; a copy forks its source). `botdepot attach --continue` from the same directory works as well.
+
+#### Settings page
+
+The web UI edits `config.yaml` on a settings page (`/settings`, `SettingsPage` in `src/web/chat/settings-page.tsx`), opened from the gear button in the top bar or the start screen. The fields are written out by hand, one per setting, rather than generated from the Zod schema: agents (id, name, command, arguments, environment; added from the built-in ids or as another agent, moved up, removed), orientation, the launch switch, and the listener (address, plain HTTP, TLS certificate and key, auth token). The TLS fields are greyed out while plain HTTP is on. Above the listener fields a red alert says no login is supported yet, so anyone on this machine, or on the network when the address is not loopback (`isLoopbackAddress`, the same hosts as the server's `isLoopbackHost`), can run commands as the user running the server. Text on the settings page and start screen is kept to one short line per point. For a built-in id, empty fields show the built-in values they fall back to. Arguments are one shell-like line and environment is one `NAME=value` per line; `src/web/settings-draft.ts` (pure) converts between this form and the wire `Settings`.
+
+1. **API**: `GET /api/settings` returns `SettingsResponse` (`settings` as written in the file, the built-in agents, `displayPath`, `restartNeeded`); `PUT /api/settings` with a `Settings` body validates it (duplicate ids, `appConfigSchema`, `resolveAgentCommands`) and answers `400 { error }` without touching the file, or saves and answers like `GET`.
+2. **Saving** (`src/server/settings-file.ts`): the file is read as a YAML document and only the sections whose values changed are replaced, so comments in the others stay. A section back at its default is removed. The file is written with `0600`, since it can hold the auth token.
+3. **Applying**: agents, the launch switch, and orientation apply at once: the server reloads the config, resolves the agents again, and sends `server.info` to every browser, so launch forms update without a reload. Sessions already running keep the orientation they started with. Listener and auth settings apply only on restart; `restartNeeded` is set while the saved ones differ from those the server started with, and the page says so.
+4. **Who may edit**: every browser, with the same UI checks as other JSON routes. The settings page's alert says what that means on a network address.
 
 `ResumableAgentTransport` and `ProcessAgentTransport` implement one `AgentTransport` interface (`src/server/agent-transport.ts`), so the ACP adapter and `Session` do not know how the agent runs.
 
@@ -324,10 +343,10 @@ artifacts: Map<string, ArtifactEntry> // key: `${kind}:${id}`, e.g. "diagram:req
 - **Styling & theming**:
   - Use **StyleX** (`@stylexjs/stylex` + `@stylexjs/unplugin` + `theme.stylex.ts` via `defineVars` / `createTheme`) across both the web app and vendored `yapparatus` diagram components. This makes the app cleanly themeable and lets `src/web/diagram/*` vendor almost verbatim for easy syncing with `yapparatus`.
 - **Security & host-side file access (`/ws/host`)**:
-  - Localhost-only by default (`http://127.0.0.1:5173`, `server.json` with `0600` permissions). Enabling network access via `--listen` / `BOTDEPOT_LISTEN` / `config.yaml` `listen.address` starts an HTTPS/WSS listener (default port `5174`) using either user-configured `listen.tls.{cert,key}` or an auto-generated persisted ECDSA P-256 cert (`tls/{cert,key}.pem`, `0600`).
-  - All remote agent connections (`--connect https://... --auth <token>.<fp>`) strictly require HTTPS and pin the server's SHA-256 certificate fingerprint before sending any HTTP upgrade or `Authorization: Bearer` header. MCP routes through the stdio `botdepot mcp` bridge so agents never need to trust self-signed certificates.
+  - One listener, localhost-only plain HTTP by default (`http://127.0.0.1:5173`, `server.json` with `0600` permissions); see [Explicit Vite Server](#1-explicit-vite-server) for network addresses, `listen.insecure`, and who may launch and edit settings.
+  - Over HTTPS the CLI pins the server's SHA-256 certificate fingerprint (from `--auth <token>.<fp>` or `server.json`) before sending any HTTP upgrade or `Authorization: Bearer` header. MCP routes through the stdio `botdepot mcp` bridge so agents never need to trust self-signed certificates.
   - `/ws/agent` and `/ws/host` require `Authorization: Bearer <token>` on the HTTP upgrade request (and `/ws/host` scopes to the session via `X-Botdepot-Session: <sessionId>`).
-  - `/ws/ui` and unauthenticated `/api/*` routes validate `Host` (loopback by default, or matching listen host / same-origin when bound remotely), `Origin`, `Sec-Fetch-Site` (`same-origin` / `none`), and `X-Botdepot-UI` (for JSON APIs) to block DNS rebinding and cross-site access. Bearer-authenticated `/api/*` calls are authorized by the shared token regardless of `Host`.
+  - `/ws/ui` and unauthenticated `/api/*` routes validate `Host` (a loopback listener accepts only loopback names; a network listener accepts any name it is reached by, through any interface, and `pnpm dev` opens Vite's `server.allowedHosts` to match), `Origin`, `Sec-Fetch-Site` (`same-origin` / `none`), and `X-Botdepot-UI` (for JSON APIs) to block DNS rebinding and cross-site access. Bearer-authenticated `/api/*` calls are authorized by the shared token regardless of `Host`.
   - Raw file responses (`/api/sessions/:id/file/raw`) enforce `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`, `X-Content-Type-Options: nosniff`, and an explicit inline MIME allowlist (forcing `Content-Disposition: attachment` for `.html`/unknown types); `.md`/`.mdx` previews in the file drawer compile strictly as plain Markdown (`format: "md"`).
   - `botdepot attach` opens an outbound `/ws/host` WebSocket (zero listening ports on the client) that serves `fs.stat` / `fs.read` / `fs.readdir` (and future `git.*`) with the client's exact OS permissions, `cwd`, and `~` resolution.
 - **File viewer, inline excerpts & Shiki highlighting**:
@@ -362,7 +381,7 @@ One multiplexed WebSocket serves both the sidebar (all sessions) and the current
 
 | `type` | Scope | Purpose |
 |---|---|---|
-| `server.info` | Each client (on connect, on listener change) | `connectInfo` for remote attach, and `launch: { agents, hostname }` when this browser may launch agents |
+| `server.info` | Each client (on connect, once the listener is bound, after settings are saved) | `connectInfo` (connect URLs, `--auth` value, `insecure`, `loopbackOnly`, `discoveryFile`), and `launch: { agents, hostname }` while `launch.enabled` is on |
 | `session.launched` | Launching client | The launched session's id, by `requestId` |
 | `launch.failed` | Launching client | Why a launch was refused, by `requestId` |
 | `session.list` | All clients (on connect) | Initial sidebar list of `SessionInfo[]` (active and archived sessions) |
@@ -409,7 +428,8 @@ botdepot/
     │   ├── mcp.ts           # stdio-to-HTTP MCP bridge (`botdepot mcp`)
     │   └── tls-client.ts    # Fingerprint-pinned HTTPS + WSS client
     ├── server/
-    │   ├── plugin.ts        # Vite plugin: local HTTP + optional HTTPS listener, server.json
+    │   ├── plugin.ts        # Vite plugin: sets Vite's server from the listener, server.json
+    │   ├── listener.ts      # The one listener: address, HTTP or HTTPS, connect info
     │   ├── serve.ts         # Standalone `botdepot serve`
     │   ├── server.ts        # Session registry, /ws/agent, /ws/ui, /api/* (REST + MCP)
     │   ├── session.ts       # Protocol-agnostic Session
@@ -418,6 +438,7 @@ botdepot/
     │   ├── resumable-ws.ts  # seq/ack-buffered /ws/agent transport
     │   ├── process-transport.ts # Stdio of an agent the server launched
     │   ├── agent-commands.ts # config.yaml `agents` with built-in defaults
+    │   ├── settings-file.ts # The settings page's reads and writes of config.yaml
     │   ├── store.ts         # session.jsonl and artifact persistence
     │   ├── mdx.ts           # Per-block MDX compiler; highlight.ts is the Shiki singleton
     │   ├── artifacts.ts     # Artifact compiler (author-function, font-measure, lucide-icons)

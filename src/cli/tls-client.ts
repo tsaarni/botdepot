@@ -10,8 +10,9 @@ const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 /** Return an Error if the peer certificate DER does not match the expected base64url SHA-256 fingerprint. */
 export function verifyCertFingerprint(
   rawCert: Buffer | undefined,
-  expectedFingerprint: string,
+  expectedFingerprint: string | undefined,
 ): Error | undefined {
+  if (!expectedFingerprint) return new Error("No certificate fingerprint to pin");
   if (!rawCert || rawCert.length === 0) {
     return new Error("TLS peer did not present a certificate");
   }

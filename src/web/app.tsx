@@ -7,6 +7,7 @@ import { Dock } from "./chat/dock.tsx";
 import { FileDrawer } from "./chat/file-drawer.tsx";
 import { PlanBar } from "./chat/plan-bar.tsx";
 import { SessionHeader } from "./chat/session-header.tsx";
+import { SettingsPage } from "./chat/settings-page.tsx";
 import { Sidebar } from "./chat/sidebar.tsx";
 import { StartScreen } from "./chat/start-screen.tsx";
 import { Timeline } from "./chat/timeline.tsx";
@@ -37,6 +38,13 @@ import { useSessions } from "./use-sessions.ts";
 /** Top bar height: 32px control + 4px top/bottom padding = 40px. */
 const HEADER_HEIGHT = `calc(${sizes.control} + ${space.sm})`;
 
+/** The path of the settings page. */
+const SETTINGS_PATH = "/settings";
+
+function settingsFromLocation(): boolean {
+  return window.location.pathname === SETTINGS_PATH;
+}
+
 function sessionIdFromLocation(): string | null {
   const match = /^\/s\/([^/]+)/.exec(window.location.pathname);
   return match ? match[1] : null;
@@ -44,12 +52,16 @@ function sessionIdFromLocation(): string | null {
 
 export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(() => sessionIdFromLocation());
+  const [settingsOpen, setSettingsOpen] = useState(settingsFromLocation);
   const [openFileTarget, setOpenFileTarget] = useState<FileTarget | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   // Sync with browser Back/Forward navigation.
   useEffect(() => {
-    const onPopState = () => setSelectedId(sessionIdFromLocation());
+    const onPopState = () => {
+      setSelectedId(sessionIdFromLocation());
+      setSettingsOpen(settingsFromLocation());
+    };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
@@ -69,6 +81,7 @@ export function App() {
     connectInfo,
     launchAgents,
     launchHostname,
+    launchEnabled,
     sessions,
     effectiveSessionId,
     session: active,
@@ -106,6 +119,7 @@ export function App() {
 
   const goHome = useCallback(() => {
     setSelectedId(null);
+    setSettingsOpen(false);
     setOpenFileTarget(null);
     setDrawerOpen(false);
     if (window.location.pathname !== "/") {
@@ -143,6 +157,7 @@ export function App() {
   const selectSession = useCallback(
     (id: string) => {
       setSelectedId(id);
+      setSettingsOpen(false);
       setOpenFileTarget(null);
       setDrawerOpen(false);
       const info = sessions.find((s) => s.id === id);
@@ -192,6 +207,16 @@ export function App() {
 
   const closeFile = useCallback(() => {
     setOpenFileTarget(null);
+  }, []);
+
+  const openSettings = useCallback(() => {
+    setSelectedId(null);
+    setSettingsOpen(true);
+    setOpenFileTarget(null);
+    setDrawerOpen(false);
+    if (window.location.pathname !== SETTINGS_PATH) {
+      window.history.pushState({}, "", SETTINGS_PATH);
+    }
   }, []);
 
   const toggleDrawer = useCallback(() => {
@@ -288,9 +313,10 @@ export function App() {
           attention={attention}
           onToggleDrawer={toggleDrawer}
           onGoHome={goHome}
+          onOpenSettings={openSettings}
+          settingsOpen={settingsOpen}
           onJumpToSession={selectSession}
           connected={connected}
-          connectInfo={connectInfo}
           session={active}
           onRename={handleRename}
         />
@@ -318,17 +344,26 @@ export function App() {
         )}
 
         <main {...styled("workspace-main", styles.main)}>
-          {!active && !(selectedId && notFound) ? (
-            <StartScreen
-              sessions={sessions}
-              seenAt={seenAt}
-              launchAgents={launchAgents}
-              launchHostname={launchHostname}
-              onLaunch={launchSession}
-              onSelectSession={selectSession}
-              onTerminateSession={terminateSession}
-              onContinueSession={continueSession}
-            />
+          {settingsOpen ? (
+            <SettingsPage />
+          ) : !active && !(selectedId && notFound) ? (
+            // Wait for the first `server.info`, so the start screen appears whole instead of
+            // drawing the launch section in a moment later.
+            launchEnabled !== undefined && (
+              <StartScreen
+                sessions={sessions}
+                seenAt={seenAt}
+                launchAgents={launchAgents}
+                launchHostname={launchHostname}
+                onLaunch={launchSession}
+                onSelectSession={selectSession}
+                onTerminateSession={terminateSession}
+                onContinueSession={continueSession}
+                launchEnabled={launchEnabled}
+                onOpenSettings={openSettings}
+                connectInfo={connectInfo}
+              />
+            )
           ) : !active ? (
             <div {...stylex.props(styles.emptyMain)}>
               <h1 {...stylex.props(styles.emptyHeading)}>Session not found</h1>

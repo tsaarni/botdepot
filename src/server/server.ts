@@ -7,7 +7,7 @@ import path from "node:path";
 import type { Duplex } from "node:stream";
 import type * as acp from "@agentclientprotocol/sdk/unstable";
 import { type WebSocket, WebSocketServer } from "ws";
-import type { DirListResponse } from "../protocol/rest-api.ts";
+import type { DirListResponse, SettingsResponse } from "../protocol/rest-api.ts";
 import type {
   AttachedResponse,
   AttachRequest,
@@ -22,19 +22,21 @@ import type {
   ServerToUiMessage,
   UiToServerMessage,
 } from "../protocol/ws-ui.ts";
-import { HostFsError } from "../shared/host-fs.ts";
-import { type AgentCommand, resolveAgentCommands } from "./agent-commands.ts";
+import { HostFsError, tildePath } from "../shared/host-fs.ts";
+import { configDir } from "../shared/paths.ts";
+import { type AgentCommand, builtinAgents, resolveAgentCommands } from "./agent-commands.ts";
 import { AgentPreferences } from "./agent-preferences.ts";
-import { type AppConfig, defaultConfig } from "./config.ts";
+import { type AppConfig, defaultConfig, loadConfig } from "./config.ts";
 import { copyTitle } from "./copy-title.ts";
 import { loadSessionFileView, loadSessionRawFile } from "./files.ts";
 import { getGuide, listGuides, ORIENTATION_PROMPT } from "./guides.ts";
 import { computeHighlightedDiff } from "./highlight.ts";
 import { resolveHomePath } from "./home-path.ts";
 import { HostRpcClient } from "./host-rpc.ts";
-import { isLoopbackHost, isWildcardHost, stripHostBrackets } from "./listen.ts";
+import { isLoopbackHost, stripHostBrackets } from "./listen.ts";
 import { handleMcpHttpRequest } from "./mcp.ts";
 import { Session } from "./session.ts";
+import { readSettings, writeSettings } from "./settings-file.ts";
 import {
   appendSessionLog,
   deleteSessionData,
@@ -46,16 +48,6 @@ import {
 
 interface UiClientState {
   subscribedSessionId: string | null;
-  /** The browser connected through a listener that allows launching agents. */
-  canLaunch: boolean;
-}
-
-export interface ListenerContext {
-  allowAgents: boolean;
-  allowUi: boolean;
-  /** Browsers on this listener can launch agents and list server directories. */
-  allowLaunch: boolean;
-  listenHost: string;
 }
 
 /** The server host's OS, as `botdepot attach` reports a client's. */
@@ -76,8 +68,10 @@ function resolveCliEntry(): string {
 export class Server {
   private readonly token: string;
   private connectInfo?: ConnectInfo;
-  private readonly config: AppConfig;
-  private readonly launchAgents: AgentCommand[];
+  /** The config the server started with; listener and auth changes apply only on restart. */
+  private readonly startConfig: AppConfig;
+  private config: AppConfig;
+  private launchAgents: AgentCommand[];
   private baseUrl = "https://127.0.0.1:5173";
   private listenHost = "127.0.0.1";
   private readonly sessions = new Map<string, Session>();
@@ -89,6 +83,7 @@ export class Server {
 
   constructor(token: string, config: AppConfig = defaultConfig) {
     this.token = token;
+    this.startConfig = config;
     this.config = config;
     this.launchAgents = resolveAgentCommands(config.agents);
 
@@ -111,10 +106,11 @@ export class Server {
 
   setConnectInfo(info: ConnectInfo | undefined): void {
     this.connectInfo = info;
-    for (const [ws, state] of this.uiClients) this.send(ws, this.serverInfo(state));
+    for (const ws of this.uiClients.keys()) this.send(ws, this.serverInfo());
   }
 
-  private serverInfo(state: UiClientState): ServerToUiMessage {
+  /** `launch` is sent only while `launch.enabled`, which applies to every browser alike. */
+  private serverInfo(): ServerToUiMessage {
     const launchAgents: LaunchAgent[] = this.launchAgents.map((a) => ({
       id: a.id,
       name: a.name,
@@ -124,44 +120,52 @@ export class Server {
     return {
       type: "server.info",
       connectInfo: this.connectInfo,
-      ...(state.canLaunch ? { launch: { agents: launchAgents, hostname: os.hostname() } } : {}),
+      ...(this.config.launch.enabled
+        ? { launch: { agents: launchAgents, hostname: os.hostname() } }
+        : {}),
+    };
+  }
+
+  /** Use a config saved from the settings page: its agents and orientation apply from now on. */
+  private applyConfig(config: AppConfig): void {
+    this.launchAgents = resolveAgentCommands(config.agents);
+    this.config = config;
+    for (const ws of this.uiClients.keys()) this.send(ws, this.serverInfo());
+  }
+
+  private settingsResponse(file: string): SettingsResponse {
+    const saved = loadConfig();
+    return {
+      settings: readSettings(file),
+      builtinAgents: Object.entries(builtinAgents).map(([id, agent]) => ({ id, ...agent })),
+      displayPath: tildePath(file, os.homedir()),
+      restartNeeded:
+        JSON.stringify([saved.listen, saved.auth]) !==
+        JSON.stringify([this.startConfig.listen, this.startConfig.auth]),
     };
   }
 
   /** Intercept `/api/*` HTTP requests; return false for everything else so Vite or static serves it. */
-  async handleApi(
-    req: IncomingMessage,
-    res: ServerResponse,
-    ctx?: ListenerContext,
-  ): Promise<boolean> {
-    const listener: ListenerContext = ctx ?? {
-      allowAgents: true,
-      allowUi: true,
-      allowLaunch: true,
-      listenHost: this.listenHost,
-    };
+  async handleApi(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+    const listenHost = this.listenHost;
     const url = new URL(req.url ?? "/", "https://127.0.0.1");
     if (!url.pathname.startsWith("/api/")) return false;
 
     const method = (req.method ?? "GET").toUpperCase();
 
-    // Agent/MCP endpoints are only served on HTTPS listeners (`allowAgents: true`).
+    // Agent/MCP endpoints authenticate with the bearer token.
     if (
       (url.pathname === "/api/mcp" && method === "POST") ||
       (/^\/api\/sessions\/([^/]+)\/artifacts\/([^/]+)\/([^/]+)$/.test(url.pathname) &&
         method === "PUT")
     ) {
-      if (!listener.allowAgents) {
-        sendJson(res, 403, { error: "Agent endpoints require HTTPS listener" });
-        return true;
-      }
       return this.handleAgentApiRoutes(req, res, url, method);
     }
 
     // DNS-rebinding protection across unauthenticated API routes; Bearer-authenticated CLI/agent
-    // calls on HTTPS are authorized by the shared secret token regardless of Host.
-    const authedAgent = listener.allowAgents && this.hasValidBearer(req);
-    if (!authedAgent && (!listener.allowUi || !isAllowedHostFor(req, listener.listenHost))) {
+    // calls are authorized by the shared secret token regardless of Host.
+    const authedAgent = this.hasValidBearer(req);
+    if (!authedAgent && !isAllowedHostFor(req, listenHost)) {
       sendJson(res, 403, { error: "Forbidden host" });
       return true;
     }
@@ -169,10 +173,7 @@ export class Server {
     // GET /api/sessions/:sessionId/file/raw?path=...
     const fileRawMatch = /^\/api\/sessions\/([^/]+)\/file\/raw$/.exec(url.pathname);
     if (fileRawMatch && method === "GET") {
-      if (
-        !authedAgent &&
-        (!listener.allowUi || !isAllowedRawBrowserRequest(req, listener.listenHost))
-      ) {
+      if (!authedAgent && !isAllowedRawBrowserRequest(req, listenHost)) {
         sendJson(res, 403, { error: "Forbidden" });
         return true;
       }
@@ -216,10 +217,7 @@ export class Server {
     // GET /api/sessions/:sessionId/file?path=...&start=...&end=...
     const fileMatch = /^\/api\/sessions\/([^/]+)\/file$/.exec(url.pathname);
     if (fileMatch && method === "GET") {
-      if (
-        !authedAgent &&
-        (!listener.allowUi || !isAllowedUiJsonRequest(req, listener.listenHost))
-      ) {
+      if (!authedAgent && !isAllowedUiJsonRequest(req, listenHost)) {
         sendJson(res, 403, { error: "Forbidden" });
         return true;
       }
@@ -257,10 +255,7 @@ export class Server {
     // POST /api/sessions/:sessionId/diff — highlight unified diff hunks for ToolCard & Files Changed.
     const diffMatch = /^\/api\/sessions\/([^/]+)\/diff$/.exec(url.pathname);
     if (diffMatch && method === "POST") {
-      if (
-        !authedAgent &&
-        (!listener.allowUi || !isAllowedUiJsonRequest(req, listener.listenHost))
-      ) {
+      if (!authedAgent && !isAllowedUiJsonRequest(req, listenHost)) {
         sendJson(res, 403, { error: "Forbidden" });
         return true;
       }
@@ -290,7 +285,7 @@ export class Server {
     // GET /api/sessions/:sessionId/artifacts
     const artifactList = /^\/api\/sessions\/([^/]+)\/artifacts$/.exec(url.pathname);
     if (artifactList && method === "GET") {
-      if (!authedAgent && (!listener.allowUi || !isAllowedOriginFor(req, listener.listenHost))) {
+      if (!authedAgent && !isAllowedOriginFor(req, listenHost)) {
         sendJson(res, 403, { error: "Forbidden" });
         return true;
       }
@@ -306,7 +301,7 @@ export class Server {
 
     // GET /api/dirs?path=... — subdirectories for the launch form's directory completion.
     if (url.pathname === "/api/dirs" && method === "GET") {
-      if (!listener.allowLaunch || !isAllowedUiJsonRequest(req, listener.listenHost)) {
+      if (!this.config.launch.enabled || !isAllowedUiJsonRequest(req, listenHost)) {
         sendJson(res, 403, { error: "Forbidden" });
         return true;
       }
@@ -320,9 +315,30 @@ export class Server {
       return true;
     }
 
+    // GET /api/settings, PUT /api/settings — the settings page's view of config.yaml.
+    if (url.pathname === "/api/settings" && (method === "GET" || method === "PUT")) {
+      if (!isAllowedUiJsonRequest(req, listenHost)) {
+        sendJson(res, 403, { error: "Forbidden" });
+        return true;
+      }
+      const file = path.join(configDir(), "config.yaml");
+      try {
+        if (method === "PUT") {
+          writeSettings(file, await readJsonBody(req));
+          this.applyConfig(loadConfig());
+        }
+        sendJson(res, 200, this.settingsResponse(file));
+      } catch (err) {
+        sendJson(res, method === "PUT" ? 400 : 500, {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return true;
+    }
+
     // GET /api/guides
     if (url.pathname === "/api/guides" && method === "GET") {
-      if (!authedAgent && (!listener.allowUi || !isAllowedOriginFor(req, listener.listenHost))) {
+      if (!authedAgent && !isAllowedOriginFor(req, listenHost)) {
         sendJson(res, 403, { error: "Forbidden" });
         return true;
       }
@@ -333,7 +349,7 @@ export class Server {
     // GET /api/guides/:topic
     const guideMatch = /^\/api\/guides\/([^/]+)$/.exec(url.pathname);
     if (guideMatch && method === "GET") {
-      if (!authedAgent && (!listener.allowUi || !isAllowedOriginFor(req, listener.listenHost))) {
+      if (!authedAgent && !isAllowedOriginFor(req, listenHost)) {
         sendJson(res, 403, { error: "Forbidden" });
         return true;
       }
@@ -408,25 +424,9 @@ export class Server {
   }
 
   /** Intercept `/ws/agent`, `/ws/host`, and `/ws/ui`; leave Vite HMR upgrades untouched. */
-  handleUpgrade(
-    req: IncomingMessage,
-    socket: Duplex,
-    head: Buffer,
-    ctx?: ListenerContext,
-  ): boolean {
-    const listener: ListenerContext = ctx ?? {
-      allowAgents: true,
-      allowUi: true,
-      allowLaunch: true,
-      listenHost: this.listenHost,
-    };
+  handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): boolean {
     const pathname = new URL(req.url ?? "/", "https://127.0.0.1").pathname;
     if (pathname === "/ws/agent") {
-      if (!listener.allowAgents) {
-        socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
-        socket.destroy();
-        return true;
-      }
       if (!this.hasValidBearer(req)) {
         socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
         socket.destroy();
@@ -438,18 +438,12 @@ export class Server {
       return true;
     }
     if (pathname === "/ws/host") {
-      if (!listener.allowAgents) {
-        socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
-        socket.destroy();
-        return true;
-      }
       return this.upgradeHostSocket(req, socket, head, this.hasValidBearer(req));
     }
     if (pathname === "/ws/ui") {
       if (
-        !listener.allowUi ||
-        !isAllowedHostFor(req, listener.listenHost) ||
-        !isAllowedOriginFor(req, listener.listenHost) ||
+        !isAllowedHostFor(req, this.listenHost) ||
+        !isAllowedOriginFor(req, this.listenHost) ||
         !isAllowedSecFetchSite(req, false)
       ) {
         socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
@@ -457,7 +451,7 @@ export class Server {
         return true;
       }
       this.uiWss.handleUpgrade(req, socket, head, (ws) => {
-        this.handleUiConnection(ws, listener.allowLaunch);
+        this.handleUiConnection(ws);
       });
       return true;
     }
@@ -531,13 +525,12 @@ export class Server {
    */
   private launchSession(
     ws: WebSocket,
-    state: UiClientState,
     msg: Extract<UiToServerMessage, { type: "session.launch" }>,
   ): void {
     const fail = (error: string) =>
       this.send(ws, { type: "launch.failed", requestId: msg.requestId, error });
-    if (!state.canLaunch) {
-      fail("Launching agents is turned off for this address (listen.launch).");
+    if (!this.config.launch.enabled) {
+      fail("Launching agents from the web UI is turned off (launch.enabled in Settings).");
       return;
     }
     const agent = this.launchAgents.find((a) => a.id === msg.agentId);
@@ -565,13 +558,12 @@ export class Server {
    */
   private continueLaunched(
     ws: WebSocket,
-    state: UiClientState,
     msg: Extract<UiToServerMessage, { type: "session.continue" }>,
   ): void {
     const fail = (error: string) =>
       this.send(ws, { type: "launch.failed", requestId: msg.requestId, error });
-    if (!state.canLaunch) {
-      fail("Launching agents is turned off for this address (listen.launch).");
+    if (!this.config.launch.enabled) {
+      fail("Launching agents from the web UI is turned off (launch.enabled in Settings).");
       return;
     }
     const previous = this.sessions.get(msg.sessionId);
@@ -785,11 +777,11 @@ export class Server {
     session.attachHostClient(client);
   }
 
-  private handleUiConnection(ws: WebSocket, canLaunch: boolean): void {
-    const state: UiClientState = { subscribedSessionId: null, canLaunch };
+  private handleUiConnection(ws: WebSocket): void {
+    const state: UiClientState = { subscribedSessionId: null };
     this.uiClients.set(ws, state);
 
-    this.send(ws, this.serverInfo(state));
+    this.send(ws, this.serverInfo());
     this.send(ws, { type: "session.list", sessions: this.listSessionInfos() });
 
     ws.on("message", (raw) => {
@@ -817,11 +809,11 @@ export class Server {
           return;
         }
         case "session.launch": {
-          this.launchSession(ws, state, msg);
+          this.launchSession(ws, msg);
           return;
         }
         case "session.continue": {
-          this.continueLaunched(ws, state, msg);
+          this.continueLaunched(ws, msg);
           return;
         }
         case "session.terminate": {
@@ -1027,16 +1019,26 @@ function sendFsError(res: ServerResponse, err: unknown): void {
   sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
 }
 
+/**
+ * A loopback listener answers only loopback names, which blocks DNS rebinding. A network listener
+ * answers any name the host is reached by, through any interface.
+ */
+/**
+ * The host the request was sent to: `Host` over HTTP/1.1, or the `:authority` pseudo-header over
+ * HTTP/2, which Vite's dev server speaks when it serves HTTPS.
+ */
+function requestHost(req: IncomingMessage): string | undefined {
+  const host = req.headers.host ?? req.headers[":authority"];
+  return typeof host === "string" ? host : undefined;
+}
+
 function isAllowedHostFor(req: IncomingMessage, listenHost: string): boolean {
-  const host = req.headers.host;
+  const host = requestHost(req);
   if (!host) return false;
-  const cleanListen = stripHostBrackets(listenHost).toLowerCase();
+  if (!isLoopbackHost(stripHostBrackets(listenHost))) return true;
   try {
     const url = new URL(`https://${host}`);
-    const hostname = stripHostBrackets(url.hostname).toLowerCase();
-    if (isLoopbackHost(hostname)) return true;
-    if (isWildcardHost(cleanListen)) return true;
-    return hostname === cleanListen;
+    return isLoopbackHost(stripHostBrackets(url.hostname));
   } catch {
     return false;
   }
@@ -1051,7 +1053,7 @@ function isAllowedOriginFor(req: IncomingMessage, listenHost: string): boolean {
     const originHostname = stripHostBrackets(url.hostname).toLowerCase();
     if (isLoopbackHost(originHostname)) return true;
     if (isLoopbackHost(cleanListen)) return false;
-    const host = req.headers.host?.trim().toLowerCase();
+    const host = requestHost(req)?.trim().toLowerCase();
     return Boolean(host) && url.host.toLowerCase() === host;
   } catch {
     return false;

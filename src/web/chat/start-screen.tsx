@@ -1,10 +1,12 @@
 /** The start screen: launch or attach an agent, and the most recent sessions to return to. */
 import * as stylex from "@stylexjs/stylex";
 import { memo, useState } from "react";
-import type { LaunchAgent, SessionInfo } from "../../protocol/ws-ui.ts";
+import type { ConnectInfo, LaunchAgent, SessionInfo } from "../../protocol/ws-ui.ts";
 import logoUrl from "../assets/logo.svg";
-import { shellQuote } from "../continue-command.ts";
+import { AppIcon } from "../controls/app-icon.tsx";
+import { Button } from "../controls/button.tsx";
 import { IconAction } from "../controls/icon-action.tsx";
+import { Tabs } from "../controls/tabs.tsx";
 import { matchingAgent } from "../matching-agent.ts";
 import { recentDirs } from "../recent-dirs.ts";
 import { formatShortRelative, isSessionUnread, type SeenMap } from "../seen-sessions.ts";
@@ -20,7 +22,7 @@ import {
   space,
   theme,
 } from "../style/theme.stylex.ts";
-import { CommandLine } from "./command-line.tsx";
+import { AttachPanel } from "./attach-panel.tsx";
 import { LaunchForm } from "./launch-form.tsx";
 import { formatStatus, SessionStatusIcon } from "./session-status-icon.tsx";
 
@@ -30,10 +32,21 @@ const RECENT_LIMIT = 6;
 const RECENT_DIR_LIMIT = 5;
 const noop = () => {};
 
-/** The `botdepot attach` command for `agent`, or a placeholder when no agent is configured. */
-function attachCommand(agent: LaunchAgent | undefined): string {
-  if (!agent) return "botdepot attach -- <agent command>";
-  return ["botdepot", "attach", "--", agent.command, ...agent.args].map(shellQuote).join(" ");
+type NewSessionTab = "server" | "terminal";
+
+/** A browser that starts sessions one way usually keeps doing so, so the tab is remembered. */
+const TAB_STORAGE_KEY = "botdepot.newSessionTab";
+const NEW_SESSION_TABS = [
+  { id: "server", label: "On the server host" },
+  { id: "terminal", label: "From a terminal" },
+] as const;
+
+function storedTab(): NewSessionTab {
+  try {
+    return localStorage.getItem(TAB_STORAGE_KEY) === "terminal" ? "terminal" : "server";
+  } catch {
+    return "server";
+  }
 }
 
 export interface StartScreenProps {
@@ -49,6 +62,11 @@ export interface StartScreenProps {
   onTerminateSession: (id: string) => void;
   /** Restart an ended session's configured agent in its directory, staying on the start screen. */
   onContinueSession: (id: string) => Promise<string>;
+  /** The server lets the web UI start agents; off hides the launch section. */
+  launchEnabled: boolean;
+  onOpenSettings: () => void;
+  /** How agents run by hand attach; set once the server has sent it. */
+  connectInfo?: ConnectInfo;
 }
 
 /** The page shown when no session is open. */
@@ -61,9 +79,21 @@ export const StartScreen = memo(function StartScreen({
   onSelectSession,
   onTerminateSession,
   onContinueSession,
+  launchEnabled,
+  onOpenSettings,
+  connectInfo,
 }: StartScreenProps) {
   const [startingIds, setStartingIds] = useState<ReadonlySet<string>>(() => new Set());
   const [agentId, setAgentId] = useState<string | undefined>(undefined);
+  const [tab, setTab] = useState<NewSessionTab>(storedTab);
+  const selectTab = (next: NewSessionTab) => {
+    setTab(next);
+    try {
+      localStorage.setItem(TAB_STORAGE_KEY, next);
+    } catch {
+      // The choice is only a convenience.
+    }
+  };
   const agent = launchAgents.find((a) => a.id === agentId) ?? launchAgents[0];
   const recent = [...sessions].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, RECENT_LIMIT);
 
@@ -81,39 +111,68 @@ export const StartScreen = memo(function StartScreen({
       });
   }
 
+  const serverPanel = (
+    <div {...styled("launch-panel", styles.panel)}>
+      <p {...stylex.props(styles.panelLead)}>
+        The server starts the agent
+        {launchHostname ? (
+          <>
+            {" "}
+            on <code {...stylex.props(styles.host)}>{launchHostname}</code>
+          </>
+        ) : null}
+        .
+      </p>
+      {agent ? (
+        <LaunchForm
+          agents={launchAgents}
+          agentId={agent.id}
+          onAgentChange={setAgentId}
+          recentDirs={recentDirs(sessions, launchHostname, RECENT_DIR_LIMIT)}
+          onLaunch={onLaunch}
+          onLaunched={onSelectSession}
+        />
+      ) : (
+        <p {...styled("settings-tip", styles.tip)}>
+          <AppIcon name="tip" size={16} />
+          <span>
+            Add agents in{" "}
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              {...stylex.props(styles.tipLink, focus.ring)}
+            >
+              Settings
+            </button>{" "}
+            to start them here.
+          </span>
+        </p>
+      )}
+    </div>
+  );
+
+  const terminalPanel = (
+    <div {...styled("attach-section", styles.panel)}>
+      <p {...stylex.props(styles.panelLead)}>
+        Run in your project directory; the agent connects to this server.
+      </p>
+      <AttachPanel agent={agent} connectInfo={connectInfo} />
+    </div>
+  );
+
   return (
     <div {...styled("start-screen", styles.page)}>
       <div {...stylex.props(styles.column)}>
         <div {...styled("start-brand", styles.brand)}>
           <img src={logoUrl} alt="" {...stylex.props(styles.logo)} />
-          <span {...stylex.props(styles.wordmark)}>botdepot</span>
+          <h1 {...stylex.props(styles.wordmark)}>botdepot</h1>
+          <span {...stylex.props(styles.brandEnd)}>
+            <Button variant="ghost" size="small" onClick={onOpenSettings}>
+              <AppIcon name="preferences" />
+              Settings
+            </Button>
+          </span>
         </div>
-        <h1 {...stylex.props(styles.heading)}>
-          {agent ? "Start a coding agent" : "Attach a coding agent"}
-        </h1>
-        <p {...stylex.props(styles.lead)}>
-          {agent
-            ? "Launch an agent in a project directory and follow it from any browser."
-            : "Run an ACP agent from your project directory. Its session shows up here, and you can follow it from any browser."}
-        </p>
-
-        {agent && (
-          <LaunchForm
-            agents={launchAgents}
-            agentId={agent.id}
-            onAgentChange={setAgentId}
-            recentDirs={recentDirs(sessions, launchHostname, RECENT_DIR_LIMIT)}
-            onLaunch={onLaunch}
-            onLaunched={onSelectSession}
-          />
-        )}
-
-        <section aria-labelledby="attach-agent" {...stylex.props(styles.section)}>
-          <h2 id="attach-agent" {...stylex.props(styles.caps)}>
-            {agent ? "Or attach from a terminal" : "From your project directory"}
-          </h2>
-          <CommandLine command={attachCommand(agent)} />
-        </section>
 
         {recent.length > 0 && (
           <section aria-labelledby="recent-sessions" {...stylex.props(styles.section)}>
@@ -185,6 +244,23 @@ export const StartScreen = memo(function StartScreen({
             </ul>
           </section>
         )}
+        <section aria-labelledby="new-session" {...stylex.props(styles.section)}>
+          <h2 id="new-session" {...stylex.props(styles.caps)}>
+            New session
+          </h2>
+          {launchEnabled ? (
+            <Tabs
+              label="How to start the agent"
+              tabs={NEW_SESSION_TABS}
+              selected={tab}
+              onSelect={selectTab}
+            >
+              {tab === "server" ? serverPanel : terminalPanel}
+            </Tabs>
+          ) : (
+            terminalPanel
+          )}
+        </section>
       </div>
     </div>
   );
@@ -215,31 +291,62 @@ const styles = stylex.create({
     width: "auto",
     height: space.xl3,
   },
-  wordmark: {
-    color: theme.text,
-    fontSize: fontSize.xxl,
-    fontWeight: fontWeight.semibold,
-    letterSpacing: letterSpacing.tight,
-    lineHeight: lineHeight.tight,
+  brandEnd: {
+    marginInlineStart: "auto",
   },
-  heading: {
+  tip: {
+    display: "flex",
+    alignItems: "flex-start",
+    gap: space.sm,
     margin: 0,
-    marginBottom: space.sm,
-    color: theme.text,
-    fontSize: fontSize.xxl,
-    fontWeight: fontWeight.semibold,
-    letterSpacing: letterSpacing.tight,
-    lineHeight: lineHeight.tight,
-  },
-  lead: {
-    margin: 0,
-    marginBottom: space.xl2,
-    color: theme.textMuted,
-    fontSize: fontSize.base,
+    paddingBlock: space.md,
+    paddingInline: space.lg,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: theme.accentBorder,
+    borderRadius: radius.lg,
+    backgroundColor: theme.accentSurface,
+    color: theme.textBody,
+    fontSize: fontSize.sm,
     lineHeight: lineHeight.normal,
   },
+  tipLink: {
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: "transparent",
+    color: theme.accentStrong,
+    fontFamily: "inherit",
+    fontSize: "inherit",
+    fontWeight: fontWeight.semibold,
+    textDecorationLine: { default: "none", ":hover": "underline" },
+    cursor: "pointer",
+  },
+  wordmark: {
+    margin: 0,
+    color: theme.text,
+    fontSize: fontSize.xxl,
+    fontWeight: fontWeight.semibold,
+    letterSpacing: letterSpacing.tight,
+    lineHeight: lineHeight.tight,
+  },
   section: {
-    marginTop: space.xl2,
+    marginBottom: space.xl2,
+  },
+  panel: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space.md,
+  },
+  panelLead: {
+    margin: 0,
+    color: theme.textMuted,
+    fontSize: fontSize.sm,
+    lineHeight: lineHeight.normal,
+  },
+  host: {
+    fontFamily: theme.mono,
+    fontSize: fontSize.xs,
+    color: theme.textBody,
   },
   caps: {
     margin: 0,

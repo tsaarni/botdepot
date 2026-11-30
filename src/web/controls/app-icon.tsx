@@ -9,6 +9,7 @@ import Check from "~icons/lucide/check";
 import Down from "~icons/lucide/chevron-down";
 import Previous from "~icons/lucide/chevron-left";
 import Next from "~icons/lucide/chevron-right";
+import Up from "~icons/lucide/chevron-up";
 import CollapseAll from "~icons/lucide/chevrons-down-up";
 import ExpandAll from "~icons/lucide/chevrons-up-down";
 import Todo from "~icons/lucide/circle";
@@ -42,10 +43,12 @@ import SessionsClose from "~icons/lucide/panel-left-close";
 import Edit from "~icons/lucide/pencil";
 import Launch from "~icons/lucide/play";
 import Plug from "~icons/lucide/plug";
+import Add from "~icons/lucide/plus";
 import Terminate from "~icons/lucide/power";
 import Refresh from "~icons/lucide/refresh-cw";
 import Rewind from "~icons/lucide/rotate-ccw";
 import Search from "~icons/lucide/search";
+import Preferences from "~icons/lucide/settings";
 import Mode from "~icons/lucide/shield";
 import AutoApproved from "~icons/lucide/shield-check";
 import Permission from "~icons/lucide/shield-question";
@@ -65,6 +68,7 @@ import { Icon } from "./icon.tsx";
 /** The web app's own interface icons, from Lucide, by name. */
 const appIcons = {
   active: Active,
+  add: Add,
   arrowDown: ArrowDown,
   arrowUp: Send,
   autoApproved: AutoApproved,
@@ -101,6 +105,7 @@ const appIcons = {
   page: Page,
   pending: Pending,
   permission: Permission,
+  preferences: Preferences,
   plug: Plug,
   previous: Previous,
   prompts: Prompts,
@@ -124,6 +129,7 @@ const appIcons = {
   terminate: Terminate,
   tool: Tool,
   trash: Trash,
+  up: Up,
   warning: Warning,
 };
 

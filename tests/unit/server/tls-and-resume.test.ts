@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { X509Certificate } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -13,6 +13,8 @@ import { ResumableAgentTransport } from "../../../src/server/resumable-ws.ts";
 import {
   computeCertFingerprint,
   generateSelfSignedCert,
+  generateToken,
+  loadOrCreateAuthToken,
   loadOrCreateServerCredentials,
 } from "../../../src/server/tls.ts";
 
@@ -84,6 +86,7 @@ describe("TLS cert generation and persisted credentials", () => {
         [
           "listen:",
           "  address: 0.0.0.0:6443",
+          "  insecure: false",
           "  tls:",
           "    cert: my-cert.pem",
           "    key: my-key.pem",
@@ -110,6 +113,29 @@ describe("TLS cert generation and persisted credentials", () => {
       assert.equal(creds.token, staticToken);
     } finally {
       rmSync(customDir, { recursive: true, force: true });
+    }
+  });
+  it("generates tokens of 43 letters and digits", () => {
+    const tokens = new Set(Array.from({ length: 50 }, () => generateToken()));
+    assert.equal(tokens.size, 50);
+    for (const token of tokens) assert.match(token, /^[A-Za-z0-9]{43}$/);
+  });
+
+  it("keeps a persisted token and replaces one with other characters", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "botdepot-token-"));
+    try {
+      const first = loadOrCreateAuthToken({ configDir: dir });
+      assert.equal(loadOrCreateAuthToken({ configDir: dir }), first);
+
+      writeFileSync(
+        path.join(dir, "auth.json"),
+        JSON.stringify({ token: "old_base64url-token1234" }),
+      );
+      const replaced = loadOrCreateAuthToken({ configDir: dir });
+      assert.match(replaced, /^[A-Za-z0-9]{43}$/);
+      assert.equal(JSON.parse(readFileSync(path.join(dir, "auth.json"), "utf8")).token, replaced);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

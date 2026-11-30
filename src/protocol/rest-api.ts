@@ -97,3 +97,48 @@ export interface DirListResponse {
   /** Subdirectory names, hidden ones included, sorted. */
   names: string[];
 }
+
+/** One `config.yaml` `agents.<id>` entry as the settings page edits it; unset fields are absent. */
+export interface AgentSettings {
+  /** The `agents.<id>` key. */
+  id: string;
+  name?: string;
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
+}
+
+/** The `config.yaml` settings the settings page edits, as written in the file. */
+export interface Settings {
+  /** In file order; the first is preselected in the launch form. */
+  agents: AgentSettings[];
+  orientation: boolean;
+  /** The web UI can start configured agents on the server host. */
+  launch: boolean;
+  listen: {
+    address?: string;
+    tlsCert?: string;
+    tlsKey?: string;
+    /** Plain HTTP without TLS. */
+    insecure: boolean;
+  };
+  authToken?: string;
+}
+
+/** A built-in agent: the values an `agents.<id>` entry with its id falls back to. */
+export interface BuiltinAgentInfo {
+  id: string;
+  name: string;
+  command: string;
+  args: string[];
+}
+
+/** `GET /api/settings`, and `PUT /api/settings` with a `Settings` body. */
+export interface SettingsResponse {
+  settings: Settings;
+  builtinAgents: BuiltinAgentInfo[];
+  /** `config.yaml`, with the home directory as `~`. */
+  displayPath: string;
+  /** The saved listener or auth settings differ from the ones the server started with. */
+  restartNeeded: boolean;
+}

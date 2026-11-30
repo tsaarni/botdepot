@@ -16,7 +16,10 @@ export function useSessions(selectedSessionId: string | null) {
   const [connectInfo, setConnectInfo] = useState<ConnectInfo | undefined>(undefined);
   const [launchAgents, setLaunchAgents] = useState<LaunchAgent[]>([]);
   const [launchHostname, setLaunchHostname] = useState<string | undefined>(undefined);
+  /** The server lets the web UI start agents (`launch.enabled`); `undefined` until `server.info`. */
+  const [launchEnabled, setLaunchEnabled] = useState<boolean | undefined>(undefined);
   /** Launches waiting for `session.launched` or `launch.failed`, by request id. */
+  const nextRequestId = useRef(0);
   const pendingLaunches = useRef(
     new Map<string, { resolve: (sessionId: string) => void; reject: (err: Error) => void }>(),
   );
@@ -91,6 +94,7 @@ export function useSessions(selectedSessionId: string | null) {
             setConnectInfo(msg.connectInfo);
             setLaunchAgents(msg.launch?.agents ?? []);
             setLaunchHostname(msg.launch?.hostname);
+            setLaunchEnabled(Boolean(msg.launch));
             break;
           case "session.launched":
             pendingLaunches.current.get(msg.requestId)?.resolve(msg.sessionId);
@@ -284,7 +288,9 @@ export function useSessions(selectedSessionId: string | null) {
       if (!ws || ws.readyState !== WebSocket.OPEN) {
         return Promise.reject(new Error("Not connected to the server."));
       }
-      const requestId = crypto.randomUUID();
+      // `crypto.randomUUID` is missing on an insecure (plain HTTP) origin.
+      nextRequestId.current += 1;
+      const requestId = `launch-${nextRequestId.current}`;
       const result = new Promise<string>((resolve, reject) => {
         pendingLaunches.current.set(requestId, { resolve, reject });
       });
@@ -313,6 +319,7 @@ export function useSessions(selectedSessionId: string | null) {
     connectInfo,
     launchAgents,
     launchHostname,
+    launchEnabled,
     sessions,
     effectiveSessionId,
     session: visibleSession,

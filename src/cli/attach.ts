@@ -4,7 +4,12 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { type ConnectionTarget, parseHttpsConnection } from "../protocol/connect.ts";
+import {
+  type ConnectionTarget,
+  connectionFromServerConfig,
+  isUnencryptedRemote,
+  parseConnection,
+} from "../protocol/connect.ts";
 import type {
   AgentStreamFrame,
   AttachedResponse,
@@ -37,7 +42,8 @@ export interface AttachArgs {
 
 export type ResolvedAttachTarget =
   | { kind: "remote"; target: ConnectionTarget }
-  | { kind: "local"; wsBase: string; httpBase: string; token: string; configDir: string };
+  /** Found through `server.json`; `configDir` is passed on to the agent. */
+  | { kind: "local"; target: ConnectionTarget; configDir: string };
 
 export function detectClientOs(platform: NodeJS.Platform = process.platform): ClientOs {
   if (platform === "darwin") return "macos";
@@ -109,22 +115,20 @@ export function resolveAttachTarget(opts: {
   const authRaw = opts.auth ?? env.BOTDEPOT_AUTH?.trim();
   if (connectRaw || authRaw) {
     if (!connectRaw) {
-      throw new Error("Missing --connect <https://...> (or BOTDEPOT_CONNECT) when using --auth.");
+      throw new Error(
+        "Missing --connect <https://...|http://...> (or BOTDEPOT_CONNECT) when using --auth.",
+      );
     }
     if (!authRaw) {
-      throw new Error("Missing --auth <token>.<fp> (or BOTDEPOT_AUTH) when using --connect.");
+      throw new Error("Missing --auth <token>[.<fp>] (or BOTDEPOT_AUTH) when using --connect.");
     }
-    return { kind: "remote", target: parseHttpsConnection(connectRaw, authRaw) };
+    return { kind: "remote", target: parseConnection(connectRaw, authRaw) };
   }
 
   const discovered = discoverServerConfig(opts.cwd, opts.configDir);
-  const httpBase = discovered.config.url.replace(/\/+$/, "");
-  const wsBase = httpBase.replace(/^http/i, "ws");
   return {
     kind: "local",
-    wsBase,
-    httpBase,
-    token: discovered.config.token,
+    target: connectionFromServerConfig(discovered.config),
     configDir: discovered.configDir,
   };
 }
@@ -217,7 +221,7 @@ export function parseAttachArgs(argv: string[]): AttachArgs {
   if (rest.length === 0) {
     throw new Error(
       [
-        "Usage: botdepot attach [--title <title>] [--continue [<session-id>]] [--connect <https://...> --auth <token>.<fp>] [--config-dir <dir>] -- <agent-command> [args...]",
+        "Usage: botdepot attach [--title <title>] [--continue [<session-id>]] [--connect <https://...> --auth <token>.<fp> | --connect <http://...> --auth <token>] [--config-dir <dir>] -- <agent-command> [args...]",
         "Example: botdepot attach -- agy acp",
         "Example: botdepot attach --continue -- agy acp   (continue the newest ended session here)",
         "Example: botdepot attach --title 'API refactor' -- agy acp",
@@ -242,16 +246,11 @@ function openTargetSocket(
   pathname: string,
   extraHeaders: Record<string, string> = {},
 ): CliSocket {
-  if (resolved.kind === "remote") {
-    return new PinnedWebSocket(resolved.target, pathname, {
-      Authorization: `Bearer ${resolved.target.token}`,
-      ...extraHeaders,
-    });
-  }
-  return openPlainWebSocket(`${resolved.wsBase}${pathname}`, {
-    authorization: `Bearer ${resolved.token}`,
-    ...extraHeaders,
-  });
+  const { target } = resolved;
+  const headers = { authorization: `Bearer ${target.token}`, ...extraHeaders };
+  return target.secure
+    ? new PinnedWebSocket(target, pathname, headers)
+    : openPlainWebSocket(`${target.url.replace(/^http/, "ws")}${pathname}`, headers);
 }
 
 function waitForOpen(ws: CliSocket, displayUrl: string): Promise<void> {
@@ -319,7 +318,12 @@ export async function runAttach(argv: string[]): Promise<void> {
   const hostCommand = process.argv[0] ?? process.execPath;
   const hostArgs = process.argv.slice(1);
   const resolved = resolveAttachTarget({ cwd, configDir, connect, auth });
-  const displayUrl = resolved.kind === "remote" ? resolved.target.url : resolved.httpBase;
+  const displayUrl = resolved.target.url;
+  if (isUnencryptedRemote(resolved.target)) {
+    console.error(
+      `Warning: ${resolved.target.url} is plain HTTP; the token and the session are not encrypted.`,
+    );
+  }
 
   let agentWs = openTargetSocket(resolved, "/ws/agent");
   await waitForOpen(agentWs, displayUrl);

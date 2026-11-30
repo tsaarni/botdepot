@@ -4,6 +4,9 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { attachMockAgent, UiClient } from "../mock-agent/presets.ts";
 
+/** The mock agent runs in the repository, so its sessions are grouped under the checkout's name. */
+const repoDirName = path.basename(process.cwd());
+
 /** This run's test server config dir, where `attach` finds its `server.json` (see `scripts/test-server.ts`). */
 const testConfigDir = path.join(
   process.cwd(),
@@ -884,7 +887,7 @@ test("sessions drawer orders by time or directory, folds groups, shows details, 
     const card = page.getByRole("tooltip");
     await expect(card).toContainText("hello drawer");
     await expect(card).toContainText("prompt");
-    await expect(card).toContainText("web-agent");
+    await expect(card).toContainText(repoDirName);
 
     // By directory: a folder heading that folds and unfolds its sessions.
     await nav.getByRole("button", { name: "By directory" }).click();
@@ -892,9 +895,11 @@ test("sessions drawer orders by time or directory, folds groups, shows details, 
       "aria-pressed",
       "true",
     );
-    const folder = nav.getByRole("button", { name: /^web-agent/ });
+    const folder = nav.getByRole("button", { name: new RegExp(`^${repoDirName}`) });
     const body = nav
-      .locator("section", { has: page.getByRole("button", { name: /^web-agent/ }) })
+      .locator("section", {
+        has: page.getByRole("button", { name: new RegExp(`^${repoDirName}`) }),
+      })
       .locator(".session-group-body");
     await folder.click();
     await expect(folder).toHaveAttribute("aria-expanded", "false");
@@ -910,7 +915,9 @@ test("sessions drawer orders by time or directory, folds groups, shows details, 
 
     // Deleting a group asks first, then removes all its sessions and leaves the deleted page.
     await folder.hover();
-    await nav.getByRole("button", { name: /^Delete \d+ sessions in web-agent$/ }).click();
+    await nav
+      .getByRole("button", { name: new RegExp(`^Delete \\d+ sessions in ${repoDirName}$`) })
+      .click();
     const confirm = nav.locator(".session-group-confirm");
     await expect(confirm).toContainText("still live");
     await confirm.getByRole("button", { name: "Delete" }).click();

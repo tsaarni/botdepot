@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import type { Duplex } from "node:stream";
 import { after, before, describe, it } from "node:test";
+import { loadConfig } from "../../../src/server/config.ts";
 import { Server } from "../../../src/server/server.ts";
 
 function makeUpgradeMocks(url: string, headers: Record<string, string> = {}) {
@@ -37,10 +38,15 @@ describe("Server.handleUpgrade auth", () => {
   let prevStateDir: string | undefined;
   let tempStateDir = "";
 
+  let prevConfigDir: string | undefined;
+
   before(() => {
     prevStateDir = process.env.BOTDEPOT_STATE_DIR;
+    prevConfigDir = process.env.BOTDEPOT_CONFIG_DIR;
     tempStateDir = mkdtempSync(path.join(os.tmpdir(), "botdepot-ws-test-"));
     process.env.BOTDEPOT_STATE_DIR = tempStateDir;
+    // The user's own config.yaml must not reach /api/settings here.
+    process.env.BOTDEPOT_CONFIG_DIR = path.join(tempStateDir, "config");
   });
 
   after(() => {
@@ -48,6 +54,11 @@ describe("Server.handleUpgrade auth", () => {
       delete process.env.BOTDEPOT_STATE_DIR;
     } else {
       process.env.BOTDEPOT_STATE_DIR = prevStateDir;
+    }
+    if (prevConfigDir === undefined) {
+      delete process.env.BOTDEPOT_CONFIG_DIR;
+    } else {
+      process.env.BOTDEPOT_CONFIG_DIR = prevConfigDir;
     }
     if (tempStateDir) rmSync(tempStateDir, { recursive: true, force: true });
   });
@@ -147,8 +158,8 @@ describe("Server.handleUpgrade auth", () => {
       );
       assert.equal(authRemote.statusCode, 200);
 
-      // Binding to a specific non-loopback host allows same-origin UI requests on that host,
-      // while still rejecting cross-origin requests.
+      // A non-loopback listener allows same-origin UI requests, while still rejecting
+      // cross-origin requests.
       server.setListenHost("192.168.1.10");
       const sameOrigin = makeRes();
       await server.handleApi(
@@ -163,6 +174,30 @@ describe("Server.handleUpgrade auth", () => {
         sameOrigin.res,
       );
       assert.equal(sameOrigin.statusCode, 200);
+
+      // Over HTTP/2 (Vite's dev server with HTTPS) the host comes as `:authority`, not `Host`.
+      const http2 = makeRes();
+      await server.handleApi(
+        {
+          url: "/api/guides",
+          method: "GET",
+          headers: { ":authority": "192.168.1.10:5173", origin: "https://192.168.1.10:5173" },
+        } as unknown as IncomingMessage,
+        http2.res,
+      );
+      assert.equal(http2.statusCode, 200);
+
+      // A network listener answers any name the host is reached by.
+      const byName = makeRes();
+      await server.handleApi(
+        {
+          url: "/api/guides",
+          method: "GET",
+          headers: { host: "mymac.local:5173", origin: "https://mymac.local:5173" },
+        } as IncomingMessage,
+        byName.res,
+      );
+      assert.equal(byName.statusCode, 200);
 
       const crossOrigin = makeRes();
       await server.handleApi(
@@ -190,55 +225,31 @@ describe("Server.handleUpgrade auth", () => {
       );
       assert.match(badUiUpgrade.response, /^HTTP\/1\.1 403 Forbidden/);
 
-      // HTTP-only listener (`allowAgents: false`) rejects /ws/agent and POST /api/mcp.
-      const httpCtx = {
-        allowAgents: false,
-        allowUi: true,
-        allowLaunch: false,
-        listenHost: "127.0.0.1",
-      };
-      const httpAgentUpgrade = makeUpgradeMocks("/ws/agent", {
-        authorization: "Bearer secret-token",
-      });
-      assert.equal(
-        server.handleUpgrade(
-          httpAgentUpgrade.req,
-          httpAgentUpgrade.socket,
-          Buffer.alloc(0),
-          httpCtx,
-        ),
-        true,
-      );
-      assert.match(httpAgentUpgrade.response, /^HTTP\/1\.1 403 Forbidden/);
+      // Settings and directory listing answer browsers on any address; listing needs
+      // launch.enabled, which applies to every browser alike.
+      const uiRequest = (url: string) =>
+        ({
+          url,
+          method: "GET",
+          headers: { host: "10.0.0.5:5173", "x-botdepot-ui": "1" },
+          socket: { remoteAddress: "10.0.0.9" },
+        }) as unknown as IncomingMessage;
+      const dirs = makeRes();
+      await server.handleApi(uiRequest("/api/dirs?path=~"), dirs.res);
+      assert.equal(dirs.statusCode, 200);
+      const settings = makeRes();
+      await server.handleApi(uiRequest("/api/settings"), settings.res);
+      assert.equal(settings.statusCode, 200);
 
-      const httpMcp = makeRes();
-      await server.handleApi(
-        {
-          url: "/api/mcp",
-          method: "POST",
-          headers: { host: "127.0.0.1:5173", authorization: "Bearer secret-token" },
-        } as IncomingMessage,
-        httpMcp.res,
-        httpCtx,
-      );
-      assert.equal(httpMcp.statusCode, 403);
-
-      // Agent-only HTTPS listener (`allowUi: false`) rejects /ws/ui.
-      const agentOnlyCtx = {
-        allowAgents: true,
-        allowUi: false,
-        allowLaunch: false,
-        listenHost: "0.0.0.0",
-      };
-      const agentOnlyUi = makeUpgradeMocks("/ws/ui", {
-        host: "127.0.0.1:5174",
-        origin: "https://127.0.0.1:5174",
-      });
-      assert.equal(
-        server.handleUpgrade(agentOnlyUi.req, agentOnlyUi.socket, Buffer.alloc(0), agentOnlyCtx),
-        true,
-      );
-      assert.match(agentOnlyUi.response, /^HTTP\/1\.1 403 Forbidden/);
+      const noLaunch = new Server("secret-token", loadConfig({ launch: { enabled: false } }));
+      try {
+        noLaunch.setListenHost("0.0.0.0");
+        const blocked = makeRes();
+        await noLaunch.handleApi(uiRequest("/api/dirs?path=~"), blocked.res);
+        assert.equal(blocked.statusCode, 403);
+      } finally {
+        noLaunch.close();
+      }
     } finally {
       server.close();
     }

@@ -121,3 +121,26 @@ test("terminating a launched agent from the drawer keeps the session to launch a
   ).toBeVisible();
   expect(new URL(page.url()).pathname).toBe("/");
 });
+
+test("the new session tabs switch between launching and attaching, and the choice is kept", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const terminal = page.getByRole("tab", { name: "From a terminal" });
+  await expect(page.getByRole("tab", { name: "On the server host" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(page.getByRole("combobox", { name: "Project directory" })).toBeVisible();
+
+  await terminal.click();
+  await expect(page.getByText(/^botdepot attach -- /)).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Project directory" })).toHaveCount(0);
+
+  await page.reload();
+  await expect(terminal).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Tab");
+  await terminal.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.getByRole("combobox", { name: "Project directory" })).toBeVisible();
+});

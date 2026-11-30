@@ -60,7 +60,7 @@ export const MessageMeta = memo(function MessageMeta({
   }, [branched]);
 
   function copy() {
-    void navigator.clipboard.writeText(text).then(() => setCopied(true));
+    void navigator.clipboard?.writeText(text).then(() => setCopied(true));
   }
 
   return (

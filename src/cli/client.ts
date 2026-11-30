@@ -1,6 +1,10 @@
 /** Shared zero-dependency REST client for CLI subcommands and `botdepot mcp` (local HTTP or pinned HTTPS). */
-import { type ConnectionTarget, parseHttpsConnection } from "../protocol/connect.ts";
-import { type DiscoveredServer, discoverServerConfig } from "../shared/paths.ts";
+import {
+  type ConnectionTarget,
+  connectionFromServerConfig,
+  parseConnection,
+} from "../protocol/connect.ts";
+import { discoverServerConfig } from "../shared/paths.ts";
 import { pinnedHttpsRequest } from "./tls-client.ts";
 
 export interface ClientOptions {
@@ -17,8 +21,8 @@ export interface SubmitArtifactInput {
 }
 
 export class ServerClient {
-  readonly remote?: ConnectionTarget;
-  readonly local?: DiscoveredServer;
+  /** From `--connect` and `--auth`, or from the discovered `server.json`. */
+  readonly target: ConnectionTarget;
   readonly sessionId?: string;
 
   constructor(opts: ClientOptions = {}) {
@@ -26,24 +30,27 @@ export class ServerClient {
     const authRaw = opts.auth ?? process.env.BOTDEPOT_AUTH?.trim();
     if (connectRaw || authRaw) {
       if (!connectRaw) {
-        throw new Error("Missing --connect <https://...> (or BOTDEPOT_CONNECT) when using --auth.");
+        throw new Error(
+          "Missing --connect <https://...|http://...> (or BOTDEPOT_CONNECT) when using --auth.",
+        );
       }
       if (!authRaw) {
-        throw new Error("Missing --auth <token>.<fp> (or BOTDEPOT_AUTH) when using --connect.");
+        throw new Error("Missing --auth <token>[.<fp>] (or BOTDEPOT_AUTH) when using --connect.");
       }
-      this.remote = parseHttpsConnection(connectRaw, authRaw);
+      this.target = parseConnection(connectRaw, authRaw);
     } else {
-      this.local = discoverServerConfig(opts.cwd ?? process.cwd(), opts.configDir);
+      const discovered = discoverServerConfig(opts.cwd ?? process.cwd(), opts.configDir);
+      this.target = connectionFromServerConfig(discovered.config);
     }
     this.sessionId = opts.sessionId ?? process.env.BOTDEPOT_SESSION_ID;
   }
 
   get baseUrl(): string {
-    return this.remote ? this.remote.url : (this.local?.config.url ?? "").replace(/\/+$/, "");
+    return this.target.url;
   }
 
   private get token(): string {
-    return this.remote?.token ?? this.local?.config.token ?? "";
+    return this.target.token;
   }
 
   private async sendHttp(
@@ -53,8 +60,8 @@ export class ServerClient {
     body?: string,
   ): Promise<{ ok: boolean; status: number; statusText: string; text: string }> {
     const path = pathname.startsWith("/") ? pathname : `/${pathname}`;
-    if (this.remote) {
-      const res = await pinnedHttpsRequest(this.remote, { method, pathname: path, headers, body });
+    if (this.target.secure) {
+      const res = await pinnedHttpsRequest(this.target, { method, pathname: path, headers, body });
       return { ok: res.status >= 200 && res.status < 300, ...res };
     }
     const res = await fetch(`${this.baseUrl}${path}`, { method, headers, body });

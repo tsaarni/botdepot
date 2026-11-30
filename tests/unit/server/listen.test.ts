@@ -1,6 +1,10 @@
-/** Unit tests for listen address parsing, URL formatting, and `botdepot serve` CLI args. */
+/** Unit tests for listen address parsing, the one listener's setup, and `botdepot serve` CLI args. */
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, before, describe, it } from "node:test";
+import { loadConfig } from "../../../src/server/config.ts";
 import {
   formatHostPort,
   formatListenUrl,
@@ -8,6 +12,7 @@ import {
   isWildcardHost,
   parseListenAddress,
 } from "../../../src/server/listen.ts";
+import { listenerConnectInfo, resolveListener } from "../../../src/server/listener.ts";
 import { parseServeArgs } from "../../../src/server/serve.ts";
 
 describe("parseListenAddress", () => {
@@ -62,17 +67,14 @@ describe("listen formatting and classification", () => {
 });
 
 describe("parseServeArgs", () => {
-  it("defaults to port 5173 with no network listener and parses --port, --listen, --rotate-credentials, and --config-dir", () => {
+  it("parses --listen, --rotate-credentials, and --config-dir", () => {
     assert.deepEqual(parseServeArgs([]), {
-      port: 5173,
       listen: undefined,
       configDir: undefined,
       rotateCredentials: false,
     });
     assert.deepEqual(
       parseServeArgs([
-        "--port",
-        "8080",
         "--listen",
         "0.0.0.0:8443",
         "--config-dir",
@@ -80,23 +82,82 @@ describe("parseServeArgs", () => {
         "--rotate-credentials",
       ]),
       {
-        port: 8080,
         listen: { host: "0.0.0.0", port: 8443 },
         configDir: "/tmp/cfg",
         rotateCredentials: true,
       },
     );
     assert.deepEqual(parseServeArgs(["--listen=192.168.1.10"]), {
-      port: 5173,
       listen: { host: "192.168.1.10" },
       configDir: undefined,
       rotateCredentials: false,
     });
   });
 
-  it("rejects missing values and unknown options", () => {
+  it("rejects missing values and unknown options, including the removed --port", () => {
     assert.throws(() => parseServeArgs(["--listen"]), /Missing value for --listen/);
-    assert.throws(() => parseServeArgs(["--port"]), /Missing value for --port/);
+    assert.throws(() => parseServeArgs(["--port", "8080"]), /Unknown option/);
     assert.throws(() => parseServeArgs(["--bogus"]), /Unknown option/);
   });
 });
+
+describe("resolveListener", () => {
+  const prevConfigDir = process.env.BOTDEPOT_CONFIG_DIR;
+  const prevListen = process.env.BOTDEPOT_LISTEN;
+  let dir = "";
+  before(() => {
+    dir = mkdtempSync(path.join(os.tmpdir(), "botdepot-listener-"));
+    process.env.BOTDEPOT_CONFIG_DIR = dir;
+    delete process.env.BOTDEPOT_LISTEN;
+  });
+  after(() => {
+    restoreEnv("BOTDEPOT_CONFIG_DIR", prevConfigDir);
+    restoreEnv("BOTDEPOT_LISTEN", prevListen);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("defaults to plain HTTP on 127.0.0.1:5173", () => {
+    const setup = resolveListener(loadConfig());
+    assert.equal(setup.host, "127.0.0.1");
+    assert.equal(setup.port, 5173);
+    assert.equal(setup.tls, undefined);
+    assert.match(setup.token, /^[A-Za-z0-9_-]{16,}$/);
+  });
+
+  it("serves HTTPS only when listen.insecure is false", () => {
+    const tls = resolveListener(
+      loadConfig({ listen: { address: "0.0.0.0:8443", insecure: false } }),
+    );
+    assert.equal(tls.port, 8443);
+    assert.ok(tls.tls?.fingerprint);
+    const info = listenerConnectInfo(tls, "192.168.1.10", 8443);
+    assert.deepEqual(info.urls, ["https://192.168.1.10:8443"]);
+    assert.equal(info.auth, `${tls.token}.${tls.tls?.fingerprint}`);
+    assert.equal(info.insecure, false);
+
+    const plain = resolveListener(loadConfig({ listen: { address: "0.0.0.0" } }));
+    assert.equal(plain.tls, undefined);
+    const plainInfo = listenerConnectInfo(plain, "192.168.1.10", 5173);
+    assert.deepEqual(plainInfo.urls, ["http://192.168.1.10:5173"]);
+    assert.equal(plainInfo.auth, plain.token);
+    assert.equal(plainInfo.insecure, true);
+    assert.equal(plainInfo.loopbackOnly, false);
+  });
+
+  it("takes --listen over BOTDEPOT_LISTEN over listen.address", () => {
+    process.env.BOTDEPOT_LISTEN = "127.0.0.1:7000";
+    const config = loadConfig({ listen: { address: "127.0.0.1:6000" } });
+    assert.equal(resolveListener(config).port, 7000);
+    assert.equal(
+      resolveListener(config, { override: { host: "127.0.0.1", port: 8000 } }).port,
+      8000,
+    );
+    delete process.env.BOTDEPOT_LISTEN;
+    assert.equal(resolveListener(config).port, 6000);
+  });
+});
+
+function restoreEnv(name: string, value: string | undefined): void {
+  if (value === undefined) delete process.env[name];
+  else process.env[name] = value;
+}
