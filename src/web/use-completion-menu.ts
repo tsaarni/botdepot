@@ -28,8 +28,13 @@ export function useCompletionMenu(
   key: string | null,
   count: number,
   initialActive: 0 | -1,
+  initiallyDismissed = false,
 ): CompletionMenuState {
-  const [nav, setNav] = useState<MenuNav>({ key, active: initialActive, dismissed: null });
+  const [nav, setNav] = useState<MenuNav>({
+    key,
+    active: initialActive,
+    dismissed: initiallyDismissed ? key : null,
+  });
   const current = nav.key === key ? nav.active : initialActive;
   const active = count === 0 ? -1 : Math.min(current, count - 1);
   const open = key !== null && count > 0 && nav.dismissed !== key;

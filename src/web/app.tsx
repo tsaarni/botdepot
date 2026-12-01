@@ -11,6 +11,7 @@ import { SettingsPage } from "./chat/settings-page.tsx";
 import { Sidebar } from "./chat/sidebar.tsx";
 import { StartScreen } from "./chat/start-screen.tsx";
 import { Timeline } from "./chat/timeline.tsx";
+import { composerDrafts } from "./composer-drafts.ts";
 import { continueCommand } from "./continue-command.ts";
 import {
   type FileTarget,
@@ -63,10 +64,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(settingsFromLocation);
   const [openFileTarget, setOpenFileTarget] = useState<FileTarget | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [draftRefs, setDraftRefs] = useState<{ sessionId: string; items: PromptReference[] }>({
-    sessionId: "",
-    items: [],
-  });
+  const [draftRefs, setDraftRefs] = useState<Record<string, PromptReference[]>>({});
   const dockRef = useRef<DockHandle>(null);
 
   // Sync with browser Back/Forward navigation.
@@ -146,6 +144,13 @@ export function App() {
   const handleDeleteSessions = useCallback(
     (ids: string[]) => {
       deleteSessions(ids);
+      composerDrafts.deleteMany(ids);
+      setDraftRefs((prev) => {
+        if (!ids.some((id) => id in prev)) return prev;
+        const next = { ...prev };
+        for (const id of ids) delete next[id];
+        return next;
+      });
       if (selectedId && ids.includes(selectedId)) {
         setSelectedId(null);
         setOpenFileTarget(null);
@@ -158,9 +163,19 @@ export function App() {
   );
 
   const handleClearEnded = useCallback(() => {
+    const endedIds = sessions
+      .filter((s) => s.status === "ended" || s.status === "error")
+      .map((s) => s.id);
     const activeEnded =
       activeInfo && (activeInfo.status === "ended" || activeInfo.status === "error");
     clearEndedSessions();
+    composerDrafts.deleteMany(endedIds);
+    setDraftRefs((prev) => {
+      if (!endedIds.some((id) => id in prev)) return prev;
+      const next = { ...prev };
+      for (const id of endedIds) delete next[id];
+      return next;
+    });
     if (activeEnded) {
       setSelectedId(null);
       setOpenFileTarget(null);
@@ -168,7 +183,7 @@ export function App() {
         window.history.replaceState({}, "", "/");
       }
     }
-  }, [clearEndedSessions, activeInfo]);
+  }, [clearEndedSessions, activeInfo, sessions]);
 
   const selectSession = useCallback(
     (id: string) => {
@@ -272,14 +287,13 @@ export function App() {
     [activeId, sendPrompt],
   );
 
-  const references =
-    activeId && draftRefs.sessionId === activeId ? draftRefs.items : EMPTY_REFERENCES;
+  const references = (activeId && draftRefs[activeId]) || EMPTY_REFERENCES;
 
   const attachReference = useCallback(
     (ref: NewPromptReference) => {
       if (!activeId) return;
       setDraftRefs((prev) => {
-        const items = prev.sessionId === activeId ? prev.items : [];
+        const items = prev[activeId] ?? [];
         if (
           ref.kind === "diagram" &&
           items.some(
@@ -289,9 +303,9 @@ export function App() {
               item.elementId === ref.elementId,
           )
         ) {
-          return prev.sessionId === activeId ? prev : { sessionId: activeId, items };
+          return prev;
         }
-        return { sessionId: activeId, items: [...items, { ...ref, id: crypto.randomUUID() }] };
+        return { ...prev, [activeId]: [...items, { ...ref, id: crypto.randomUUID() }] };
       });
       dockRef.current?.expandAndFocus();
     },
@@ -301,11 +315,17 @@ export function App() {
   const removeReference = useCallback(
     (id: string) => {
       if (!activeId) return;
-      setDraftRefs((prev) =>
-        prev.sessionId === activeId
-          ? { sessionId: activeId, items: prev.items.filter((item) => item.id !== id) }
-          : prev,
-      );
+      setDraftRefs((prev) => {
+        const items = prev[activeId];
+        if (!items) return prev;
+        const filtered = items.filter((item) => item.id !== id);
+        if (filtered.length === 0) {
+          const next = { ...prev };
+          delete next[activeId];
+          return next;
+        }
+        return { ...prev, [activeId]: filtered };
+      });
     },
     [activeId],
   );
@@ -314,16 +334,22 @@ export function App() {
     (restored: PromptReference[]) => {
       if (!activeId) return;
       setDraftRefs((prev) => ({
-        sessionId: activeId,
-        items: [...restored, ...(prev.sessionId === activeId ? prev.items : [])],
+        ...prev,
+        [activeId]: [...restored, ...(prev[activeId] ?? [])],
       }));
     },
     [activeId],
   );
 
   const clearReferences = useCallback(() => {
-    setDraftRefs({ sessionId: "", items: [] });
-  }, []);
+    if (!activeId) return;
+    setDraftRefs((prev) => {
+      if (!(activeId in prev)) return prev;
+      const next = { ...prev };
+      delete next[activeId];
+      return next;
+    });
+  }, [activeId]);
 
   const canAttachReferences = Boolean(
     active && active.status !== "ended" && active.status !== "error",

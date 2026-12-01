@@ -1408,3 +1408,47 @@ test("quotes selected reply text into the composer and sends it as addressed con
     if (!child.killed) child.kill("SIGTERM");
   }
 });
+
+test("keeps composer drafts per session across switches and reloads", async ({ page }) => {
+  const first = await attach(["--title", "Draft alpha"]);
+  const second = await attach(["--title", "Draft beta"]);
+  try {
+    await page.goto(first.url);
+    await expect(page.locator(".session-title")).toHaveText("Draft alpha");
+
+    const prompt = page.getByRole("combobox", { name: "Prompt" });
+    await prompt.fill("unfinished alpha prompt");
+
+    // Switch to the second session via the sessions drawer; its composer starts empty.
+    await page.getByRole("button", { name: "Open sessions" }).click();
+    const sessionsNav = page.getByRole("navigation", { name: "Sessions" });
+    await sessionsNav.getByRole("button", { name: /Draft beta/ }).click();
+    await expect(page.locator(".session-title")).toHaveText("Draft beta");
+    await expect(prompt).toHaveValue("");
+
+    // Write a different draft in the second session, then switch back to the first.
+    await prompt.fill("unfinished beta prompt");
+    await page.getByRole("button", { name: "Open sessions" }).click();
+    await sessionsNav.getByRole("button", { name: /Draft alpha/ }).click();
+    await expect(page.locator(".session-title")).toHaveText("Draft alpha");
+    await expect(prompt).toHaveValue("unfinished alpha prompt");
+
+    // Sending clears the first session's draft without affecting the second.
+    await prompt.press("Enter");
+    await expect(page.locator(".agent-reply").first()).toContainText("unfinished alpha prompt");
+    await expect(prompt).toHaveValue("");
+
+    // Returning to the second session restores its draft, and reloading keeps it too.
+    await page.getByRole("button", { name: "Open sessions" }).click();
+    await sessionsNav.getByRole("button", { name: /Draft beta/ }).click();
+    await expect(page.locator(".session-title")).toHaveText("Draft beta");
+    await expect(prompt).toHaveValue("unfinished beta prompt");
+
+    await page.reload();
+    await expect(page.locator(".session-title")).toHaveText("Draft beta");
+    await expect(prompt).toHaveValue("unfinished beta prompt");
+  } finally {
+    if (!first.child.killed) first.child.kill("SIGTERM");
+    if (!second.child.killed) second.child.kill("SIGTERM");
+  }
+});

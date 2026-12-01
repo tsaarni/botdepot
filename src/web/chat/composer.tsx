@@ -27,6 +27,7 @@ import {
 } from "../attachments.ts";
 import { type Candidate, completionAction, menuKey } from "../completion.ts";
 import { type CompletionTrigger, findTrigger, triggerKey } from "../completion-trigger.ts";
+import { composerDrafts } from "../composer-drafts.ts";
 import { placeConfigOptions } from "../config-placement.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
@@ -165,13 +166,15 @@ export const Composer = memo(function Composer({
   onSetConfig,
   onSetDefault,
 }: ComposerProps) {
-  const [draft, setDraft] = useState("");
-  const [attachments, setAttachments] = useState<PromptAttachment[]>([]);
+  const [draft, setDraft] = useState(() => composerDrafts.load(sessionId).text);
+  const [attachments, setAttachments] = useState<PromptAttachment[]>(
+    () => composerDrafts.load(sessionId).attachments,
+  );
   const [uploadingCount, setUploadingCount] = useState(0);
   const [attachError, setAttachError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   /** The caret's offset in the draft, for finding an `@` mention before it. */
-  const [caret, setCaret] = useState(0);
+  const [caret, setCaret] = useState(() => draft.length);
   const [historyCursor, setHistoryCursor] = useState<HistoryCursor>(null);
   /** The user's own draft, kept while ↑/↓ show history entries in its place. */
   const [stash, setStash] = useState("");
@@ -222,11 +225,13 @@ export const Composer = memo(function Composer({
     triggerKey(trigger),
     candidates.length,
     trigger?.kind === "mention" ? -1 : 0,
+    true,
   );
 
   /** Replace the draft programmatically; the caret goes to its end. */
   function updateDraft(text: string) {
     setDraft(text);
+    composerDrafts.saveText(sessionId, text);
     setCaret(text.length);
     setHistoryCursor(null);
   }
@@ -236,6 +241,7 @@ export const Composer = memo(function Composer({
     if (historyCursor === null) setStash(draft);
     const text = cursor === null ? stash : history[cursor];
     setDraft(text);
+    composerDrafts.saveText(sessionId, text);
     setCaret(text.length);
     // A recalled `/command` must not open the menu, so ↑/↓ keep stepping through history.
     if (cursor !== null) menu.dismiss(triggerKey(findTrigger(text, text.length)));
@@ -275,6 +281,7 @@ export const Composer = memo(function Composer({
     onSend(text, steer, nextAttachments, nextReferences);
     updateDraft("");
     setAttachments([]);
+    composerDrafts.clear(sessionId);
     onClearReferences();
     setAttachError(null);
     if (inputRef.current) inputRef.current.style.height = "auto";
@@ -314,7 +321,8 @@ export const Composer = memo(function Composer({
     for (const { file, mimeType } of accepted) {
       try {
         const uploaded = await uploadAttachment(sessionId, file, mimeType);
-        setAttachments((prev) => [...prev, uploaded]);
+        const next = composerDrafts.appendAttachment(sessionId, uploaded);
+        setAttachments(next);
       } catch (err) {
         setAttachError(err instanceof Error ? err.message : String(err));
       } finally {
@@ -442,7 +450,11 @@ export const Composer = memo(function Composer({
     onDequeue(qp.id);
     if (qp.text) updateDraft(draft.trim() ? `${qp.text}\n${draft}` : qp.text);
     if (qp.attachments?.length) {
-      setAttachments((prev) => [...(qp.attachments ?? []), ...prev]);
+      setAttachments((prev) => {
+        const next = [...(qp.attachments ?? []), ...prev];
+        composerDrafts.saveAttachments(sessionId, next);
+        return next;
+      });
     }
     if (qp.references?.length) {
       onRestoreReferences(qp.references);
@@ -454,7 +466,9 @@ export const Composer = memo(function Composer({
   }
 
   function handleChange(e: ChangeEvent<HTMLTextAreaElement>) {
-    setDraft(e.target.value);
+    const value = e.target.value;
+    setDraft(value);
+    composerDrafts.saveText(sessionId, value);
     setCaret(e.target.selectionStart);
     setHistoryCursor(null);
     syncTextareaHeight(e.target);
@@ -597,7 +611,11 @@ export const Composer = memo(function Composer({
                     aria-label={`Remove ${att.name}`}
                     title="Remove attachment"
                     onClick={() =>
-                      setAttachments((prev) => prev.filter((item) => item.id !== att.id))
+                      setAttachments((prev) => {
+                        const next = prev.filter((item) => item.id !== att.id);
+                        composerDrafts.saveAttachments(sessionId, next);
+                        return next;
+                      })
                     }
                     {...stylex.props(styles.attachmentRemove, focus.ring)}
                   >
