@@ -1176,7 +1176,7 @@ test("attaches images and documents via file picker and sends them to the agent"
   }
 });
 
-test("quitting an attached agent from the top bar confirms inline and ends the session", async ({
+test("quitting an attached agent from the top bar turns into delete for the stopped session", async ({
   page,
 }) => {
   const { url, child } = await attach(["--title", "Quit from top bar"]);
@@ -1196,6 +1196,18 @@ test("quitting an attached agent from the top bar confirms inline and ends the s
     await expect(page.getByText("The agent was terminated.")).toBeVisible();
     await exited;
     await expect(header.getByRole("button", { name: "Quit agent" })).toHaveCount(0);
+
+    // Once stopped, the top-bar control becomes Delete with inline confirmation.
+    const deleteBtn = header.getByRole("button", { name: "Delete session" });
+    await expect(deleteBtn).toBeVisible();
+    await deleteBtn.click();
+    await header.getByRole("button", { name: "Cancel" }).click();
+    await expect(deleteBtn).toBeVisible();
+
+    await deleteBtn.click();
+    await header.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByText("Quit from top bar")).toHaveCount(0);
   } finally {
     if (!child.killed) child.kill("SIGTERM");
   }

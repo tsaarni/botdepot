@@ -313,6 +313,10 @@ export function App() {
     if (activeId) terminateSession(activeId);
   }, [activeId, terminateSession]);
 
+  const handleDeleteActive = useCallback(() => {
+    if (activeId) handleDeleteSessions([activeId]);
+  }, [activeId, handleDeleteSessions]);
+
   const handleRespondPermission = useCallback(
     (requestId: string, optionId: string | null, scope?: PermissionScope) => {
       if (activeId) respondPermission(activeId, requestId, optionId, scope);
@@ -336,6 +340,7 @@ export function App() {
           session={active}
           onRename={handleRename}
           onTerminate={handleTerminate}
+          onDelete={handleDeleteActive}
         />
 
         {drawerOpen && (

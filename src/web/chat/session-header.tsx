@@ -50,6 +50,8 @@ export interface SessionHeaderProps {
   onRename: (title: string) => void;
   /** End the open session's live agent while keeping the transcript. */
   onTerminate?: () => void;
+  /** Delete the open stopped session. */
+  onDelete?: () => void;
 }
 
 function menuTooltip(
@@ -133,6 +135,7 @@ export const SessionHeader = memo(function SessionHeader({
   session,
   onRename,
   onTerminate,
+  onDelete,
 }: SessionHeaderProps) {
   const live = Boolean(session && session.status !== "ended" && session.status !== "error");
   const dotTone =
@@ -235,10 +238,27 @@ export const SessionHeader = memo(function SessionHeader({
         {session?.usage?.context && <ContextGauge usage={session.usage} />}
         {session && <StepsButton />}
         {session && live && onTerminate && (
-          <QuitAgentButton
-            key={session.id}
-            agentName={session.agentName ?? session.command}
-            onTerminate={onTerminate}
+          <HeaderConfirmButton
+            key={`${session.id}-quit`}
+            icon="terminate"
+            label="Quit agent"
+            title={`Quit ${session.agentName ?? session.command} (keeps transcript)`}
+            prompt={`Quit ${session.agentName ?? session.command}?`}
+            confirmLabel="Quit"
+            confirmClassName="header-quit-confirm"
+            onConfirm={onTerminate}
+          />
+        )}
+        {session && !live && onDelete && (
+          <HeaderConfirmButton
+            key={`${session.id}-delete`}
+            icon="trash"
+            label="Delete session"
+            title="Delete session"
+            prompt="Delete session?"
+            confirmLabel="Delete"
+            confirmClassName="header-delete-confirm"
+            onConfirm={onDelete}
           />
         )}
         <Button
@@ -256,29 +276,39 @@ export const SessionHeader = memo(function SessionHeader({
   );
 });
 
-/** Top-bar button to end the open session's live agent with inline confirmation. */
-function QuitAgentButton({
-  agentName,
-  onTerminate,
+/** Top-bar icon button with inline danger confirmation (used for quitting an agent or deleting a stopped session). */
+function HeaderConfirmButton({
+  icon,
+  label,
+  title,
+  prompt,
+  confirmLabel,
+  confirmClassName,
+  onConfirm,
 }: {
-  agentName: string;
-  onTerminate: () => void;
+  icon: "terminate" | "trash";
+  label: string;
+  title: string;
+  prompt: string;
+  confirmLabel: string;
+  confirmClassName: string;
+  onConfirm: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
 
   if (confirming) {
     return (
-      <span {...styled("header-quit-confirm", styles.quitConfirm)}>
-        <span {...stylex.props(styles.wideOnly)}>Quit {agentName}?</span>
+      <span {...styled(confirmClassName, styles.quitConfirm)}>
+        <span {...stylex.props(styles.wideOnly)}>{prompt}</span>
         <button
           type="button"
           onClick={() => {
             setConfirming(false);
-            onTerminate();
+            onConfirm();
           }}
           {...stylex.props(styles.quitConfirmDanger, focus.ring)}
         >
-          Quit
+          {confirmLabel}
         </button>
         <button
           type="button"
@@ -295,11 +325,11 @@ function QuitAgentButton({
     <Button
       variant="icon"
       size="small"
-      aria-label="Quit agent"
-      title={`Quit ${agentName} (keeps transcript)`}
+      aria-label={label}
+      title={title}
       onClick={() => setConfirming(true)}
     >
-      <AppIcon name="terminate" size={16} />
+      <AppIcon name={icon} size={16} />
     </Button>
   );
 }
