@@ -348,9 +348,7 @@ export function groupTimelineIntoTurns(items: TimelineItem[], isSessionBusy: boo
 
     if (isActive && !activeLabel) {
       const latest = steps[steps.length - 1];
-      if (latest?.kind === "tool_call") {
-        activeLabel = toolDisplayTitle(latest.toolCall);
-      } else if (latest?.kind === "agent_thought") {
+      if (latest?.kind === "agent_thought") {
         activeLabel = "Thinking…";
       } else if (latest?.kind === "agent_message" || finalMessage) {
         activeLabel = "Writing response…";

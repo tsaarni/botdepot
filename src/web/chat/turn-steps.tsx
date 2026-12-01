@@ -72,15 +72,16 @@ function Trace({
 
   return (
     <div {...stylex.props(styles.steps)}>
-      {segments.map((segment) => (
+      {segments.map((segment, index) => (
         <Segment
           key={segment.id}
           segment={segment}
+          isLast={index === segments.length - 1}
           openFailures={openFailures}
           openTools={openTools}
         />
       ))}
-      {turn.isActive && <LiveStatus turn={turn} />}
+      {turn.isActive && segments.length === 0 && <LiveStatus turn={turn} />}
     </div>
   );
 }
@@ -118,17 +119,19 @@ function useNow(live: boolean): number {
 
 const Segment = memo(function Segment({
   segment,
+  isLast,
   openFailures,
   openTools,
 }: {
   segment: StepSegment;
+  isLast: boolean;
   openFailures: boolean;
   openTools: boolean;
 }) {
   const { lead, tools } = segment;
   const marker = lead?.kind === "agent_message" ? "narration" : lead ? "thought" : "tools";
   return (
-    <div {...stylex.props(styles.segment)}>
+    <div {...stylex.props(styles.segment, !isLast && styles.segmentConnector)}>
       <Marker kind={marker} />
       <div {...stylex.props(styles.segmentBody)}>
         {lead?.kind === "agent_thought" && <Thought text={lead.text.trim()} />}
@@ -218,6 +221,7 @@ function ToolRun({
   const running = tools.find(
     (t) => t.toolCall.status === "in_progress" || t.toolCall.status === "pending",
   );
+  const now = useNow(Boolean(running));
   const failedCount = tools.filter((t) => t.toolCall.status === "failed").length;
   const [userExpanded, setUserExpanded] = useState<boolean | null>(null);
   const expanded = userExpanded ?? (openTools || (openFailures && failedCount > 0));
@@ -228,7 +232,12 @@ function ToolRun({
     : tools.length === 1
       ? toolDisplayTitle(tools[0].toolCall)
       : summarizeToolCalls(tools);
-  const elapsedMs = running ? undefined : toolCallsElapsedMs(tools);
+  const runStart = tools[0]?.toolCall.startedAt ?? running?.toolCall.startedAt;
+  const elapsedMs = running
+    ? runStart !== undefined
+      ? Math.max(0, now - runStart)
+      : undefined
+    : toolCallsElapsedMs(tools);
   const elapsed = elapsedMs !== undefined && elapsedMs >= 1000 ? formatDuration(elapsedMs) : "";
 
   return (
@@ -301,7 +310,7 @@ const ToolGroup = memo(function ToolGroup({
   );
 });
 
-/** What the running turn is doing now and how long it has run. */
+/** Shown at the start of a running turn before the first thought, narration, or tool arrives. */
 function LiveStatus({ turn }: { turn: Turn }) {
   const now = useNow(true);
 
@@ -332,21 +341,11 @@ const RAIL_INDENT = `calc(${space.lg} + ${space.sm})`;
 const styles = stylex.create({
   /** The work trace hangs on a thin rail, so it reads apart from the reply below it. */
   steps: {
-    position: "relative",
     display: "flex",
     flexDirection: "column",
     gap: space.md,
     /** Extra space before the reply, so the trace's end is plain. */
     marginBlockEnd: space.sm,
-    "::before": {
-      content: '""',
-      position: "absolute",
-      insetBlockStart: space.sm,
-      insetBlockEnd: space.sm,
-      insetInlineStart: `calc(${space.sm} - 0.5px)`,
-      width: 1,
-      backgroundColor: theme.border,
-    },
   },
   segment: {
     position: "relative",
@@ -354,6 +353,18 @@ const styles = stylex.create({
     gridTemplateColumns: `${space.lg} minmax(0, 1fr)`,
     columnGap: space.sm,
     alignItems: "start",
+  },
+  /** Connects this segment's marker to the next segment's marker, so the rail ends on the last dot. */
+  segmentConnector: {
+    "::before": {
+      content: '""',
+      position: "absolute",
+      insetBlockStart: space.sm,
+      insetBlockEnd: `calc(-1 * (${space.md} + ${space.sm}))`,
+      insetInlineStart: `calc(${space.sm} - 0.5px)`,
+      width: 1,
+      backgroundColor: theme.border,
+    },
   },
   segmentBody: {
     display: "flex",
@@ -363,6 +374,7 @@ const styles = stylex.create({
   },
   /** As tall as the first line of a thought or narration, so the marker sits on it. */
   markerSlot: {
+    position: "relative",
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
