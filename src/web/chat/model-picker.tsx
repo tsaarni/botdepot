@@ -19,15 +19,20 @@ export interface ModelPickerProps {
   model: ConfigOption;
   /** Options that configure the model, shown below the list (`placeConfigOptions`). */
   settings: ConfigOption[];
+  /** Saved default values for the active agent, by config option id. */
+  configDefaults?: Record<string, string>;
   disabled?: boolean;
   onSetConfig: (configId: string, value: string) => void;
+  onSetDefault?: (configId: string, value: string | null) => void;
 }
 
 export const ModelPicker = memo(function ModelPicker({
   model,
   settings,
+  configDefaults,
   disabled = false,
   onSetConfig,
+  onSetDefault,
 }: ModelPickerProps) {
   const [open, setOpen] = useState(false);
   const [hint, setHint] = useState<string | undefined>();
@@ -70,14 +75,22 @@ export const ModelPicker = memo(function ModelPicker({
       />
       {open && !disabled && (
         <PickerPopover name="model-menu" label={model.name} placement="above-start">
-          <OptionList option={model} onPick={pickModel} onDescribe={setHint} />
+          <OptionList
+            option={model}
+            defaultValue={configDefaults?.[model.id]}
+            onPick={pickModel}
+            onToggleDefault={onSetDefault ? (v) => onSetDefault(model.id, v) : undefined}
+            onDescribe={setHint}
+          />
           {settings.length > 0 && (
             <div {...styled("model-settings", styles.settings)}>
               {settings.map((opt) => (
                 <SettingRow
                   key={opt.id}
                   option={opt}
+                  defaultValue={configDefaults?.[opt.id]}
                   onPick={(value) => onSetConfig(opt.id, value)}
+                  onToggleDefault={onSetDefault ? (v) => onSetDefault(opt.id, v) : undefined}
                   onDescribe={setHint}
                 />
               ))}

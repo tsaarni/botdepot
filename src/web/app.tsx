@@ -95,6 +95,7 @@ export function App() {
     rewindPrompt,
     renameSession,
     setConfig,
+    setConfigDefault,
     respondPermission,
     deleteSessions,
     clearEndedSessions,
@@ -299,6 +300,17 @@ export function App() {
     [activeId, setConfig],
   );
 
+  const handleSetConfigDefault = useCallback(
+    (configId: string, value: string | null) => {
+      if (activeId) setConfigDefault(activeId, configId, value);
+    },
+    [activeId, setConfigDefault],
+  );
+
+  const handleTerminate = useCallback(() => {
+    if (activeId) terminateSession(activeId);
+  }, [activeId, terminateSession]);
+
   const handleRespondPermission = useCallback(
     (requestId: string, optionId: string | null, scope?: PermissionScope) => {
       if (activeId) respondPermission(activeId, requestId, optionId, scope);
@@ -321,6 +333,7 @@ export function App() {
           connected={connected}
           session={active}
           onRename={handleRename}
+          onTerminate={handleTerminate}
         />
 
         {drawerOpen && (
@@ -398,6 +411,7 @@ export function App() {
                       status={active.status}
                       awaitingAgent={Boolean(active.awaitingAgent)}
                       configOptions={active.configOptions}
+                      configDefaults={active.configDefaults}
                       commands={active.availableCommands}
                       continueCommand={continueCommand(active)}
                       displayCwd={active.displayCwd}
@@ -416,6 +430,7 @@ export function App() {
                       onDequeue={handleDequeue}
                       onCancel={handleCancel}
                       onSetConfig={handleSetConfig}
+                      onSetDefault={handleSetConfigDefault}
                     />
                   </>
                 )}

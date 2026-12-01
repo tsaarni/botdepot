@@ -330,12 +330,30 @@ export class Session {
     return this.localFiles ?? null;
   }
 
+  /** Explicit default config values saved for the attached agent. */
+  configDefaults(): Record<string, string> {
+    return this.adapter && this.agentPreferences
+      ? this.agentPreferences.get(this.adapter.agentId)
+      : {};
+  }
+
+  /** Stable agent identity while attached (`AgentAdapter.agentId`). */
+  agentId(): string | undefined {
+    return this.adapter?.agentId;
+  }
+
+  /** Broadcast the agent's current saved defaults to subscribed UI clients. */
+  syncConfigDefaults(): void {
+    this.emitPatch({ configDefaults: this.configDefaults() });
+  }
+
   data(): SessionData {
     return {
       ...this.info(),
       items: this.items,
       artifacts: this.listArtifacts(),
       configOptions: this.configOptions,
+      configDefaults: this.configDefaults(),
       availableCommands: this.listCommands(),
       usage: this.usage,
       queuedPrompts: this.queuedPrompts,
@@ -567,7 +585,11 @@ export class Session {
       this.configValues = this.agentPreferences.get(adapter.agentId);
     }
     this.recordAcpSession();
-    this.emitPatch({ configOptions: this.configOptions, availableCommands: this.listCommands() });
+    this.emitPatch({
+      configOptions: this.configOptions,
+      configDefaults: this.configDefaults(),
+      availableCommands: this.listCommands(),
+    });
     this.turnActive = true;
     if (adapter.restore?.kind === "restored") {
       this.pushNotice("info", "Continued the agent's earlier conversation.");
@@ -1012,13 +1034,24 @@ export class Session {
     await this.adapter.cancel();
   }
 
-  /** Set a config option the user picked, and remember the pick for the agent's next sessions. */
+  /** Set a config option the user picked for this session. */
   async setConfigOption(configId: string, value: string): Promise<void> {
     const adapter = this.adapter;
     if (!adapter) return;
     await adapter.setConfigOption(configId, value);
-    if (this.configOptions.find((o) => o.id === configId)?.currentValue !== value) return;
-    this.agentPreferences?.remember(adapter.agentId, configId, this.configOptions);
+  }
+
+  /** Pin (`value`) or clear (`null`) a default config value for this session's agent. */
+  setConfigDefault(configId: string, value: string | null): string | undefined {
+    const adapter = this.adapter;
+    if (!adapter || !this.agentPreferences) return undefined;
+    if (value !== null) {
+      const option = this.configOptions.find((o) => o.id === configId);
+      if (!option?.options.some((c) => c.value === value)) return undefined;
+    }
+    this.agentPreferences.setDefault(adapter.agentId, configId, value);
+    this.syncConfigDefaults();
+    return adapter.agentId;
   }
 
   /**

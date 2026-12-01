@@ -12,7 +12,6 @@ import {
   space,
   theme,
 } from "../style/theme.stylex.ts";
-import { AppIcon } from "./app-icon.tsx";
 
 export interface SegmentedProps {
   value: string;
@@ -40,7 +39,6 @@ export function Segmented({ value, choices, onPick, labelledBy, describedBy }: S
             onClick={() => onPick(choice.value)}
             {...stylex.props(styles.segment, focus.ring, selected && styles.selected)}
           >
-            {selected && <AppIcon name="check" size={12} />}
             {choice.name}
           </button>
         );
@@ -60,16 +58,16 @@ const styles = stylex.create({
     paddingInline: space.xxs,
     borderWidth: 1,
     borderStyle: "solid",
-    borderColor: theme.borderControl,
+    borderColor: theme.border,
     borderRadius: radius.md,
     backgroundColor: theme.canvas,
   },
   segment: {
     display: "inline-flex",
     alignItems: "center",
-    gap: space.xs,
-    paddingBlock: space.xs,
-    paddingInline: space.md,
+    justifyContent: "center",
+    paddingBlock: space.xxs,
+    paddingInline: space.sm,
     borderWidth: 0,
     borderRadius: radius.sm,
     backgroundColor: { default: "transparent", ":hover": theme.surfaceHover },
@@ -84,7 +82,7 @@ const styles = stylex.create({
     transitionDuration: duration.fast,
   },
   selected: {
-    backgroundColor: { default: theme.accentSurface, ":hover": theme.accentSurface },
-    color: { default: theme.accentStrong, ":hover": theme.accentStrong },
+    backgroundColor: { default: theme.surfaceHover, ":hover": theme.surfaceHover },
+    color: { default: theme.text, ":hover": theme.text },
   },
 });

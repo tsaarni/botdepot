@@ -12,14 +12,19 @@ import { PickerTrigger } from "./picker-trigger.tsx";
 
 export interface ModePickerProps {
   option: ConfigOption;
+  /** Saved default value for this option on the active agent, if any. */
+  defaultValue?: string;
   disabled?: boolean;
   onSetConfig: (configId: string, value: string) => void;
+  onSetDefault?: (configId: string, value: string | null) => void;
 }
 
 export const ModePicker = memo(function ModePicker({
   option,
+  defaultValue,
   disabled = false,
   onSetConfig,
+  onSetDefault,
 }: ModePickerProps) {
   const [open, setOpen] = useState(false);
   const [hint, setHint] = useState<string | undefined>();
@@ -56,10 +61,12 @@ export const ModePicker = memo(function ModePicker({
         <PickerPopover name="mode-menu" label={option.name} placement="above-start">
           <OptionList
             option={option}
+            defaultValue={defaultValue}
             onPick={(value) => {
               onSetConfig(option.id, value);
               close(true);
             }}
+            onToggleDefault={onSetDefault ? (v) => onSetDefault(option.id, v) : undefined}
             onDescribe={setHint}
           />
           {hasDescriptions && <DescriptionFooter text={hint ?? currentDescription} />}

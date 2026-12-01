@@ -257,7 +257,12 @@ const TurnView = memo(function TurnView({
   return (
     <section
       data-turn-id={turn.id}
-      {...styled("turn", styles.turn, !isFirst && styles.turnDivided)}
+      {...styled(
+        "turn",
+        styles.turn,
+        !turn.isActive && styles.turnSettled,
+        !isFirst && styles.turnDivided,
+      )}
     >
       {prompt && (
         <article
@@ -423,6 +428,8 @@ const styles = stylex.create({
     alignItems: "stretch",
     gap: space.md,
     minWidth: 0,
+  },
+  turnSettled: {
     contentVisibility: "auto",
     containIntrinsicSize: "auto 200px",
   },

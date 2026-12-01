@@ -21,12 +21,22 @@ import {
 
 export interface OptionListProps {
   option: ConfigOption;
+  /** Saved default value for this option on the active agent, if any. */
+  defaultValue?: string;
   onPick: (value: string) => void;
+  /** Pin (`value`) or clear (`null`) the saved default for this option. */
+  onToggleDefault?: (value: string | null) => void;
   /** The description of the choice under the pointer or the keyboard, or `undefined` for none. */
   onDescribe: (text: string | undefined) => void;
 }
 
-export function OptionList({ option, onPick, onDescribe }: OptionListProps) {
+export function OptionList({
+  option,
+  defaultValue,
+  onPick,
+  onToggleDefault,
+  onDescribe,
+}: OptionListProps) {
   const id = useId();
   const searchable = option.options.length > SEARCH_THRESHOLD;
   const [query, setQuery] = useState("");
@@ -106,9 +116,11 @@ export function OptionList({ option, onPick, onDescribe }: OptionListProps) {
           index={index}
           choice={choice}
           current={choice.value === option.currentValue}
+          isDefault={choice.value === defaultValue}
           active={index === active}
           onHover={activate}
           onPick={onPick}
+          onToggleDefault={onToggleDefault}
         />
       );
     });
@@ -152,7 +164,10 @@ export function OptionList({ option, onPick, onDescribe }: OptionListProps) {
           />
         </div>
       ) : (
-        <div {...stylex.props(styles.heading)}>{option.name}</div>
+        <div {...stylex.props(styles.headingRow)}>
+          <div {...stylex.props(styles.heading)}>{option.name}</div>
+          {onToggleDefault && <span {...stylex.props(styles.headingHint)}>Pin to set default</span>}
+        </div>
       )}
       <div
         ref={listRef}
@@ -176,13 +191,26 @@ interface ChoiceRowProps {
   choice: ConfigOptionChoice;
   /** The option's current value. */
   current: boolean;
+  /** Saved as the default for new sessions of this agent. */
+  isDefault: boolean;
   /** Under the pointer or the keyboard. */
   active: boolean;
   onHover: (index: number) => void;
   onPick: (value: string) => void;
+  onToggleDefault?: (value: string | null) => void;
 }
 
-function ChoiceRow({ id, index, choice, current, active, onHover, onPick }: ChoiceRowProps) {
+function ChoiceRow({
+  id,
+  index,
+  choice,
+  current,
+  isDefault,
+  active,
+  onHover,
+  onPick,
+  onToggleDefault,
+}: ChoiceRowProps) {
   const descriptionId = `${id}-description`;
   return (
     <div
@@ -202,6 +230,36 @@ function ChoiceRow({ id, index, choice, current, active, onHover, onPick }: Choi
         {current && <AppIcon name="check" />}
       </span>
       <span {...stylex.props(styles.name)}>{choice.name}</span>
+      {(isDefault || onToggleDefault) && (
+        <span {...stylex.props(styles.pinArea)}>
+          {isDefault && <span {...stylex.props(styles.defaultTag)}>default</span>}
+          {onToggleDefault && (
+            <button
+              type="button"
+              aria-label={
+                isDefault ? `Unpin ${choice.name} as default` : `Pin ${choice.name} as default`
+              }
+              aria-pressed={isDefault}
+              title={isDefault ? "Clear saved default" : "Pin as default for new sessions"}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleDefault(isDefault ? null : choice.value);
+              }}
+              {...stylex.props(
+                styles.pinButton,
+                (isDefault || active) && styles.pinVisible,
+                isDefault && styles.pinActive,
+              )}
+            >
+              <AppIcon name="pin" size={12} />
+            </button>
+          )}
+        </span>
+      )}
       {choice.description && (
         <span id={descriptionId} hidden>
           {choice.description}
@@ -219,16 +277,29 @@ const styles = stylex.create({
     flexShrink: 1,
     minHeight: 0,
   },
-  heading: {
+  headingRow: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space.sm,
     paddingBlock: `${space.xs} ${space.sm}`,
     paddingInlineStart: `calc(${space.sm} + ${space.md} + ${space.sm})`,
     paddingInlineEnd: space.sm,
+  },
+  heading: {
     color: theme.textMuted,
     fontSize: fontSize.xs,
     fontWeight: fontWeight.semibold,
     letterSpacing: letterSpacing.caps,
     lineHeight: lineHeight.tight,
     textTransform: "uppercase",
+  },
+  headingHint: {
+    color: theme.textMuted,
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.regular,
+    lineHeight: lineHeight.tight,
+    opacity: 0.75,
   },
   search: {
     display: "flex",
@@ -311,11 +382,47 @@ const styles = stylex.create({
     flexShrink: 0,
   },
   name: {
+    flexGrow: 1,
     minWidth: 0,
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
     fontWeight: fontWeight.medium,
+  },
+  pinArea: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.xs,
+    flexShrink: 0,
+  },
+  defaultTag: {
+    color: theme.textMuted,
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.regular,
+    lineHeight: lineHeight.tight,
+  },
+  pinButton: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: 22,
+    height: 22,
+    paddingBlock: 0,
+    paddingInline: 0,
+    borderWidth: 0,
+    borderRadius: radius.sm,
+    backgroundColor: { default: "transparent", ":hover": theme.surface },
+    color: { default: theme.textMuted, ":hover": theme.text },
+    cursor: "pointer",
+    opacity: { default: 0, ":focus-visible": 1 },
+    transitionProperty: "opacity, background-color, color",
+    transitionDuration: duration.fast,
+  },
+  pinVisible: {
+    opacity: 1,
+  },
+  pinActive: {
+    color: { default: theme.accentStrong, ":hover": theme.accentStrong },
   },
   empty: {
     paddingBlock: space.sm,

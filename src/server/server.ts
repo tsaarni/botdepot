@@ -949,6 +949,18 @@ export class Server {
           if (session) void session.setConfigOption(msg.configId, msg.value);
           return;
         }
+        case "config.default": {
+          const session = this.sessions.get(msg.sessionId);
+          const agentId = session?.setConfigDefault(msg.configId, msg.value);
+          if (agentId) {
+            for (const other of this.sessions.values()) {
+              if (other !== session && other.agentId() === agentId) {
+                other.syncConfigDefaults();
+              }
+            }
+          }
+          return;
+        }
         case "permission.respond": {
           const session = this.sessions.get(msg.sessionId);
           if (session) session.respondToPermission(msg.requestId, msg.optionId, msg.scope);

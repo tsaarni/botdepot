@@ -375,6 +375,7 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
     items: [...itemsById.values()],
     artifacts: loadSessionArtifacts(header.id),
     configOptions: [],
+    configDefaults: {},
     availableCommands: [],
     queuedPrompts: [],
     permissionRequests: [],

@@ -27,15 +27,20 @@ const PLACEHOLDER = "Point at a choice to see what it does.";
 
 export interface SessionSettingsProps {
   options: ConfigOption[];
+  /** Saved default values for the active agent, by config option id. */
+  configDefaults?: Record<string, string>;
   /** The session has ended. */
   disabled: boolean;
   onSetConfig: (configId: string, value: string) => void;
+  onSetDefault?: (configId: string, value: string | null) => void;
 }
 
 export const SessionSettings = memo(function SessionSettings({
   options,
+  configDefaults,
   disabled,
   onSetConfig,
+  onSetDefault,
 }: SessionSettingsProps) {
   const [open, setOpen] = useState(false);
   const [hint, setHint] = useState<string | undefined>();
@@ -78,7 +83,9 @@ export const SessionSettings = memo(function SessionSettings({
               <SettingRow
                 key={opt.id}
                 option={opt}
+                defaultValue={configDefaults?.[opt.id]}
                 onPick={(value) => onSetConfig(opt.id, value)}
+                onToggleDefault={onSetDefault ? (v) => onSetDefault(opt.id, v) : undefined}
                 onDescribe={setHint}
               />
             ))}

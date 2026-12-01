@@ -74,6 +74,8 @@ export interface ComposerProps {
   /** A copy that no agent has been attached to yet; its command attaches the first one. */
   awaitingAgent: boolean;
   configOptions: ConfigOption[];
+  /** Explicit default values saved for this session's agent, by config option id. */
+  configDefaults?: Record<string, string>;
   /** Slash commands offered in the completion menu while the draft is a single `/word`. */
   commands: AvailableCommand[];
   queuedPrompts: QueuedPrompt[];
@@ -101,6 +103,8 @@ export interface ComposerProps {
   onExpand?: () => void;
   onCancel: () => void;
   onSetConfig: (configId: string, value: string) => void;
+  /** Pin (`value`) or clear (`null`) a saved default for this session's agent. */
+  onSetDefault?: (configId: string, value: string | null) => void;
 }
 
 const MAX_TEXTAREA_HEIGHT = 200;
@@ -124,6 +128,7 @@ export const Composer = memo(function Composer({
   status,
   awaitingAgent,
   configOptions,
+  configDefaults,
   commands,
   queuedPrompts,
   history,
@@ -140,6 +145,7 @@ export const Composer = memo(function Composer({
   onExpand,
   onCancel,
   onSetConfig,
+  onSetDefault,
 }: ComposerProps) {
   const [draft, setDraft] = useState("");
   const [attachments, setAttachments] = useState<PromptAttachment[]>([]);
@@ -574,7 +580,7 @@ export const Composer = memo(function Composer({
           ) : (
             <div {...stylex.props(styles.editor, compact && styles.editorCompact)}>
               <div {...stylex.props(styles.inputRow, compact && styles.inputRowCompact)}>
-                {status !== "idle" && (
+                {status !== "idle" && status !== "running" && (
                   <span {...stylex.props(styles.statusIcon, compact && styles.statusIconCompact)}>
                     <SessionStatusIcon status={status} decorative />
                   </span>
@@ -616,18 +622,28 @@ export const Composer = memo(function Composer({
                       <ModelPicker
                         model={model}
                         settings={modelSettings}
+                        configDefaults={configDefaults}
                         disabled={isEnded}
                         onSetConfig={onSetConfig}
+                        onSetDefault={onSetDefault}
                       />
                     )}
                     {mode && (
-                      <ModePicker option={mode} disabled={isEnded} onSetConfig={onSetConfig} />
+                      <ModePicker
+                        option={mode}
+                        defaultValue={configDefaults?.[mode.id]}
+                        disabled={isEnded}
+                        onSetConfig={onSetConfig}
+                        onSetDefault={onSetDefault}
+                      />
                     )}
                     {sessionSettings.length > 0 && (
                       <SessionSettings
                         options={sessionSettings}
+                        configDefaults={configDefaults}
                         disabled={isEnded}
                         onSetConfig={onSetConfig}
+                        onSetDefault={onSetDefault}
                       />
                     )}
                   </div>

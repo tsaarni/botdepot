@@ -851,20 +851,31 @@ describe("Session agent preferences", () => {
   }
 
   it(
-    "starts a new session with the values the user last picked for the same agent",
+    "applies explicitly pinned defaults to new sessions of the same agent without auto-saving picks",
     withStateDir(async () => {
       const file = path.join(process.env.BOTDEPOT_STATE_DIR ?? "", "agent-preferences.json");
       const first = await start("p1", "claude", new AgentPreferences(file));
-      await first.session.setConfigOption("effort", "high");
+
+      // Changing a config option for the current session does not overwrite saved defaults.
       await first.session.setConfigOption("model", "pro");
-      assert.deepEqual(new AgentPreferences(file).get("claude"), { effort: "low", model: "pro" });
       await first.session.setConfigOption("effort", "high");
+      assert.deepEqual(new AgentPreferences(file).get("claude"), {});
+
+      // Explicitly pinning defaults saves them for future sessions of the same agent.
+      first.session.setConfigDefault("model", "pro");
+      first.session.setConfigDefault("effort", "high");
+      assert.deepEqual(new AgentPreferences(file).get("claude"), { model: "pro", effort: "high" });
+      assert.deepEqual(first.session.configDefaults(), { model: "pro", effort: "high" });
 
       const preferences = new AgentPreferences(file);
       const second = await start("p2", "claude", preferences);
       assert.deepEqual(second.set, ["model=pro", "effort=high"]);
       const other = await start("p3", "kiro", preferences);
       assert.deepEqual(other.set, []);
+
+      // Unpinning clears the saved default.
+      second.session.setConfigDefault("effort", null);
+      assert.deepEqual(new AgentPreferences(file).get("claude"), { model: "pro" });
     }),
   );
 });

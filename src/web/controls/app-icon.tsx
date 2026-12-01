@@ -46,6 +46,7 @@ import Sessions from "~icons/lucide/panel-left";
 import SessionsClose from "~icons/lucide/panel-left-close";
 import Attach from "~icons/lucide/paperclip";
 import Edit from "~icons/lucide/pencil";
+import Pin from "~icons/lucide/pin";
 import Launch from "~icons/lucide/play";
 import Plug from "~icons/lucide/plug";
 import Add from "~icons/lucide/plus";
@@ -112,6 +113,7 @@ const appIcons = {
   page: Page,
   pending: Pending,
   permission: Permission,
+  pin: Pin,
   preferences: Preferences,
   plug: Plug,
   previous: Previous,

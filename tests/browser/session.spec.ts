@@ -1175,3 +1175,56 @@ test("attaches images and documents via file picker and sends them to the agent"
     if (!child.killed) child.kill("SIGTERM");
   }
 });
+
+test("quitting an attached agent from the top bar confirms inline and ends the session", async ({
+  page,
+}) => {
+  const { url, child } = await attach(["--title", "Quit from top bar"]);
+  try {
+    await page.goto(url);
+    const header = page.locator("header.masthead");
+    await expect(header.getByRole("button", { name: "Quit agent" })).toBeVisible();
+
+    await header.getByRole("button", { name: "Quit agent" }).click();
+    await expect(header.getByRole("button", { name: "Cancel" })).toBeVisible();
+    await header.getByRole("button", { name: "Cancel" }).click();
+    await expect(header.getByRole("button", { name: "Quit agent" })).toBeVisible();
+
+    const exited = new Promise((resolve) => child.once("exit", resolve));
+    await header.getByRole("button", { name: "Quit agent" }).click();
+    await header.getByRole("button", { name: "Quit", exact: true }).click();
+    await expect(page.getByText("The agent was terminated.")).toBeVisible();
+    await exited;
+    await expect(header.getByRole("button", { name: "Quit agent" })).toHaveCount(0);
+  } finally {
+    if (!child.killed) child.kill("SIGTERM");
+  }
+});
+
+test("pinning a default model applies to new sessions without auto-saving unpinned picks", async ({
+  page,
+}) => {
+  const agentFlags = ["--set", 'agentInfo.name="pin-default-test-agent"'];
+  const first = await attach(["--title", "Pin first"], agentFlags);
+  let second: Awaited<ReturnType<typeof attach>> | undefined;
+  try {
+    await page.goto(first.url);
+    await page.getByRole("combobox", { name: "Prompt" }).click();
+
+    // Pin Realistic as the default, then switch this session to Slow without pinning it.
+    await page.locator(".model-trigger").click();
+    const menu = page.locator(".model-menu");
+    await menu.getByRole("button", { name: "Pin Realistic as default" }).click();
+    await expect(menu.getByRole("button", { name: "Unpin Realistic as default" })).toBeVisible();
+    await menu.getByRole("option", { name: /Slow/ }).click();
+
+    // A new session of the same agent should start on the pinned default (Realistic), not Slow.
+    second = await attach(["--title", "Pin second"], agentFlags);
+    await page.goto(second.url);
+    await page.getByRole("combobox", { name: "Prompt" }).click();
+    await expect(page.locator(".model-trigger")).toContainText("Realistic");
+  } finally {
+    if (!first.child.killed) first.child.kill("SIGTERM");
+    if (second && !second.child.killed) second.child.kill("SIGTERM");
+  }
+});

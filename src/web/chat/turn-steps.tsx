@@ -331,7 +331,9 @@ function LiveStatus({ turn }: { turn: Turn }) {
     <div role="status" {...stylex.props(styles.segment)}>
       <Marker kind="live" />
       <div {...stylex.props(styles.live)}>
-        <span {...stylex.props(styles.summaryText, styles.summaryActive)}>{label}</span>
+        <span {...stylex.props(styles.summaryText, styles.summaryActive, styles.liveShimmer)}>
+          {label}
+        </span>
         {elapsed && <span {...stylex.props(styles.meta)}>{elapsed}</span>}
       </div>
     </div>
@@ -339,7 +341,21 @@ function LiveStatus({ turn }: { turn: Turn }) {
 }
 
 const pulse = stylex.keyframes({
-  "50%": { opacity: 0.35 },
+  "0%, 100%": {
+    transform: "scale(0.85)",
+    opacity: 0.55,
+    boxShadow: `0 0 0 0px color-mix(in srgb, ${theme.accent} 45%, transparent)`,
+  },
+  "50%": {
+    transform: "scale(1.12)",
+    opacity: 1,
+    boxShadow: `0 0 0 4px color-mix(in srgb, ${theme.accent} 24%, transparent), 0 0 10px color-mix(in srgb, ${theme.accent} 65%, transparent)`,
+  },
+});
+
+const shimmer = stylex.keyframes({
+  "0%": { backgroundPosition: "100% 0" },
+  "100%": { backgroundPosition: "0% 0" },
 });
 
 /** The rail's marker column plus the gap to the text: the indent of everything on the rail. */
@@ -417,11 +433,11 @@ const styles = stylex.create({
   },
   liveDot: {
     animationName: pulse,
-    animationDuration: duration.live,
+    animationDuration: "1.8s",
     animationTimingFunction: "ease-in-out",
     animationIterationCount: "infinite",
-    width: space.sm,
-    height: space.sm,
+    width: 7,
+    height: 7,
     borderRadius: radius.full,
     backgroundColor: theme.accent,
     flexShrink: 0,
@@ -444,6 +460,18 @@ const styles = stylex.create({
   summaryActive: {
     color: theme.textBody,
     fontWeight: fontWeight.medium,
+  },
+  liveShimmer: {
+    color: "transparent",
+    backgroundImage: `linear-gradient(90deg, color-mix(in srgb, ${theme.textMuted} 78%, ${theme.canvas}) 0%, color-mix(in srgb, ${theme.textMuted} 78%, ${theme.canvas}) 40%, ${theme.text} 48%, ${theme.accentStrong} 53%, color-mix(in srgb, ${theme.textMuted} 78%, ${theme.canvas}) 60%, color-mix(in srgb, ${theme.textMuted} 78%, ${theme.canvas}) 100%)`,
+    backgroundSize: "300% 100%",
+    backgroundRepeat: "no-repeat",
+    backgroundClip: "text",
+    WebkitBackgroundClip: "text",
+    animationName: shimmer,
+    animationDuration: "2s",
+    animationTimingFunction: "linear",
+    animationIterationCount: "infinite",
   },
   meta: {
     color: theme.textMuted,

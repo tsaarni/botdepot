@@ -274,6 +274,8 @@ export interface QueuedPrompt {
 
 export interface SessionLiveState {
   configOptions: ConfigOption[];
+  /** Explicit default values saved for this session's agent, by config option id. */
+  configDefaults: Record<string, string>;
   availableCommands: AvailableCommand[];
   usage?: UsageInfo;
   queuedPrompts: QueuedPrompt[];
@@ -368,6 +370,8 @@ export type UiToServerMessage =
   /** Rewind to the reply before the prompt `itemId`: drop that prompt and everything after it. */
   | { type: "prompt.rewind"; sessionId: string; itemId: string }
   | { type: "config.set"; sessionId: string; configId: string; value: string }
+  /** Pin (`value`) or unpin (`null`) a default config value for this session's agent. */
+  | { type: "config.default"; sessionId: string; configId: string; value: string | null }
   | {
       type: "permission.respond";
       sessionId: string;

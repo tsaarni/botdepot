@@ -270,6 +270,11 @@ export function useSessions(selectedSessionId: string | null) {
       send({ type: "config.set", sessionId, configId, value }),
     [send],
   );
+  const setConfigDefault = useCallback(
+    (sessionId: string, configId: string, value: string | null) =>
+      send({ type: "config.default", sessionId, configId, value }),
+    [send],
+  );
   const respondPermission = useCallback(
     (sessionId: string, requestId: string, optionId: string | null, scope?: PermissionScope) =>
       send({
@@ -345,6 +350,7 @@ export function useSessions(selectedSessionId: string | null) {
     renameSession,
     copySession,
     setConfig,
+    setConfigDefault,
     respondPermission,
     deleteSessions,
     clearEndedSessions,

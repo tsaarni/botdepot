@@ -40,11 +40,16 @@ export interface SessionHeaderProps {
   onJumpToSession: (id: string) => void;
   connected: boolean;
   session:
-    | Pick<SessionData, "title" | "agentName" | "command" | "cwd" | "displayCwd" | "usage">
+    | Pick<
+        SessionData,
+        "id" | "status" | "title" | "agentName" | "command" | "cwd" | "displayCwd" | "usage"
+      >
     | null
     | undefined;
   /** Name the open session. */
   onRename: (title: string) => void;
+  /** End the open session's live agent while keeping the transcript. */
+  onTerminate?: () => void;
 }
 
 function menuTooltip(
@@ -127,7 +132,9 @@ export const SessionHeader = memo(function SessionHeader({
   connected,
   session,
   onRename,
+  onTerminate,
 }: SessionHeaderProps) {
+  const live = Boolean(session && session.status !== "ended" && session.status !== "error");
   const dotTone =
     !drawerOpen && attention.permissionCount > 0
       ? "warning"
@@ -227,6 +234,13 @@ export const SessionHeader = memo(function SessionHeader({
         {session?.usage?.cost && <CostChip cost={session.usage.cost} />}
         {session?.usage?.context && <ContextGauge usage={session.usage} />}
         {session && <StepsButton />}
+        {session && live && onTerminate && (
+          <QuitAgentButton
+            key={session.id}
+            agentName={session.agentName ?? session.command}
+            onTerminate={onTerminate}
+          />
+        )}
         <Button
           variant="icon"
           size="small"
@@ -241,6 +255,54 @@ export const SessionHeader = memo(function SessionHeader({
     </header>
   );
 });
+
+/** Top-bar button to end the open session's live agent with inline confirmation. */
+function QuitAgentButton({
+  agentName,
+  onTerminate,
+}: {
+  agentName: string;
+  onTerminate: () => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+
+  if (confirming) {
+    return (
+      <span {...styled("header-quit-confirm", styles.quitConfirm)}>
+        <span {...stylex.props(styles.wideOnly)}>Quit {agentName}?</span>
+        <button
+          type="button"
+          onClick={() => {
+            setConfirming(false);
+            onTerminate();
+          }}
+          {...stylex.props(styles.quitConfirmDanger, focus.ring)}
+        >
+          Quit
+        </button>
+        <button
+          type="button"
+          onClick={() => setConfirming(false)}
+          {...stylex.props(styles.quitConfirmCancel, focus.ring)}
+        >
+          Cancel
+        </button>
+      </span>
+    );
+  }
+
+  return (
+    <Button
+      variant="icon"
+      size="small"
+      aria-label="Quit agent"
+      title={`Quit ${agentName} (keeps transcript)`}
+      onClick={() => setConfirming(true)}
+    >
+      <AppIcon name="terminate" size={16} />
+    </Button>
+  );
+}
 
 /** Share of the context window above which the gauge turns to the warning color. */
 const CONTEXT_WARNING = 0.8;
@@ -523,5 +585,42 @@ const styles = stylex.create({
   },
   gaugeText: {
     display: { default: "inline", [when.smallScreen]: "none" },
+  },
+  quitConfirm: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.xs,
+    flexShrink: 0,
+    color: theme.textBody,
+    fontSize: fontSize.xs,
+    lineHeight: lineHeight.tight,
+    whiteSpace: "nowrap",
+  },
+  quitConfirmDanger: {
+    paddingBlock: space.xxs,
+    paddingInline: space.sm,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: theme.errorBorder,
+    borderRadius: radius.sm,
+    backgroundColor: theme.errorSurface,
+    color: theme.error,
+    fontFamily: theme.sans,
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.medium,
+    lineHeight: lineHeight.tight,
+    cursor: "pointer",
+  },
+  quitConfirmCancel: {
+    paddingBlock: space.xxs,
+    paddingInline: space.xs,
+    borderWidth: 0,
+    borderRadius: radius.sm,
+    backgroundColor: { default: "transparent", ":hover": theme.surfaceHover },
+    color: { default: theme.textMuted, ":hover": theme.text },
+    fontFamily: theme.sans,
+    fontSize: fontSize.xs,
+    lineHeight: lineHeight.tight,
+    cursor: "pointer",
   },
 });
