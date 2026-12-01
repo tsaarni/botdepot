@@ -392,7 +392,7 @@ const styles = stylex.create({
   scroller: {
     flex: 1,
     overflowY: "auto",
-    overscrollBehavior: "contain",
+    overscrollBehaviorY: "contain",
     overflowAnchor: "auto",
     scrollbarWidth: "thin",
     minHeight: 0,

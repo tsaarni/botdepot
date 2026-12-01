@@ -1275,3 +1275,61 @@ test("composer continues and exits bullet and numbered lists on Shift+Enter", as
     if (!child.killed) child.kill("SIGTERM");
   }
 });
+
+test("browser back and forward switch sessions, close overlays, and skip deleted sessions", async ({
+  page,
+}) => {
+  const first = await attach(["--title", "History alpha"]);
+  const second = await attach(["--title", "History beta"]);
+  try {
+    await page.goto(first.url);
+    await expect(page.locator(".session-title")).toHaveText("History alpha");
+
+    // Open the second session from the drawer so both are in browser history.
+    await page.getByRole("button", { name: "Open sessions" }).click();
+    await page
+      .getByRole("navigation", { name: "Sessions" })
+      .getByRole("button", { name: /History beta/ })
+      .click();
+    await expect(page.locator(".session-title")).toHaveText("History beta");
+
+    // Open both the file viewer and the sessions drawer on the second session.
+    const composer = page.getByPlaceholder(/Message the agent/i);
+    await composer.fill("/diff");
+    await composer.press("Enter");
+    await page.getByRole("link", { name: "DESIGN.md" }).click();
+    const fileDrawer = page.getByRole("complementary", { name: /File viewer: docs\/DESIGN\.md/i });
+    await expect(fileDrawer).toBeVisible();
+    await page.getByRole("button", { name: "Open sessions" }).click();
+    const sessionsNav = page.getByRole("navigation", { name: "Sessions" });
+    await expect(sessionsNav).toBeVisible();
+
+    // Browser Back returns to the first session and closes both overlays.
+    await page.goBack();
+    await expect(page.locator(".session-title")).toHaveText("History alpha");
+    await expect(fileDrawer).toBeHidden();
+    await expect(sessionsNav).toBeHidden();
+
+    // Browser Forward returns to the second session.
+    await page.goForward();
+    await expect(page.locator(".session-title")).toHaveText("History beta");
+
+    // Ending and deleting the active session replaces its history entry with `/`.
+    second.child.kill("SIGTERM");
+    await expect(page.getByText(/Session ended/)).toBeVisible();
+    await page.getByRole("button", { name: "Open sessions" }).click();
+    const row = sessionsNav.locator(".session-row", { hasText: "History beta" });
+    await row.hover();
+    await row.getByRole("button", { name: "Delete session History beta" }).click();
+    await sessionsNav.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(page).toHaveURL(/\/$/);
+
+    // Back from `/` goes straight to the first session rather than a deleted-session error.
+    await page.goBack();
+    await expect(page.locator(".session-title")).toHaveText("History alpha");
+    await expect(page.getByRole("heading", { name: "Session not found" })).toBeHidden();
+  } finally {
+    if (!first.child.killed) first.child.kill("SIGTERM");
+    if (!second.child.killed) second.child.kill("SIGTERM");
+  }
+});

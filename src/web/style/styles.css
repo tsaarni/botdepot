@@ -2,10 +2,10 @@
 * {
   box-sizing: border-box;
 }
-/* The app shell never scrolls, so the page must not rubber-band when a scroll reaches it. */
+/* The app shell never scrolls vertically, so prevent vertical rubber-banding while keeping horizontal history swipes. */
 html,
 body {
-  overscroll-behavior: none;
+  overscroll-behavior-y: none;
 }
 body {
   margin: 0;

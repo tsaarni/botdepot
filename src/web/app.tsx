@@ -63,6 +63,8 @@ export function App() {
     const onPopState = () => {
       setSelectedId(sessionIdFromLocation());
       setSettingsOpen(settingsFromLocation());
+      setOpenFileTarget(null);
+      setDrawerOpen(false);
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -137,7 +139,7 @@ export function App() {
         setSelectedId(null);
         setOpenFileTarget(null);
         if (window.location.pathname !== "/") {
-          window.history.pushState({}, "", "/");
+          window.history.replaceState({}, "", "/");
         }
       }
     },
@@ -152,7 +154,7 @@ export function App() {
       setSelectedId(null);
       setOpenFileTarget(null);
       if (window.location.pathname !== "/") {
-        window.history.pushState({}, "", "/");
+        window.history.replaceState({}, "", "/");
       }
     }
   }, [clearEndedSessions, activeInfo]);
@@ -361,7 +363,7 @@ export function App() {
         <main {...styled("workspace-main", styles.main)}>
           {settingsOpen ? (
             <SettingsPage />
-          ) : !active && !(selectedId && notFound) ? (
+          ) : !selectedId ? (
             // Wait for the first `server.info`, so the start screen appears whole instead of
             // drawing the launch section in a moment later.
             launchEnabled !== undefined && (
@@ -380,7 +382,7 @@ export function App() {
                 connectInfo={connectInfo}
               />
             )
-          ) : !active ? (
+          ) : notFound ? (
             <div {...stylex.props(styles.emptyMain)}>
               <h1 {...stylex.props(styles.emptyHeading)}>Session not found</h1>
               <p {...stylex.props(styles.emptyText)}>
@@ -388,7 +390,7 @@ export function App() {
                 exist or was removed.
               </p>
             </div>
-          ) : (
+          ) : !active ? null : (
             <FileViewerContext value={fileViewerContext}>
               <Timeline
                 key={`timeline-${active.id}`}

@@ -116,6 +116,9 @@ export function useSessions(selectedSessionId: string | null) {
             setSession((prev) =>
               prev && !msg.sessions.some((s) => s.id === prev.id) ? null : prev,
             );
+            if (selectedRef.current && !msg.sessions.some((s) => s.id === selectedRef.current)) {
+              setNotFoundId(selectedRef.current);
+            }
             break;
           case "session.info":
             setSessions((prev) => {
@@ -127,6 +130,7 @@ export function useSessions(selectedSessionId: string | null) {
             );
             break;
           case "session.data":
+            if (selectedRef.current !== msg.session.id) break;
             pendingDeltas.clear();
             artifactStore.hydrate(msg.session.artifacts ?? []);
             setNotFoundId(null);
@@ -224,7 +228,7 @@ export function useSessions(selectedSessionId: string | null) {
   }, []);
 
   useEffect(() => {
-    artifactStore.clear();
+    if (!effectiveSessionId) artifactStore.clear();
     send({ type: "session.subscribe", sessionId: effectiveSessionId });
   }, [effectiveSessionId, send]);
 
@@ -328,9 +332,8 @@ export function useSessions(selectedSessionId: string | null) {
     [requestLaunch],
   );
 
-  const visibleSession =
-    session && effectiveSessionId && session.id === effectiveSessionId ? session : null;
   const notFound = Boolean(effectiveSessionId && notFoundId === effectiveSessionId);
+  const visibleSession = effectiveSessionId && !notFound ? session : null;
 
   return {
     connected,
