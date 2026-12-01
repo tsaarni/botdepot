@@ -287,7 +287,9 @@ export function formatDuration(ms: number): string {
  * Group a flat `TimelineItem[]` stream into turns.
  * - Each `user_message` begins a new turn.
  * - `notice` items stay visible outside the fold.
- * - The trailing `agent_message` (if nothing follows it) is the turn's `finalMessage`.
+ * - The trailing `agent_message` (if nothing follows it) is the turn's `finalMessage`, except while
+ *   a multi-step turn is still active, when it stays in `steps` until the turn finishes so
+ *   intermediate narration does not bounce between `finalMessage` and `steps`.
  * - Everything else (thoughts, tool calls, and intermediate narration) goes into `steps`.
  */
 export function groupTimelineIntoTurns(items: TimelineItem[], isSessionBusy: boolean): Turn[] {
@@ -320,7 +322,8 @@ export function groupTimelineIntoTurns(items: TimelineItem[], isSessionBusy: boo
 
     let finalMessage: Extract<TimelineItem, { kind: "agent_message" }> | undefined;
     const last = nonNotices[nonNotices.length - 1];
-    if (last && last.kind === "agent_message") {
+    const hasEarlierSteps = nonNotices.length > 1;
+    if (last && last.kind === "agent_message" && !(isActive && hasEarlierSteps)) {
       finalMessage = last;
     }
 
@@ -349,7 +352,7 @@ export function groupTimelineIntoTurns(items: TimelineItem[], isSessionBusy: boo
         activeLabel = toolDisplayTitle(latest.toolCall);
       } else if (latest?.kind === "agent_thought") {
         activeLabel = "Thinking…";
-      } else if (finalMessage) {
+      } else if (latest?.kind === "agent_message" || finalMessage) {
         activeLabel = "Writing response…";
       } else {
         activeLabel = "Working…";

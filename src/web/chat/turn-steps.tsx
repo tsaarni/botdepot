@@ -60,19 +60,13 @@ export const TurnSteps = memo(function TurnSteps({ turn }: { turn: Turn }) {
 
 function Trace({ turn, openFailures }: { turn: Turn; openFailures: boolean }) {
   const segments = useMemo(() => segmentSteps(turn.steps), [turn.steps]);
-  /** A running tool call shows its own live summary, so the turn's status line would repeat it. */
-  const toolRunning = turn.steps.some(
-    (s) =>
-      s.kind === "tool_call" &&
-      (s.toolCall.status === "in_progress" || s.toolCall.status === "pending"),
-  );
 
   return (
     <div {...stylex.props(styles.steps)}>
       {segments.map((segment) => (
         <Segment key={segment.id} segment={segment} openFailures={openFailures} />
       ))}
-      {turn.isActive && !toolRunning && <LiveStatus turn={turn} />}
+      {turn.isActive && <LiveStatus turn={turn} />}
     </div>
   );
 }

@@ -70,6 +70,28 @@ describe("groupTimelineIntoTurns", () => {
     assert.equal(turns[0]?.stats.thoughtCount, 1);
   });
 
+  it("keeps a trailing message in steps while a multi-step turn is still active", () => {
+    const items: TimelineItem[] = [
+      { kind: "user_message", id: "u1", text: "Fix it", timestamp: 1000 },
+      { kind: "agent_thought", id: "t1", text: "Checking...", timestamp: 1100 },
+      { kind: "agent_message", id: "m1", text: "Reading the file.", timestamp: 1200 },
+    ];
+    const active = groupTimelineIntoTurns(items, true);
+    assert.equal(active[0]?.finalMessage, undefined);
+    assert.deepEqual(
+      active[0]?.steps.map((s) => s.id),
+      ["t1", "m1"],
+    );
+    assert.equal(active[0]?.stats.activeLabel, "Writing response…");
+
+    const settled = groupTimelineIntoTurns(items, false);
+    assert.equal(settled[0]?.finalMessage?.id, "m1");
+    assert.deepEqual(
+      settled[0]?.steps.map((s) => s.id),
+      ["t1"],
+    );
+  });
+
   it("prefers rawInput.toolSummary when present", () => {
     assert.equal(
       toolDisplayTitle({
