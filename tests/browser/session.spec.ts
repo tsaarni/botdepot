@@ -320,12 +320,23 @@ test("a queued prompt or a Ctrl+Enter draft steers the running turn", async ({ p
     await expect(queued).toHaveCount(0);
     await expect(page.getByText("Steered: queued note")).toBeVisible();
 
+    // Clicking a queued prompt pulls it back into the composer, and clicking the composer's
+    // "Steer" button sends the draft straight into the running turn.
+    await prompt.focus();
+    await page.keyboard.type("edited note");
+    await page.keyboard.press("Enter");
+    await queued.getByRole("button", { name: "edited note" }).click();
+    await expect(queued).toHaveCount(0);
+    await expect(prompt).toHaveValue("edited note");
+    await page.locator(".composer-actions").getByRole("button", { name: "Steer" }).click();
+    await expect(page.getByText("Steered: edited note")).toBeVisible();
+
     // Ctrl+Enter steers the draft directly; the dock is still open from the Steer click.
     await prompt.focus();
     await page.keyboard.type("direct note");
     await page.keyboard.press("Control+Enter");
     await expect(page.getByText("Steered: direct note")).toBeVisible();
-    await expect(page.locator(".steered-mark")).toHaveCount(2);
+    await expect(page.locator(".steered-mark")).toHaveCount(3);
 
     // Stop ends the turn that runs until Stop; the dock is still open from the send.
     await expect(panel).toHaveAttribute("data-open", "true");

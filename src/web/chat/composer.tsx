@@ -491,14 +491,21 @@ export const Composer = memo(function Composer({
                 <div {...stylex.props(styles.actions)}>
                   {!compact && inputHint && <span {...stylex.props(styles.hint)}>{inputHint}</span>}
                   {!compact && offerSteer && draft.trim() && (
-                    <span {...stylex.props(styles.hint)}>
-                      <kbd {...stylex.props(styles.kbd)}>{STEER_MODIFIER}↵</kbd> steer
-                    </span>
-                  )}
-                  {!compact && queuedPrompts.length > 0 && !draft && (
-                    <span {...stylex.props(styles.hint)}>
-                      <kbd {...stylex.props(styles.kbd)}>↑</kbd> edit queued
-                    </span>
+                    <Button
+                      variant="ghost"
+                      size="small"
+                      aria-label="Steer"
+                      disabled={!canSubmit || status === "waiting_permission"}
+                      title={
+                        status === "waiting_permission"
+                          ? "Answer the permission request first"
+                          : `Send into the running turn now (${STEER_MODIFIER}+Enter)`
+                      }
+                      onClick={() => submit(true)}
+                    >
+                      <kbd {...stylex.props(styles.kbd)}>{STEER_MODIFIER}↵</kbd>
+                      Steer
+                    </Button>
                   )}
                   {compact && queuedPrompts.length > 0 && onExpand && (
                     <button
@@ -766,6 +773,7 @@ const styles = stylex.create({
     whiteSpace: "nowrap",
   },
   kbd: {
+    display: { default: "inline", [when.noHover]: "none" },
     paddingInline: space.xs,
     borderWidth: 1,
     borderStyle: "solid",
