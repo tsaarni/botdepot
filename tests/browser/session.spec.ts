@@ -1345,3 +1345,58 @@ test("browser back and forward switch sessions, close overlays, and skip deleted
     if (!second.child.killed) second.child.kill("SIGTERM");
   }
 });
+
+test("quotes selected reply text into the composer and sends it as addressed context", async ({
+  page,
+}) => {
+  const { url, child } = await attach();
+  try {
+    await page.goto(url);
+    const composer = page.getByPlaceholder(/Message the agent/i);
+    await composer.fill("alpha bravo charlie");
+    await composer.press("Enter");
+    await expect(page.locator(".agent-reply").first()).toContainText("alpha bravo charlie");
+
+    // Select text inside the agent reply to reveal the floating Quote pill.
+    await page.evaluate(() => {
+      const reply = document.querySelector(".agent-reply");
+      if (!reply) throw new Error("missing agent reply");
+      const walker = document.createTreeWalker(reply, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const idx = (node.nodeValue ?? "").indexOf("bravo");
+        if (idx >= 0) {
+          const range = document.createRange();
+          range.setStart(node, idx);
+          range.setEnd(node, idx + "bravo".length);
+          const sel = window.getSelection();
+          sel?.removeAllRanges();
+          sel?.addRange(range);
+          document.dispatchEvent(new Event("selectionchange"));
+          return;
+        }
+      }
+      throw new Error("text not found");
+    });
+
+    const quotePill = page.locator(".quote-pill");
+    await expect(quotePill).toBeVisible();
+    await quotePill.click();
+
+    // Attaching a quote expands the dock, shows the chip in the composer, and keeps the dock open.
+    await expect(page.locator(".dock-panel")).toHaveAttribute("data-open", "true");
+    await expect(page.locator(".composer-references")).toContainText("“bravo”");
+
+    await composer.fill("what is this?");
+    await composer.press("Enter");
+
+    // Composer chips clear, the sent user bubble shows the chip, and the agent echoes the formatted quote.
+    await expect(page.locator(".composer-references")).toBeHidden();
+    const lastUser = page.locator(".user-message").last();
+    await expect(lastUser.locator(".reference-chips")).toContainText("“bravo”");
+    await expect(lastUser).toContainText("what is this?");
+    await expect(page.locator(".agent-reply").last()).toContainText("[Quoted from earlier reply]");
+    await expect(page.locator(".agent-reply").last()).toContainText("bravo");
+  } finally {
+    if (!child.killed) child.kill("SIGTERM");
+  }
+});

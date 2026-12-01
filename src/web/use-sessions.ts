@@ -5,6 +5,7 @@ import type {
   LaunchAgent,
   PermissionScope,
   PromptAttachment,
+  PromptReference,
   ServerToUiMessage,
   SessionData,
   SessionInfo,
@@ -233,12 +234,19 @@ export function useSessions(selectedSessionId: string | null) {
   }, [effectiveSessionId, send]);
 
   const sendPrompt = useCallback(
-    (sessionId: string, text: string, steer: boolean, attachments?: PromptAttachment[]) =>
+    (
+      sessionId: string,
+      text: string,
+      steer: boolean,
+      attachments?: PromptAttachment[],
+      references?: PromptReference[],
+    ) =>
       send({
         type: "prompt.send",
         sessionId,
         text,
         ...(attachments?.length ? { attachments } : {}),
+        ...(references?.length ? { references } : {}),
         ...(steer ? { steer } : {}),
       }),
     [send],

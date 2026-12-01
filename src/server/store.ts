@@ -15,6 +15,7 @@ import type {
   ArtifactEntry,
   NoticeSeverity,
   PromptAttachment,
+  PromptReference,
   SessionData,
   TimelineItem,
   ToolCallState,
@@ -54,6 +55,7 @@ export type SessionLogRecord =
       id: string;
       text: string;
       attachments?: PromptAttachment[];
+      references?: PromptReference[];
       ts: number;
       steered?: true;
     }
@@ -270,6 +272,7 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
           id: rec.id,
           text: rec.text,
           ...(rec.attachments?.length ? { attachments: rec.attachments } : {}),
+          ...(rec.references?.length ? { references: rec.references } : {}),
           timestamp: rec.ts,
           ...(rec.steered ? { steered: true as const } : {}),
         });

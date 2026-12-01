@@ -93,6 +93,9 @@ interface Context {
   figure: string | undefined;
   stateOf: (element: string) => ElementState;
   button: (element: string) => boolean;
+  selectable: boolean;
+  containerLabels: Map<string, string>;
+  frameIds: Set<string>;
 }
 
 /** The look, the step state, and the address of a group, as attributes and classes. */
@@ -118,6 +121,28 @@ function layerProps(layer: Layer, context: Context) {
     };
   }
   const addressed = layer.shape === "enclosure" || layer.shape === "frame";
+  if (addressed && layer.id && context.selectable) {
+    const target = interactive(
+      layer.id,
+      context.containerLabels.get(layer.id) ?? layer.id,
+      context.figure,
+      true,
+    );
+    return {
+      ...targetFor(target, state),
+      ...styled("diagram-target", elementStyles.target, look, faded),
+    };
+  }
+  const isFrameLabel =
+    !addressed && !layer.id && layer.state !== undefined && context.frameIds.has(layer.state);
+  if (isFrameLabel && layer.state && context.selectable) {
+    return {
+      "data-element-id": layer.state,
+      "data-title": context.containerLabels.get(layer.state) ?? layer.state,
+      ...targetFor(undefined, state),
+      ...stylex.props(look, faded, styles.frameLabelTarget),
+    };
+  }
   return {
     ...(addressed && layer.id ? { "data-element-id": layer.id } : {}),
     ...(layer.state !== undefined ? targetFor(undefined, state) : {}),
@@ -149,6 +174,7 @@ export function DiagramView({
   title,
   debug,
   stale = false,
+  selectable = false,
   marker,
   figure,
   stateOf,
@@ -160,6 +186,7 @@ export function DiagramView({
   title: string;
   debug: boolean;
   stale?: boolean;
+  selectable?: boolean;
   marker: string;
   figure: string | undefined;
   stateOf: (element: string) => ElementState;
@@ -183,15 +210,33 @@ export function DiagramView({
   );
   const anyStepped = [...diagram.nodes, ...diagram.edges].some((p) => stepped(p.id));
   const idPrefix = `clip${marker.replace(/[^a-zA-Z0-9]/g, "")}`;
-  const context: Context = { figure, stateOf, button: (id) => dev || stepped(id) };
+  const containerLabels = new Map<string, string>();
+  for (const enc of diagram.enclosures) {
+    containerLabels.set(enc.id, enc.title?.text ?? enc.id);
+  }
+  const frameIds = new Set<string>();
+  for (const frame of diagram.frames) {
+    frameIds.add(frame.id);
+    const frameLabel = [frame.tab?.line.text, frame.title?.text].filter(Boolean).join(" ");
+    containerLabels.set(frame.id, frameLabel || frame.id);
+  }
+  const context: Context = {
+    figure,
+    stateOf,
+    button: (id) => dev || stepped(id) || selectable,
+    selectable,
+    containerLabels,
+    frameIds,
+  };
   const drawn = drawDiagram(diagram, paint, { flagged, idPrefix });
   return (
     <svg
       data-figure={marker}
+      data-keep-dock={selectable ? "" : undefined}
       viewBox={`${vb.x} ${vb.y} ${vb.width} ${vb.height}`}
       width={vb.width}
       height={vb.height}
-      role={dev || anyStepped ? "group" : "img"}
+      role={dev || anyStepped || selectable ? "group" : "img"}
       onClick={onClick}
       onKeyDown={onKeyDown}
       aria-label={title}
@@ -248,6 +293,7 @@ const styles = stylex.create({
   stale: { opacity: 0.35, filter: "grayscale(1)" },
   /** A layer that only paints: the pointer reaches the element under it. */
   passThrough: { pointerEvents: "none" },
+  frameLabelTarget: { cursor: "pointer" },
   failed: {
     padding: space.xl,
     color: theme.error,

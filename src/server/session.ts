@@ -16,6 +16,7 @@ import type {
   PermissionScope,
   Plan,
   PromptAttachment,
+  PromptReference,
   QueuedPrompt,
   ServerToUiMessage,
   SessionData,
@@ -48,6 +49,7 @@ import type { HostRpcClient, SessionFileProvider } from "./host-rpc.ts";
 import { LocalFileProvider } from "./local-file-provider.ts";
 import { compileMarkdownBlocks } from "./mdx.ts";
 import { ProcessAgentTransport, type ProcessExit, type ProcessSpec } from "./process-transport.ts";
+import { formatPromptWithReferences } from "./prompt-references.ts";
 import { ResumableAgentTransport } from "./resumable-ws.ts";
 import {
   type ArchivedSession,
@@ -664,19 +666,29 @@ export class Session {
     return refs.length > 0 ? { refs, resolved } : {};
   }
 
-  async sendPrompt(text: string, attachments?: PromptAttachment[]): Promise<void> {
+  async sendPrompt(
+    text: string,
+    attachments?: PromptAttachment[],
+    references?: PromptReference[],
+  ): Promise<void> {
     if (!this.adapter) {
       this.pushNotice("error", "Session is not connected to an active ACP agent.");
       return;
     }
     const trimmed = text.trim();
     const { refs, resolved } = this.resolveAttachments(attachments);
+    const promptRefs = references?.length ? references : undefined;
     if (!trimmed && !refs) return;
 
     if (this.turnActive || this.permissionRequests.size > 0) {
       this.queuedPrompts = [
         ...this.queuedPrompts,
-        { id: randomUUID(), text: trimmed, ...(refs ? { attachments: refs } : {}) },
+        {
+          id: randomUUID(),
+          text: trimmed,
+          ...(refs ? { attachments: refs } : {}),
+          ...(promptRefs ? { references: promptRefs } : {}),
+        },
       ];
       this.emitQueuedPrompts();
       return;
@@ -697,14 +709,15 @@ export class Session {
     this.turnActive = true;
     this.activeAssistantId = undefined;
     this.activeThoughtId = undefined;
-    this.recordUserMessage(trimmed, false, refs);
+    this.recordUserMessage(trimmed, false, refs, promptRefs);
     if (this.forkedAt) this.recordRewindPoint(this.forkedAt);
     this.forkedAt = undefined;
     this.setStatus("running");
 
     // Do not assume `await adapter.sendPrompt()` means turn completion (ACP v2 resolves on acceptance).
     // Turn completion and queue draining are driven solely by `handleTurnState("idle")`.
-    await this.adapter.sendPrompt(trimmed, resolved);
+    const promptText = formatPromptWithReferences(trimmed, promptRefs, this.artifacts);
+    await this.adapter.sendPrompt(promptText, resolved);
   }
 
   /**
@@ -721,18 +734,24 @@ export class Session {
    * Send `text` into the running turn. When steering is not possible now, or `text` is a slash
    * command, it is sent or queued like any prompt; when steering fails, it is queued.
    */
-  async steerPrompt(text: string, attachments?: PromptAttachment[]): Promise<void> {
+  async steerPrompt(
+    text: string,
+    attachments?: PromptAttachment[],
+    references?: PromptReference[],
+  ): Promise<void> {
     const trimmed = text.trim();
     const adapter = this.adapter;
     const { refs, resolved } = this.resolveAttachments(attachments);
+    const promptRefs = references?.length ? references : undefined;
     if (!trimmed && !refs) return;
     if (!adapter || !this.canSteerNow() || trimmed.startsWith("/")) {
-      await this.sendPrompt(trimmed, refs);
+      await this.sendPrompt(trimmed, refs, promptRefs);
       return;
     }
     let outcome: SteerOutcome;
+    const promptText = formatPromptWithReferences(trimmed, promptRefs, this.artifacts);
     try {
-      outcome = await adapter.steer(trimmed, resolved);
+      outcome = await adapter.steer(promptText, resolved);
     } catch (err) {
       this.pushNotice(
         "warning",
@@ -740,18 +759,23 @@ export class Session {
       );
       this.queuedPrompts = [
         ...this.queuedPrompts,
-        { id: randomUUID(), text: trimmed, ...(refs ? { attachments: refs } : {}) },
+        {
+          id: randomUUID(),
+          text: trimmed,
+          ...(refs ? { attachments: refs } : {}),
+          ...(promptRefs ? { references: promptRefs } : {}),
+        },
       ];
       this.emitQueuedPrompts();
       return;
     }
     if (outcome === "not_running") {
-      await this.sendPrompt(trimmed, refs);
+      await this.sendPrompt(trimmed, refs, promptRefs);
       return;
     }
     // The agent's reply to the steer starts below the message, in new blocks.
     await this.flushActiveBlocks();
-    this.recordUserMessage(trimmed, true, refs);
+    this.recordUserMessage(trimmed, true, refs, promptRefs);
   }
 
   /** Move a queued prompt into the running turn. Does nothing when steering is not possible now. */
@@ -760,7 +784,7 @@ export class Session {
     if (!queued || !this.canSteerNow()) return;
     this.queuedPrompts = this.queuedPrompts.filter((p) => p.id !== promptId);
     this.emitQueuedPrompts();
-    await this.steerPrompt(queued.text, queued.attachments);
+    await this.steerPrompt(queued.text, queued.attachments, queued.references);
   }
 
   /** Add a user message to the timeline and the session log. */
@@ -768,10 +792,12 @@ export class Session {
     text: string,
     steered: boolean,
     attachments?: PromptAttachment[],
+    references?: PromptReference[],
   ): void {
     const flags = {
       ...(steered ? { steered: true as const } : {}),
       ...(attachments?.length ? { attachments } : {}),
+      ...(references?.length ? { references } : {}),
     };
     const item: TimelineItem = {
       kind: "user_message",
@@ -1123,7 +1149,7 @@ export class Session {
     if (nextPrompt && this.status !== "ended" && this.status !== "error" && this.adapter) {
       this.queuedPrompts = this.queuedPrompts.slice(1);
       this.emitQueuedPrompts();
-      void this.sendPrompt(nextPrompt.text, nextPrompt.attachments);
+      void this.sendPrompt(nextPrompt.text, nextPrompt.attachments, nextPrompt.references);
     } else if (this.status !== "ended" && this.status !== "error") {
       this.setStatus("idle");
     } else {

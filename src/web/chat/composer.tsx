@@ -15,6 +15,7 @@ import type {
   AvailableCommand,
   ConfigOption,
   PromptAttachment,
+  PromptReference,
   QueuedPrompt,
   SessionStatus,
 } from "../../protocol/ws-ui.ts";
@@ -67,6 +68,7 @@ import { CompletionMenu, completionOptionId } from "./completion-menu.tsx";
 import { ContinuePanel } from "./continue-panel.tsx";
 import { ModePicker } from "./mode-picker.tsx";
 import { ModelPicker } from "./model-picker.tsx";
+import { ReferenceChips } from "./reference-chips.tsx";
 import { SessionSettings } from "./session-settings.tsx";
 import { SessionStatusIcon } from "./session-status-icon.tsx";
 
@@ -95,8 +97,18 @@ export interface ComposerProps {
   canSteer: boolean;
   /** MIME types the agent accepts as prompt attachments; empty hides attach controls. */
   acceptedAttachmentTypes: string[];
+  /** Chat quotes and diagram elements attached to the draft prompt. */
+  references: PromptReference[];
+  onRemoveReference: (id: string) => void;
+  onRestoreReferences: (refs: PromptReference[]) => void;
+  onClearReferences: () => void;
   /** `steer` asks to send the message into the running turn; the server queues it when it cannot. */
-  onSend: (text: string, steer: boolean, attachments?: PromptAttachment[]) => void;
+  onSend: (
+    text: string,
+    steer: boolean,
+    attachments?: PromptAttachment[],
+    references?: PromptReference[],
+  ) => void;
   onSteerQueued: (promptId: string) => void;
   onDequeue: (promptId?: string) => void;
   /** Single-line minimized bar; false shows the full composer with pickers and queued list. */
@@ -140,6 +152,10 @@ export const Composer = memo(function Composer({
   onLaunchAgent,
   canSteer,
   acceptedAttachmentTypes,
+  references,
+  onRemoveReference,
+  onRestoreReferences,
+  onClearReferences,
   onSend,
   onSteerQueued,
   onDequeue,
@@ -250,10 +266,16 @@ export const Composer = memo(function Composer({
     return true;
   }
 
-  function send(text: string, steer = false, nextAttachments?: PromptAttachment[]) {
-    onSend(text, steer, nextAttachments);
+  function send(
+    text: string,
+    steer = false,
+    nextAttachments?: PromptAttachment[],
+    nextReferences?: PromptReference[],
+  ) {
+    onSend(text, steer, nextAttachments, nextReferences);
     updateDraft("");
     setAttachments([]);
+    onClearReferences();
     setAttachError(null);
     if (inputRef.current) inputRef.current.style.height = "auto";
   }
@@ -262,7 +284,12 @@ export const Composer = memo(function Composer({
     if (!canSubmit) return;
     const text = draft.trim();
     if (!text && attachments.length === 0) return;
-    send(text, steer, attachments.length > 0 ? attachments : undefined);
+    send(
+      text,
+      steer,
+      attachments.length > 0 ? attachments : undefined,
+      references.length > 0 ? references : undefined,
+    );
   }
 
   async function attachFiles(files: File[]) {
@@ -417,6 +444,9 @@ export const Composer = memo(function Composer({
     if (qp.attachments?.length) {
       setAttachments((prev) => [...(qp.attachments ?? []), ...prev]);
     }
+    if (qp.references?.length) {
+      onRestoreReferences(qp.references);
+    }
     requestAnimationFrame(() => {
       syncTextareaHeight(inputRef.current);
       inputRef.current?.focus();
@@ -536,6 +566,12 @@ export const Composer = memo(function Composer({
                   </Button>
                 </div>
               ))}
+            </div>
+          )}
+
+          {!compact && references.length > 0 && (
+            <div {...styled("composer-references", styles.referenceList)}>
+              <ReferenceChips references={references} onRemove={onRemoveReference} />
             </div>
           )}
 
@@ -712,6 +748,17 @@ export const Composer = memo(function Composer({
                       </Button>
                     </>
                   )}
+                  {compact && references.length > 0 && onExpand && (
+                    <button
+                      type="button"
+                      onClick={onExpand}
+                      title="Show attached context"
+                      {...stylex.props(styles.queuedPill, focus.ring)}
+                    >
+                      <AppIcon name="quote" />
+                      {references.length} {references.length === 1 ? "ref" : "refs"}
+                    </button>
+                  )}
                   {compact && queuedPrompts.length > 0 && onExpand && (
                     <button
                       type="button"
@@ -821,6 +868,10 @@ const styles = stylex.create({
   },
   fileInput: {
     display: "none",
+  },
+  referenceList: {
+    paddingTop: space.sm,
+    paddingInline: space.md,
   },
   attachmentList: {
     display: "flex",

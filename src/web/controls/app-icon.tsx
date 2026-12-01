@@ -38,6 +38,7 @@ import StepsFolded from "~icons/lucide/list-chevrons-up-down";
 import Queue from "~icons/lucide/list-plus";
 import StepsTree from "~icons/lucide/list-tree";
 import Running from "~icons/lucide/loader-circle";
+import Quote from "~icons/lucide/message-square-quote";
 import Important from "~icons/lucide/message-square-warning";
 import System from "~icons/lucide/monitor";
 import Dark from "~icons/lucide/moon";
@@ -55,6 +56,7 @@ import Refresh from "~icons/lucide/refresh-cw";
 import Rewind from "~icons/lucide/rotate-ccw";
 import Search from "~icons/lucide/search";
 import Preferences from "~icons/lucide/settings";
+import Shapes from "~icons/lucide/shapes";
 import Mode from "~icons/lucide/shield";
 import AutoApproved from "~icons/lucide/shield-check";
 import Permission from "~icons/lucide/shield-question";
@@ -119,6 +121,7 @@ const appIcons = {
   previous: Previous,
   prompts: Prompts,
   queue: Queue,
+  quote: Quote,
   steer: Steer,
   stepsFolded: StepsFolded,
   stepsShown: StepsShown,
@@ -132,6 +135,7 @@ const appIcons = {
   sessions: Sessions,
   sessionsClose: SessionsClose,
   settings: Settings,
+  shapes: Shapes,
   stop: Stop,
   system: System,
   terminal: Terminal,

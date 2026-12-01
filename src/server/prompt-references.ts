@@ -1,0 +1,92 @@
+/** Format attached chat quotes and diagram element picks into clear plain-text context for ACP prompts. */
+import type { CompiledDiagram } from "../diagram/drawing.ts";
+import type { ArtifactEntry, PromptReference } from "../protocol/ws-ui.ts";
+import { artifactKey } from "./artifacts.ts";
+
+function isCompiledDiagram(value: unknown): value is CompiledDiagram {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "nodes" in value &&
+    Array.isArray((value as CompiledDiagram).nodes)
+  );
+}
+
+const SOURCE_LABELS: Record<Extract<PromptReference, { kind: "quote" }>["source"], string> = {
+  reply: "earlier reply",
+  prompt: "earlier prompt",
+  thought: "agent thought",
+  tool: "tool output",
+};
+
+function formatDiagramReference(
+  ref: Extract<PromptReference, { kind: "diagram" }>,
+  artifacts: Map<string, ArtifactEntry>,
+): string {
+  const entry = artifacts.get(artifactKey("diagram", ref.diagramId));
+  const revPart = entry ? ` (rev ${entry.rev})` : "";
+  if (entry && isCompiledDiagram(entry.compiled)) {
+    const diagram = entry.compiled;
+    const node = diagram.nodes.find((n) => n.id === ref.elementId);
+    if (node) {
+      const label = node.label || ref.label;
+      return `[Referenced diagram: id="${ref.diagramId}"${revPart}, node id="${ref.elementId}" label="${label}"]`;
+    }
+    const edge = diagram.edges.find((e) => e.id === ref.elementId);
+    if (edge) {
+      const labelText = edge.labels
+        .map((l) => l.lines.map((line) => line.text).join(" "))
+        .filter(Boolean)
+        .join(" / ");
+      const label = labelText || edge.ariaLabel || ref.label;
+      const ends = edge.ends ? ` (${edge.ends[0]} -> ${edge.ends[1]})` : "";
+      return `[Referenced diagram: id="${ref.diagramId}"${revPart}, edge id="${ref.elementId}" label="${label}"${ends}]`;
+    }
+    const enclosure = diagram.enclosures.find((e) => e.id === ref.elementId);
+    if (enclosure) {
+      const label = enclosure.title?.text || ref.label;
+      return `[Referenced diagram: id="${ref.diagramId}"${revPart}, enclosure id="${ref.elementId}" label="${label}"]`;
+    }
+    const frame = diagram.frames.find((f) => f.id === ref.elementId);
+    if (frame) {
+      const label =
+        [frame.tab?.line.text, frame.title?.text].filter(Boolean).join(" ") || ref.label;
+      return `[Referenced diagram: id="${ref.diagramId}"${revPart}, frame id="${ref.elementId}" label="${label}"]`;
+    }
+  }
+  return `[Referenced diagram: id="${ref.diagramId}"${revPart}, element id="${ref.elementId}" label="${ref.label}"]`;
+}
+
+function formatQuoteReference(ref: Extract<PromptReference, { kind: "quote" }>): string {
+  const quoted = ref.text
+    .split("\n")
+    .map((line) => `> ${line}`)
+    .join("\n");
+  return `[Quoted from ${SOURCE_LABELS[ref.source]}]\n${quoted}`;
+}
+
+/**
+ * Attach formatted reference headers to `text` for the ACP agent.
+ * When `text` starts with a `/slash` command, keep the command on the first line so ACP
+ * slash-command detection still triggers.
+ */
+export function formatPromptWithReferences(
+  text: string,
+  references: PromptReference[] | undefined,
+  artifacts: Map<string, ArtifactEntry>,
+): string {
+  if (!references?.length) return text;
+  const blocks = references.map((ref) =>
+    ref.kind === "diagram" ? formatDiagramReference(ref, artifacts) : formatQuoteReference(ref),
+  );
+  const header = blocks.join("\n\n");
+  if (!text) return header;
+  if (text.startsWith("/")) {
+    const nl = text.indexOf("\n");
+    if (nl < 0) return `${text}\n\n${header}`;
+    const firstLine = text.slice(0, nl);
+    const rest = text.slice(nl + 1);
+    return rest ? `${firstLine}\n\n${header}\n\n${rest}` : `${firstLine}\n\n${header}`;
+  }
+  return `${header}\n\n${text}`;
+}

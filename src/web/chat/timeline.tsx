@@ -5,12 +5,14 @@ import type { PermissionRequest, PermissionScope, TimelineItem } from "../../pro
 import { attachmentUrl } from "../attachments.ts";
 import { AppIcon, type AppIconName } from "../controls/app-icon.tsx";
 import { AssistantMessage } from "../mdx-renderer.tsx";
+import { usePromptReferences } from "../prompt-reference-context.tsx";
 import { Breakout } from "../prose/breakout.tsx";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {
   duration,
   fontSize,
+  fontWeight,
   layer,
   lineHeight,
   radius,
@@ -22,6 +24,7 @@ import {
 import { groupTimelineIntoTurns, stabilizeTurns, type Turn, turnDurationMs } from "../turns.ts";
 import { MessageMeta, messageMetaHost } from "./message-meta.tsx";
 import { PermissionCard } from "./permission-card.tsx";
+import { ReferenceChips } from "./reference-chips.tsx";
 import { TurnRail } from "./turn-rail.tsx";
 import { TurnSteps } from "./turn-steps.tsx";
 
@@ -30,6 +33,35 @@ const PIN_THRESHOLD_PX = 48;
 const USER_SCROLL_MS = 1000;
 /** Keys that scroll the timeline; other keys, such as Enter to send, do not unpin it. */
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
+/** Max characters captured in a single chat quote reference. */
+const MAX_QUOTE_CHARS = 4000;
+
+type QuoteSource = "reply" | "prompt" | "thought" | "tool";
+
+interface SelectionQuote {
+  text: string;
+  itemId?: string;
+  source: QuoteSource;
+  top: number;
+  left: number;
+}
+
+function elementOfNode(node: Node | null): Element | null {
+  if (!node) return null;
+  return node instanceof Element ? node : node.parentElement;
+}
+
+function isExcludedFromQuote(el: Element | null): boolean {
+  if (!el) return true;
+  return Boolean(
+    el.closest(".message-meta, .turn-rail, .permission-card, button, svg, [data-no-quote]"),
+  );
+}
+
+function parseQuoteSource(raw: string | undefined): QuoteSource {
+  if (raw === "prompt" || raw === "thought" || raw === "tool") return raw;
+  return "reply";
+}
 
 export interface TimelineProps {
   sessionId: string;
@@ -62,10 +94,14 @@ export const Timeline = memo(function Timeline({
   onOpenSession,
 }: TimelineProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
   const jumpingRef = useRef(false);
   const prevTurnsRef = useRef<Turn[]>([]);
   const [isPinned, setIsPinned] = useState(true);
+  const [selectionQuote, setSelectionQuote] = useState<SelectionQuote | null>(null);
+  const promptRefs = usePromptReferences();
+  const canQuote = Boolean(promptRefs?.canAttach);
 
   const turns = useMemo(() => {
     const next = stabilizeTurns(prevTurnsRef.current, groupTimelineIntoTurns(items, isBusy));
@@ -156,6 +192,75 @@ export const Timeline = memo(function Timeline({
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   }, []);
 
+  // Show a floating Quote pill when the reader selects text inside the timeline.
+  useEffect(() => {
+    if (!canQuote) return;
+    const readSelection = () => {
+      const frame = frameRef.current;
+      const sel = window.getSelection();
+      if (!frame || !sel || sel.isCollapsed || sel.rangeCount === 0) {
+        setSelectionQuote(null);
+        return;
+      }
+      const anchorEl = elementOfNode(sel.anchorNode);
+      const focusEl = elementOfNode(sel.focusNode);
+      if (
+        !anchorEl ||
+        !focusEl ||
+        !frame.contains(anchorEl) ||
+        !frame.contains(focusEl) ||
+        isExcludedFromQuote(anchorEl) ||
+        isExcludedFromQuote(focusEl)
+      ) {
+        setSelectionQuote(null);
+        return;
+      }
+      const raw = sel.toString().trim();
+      if (!raw) {
+        setSelectionQuote(null);
+        return;
+      }
+      const rect = sel.getRangeAt(0).getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) {
+        setSelectionQuote(null);
+        return;
+      }
+      const text =
+        raw.length > MAX_QUOTE_CHARS ? `${raw.slice(0, MAX_QUOTE_CHARS)}… (truncated)` : raw;
+      const itemEl = anchorEl.closest<HTMLElement>("[data-item-id]");
+      const sourceEl = anchorEl.closest<HTMLElement>("[data-quote-source]");
+      const top = Math.max(48, rect.top - 36);
+      const left = Math.min(Math.max(48, rect.left + rect.width / 2), window.innerWidth - 48);
+      setSelectionQuote({
+        text,
+        itemId: itemEl?.dataset.itemId,
+        source: parseQuoteSource(sourceEl?.dataset.quoteSource),
+        top,
+        left,
+      });
+    };
+    const clearQuote = () => setSelectionQuote(null);
+    const scroller = scrollerRef.current;
+    document.addEventListener("selectionchange", readSelection);
+    scroller?.addEventListener("scroll", clearQuote, { passive: true });
+    return () => {
+      document.removeEventListener("selectionchange", readSelection);
+      scroller?.removeEventListener("scroll", clearQuote);
+    };
+  }, [canQuote]);
+
+  const attachSelectionQuote = useCallback(() => {
+    if (!selectionQuote || !promptRefs) return;
+    promptRefs.attachReference({
+      kind: "quote",
+      text: selectionQuote.text,
+      source: selectionQuote.source,
+      ...(selectionQuote.itemId ? { itemId: selectionQuote.itemId } : {}),
+    });
+    window.getSelection()?.removeAllRanges();
+    setSelectionQuote(null);
+  }, [selectionQuote, promptRefs]);
+
   return (
     <div {...styled("timeline-shell", styles.shell)}>
       <div
@@ -166,7 +271,7 @@ export const Timeline = memo(function Timeline({
         {...styled("timeline-scroller", styles.scroller)}
       >
         <div {...styled("timeline-inner", styles.inner)}>
-          <div {...styled("timeline-frame", styles.frame)}>
+          <div ref={frameRef} {...styled("timeline-frame", styles.frame)}>
             {copiedFrom && (
               <p {...styled("copied-from", styles.copiedFrom)}>
                 <AppIcon name="branch" />
@@ -209,6 +314,20 @@ export const Timeline = memo(function Timeline({
       <div aria-hidden="true" {...stylex.props(styles.fade)} />
 
       <TurnRail turns={turns} scrollerRef={scrollerRef} />
+
+      {canQuote && selectionQuote && (
+        <button
+          type="button"
+          data-keep-dock=""
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={attachSelectionQuote}
+          style={{ top: selectionQuote.top, left: selectionQuote.left }}
+          {...styled("quote-pill", styles.quotePill, focus.ring)}
+        >
+          <AppIcon name="quote" size={13} />
+          Quote
+        </button>
+      )}
 
       {!isPinned && (
         <div {...stylex.props(styles.jumpWrap)}>
@@ -267,6 +386,8 @@ const TurnView = memo(function TurnView({
       {prompt && (
         <article
           aria-label="Your message"
+          data-item-id={prompt.id}
+          data-quote-source="prompt"
           {...styled("user-message", messageMetaHost, styles.userMessage)}
         >
           <div {...stylex.props(styles.userRow)}>
@@ -280,6 +401,9 @@ const TurnView = memo(function TurnView({
               </span>
             )}
             <div {...stylex.props(styles.userBubble)}>
+              {prompt.references && prompt.references.length > 0 && (
+                <ReferenceChips references={prompt.references} inBubble />
+              )}
               {prompt.attachments && prompt.attachments.length > 0 && (
                 <div {...styled("user-attachments", styles.userAttachments)}>
                   {prompt.attachments.map((att) =>
@@ -328,7 +452,11 @@ const TurnView = memo(function TurnView({
       )}
 
       {turn.finalMessage && (
-        <div {...styled("agent-reply", messageMetaHost, styles.agentReply)}>
+        <div
+          data-item-id={turn.finalMessage.id}
+          data-quote-source="reply"
+          {...styled("agent-reply", messageMetaHost, styles.agentReply)}
+        >
           <AssistantMessage
             text={turn.finalMessage.text}
             blocks={turn.finalMessage.blocks}
@@ -585,6 +713,28 @@ const styles = stylex.create({
     cursor: "pointer",
     transitionProperty: "background-color, border-color, color",
     transitionDuration: duration.fast,
+  },
+  quotePill: {
+    position: "fixed",
+    transform: "translateX(-50%)",
+    zIndex: layer.popover,
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.xs,
+    height: 28,
+    paddingBlock: 0,
+    paddingInline: space.sm,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: { default: theme.borderControl, ":hover": theme.borderStrong },
+    borderRadius: radius.full,
+    backgroundColor: { default: theme.surface, ":hover": theme.surfaceHover },
+    color: { default: theme.textBody, ":hover": theme.text },
+    fontFamily: "inherit",
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.medium,
+    boxShadow: theme.shadowRaised,
+    cursor: "pointer",
   },
   notice: {
     display: "flex",

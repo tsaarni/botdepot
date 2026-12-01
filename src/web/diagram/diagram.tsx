@@ -24,6 +24,7 @@ import type { ArtifactDiagnostic } from "../../protocol/ws-ui.ts";
 import { Diagnostics } from "../components/figure-diagnostics.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { figureTitle } from "../figure-title.ts";
+import { usePromptReferences } from "../prompt-reference-context.tsx";
 import { styled } from "../style/styled.ts";
 import {
   fontSize,
@@ -35,6 +36,7 @@ import {
   theme,
 } from "../style/theme.stylex.ts";
 import { DiagramView } from "./diagram-view.tsx";
+import { flashElement } from "./element.tsx";
 import { Legend } from "./legend.tsx";
 import { StepControls, type StepItem } from "./step-controls.tsx";
 
@@ -79,10 +81,12 @@ export function DiagramFigure({
   children,
 }: DiagramFigureProps) {
   const marker = useId();
+  const promptRefs = usePromptReferences();
   const steps = collectSteps(children).map((step) => ({
     ...step,
     ...stepFocus(step.focus, drawing),
   }));
+  const canSelectElements = steps.length === 0 && Boolean(id) && Boolean(promptRefs?.canAttach);
   const stepsOf = (element: string) =>
     steps.flatMap((step, i) => (step.elements.has(element) ? [i] : []));
   const [active, setActive] = useState<number | undefined>(undefined);
@@ -112,9 +116,37 @@ export function DiagramFigure({
     const next = about.find((i) => active === undefined || i > active) ?? about[0];
     if (next !== undefined) setActive(next);
   };
+  const attachElement = (target: EventTarget) => {
+    if (!canSelectElements || !id || !promptRefs) return;
+    const selection = window.getSelection();
+    if (selection && !selection.isCollapsed) return;
+    const el = target instanceof Element ? target.closest<SVGElement>("[data-element-id]") : null;
+    const elementId = el?.dataset.elementId;
+    if (!el || !elementId) return;
+    const elLabel = el.dataset.title || elementId;
+    const itemId = el.closest<HTMLElement>("[data-item-id]")?.dataset.itemId;
+    const svg = el.closest("svg");
+    const primary =
+      svg?.querySelector<SVGElement>(`[data-element-id="${CSS.escape(elementId)}"]`) ?? el;
+    flashElement(primary);
+    promptRefs.attachReference({
+      kind: "diagram",
+      diagramId: id,
+      elementId,
+      label: elLabel,
+      ...(itemId ? { itemId } : {}),
+    });
+  };
   const go = (step: number | undefined) =>
     setActive(step === undefined ? undefined : Math.max(0, Math.min(steps.length - 1, step)));
   const onKeyDown = (event: KeyboardEvent) => {
+    if (canSelectElements) {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        attachElement(event.target);
+      }
+      return;
+    }
     if (!steps.length) return;
     if (event.key === "Escape" && active !== undefined) go(undefined);
     else if (event.key === "ArrowRight") go(active === undefined ? 0 : active + 1);
@@ -154,13 +186,16 @@ export function DiagramFigure({
             title={label}
             debug={debug ?? false}
             stale={stale}
+            selectable={canSelectElements}
             marker={marker}
             figure={id}
             stateOf={stateOf}
             stepped={(element) => stepsOf(element).length > 0}
             {...(steps.length
               ? { onClick: (event: MouseEvent) => openElement(elementOf(event.target)), onKeyDown }
-              : {})}
+              : canSelectElements
+                ? { onClick: (event: MouseEvent) => attachElement(event.target), onKeyDown }
+                : {})}
           />
           {drawing.legend.length > 0 && <Legend legend={drawing.legend} preview={setPreview} />}
           {steps.length > 0 && <StepControls steps={steps} active={active} go={go} />}

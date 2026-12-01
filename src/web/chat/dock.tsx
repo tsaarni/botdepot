@@ -14,8 +14,10 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
+  type Ref,
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
@@ -30,7 +32,12 @@ export interface DockState {
   expand: () => void;
 }
 
+export interface DockHandle {
+  expandAndFocus: () => void;
+}
+
 export interface DockProps {
+  dockRef?: Ref<DockHandle>;
   children: (dock: DockState) => ReactNode;
 }
 
@@ -53,7 +60,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
   );
 }
 
-export function Dock({ children }: DockProps) {
+export function Dock({ dockRef, children }: DockProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const measureCoverRef = useRef<(isOpen: boolean) => void>(() => {});
@@ -67,11 +74,22 @@ export function Dock({ children }: DockProps) {
   const expand = useCallback(() => setOpen(true), []);
 
   /** Focus the prompt, or the continue command's copy button when the session has ended. */
-  function focusPrompt() {
+  const focusPrompt = useCallback(() => {
     rootRef.current
       ?.querySelector<HTMLElement>("textarea:not(:disabled), .continue-session button")
       ?.focus();
-  }
+  }, []);
+
+  useImperativeHandle(
+    dockRef,
+    () => ({
+      expandAndFocus: () => {
+        setOpen(true);
+        requestAnimationFrame(() => focusPrompt());
+      },
+    }),
+    [focusPrompt],
+  );
 
   // Keep room below the timeline for what the dock covers, and scroll the timeline when the dock
   // grows over content the reader saw or gives that back.
@@ -179,7 +197,8 @@ export function Dock({ children }: DockProps) {
         !root ||
         !(e.target instanceof Node) ||
         root.contains(e.target) ||
-        e.composedPath().includes(root)
+        e.composedPath().includes(root) ||
+        (e.target instanceof Element && e.target.closest("[data-keep-dock]"))
       ) {
         return;
       }

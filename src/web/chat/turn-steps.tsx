@@ -134,14 +134,20 @@ const Segment = memo(function Segment({
     <div {...stylex.props(styles.segment, !isLast && styles.segmentConnector)}>
       <Marker kind={marker} />
       <div {...stylex.props(styles.segmentBody)}>
-        {lead?.kind === "agent_thought" && <Thought text={lead.text.trim()} />}
+        {lead?.kind === "agent_thought" && (
+          <div data-item-id={lead.id} data-quote-source="thought">
+            <Thought text={lead.text.trim()} />
+          </div>
+        )}
         {lead?.kind === "agent_message" && (
-          <div {...stylex.props(styles.narration)}>
+          <div data-item-id={lead.id} data-quote-source="reply" {...stylex.props(styles.narration)}>
             <CompactMarkdown text={lead.text.trim()} />
           </div>
         )}
         {tools.length > 0 && (
-          <ToolRun tools={tools} openFailures={openFailures} openTools={openTools} />
+          <div data-item-id={tools[0]?.id} data-quote-source="tool">
+            <ToolRun tools={tools} openFailures={openFailures} openTools={openTools} />
+          </div>
         )}
       </div>
     </div>

@@ -1,9 +1,9 @@
 /** Top-level application shell: foldable sessions drawer, URL routing, and session wiring. */
 import * as stylex from "@stylexjs/stylex";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { PermissionScope, PromptAttachment } from "../protocol/ws-ui.ts";
+import type { PermissionScope, PromptAttachment, PromptReference } from "../protocol/ws-ui.ts";
 import { Composer } from "./chat/composer.tsx";
-import { Dock } from "./chat/dock.tsx";
+import { Dock, type DockHandle } from "./chat/dock.tsx";
 import { FileDrawer } from "./chat/file-drawer.tsx";
 import { PlanBar } from "./chat/plan-bar.tsx";
 import { SessionHeader } from "./chat/session-header.tsx";
@@ -20,6 +20,11 @@ import {
 } from "./file-viewer-context.tsx";
 import { matchingAgent } from "./matching-agent.ts";
 import { promptHistory } from "./prompt-history.ts";
+import {
+  jumpToReferenceInTimeline,
+  type NewPromptReference,
+  PromptReferenceContext,
+} from "./prompt-reference-context.tsx";
 import { isSessionUnread, useSeenSessions } from "./seen-sessions.ts";
 import { styled } from "./style/styled.ts";
 import {
@@ -51,12 +56,18 @@ function sessionIdFromLocation(): string | null {
 }
 
 const EMPTY_TYPES: string[] = [];
+const EMPTY_REFERENCES: PromptReference[] = [];
 
 export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(() => sessionIdFromLocation());
   const [settingsOpen, setSettingsOpen] = useState(settingsFromLocation);
   const [openFileTarget, setOpenFileTarget] = useState<FileTarget | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [draftRefs, setDraftRefs] = useState<{ sessionId: string; items: PromptReference[] }>({
+    sessionId: "",
+    items: [],
+  });
+  const dockRef = useRef<DockHandle>(null);
 
   // Sync with browser Back/Forward navigation.
   useEffect(() => {
@@ -250,10 +261,81 @@ export function App() {
   }, [activeId, openFile]);
 
   const handleSend = useCallback(
-    (text: string, steer: boolean, attachments?: PromptAttachment[]) => {
-      if (activeId) sendPrompt(activeId, text, steer, attachments);
+    (
+      text: string,
+      steer: boolean,
+      attachments?: PromptAttachment[],
+      promptReferences?: PromptReference[],
+    ) => {
+      if (activeId) sendPrompt(activeId, text, steer, attachments, promptReferences);
     },
     [activeId, sendPrompt],
+  );
+
+  const references =
+    activeId && draftRefs.sessionId === activeId ? draftRefs.items : EMPTY_REFERENCES;
+
+  const attachReference = useCallback(
+    (ref: NewPromptReference) => {
+      if (!activeId) return;
+      setDraftRefs((prev) => {
+        const items = prev.sessionId === activeId ? prev.items : [];
+        if (
+          ref.kind === "diagram" &&
+          items.some(
+            (item) =>
+              item.kind === "diagram" &&
+              item.diagramId === ref.diagramId &&
+              item.elementId === ref.elementId,
+          )
+        ) {
+          return prev.sessionId === activeId ? prev : { sessionId: activeId, items };
+        }
+        return { sessionId: activeId, items: [...items, { ...ref, id: crypto.randomUUID() }] };
+      });
+      dockRef.current?.expandAndFocus();
+    },
+    [activeId],
+  );
+
+  const removeReference = useCallback(
+    (id: string) => {
+      if (!activeId) return;
+      setDraftRefs((prev) =>
+        prev.sessionId === activeId
+          ? { sessionId: activeId, items: prev.items.filter((item) => item.id !== id) }
+          : prev,
+      );
+    },
+    [activeId],
+  );
+
+  const restoreReferences = useCallback(
+    (restored: PromptReference[]) => {
+      if (!activeId) return;
+      setDraftRefs((prev) => ({
+        sessionId: activeId,
+        items: [...restored, ...(prev.sessionId === activeId ? prev.items : [])],
+      }));
+    },
+    [activeId],
+  );
+
+  const clearReferences = useCallback(() => {
+    setDraftRefs({ sessionId: "", items: [] });
+  }, []);
+
+  const canAttachReferences = Boolean(
+    active && active.status !== "ended" && active.status !== "error",
+  );
+
+  const promptReferenceContext = useMemo(
+    () => ({
+      canAttach: canAttachReferences,
+      attachReference,
+      jumpToReference: jumpToReferenceInTimeline,
+    }),
+    [canAttachReferences, attachReference],
   );
 
   const handleRename = useCallback(
@@ -397,51 +479,57 @@ export function App() {
             </div>
           ) : !active ? null : (
             <FileViewerContext value={fileViewerContext}>
-              <Timeline
-                key={`timeline-${active.id}`}
-                sessionId={active.id}
-                items={active.items}
-                isBusy={isBusy}
-                permissionRequests={active.permissionRequests}
-                onRespondPermission={handleRespondPermission}
-                onRewind={handleRewind}
-                onCopy={handleCopyFromReply}
-                copiedFrom={active.copiedFrom}
-                onOpenSession={selectSession}
-              />
-              <Dock key={`dock-${active.id}`}>
-                {({ expanded, expand }) => (
-                  <>
-                    {expanded && <PlanBar plans={active.plans} />}
-                    <Composer
-                      sessionId={active.id}
-                      status={active.status}
-                      awaitingAgent={Boolean(active.awaitingAgent)}
-                      configOptions={active.configOptions}
-                      configDefaults={active.configDefaults}
-                      commands={active.availableCommands}
-                      continueCommand={continueCommand(active)}
-                      displayCwd={active.displayCwd}
-                      launchAgentName={activeLaunchAgent?.name}
-                      onLaunchAgent={activeLaunchAgent ? handleLaunchAgent : undefined}
-                      queuedPrompts={active.queuedPrompts}
-                      history={history}
-                      canSteer={active.features?.canSteer ?? false}
-                      acceptedAttachmentTypes={
-                        active.features?.acceptedAttachmentTypes ?? EMPTY_TYPES
-                      }
-                      compact={!expanded}
-                      onExpand={expand}
-                      onSend={handleSend}
-                      onSteerQueued={handleSteerQueued}
-                      onDequeue={handleDequeue}
-                      onCancel={handleCancel}
-                      onSetConfig={handleSetConfig}
-                      onSetDefault={handleSetConfigDefault}
-                    />
-                  </>
-                )}
-              </Dock>
+              <PromptReferenceContext value={promptReferenceContext}>
+                <Timeline
+                  key={`timeline-${active.id}`}
+                  sessionId={active.id}
+                  items={active.items}
+                  isBusy={isBusy}
+                  permissionRequests={active.permissionRequests}
+                  onRespondPermission={handleRespondPermission}
+                  onRewind={handleRewind}
+                  onCopy={handleCopyFromReply}
+                  copiedFrom={active.copiedFrom}
+                  onOpenSession={selectSession}
+                />
+                <Dock key={`dock-${active.id}`} dockRef={dockRef}>
+                  {({ expanded, expand }) => (
+                    <>
+                      {expanded && <PlanBar plans={active.plans} />}
+                      <Composer
+                        sessionId={active.id}
+                        status={active.status}
+                        awaitingAgent={Boolean(active.awaitingAgent)}
+                        configOptions={active.configOptions}
+                        configDefaults={active.configDefaults}
+                        commands={active.availableCommands}
+                        continueCommand={continueCommand(active)}
+                        displayCwd={active.displayCwd}
+                        launchAgentName={activeLaunchAgent?.name}
+                        onLaunchAgent={activeLaunchAgent ? handleLaunchAgent : undefined}
+                        queuedPrompts={active.queuedPrompts}
+                        history={history}
+                        canSteer={active.features?.canSteer ?? false}
+                        acceptedAttachmentTypes={
+                          active.features?.acceptedAttachmentTypes ?? EMPTY_TYPES
+                        }
+                        references={references}
+                        onRemoveReference={removeReference}
+                        onRestoreReferences={restoreReferences}
+                        onClearReferences={clearReferences}
+                        compact={!expanded}
+                        onExpand={expand}
+                        onSend={handleSend}
+                        onSteerQueued={handleSteerQueued}
+                        onDequeue={handleDequeue}
+                        onCancel={handleCancel}
+                        onSetConfig={handleSetConfig}
+                        onSetDefault={handleSetConfigDefault}
+                      />
+                    </>
+                  )}
+                </Dock>
+              </PromptReferenceContext>
             </FileViewerContext>
           )}
         </main>

@@ -1,0 +1,142 @@
+/** Clickable reference chips for attached diagram elements and chat quotes, used in Composer and sent bubbles. */
+import * as stylex from "@stylexjs/stylex";
+import type { PromptReference } from "../../protocol/ws-ui.ts";
+import { AppIcon } from "../controls/app-icon.tsx";
+import { figureTitle } from "../figure-title.ts";
+import { usePromptReferences } from "../prompt-reference-context.tsx";
+import { focus } from "../style/focus.ts";
+import { styled } from "../style/styled.ts";
+import { fontSize, radius, space, theme } from "../style/theme.stylex.ts";
+
+export interface ReferenceChipsProps {
+  references: PromptReference[];
+  /** When set, each chip shows a remove button (composer mode). */
+  onRemove?: (id: string) => void;
+  /** Compact styling inside sent user message bubbles. */
+  inBubble?: boolean;
+}
+
+function chipLabel(ref: PromptReference): string {
+  if (ref.kind === "diagram") {
+    return `${figureTitle(ref.diagramId)} › ${ref.label}`;
+  }
+  const singleLine = ref.text.replace(/\s+/g, " ").trim();
+  const preview = singleLine.length > 48 ? `${singleLine.slice(0, 48)}…` : singleLine;
+  return `“${preview}”`;
+}
+
+function chipTitle(ref: PromptReference): string {
+  if (ref.kind === "diagram") {
+    return `diagram:${ref.diagramId}#${ref.elementId}`;
+  }
+  return ref.text;
+}
+
+export function ReferenceChips({ references, onRemove, inBubble = false }: ReferenceChipsProps) {
+  const ctx = usePromptReferences();
+  if (references.length === 0) return null;
+
+  return (
+    <div {...styled("reference-chips", styles.list, inBubble && styles.listInBubble)}>
+      {references.map((ref) => {
+        const label = chipLabel(ref);
+        const title = chipTitle(ref);
+        return (
+          <div key={ref.id} {...stylex.props(styles.item)}>
+            <button
+              type="button"
+              title={title}
+              onClick={() => ctx?.jumpToReference(ref)}
+              {...stylex.props(
+                styles.chip,
+                inBubble && styles.chipInBubble,
+                onRemove && styles.chipRemovable,
+                focus.ring,
+              )}
+            >
+              <AppIcon name={ref.kind === "diagram" ? "shapes" : "quote"} size={13} />
+              <span {...stylex.props(styles.label)}>{label}</span>
+            </button>
+            {onRemove && (
+              <button
+                type="button"
+                aria-label={`Remove reference ${label}`}
+                title="Remove reference"
+                onClick={() => onRemove(ref.id)}
+                {...stylex.props(styles.remove, focus.ring)}
+              >
+                <AppIcon name="close" size={12} />
+              </button>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+const styles = stylex.create({
+  list: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space.xs,
+  },
+  listInBubble: {
+    marginBottom: space.xxs,
+  },
+  item: {
+    position: "relative",
+    display: "inline-flex",
+    alignItems: "center",
+    maxWidth: "100%",
+  },
+  chip: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.xs,
+    height: 28,
+    maxWidth: 260,
+    paddingBlock: 0,
+    paddingInline: space.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: { default: theme.border, ":hover": theme.borderStrong },
+    backgroundColor: { default: theme.surfaceRaised, ":hover": theme.surfaceHover },
+    color: { default: theme.textBody, ":hover": theme.text },
+    fontFamily: "inherit",
+    fontSize: fontSize.xs,
+    cursor: "pointer",
+  },
+  chipInBubble: {
+    height: 24,
+    backgroundColor: { default: theme.surface, ":hover": theme.surfaceHover },
+  },
+  chipRemovable: {
+    paddingInlineEnd: space.xl,
+  },
+  label: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  remove: {
+    position: "absolute",
+    top: -5,
+    right: -5,
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: 18,
+    height: 18,
+    padding: 0,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: theme.borderControl,
+    borderRadius: radius.full,
+    backgroundColor: theme.surface,
+    color: { default: theme.textMuted, ":hover": theme.text },
+    cursor: "pointer",
+  },
+});

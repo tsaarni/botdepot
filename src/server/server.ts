@@ -912,8 +912,8 @@ export class Server {
           const session = this.sessions.get(msg.sessionId);
           if (session)
             void (msg.steer
-              ? session.steerPrompt(msg.text, msg.attachments)
-              : session.sendPrompt(msg.text, msg.attachments));
+              ? session.steerPrompt(msg.text, msg.attachments, msg.references)
+              : session.sendPrompt(msg.text, msg.attachments, msg.references));
           return;
         }
         case "prompt.steer": {

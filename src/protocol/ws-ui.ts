@@ -185,12 +185,38 @@ export interface PromptAttachment {
   size: number;
 }
 
+/** Text quoted from the chat or an element picked from a diagram, attached to a prompt. */
+export type PromptReference =
+  | {
+      id: string;
+      kind: "quote";
+      /** Selected text (trimmed, capped). */
+      text: string;
+      /** Timeline item the selection came from, for click-to-jump. */
+      itemId?: string;
+      /** Where the quote came from. */
+      source: "reply" | "prompt" | "thought" | "tool";
+    }
+  | {
+      id: string;
+      kind: "diagram";
+      /** Artifact id, e.g. "request-flow". */
+      diagramId: string;
+      /** Element id from `draw_diagram`, e.g. "auth-service". */
+      elementId: string;
+      /** Human label shown in the chip. */
+      label: string;
+      /** Timeline item containing the diagram, for click-to-jump. */
+      itemId?: string;
+    };
+
 export type TimelineItem =
   | {
       kind: "user_message";
       id: string;
       text: string;
       attachments?: PromptAttachment[];
+      references?: PromptReference[];
       timestamp: number;
       /** Sent into a running turn instead of starting a new one. */
       steered?: true;
@@ -270,6 +296,7 @@ export interface QueuedPrompt {
   id: string;
   text: string;
   attachments?: PromptAttachment[];
+  references?: PromptReference[];
 }
 
 export interface SessionLiveState {
@@ -354,6 +381,7 @@ export type UiToServerMessage =
       sessionId: string;
       text: string;
       attachments?: PromptAttachment[];
+      references?: PromptReference[];
       steer?: boolean;
     }
   /** Move a queued prompt into the running turn. */
