@@ -9,6 +9,7 @@ import { AppIcon } from "../controls/app-icon.tsx";
 import { handleLineEditingKey } from "../line-editor.ts";
 import { completePath, completionParent, entryText, tabCompletion } from "../path-completion.ts";
 import { matchRecentDirs, type RecentDir } from "../recent-dirs.ts";
+import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import { fontSize, radius, sizes, space, theme } from "../style/theme.stylex.ts";
 import { replaceText } from "../text-field-edit.ts";
@@ -32,14 +33,16 @@ export function DirectoryInput({ value, onChange, onSubmit, recent }: DirectoryI
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [focused, setFocused] = useState(false);
+  /** True after clicking the folder button, showing all recent directories unfiltered by `value`. */
+  const [showRecent, setShowRecent] = useState(false);
 
   const names = useDirNames(completionParent(value));
   const completion = completePath(
     value,
     names.map((name) => ({ name, isDir: true })),
   );
-  const recentShown = matchRecentDirs(recent, value);
-  const dirsShown = completion.matches.slice(0, LIST_LIMIT);
+  const recentShown = showRecent ? recent : matchRecentDirs(recent, value);
+  const dirsShown = showRecent ? [] : completion.matches.slice(0, LIST_LIMIT);
   /** The field's value after picking each row. */
   const inserts = [
     ...recentShown.map((d) => `${d.displayCwd.replace(/\/$/, "")}/`),
@@ -61,10 +64,10 @@ export function DirectoryInput({ value, onChange, onSubmit, recent }: DirectoryI
     })),
   ];
 
-  const menu = useCompletionMenu(value, candidates.length, -1);
+  const menu = useCompletionMenu(showRecent ? "__recent__" : value, candidates.length, -1);
   const open = focused && menu.open;
   const chosen = menu.active >= 0 ? inserts[menu.active] : undefined;
-  const preview = chosen ?? tabCompletion(completion)?.text;
+  const preview = showRecent ? chosen : (chosen ?? tabCompletion(completion)?.text);
   const ghost = preview?.startsWith(value) ? preview.slice(value.length) : "";
 
   /** Set the field's value as typing would, keeping undo. */
@@ -74,18 +77,37 @@ export function DirectoryInput({ value, onChange, onSubmit, recent }: DirectoryI
     else onChange(next);
   };
 
+  /** Pick a row from the menu; picking from the recent list also closes the menu. */
+  const pick = (next: string) => {
+    const wasRecent = showRecent;
+    setShowRecent(false);
+    fill(next);
+    if (wasRecent) menu.dismiss(next);
+  };
+
+  const toggleRecent = () => {
+    if (recent.length === 0) return;
+    if (showRecent && focused) {
+      setShowRecent(false);
+      menu.dismiss(value);
+      return;
+    }
+    setShowRecent(true);
+    inputRef.current?.focus();
+  };
+
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     switch (completionAction(menuKey(e))) {
       case "complete": {
-        const next = chosen ?? tabCompletion(completion)?.text;
+        const next = chosen ?? (showRecent ? undefined : tabCompletion(completion)?.text);
         if (next === undefined) break;
         e.preventDefault();
-        fill(next);
+        pick(next);
         return;
       }
       case "accept":
         e.preventDefault();
-        if (chosen !== undefined) fill(chosen);
+        if (chosen !== undefined) pick(chosen);
         else onSubmit();
         return;
       case "next":
@@ -101,7 +123,12 @@ export function DirectoryInput({ value, onChange, onSubmit, recent }: DirectoryI
       case "dismiss":
         if (!open) break;
         e.preventDefault();
-        menu.dismiss();
+        if (showRecent) {
+          setShowRecent(false);
+          menu.dismiss(value);
+        } else {
+          menu.dismiss();
+        }
         return;
     }
     handleLineEditingKey(e);
@@ -109,9 +136,24 @@ export function DirectoryInput({ value, onChange, onSubmit, recent }: DirectoryI
 
   return (
     <div {...styled("directory-input", styles.wrap)}>
-      <span aria-hidden="true" {...stylex.props(styles.icon)}>
+      <button
+        type="button"
+        aria-label="Recent directories"
+        aria-expanded={showRecent && open}
+        title={recent.length > 0 ? "Recent directories" : "No recent directories"}
+        disabled={recent.length === 0}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={toggleRecent}
+        {...styled(
+          "recent-dirs-toggle",
+          styles.iconBtn,
+          recent.length > 0 && styles.iconBtnEnabled,
+          showRecent && open && styles.iconBtnActive,
+          focus.ring,
+        )}
+      >
         <AppIcon name="folder" size={14} />
-      </span>
+      </button>
       <div {...stylex.props(styles.field)}>
         <span aria-hidden="true" {...stylex.props(styles.ghost)}>
           <span {...stylex.props(styles.ghostTyped)}>{value}</span>
@@ -130,10 +172,16 @@ export function DirectoryInput({ value, onChange, onSubmit, recent }: DirectoryI
           spellCheck={false}
           autoComplete="off"
           value={value}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => {
+            setShowRecent(false);
+            onChange(e.target.value);
+          }}
           onKeyDown={onKeyDown}
           onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
+          onBlur={() => {
+            setFocused(false);
+            setShowRecent(false);
+          }}
           {...stylex.props(styles.input)}
         />
       </div>
@@ -141,13 +189,13 @@ export function DirectoryInput({ value, onChange, onSubmit, recent }: DirectoryI
       {open && (
         <CompletionMenu
           id={listId}
-          label="Directories"
+          label={showRecent ? "Recent directories" : "Directories"}
           candidates={candidates}
           activeIndex={menu.active}
-          more={completion.matches.length - dirsShown.length}
+          more={showRecent ? 0 : completion.matches.length - dirsShown.length}
           placement="below"
           onHover={menu.setActive}
-          onPick={(index) => fill(inserts[index])}
+          onPick={(index) => pick(inserts[index])}
         />
       )}
     </div>
@@ -168,9 +216,23 @@ const styles = stylex.create({
     borderRadius: radius.md,
     backgroundColor: theme.canvas,
   },
-  icon: {
+  iconBtn: {
     display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: radius.sm,
+    backgroundColor: "transparent",
     color: theme.textMuted,
+    cursor: "default",
+  },
+  iconBtnEnabled: {
+    color: { default: theme.textMuted, ":hover": theme.text },
+    cursor: "pointer",
+  },
+  iconBtnActive: {
+    color: { default: theme.accent, ":hover": theme.accent },
   },
   field: {
     position: "relative",

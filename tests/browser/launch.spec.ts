@@ -42,6 +42,22 @@ test("the launch form offers the directories of earlier sessions", async ({ page
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect(dir).toHaveValue(/\/docs\/$/);
+
+  // Clicking the folder icon brings up the full recent directory list even with a full path typed.
+  const folderBtn = page.getByRole("button", { name: "Recent directories" });
+  const recentMenu = page.getByRole("listbox", { name: "Recent directories" });
+  await folderBtn.click();
+  await expect(recentMenu).toBeVisible();
+  await expect(recentMenu.getByRole("option", { name: /docs$/ })).toBeVisible();
+  await recentMenu.getByRole("option", { name: /docs$/ }).click();
+  await expect(recentMenu).toHaveCount(0);
+  await expect(dir).toHaveValue(/\/docs\/$/);
+
+  // Clicking the folder icon again toggles the recent directory list open and closed.
+  await folderBtn.click();
+  await expect(recentMenu).toBeVisible();
+  await folderBtn.click();
+  await expect(recentMenu).toHaveCount(0);
 });
 
 test("the launch form reports a directory that does not exist", async ({ page }) => {
