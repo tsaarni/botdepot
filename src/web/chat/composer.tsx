@@ -431,32 +431,34 @@ export const Composer = memo(function Composer({
             )
           ) : (
             <div {...stylex.props(styles.editor, compact && styles.editorCompact)}>
-              {compact && status !== "idle" && (
-                <span {...stylex.props(styles.compactStatus)}>
-                  <SessionStatusIcon status={status} decorative />
-                </span>
-              )}
-              <textarea
-                ref={inputRef}
-                rows={1}
-                aria-label="Prompt"
-                role="combobox"
-                aria-autocomplete="list"
-                aria-expanded={menu.open}
-                aria-controls={menu.open ? menuId : undefined}
-                aria-activedescendant={
-                  menu.open && menu.active >= 0
-                    ? completionOptionId(menuId, menu.active)
-                    : undefined
-                }
-                value={draft}
-                placeholder={sessionPrompt(status, awaitingAgent).placeholder}
-                disabled={isEnded}
-                onChange={handleChange}
-                onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-                onKeyDown={onKeyDown}
-                {...stylex.props(styles.textarea, compact && styles.textareaCompact)}
-              />
+              <div {...stylex.props(styles.inputRow, compact && styles.inputRowCompact)}>
+                {status !== "idle" && (
+                  <span {...stylex.props(styles.statusIcon, compact && styles.statusIconCompact)}>
+                    <SessionStatusIcon status={status} decorative />
+                  </span>
+                )}
+                <textarea
+                  ref={inputRef}
+                  rows={1}
+                  aria-label="Prompt"
+                  role="combobox"
+                  aria-autocomplete="list"
+                  aria-expanded={menu.open}
+                  aria-controls={menu.open ? menuId : undefined}
+                  aria-activedescendant={
+                    menu.open && menu.active >= 0
+                      ? completionOptionId(menuId, menu.active)
+                      : undefined
+                  }
+                  value={draft}
+                  placeholder={sessionPrompt(status, awaitingAgent).placeholder}
+                  disabled={isEnded}
+                  onChange={handleChange}
+                  onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+                  onKeyDown={onKeyDown}
+                  {...stylex.props(styles.textarea, compact && styles.textareaCompact)}
+                />
+              </div>
 
               <div
                 {...styled(
@@ -623,12 +625,29 @@ const styles = stylex.create({
     paddingInlineStart: space.md,
     paddingInlineEnd: space.sm,
   },
-  compactStatus: {
+  inputRow: {
+    display: "flex",
+    alignItems: "flex-start",
+    gap: space.sm,
+    paddingInline: space.md,
+  },
+  inputRowCompact: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: "flex-end",
+    paddingInline: 0,
+  },
+  statusIcon: {
     display: "inline-flex",
     alignItems: "center",
-    alignSelf: "center",
-    minHeight: sizes.controlSmall,
+    marginTop: space.md,
+    height: `calc(${fontSize.sm} * ${lineHeight.normal})`,
     flexShrink: 0,
+  },
+  statusIconCompact: {
+    marginTop: 0,
+    height: sizes.controlSmall,
+    alignSelf: "center",
   },
   endedHint: {
     display: "flex",
@@ -701,12 +720,13 @@ const styles = stylex.create({
   },
   textarea: {
     display: "block",
-    width: "100%",
+    flex: 1,
+    minWidth: 0,
     minHeight: space.xl3,
     maxHeight: MAX_TEXTAREA_HEIGHT,
     paddingTop: space.md,
     paddingBottom: space.xs,
-    paddingInline: space.md,
+    paddingInline: 0,
     resize: "none",
     overflowY: "auto",
     borderWidth: 0,
@@ -720,12 +740,9 @@ const styles = stylex.create({
     "::placeholder": { color: theme.textMuted },
   },
   textareaCompact: {
-    flex: 1,
-    minWidth: 0,
     minHeight: sizes.controlSmall,
     paddingTop: space.xs,
     paddingBottom: space.xs,
-    paddingInline: 0,
   },
   boxFooter: {
     display: "flex",
