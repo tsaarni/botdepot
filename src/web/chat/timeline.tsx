@@ -19,7 +19,7 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
-import { groupTimelineIntoTurns, stabilizeTurns, type Turn } from "../turns.ts";
+import { groupTimelineIntoTurns, stabilizeTurns, type Turn, turnDurationMs } from "../turns.ts";
 import { MessageMeta, messageMetaHost } from "./message-meta.tsx";
 import { PermissionCard } from "./permission-card.tsx";
 import { TurnRail } from "./turn-rail.tsx";
@@ -251,7 +251,7 @@ const TurnView = memo(function TurnView({
   onRewind: (itemId: string) => void;
   onCopy: (itemId: string) => void;
 }) {
-  const showSteps = turn.steps.length > 0 || (turn.isActive && !turn.finalMessage);
+  const showSteps = turn.steps.length > 0 || turn.isActive;
   const prompt = turn.userMessage;
 
   return (
@@ -334,6 +334,7 @@ const TurnView = memo(function TurnView({
               ts={turn.finalMessage.timestamp}
               text={turn.finalMessage.text}
               align="start"
+              durationMs={turnDurationMs(turn)}
               rewind={
                 nextPrompt?.rewindable
                   ? { disabled: isBusy, onRewind: () => onRewind(nextPrompt.id) }

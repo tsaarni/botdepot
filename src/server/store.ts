@@ -58,7 +58,7 @@ export type SessionLogRecord =
       steered?: true;
     }
   | { type: "agent_thought"; id: string; text: string; ts: number }
-  | { type: "agent_message"; id: string; text: string; ts: number }
+  | { type: "agent_message"; id: string; text: string; ts: number; completedAt?: number }
   | { type: "tool_call"; id: string; toolCall: ToolCallState; ts: number }
   | { type: "notice"; id: string; severity: NoticeSeverity; message: string; ts: number }
   /** `/clear`: replay drops every earlier timeline item and the usage. */
@@ -288,6 +288,7 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
           id: rec.id,
           text: rec.text,
           timestamp: rec.ts,
+          ...(rec.completedAt !== undefined ? { completedAt: rec.completedAt } : {}),
         });
         break;
       case "tool_call":

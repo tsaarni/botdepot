@@ -283,6 +283,23 @@ export function formatDuration(ms: number): string {
   return rem > 0 ? `${mins}m ${rem}s` : `${mins}m`;
 }
 
+/** How long a settled turn took, from its prompt to the end of its last item; undefined while active. */
+export function turnDurationMs(turn: Turn): number | undefined {
+  const { startTs, endTs } = turn.stats;
+  if (turn.isActive || startTs === undefined || endTs === undefined || endTs < startTs) {
+    return undefined;
+  }
+  return endTs - startTs;
+}
+
+/** When an item finished: a message's or tool call's completion time, else when it started. */
+function itemEndTs(item: TimelineItem | undefined): number | undefined {
+  if (!item) return undefined;
+  if (item.kind === "agent_message") return item.completedAt ?? item.timestamp;
+  if (item.kind === "tool_call") return item.toolCall.completedAt ?? item.timestamp;
+  return item.timestamp;
+}
+
 /**
  * Group a flat `TimelineItem[]` stream into turns.
  * - Each `user_message` begins a new turn.
@@ -358,7 +375,7 @@ export function groupTimelineIntoTurns(items: TimelineItem[], isSessionBusy: boo
     }
 
     const startTs = raw.userMessage?.timestamp ?? steps[0]?.timestamp ?? finalMessage?.timestamp;
-    const endTs = finalMessage?.timestamp ?? steps[steps.length - 1]?.timestamp;
+    const endTs = itemEndTs(finalMessage ?? steps[steps.length - 1]);
 
     return {
       id: raw.id,

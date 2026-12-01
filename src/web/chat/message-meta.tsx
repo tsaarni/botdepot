@@ -1,13 +1,14 @@
 /**
  * `MessageMeta`, the quiet row under a prompt or a reply that shows on hover: when it was sent
- * ("5m ago", with the date and time when not today), then Copy and, for a reply, Rewind as icons.
+ * ("5m ago", with the date and time when not today), for a reply how long the turn took, then Copy
+ * and, for a reply, Rewind as icons.
  */
 import * as stylex from "@stylexjs/stylex";
 import { memo, useEffect, useState } from "react";
 import { IconAction } from "../controls/icon-action.tsx";
 import { styled } from "../style/styled.ts";
 import { duration, fontSize, lineHeight, space, theme, when } from "../style/theme.stylex.ts";
-import { messageTimeLabel } from "../turns.ts";
+import { formatDuration, messageTimeLabel } from "../turns.ts";
 
 /** How often the time words are refreshed; the finest unit they show is a minute. */
 const REFRESH_MS = 15_000;
@@ -20,6 +21,8 @@ export interface MessageMetaProps {
   text: string;
   /** `end` lines the row up under a right-aligned prompt. */
   align: "start" | "end";
+  /** For a finished reply: how long the turn took, from the prompt to the end of the reply. */
+  durationMs?: number;
   /** Shown for a reply the conversation can rewind to; disabled while a turn runs. */
   rewind?: { disabled: boolean; onRewind: () => void };
   /** Shown for a finished reply: copy the session up to it into a new one, listed in the drawer. */
@@ -33,6 +36,7 @@ export const MessageMeta = memo(function MessageMeta({
   ts,
   text,
   align,
+  durationMs,
   rewind,
   onCopySession,
 }: MessageMetaProps) {
@@ -69,6 +73,7 @@ export const MessageMeta = memo(function MessageMeta({
         "message-meta",
         styles.row,
         align === "end" && styles.rowEnd,
+        align === "start" && styles.rowStart,
         (confirming || copied || branched) && styles.rowShown,
       )}
     >
@@ -79,6 +84,11 @@ export const MessageMeta = memo(function MessageMeta({
       >
         {messageTimeLabel(ts, now)}
       </time>
+      {durationMs !== undefined && (
+        <span title="Time from the prompt to the end of the reply" {...stylex.props(styles.time)}>
+          took {formatDuration(durationMs)}
+        </span>
+      )}
       <IconAction
         icon={copied ? "check" : "copy"}
         label={copied ? "Copied" : "Copy"}
@@ -148,6 +158,10 @@ const styles = stylex.create({
   },
   rowEnd: {
     justifyContent: "flex-end",
+  },
+  /** Under a reply's last paragraph, which has no box of its own, the row needs room above it. */
+  rowStart: {
+    marginTop: space.xs,
   },
   rowShown: {
     opacity: 1,

@@ -14,8 +14,10 @@ import {
   summarizeSteps,
   summarizeToolCalls,
   type ToolCallTimelineItem,
+  type Turn,
   toolCallsElapsedMs,
   toolDisplayTitle,
+  turnDurationMs,
 } from "../../../src/web/turns.ts";
 
 describe("groupTimelineIntoTurns", () => {
@@ -90,6 +92,34 @@ describe("groupTimelineIntoTurns", () => {
       settled[0]?.steps.map((s) => s.id),
       ["t1"],
     );
+  });
+
+  it("measures a settled turn from the prompt to the end of the reply", () => {
+    const items: TimelineItem[] = [
+      { kind: "user_message", id: "u1", text: "go", timestamp: 1000 },
+      {
+        kind: "tool_call",
+        id: "t1",
+        toolCall: {
+          toolCallId: "1",
+          title: "Run ls",
+          status: "completed",
+          startedAt: 2000,
+          completedAt: 5000,
+        },
+        timestamp: 2000,
+      },
+      { kind: "agent_message", id: "m1", text: "done", timestamp: 6000, completedAt: 9000 },
+    ];
+    assert.equal(turnDurationMs(groupTimelineIntoTurns(items, false)[0] as Turn), 8000);
+    assert.equal(turnDurationMs(groupTimelineIntoTurns(items, true)[0] as Turn), undefined);
+
+    const { completedAt: _, ...streaming } = items[2] as Extract<
+      TimelineItem,
+      { kind: "agent_message" }
+    >;
+    const older = groupTimelineIntoTurns([items[0], items[1], streaming] as TimelineItem[], false);
+    assert.equal(turnDurationMs(older[0] as Turn), 5000);
   });
 
   it("prefers rawInput.toolSummary when present", () => {

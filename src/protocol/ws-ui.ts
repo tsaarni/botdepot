@@ -198,7 +198,15 @@ export type TimelineItem =
       rewindable?: true;
     }
   | { kind: "agent_thought"; id: string; text: string; timestamp: number }
-  | { kind: "agent_message"; id: string; text: string; blocks?: CompiledBlock[]; timestamp: number }
+  | {
+      kind: "agent_message";
+      id: string;
+      text: string;
+      blocks?: CompiledBlock[];
+      timestamp: number;
+      /** When the message stopped streaming: the next step began or the turn ended. */
+      completedAt?: number;
+    }
   | { kind: "tool_call"; id: string; toolCall: ToolCallState; timestamp: number }
   | {
       kind: "notice";

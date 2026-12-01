@@ -946,6 +946,14 @@ export class Session {
           break;
         }
         case "agent_message":
+          records.push({
+            type: "agent_message",
+            id: item.id,
+            text: item.text,
+            ts: item.timestamp,
+            ...(item.completedAt !== undefined ? { completedAt: item.completedAt } : {}),
+          });
+          break;
         case "agent_thought":
           records.push({ type: item.kind, id: item.id, text: item.text, ts: item.timestamp });
           break;
@@ -1280,7 +1288,15 @@ export class Session {
     this.activeAssistantId = undefined;
     const item = this.items.find((i) => i.id === id);
     if (item && item.kind === "agent_message") {
-      this.logRecord({ type: "agent_message", id: item.id, text: item.text, ts: item.timestamp });
+      const completed = { ...item, completedAt: Date.now() };
+      this.upsertItem(completed);
+      this.logRecord({
+        type: "agent_message",
+        id: completed.id,
+        text: completed.text,
+        ts: completed.timestamp,
+        completedAt: completed.completedAt,
+      });
     }
     return this.scheduleMdxCompile(id, false);
   }

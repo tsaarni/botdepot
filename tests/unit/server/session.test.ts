@@ -330,6 +330,12 @@ describe("Session copy", () => {
       };
 
       const partial = replay("c-part", reply1?.id);
+      const replayedReply = partial?.data.items.find((i) => i.kind === "agent_message");
+      assert.equal(
+        replayedReply?.kind === "agent_message" && typeof replayedReply.completedAt,
+        "number",
+        "a finished reply keeps when it stopped streaming across the log",
+      );
       assert.deepEqual(
         partial?.data.items.map((i) => ("text" in i ? i.text : i.kind)),
         ["prompt 1", "reply 1"],

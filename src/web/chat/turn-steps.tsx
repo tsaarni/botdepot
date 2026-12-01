@@ -76,12 +76,12 @@ function Trace({
         <Segment
           key={segment.id}
           segment={segment}
-          isLast={index === segments.length - 1}
+          isLast={index === segments.length - 1 && !turn.isActive}
           openFailures={openFailures}
           openTools={openTools}
         />
       ))}
-      {turn.isActive && segments.length === 0 && <LiveStatus turn={turn} />}
+      {turn.isActive && <LiveStatus turn={turn} />}
     </div>
   );
 }
@@ -245,7 +245,6 @@ function ToolRun({
       variant="inline"
       expanded={expanded}
       onExpandedChange={setUserExpanded}
-      leading={running ? <span {...stylex.props(styles.liveDot)} aria-hidden="true" /> : undefined}
       summary={
         <>
           <span {...stylex.props(styles.summaryText, running && styles.summaryActive)}>
@@ -310,11 +309,21 @@ const ToolGroup = memo(function ToolGroup({
   );
 });
 
-/** Shown at the start of a running turn before the first thought, narration, or tool arrives. */
+/**
+ * The running turn's one live row, last on the rail for the whole turn: the pulsing dot, what the
+ * agent is doing, and how long the turn has run since the prompt. A running tool row names its
+ * tool and its own time, so this row then says only that the agent is working.
+ */
 function LiveStatus({ turn }: { turn: Turn }) {
   const now = useNow(true);
 
   const { startTs, activeLabel } = turn.stats;
+  const toolRunning = turn.steps.some(
+    (s) =>
+      s.kind === "tool_call" &&
+      (s.toolCall.status === "in_progress" || s.toolCall.status === "pending"),
+  );
+  const label = toolRunning ? "Working…" : (activeLabel ?? "Working…");
   const elapsedMs = startTs ? Math.max(0, now - startTs) : undefined;
   const elapsed = elapsedMs !== undefined && elapsedMs >= 1000 ? formatDuration(elapsedMs) : "";
 
@@ -322,9 +331,7 @@ function LiveStatus({ turn }: { turn: Turn }) {
     <div role="status" {...stylex.props(styles.segment)}>
       <Marker kind="live" />
       <div {...stylex.props(styles.live)}>
-        <span {...stylex.props(styles.summaryText, styles.summaryActive)}>
-          {activeLabel ?? "Working…"}
-        </span>
+        <span {...stylex.props(styles.summaryText, styles.summaryActive)}>{label}</span>
         {elapsed && <span {...stylex.props(styles.meta)}>{elapsed}</span>}
       </div>
     </div>
