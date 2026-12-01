@@ -1052,3 +1052,47 @@ test("the title bar names the agent by the title it sends, not its package name"
     if (!child.killed) child.kill("SIGTERM");
   }
 });
+
+test("attaches images and documents via file picker and sends them to the agent", async ({
+  page,
+}) => {
+  const { url, child } = await attach();
+  try {
+    await page.goto(url);
+    const prompt = page.getByRole("combobox", { name: "Prompt" });
+    await prompt.click();
+
+    const fileInput = page.locator('.composer input[type="file"]');
+    const png1x1 = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    );
+    await fileInput.setInputFiles([
+      { name: "shot.png", mimeType: "image/png", buffer: png1x1 },
+      { name: "notes.md", mimeType: "text/markdown", buffer: Buffer.from("# Notes\n") },
+      { name: "spec.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n") },
+    ]);
+
+    const previews = page.locator(".composer-attachments");
+    await expect(previews.locator('img[alt="shot.png"]')).toBeVisible();
+    await expect(previews.getByText("notes.md")).toBeVisible();
+    await expect(previews.getByText("spec.pdf")).toBeVisible();
+
+    await prompt.fill("Analyze these");
+    await prompt.press("Enter");
+
+    await expect(previews).toHaveCount(0);
+    const userAttachments = page.locator(".user-attachments");
+    await expect(userAttachments.locator('img[alt="shot.png"]')).toBeVisible();
+    await expect(userAttachments.getByRole("link", { name: "notes.md" })).toBeVisible();
+    await expect(userAttachments.getByRole("link", { name: "spec.pdf" })).toBeVisible();
+
+    // Mock agent echoes the ACP content block kinds it received.
+    const reply = page.locator(".agent-reply");
+    await expect(reply).toContainText("[image:image/png]");
+    await expect(reply).toContainText("[resource:text/markdown:text]");
+    await expect(reply).toContainText("[resource:application/pdf:blob]");
+  } finally {
+    if (!child.killed) child.kill("SIGTERM");
+  }
+});

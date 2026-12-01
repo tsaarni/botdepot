@@ -14,6 +14,7 @@ import type { ClientOs } from "../protocol/ws-agent.ts";
 import type {
   ArtifactEntry,
   NoticeSeverity,
+  PromptAttachment,
   SessionData,
   TimelineItem,
   ToolCallState,
@@ -48,7 +49,14 @@ export type SessionLogRecord =
   /** A title from the agent, or with `byUser` one the user gave, which the agent's no longer replace. */
   | { type: "session_info"; title: string; byUser?: true; ts: number }
   | { type: "usage"; usage: UsageInfo; ts: number }
-  | { type: "user_message"; id: string; text: string; ts: number; steered?: true }
+  | {
+      type: "user_message";
+      id: string;
+      text: string;
+      attachments?: PromptAttachment[];
+      ts: number;
+      steered?: true;
+    }
   | { type: "agent_thought"; id: string; text: string; ts: number }
   | { type: "agent_message"; id: string; text: string; ts: number }
   | { type: "tool_call"; id: string; toolCall: ToolCallState; ts: number }
@@ -150,6 +158,57 @@ export function writeArtifact(sessionId: string, artifact: ArtifactEntry): void 
   writeFileSync(file, JSON.stringify(artifact), { mode: 0o600 });
 }
 
+const ATTACHMENT_EXT_BY_MIME: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+  "image/gif": "gif",
+  "text/plain": "txt",
+  "text/markdown": "md",
+  "application/pdf": "pdf",
+};
+const ATTACHMENT_MIME_BY_EXT: Record<string, string> = Object.fromEntries(
+  Object.entries(ATTACHMENT_EXT_BY_MIME).map(([mime, ext]) => [ext, mime]),
+);
+const ATTACHMENT_ID_RE = /^[0-9a-f-]+\.(png|jpg|webp|gif|txt|md|pdf)$/;
+
+/** File extension for an attachment MIME type, or `undefined` when unsupported. */
+export function attachmentExtension(mimeType: string): string | undefined {
+  return ATTACHMENT_EXT_BY_MIME[mimeType];
+}
+
+/** MIME type for a validated attachment filename (`<uuid>.<ext>`), or `undefined` if invalid. */
+export function attachmentMimeType(id: string): string | undefined {
+  const match = ATTACHMENT_ID_RE.exec(id);
+  return match ? ATTACHMENT_MIME_BY_EXT[match[1]] : undefined;
+}
+
+function attachmentsDir(sessionId: string): string {
+  return path.join(sessionDir(sessionId), "attachments");
+}
+
+/** Persist raw bytes for an attachment under `sessions/<sessionId>/attachments/<id>`. */
+export function writeAttachment(sessionId: string, id: string, data: Uint8Array): void {
+  if (!ATTACHMENT_ID_RE.test(id)) throw new Error(`Invalid attachment id: ${id}`);
+  const dir = attachmentsDir(sessionId);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  writeFileSync(path.join(dir, id), data, { mode: 0o600 });
+}
+
+/** Load raw bytes for an attachment, or `null` when invalid or missing. */
+export function readAttachment(sessionId: string, id: string): Buffer | null {
+  if (!ATTACHMENT_ID_RE.test(id)) return null;
+  const file = path.join(attachmentsDir(sessionId), id);
+  if (!existsSync(file)) return null;
+  return readFileSync(file);
+}
+
+/** Copy one attachment file between session directories when copying a session. */
+export function copyAttachment(sourceSessionId: string, targetSessionId: string, id: string): void {
+  const data = readAttachment(sourceSessionId, id);
+  if (data) writeAttachment(targetSessionId, id, data);
+}
+
 export function loadSessionArtifacts(sessionId: string): ArtifactEntry[] {
   const dir = artifactsDir(sessionId);
   if (!existsSync(dir)) return [];
@@ -210,6 +269,7 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
           kind: "user_message",
           id: rec.id,
           text: rec.text,
+          ...(rec.attachments?.length ? { attachments: rec.attachments } : {}),
           timestamp: rec.ts,
           ...(rec.steered ? { steered: true as const } : {}),
         });

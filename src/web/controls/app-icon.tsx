@@ -43,6 +43,7 @@ import Dark from "~icons/lucide/moon";
 import Caution from "~icons/lucide/octagon-alert";
 import Sessions from "~icons/lucide/panel-left";
 import SessionsClose from "~icons/lucide/panel-left-close";
+import Attach from "~icons/lucide/paperclip";
 import Edit from "~icons/lucide/pencil";
 import Launch from "~icons/lucide/play";
 import Plug from "~icons/lucide/plug";
@@ -74,6 +75,7 @@ const appIcons = {
   add: Add,
   arrowDown: ArrowDown,
   arrowUp: Send,
+  attach: Attach,
   autoApproved: AutoApproved,
   bot: Bot,
   branch: Branch,

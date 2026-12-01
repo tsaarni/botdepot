@@ -1,5 +1,5 @@
 /** Multiplexed local server handling `/ws/agent`, `/ws/ui`, and `/api/*` (REST + MCP). */
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import os from "node:os";
@@ -39,11 +39,16 @@ import { Session } from "./session.ts";
 import { readSettings, writeSettings } from "./settings-file.ts";
 import {
   appendSessionLog,
+  attachmentExtension,
+  attachmentMimeType,
+  copyAttachment,
   deleteSessionData,
   loadArchivedSessions,
+  readAttachment,
   replaySessionLog,
   sessionLogPath,
   writeArtifact,
+  writeAttachment,
 } from "./store.ts";
 
 interface UiClientState {
@@ -169,6 +174,74 @@ export class Server {
     const authedAgent = this.hasValidBearer(req);
     if (!authedAgent && !isAllowedHostFor(req, listenHost)) {
       sendJson(res, 403, { error: "Forbidden host" });
+      return true;
+    }
+
+    // POST /api/sessions/:sessionId/attachments
+    const attachUploadMatch = /^\/api\/sessions\/([^/]+)\/attachments$/.exec(url.pathname);
+    if (attachUploadMatch && method === "POST") {
+      if (!authedAgent && !isAllowedUiJsonRequest(req, listenHost)) {
+        sendJson(res, 403, { error: "Forbidden" });
+        return true;
+      }
+      const sessionId = decodeURIComponent(attachUploadMatch[1]);
+      const session = this.sessions.get(sessionId);
+      if (!session) {
+        sendJson(res, 404, { error: `Unknown session: ${sessionId}` });
+        return true;
+      }
+      const mimeType =
+        (req.headers["content-type"] ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+      const accepted = session.info().features?.acceptedAttachmentTypes ?? [];
+      const ext = attachmentExtension(mimeType);
+      if (!ext || !accepted.includes(mimeType)) {
+        sendJson(res, 415, { error: `Unsupported attachment type: ${mimeType || "unknown"}` });
+        return true;
+      }
+      const body = await readBinaryBody(req, MAX_ATTACHMENT_BYTES);
+      if (body === "too_large") {
+        sendJson(res, 413, { error: "Attachment exceeds 10 MB limit." });
+        return true;
+      }
+      if (body.length === 0) {
+        sendJson(res, 400, { error: "Empty attachment." });
+        return true;
+      }
+      const id = `${randomUUID()}.${ext}`;
+      const rawName = req.headers["x-filename"];
+      let name = `attachment.${ext}`;
+      if (typeof rawName === "string" && rawName.trim()) {
+        try {
+          name = path.basename(decodeURIComponent(rawName)).slice(0, 120) || name;
+        } catch {
+          name = path.basename(rawName).slice(0, 120) || name;
+        }
+      }
+      writeAttachment(sessionId, id, body);
+      sendJson(res, 201, { id, mimeType, name, size: body.length });
+      return true;
+    }
+
+    // GET /api/sessions/:sessionId/attachments/:attachmentId
+    const attachGetMatch = /^\/api\/sessions\/([^/]+)\/attachments\/([^/]+)$/.exec(url.pathname);
+    if (attachGetMatch && method === "GET") {
+      if (!authedAgent && !isAllowedRawBrowserRequest(req, listenHost)) {
+        sendJson(res, 403, { error: "Forbidden" });
+        return true;
+      }
+      const sessionId = decodeURIComponent(attachGetMatch[1]);
+      const attachmentId = decodeURIComponent(attachGetMatch[2]);
+      const mimeType = attachmentMimeType(attachmentId);
+      const data = mimeType ? readAttachment(sessionId, attachmentId) : null;
+      if (!mimeType || !data) {
+        sendJson(res, 404, { error: "Attachment not found" });
+        return true;
+      }
+      res.statusCode = 200;
+      res.setHeader("content-type", mimeType);
+      res.setHeader("x-content-type-options", "nosniff");
+      res.setHeader("cache-control", "private, max-age=31536000, immutable");
+      res.end(data);
       return true;
     }
 
@@ -738,7 +811,12 @@ export class Server {
     const titles = new Set([...this.sessions.values()].map((s) => s.info().title));
     const copy = source.copyLog(copyId, copyTitle(source.info().title, titles), afterItemId);
     if (!copy) return;
-    for (const record of copy.records) appendSessionLog(copyId, record);
+    for (const record of copy.records) {
+      appendSessionLog(copyId, record);
+      if (record.type === "user_message" && record.attachments) {
+        for (const att of record.attachments) copyAttachment(sourceId, copyId, att.id);
+      }
+    }
     for (const artifact of copy.artifacts) writeArtifact(copyId, artifact);
     const archived = replaySessionLog(readFileSync(sessionLogPath(copyId), "utf8"));
     if (!archived) return;
@@ -833,7 +911,9 @@ export class Server {
         case "prompt.send": {
           const session = this.sessions.get(msg.sessionId);
           if (session)
-            void (msg.steer ? session.steerPrompt(msg.text) : session.sendPrompt(msg.text));
+            void (msg.steer
+              ? session.steerPrompt(msg.text, msg.attachments)
+              : session.sendPrompt(msg.text, msg.attachments));
           return;
         }
         case "prompt.steer": {
@@ -957,6 +1037,23 @@ function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   res.statusCode = status;
   res.setHeader("content-type", "application/json");
   res.end(JSON.stringify(payload));
+}
+
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+
+async function readBinaryBody(
+  req: IncomingMessage,
+  maxBytes: number,
+): Promise<Buffer | "too_large"> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of req) {
+    const buf = typeof chunk === "string" ? Buffer.from(chunk) : (chunk as Buffer);
+    total += buf.length;
+    if (total > maxBytes) return "too_large";
+    chunks.push(buf);
+  }
+  return Buffer.concat(chunks);
 }
 
 async function readJsonBody(req: IncomingMessage): Promise<unknown> {

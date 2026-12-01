@@ -167,7 +167,12 @@ describe("connectAcpAgent with Kiro", () => {
     const steering = { steering: [{ name: "botdepot", inclusion: "always", content: "orient" }] };
     assert.deepEqual(seen.clientMeta, { kiro: { approveForMeOption: true } });
     assert.deepEqual(seen.newMeta, { kiro: steering });
-    assert.deepEqual(adapter.features, { canSteer: true, canRestore: true, canCompact: true });
+    assert.deepEqual(adapter.features, {
+      canSteer: true,
+      canRestore: true,
+      canCompact: true,
+      acceptedAttachmentTypes: [],
+    });
 
     await adapter.sendPrompt("first");
     await adapter.sendPrompt("second");

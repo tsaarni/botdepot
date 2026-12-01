@@ -4,6 +4,7 @@ import type {
   ConnectInfo,
   LaunchAgent,
   PermissionScope,
+  PromptAttachment,
   ServerToUiMessage,
   SessionData,
   SessionInfo,
@@ -226,8 +227,14 @@ export function useSessions(selectedSessionId: string | null) {
   }, [effectiveSessionId, send]);
 
   const sendPrompt = useCallback(
-    (sessionId: string, text: string, steer: boolean) =>
-      send({ type: "prompt.send", sessionId, text, ...(steer ? { steer } : {}) }),
+    (sessionId: string, text: string, steer: boolean, attachments?: PromptAttachment[]) =>
+      send({
+        type: "prompt.send",
+        sessionId,
+        text,
+        ...(attachments?.length ? { attachments } : {}),
+        ...(steer ? { steer } : {}),
+      }),
     [send],
   );
   const steerQueuedPrompt = useCallback(

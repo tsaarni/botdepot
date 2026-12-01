@@ -2,6 +2,8 @@
 import * as stylex from "@stylexjs/stylex";
 import {
   type ChangeEvent,
+  type ClipboardEvent,
+  type DragEvent,
   type KeyboardEvent,
   memo,
   useId,
@@ -12,9 +14,16 @@ import {
 import type {
   AvailableCommand,
   ConfigOption,
+  PromptAttachment,
   QueuedPrompt,
   SessionStatus,
 } from "../../protocol/ws-ui.ts";
+import {
+  attachmentUrl,
+  filePickerAccept,
+  resolveFileMimeType,
+  uploadAttachment,
+} from "../attachments.ts";
 import { type Candidate, completionAction, menuKey } from "../completion.ts";
 import { type CompletionTrigger, findTrigger, triggerKey } from "../completion-trigger.ts";
 import { placeConfigOptions } from "../config-placement.ts";
@@ -80,8 +89,10 @@ export interface ComposerProps {
   onLaunchAgent?: () => Promise<unknown>;
   /** The agent accepts messages into a running turn. */
   canSteer: boolean;
-  /** `steer` asks to send the text into the running turn; the server queues it when it cannot. */
-  onSend: (text: string, steer: boolean) => void;
+  /** MIME types the agent accepts as prompt attachments; empty hides attach controls. */
+  acceptedAttachmentTypes: string[];
+  /** `steer` asks to send the message into the running turn; the server queues it when it cannot. */
+  onSend: (text: string, steer: boolean, attachments?: PromptAttachment[]) => void;
   onSteerQueued: (promptId: string) => void;
   onDequeue: (promptId?: string) => void;
   /** Single-line minimized bar; false shows the full composer with pickers and queued list. */
@@ -121,6 +132,7 @@ export const Composer = memo(function Composer({
   launchAgentName,
   onLaunchAgent,
   canSteer,
+  acceptedAttachmentTypes,
   onSend,
   onSteerQueued,
   onDequeue,
@@ -130,12 +142,17 @@ export const Composer = memo(function Composer({
   onSetConfig,
 }: ComposerProps) {
   const [draft, setDraft] = useState("");
+  const [attachments, setAttachments] = useState<PromptAttachment[]>([]);
+  const [uploadingCount, setUploadingCount] = useState(0);
+  const [attachError, setAttachError] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
   /** The caret's offset in the draft, for finding an `@` mention before it. */
   const [caret, setCaret] = useState(0);
   const [historyCursor, setHistoryCursor] = useState<HistoryCursor>(null);
   /** The user's own draft, kept while ↑/↓ show history entries in its place. */
   const [stash, setStash] = useState("");
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const menuId = useId();
 
   // Recalculate textarea height when switching between compact and expanded widths/paddings.
@@ -146,8 +163,10 @@ export const Composer = memo(function Composer({
 
   const isEnded = status === "ended" || status === "error";
   const isBusy = status === "running" || status === "waiting_permission";
+  const canAttach = !isEnded && acceptedAttachmentTypes.length > 0;
   const offerSteer = canSteer && isBusy;
-  const canSubmit = !isEnded && status !== "connecting" && Boolean(draft.trim());
+  const hasContent = Boolean(draft.trim()) || attachments.length > 0;
+  const canSubmit = !isEnded && status !== "connecting" && uploadingCount === 0 && hasContent;
   const { model, modelSettings, mode, sessionSettings } = placeConfigOptions(configOptions);
   const inputHint = pendingInputHint(commands, draft);
 
@@ -223,17 +242,88 @@ export const Composer = memo(function Composer({
     return true;
   }
 
-  function send(text: string, steer = false) {
-    onSend(text, steer);
+  function send(text: string, steer = false, nextAttachments?: PromptAttachment[]) {
+    onSend(text, steer, nextAttachments);
     updateDraft("");
+    setAttachments([]);
+    setAttachError(null);
     if (inputRef.current) inputRef.current.style.height = "auto";
   }
 
   function submit(steer: boolean) {
     if (!canSubmit) return;
     const text = draft.trim();
-    if (!text) return;
-    send(text, steer);
+    if (!text && attachments.length === 0) return;
+    send(text, steer, attachments.length > 0 ? attachments : undefined);
+  }
+
+  async function attachFiles(files: File[]) {
+    if (!canAttach || files.length === 0) return;
+    setAttachError(null);
+    const rejected: string[] = [];
+    const accepted: { file: File; mimeType: string }[] = [];
+    for (const file of files) {
+      const mimeType = resolveFileMimeType(file);
+      if (mimeType && acceptedAttachmentTypes.includes(mimeType)) {
+        accepted.push({ file, mimeType });
+      } else {
+        rejected.push(file.name || mimeType || "file");
+      }
+    }
+    if (rejected.length > 0) {
+      setAttachError(`Unsupported file type: ${rejected.join(", ")}`);
+    }
+    if (accepted.length === 0) return;
+    if (compact) onExpand?.();
+    setUploadingCount((n) => n + accepted.length);
+    for (const { file, mimeType } of accepted) {
+      try {
+        const uploaded = await uploadAttachment(sessionId, file, mimeType);
+        setAttachments((prev) => [...prev, uploaded]);
+      } catch (err) {
+        setAttachError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setUploadingCount((n) => Math.max(0, n - 1));
+      }
+    }
+  }
+
+  function handlePaste(e: ClipboardEvent<HTMLTextAreaElement>) {
+    if (!canAttach) return;
+    const files: File[] = [];
+    for (const item of e.clipboardData.items) {
+      if (item.kind !== "file") continue;
+      const file = item.getAsFile();
+      if (file) files.push(file);
+    }
+    if (files.length === 0) return;
+    e.preventDefault();
+    void attachFiles(files);
+  }
+
+  function handleDragOver(e: DragEvent<HTMLDivElement>) {
+    if (!canAttach || !e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault();
+    setDragging(true);
+  }
+
+  function handleDragLeave(e: DragEvent<HTMLDivElement>) {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+      setDragging(false);
+    }
+  }
+
+  function handleDrop(e: DragEvent<HTMLDivElement>) {
+    if (!canAttach || e.dataTransfer.files.length === 0) return;
+    e.preventDefault();
+    setDragging(false);
+    void attachFiles([...e.dataTransfer.files]);
+  }
+
+  function handleFilePick(e: ChangeEvent<HTMLInputElement>) {
+    const picked = e.target.files ? [...e.target.files] : [];
+    e.target.value = "";
+    if (picked.length > 0) void attachFiles(picked);
   }
 
   /** Replace the draft's `[start, end)` as typing would, keeping undo. */
@@ -303,9 +393,12 @@ export const Composer = memo(function Composer({
     return true;
   }
 
-  function editQueued(promptId: string, text: string) {
-    onDequeue(promptId);
-    updateDraft(draft.trim() ? `${text}\n${draft}` : text);
+  function editQueued(qp: QueuedPrompt) {
+    onDequeue(qp.id);
+    if (qp.text) updateDraft(draft.trim() ? `${qp.text}\n${draft}` : qp.text);
+    if (qp.attachments?.length) {
+      setAttachments((prev) => [...(qp.attachments ?? []), ...prev]);
+    }
     requestAnimationFrame(() => {
       syncTextareaHeight(inputRef.current);
       inputRef.current?.focus();
@@ -330,7 +423,7 @@ export const Composer = memo(function Composer({
     if (e.key === "ArrowUp" && !draft && queuedPrompts.length > 0) {
       e.preventDefault();
       const last = queuedPrompts[queuedPrompts.length - 1];
-      editQueued(last.id, last.text);
+      editQueued(last);
       return;
     }
     onHistoryKeyDown(e);
@@ -341,7 +434,17 @@ export const Composer = memo(function Composer({
   return (
     <footer {...styled("composer", styles.wrap)}>
       <div {...stylex.props(styles.track)}>
-        <div {...stylex.props(styles.box, compact && styles.boxCompact)}>
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: drop target wraps the composer box and its interactive textarea. */}
+        <div
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          {...stylex.props(
+            styles.box,
+            compact && styles.boxCompact,
+            dragging && styles.boxDragging,
+          )}
+        >
           {menu.open && (
             <CompletionMenu
               id={menuId}
@@ -373,9 +476,9 @@ export const Composer = memo(function Composer({
                     type="button"
                     {...stylex.props(styles.queuedTextBtn, focus.ring)}
                     title="Click to edit in composer (or press ↑ in empty box)"
-                    onClick={() => editQueued(qp.id, qp.text)}
+                    onClick={() => editQueued(qp)}
                   >
-                    {qp.text}
+                    {qp.text || qp.attachments?.map((a) => a.name).join(", ")}
                   </button>
                   {offerSteer && (
                     <Button
@@ -404,6 +507,45 @@ export const Composer = memo(function Composer({
                   </Button>
                 </div>
               ))}
+            </div>
+          )}
+
+          {!compact && (attachments.length > 0 || uploadingCount > 0 || attachError) && (
+            <div {...styled("composer-attachments", styles.attachmentList)}>
+              {attachments.map((att) => (
+                <div key={att.id} {...stylex.props(styles.attachmentItem)}>
+                  {att.mimeType.startsWith("image/") ? (
+                    <img
+                      src={attachmentUrl(sessionId, att.id)}
+                      alt={att.name}
+                      title={att.name}
+                      {...stylex.props(styles.attachmentThumb)}
+                    />
+                  ) : (
+                    <span title={att.name} {...stylex.props(styles.attachmentChip)}>
+                      <AppIcon name="page" size={14} />
+                      <span {...stylex.props(styles.attachmentChipName)}>{att.name}</span>
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    aria-label={`Remove ${att.name}`}
+                    title="Remove attachment"
+                    onClick={() =>
+                      setAttachments((prev) => prev.filter((item) => item.id !== att.id))
+                    }
+                    {...stylex.props(styles.attachmentRemove, focus.ring)}
+                  >
+                    <AppIcon name="close" size={12} />
+                  </button>
+                </div>
+              ))}
+              {uploadingCount > 0 && <span {...stylex.props(styles.hint)}>Uploading…</span>}
+              {attachError && (
+                <span role="alert" {...stylex.props(styles.attachError)}>
+                  {attachError}
+                </span>
+              )}
             </div>
           )}
 
@@ -454,6 +596,7 @@ export const Composer = memo(function Composer({
                   placeholder={sessionPrompt(status, awaitingAgent).placeholder}
                   disabled={isEnded}
                   onChange={handleChange}
+                  onPaste={handlePaste}
                   onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
                   onKeyDown={onKeyDown}
                   {...stylex.props(styles.textarea, compact && styles.textareaCompact)}
@@ -492,7 +635,7 @@ export const Composer = memo(function Composer({
 
                 <div {...stylex.props(styles.actions)}>
                   {!compact && inputHint && <span {...stylex.props(styles.hint)}>{inputHint}</span>}
-                  {!compact && offerSteer && draft.trim() && (
+                  {!compact && offerSteer && hasContent && (
                     <Button
                       variant="ghost"
                       size="small"
@@ -508,6 +651,27 @@ export const Composer = memo(function Composer({
                       <kbd {...stylex.props(styles.kbd)}>{STEER_MODIFIER}↵</kbd>
                       Steer
                     </Button>
+                  )}
+                  {!compact && canAttach && (
+                    <>
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        multiple
+                        accept={filePickerAccept(acceptedAttachmentTypes)}
+                        onChange={handleFilePick}
+                        {...stylex.props(styles.fileInput)}
+                      />
+                      <Button
+                        variant="icon"
+                        size="small"
+                        aria-label="Attach file"
+                        title="Attach file (or paste / drop)"
+                        onClick={() => fileInputRef.current?.click()}
+                      >
+                        <AppIcon name="attach" />
+                      </Button>
+                    </>
                   )}
                   {compact && queuedPrompts.length > 0 && onExpand && (
                     <button
@@ -611,6 +775,79 @@ const styles = stylex.create({
   boxCompact: {
     borderColor: { default: theme.border, ":focus-within": theme.accent },
     backgroundColor: { default: theme.canvas, ":focus-within": theme.surface },
+  },
+  boxDragging: {
+    borderColor: theme.accent,
+    borderStyle: "dashed",
+  },
+  fileInput: {
+    display: "none",
+  },
+  attachmentList: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space.sm,
+    paddingTop: space.sm,
+    paddingInline: space.md,
+  },
+  attachmentItem: {
+    position: "relative",
+    display: "inline-flex",
+    alignItems: "center",
+  },
+  attachmentThumb: {
+    display: "block",
+    width: 48,
+    height: 48,
+    objectFit: "cover",
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: theme.border,
+  },
+  attachmentChip: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.xs,
+    height: 32,
+    maxWidth: 200,
+    paddingInlineStart: space.sm,
+    paddingInlineEnd: space.xl,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: theme.border,
+    backgroundColor: theme.surfaceRaised,
+    color: theme.textBody,
+    fontSize: fontSize.xs,
+  },
+  attachmentChipName: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  attachmentRemove: {
+    position: "absolute",
+    top: -6,
+    right: -6,
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: 18,
+    height: 18,
+    padding: 0,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: theme.borderControl,
+    borderRadius: radius.full,
+    backgroundColor: theme.surface,
+    color: { default: theme.textMuted, ":hover": theme.text },
+    cursor: "pointer",
+  },
+  attachError: {
+    color: theme.error,
+    fontSize: fontSize.xs,
   },
   editor: {
     display: "flex",

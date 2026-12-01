@@ -2,6 +2,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PermissionRequest, PermissionScope, TimelineItem } from "../../protocol/ws-ui.ts";
+import { attachmentUrl } from "../attachments.ts";
 import { AppIcon, type AppIconName } from "../controls/app-icon.tsx";
 import { AssistantMessage } from "../mdx-renderer.tsx";
 import { Breakout } from "../prose/breakout.tsx";
@@ -31,6 +32,7 @@ const USER_SCROLL_MS = 1000;
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 
 export interface TimelineProps {
+  sessionId: string;
   items: TimelineItem[];
   isBusy: boolean;
   permissionRequests: PermissionRequest[];
@@ -49,6 +51,7 @@ export interface TimelineProps {
 }
 
 export const Timeline = memo(function Timeline({
+  sessionId,
   items,
   isBusy,
   permissionRequests,
@@ -180,6 +183,7 @@ export const Timeline = memo(function Timeline({
             {turns.map((turn, idx) => (
               <TurnView
                 key={turn.id}
+                sessionId={sessionId}
                 turn={turn}
                 isFirst={idx === 0}
                 nextPrompt={turns[idx + 1]?.userMessage}
@@ -230,6 +234,7 @@ const noticeIcons: Record<"info" | "warning" | "error", AppIconName> = {
 };
 
 const TurnView = memo(function TurnView({
+  sessionId,
   turn,
   isFirst,
   nextPrompt,
@@ -237,6 +242,7 @@ const TurnView = memo(function TurnView({
   onRewind,
   onCopy,
 }: {
+  sessionId: string;
   turn: Turn;
   isFirst: boolean;
   /** The prompt that starts the next turn; when the agent can fork before it, this reply offers Rewind. */
@@ -268,7 +274,43 @@ const TurnView = memo(function TurnView({
                 Steered
               </span>
             )}
-            <div {...stylex.props(styles.userBubble)}>{prompt.text}</div>
+            <div {...stylex.props(styles.userBubble)}>
+              {prompt.attachments && prompt.attachments.length > 0 && (
+                <div {...styled("user-attachments", styles.userAttachments)}>
+                  {prompt.attachments.map((att) =>
+                    att.mimeType.startsWith("image/") ? (
+                      <a
+                        key={att.id}
+                        href={attachmentUrl(sessionId, att.id)}
+                        target="_blank"
+                        rel="noreferrer"
+                        title={att.name}
+                        {...stylex.props(styles.attachmentImgLink)}
+                      >
+                        <img
+                          src={attachmentUrl(sessionId, att.id)}
+                          alt={att.name}
+                          {...stylex.props(styles.attachmentImg)}
+                        />
+                      </a>
+                    ) : (
+                      <a
+                        key={att.id}
+                        href={attachmentUrl(sessionId, att.id)}
+                        target="_blank"
+                        rel="noreferrer"
+                        title={att.name}
+                        {...stylex.props(styles.attachmentChip)}
+                      >
+                        <AppIcon name="page" size={14} />
+                        <span {...stylex.props(styles.attachmentName)}>{att.name}</span>
+                      </a>
+                    ),
+                  )}
+                </div>
+              )}
+              {prompt.text}
+            </div>
           </div>
           <MessageMeta ts={prompt.timestamp} text={prompt.text} align="end" />
         </article>
@@ -440,6 +482,9 @@ const styles = stylex.create({
   },
   /** A neutral bubble: position, not color, tells it apart from agent output. */
   userBubble: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space.xs,
     minWidth: 0,
     maxWidth: "85%",
     paddingBlock: space.sm,
@@ -452,6 +497,46 @@ const styles = stylex.create({
     lineHeight: lineHeight.normal,
     whiteSpace: "pre-wrap",
     overflowWrap: "break-word",
+  },
+  userAttachments: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: space.xs,
+  },
+  attachmentImgLink: {
+    display: "block",
+    borderRadius: radius.md,
+    overflow: "hidden",
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: theme.border,
+  },
+  attachmentImg: {
+    display: "block",
+    maxWidth: 200,
+    maxHeight: 160,
+    objectFit: "cover",
+  },
+  attachmentChip: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.xs,
+    maxWidth: 240,
+    paddingBlock: space.xxs,
+    paddingInline: space.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: theme.border,
+    backgroundColor: theme.surface,
+    color: { default: theme.textBody, ":hover": theme.text },
+    fontSize: fontSize.xs,
+    textDecoration: "none",
+  },
+  attachmentName: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
   },
   /** Text fades out above the composer instead of ending at a hard edge. */
   fade: {

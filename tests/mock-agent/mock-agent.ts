@@ -212,7 +212,16 @@ function configOptions(s: MockSession): acp.SessionConfigOption[] {
 
 function textOf(prompt: acp.ContentBlock[]): string {
   return prompt
-    .map((block) => (block.type === "text" ? block.text : ""))
+    .map((block) => {
+      if (block.type === "text") return block.text;
+      if (block.type === "image") return `[image:${block.mimeType}]`;
+      if (block.type === "resource") {
+        const kind = "text" in block.resource ? "text" : "blob";
+        return `[resource:${block.resource.mimeType ?? "unknown"}:${kind}]`;
+      }
+      return "";
+    })
+    .filter(Boolean)
     .join("\n")
     .trim();
 }
@@ -242,6 +251,7 @@ function initializeResponse(): acp.InitializeResponse {
     agentInfo: { name: "Mock Agent", version: "0.1.0" },
     agentCapabilities: {
       loadSession: restore === "load",
+      promptCapabilities: { image: true, embeddedContext: true },
       sessionCapabilities:
         restore === "resume" ? { close: {}, fork: {}, resume: {} } : { close: {}, fork: {} },
     },

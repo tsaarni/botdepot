@@ -98,7 +98,12 @@ describe("Session dispose", () => {
       const adapter: AgentAdapter = {
         agentName: "mock",
         agentId: "mock",
-        features: { canSteer: false, canRestore: false, canCompact: false },
+        features: {
+          canSteer: false,
+          canRestore: false,
+          canCompact: false,
+          acceptedAttachmentTypes: [],
+        },
         initialConfigOptions: [],
         acpSessionId: "agent-1",
         sendPrompt: async () => {},
@@ -142,7 +147,12 @@ function countingAdapter(steer?: SteerOutcome | "refuse", { canCompact = false }
   const adapter: AgentAdapter = {
     agentName: "mock",
     agentId: "mock",
-    features: { canSteer: steer !== undefined, canRestore: false, canCompact },
+    features: {
+      canSteer: steer !== undefined,
+      canRestore: false,
+      canCompact,
+      acceptedAttachmentTypes: [],
+    },
     initialConfigOptions: [],
     acpSessionId: "agent-1",
     sendPrompt: async (text) => {

@@ -1,7 +1,7 @@
 /** Top-level application shell: foldable sessions drawer, URL routing, and session wiring. */
 import * as stylex from "@stylexjs/stylex";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { PermissionScope } from "../protocol/ws-ui.ts";
+import type { PermissionScope, PromptAttachment } from "../protocol/ws-ui.ts";
 import { Composer } from "./chat/composer.tsx";
 import { Dock } from "./chat/dock.tsx";
 import { FileDrawer } from "./chat/file-drawer.tsx";
@@ -49,6 +49,8 @@ function sessionIdFromLocation(): string | null {
   const match = /^\/s\/([^/]+)/.exec(window.location.pathname);
   return match ? match[1] : null;
 }
+
+const EMPTY_TYPES: string[] = [];
 
 export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(() => sessionIdFromLocation());
@@ -245,8 +247,8 @@ export function App() {
   }, [activeId, openFile]);
 
   const handleSend = useCallback(
-    (text: string, steer: boolean) => {
-      if (activeId) sendPrompt(activeId, text, steer);
+    (text: string, steer: boolean, attachments?: PromptAttachment[]) => {
+      if (activeId) sendPrompt(activeId, text, steer, attachments);
     },
     [activeId, sendPrompt],
   );
@@ -376,6 +378,7 @@ export function App() {
             <FileViewerContext value={fileViewerContext}>
               <Timeline
                 key={`timeline-${active.id}`}
+                sessionId={active.id}
                 items={active.items}
                 isBusy={isBusy}
                 permissionRequests={active.permissionRequests}
@@ -402,6 +405,9 @@ export function App() {
                       queuedPrompts={active.queuedPrompts}
                       history={history}
                       canSteer={active.features?.canSteer ?? false}
+                      acceptedAttachmentTypes={
+                        active.features?.acceptedAttachmentTypes ?? EMPTY_TYPES
+                      }
                       compact={!expanded}
                       onExpand={expand}
                       onSend={handleSend}

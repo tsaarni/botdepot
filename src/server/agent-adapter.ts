@@ -85,6 +85,61 @@ export type RestoreOutcome =
   | { kind: "forked" }
   | { kind: "failed"; reason: string };
 
+/** An attachment with its raw bytes loaded, ready to encode into an ACP `ContentBlock`. */
+export interface ResolvedAttachment {
+  id: string;
+  mimeType: string;
+  name: string;
+  data: Uint8Array;
+}
+
+const IMAGE_MIME_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+const CONTEXT_MIME_TYPES = ["text/plain", "text/markdown", "application/pdf"];
+
+function acceptedAttachmentTypesFrom(caps: acp.PromptCapabilities | undefined): string[] {
+  const types: string[] = [];
+  if (caps?.image) types.push(...IMAGE_MIME_TYPES);
+  if (caps?.embeddedContext) types.push(...CONTEXT_MIME_TYPES);
+  return types;
+}
+
+/** Build ACP prompt content blocks from text and loaded attachments. */
+export function buildPromptBlocks(
+  text: string,
+  attachments?: ResolvedAttachment[],
+): acp.ContentBlock[] {
+  const blocks: acp.ContentBlock[] = [];
+  if (text) blocks.push({ type: "text", text });
+  for (const att of attachments ?? []) {
+    if (att.mimeType.startsWith("image/")) {
+      blocks.push({
+        type: "image",
+        data: Buffer.from(att.data).toString("base64"),
+        mimeType: att.mimeType,
+      });
+    } else if (att.mimeType.startsWith("text/")) {
+      blocks.push({
+        type: "resource",
+        resource: {
+          uri: `attachment://${att.id}/${encodeURIComponent(att.name)}`,
+          mimeType: att.mimeType,
+          text: Buffer.from(att.data).toString("utf8"),
+        },
+      });
+    } else {
+      blocks.push({
+        type: "resource",
+        resource: {
+          uri: `attachment://${att.id}/${encodeURIComponent(att.name)}`,
+          mimeType: att.mimeType,
+          blob: Buffer.from(att.data).toString("base64"),
+        },
+      });
+    }
+  }
+  return blocks;
+}
+
 export interface AgentAdapter {
   readonly agentName: string;
   /** Stable agent identity for remembered preferences: ACP `agentInfo.name`, else the command. */
@@ -95,7 +150,7 @@ export interface AgentAdapter {
   readonly acpSessionId: string;
   /** Set when `ConnectAcpOptions.restoreSessionId` was given. */
   readonly restore?: RestoreOutcome;
-  sendPrompt(text: string): Promise<void>;
+  sendPrompt(text: string, attachments?: ResolvedAttachment[]): Promise<void>;
   /**
    * Replace the ACP session with a fresh `session/new` on the same connection, then `session/close`
    * the old one when the agent supports it. Returns the new session's config options.
@@ -110,7 +165,7 @@ export interface AgentAdapter {
    * Send a message into the running turn. Call only when `features.canSteer`; throws when the agent
    * refuses it. The agent does not echo the message, so the caller adds it to the timeline.
    */
-  steer(text: string): Promise<SteerOutcome>;
+  steer(text: string, attachments?: ResolvedAttachment[]): Promise<SteerOutcome>;
   /** Summarize the conversation to free context. Call only when `features.canCompact`. */
   compact(): Promise<void>;
   cancel(): Promise<void>;
@@ -266,6 +321,9 @@ export async function connectAcpAgent(
         initRes.agentCapabilities?.loadSession,
     ),
     canCompact: hooks.compact !== undefined,
+    acceptedAttachmentTypes: acceptedAttachmentTypesFrom(
+      initRes.agentCapabilities?.promptCapabilities,
+    ),
   };
 
   /** The orientation as `_meta` for a `request`, when the extension sends it that way. */
@@ -488,18 +546,19 @@ class AcpV1Adapter implements AgentAdapter {
     return res;
   }
 
-  async sendPrompt(text: string): Promise<void> {
+  async sendPrompt(text: string, attachments?: ResolvedAttachment[]): Promise<void> {
     this.cancelling = false;
     this.callbacks.onTurnState("running");
     let outgoing = text;
     if (this.pendingOrientation && !text.trimStart().startsWith("/")) {
-      outgoing = `${this.pendingOrientation}\n\n${text}`;
+      outgoing = text ? `${this.pendingOrientation}\n\n${text}` : this.pendingOrientation;
       this.pendingOrientation = undefined;
     }
+    const prompt = buildPromptBlocks(outgoing, attachments);
     try {
       await this.conn.agent.request(acp.methods.agent.session.prompt, {
         sessionId: this.currentAcpSessionId,
-        prompt: [{ type: "text", text: outgoing }],
+        prompt,
       });
     } catch (err) {
       if (!this.cancelling) {
@@ -511,9 +570,9 @@ class AcpV1Adapter implements AgentAdapter {
     }
   }
 
-  async steer(text: string): Promise<SteerOutcome> {
+  async steer(text: string, attachments?: ResolvedAttachment[]): Promise<SteerOutcome> {
     const sessionId = this.currentAcpSessionId;
-    const prompt: acp.ContentBlock[] = [{ type: "text", text }];
+    const prompt = buildPromptBlocks(text, attachments);
     switch (this.steerRoute) {
       case "steering-ext": {
         const res = await this.conn.agent.request<{ outcome?: string }>("_session/steering", {
@@ -524,6 +583,9 @@ class AcpV1Adapter implements AgentAdapter {
         return res.outcome === "promptRequired" ? "not_running" : "injected";
       }
       case "steer-ext": {
+        if (attachments?.length) {
+          throw new Error("this agent does not accept attachments mid-turn");
+        }
         const res = await this.conn.agent.request<{ queued?: boolean }>("_session/steer", {
           sessionId,
           message: text,

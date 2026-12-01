@@ -176,11 +176,21 @@ export interface CompiledBlock {
 
 export type NoticeSeverity = "info" | "warning" | "error";
 
+/** A file attached to a user prompt; stored under `sessions/<sessionId>/attachments/<id>`. */
+export interface PromptAttachment {
+  /** Server-assigned filename (`<uuid>.<ext>`), also used in the attachment URL. */
+  id: string;
+  mimeType: string;
+  name: string;
+  size: number;
+}
+
 export type TimelineItem =
   | {
       kind: "user_message";
       id: string;
       text: string;
+      attachments?: PromptAttachment[];
       timestamp: number;
       /** Sent into a running turn instead of starting a new one. */
       steered?: true;
@@ -206,6 +216,8 @@ export interface AgentFeatures {
   canRestore: boolean;
   /** The agent can summarize the conversation to free context (`/compact`). */
   canCompact: boolean;
+  /** MIME types the agent accepts as prompt attachments; empty when unsupported. */
+  acceptedAttachmentTypes: string[];
 }
 
 /** Counts and recent context the sessions drawer shows in its hover card. */
@@ -249,6 +261,7 @@ export interface SessionInfo {
 export interface QueuedPrompt {
   id: string;
   text: string;
+  attachments?: PromptAttachment[];
 }
 
 export interface SessionLiveState {
@@ -318,8 +331,14 @@ export type UiToServerMessage =
   | { type: "session.terminate"; sessionId: string }
   | { type: "sessions.delete"; sessionIds: string[] }
   | { type: "sessions.clear_ended" }
-  /** `steer` sends the text into the running turn when the agent can; otherwise it queues. */
-  | { type: "prompt.send"; sessionId: string; text: string; steer?: boolean }
+  /** `steer` sends the message into the running turn when the agent can; otherwise it queues. */
+  | {
+      type: "prompt.send";
+      sessionId: string;
+      text: string;
+      attachments?: PromptAttachment[];
+      steer?: boolean;
+    }
   /** Move a queued prompt into the running turn. */
   | { type: "prompt.steer"; sessionId: string; promptId: string }
   | { type: "prompt.dequeue"; sessionId: string; promptId?: string }

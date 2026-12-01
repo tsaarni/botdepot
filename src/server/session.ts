@@ -15,6 +15,7 @@ import type {
   PermissionRequest,
   PermissionScope,
   Plan,
+  PromptAttachment,
   QueuedPrompt,
   ServerToUiMessage,
   SessionData,
@@ -34,6 +35,7 @@ import {
   connectAcpAgent,
   type ForkPoint,
   type PermissionDecision,
+  type ResolvedAttachment,
   type RewindPoint,
   type SteerOutcome,
 } from "./agent-adapter.ts";
@@ -51,6 +53,7 @@ import {
   type ArchivedSession,
   appendSessionLog,
   type ForkSource,
+  readAttachment,
   type SessionLogRecord,
   writeArtifact,
 } from "./store.ts";
@@ -292,7 +295,7 @@ export class Session {
     for (const item of this.items) {
       if (item.kind === "user_message") {
         prompts++;
-        lastPrompt = item.text;
+        lastPrompt = item.text || item.attachments?.map((a) => a.name).join(", ");
       } else if (item.kind === "tool_call") {
         toolCalls++;
       }
@@ -621,41 +624,65 @@ export class Session {
     this.logRecord({ type: "config", values, ts: Date.now() });
   }
 
-  async sendPrompt(text: string): Promise<void> {
+  private resolveAttachments(attachments?: PromptAttachment[]): {
+    refs?: PromptAttachment[];
+    resolved?: ResolvedAttachment[];
+  } {
+    if (!attachments?.length) return {};
+    const accepted = new Set(this.adapter?.features.acceptedAttachmentTypes ?? []);
+    const refs: PromptAttachment[] = [];
+    const resolved: ResolvedAttachment[] = [];
+    for (const att of attachments) {
+      if (!accepted.has(att.mimeType)) continue;
+      const data = readAttachment(this.id, att.id);
+      if (!data) continue;
+      refs.push(att);
+      resolved.push({ id: att.id, mimeType: att.mimeType, name: att.name, data });
+    }
+    return refs.length > 0 ? { refs, resolved } : {};
+  }
+
+  async sendPrompt(text: string, attachments?: PromptAttachment[]): Promise<void> {
     if (!this.adapter) {
       this.pushNotice("error", "Session is not connected to an active ACP agent.");
       return;
     }
     const trimmed = text.trim();
-    if (!trimmed) return;
+    const { refs, resolved } = this.resolveAttachments(attachments);
+    if (!trimmed && !refs) return;
 
     if (this.turnActive || this.permissionRequests.size > 0) {
-      this.queuedPrompts = [...this.queuedPrompts, { id: randomUUID(), text: trimmed }];
+      this.queuedPrompts = [
+        ...this.queuedPrompts,
+        { id: randomUUID(), text: trimmed, ...(refs ? { attachments: refs } : {}) },
+      ];
       this.emitQueuedPrompts();
       return;
     }
 
-    const builtin = this.builtinCommands().find((c) => isCommand(trimmed, c.name));
-    if (builtin === CLEAR_COMMAND) {
-      await this.clearConversation(this.adapter);
-      return;
-    }
-    if (builtin === COMPACT_COMMAND) {
-      await this.compactConversation(this.adapter);
-      return;
+    if (!refs) {
+      const builtin = this.builtinCommands().find((c) => isCommand(trimmed, c.name));
+      if (builtin === CLEAR_COMMAND) {
+        await this.clearConversation(this.adapter);
+        return;
+      }
+      if (builtin === COMPACT_COMMAND) {
+        await this.compactConversation(this.adapter);
+        return;
+      }
     }
 
     this.turnActive = true;
     this.activeAssistantId = undefined;
     this.activeThoughtId = undefined;
-    this.recordUserMessage(trimmed, false);
+    this.recordUserMessage(trimmed, false, refs);
     if (this.forkedAt) this.recordRewindPoint(this.forkedAt);
     this.forkedAt = undefined;
     this.setStatus("running");
 
     // Do not assume `await adapter.sendPrompt()` means turn completion (ACP v2 resolves on acceptance).
     // Turn completion and queue draining are driven solely by `handleTurnState("idle")`.
-    await this.adapter.sendPrompt(trimmed);
+    await this.adapter.sendPrompt(trimmed, resolved);
   }
 
   /**
@@ -672,33 +699,37 @@ export class Session {
    * Send `text` into the running turn. When steering is not possible now, or `text` is a slash
    * command, it is sent or queued like any prompt; when steering fails, it is queued.
    */
-  async steerPrompt(text: string): Promise<void> {
+  async steerPrompt(text: string, attachments?: PromptAttachment[]): Promise<void> {
     const trimmed = text.trim();
     const adapter = this.adapter;
-    if (!trimmed) return;
+    const { refs, resolved } = this.resolveAttachments(attachments);
+    if (!trimmed && !refs) return;
     if (!adapter || !this.canSteerNow() || trimmed.startsWith("/")) {
-      await this.sendPrompt(trimmed);
+      await this.sendPrompt(trimmed, refs);
       return;
     }
     let outcome: SteerOutcome;
     try {
-      outcome = await adapter.steer(trimmed);
+      outcome = await adapter.steer(trimmed, resolved);
     } catch (err) {
       this.pushNotice(
         "warning",
         `The agent did not accept the message mid-turn (${err instanceof Error ? err.message : String(err)}). It is queued instead.`,
       );
-      this.queuedPrompts = [...this.queuedPrompts, { id: randomUUID(), text: trimmed }];
+      this.queuedPrompts = [
+        ...this.queuedPrompts,
+        { id: randomUUID(), text: trimmed, ...(refs ? { attachments: refs } : {}) },
+      ];
       this.emitQueuedPrompts();
       return;
     }
     if (outcome === "not_running") {
-      await this.sendPrompt(trimmed);
+      await this.sendPrompt(trimmed, refs);
       return;
     }
     // The agent's reply to the steer starts below the message, in new blocks.
     await this.flushActiveBlocks();
-    this.recordUserMessage(trimmed, true);
+    this.recordUserMessage(trimmed, true, refs);
   }
 
   /** Move a queued prompt into the running turn. Does nothing when steering is not possible now. */
@@ -707,12 +738,19 @@ export class Session {
     if (!queued || !this.canSteerNow()) return;
     this.queuedPrompts = this.queuedPrompts.filter((p) => p.id !== promptId);
     this.emitQueuedPrompts();
-    await this.steerPrompt(queued.text);
+    await this.steerPrompt(queued.text, queued.attachments);
   }
 
   /** Add a user message to the timeline and the session log. */
-  private recordUserMessage(text: string, steered: boolean): void {
-    const flags = steered ? { steered: true as const } : {};
+  private recordUserMessage(
+    text: string,
+    steered: boolean,
+    attachments?: PromptAttachment[],
+  ): void {
+    const flags = {
+      ...(steered ? { steered: true as const } : {}),
+      ...(attachments?.length ? { attachments } : {}),
+    };
     const item: TimelineItem = {
       kind: "user_message",
       id: randomUUID(),
@@ -899,6 +937,7 @@ export class Session {
             type: "user_message",
             id: item.id,
             text: item.text,
+            ...(item.attachments?.length ? { attachments: item.attachments } : {}),
             ts: item.timestamp,
             ...(item.steered ? { steered: true as const } : {}),
           });
@@ -1043,7 +1082,7 @@ export class Session {
     if (nextPrompt && this.status !== "ended" && this.status !== "error" && this.adapter) {
       this.queuedPrompts = this.queuedPrompts.slice(1);
       this.emitQueuedPrompts();
-      void this.sendPrompt(nextPrompt.text);
+      void this.sendPrompt(nextPrompt.text, nextPrompt.attachments);
     } else if (this.status !== "ended" && this.status !== "error") {
       this.setStatus("idle");
     } else {
