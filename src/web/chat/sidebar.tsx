@@ -165,6 +165,7 @@ export const Sidebar = memo(function Sidebar({
     const active = s.id === selectedId;
     const isHovered = hoveredSession?.session.id === s.id;
     const unread = isSessionUnread(s, selectedId, seenAt);
+    const isLive = s.status !== "ended" && s.status !== "error";
     const finished = s.status === "ended";
 
     if (confirmingId === s.id) {
@@ -231,14 +232,6 @@ export const Sidebar = memo(function Sidebar({
           )}
         </button>
 
-        {isHovered && s.status !== "ended" && s.status !== "error" && (
-          <IconAction
-            icon="terminate"
-            label={`Terminate agent of ${s.title}`}
-            className="session-terminate-button"
-            onClick={() => onTerminateSession(s.id)}
-          />
-        )}
         {isHovered && (
           <IconAction
             icon="branch"
@@ -247,21 +240,31 @@ export const Sidebar = memo(function Sidebar({
             onClick={() => onCopySession(s.id)}
           />
         )}
-        {isHovered && (
-          <button
-            type="button"
-            aria-label={`Delete session ${s.title}`}
-            title="Delete session"
-            onClick={(ev) => {
-              ev.stopPropagation();
-              setHovered(null);
-              setConfirmingId(s.id);
-            }}
-            {...styled("session-delete", styles.deleteBtn, focus.ring)}
-          >
-            <AppIcon name="trash" />
-          </button>
-        )}
+        {isHovered &&
+          (isLive ? (
+            <span {...stylex.props(styles.rowEndAction)}>
+              <IconAction
+                icon="terminate"
+                label={`Terminate agent of ${s.title}`}
+                className="session-terminate-button"
+                onClick={() => onTerminateSession(s.id)}
+              />
+            </span>
+          ) : (
+            <button
+              type="button"
+              aria-label={`Delete session ${s.title}`}
+              title="Delete session"
+              onClick={(ev) => {
+                ev.stopPropagation();
+                setHovered(null);
+                setConfirmingId(s.id);
+              }}
+              {...styled("session-delete", styles.deleteBtn, focus.ring)}
+            >
+              <AppIcon name="trash" />
+            </button>
+          ))}
       </li>
     );
   };
@@ -716,6 +719,11 @@ const styles = stylex.create({
     fontSize: fontSize.xs,
     lineHeight: lineHeight.relaxed,
     fontVariantNumeric: "tabular-nums",
+  },
+  rowEndAction: {
+    flexShrink: 0,
+    display: "inline-flex",
+    marginInlineEnd: space.xs,
   },
   deleteBtn: {
     flexShrink: 0,

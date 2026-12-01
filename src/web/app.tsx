@@ -359,6 +359,7 @@ export function App() {
                 launchHostname={launchHostname}
                 onLaunch={launchSession}
                 onSelectSession={selectSession}
+                onDeleteSessions={handleDeleteSessions}
                 onTerminateSession={terminateSession}
                 onContinueSession={continueSession}
                 launchEnabled={launchEnabled}

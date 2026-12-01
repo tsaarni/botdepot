@@ -1036,10 +1036,16 @@ test("terminating an attached agent from the drawer ends it and keeps the sessio
     await page.getByRole("button", { name: "Open sessions" }).click();
     const row = page.locator(".session-row", { hasText: "Terminate me" });
     await row.hover();
+    await expect(row.getByRole("button", { name: "Delete session Terminate me" })).toHaveCount(0);
     await row.getByRole("button", { name: "Terminate agent of Terminate me" }).click();
     await expect(page.getByText("The agent was terminated.")).toBeVisible();
     await exited;
     await expect(row).toBeVisible();
+    await row.hover();
+    await expect(row.getByRole("button", { name: "Terminate agent of Terminate me" })).toHaveCount(
+      0,
+    );
+    await expect(row.getByRole("button", { name: "Delete session Terminate me" })).toBeVisible();
   } finally {
     if (!child.killed) child.kill("SIGTERM");
   }
@@ -1066,6 +1072,45 @@ test("terminating an attached agent from the start screen ends it and keeps the 
     await expect(
       item.getByRole("button", { name: "Attach from terminal to continue" }),
     ).toBeDisabled();
+  } finally {
+    if (!child.killed) child.kill("SIGTERM");
+  }
+});
+
+test("deleting a session from the start screen confirms in place and removes it", async ({
+  page,
+}) => {
+  const { url, child } = await attach(["--title", "Delete from home"]);
+  try {
+    await page.goto(new URL("/", url).toString());
+    const item = page.locator(".recent-session-item", { hasText: "Delete from home" });
+    await expect(item).toBeVisible();
+
+    const terminateBtn = item.getByRole("button", {
+      name: "Terminate agent of Delete from home",
+    });
+    const deleteBtn = item.getByRole("button", { name: "Delete session Delete from home" });
+    await expect(terminateBtn).toBeVisible();
+    await expect(deleteBtn).toHaveCount(0);
+
+    const exited = new Promise((resolve) => child.once("exit", resolve));
+    await terminateBtn.click();
+    await exited;
+    await expect(terminateBtn).toHaveCount(0);
+    await expect(deleteBtn).toBeVisible();
+    await deleteBtn.click();
+
+    const confirm = page.locator(".session-confirm", { hasText: "Delete “Delete from home”?" });
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(item).toBeVisible();
+
+    await deleteBtn.click();
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole("button", { name: "Delete" }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(item).toHaveCount(0);
   } finally {
     if (!child.killed) child.kill("SIGTERM");
   }

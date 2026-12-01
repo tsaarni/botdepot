@@ -47,6 +47,8 @@ export interface StartScreenProps {
   launchHostname?: string;
   onLaunch: (agentId: string, cwd: string) => Promise<string>;
   onSelectSession: (id: string) => void;
+  /** Delete one or more sessions. */
+  onDeleteSessions: (ids: string[]) => void;
   /** End a live session's agent and keep the session. */
   onTerminateSession: (id: string) => void;
   /** Restart an ended session's configured agent in its directory, staying on the start screen. */
@@ -66,6 +68,7 @@ export const StartScreen = memo(function StartScreen({
   launchHostname,
   onLaunch,
   onSelectSession,
+  onDeleteSessions,
   onTerminateSession,
   onContinueSession,
   launchEnabled,
@@ -73,6 +76,8 @@ export const StartScreen = memo(function StartScreen({
   connectInfo,
 }: StartScreenProps) {
   const [startingIds, setStartingIds] = useState<ReadonlySet<string>>(() => new Set());
+  /** The session whose Delete was pressed and now waits for confirmation in place. */
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [agentId, setAgentId] = useState<string | undefined>(undefined);
   const [tab, setTab] = useState<StartMethod>(storedStartMethod);
   const selectTab = (next: StartMethod) => {
@@ -166,6 +171,28 @@ export const StartScreen = memo(function StartScreen({
             </h2>
             <ul {...stylex.props(styles.list)}>
               {recent.map((s) => {
+                if (confirmingId === s.id) {
+                  return (
+                    <li key={s.id} {...styled("session-confirm", styles.confirm)}>
+                      <AppIcon name="trash" />
+                      <span {...stylex.props(styles.confirmText)}>Delete “{s.title}”?</span>
+                      <Button
+                        variant="danger"
+                        size="small"
+                        onClick={() => {
+                          setConfirmingId(null);
+                          onDeleteSessions([s.id]);
+                        }}
+                      >
+                        Delete
+                      </Button>
+                      <Button variant="ghost" size="small" onClick={() => setConfirmingId(null)}>
+                        Cancel
+                      </Button>
+                    </li>
+                  );
+                }
+
                 const unread = isSessionUnread(s, null, seenAt);
                 const isLive = s.status !== "ended" && s.status !== "error";
                 const launchAgent = isLive ? undefined : matchingAgent(launchAgents, s);
@@ -193,7 +220,7 @@ export const StartScreen = memo(function StartScreen({
                         {formatShortRelative(s.updatedAt)}
                       </span>
                     </button>
-                    <span {...stylex.props(styles.rowAction)}>
+                    <span {...stylex.props(styles.rowActions)}>
                       {isLive ? (
                         <IconAction
                           icon="terminate"
@@ -201,26 +228,39 @@ export const StartScreen = memo(function StartScreen({
                           className="session-terminate-button"
                           onClick={() => onTerminateSession(s.id)}
                         />
-                      ) : launchAgent ? (
-                        <IconAction
-                          icon="launch"
-                          label={
-                            s.awaitingAgent
-                              ? `Start ${launchAgent.name} for ${s.title}`
-                              : `Continue ${s.title} with ${launchAgent.name}`
-                          }
-                          className="session-launch-button"
-                          disabled={startingIds.has(s.id)}
-                          onClick={() => handleContinue(s.id)}
-                        />
                       ) : (
-                        <IconAction
-                          icon="launch"
-                          label="Attach from terminal to continue"
-                          className="session-launch-button"
-                          disabled
-                          onClick={noop}
-                        />
+                        <>
+                          {launchAgent ? (
+                            <IconAction
+                              icon="launch"
+                              label={
+                                s.awaitingAgent
+                                  ? `Start ${launchAgent.name} for ${s.title}`
+                                  : `Continue ${s.title} with ${launchAgent.name}`
+                              }
+                              className="session-launch-button"
+                              disabled={startingIds.has(s.id)}
+                              onClick={() => handleContinue(s.id)}
+                            />
+                          ) : (
+                            <IconAction
+                              icon="launch"
+                              label="Attach from terminal to continue"
+                              className="session-launch-button"
+                              disabled
+                              onClick={noop}
+                            />
+                          )}
+                          <button
+                            type="button"
+                            aria-label={`Delete session ${s.title}`}
+                            title="Delete session"
+                            onClick={() => setConfirmingId(s.id)}
+                            {...styled("session-delete", styles.deleteBtn, focus.ring)}
+                          >
+                            <AppIcon name="trash" />
+                          </button>
+                        </>
                       )}
                     </span>
                   </li>
@@ -385,13 +425,48 @@ const styles = stylex.create({
     flex: 1,
     minWidth: 0,
   },
-  rowAction: {
+  rowActions: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: space.xxs,
+    minWidth: `calc(${sizes.controlSmall} * 2 + ${space.xxs})`,
+    flexShrink: 0,
+    marginInlineEnd: space.md,
+  },
+  deleteBtn: {
+    flexShrink: 0,
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
     width: sizes.controlSmall,
-    flexShrink: 0,
-    marginInlineEnd: space.md,
+    height: sizes.controlSmall,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: radius.sm,
+    backgroundColor: { default: "transparent", ":hover": theme.errorSurface },
+    color: { default: theme.textMuted, ":hover": theme.error },
+    cursor: "pointer",
+  },
+  confirm: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.sm,
+    paddingBlock: space.sm,
+    paddingInline: space.lg,
+    borderBottomWidth: { default: 1, ":last-child": 0 },
+    borderBottomStyle: "solid",
+    borderBottomColor: theme.border,
+    backgroundColor: theme.errorSurface,
+    color: theme.error,
+    fontSize: fontSize.sm,
+  },
+  confirmText: {
+    flex: 1,
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
   },
   rowTitle: {
     overflow: "hidden",
