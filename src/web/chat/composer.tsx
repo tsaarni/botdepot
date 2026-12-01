@@ -30,6 +30,8 @@ import { placeConfigOptions } from "../config-placement.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { handleLineEditingKey } from "../line-editor.ts";
+import { continueList } from "../list-continuation.ts";
+import { htmlListToMarkdown } from "../paste-list.ts";
 import {
   completePath,
   entryText,
@@ -295,16 +297,26 @@ export const Composer = memo(function Composer({
   }
 
   function handlePaste(e: ClipboardEvent<HTMLTextAreaElement>) {
-    if (!canAttach) return;
-    const files: File[] = [];
-    for (const item of e.clipboardData.items) {
-      if (item.kind !== "file") continue;
-      const file = item.getAsFile();
-      if (file) files.push(file);
+    if (canAttach) {
+      const files: File[] = [];
+      for (const item of e.clipboardData.items) {
+        if (item.kind !== "file") continue;
+        const file = item.getAsFile();
+        if (file) files.push(file);
+      }
+      if (files.length > 0) {
+        e.preventDefault();
+        void attachFiles(files);
+        return;
+      }
     }
-    if (files.length === 0) return;
-    e.preventDefault();
-    void attachFiles(files);
+    const html = e.clipboardData.getData("text/html");
+    const markdown = htmlListToMarkdown(html);
+    if (markdown) {
+      e.preventDefault();
+      const el = e.currentTarget;
+      replaceText(el, el.selectionStart, el.selectionEnd, markdown);
+    }
   }
 
   function handleDragOver(e: DragEvent<HTMLDivElement>) {
@@ -421,10 +433,21 @@ export const Composer = memo(function Composer({
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (menu.open && onMenuKeyDown(e)) return;
     if (handleLineEditingKey(e)) return;
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-      e.preventDefault();
-      submit(offerSteer && (e.metaKey || e.ctrlKey));
-      return;
+    if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+      if (e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        const el = e.currentTarget;
+        const next = continueList(el.value, el.selectionStart, el.selectionEnd);
+        if (next) {
+          e.preventDefault();
+          replaceText(el, next.edit.start, next.edit.end, next.edit.insert, next.caret);
+        }
+        return;
+      }
+      if (!e.shiftKey) {
+        e.preventDefault();
+        submit(offerSteer && (e.metaKey || e.ctrlKey));
+        return;
+      }
     }
     if (e.key === "ArrowUp" && !draft && queuedPrompts.length > 0) {
       e.preventDefault();

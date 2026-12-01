@@ -1228,3 +1228,50 @@ test("pinning a default model applies to new sessions without auto-saving unpinn
     if (second && !second.child.killed) second.child.kill("SIGTERM");
   }
 });
+
+test("composer continues and exits bullet and numbered lists on Shift+Enter", async ({ page }) => {
+  const { url, child } = await attach(["--title", "List composer"]);
+  try {
+    await page.goto(url);
+    const prompt = page.getByRole("combobox", { name: "Prompt" });
+    await prompt.click();
+
+    // Bullet list: Shift+Enter continues with `- `, and a second Shift+Enter on an empty item exits.
+    await prompt.pressSequentially("- first");
+    await prompt.press("Shift+Enter");
+    await prompt.pressSequentially("second");
+    await prompt.press("Shift+Enter");
+    await expect(prompt).toHaveValue("- first\n- second\n- ");
+    await prompt.press("Shift+Enter");
+    await expect(prompt).toHaveValue("- first\n- second\n");
+
+    // Numbered list: Shift+Enter increments the number, and Enter sends the full draft.
+    await prompt.pressSequentially("1. alpha");
+    await prompt.press("Shift+Enter");
+    await prompt.pressSequentially("beta");
+    await expect(prompt).toHaveValue("- first\n- second\n1. alpha\n2. beta");
+
+    await prompt.press("Enter");
+    await expect(prompt).toHaveValue("");
+    await expect(page.locator(".user-message")).toContainText(
+      "- first\n- second\n1. alpha\n2. beta",
+    );
+    await expect(page.getByText("Echo (instant)")).toBeVisible();
+
+    // Pasting HTML lists (e.g. from MS Teams) converts them into Markdown instead of a text blob.
+    await prompt.evaluate((el) => {
+      const data = new DataTransfer();
+      data.setData(
+        "text/html",
+        "<p>Agenda:</p><ul><li><div><span>Item A</span></div></li><li><div><span>Item B</span></div></li></ul><ol><li>Step 1</li><li>Step 2</li></ol>",
+      );
+      data.setData("text/plain", "Agenda:Item AItem BStep 1Step 2");
+      el.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+    });
+    await expect(prompt).toHaveValue("Agenda:\n\n- Item A\n- Item B\n\n1. Step 1\n2. Step 2");
+  } finally {
+    if (!child.killed) child.kill("SIGTERM");
+  }
+});
