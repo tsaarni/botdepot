@@ -279,3 +279,134 @@ describe("connectAcpAgent with Kiro", () => {
     adapter.close();
   });
 });
+
+const agyInit: acp.InitializeResponse = {
+  protocolVersion: 1,
+  agentCapabilities: {
+    loadSession: true,
+    _meta: { antigravity: { systemPrompt: { append: true } } },
+  },
+};
+
+function deferred<T = void>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+describe("connectAcpAgent with concurrent-prompt steering", () => {
+  it("keeps the turn running when a steered prompt supersedes and resolves the first prompt early", async () => {
+    const prompts: Array<{
+      text: string;
+      done: ReturnType<typeof deferred<acp.PromptResponse>>;
+    }> = [];
+    const seenPrompt = [deferred(), deferred(), deferred()];
+    const transport = inProcessAgent((app) => {
+      app
+        .onRequest(acp.methods.agent.initialize, () => agyInit)
+        .onRequest(acp.methods.agent.session.new, () => ({ sessionId: "s1" }))
+        .onRequest(acp.methods.agent.session.prompt, ({ params }) => {
+          const idx = prompts.length;
+          const done = deferred<acp.PromptResponse>();
+          prompts.push({
+            text: params.prompt.map((b) => (b.type === "text" ? b.text : "")).join(""),
+            done,
+          });
+          seenPrompt[idx]?.resolve();
+          return done.promise;
+        });
+    });
+
+    const states: Array<"running" | "idle"> = [];
+    const errors: string[] = [];
+    const adapter = await connectAcpAgent(
+      transport,
+      { cwd: "/tmp", command: "agy" },
+      {
+        onEvent: () => {},
+        onTurnState: (s) => states.push(s),
+        onPermissionRequest: async () => ({ outcome: "cancelled" }),
+        onError: (msg) => errors.push(msg),
+        onDisconnect: () => {},
+      },
+    );
+    assert.equal(adapter.features.canSteer, true);
+
+    const first = adapter.sendPrompt("first");
+    await seenPrompt[0].promise;
+    assert.deepEqual(states, ["running"]);
+
+    assert.equal(await adapter.steer("second"), "injected");
+    await seenPrompt[1].promise;
+
+    // Prompt A is superseded and resolves early while Prompt B owns the rest of the turn.
+    prompts[0].done.resolve({ stopReason: "end_turn" });
+    await first;
+    assert.deepEqual(states, ["running"]);
+
+    // Chaining another steer keeps the turn running until the last prompt settles.
+    assert.equal(await adapter.steer("third"), "injected");
+    await seenPrompt[2].promise;
+    prompts[1].done.resolve({ stopReason: "end_turn" });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(states, ["running"]);
+
+    prompts[2].done.resolve({ stopReason: "end_turn" });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(states, ["running", "idle"]);
+    assert.deepEqual(errors, []);
+    adapter.close();
+  });
+
+  it("suppresses cancel errors for every in-flight prompt and ends the turn once", async () => {
+    const prompts: Array<ReturnType<typeof deferred<acp.PromptResponse>>> = [];
+    const seenPrompt = [deferred(), deferred()];
+    const transport = inProcessAgent((app) => {
+      app
+        .onRequest(acp.methods.agent.initialize, () => agyInit)
+        .onRequest(acp.methods.agent.session.new, () => ({ sessionId: "s1" }))
+        .onRequest(acp.methods.agent.session.prompt, () => {
+          const idx = prompts.length;
+          const done = deferred<acp.PromptResponse>();
+          prompts.push(done);
+          seenPrompt[idx]?.resolve();
+          return done.promise;
+        })
+        .onNotification(acp.methods.agent.session.cancel, () => {});
+    });
+
+    const states: Array<"running" | "idle"> = [];
+    const errors: string[] = [];
+    const adapter = await connectAcpAgent(
+      transport,
+      { cwd: "/tmp", command: "agy" },
+      {
+        onEvent: () => {},
+        onTurnState: (s) => states.push(s),
+        onPermissionRequest: async () => ({ outcome: "cancelled" }),
+        onError: (msg) => errors.push(msg),
+        onDisconnect: () => {},
+      },
+    );
+
+    const first = adapter.sendPrompt("first");
+    await seenPrompt[0].promise;
+    await adapter.steer("second");
+    await seenPrompt[1].promise;
+
+    await adapter.cancel();
+    prompts[0].reject(new Error("cancelled"));
+    await first;
+    assert.deepEqual(states, ["running"]);
+
+    prompts[1].reject(new Error("cancelled"));
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(states, ["running", "idle"]);
+    assert.deepEqual(errors, []);
+    adapter.close();
+  });
+});

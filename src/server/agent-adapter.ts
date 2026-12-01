@@ -485,6 +485,7 @@ class AcpV1Adapter implements AgentAdapter {
   private readonly retiredSessionIds: Set<string>;
   private readonly steerRoute: SteerRoute | undefined;
   private pendingOrientation?: string;
+  private inFlightPrompts = 0;
   private cancelling = false;
 
   get acpSessionId(): string {
@@ -538,6 +539,8 @@ class AcpV1Adapter implements AgentAdapter {
       throw err;
     }
     this.currentAcpSessionId = res.sessionId;
+    this.inFlightPrompts = 0;
+    this.cancelling = false;
     if (this.canClose) {
       this.conn.agent
         .request(acp.methods.agent.session.close, { sessionId: previous })
@@ -547,7 +550,9 @@ class AcpV1Adapter implements AgentAdapter {
   }
 
   async sendPrompt(text: string, attachments?: ResolvedAttachment[]): Promise<void> {
+    const sessionId = this.currentAcpSessionId;
     this.cancelling = false;
+    this.inFlightPrompts++;
     this.callbacks.onTurnState("running");
     let outgoing = text;
     if (this.pendingOrientation && !text.trimStart().startsWith("/")) {
@@ -557,16 +562,15 @@ class AcpV1Adapter implements AgentAdapter {
     const prompt = buildPromptBlocks(outgoing, attachments);
     try {
       await this.conn.agent.request(acp.methods.agent.session.prompt, {
-        sessionId: this.currentAcpSessionId,
+        sessionId,
         prompt,
       });
     } catch (err) {
-      if (!this.cancelling) {
+      if (!this.cancelling && sessionId === this.currentAcpSessionId) {
         this.callbacks.onError(err instanceof Error ? err.message : String(err));
       }
     } finally {
-      this.cancelling = false;
-      this.callbacks.onTurnState("idle");
+      this.finishPrompt(sessionId);
     }
   }
 
@@ -593,20 +597,34 @@ class AcpV1Adapter implements AgentAdapter {
         return res.queued === false ? "not_running" : "injected";
       }
       case "concurrent-prompt":
-        // The agent answers this prompt only when the running turn ends, and `sendPrompt` of the
-        // first prompt reports that end, so this request must not end the turn itself.
+        // The agent may supersede and resolve the earlier `session/prompt` while this steering
+        // request owns the rest of the turn, so count all in-flight prompts and end the turn only
+        // once the last one settles.
+        this.inFlightPrompts++;
         this.conn.agent
           .request(acp.methods.agent.session.prompt, { sessionId, prompt })
           .catch((err) => {
-            if (!this.cancelling) {
+            if (!this.cancelling && sessionId === this.currentAcpSessionId) {
               this.callbacks.onError(
                 `Steering failed: ${err instanceof Error ? err.message : String(err)}`,
               );
             }
+          })
+          .finally(() => {
+            this.finishPrompt(sessionId);
           });
         return "injected";
       case undefined:
         throw new Error("the agent does not support steering");
+    }
+  }
+
+  private finishPrompt(sessionId: string): void {
+    if (sessionId !== this.currentAcpSessionId) return;
+    this.inFlightPrompts = Math.max(0, this.inFlightPrompts - 1);
+    if (this.inFlightPrompts === 0) {
+      this.cancelling = false;
+      this.callbacks.onTurnState("idle");
     }
   }
 

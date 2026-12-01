@@ -73,7 +73,7 @@ Order of updates: `session_info_update` (title) → `agent_message_chunk` → `u
 Prompt A ("write 1 to 40") was sent, then prompt B ("also write banana") 2.5 s later while A was streaming:
 
 - B was injected into the running turn: the stream continued `... 39 40` then `banana`, as one answer.
-- Both requests resolved at the same moment when the turn ended. **B's result carried `stopReason: "end_turn"` and the turn's `usage`; A's result had `stopReason: "end_turn"` and no `usage`.**
+- When B supersedes A (`Lease.Superseded`), A's `session/prompt` can resolve early with `stopReason: "end_turn"` and no `usage`, while B's `session/prompt` stays open until the turn actually finishes (returning `stopReason: "end_turn"` and the turn's `usage`). The client must keep the turn active until all in-flight `session/prompt` requests settle.
 - No update marks the injection, and the injected prompt is not echoed. On `session/load` it is replayed as its own `user_message_chunk`.
 - `_session/steering` and `session/steer` return `-32601 Method not found`.
 - [C] A prompt sent while a permission or question is waiting is refused: "the running prompt is waiting for a permission or question answer; answer it or send session/cancel, then send this prompt again".
