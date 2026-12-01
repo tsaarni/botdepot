@@ -9,7 +9,13 @@ import {
   splitDirectory,
 } from "../../../src/web/session-groups.ts";
 
-function session(id: string, cwd: string, updatedAt = 0, hostname?: string): SessionInfo {
+function session(
+  id: string,
+  cwd: string,
+  updatedAt = 0,
+  hostname?: string,
+  createdAt = updatedAt,
+): SessionInfo {
   return {
     id,
     title: id,
@@ -19,23 +25,25 @@ function session(id: string, cwd: string, updatedAt = 0, hostname?: string): Ses
     args: [],
     hostname,
     status: "idle",
-    createdAt: 0,
+    createdAt,
     updatedAt,
   };
 }
 
 describe("groupSessionsByDirectory", () => {
-  it("orders groups by their newest session and sessions newest first", () => {
+  it("orders groups and sessions alphabetically regardless of any time", () => {
     const groups = groupSessionsByDirectory([
-      session("a", "/home/u/web", 1),
-      session("b", "/home/u/api", 2),
-      session("c", "/home/u/web", 3),
+      session("c", "/home/u/web", 100, undefined, 1),
+      session("b", "/home/u/api", 2, undefined, 2),
+      session("a", "/home/u/web", 3, undefined, 3),
+      session("d", "/home/u/Zed", 4, undefined, 4),
     ]);
     assert.deepEqual(
       groups.map((g) => [g.label, g.sessions.map((s) => s.id)]),
       [
-        ["web", ["c", "a"]],
         ["api", ["b"]],
+        ["web", ["a", "c"]],
+        ["Zed", ["d"]],
       ],
     );
   });
@@ -76,6 +84,24 @@ describe("groupSessionsByTime", () => {
         ["This week", ["week"]],
         ["Older", ["old"]],
       ],
+    );
+  });
+
+  it("keeps snapshotted order when pinnedUpdatedAt is provided", () => {
+    const now = new Date(2026, 10, 29, 12).getTime();
+    const pinned = new Map([
+      ["a", now - 5000],
+      ["b", now - 1000],
+    ]);
+    // Session "a" became newer after the drawer opened, and "c" is brand new.
+    const groups = groupSessionsByTime(
+      [session("a", "/x", now - 100), session("b", "/x", now - 1000), session("c", "/x", now - 50)],
+      now,
+      pinned,
+    );
+    assert.deepEqual(
+      groups.map((g) => [g.label, g.sessions.map((s) => s.id)]),
+      [["Today", ["c", "b", "a"]]],
     );
   });
 });

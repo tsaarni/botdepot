@@ -990,6 +990,37 @@ test("sessions drawer orders by time or directory, folds groups, shows details, 
   }
 });
 
+test("directory view lists sessions alphabetically and keeps the order while they work", async ({
+  page,
+}) => {
+  const zulu = await attach(["--title", "Zulu task"]);
+  const alpha = await attach(["--title", "Alpha task"]);
+  try {
+    await page.goto(zulu.url);
+    await expect(page.locator(".session-title")).toHaveText("Zulu task");
+
+    // Activity in the session that sorts last must not move it.
+    const prompt = page.getByRole("combobox", { name: "Prompt" });
+    await prompt.fill("keep working");
+    await prompt.press("Enter");
+    await expect(page.getByText("Echo (instant)")).toBeVisible();
+
+    await page.getByRole("button", { name: "Open sessions" }).click();
+    const nav = page.getByRole("navigation", { name: "Sessions" });
+    await nav.getByRole("button", { name: "By directory" }).click();
+    const section = nav.locator("section", {
+      has: page.getByRole("button", { name: new RegExp(`^${repoDirName}`) }),
+    });
+    const titles = section.locator(".session-row");
+    await expect(titles).toHaveCount(2);
+    await expect(titles.nth(0)).toContainText("Alpha task");
+    await expect(titles.nth(1)).toContainText("Zulu task");
+  } finally {
+    if (!zulu.child.killed) zulu.child.kill("SIGTERM");
+    if (!alpha.child.killed) alpha.child.kill("SIGTERM");
+  }
+});
+
 test("steering reaches the running turn by every steering route", async () => {
   // The default advertises `_meta.steering`; the other two send the shape an AgentProfile matches.
   const agents = [

@@ -17,21 +17,27 @@ export interface SessionGroup {
   sessions: SessionInfo[];
 }
 
-/** Sessions newest first. */
-function byRecent(sessions: SessionInfo[]): SessionInfo[] {
-  return [...sessions].sort((a, b) => b.updatedAt - a.updatedAt);
+/** Case-insensitive natural string comparison for stable directory ordering. */
+function compareText(a: string, b: string): number {
+  return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+}
+
+/** Sessions alphabetically by title, tie-broken by id, so no time ever moves a row. */
+function byTitle(sessions: SessionInfo[]): SessionInfo[] {
+  return [...sessions].sort((a, b) => compareText(a.title, b.title) || a.id.localeCompare(b.id));
 }
 
 /**
- * Group sessions by host and `cwd`. Groups are ordered by their newest session, and sessions
- * inside a group newest first.
+ * Group sessions by host and `cwd`. Groups are ordered alphabetically by directory name (then
+ * parent/host), and sessions inside each group alphabetically by title, so activity never moves
+ * rows.
  */
 export function groupSessionsByDirectory(
   sessions: SessionInfo[],
   homeHost = primaryHost(sessions),
 ): SessionGroup[] {
   const groups = new Map<string, SessionGroup>();
-  for (const session of byRecent(sessions)) {
+  for (const session of byTitle(sessions)) {
     const key = `${session.hostname ?? ""}\0${session.cwd}`;
     let group = groups.get(key);
     if (!group) {
@@ -47,7 +53,10 @@ export function groupSessionsByDirectory(
     }
     group.sessions.push(session);
   }
-  return [...groups.values()];
+  return [...groups.values()].sort(
+    (a, b) =>
+      compareText(a.label, b.label) || compareText(a.detail, b.detail) || compareText(a.key, b.key),
+  );
 }
 
 /** The host most sessions run on; the drawer names only the other hosts. */
@@ -68,8 +77,21 @@ export function remoteHost(session: SessionInfo, homeHost: string | undefined): 
   return session.hostname && session.hostname !== homeHost ? session.hostname : undefined;
 }
 
-/** Group sessions newest first into `Today`, `Yesterday`, `This week`, and `Older`. */
-export function groupSessionsByTime(sessions: SessionInfo[], now = Date.now()): SessionGroup[] {
+/**
+ * Group sessions newest activity first into `Today`, `Yesterday`, `This week`, and `Older`.
+ * When `pinnedUpdatedAt` is given, each known session uses its snapshotted timestamp so rows
+ * do not jump while the drawer stays open.
+ */
+export function groupSessionsByTime(
+  sessions: SessionInfo[],
+  now = Date.now(),
+  pinnedUpdatedAt?: ReadonlyMap<string, number>,
+): SessionGroup[] {
+  const updatedAtOf = (s: SessionInfo) => pinnedUpdatedAt?.get(s.id) ?? s.updatedAt;
+  const ordered = [...sessions].sort(
+    (a, b) =>
+      updatedAtOf(b) - updatedAtOf(a) || b.createdAt - a.createdAt || a.id.localeCompare(b.id),
+  );
   const today = new Date(now);
   today.setHours(0, 0, 0, 0);
   const startOfToday = today.getTime();
@@ -81,8 +103,8 @@ export function groupSessionsByTime(sessions: SessionInfo[], now = Date.now()): 
     ["Older", Number.NEGATIVE_INFINITY],
   ];
   const groups: SessionGroup[] = [];
-  for (const session of byRecent(sessions)) {
-    const label = buckets.find(([, start]) => session.updatedAt >= start)?.[0] ?? "Older";
+  for (const session of ordered) {
+    const label = buckets.find(([, start]) => updatedAtOf(session) >= start)?.[0] ?? "Older";
     let group = groups.at(-1);
     if (group?.label !== label) {
       group = { key: label, label, detail: "", title: "", sessions: [] };

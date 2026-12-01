@@ -115,14 +115,16 @@ export const Sidebar = memo(function Sidebar({
   const [confirmingClear, setConfirmingClear] = useState(false);
   const [sort, setSort] = useState<DrawerSort>(loadSort);
   const [collapsed, setCollapsed] = useState<Set<string>>(loadCollapsed);
+  /** Snapshot `updatedAt` on drawer open so Recent rows do not jump while the user looks at them. */
+  const [openedUpdatedAt] = useState(() => new Map(sessions.map((s) => [s.id, s.updatedAt])));
 
   const homeHost = useMemo(() => primaryHost(sessions), [sessions]);
   const groups = useMemo(
     () =>
       sort === "directory"
         ? groupSessionsByDirectory(sessions, homeHost)
-        : groupSessionsByTime(sessions),
-    [sessions, sort, homeHost],
+        : groupSessionsByTime(sessions, undefined, openedUpdatedAt),
+    [sessions, sort, homeHost, openedUpdatedAt],
   );
 
   const endedCount = useMemo(
