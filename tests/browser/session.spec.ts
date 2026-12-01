@@ -114,8 +114,16 @@ test("shows thoughts and narration and folds each run of tool calls under a summ
     await composer.press("Enter");
     await expect(page.getByText("Ran 6 tool calls.")).toBeVisible();
 
-    // The narration between tool runs stays visible.
-    await expect(page.getByText("Checked 3 of 6. Going on with the rest.")).toBeVisible();
+    // The narration between tool runs stays visible and renders Markdown file:// links.
+    const narration = page.getByText(
+      "Checked 3 of 6, editing package.json. Going on with the rest.",
+    );
+    await expect(narration).toBeVisible();
+    await page.getByRole("link", { name: "package.json" }).click();
+    const drawer = page.getByRole("complementary", { name: /File viewer: package\.json/i });
+    await expect(drawer).toBeVisible();
+    await drawer.getByRole("button", { name: "Close file viewer" }).click();
+    await expect(drawer).toBeHidden();
 
     // A long thought is clamped until the user asks for the rest.
     const more = page.getByRole("button", { name: "Show more" });
@@ -141,16 +149,16 @@ test("shows thoughts and narration and folds each run of tool calls under a summ
 
     // Folding work steps hides each turn's trace under one line, kept after a reload.
     await page.getByRole("button", { name: "Fold work steps" }).click();
-    await expect(page.getByText("Checked 3 of 6. Going on with the rest.")).toHaveCount(0);
+    await expect(narration).toHaveCount(0);
     await expect(page.getByText("Ran 6 tool calls.")).toBeVisible();
     await page.reload();
     const folded = page.getByRole("button", { name: /^1 thought, .*1 failed/ });
     await expect(folded).toHaveAttribute("aria-expanded", "false");
     await folded.click();
-    await expect(page.getByText("Checked 3 of 6. Going on with the rest.")).toBeVisible();
+    await expect(narration).toBeVisible();
     await page.getByRole("button", { name: "Show work steps" }).click();
     await expect(folded).toHaveCount(0);
-    await expect(page.getByText("Checked 3 of 6. Going on with the rest.")).toBeVisible();
+    await expect(narration).toBeVisible();
   } finally {
     if (!child.killed) child.kill("SIGTERM");
   }

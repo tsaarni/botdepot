@@ -170,7 +170,13 @@ export function planTurn(text: string, turn: number, speed: MockSpeed): MockStep
         ...Array.from({ length: n }, (_, i): MockStep[] => {
           const tool: MockStep = { type: "tool", call: toolCall(i, n) };
           return i > 0 && i % 3 === 0
-            ? [{ type: "message", text: `Checked ${i} of ${n}. Going on with the rest.\n` }, tool]
+            ? [
+                {
+                  type: "message",
+                  text: `Checked ${i} of ${n}, editing [package.json](file://${process.cwd()}/package.json). Going on with the rest.\n`,
+                },
+                tool,
+              ]
             : [tool];
         }).flat(),
         { type: "message", text: `Ran ${n} tool calls.\n` },

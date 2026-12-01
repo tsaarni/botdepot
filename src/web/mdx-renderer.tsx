@@ -13,7 +13,7 @@ import {
   useState,
 } from "react";
 import * as jsxRuntime from "react/jsx-runtime";
-import Markdown from "react-markdown";
+import Markdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { CompiledDiagram } from "../diagram/drawing.ts";
 import type { HighlightedLine } from "../protocol/rest-api.ts";
@@ -137,6 +137,12 @@ function WideBlock({ children }: { children: ReactNode }) {
       <Breakout>{children}</Breakout>
     </div>
   );
+}
+
+/** Preserve host file links (`file://`, workspace paths) alongside `react-markdown`'s safe defaults. */
+function transformMarkdownUrl(url: string): string {
+  if (parseFileLinkHref(url)) return url;
+  return defaultUrlTransform(url);
 }
 
 function ProseLink({ href, children, ...rest }: ComponentProps<"a">) {
@@ -301,6 +307,22 @@ const proseComponents = {
   td: (props: ComponentProps<"td">) => <td {...props} {...stylex.props(styles.td)} />,
 };
 
+const compactComponents = {
+  h1: (props: ComponentProps<"h1">) => <p {...props} {...stylex.props(styles.compactHeading)} />,
+  h2: (props: ComponentProps<"h2">) => <p {...props} {...stylex.props(styles.compactHeading)} />,
+  h3: (props: ComponentProps<"h3">) => <p {...props} {...stylex.props(styles.compactHeading)} />,
+  h4: (props: ComponentProps<"h4">) => <p {...props} {...stylex.props(styles.compactHeading)} />,
+  h5: (props: ComponentProps<"h5">) => <p {...props} {...stylex.props(styles.compactHeading)} />,
+  h6: (props: ComponentProps<"h6">) => <p {...props} {...stylex.props(styles.compactHeading)} />,
+  p: (props: ComponentProps<"p">) => <p {...props} {...stylex.props(styles.compactP)} />,
+  a: ProseLink,
+  ul: (props: ComponentProps<"ul">) => <ul {...props} {...stylex.props(styles.compactList)} />,
+  ol: (props: ComponentProps<"ol">) => <ol {...props} {...stylex.props(styles.compactList)} />,
+  blockquote: Blockquote,
+  code: (props: ComponentProps<"code">) => <code {...props} {...stylex.props(styles.code)} />,
+  pre: (props: ComponentProps<"pre">) => <pre {...props} {...stylex.props(styles.pre)} />,
+};
+
 const mdxComponents = {
   ...proseComponents,
   Diagram: DiagramSlot,
@@ -328,7 +350,11 @@ class BlockErrorBoundary extends Component<
   render(): ReactNode {
     if (this.state.hasError) {
       return (
-        <Markdown remarkPlugins={[remarkGfm]} components={proseComponents}>
+        <Markdown
+          remarkPlugins={[remarkGfm]}
+          urlTransform={transformMarkdownUrl}
+          components={proseComponents}
+        >
           {this.props.fallback}
         </Markdown>
       );
@@ -355,7 +381,11 @@ const CompiledMdxBlock = memo(function CompiledMdxBlock({
 
   if (!Content) {
     return (
-      <Markdown remarkPlugins={[remarkGfm]} components={proseComponents}>
+      <Markdown
+        remarkPlugins={[remarkGfm]}
+        urlTransform={transformMarkdownUrl}
+        components={proseComponents}
+      >
         {block.source}
       </Markdown>
     );
@@ -365,6 +395,21 @@ const CompiledMdxBlock = memo(function CompiledMdxBlock({
     <BlockErrorBoundary fallback={block.source}>
       <Content components={plainOnly ? proseComponents : mdxComponents} />
     </BlockErrorBoundary>
+  );
+});
+
+/** Compact Markdown for intermediate step narration inside the turn rail (no breakout grid). */
+export const CompactMarkdown = memo(function CompactMarkdown({ text }: { text: string }) {
+  return (
+    <div {...stylex.props(styles.compact)}>
+      <Markdown
+        remarkPlugins={[remarkGfm]}
+        urlTransform={transformMarkdownUrl}
+        components={compactComponents}
+      >
+        {text}
+      </Markdown>
+    </div>
   );
 });
 
@@ -406,7 +451,11 @@ export const AssistantMessage = memo(function AssistantMessage({
           <CompiledMdxBlock key={block.key} block={block} />
         ))}
         {trailingText && (
-          <Markdown remarkPlugins={[remarkGfm]} components={proseComponents}>
+          <Markdown
+            remarkPlugins={[remarkGfm]}
+            urlTransform={transformMarkdownUrl}
+            components={proseComponents}
+          >
             {trailingText}
           </Markdown>
         )}
@@ -570,6 +619,24 @@ const styles = stylex.create({
     paddingInline: space.md,
     textAlign: "left",
     verticalAlign: "top",
+  },
+  compact: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space.xs,
+    minWidth: 0,
+  },
+  compactP: {
+    marginBlock: 0,
+  },
+  compactHeading: {
+    marginBlock: 0,
+    color: theme.text,
+    fontWeight: fontWeight.semibold,
+  },
+  compactList: {
+    marginBlock: 0,
+    paddingInlineStart: space.lg,
   },
   placeholder: {
     gridColumn: "text-start / text-end",

@@ -6,6 +6,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Disclosure } from "../controls/disclosure.tsx";
+import { CompactMarkdown } from "../mdx-renderer.tsx";
 import { useStepsFolded } from "../step-folding.ts";
 import { focus } from "../style/focus.ts";
 import {
@@ -122,7 +123,9 @@ const Segment = memo(function Segment({
       <div {...stylex.props(styles.segmentBody)}>
         {lead?.kind === "agent_thought" && <Thought text={lead.text.trim()} />}
         {lead?.kind === "agent_message" && (
-          <div {...stylex.props(styles.narration)}>{lead.text.trim()}</div>
+          <div {...stylex.props(styles.narration)}>
+            <CompactMarkdown text={lead.text.trim()} />
+          </div>
         )}
         {tools.length > 0 && <ToolRun tools={tools} openFailures={openFailures} />}
       </div>
@@ -459,7 +462,6 @@ const styles = stylex.create({
     color: theme.textBody,
     fontSize: fontSize.sm,
     lineHeight: lineHeight.normal,
-    whiteSpace: "pre-wrap",
     overflowWrap: "break-word",
   },
 });
