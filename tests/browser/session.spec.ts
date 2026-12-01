@@ -78,6 +78,14 @@ test("streams mock replies, folds work trace, and handles permissions", async ({
     await expect(drawer).toBeVisible();
     await drawer.getByRole("button", { name: "Preview" }).click();
     await expect(drawer.getByRole("heading", { name: "BotDepot Design" })).toBeVisible();
+
+    // Expand to full view, verify Escape restores split view, then close.
+    await drawer.getByRole("button", { name: "Expand file viewer" }).click();
+    await expect(drawer).toHaveAttribute("data-expanded", "true");
+    await page.keyboard.press("Escape");
+    await expect(drawer).not.toHaveAttribute("data-expanded", "true");
+    await expect(drawer).toBeVisible();
+
     await drawer.getByRole("button", { name: "Close file viewer" }).click();
     await expect(drawer).toBeHidden();
 

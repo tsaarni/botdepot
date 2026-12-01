@@ -38,8 +38,10 @@ import StepsFolded from "~icons/lucide/list-chevrons-up-down";
 import Queue from "~icons/lucide/list-plus";
 import StepsTree from "~icons/lucide/list-tree";
 import Running from "~icons/lucide/loader-circle";
+import Maximize from "~icons/lucide/maximize-2";
 import Quote from "~icons/lucide/message-square-quote";
 import Important from "~icons/lucide/message-square-warning";
+import Minimize from "~icons/lucide/minimize-2";
 import System from "~icons/lucide/monitor";
 import Dark from "~icons/lucide/moon";
 import Caution from "~icons/lucide/octagon-alert";
@@ -105,6 +107,8 @@ const appIcons = {
   important: Important,
   launch: Launch,
   light: Light,
+  maximize: Maximize,
+  minimize: Minimize,
   mode: Mode,
   model: Model,
   more: More,

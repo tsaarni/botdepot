@@ -43,6 +43,7 @@ export const FileDrawer = memo(function FileDrawer({
   const [reloadTick, setReloadTick] = useState(0);
   const [mdMode, setMdMode] = useState<"preview" | "source">("preview");
   const [copied, setCopied] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [width, setWidth] = useState(DEFAULT_WIDTH);
   const draggingRef = useRef(false);
 
@@ -73,14 +74,16 @@ export const FileDrawer = memo(function FileDrawer({
     return () => ctrl.abort();
   }, [sessionId, target.path, target.startLine, reloadTick]);
 
-  // Close drawer on Escape.
+  // Escape restores split view first when expanded, otherwise closes the drawer.
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape") onClose();
+      if (ev.key !== "Escape") return;
+      if (expanded) setExpanded(false);
+      else onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, [expanded, onClose]);
 
   const startResize = useCallback((ev: React.PointerEvent) => {
     ev.preventDefault();
@@ -119,15 +122,18 @@ export const FileDrawer = memo(function FileDrawer({
   return (
     <aside
       aria-label={`File viewer: ${displayPath}`}
-      style={{ width }}
-      {...styled("file-drawer", styles.pane)}
+      data-expanded={expanded ? "true" : undefined}
+      style={expanded ? undefined : { width }}
+      {...styled("file-drawer", styles.pane, expanded && styles.paneExpanded)}
     >
-      <hr
-        aria-orientation="vertical"
-        aria-label="Resize file viewer"
-        onPointerDown={startResize}
-        {...stylex.props(styles.resizeHandle)}
-      />
+      {!expanded && (
+        <hr
+          aria-orientation="vertical"
+          aria-label="Resize file viewer"
+          onPointerDown={startResize}
+          {...stylex.props(styles.resizeHandle)}
+        />
+      )}
 
       <header {...stylex.props(styles.header)}>
         <div {...stylex.props(styles.titleWrap)}>
@@ -192,6 +198,18 @@ export const FileDrawer = memo(function FileDrawer({
             <AppIcon name="refresh" size={14} />
           </Button>
 
+          <span {...stylex.props(styles.expandToggle)}>
+            <Button
+              variant="icon"
+              size="small"
+              onClick={() => setExpanded((prev) => !prev)}
+              title={expanded ? "Restore split view (Esc)" : "Expand file viewer"}
+              aria-label={expanded ? "Restore split view" : "Expand file viewer"}
+            >
+              <AppIcon name={expanded ? "minimize" : "maximize"} size={14} />
+            </Button>
+          </span>
+
           <Button
             variant="icon"
             size="small"
@@ -239,6 +257,19 @@ const styles = stylex.create({
     borderInlineStartStyle: "solid",
     borderInlineStartColor: theme.border,
     boxShadow: { default: "none", [when.smallScreen]: theme.shadowOverlay },
+  },
+  paneExpanded: {
+    position: "fixed",
+    zIndex: layer.drawer,
+    inset: 0,
+    width: "100vw",
+    minWidth: "100vw",
+    maxWidth: "100vw",
+    borderInlineStartWidth: 0,
+    boxShadow: "none",
+  },
+  expandToggle: {
+    display: { default: "inline-flex", [when.smallScreen]: "none" },
   },
   resizeHandle: {
     position: "absolute",

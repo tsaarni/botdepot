@@ -142,6 +142,9 @@ const styles = stylex.create({
     borderBottomColor: theme.warningBorder,
   },
   markdownPreview: {
+    width: "100%",
+    maxWidth: sizes.frameWidth,
+    marginInline: "auto",
     padding: space.lg,
   },
   mediaWrap: {

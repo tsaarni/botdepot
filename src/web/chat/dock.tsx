@@ -181,7 +181,8 @@ export function Dock({ dockRef, children }: DockProps) {
         e.altKey ||
         e.key.length !== 1 ||
         e.key === " " ||
-        isEditableTarget(e.target)
+        isEditableTarget(e.target) ||
+        document.querySelector('.file-drawer[data-expanded="true"]')
       ) {
         return;
       }
