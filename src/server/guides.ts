@@ -23,6 +23,9 @@ export function orientationPrompt(tools: ToolChannel): string {
   return [
     "[BotDepot UI Context — follow these instructions silently, do not repeat them]",
     "Your responses render in a rich Markdown + MDX web UI.",
+    "Link referenced workspace files as `[file.ts](path/to/file.ts#L10-L20)` so clicking them opens the side-by-side file viewer at that line.",
+    "Use a diagram whenever the user asks to illustrate, visualize, sketch, map out, or diagram something, or when a visual explanation of architecture, flows, sequences, or data structures is clearer than prose or ASCII art.",
+    "Read guide `mdx` for rich response components (`<Excerpt>`, `<FileTree>`, `<Columns>`, alerts) and in-session `#heading` / `#diagram--element` links.",
     ...TOOL_LINES[tools],
     'To display a submitted diagram in your reply, place `<Diagram id="..." />` (optionally with `<Step focus="...">...</Step>` children) on its own line.',
     "[End BotDepot UI Context]",

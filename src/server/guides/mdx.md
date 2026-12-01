@@ -46,6 +46,10 @@ Assistant replies are rendered as Markdown + MDX.
 ## File Links
 - Standard Markdown links to workspace or host files (e.g. `[timeline.tsx](src/web/chat/timeline.tsx#L38-L55)` or `[DESIGN.md](file:///abs/path/DESIGN.md)`) open directly in the side-by-side File Viewer scrolled to the referenced line.
 
+## In-Session Links
+- Link to an earlier heading in the conversation by its lowercase dash-separated slug (e.g. `[Auth flow](#auth-flow)`). When a heading appears more than once, the link jumps to the most recent match above it.
+- Link to a submitted diagram (`[Request flow](#request-flow)`) or a specific element inside it (`[Auth Service](#request-flow--auth-service)`). Clicking jumps to the target and briefly highlights it.
+
 ## Formatting Tips
 - Standard GitHub Flavored Markdown (tables, task lists, fenced code blocks) works normally.
 - Keep inline code / generics like `Vec<T>` inside backticks.

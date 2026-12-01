@@ -37,6 +37,12 @@ test("the shipped guides load by file name, without their frontmatter", () => {
 test("the orientation names MCP tools or botdepot commands, and the guides name neither", () => {
   const mcp = orientationPrompt("mcp");
   const cli = orientationPrompt("cli");
+  assert.match(mcp, /illustrate/);
+  assert.match(cli, /illustrate/);
+  assert.match(mcp, /file viewer/i);
+  assert.match(cli, /file viewer/i);
+  assert.match(mcp, /mdx/);
+  assert.match(cli, /mdx/);
   assert.match(mcp, /draw_diagram/);
   assert.doesNotMatch(mcp, /botdepot submit/);
   assert.match(cli, /botdepot submit diagram <id>/);

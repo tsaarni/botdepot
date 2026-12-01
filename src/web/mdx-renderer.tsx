@@ -19,6 +19,7 @@ import type { CompiledDiagram } from "../diagram/drawing.ts";
 import type { HighlightedLine } from "../protocol/rest-api.ts";
 import type { CompiledBlock } from "../protocol/ws-ui.ts";
 import { splitMarkdownBlocks } from "../shared/blocks.ts";
+import { headingSlug } from "./anchors.ts";
 import { useArtifact } from "./artifact-store.ts";
 import { Columns, Panel } from "./components/alternatives.tsx";
 import { Excerpt } from "./components/excerpt.tsx";
@@ -41,6 +42,7 @@ import {
   space,
   theme,
 } from "./style/theme.stylex.ts";
+import { jumpToAnchor } from "./timeline-jump.ts";
 
 interface DiagramSlotProps {
   id: string;
@@ -147,6 +149,25 @@ function transformMarkdownUrl(url: string): string {
 
 function ProseLink({ href, children, ...rest }: ComponentProps<"a">) {
   const viewer = useFileViewer();
+  const trimmedHref = href?.trim();
+
+  if (trimmedHref?.startsWith("#") && trimmedHref.length > 1) {
+    return (
+      <a
+        {...rest}
+        href={trimmedHref}
+        onClick={(ev) => {
+          if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+          ev.preventDefault();
+          jumpToAnchor(ev.currentTarget, trimmedHref);
+        }}
+        {...stylex.props(styles.a)}
+      >
+        {children}
+      </a>
+    );
+  }
+
   const fileTarget = parseFileLinkHref(href);
 
   if (fileTarget && viewer) {
@@ -287,13 +308,40 @@ for (const wide of [DiagramSlot, FencedCodeBlock, ProseTable, BreakoutExcerpt, B
   (wide as typeof wide & FlowBreakout).breakout = true;
 }
 
+/** Extract plain text from React heading children to build a `data-anchor` slug. */
+function nodeText(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(nodeText).join("");
+  if (node && typeof node === "object" && "props" in node) {
+    return nodeText((node as { props?: { children?: ReactNode } }).props?.children);
+  }
+  return "";
+}
+
+function headingAnchor(children: ReactNode): string | undefined {
+  const slug = headingSlug(nodeText(children));
+  return slug || undefined;
+}
+
 const proseComponents = {
-  h1: (props: ComponentProps<"h1">) => <h1 {...props} {...stylex.props(styles.h1)} />,
-  h2: (props: ComponentProps<"h2">) => <h2 {...props} {...stylex.props(styles.h2)} />,
-  h3: (props: ComponentProps<"h3">) => <h3 {...props} {...stylex.props(styles.h3)} />,
-  h4: (props: ComponentProps<"h4">) => <h4 {...props} {...stylex.props(styles.h3)} />,
-  h5: (props: ComponentProps<"h5">) => <h5 {...props} {...stylex.props(styles.h3)} />,
-  h6: (props: ComponentProps<"h6">) => <h6 {...props} {...stylex.props(styles.h3)} />,
+  h1: (props: ComponentProps<"h1">) => (
+    <h1 {...props} data-anchor={headingAnchor(props.children)} {...stylex.props(styles.h1)} />
+  ),
+  h2: (props: ComponentProps<"h2">) => (
+    <h2 {...props} data-anchor={headingAnchor(props.children)} {...stylex.props(styles.h2)} />
+  ),
+  h3: (props: ComponentProps<"h3">) => (
+    <h3 {...props} data-anchor={headingAnchor(props.children)} {...stylex.props(styles.h3)} />
+  ),
+  h4: (props: ComponentProps<"h4">) => (
+    <h4 {...props} data-anchor={headingAnchor(props.children)} {...stylex.props(styles.h3)} />
+  ),
+  h5: (props: ComponentProps<"h5">) => (
+    <h5 {...props} data-anchor={headingAnchor(props.children)} {...stylex.props(styles.h3)} />
+  ),
+  h6: (props: ComponentProps<"h6">) => (
+    <h6 {...props} data-anchor={headingAnchor(props.children)} {...stylex.props(styles.h3)} />
+  ),
   hr: (props: ComponentProps<"hr">) => <hr {...props} {...stylex.props(styles.hr)} />,
   p: (props: ComponentProps<"p">) => <p {...props} {...stylex.props(styles.p)} />,
   a: ProseLink,

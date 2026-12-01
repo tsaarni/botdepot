@@ -162,7 +162,7 @@ export function DiagramFigure({
   );
 
   return (
-    <figure {...stylex.props(styles.figure)}>
+    <figure data-anchor={id?.toLowerCase()} {...stylex.props(styles.figure)}>
       {id && (
         <div {...stylex.props(styles.header)}>
           <span {...stylex.props(styles.title)} title={id}>
@@ -179,7 +179,7 @@ export function DiagramFigure({
           )}
         </div>
       )}
-      <div {...stylex.props(styles.card)}>
+      <div {...styled("figure-card", styles.card)}>
         <div {...styled("figure-scroll", styles.body)}>
           <DiagramView
             diagram={drawing}

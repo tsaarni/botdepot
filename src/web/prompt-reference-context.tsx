@@ -3,7 +3,12 @@ import * as stylex from "@stylexjs/stylex";
 import { createContext, useContext } from "react";
 import type { PromptReference } from "../protocol/ws-ui.ts";
 import { flashElement } from "./diagram/element.tsx";
-import { radius, theme } from "./style/theme.stylex.ts";
+import { theme } from "./style/theme.stylex.ts";
+import {
+  flashHtmlElement,
+  scrollContainerToBox,
+  scrollFigureHorizontally,
+} from "./timeline-jump.ts";
 
 export type NewPromptReference =
   | Omit<Extract<PromptReference, { kind: "quote" }>, "id">
@@ -121,15 +126,7 @@ function flashRange(range: Range, fallbackEl: HTMLElement): void {
       ? range.startContainer
       : range.startContainer.parentElement
     )?.closest<HTMLElement>("p, li, blockquote, pre, tr") ?? fallbackEl;
-  flashItem(block);
-}
-
-/** Briefly highlight a timeline item with StyleX theme tokens. */
-function flashItem(el: HTMLElement): void {
-  const classes = stylex.props(styles.arrived).className?.split(" ").filter(Boolean) ?? [];
-  if (classes.length === 0) return;
-  el.classList.add(...classes);
-  window.setTimeout(() => el.classList.remove(...classes), 1800);
+  flashHtmlElement(block);
 }
 
 /** Scroll `.timeline-scroller` directly (never `scrollIntoView`) to reveal `ref`, then flash it. */
@@ -157,27 +154,9 @@ export function jumpToReferenceInTimeline(ref: PromptReference): void {
   if (!target) return;
 
   const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-  const scrollVerticalToBox = (box: DOMRect, behavior: ScrollBehavior) => {
-    const view = scroller.getBoundingClientRect();
-    const delta = box.top + box.height / 2 - (view.top + view.height / 2);
-    scroller.scrollBy({ top: delta, behavior });
-  };
-
-  const scrollHorizontal = (el: Element) => {
-    const figScroller = el.closest<HTMLElement>(".figure-scroll");
-    if (!figScroller || figScroller.scrollWidth <= figScroller.clientWidth) return;
-    const view = figScroller.getBoundingClientRect();
-    const box = el.getBoundingClientRect();
-    if (box.left >= view.left && box.right <= view.right) return;
-    figScroller.scrollBy({
-      left: (box.left + box.right) / 2 - (view.left + view.right) / 2,
-      behavior: smooth ? "smooth" : "auto",
-    });
-  };
-
   const initialRange = ref.kind === "quote" ? findTextRange(target, ref.text) : null;
-  scrollVerticalToBox(
+  scrollContainerToBox(
+    scroller,
     initialRange ? initialRange.getBoundingClientRect() : target.getBoundingClientRect(),
     smooth ? "smooth" : "auto",
   );
@@ -191,22 +170,22 @@ export function jumpToReferenceInTimeline(ref: PromptReference): void {
       const box = range ? range.getBoundingClientRect() : settled.getBoundingClientRect();
       const view = scroller.getBoundingClientRect();
       if (box.bottom < view.top || box.top > view.bottom) {
-        scrollVerticalToBox(box, "auto");
+        scrollContainerToBox(scroller, box, "auto");
       }
       if (range) flashRange(range, settled);
-      else flashItem(settled);
+      else flashHtmlElement(settled);
       return;
     }
     const view = scroller.getBoundingClientRect();
     const box = settled.getBoundingClientRect();
     if (box.bottom < view.top || box.top > view.bottom) {
-      scrollVerticalToBox(box, "auto");
+      scrollContainerToBox(scroller, box, "auto");
     }
     if (settled instanceof SVGElement) {
-      scrollHorizontal(settled);
+      scrollFigureHorizontally(settled, smooth);
       flashElement(settled);
     } else if (settled instanceof HTMLElement) {
-      flashItem(settled);
+      flashHtmlElement(settled);
     }
   });
 }
@@ -217,12 +196,5 @@ const styles = stylex.create({
     visibility: "hidden",
     pointerEvents: "none",
     backgroundColor: `color-mix(in srgb, ${theme.accent} 28%, transparent)`,
-  },
-  arrived: {
-    outlineStyle: "solid",
-    outlineWidth: 2,
-    outlineColor: theme.accentStrong,
-    outlineOffset: 3,
-    borderRadius: radius.md,
   },
 });
