@@ -28,6 +28,7 @@ const settingsSchema = z.object({
   ui: z.object({
     colorScheme: z.enum(["system", "light", "dark"]),
     lineEditing: z.enum(["readline", "browser"]),
+    workSteps: z.enum(["folded", "steps", "tools"]).default("steps"),
   }),
   listen: z.object({
     address: z.string().optional(),
@@ -89,6 +90,7 @@ function uiSection(ui: Settings["ui"]): Record<string, string> | undefined {
   const section = {
     ...(ui.colorScheme === "system" ? {} : { colorScheme: ui.colorScheme }),
     ...(ui.lineEditing === "readline" ? {} : { lineEditing: ui.lineEditing }),
+    ...(ui.workSteps === "steps" ? {} : { workSteps: ui.workSteps }),
   };
   return Object.keys(section).length > 0 ? section : undefined;
 }

@@ -287,10 +287,17 @@ export type ColorScheme = "system" | "light" | "dark";
  */
 export type LineEditing = "readline" | "browser";
 
+/**
+ * Default work-trace detail (`config.yaml` `ui.workSteps`): `folded` hides the trace under one
+ * line, `steps` shows thoughts and narration, `tools` also expands tool runs to show tool cards.
+ */
+export type WorkSteps = "folded" | "steps" | "tools";
+
 /** How the web UI looks and behaves (`config.yaml` `ui`), the same for every browser. */
 export interface UiSettings {
   colorScheme: ColorScheme;
   lineEditing: LineEditing;
+  workSteps: WorkSteps;
 }
 
 export type ServerToUiMessage =

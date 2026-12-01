@@ -22,7 +22,7 @@ describe("settings file", () => {
       orientation: true,
       tools: "mcp",
       launch: true,
-      ui: { colorScheme: "system", lineEditing: "readline" },
+      ui: { colorScheme: "system", lineEditing: "readline", workSteps: "steps" },
       listen: { insecure: true },
     });
   });
@@ -61,13 +61,16 @@ describe("settings file", () => {
       agents: [{ id: "claude" }, { id: "goose", name: "Goose", command: "goose", env: { A: "1" } }],
       orientation: false,
       tools: "cli",
-      ui: { colorScheme: "light", lineEditing: "browser" },
+      ui: { colorScheme: "light", lineEditing: "browser", workSteps: "tools" },
     };
     writeSettings(file, settings);
     const text = readFileSync(file, "utf8");
     assert.match(text, /# Remote access/);
     assert.match(text, /# home network/);
-    assert.match(text, /^ui:\n {2}colorScheme: light\n {2}lineEditing: browser$/m);
+    assert.match(
+      text,
+      /^ui:\n {2}colorScheme: light\n {2}lineEditing: browser\n {2}workSteps: tools$/m,
+    );
     assert.deepEqual(readSettings(file), settings);
     assert.equal(statSync(file).mode & 0o777, 0o600);
   });
@@ -82,7 +85,7 @@ describe("settings file", () => {
       orientation: true,
       tools: "mcp",
       launch: true,
-      ui: { colorScheme: "system", lineEditing: "readline" },
+      ui: { colorScheme: "system", lineEditing: "readline", workSteps: "steps" },
       listen: { insecure: true },
     });
     assert.equal(readFileSync(file, "utf8").trim(), "{}");

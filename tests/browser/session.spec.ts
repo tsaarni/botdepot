@@ -147,17 +147,29 @@ test("shows thoughts and narration and folds each run of tool calls under a summ
     ).toBeVisible();
     await expect(page.getByRole("button", { name: /pnpm lint.*failed/i })).toBeVisible();
 
-    // Folding work steps hides each turn's trace under one line, kept after a reload.
+    // Cycling work steps: steps -> tools (tool cards open, bodies closed) -> folded -> steps.
+    // The top-bar button is an ephemeral override; reloading returns to the configured default.
+    await page.getByRole("button", { name: "Show tool calls" }).click();
+    await expect(firstRun).toHaveAttribute("aria-expanded", "true");
+    await expect(
+      page.getByRole("button", { name: /Edit package\.json.*completed/i }),
+    ).toHaveAttribute("aria-expanded", "false");
+
     await page.getByRole("button", { name: "Fold work steps" }).click();
     await expect(narration).toHaveCount(0);
     await expect(page.getByText("Ran 6 tool calls.")).toBeVisible();
-    await page.reload();
     const folded = page.getByRole("button", { name: /^1 thought, .*1 failed/ });
     await expect(folded).toHaveAttribute("aria-expanded", "false");
     await folded.click();
     await expect(narration).toBeVisible();
     await page.getByRole("button", { name: "Show work steps" }).click();
     await expect(folded).toHaveCount(0);
+    await expect(narration).toBeVisible();
+
+    await page.getByRole("button", { name: "Show tool calls" }).click();
+    await page.getByRole("button", { name: "Fold work steps" }).click();
+    await expect(narration).toHaveCount(0);
+    await page.reload();
     await expect(narration).toBeVisible();
   } finally {
     if (!child.killed) child.kill("SIGTERM");

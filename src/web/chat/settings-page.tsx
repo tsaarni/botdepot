@@ -251,6 +251,19 @@ export function SettingsPage() {
                   />
                 )}
               />
+              <SettingsField
+                label="Work steps"
+                description={chosenDescription(WORK_STEPS_CHOICES, draft.ui.workSteps)}
+                control={(ids) => (
+                  <Segmented
+                    labelledBy={ids.label}
+                    describedBy={ids.description}
+                    value={draft.ui.workSteps}
+                    choices={WORK_STEPS_CHOICES}
+                    onPick={(value) => updateUi({ workSteps: workStepsOf(value) })}
+                  />
+                )}
+              />
             </SettingsSection>
 
             <SettingsSection
@@ -421,6 +434,28 @@ const COLOR_SCHEME_CHOICES: ConfigOptionChoice[] = [
 function colorSchemeOf(value: string): Settings["ui"]["colorScheme"] {
   return value === "light" || value === "dark" ? value : "system";
 }
+
+function workStepsOf(value: string): Settings["ui"]["workSteps"] {
+  return value === "folded" || value === "tools" ? value : "steps";
+}
+
+const WORK_STEPS_CHOICES: ConfigOptionChoice[] = [
+  {
+    value: "folded",
+    name: "Folded",
+    description: "Hide each turn's work trace under one summary line.",
+  },
+  {
+    value: "steps",
+    name: "Steps",
+    description: "Show thoughts and narration, with tool runs folded.",
+  },
+  {
+    value: "tools",
+    name: "Tools",
+    description: "Show thoughts, narration, and each tool call card.",
+  },
+];
 
 const LINE_EDITING_CHOICES: ConfigOptionChoice[] = [
   {

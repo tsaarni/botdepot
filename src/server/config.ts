@@ -77,8 +77,10 @@ export const appConfigSchema = z.object({
       colorScheme: z.enum(["system", "light", "dark"]).default("system"),
       /** Keys in text fields: `readline` chords, or the browser's own keys. */
       lineEditing: z.enum(["readline", "browser"]).default("readline"),
+      /** Default work-trace detail: `folded`, `steps`, or `tools`. */
+      workSteps: z.enum(["folded", "steps", "tools"]).default("steps"),
     })
-    .default({ colorScheme: "system", lineEditing: "readline" }),
+    .default({ colorScheme: "system", lineEditing: "readline", workSteps: "steps" }),
 });
 
 export type ListenTlsConfig = Readonly<z.infer<typeof listenTlsSchema>>;

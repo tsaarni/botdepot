@@ -55,7 +55,7 @@ describe("settings draft", () => {
       orientation: false,
       tools: "cli",
       launch: false,
-      ui: { colorScheme: "dark", lineEditing: "browser" },
+      ui: { colorScheme: "dark", lineEditing: "browser", workSteps: "folded" },
       listen: { address: "0.0.0.0:5174", insecure: true },
       authToken: "abcdefghijklmnop",
     };
@@ -68,7 +68,7 @@ describe("settings draft", () => {
       orientation: true,
       tools: "mcp",
       launch: true,
-      ui: { colorScheme: "system", lineEditing: "readline" },
+      ui: { colorScheme: "system", lineEditing: "readline", workSteps: "steps" },
       listen: { insecure: false },
     });
     draft.agents[0].name = "  ";
@@ -78,7 +78,7 @@ describe("settings draft", () => {
       orientation: true,
       tools: "mcp",
       launch: true,
-      ui: { colorScheme: "system", lineEditing: "readline" },
+      ui: { colorScheme: "system", lineEditing: "readline", workSteps: "steps" },
       listen: { insecure: false },
     });
   });

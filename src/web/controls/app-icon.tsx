@@ -36,6 +36,7 @@ import Prompts from "~icons/lucide/list";
 import StepsShown from "~icons/lucide/list-chevrons-down-up";
 import StepsFolded from "~icons/lucide/list-chevrons-up-down";
 import Queue from "~icons/lucide/list-plus";
+import StepsTree from "~icons/lucide/list-tree";
 import Running from "~icons/lucide/loader-circle";
 import Important from "~icons/lucide/message-square-warning";
 import System from "~icons/lucide/monitor";
@@ -119,6 +120,7 @@ const appIcons = {
   steer: Steer,
   stepsFolded: StepsFolded,
   stepsShown: StepsShown,
+  stepsTree: StepsTree,
   refresh: Refresh,
   return: Return,
   rewind: Rewind,

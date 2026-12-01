@@ -7,7 +7,7 @@ import * as stylex from "@stylexjs/stylex";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Disclosure } from "../controls/disclosure.tsx";
 import { CompactMarkdown } from "../mdx-renderer.tsx";
-import { useStepsFolded } from "../step-folding.ts";
+import { useStepsMode } from "../step-folding.ts";
 import { focus } from "../style/focus.ts";
 import {
   duration,
@@ -39,11 +39,12 @@ import { ToolCard } from "./tool-card.tsx";
  * When the reader folds work steps, the whole trace hides under one summary line per turn.
  */
 export const TurnSteps = memo(function TurnSteps({ turn }: { turn: Turn }) {
-  const folded = useStepsFolded();
+  const mode = useStepsMode();
   /** A turn that ended on a failure with no reply opens its tool calls, so the error is in view. */
   const openFailures = !turn.isActive && !turn.finalMessage && turn.stats.failedToolCount > 0;
-  const trace = <Trace turn={turn} openFailures={openFailures} />;
-  if (!folded) return trace;
+  const openTools = mode === "tools";
+  const trace = <Trace key={mode} turn={turn} openFailures={openFailures} openTools={openTools} />;
+  if (mode !== "folded") return trace;
   return (
     <Disclosure
       variant="inline"
@@ -58,13 +59,26 @@ export const TurnSteps = memo(function TurnSteps({ turn }: { turn: Turn }) {
   );
 });
 
-function Trace({ turn, openFailures }: { turn: Turn; openFailures: boolean }) {
+function Trace({
+  turn,
+  openFailures,
+  openTools,
+}: {
+  turn: Turn;
+  openFailures: boolean;
+  openTools: boolean;
+}) {
   const segments = useMemo(() => segmentSteps(turn.steps), [turn.steps]);
 
   return (
     <div {...stylex.props(styles.steps)}>
       {segments.map((segment) => (
-        <Segment key={segment.id} segment={segment} openFailures={openFailures} />
+        <Segment
+          key={segment.id}
+          segment={segment}
+          openFailures={openFailures}
+          openTools={openTools}
+        />
       ))}
       {turn.isActive && <LiveStatus turn={turn} />}
     </div>
@@ -105,9 +119,11 @@ function useNow(live: boolean): number {
 const Segment = memo(function Segment({
   segment,
   openFailures,
+  openTools,
 }: {
   segment: StepSegment;
   openFailures: boolean;
+  openTools: boolean;
 }) {
   const { lead, tools } = segment;
   const marker = lead?.kind === "agent_message" ? "narration" : lead ? "thought" : "tools";
@@ -121,7 +137,9 @@ const Segment = memo(function Segment({
             <CompactMarkdown text={lead.text.trim()} />
           </div>
         )}
-        {tools.length > 0 && <ToolRun tools={tools} openFailures={openFailures} />}
+        {tools.length > 0 && (
+          <ToolRun tools={tools} openFailures={openFailures} openTools={openTools} />
+        )}
       </div>
     </div>
   );
@@ -191,16 +209,18 @@ function Thought({ text }: { text: string }) {
 function ToolRun({
   tools,
   openFailures,
+  openTools,
 }: {
   tools: ToolCallTimelineItem[];
   openFailures: boolean;
+  openTools: boolean;
 }) {
   const running = tools.find(
     (t) => t.toolCall.status === "in_progress" || t.toolCall.status === "pending",
   );
   const failedCount = tools.filter((t) => t.toolCall.status === "failed").length;
   const [userExpanded, setUserExpanded] = useState<boolean | null>(null);
-  const expanded = userExpanded ?? (openFailures && failedCount > 0);
+  const expanded = userExpanded ?? (openTools || (openFailures && failedCount > 0));
   const groups = useMemo(() => groupStepEntries(tools), [tools]);
 
   const label = running
@@ -234,7 +254,7 @@ function ToolRun({
     >
       {groups.map((entry) =>
         entry.kind === "tool_group" ? (
-          <ToolGroup key={entry.id} items={entry.items} />
+          <ToolGroup key={entry.id} items={entry.items} openTools={openTools} />
         ) : entry.item.kind === "tool_call" ? (
           <ToolCard key={entry.item.id} toolCall={entry.item.toolCall} />
         ) : null,
@@ -243,7 +263,13 @@ function ToolRun({
   );
 }
 
-const ToolGroup = memo(function ToolGroup({ items }: { items: ToolCallTimelineItem[] }) {
+const ToolGroup = memo(function ToolGroup({
+  items,
+  openTools,
+}: {
+  items: ToolCallTimelineItem[];
+  openTools: boolean;
+}) {
   const hasRunning = items.some(
     (i) => i.toolCall.status === "in_progress" || i.toolCall.status === "pending",
   );
@@ -253,6 +279,7 @@ const ToolGroup = memo(function ToolGroup({ items }: { items: ToolCallTimelineIt
   return (
     <Disclosure
       variant="inline"
+      defaultExpanded={openTools}
       leading={
         hasRunning ? <span {...stylex.props(styles.liveDot)} aria-hidden="true" /> : undefined
       }

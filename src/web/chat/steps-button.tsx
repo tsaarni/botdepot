@@ -1,23 +1,40 @@
-/** Header button that shows or folds every turn's work steps (thoughts and tool calls). */
-import { AppIcon } from "../controls/app-icon.tsx";
+/** Header button that cycles each turn's work steps: folded, steps (thoughts/narration), or tool cards. */
+import { AppIcon, type AppIconName } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
-import { setStepsFolded, useStepsFolded } from "../step-folding.ts";
+import { nextStepsMode, type StepsMode, setStepsMode, useStepsMode } from "../step-folding.ts";
 
-/** Toggles between showing each turn's work steps and folding them under one line. */
+const META: Record<StepsMode, { icon: AppIconName; label: string; title: string }> = {
+  folded: {
+    icon: "stepsFolded",
+    label: "Show work steps",
+    title: "Work steps folded — click to show steps",
+  },
+  steps: {
+    icon: "stepsTree",
+    label: "Show tool calls",
+    title: "Work steps shown — click to show tool calls",
+  },
+  tools: {
+    icon: "stepsShown",
+    label: "Fold work steps",
+    title: "Tool calls shown — click to fold work steps",
+  },
+};
+
+/** Cycles between folding work steps, showing thoughts and narration, and showing tool call cards. */
 export function StepsButton() {
-  const folded = useStepsFolded();
-  const label = folded ? "Show work steps" : "Fold work steps";
+  const mode = useStepsMode();
+  const { icon, label, title } = META[mode];
   return (
     <Button
       className="steps-switch"
       variant="icon"
       size="small"
       aria-label={label}
-      aria-pressed={folded}
-      title={label}
-      onClick={() => setStepsFolded(!folded)}
+      title={title}
+      onClick={() => setStepsMode(nextStepsMode(mode))}
     >
-      <AppIcon name={folded ? "stepsFolded" : "stepsShown"} size={16} />
+      <AppIcon name={icon} size={16} />
     </Button>
   );
 }

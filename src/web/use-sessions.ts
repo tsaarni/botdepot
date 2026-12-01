@@ -13,6 +13,7 @@ import type {
 import { applyColorScheme } from "./appearance.ts";
 import { artifactStore } from "./artifact-store.ts";
 import { setLineEditing } from "./line-editor.ts";
+import { applyWorkStepsDefault } from "./step-folding.ts";
 
 export function useSessions(selectedSessionId: string | null) {
   const [connected, setConnected] = useState(false);
@@ -100,6 +101,7 @@ export function useSessions(selectedSessionId: string | null) {
             setLaunchEnabled(Boolean(msg.launch));
             applyColorScheme(msg.ui.colorScheme);
             setLineEditing(msg.ui.lineEditing);
+            applyWorkStepsDefault(msg.ui.workSteps);
             break;
           case "session.launched":
             pendingLaunches.current.get(msg.requestId)?.resolve(msg.sessionId);
