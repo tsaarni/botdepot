@@ -549,10 +549,10 @@ const styles = stylex.create({
     backgroundImage: `linear-gradient(to bottom, transparent, ${theme.canvas})`,
     display: { default: "block", [when.print]: "none" },
   },
-  /** Above the dock's hint when a mouse is used, at the composer's edge on touch screens. */
+  /** Above the dock (compact or expanded) when a mouse is used, at the composer's edge on touch screens. */
   jumpWrap: {
     position: "absolute",
-    bottom: { default: space.xl4, [when.noHover]: space.md },
+    bottom: { default: `var(--dock-cover, ${space.xl4})`, [when.noHover]: space.md },
     left: "50%",
     transform: "translateX(-50%)",
     pointerEvents: "none",

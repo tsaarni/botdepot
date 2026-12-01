@@ -271,6 +271,28 @@ test("dock starts as a compact composer, expands on demand, aligns actions, and 
     await page.keyboard.press("Escape");
     await expect(panel).toHaveAttribute("data-open", "false");
     await expect.poll(async () => (await lastReply.boundingBox())?.y).toBe(beforeOpen?.y);
+
+    // When scrolled up, the Jump to latest button stays above the dock even when maximized.
+    await prompt.fill("/markdown");
+    await prompt.press("Enter");
+    await expect(page.getByRole("heading", { name: "Components Demo", exact: true })).toBeVisible();
+    await page.mouse.move(400, 200);
+    await page.mouse.wheel(0, -600);
+    const jumpLatest = page.locator(".jump-latest");
+    await expect(jumpLatest).toBeVisible();
+    await prompt.click();
+    await expect(panel).toHaveAttribute("data-open", "true");
+    await expect
+      .poll(async () => {
+        const [jumpBox, panelBox] = await Promise.all([
+          jumpLatest.boundingBox(),
+          panel.boundingBox(),
+        ]);
+        return Boolean(jumpBox && panelBox && jumpBox.y + jumpBox.height <= panelBox.y + 0.5);
+      })
+      .toBe(true);
+    await jumpLatest.click();
+    await expect(jumpLatest).toBeHidden();
   } finally {
     if (!child.killed) child.kill("SIGTERM");
   }
