@@ -1,6 +1,6 @@
 /** The card that asks the user to answer an agent's permission request. */
 import * as stylex from "@stylexjs/stylex";
-import { memo, useId, useState } from "react";
+import { memo, useEffect, useId, useState } from "react";
 import type { PermissionOption, PermissionRequest, PermissionScope } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
@@ -36,9 +36,42 @@ export const PermissionCard = memo(function PermissionCard({
 }: PermissionCardProps) {
   const command = commandOf(request.rawInput);
   const primary = primaryOption(request.options);
+  const reject = rejectOption(request.options);
   const scopes = request.options.some(isAlways) ? (request.scopes ?? []) : [];
   const [scope, setScope] = useState<PermissionScope | undefined>(scopes[0]);
   const scopeName = useId();
+
+  // Enter approves the primary option and Escape rejects/cancels the first open permission card
+  // when focus is not inside an interactive control or overlay.
+  useEffect(() => {
+    if (index !== 0) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      if (e.key !== "Enter" && e.key !== "Escape") return;
+      if (
+        e.target instanceof Element &&
+        e.target.closest("button, a, input, textarea, select, [contenteditable]")
+      ) {
+        return;
+      }
+      if (
+        document.querySelector(
+          '.file-drawer[data-expanded="true"], [role="dialog"], [role="menu"], [role="listbox"]',
+        )
+      ) {
+        return;
+      }
+      if (e.key === "Enter" && primary) {
+        e.preventDefault();
+        onRespond(request.requestId, primary.optionId, isAlways(primary) ? scope : undefined);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        onRespond(request.requestId, reject?.optionId ?? null);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [index, primary, reject, request.requestId, scope, onRespond]);
 
   return (
     <Breakout className="permission-breakout">
@@ -101,6 +134,13 @@ export const PermissionCard = memo(function PermissionCard({
               variant={
                 opt === primary ? "primary" : opt.kind?.startsWith("reject") ? "ghost" : "default"
               }
+              title={
+                index === 0 && opt === primary
+                  ? `${opt.name} (Enter)`
+                  : index === 0 && opt === reject
+                    ? `${opt.name} (Esc)`
+                    : undefined
+              }
               onClick={() =>
                 onRespond(request.requestId, opt.optionId, isAlways(opt) ? scope : undefined)
               }
@@ -129,6 +169,14 @@ function primaryOption(options: PermissionOption[]): PermissionOption | undefine
   return (
     options.find((opt) => opt.kind === "allow_once") ??
     options.find((opt) => opt.kind?.startsWith("allow"))
+  );
+}
+
+/** The option triggered by Escape: reject once, else the first rejecting option. */
+function rejectOption(options: PermissionOption[]): PermissionOption | undefined {
+  return (
+    options.find((opt) => opt.kind === "reject_once") ??
+    options.find((opt) => opt.kind?.startsWith("reject"))
   );
 }
 

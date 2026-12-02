@@ -11,6 +11,7 @@ import {
   type AgentEvent,
   type AgentPermissionPrompt,
   connectAcpAgent,
+  permissionTitle,
 } from "../../../src/server/agent-adapter.ts";
 import type {
   AgentTransport,
@@ -500,5 +501,26 @@ describe("connectAcpAgent elicitation", () => {
     assert.deepEqual(urlRes, { action: "accept" });
     assert.deepEqual(completed, ["e-1"]);
     adapter.close();
+  });
+});
+
+describe("permissionTitle", () => {
+  it("includes MCP server name from rawInput when absent from the title", () => {
+    assert.equal(
+      permissionTitle("MCP Tool navigate_page", {
+        ServerName: "chrome-devtools",
+        ToolName: "navigate_page",
+      }),
+      "MCP Tool chrome-devtools/navigate_page",
+    );
+    assert.equal(
+      permissionTitle("MCP Tool chrome-devtools/navigate_page", {
+        ServerName: "chrome-devtools",
+        ToolName: "navigate_page",
+      }),
+      "MCP Tool chrome-devtools/navigate_page",
+    );
+    assert.equal(permissionTitle("Run command", { serverName: "db" }), "Run command (db)");
+    assert.equal(permissionTitle(undefined, undefined), "Permission requested");
   });
 });

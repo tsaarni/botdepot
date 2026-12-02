@@ -293,7 +293,7 @@ export async function connectAcpAgent(
     })
     .onRequest(acp.methods.client.session.requestPermission, async ({ params }) => {
       const decision = await callbacks.onPermissionRequest({
-        title: params.toolCall?.title ?? "Permission requested",
+        title: permissionTitle(params.toolCall?.title, params.toolCall?.rawInput),
         kind: params.toolCall?.kind ?? undefined,
         rawInput: params.toolCall?.rawInput,
         options: (params.options ?? []).map((o) => ({
@@ -1159,4 +1159,24 @@ export function normalizeElicitationRequest(
     };
   }
   return undefined;
+}
+
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+/** Include an MCP server name from `rawInput` in the permission title when the agent omitted it. */
+export function permissionTitle(rawTitle: string | null | undefined, rawInput: unknown): string {
+  const title = rawTitle ?? "Permission requested";
+  const input = record(rawInput);
+  const server =
+    nonEmptyString(input?.ServerName) ??
+    nonEmptyString(input?.serverName) ??
+    nonEmptyString(input?.server_name);
+  if (!server || title.includes(server)) return title;
+  const tool =
+    nonEmptyString(input?.ToolName) ??
+    nonEmptyString(input?.toolName) ??
+    nonEmptyString(input?.tool_name);
+  return tool ? `MCP Tool ${server}/${tool}` : `${title} (${server})`;
 }
