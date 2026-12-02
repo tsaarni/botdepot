@@ -1291,13 +1291,13 @@ export class Session {
         this.finalizeActiveAssistant();
         this.flushActiveThought();
         const now = Date.now();
-        const tc: ToolCallState = {
+        const tc = compactToolOutput({
           ...event.toolCall,
           startedAt: event.toolCall.startedAt ?? now,
           ...(isTerminalToolStatus(event.toolCall.status)
             ? { completedAt: event.toolCall.completedAt ?? now }
             : {}),
-        };
+        });
         this.toolCalls.set(tc.toolCallId, tc);
         this.dirtyToolCalls.add(tc.toolCallId);
         this.pushItem({
@@ -1316,7 +1316,7 @@ export class Session {
         const prev = this.toolCalls.get(u.toolCallId);
         const now = Date.now();
         const nextStatus = u.status ?? prev?.status ?? "in_progress";
-        const merged: ToolCallState = {
+        const merged = compactToolOutput({
           toolCallId: u.toolCallId,
           title: u.title ?? prev?.title ?? "Tool call",
           kind: u.kind ?? prev?.kind,
@@ -1328,7 +1328,7 @@ export class Session {
           ...((u.autoApproved ?? prev?.autoApproved) ? { autoApproved: true as const } : {}),
           startedAt: prev?.startedAt ?? now,
           completedAt: prev?.completedAt ?? (isTerminalToolStatus(nextStatus) ? now : undefined),
-        };
+        });
         this.toolCalls.set(merged.toolCallId, merged);
         this.dirtyToolCalls.add(merged.toolCallId);
         const existing = this.items.find((i) => i.id === `tool:${merged.toolCallId}`);
@@ -1642,6 +1642,16 @@ export class Session {
       // Non-fatal persistence error.
     }
   }
+}
+
+const MAX_REDUNDANT_RAW_OUTPUT = 1024;
+
+/** Drop large `rawOutput` when structured `content` already carries the tool's output. */
+function compactToolOutput(tc: ToolCallState): ToolCallState {
+  if (!tc.content?.length || tc.rawOutput === undefined) return tc;
+  if (JSON.stringify(tc.rawOutput).length <= MAX_REDUNDANT_RAW_OUTPUT) return tc;
+  const { rawOutput: _, ...rest } = tc;
+  return rest;
 }
 
 function isTerminalToolStatus(status: string): boolean {
