@@ -189,7 +189,8 @@ export const Composer = memo(function Composer({
   }, [compact]);
 
   const isEnded = status === "ended" || status === "error";
-  const isBusy = status === "running" || status === "waiting_permission";
+  const waitingForUser = status === "waiting_permission" || status === "waiting_input";
+  const isBusy = status === "running" || waitingForUser;
   const canAttach = !isEnded && acceptedAttachmentTypes.length > 0;
   const offerSteer = canSteer && isBusy;
   const hasContent = Boolean(draft.trim()) || attachments.length > 0;
@@ -557,11 +558,13 @@ export const Composer = memo(function Composer({
                     <Button
                       variant="ghost"
                       size="small"
-                      disabled={status === "waiting_permission"}
+                      disabled={waitingForUser}
                       title={
                         status === "waiting_permission"
                           ? "Answer the permission request first"
-                          : "Send into the running turn now"
+                          : status === "waiting_input"
+                            ? "Answer the input request first"
+                            : "Send into the running turn now"
                       }
                       onClick={() => onSteerQueued(qp.id)}
                     >
@@ -733,11 +736,13 @@ export const Composer = memo(function Composer({
                       variant="ghost"
                       size="small"
                       aria-label="Steer"
-                      disabled={!canSubmit || status === "waiting_permission"}
+                      disabled={!canSubmit || waitingForUser}
                       title={
                         status === "waiting_permission"
                           ? "Answer the permission request first"
-                          : `Send into the running turn now (${STEER_MODIFIER}+Enter)`
+                          : status === "waiting_input"
+                            ? "Answer the input request first"
+                            : `Send into the running turn now (${STEER_MODIFIER}+Enter)`
                       }
                       onClick={() => submit(true)}
                     >

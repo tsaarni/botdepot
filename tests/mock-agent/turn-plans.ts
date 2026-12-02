@@ -39,6 +39,8 @@ export type MockStep =
   | { type: "tool"; call: MockToolCall }
   /** Asks for permission, then reports the outcome as a message. */
   | { type: "permission"; title: string; command: string; allowAlways: boolean }
+  /** Asks the user for structured form or URL input, then reports the outcome as a message. */
+  | { type: "elicit"; mode: "form" | "url" }
   /** Shows a plan and completes its entries one by one. */
   | { type: "plan"; entries: string[] }
   | { type: "usage"; used: number; size: number; costUsd: number }
@@ -68,6 +70,8 @@ export const mockCommands: MockCommand[] = [
     inputHint: "tool call count",
   },
   { name: "permission", description: "Ask for permission", inputHint: "always" },
+  { name: "elicit", description: "Ask for structured form input" },
+  { name: "elicit-url", description: "Ask the user to open a URL" },
   {
     name: "plan",
     description: "Show a plan and complete it step by step",
@@ -192,6 +196,10 @@ export function planTurn(text: string, turn: number, speed: MockSpeed): MockStep
           allowAlways: arg.trim() === "always",
         },
       ];
+    case "elicit":
+      return [...steps, { type: "elicit", mode: "form" }];
+    case "elicit-url":
+      return [...steps, { type: "elicit", mode: "url" }];
     case "plan": {
       const n = count(arg, 4, 20);
       return [

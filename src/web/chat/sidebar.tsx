@@ -74,7 +74,7 @@ function loadCollapsed(): Set<string> {
 
 /** Whether a session waits for the user, so it stays visible inside a collapsed group. */
 function needsUser(session: SessionInfo): boolean {
-  return session.status === "waiting_permission";
+  return session.status === "waiting_permission" || session.status === "waiting_input";
 }
 
 /** The confirmation text for deleting a group, naming how many sessions are still live. */

@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import {
+  type AgentElicitationPrompt,
   type AgentEvent,
   type AgentPermissionPrompt,
   connectAcpAgent,
@@ -159,6 +160,8 @@ describe("connectAcpAgent with Kiro", () => {
           prompts.push(req);
           return { outcome: "selected", optionId: "always-accept", scope: "workspace" };
         },
+        onElicitationRequest: async () => ({ action: "cancel" }),
+        onElicitationComplete: () => {},
         onError: (msg) => assert.fail(msg),
         onDisconnect: () => {},
       },
@@ -264,6 +267,8 @@ describe("connectAcpAgent with Kiro", () => {
         onEvent: () => {},
         onTurnState: () => {},
         onPermissionRequest: async () => ({ outcome: "cancelled" }),
+        onElicitationRequest: async () => ({ action: "cancel" }),
+        onElicitationComplete: () => {},
         onError: (msg) => assert.fail(msg),
         onDisconnect: () => {},
       },
@@ -331,6 +336,8 @@ describe("connectAcpAgent with concurrent-prompt steering", () => {
         onEvent: () => {},
         onTurnState: (s) => states.push(s),
         onPermissionRequest: async () => ({ outcome: "cancelled" }),
+        onElicitationRequest: async () => ({ action: "cancel" }),
+        onElicitationComplete: () => {},
         onError: (msg) => errors.push(msg),
         onDisconnect: () => {},
       },
@@ -390,6 +397,8 @@ describe("connectAcpAgent with concurrent-prompt steering", () => {
         onEvent: () => {},
         onTurnState: (s) => states.push(s),
         onPermissionRequest: async () => ({ outcome: "cancelled" }),
+        onElicitationRequest: async () => ({ action: "cancel" }),
+        onElicitationComplete: () => {},
         onError: (msg) => errors.push(msg),
         onDisconnect: () => {},
       },
@@ -409,6 +418,87 @@ describe("connectAcpAgent with concurrent-prompt steering", () => {
     await new Promise((r) => setTimeout(r, 20));
     assert.deepEqual(states, ["running", "idle"]);
     assert.deepEqual(errors, []);
+    adapter.close();
+  });
+});
+
+describe("connectAcpAgent elicitation", () => {
+  it("advertises form and url capabilities and forwards create/complete", async () => {
+    let clientElicitation: unknown;
+    let formRes: acp.CreateElicitationResponse | undefined;
+    let urlRes: acp.CreateElicitationResponse | undefined;
+
+    const transport = inProcessAgent((app) => {
+      app
+        .onRequest(acp.methods.agent.initialize, ({ params }) => {
+          clientElicitation = params.clientCapabilities?.elicitation;
+          return { protocolVersion: 1 };
+        })
+        .onRequest(acp.methods.agent.session.new, () => ({ sessionId: "s1" }))
+        .onRequest(acp.methods.agent.session.prompt, async ({ client }) => {
+          formRes = await client.request(acp.methods.client.elicitation.create, {
+            sessionId: "s1",
+            mode: "form",
+            message: "Pick a target",
+            requestedSchema: {
+              type: "object",
+              title: "Target",
+              properties: {
+                env: {
+                  type: "string",
+                  oneOf: [{ const: "prod", title: "Production" }],
+                },
+                count: { type: "integer", default: 1 },
+              },
+              required: ["env"],
+            },
+          });
+          urlRes = await client.request(acp.methods.client.elicitation.create, {
+            sessionId: "s1",
+            mode: "url",
+            elicitationId: "e-1",
+            message: "Sign in",
+            url: "https://example.com/login",
+          });
+          await client.notify(acp.methods.client.elicitation.complete, { elicitationId: "e-1" });
+          return { stopReason: "end_turn" };
+        });
+    });
+
+    const received: AgentElicitationPrompt[] = [];
+    const completed: string[] = [];
+    const adapter = await connectAcpAgent(
+      transport,
+      { cwd: "/tmp", command: "mock" },
+      {
+        onEvent: () => {},
+        onTurnState: () => {},
+        onPermissionRequest: async () => ({ outcome: "cancelled" }),
+        onElicitationRequest: async (req) => {
+          received.push(req);
+          if (req.mode === "form") {
+            return { action: "accept", content: { env: "prod", count: 2 } };
+          }
+          return { action: "accept" };
+        },
+        onElicitationComplete: (id) => completed.push(id),
+        onError: (msg) => assert.fail(msg),
+        onDisconnect: () => {},
+      },
+    );
+
+    assert.deepEqual(clientElicitation, { form: {}, url: {} });
+    await adapter.sendPrompt("go");
+
+    assert.equal(received.length, 2);
+    assert.equal(received[0].mode, "form");
+    if (received[0].mode === "form") {
+      assert.equal(received[0].schema.title, "Target");
+      assert.deepEqual(received[0].schema.required, ["env"]);
+    }
+    assert.deepEqual(formRes, { action: "accept", content: { env: "prod", count: 2 } });
+    assert.deepEqual(urlRes, { action: "accept" });
+    assert.deepEqual(completed, ["e-1"]);
     adapter.close();
   });
 });

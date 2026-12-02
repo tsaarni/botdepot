@@ -9,6 +9,7 @@ const statuses: SessionStatus[] = [
   "idle",
   "running",
   "waiting_permission",
+  "waiting_input",
   "disconnected",
   "ended",
   "error",
@@ -32,7 +33,12 @@ describe("sessionPrompt", () => {
   });
 
   it("offers to queue a follow-up while the agent cannot take a prompt yet", () => {
-    for (const status of ["running", "waiting_permission", "disconnected"] as const) {
+    for (const status of [
+      "running",
+      "waiting_permission",
+      "waiting_input",
+      "disconnected",
+    ] as const) {
       assert.match(sessionPrompt(status).hint, /queue a follow-up/);
     }
   });

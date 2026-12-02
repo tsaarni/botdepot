@@ -5,6 +5,7 @@ import type { PermissionOption, PermissionRequest, PermissionScope } from "../..
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { Disclosure } from "../controls/disclosure.tsx";
+import { Radio } from "../controls/radio.tsx";
 import { Breakout } from "../prose/breakout.tsx";
 import { styled } from "../style/styled.ts";
 import { fontSize, fontWeight, lineHeight, radius, space, theme } from "../style/theme.stylex.ts";
@@ -74,18 +75,21 @@ export const PermissionCard = memo(function PermissionCard({
         {scopes.length > 1 && (
           <fieldset {...stylex.props(styles.scopes)}>
             <legend {...stylex.props(styles.scopesLegend)}>Remember “always” for</legend>
-            {scopes.map((s) => (
-              <label key={s} {...stylex.props(styles.scope)}>
-                <input
-                  type="radio"
-                  name={scopeName}
-                  value={s}
-                  checked={scope === s}
-                  onChange={() => setScope(s)}
-                />
-                {SCOPE_LABELS[s]}
-              </label>
-            ))}
+            {scopes.map((s) => {
+              const id = `${scopeName}-${s}`;
+              return (
+                <label key={s} htmlFor={id} {...stylex.props(styles.scope)}>
+                  <Radio
+                    id={id}
+                    name={scopeName}
+                    value={s}
+                    checked={scope === s}
+                    onChange={() => setScope(s)}
+                  />
+                  {SCOPE_LABELS[s]}
+                </label>
+              );
+            })}
           </fieldset>
         )}
 

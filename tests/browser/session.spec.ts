@@ -449,6 +449,8 @@ test("slash commands complete from a popup and /clear starts a new conversation"
       /\/long/,
       /\/tools/,
       /\/permission/,
+      /\/elicit/,
+      /\/elicit-url/,
       /\/plan/,
       /\/usage/,
       /\/diff/,
@@ -470,7 +472,12 @@ test("slash commands complete from a popup and /clear starts a new conversation"
 
     // Escape closes the popup without clearing the draft; arrows move the selection.
     await prompt.fill("/c");
-    await expect(menu.getByRole("option")).toHaveText([/\/crash/, /\/clear/]);
+    await expect(menu.getByRole("option")).toHaveText([
+      /\/crash/,
+      /\/clear/,
+      /\/elicit/,
+      /\/elicit-url/,
+    ]);
     await page.keyboard.press("ArrowDown");
     await expect(menu.getByRole("option", { selected: true })).toContainText("/clear");
     await page.keyboard.press("Escape");
@@ -1517,5 +1524,60 @@ test("keeps composer drafts per session across switches and reloads", async ({ p
   } finally {
     if (!first.child.killed) first.child.kill("SIGTERM");
     if (!second.child.killed) second.child.kill("SIGTERM");
+  }
+});
+
+test("renders ACP elicitation form and URL cards and sends responses", async ({ page }) => {
+  const { url, child } = await attach();
+  try {
+    await page.goto(url);
+    await expect(page.getByText("Mock Agent").first()).toBeVisible();
+
+    const composer = page.getByPlaceholder(/Message the agent/i);
+    await composer.fill("/elicit");
+    await composer.press("Enter");
+
+    const form = page.getByRole("form", { name: "Deployment options" });
+    await expect(form).toBeVisible();
+    await expect(form).toContainText("Choose how to configure the deployment.");
+
+    // Submitting without required fields shows validation errors and focuses the first invalid field.
+    await form.getByRole("button", { name: "Submit" }).click();
+    await expect(form.getByText("Required").first()).toBeVisible();
+    await expect(form.getByLabel(/Service name/)).toBeFocused();
+
+    // Fill text, single-select radio, multi-select checkbox, integer, and boolean fields.
+    await form.getByLabel(/Service name/).fill("billing");
+    await form.getByLabel(/EU North/).check();
+    await form.getByLabel("Tracing").check();
+    await form.getByLabel(/Replicas/).fill("4");
+    await form.getByLabel(/Dry run/).check();
+    await form.getByRole("button", { name: "Submit" }).click();
+
+    await expect(form).toBeHidden();
+    await expect(page.locator(".agent-reply").last()).toContainText(
+      '{"action":"accept","content":{"service":"billing","region":"eu-north","features":["tracing"],"replicas":4,"dryRun":true}}',
+    );
+
+    // Trigger another form elicitation and decline it.
+    await composer.fill("/elicit");
+    await composer.press("Enter");
+    await expect(form).toBeVisible();
+    await form.getByRole("button", { name: "Decline" }).click();
+    await expect(form).toBeHidden();
+    await expect(page.locator(".agent-reply").last()).toContainText('{"action":"decline"}');
+
+    // Trigger a URL elicitation, verify the safe link, and accept it.
+    await composer.fill("/elicit-url");
+    await composer.press("Enter");
+    const urlCard = page.getByRole("region", { name: "Input requested" });
+    await expect(urlCard).toBeVisible();
+    const link = urlCard.getByRole("link", { name: "https://example.com/verify" });
+    await expect(link).toHaveAttribute("href", "https://example.com/verify");
+    await urlCard.getByRole("button", { name: "Continue" }).click();
+    await expect(urlCard).toBeHidden();
+    await expect(page.locator(".agent-reply").last()).toContainText('{"action":"accept"}');
+  } finally {
+    if (!child.killed) child.kill("SIGTERM");
   }
 });

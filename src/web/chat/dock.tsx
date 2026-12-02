@@ -182,6 +182,7 @@ export function Dock({ dockRef, children }: DockProps) {
         e.key.length !== 1 ||
         e.key === " " ||
         isEditableTarget(e.target) ||
+        (e.target instanceof Element && e.target.closest("form")) ||
         document.querySelector('.file-drawer[data-expanded="true"]')
       ) {
         return;

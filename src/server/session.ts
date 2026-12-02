@@ -11,6 +11,8 @@ import type {
   AvailableCommand,
   CompiledBlock,
   ConfigOption,
+  ElicitationRequest,
+  ElicitationResponse,
   NoticeSeverity,
   PermissionRequest,
   PermissionScope,
@@ -32,6 +34,7 @@ import type {
 import { tildePath } from "../shared/host-fs.ts";
 import {
   type AgentAdapter,
+  type AgentElicitationPrompt,
   type AgentEvent,
   type AgentPermissionPrompt,
   connectAcpAgent,
@@ -83,6 +86,11 @@ const COMPACT_COMMAND: AvailableCommand = {
 interface PendingPermissionRequest {
   request: PermissionRequest;
   resolve: (decision: PermissionDecision) => void;
+}
+
+interface PendingElicitationRequest {
+  request: ElicitationRequest;
+  resolve: (response: ElicitationResponse) => void;
 }
 
 export interface SessionInit {
@@ -190,6 +198,7 @@ export class Session {
   private blockCache = new Map<string, CompiledBlock>();
   private compileQueue: Promise<void> = Promise.resolve();
   private permissionRequests = new Map<string, PendingPermissionRequest>();
+  private elicitationRequests = new Map<string, PendingElicitationRequest>();
   private emit: (msg: ServerToUiMessage) => void;
   /** Set once the session is deleted; it then neither emits nor persists. */
   private disposed = false;
@@ -369,6 +378,7 @@ export class Session {
       usage: this.usage,
       queuedPrompts: this.queuedPrompts,
       permissionRequests: this.listPermissionRequests(),
+      elicitationRequests: this.listElicitationRequests(),
       plans: this.listPlans(),
     };
   }
@@ -393,6 +403,10 @@ export class Session {
 
   listPermissionRequests(): PermissionRequest[] {
     return [...this.permissionRequests.values()].map((p) => p.request);
+  }
+
+  listElicitationRequests(): ElicitationRequest[] {
+    return [...this.elicitationRequests.values()].map((p) => p.request);
   }
 
   listPlans(): Plan[] {
@@ -556,6 +570,8 @@ export class Session {
           onEvent: (ev) => this.handleAgentEvent(ev),
           onTurnState: (state) => void this.handleTurnState(state),
           onPermissionRequest: (req) => this.handlePermissionRequest(req),
+          onElicitationRequest: (req) => this.handleElicitationRequest(req),
+          onElicitationComplete: (id) => this.handleElicitationComplete(id),
           onError: (msg) => {
             if (this.status !== "ended") this.pushNotice("error", msg);
           },
@@ -694,7 +710,7 @@ export class Session {
     const promptRefs = references?.length ? references : undefined;
     if (!trimmed && !refs) return;
 
-    if (this.turnActive || this.permissionRequests.size > 0) {
+    if (this.turnActive || this.hasPendingInteraction()) {
       this.queuedPrompts = [
         ...this.queuedPrompts,
         {
@@ -734,13 +750,17 @@ export class Session {
     await this.adapter.sendPrompt(promptText, resolved);
   }
 
+  private hasPendingInteraction(): boolean {
+    return this.permissionRequests.size > 0 || this.elicitationRequests.size > 0;
+  }
+
   /**
-   * True when a message can go into the running turn now. Not while a permission request waits:
-   * agy refuses it then and Claude Code holds it back anyway.
+   * True when a message can go into the running turn now. Not while a permission or input request
+   * waits: agy refuses it then and Claude Code holds it back anyway.
    */
   private canSteerNow(): boolean {
     return Boolean(
-      this.adapter?.features.canSteer && this.turnActive && this.permissionRequests.size === 0,
+      this.adapter?.features.canSteer && this.turnActive && !this.hasPendingInteraction(),
     );
   }
 
@@ -934,7 +954,7 @@ export class Session {
     const adapter = this.adapter;
     const point = this.rewindPoints.get(itemId);
     const index = this.items.findIndex((i) => i.id === itemId);
-    if (!adapter || !point || index < 0 || this.turnActive || this.permissionRequests.size > 0) {
+    if (!adapter || !point || index < 0 || this.turnActive || this.hasPendingInteraction()) {
       return;
     }
     this.turnActive = true;
@@ -1115,7 +1135,12 @@ export class Session {
   async cancel(): Promise<void> {
     if (!this.adapter) return;
     this.cancelling = true;
-    if (this.clearPermissionRequests() && this.status === "waiting_permission") {
+    const clearedPermissions = this.clearPermissionRequests();
+    const clearedElicitations = this.clearElicitationRequests();
+    if (
+      (clearedPermissions || clearedElicitations) &&
+      (this.status === "waiting_permission" || this.status === "waiting_input")
+    ) {
       this.setStatus("running");
     }
     await this.adapter.cancel();
@@ -1158,9 +1183,17 @@ export class Session {
     }
 
     this.emitPermissionRequests();
-    if (this.permissionRequests.size === 0 && this.status === "waiting_permission") {
-      this.setStatus("running");
-    }
+    this.syncWaitingStatus();
+  }
+
+  /** Answer an elicitation request with accept/decline/cancel. */
+  respondToElicitation(requestId: string, response: ElicitationResponse): void {
+    const pending = this.elicitationRequests.get(requestId);
+    if (!pending) return;
+    this.elicitationRequests.delete(requestId);
+    pending.resolve(response);
+    this.emitElicitationRequests();
+    this.syncWaitingStatus();
   }
 
   /**
@@ -1205,6 +1238,7 @@ export class Session {
     this.turnActive = false;
     this.dropPendingSteers();
     this.clearPermissionRequests();
+    this.clearElicitationRequests();
     await this.flushActiveBlocks();
 
     const nextPrompt = this.queuedPrompts[0];
@@ -1243,8 +1277,46 @@ export class Session {
     return new Promise<PermissionDecision>((resolve) => {
       this.permissionRequests.set(requestId, { request, resolve });
       this.emitPermissionRequests();
-      this.setStatus("waiting_permission");
+      this.syncWaitingStatus();
     });
+  }
+
+  private handleElicitationRequest(req: AgentElicitationPrompt): Promise<ElicitationResponse> {
+    const requestId = randomUUID();
+    const request: ElicitationRequest = { ...req, requestId };
+    return new Promise<ElicitationResponse>((resolve) => {
+      this.elicitationRequests.set(requestId, { request, resolve });
+      this.emitElicitationRequests();
+      this.syncWaitingStatus();
+    });
+  }
+
+  private handleElicitationComplete(elicitationId: string): void {
+    let changed = false;
+    for (const [requestId, pending] of this.elicitationRequests.entries()) {
+      if (pending.request.mode === "url" && pending.request.elicitationId === elicitationId) {
+        this.elicitationRequests.delete(requestId);
+        pending.resolve({ action: "accept" });
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.emitElicitationRequests();
+      this.syncWaitingStatus();
+    }
+  }
+
+  private syncWaitingStatus(): void {
+    if (this.status === "ended" || this.status === "error" || this.status === "disconnected") {
+      return;
+    }
+    if (this.permissionRequests.size > 0) {
+      this.setStatus("waiting_permission");
+    } else if (this.elicitationRequests.size > 0) {
+      this.setStatus("waiting_input");
+    } else if (this.status === "waiting_permission" || this.status === "waiting_input") {
+      this.setStatus(this.turnActive ? "running" : "idle");
+    }
   }
 
   private handleAgentEvent(event: AgentEvent): void {
@@ -1420,11 +1492,22 @@ export class Session {
     return true;
   }
 
+  private clearElicitationRequests(): boolean {
+    if (this.elicitationRequests.size === 0) return false;
+    for (const pending of this.elicitationRequests.values()) {
+      pending.resolve({ action: "cancel" });
+    }
+    this.elicitationRequests.clear();
+    this.emitElicitationRequests();
+    return true;
+  }
+
   private onDisconnect(): void {
     this.turnActive = false;
     this.dropPendingSteers();
     this.dequeuePrompt();
     this.clearPermissionRequests();
+    this.clearElicitationRequests();
     if (this.plans.size > 0) {
       this.plans.clear();
       this.emitPatch({ plans: [] });
@@ -1621,6 +1704,10 @@ export class Session {
 
   private emitPermissionRequests(): void {
     this.emitPatch({ permissionRequests: this.listPermissionRequests() });
+  }
+
+  private emitElicitationRequests(): void {
+    this.emitPatch({ elicitationRequests: this.listElicitationRequests() });
   }
 
   private setStatus(status: SessionStatus): void {

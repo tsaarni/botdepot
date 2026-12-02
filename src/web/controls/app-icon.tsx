@@ -16,6 +16,7 @@ import Todo from "~icons/lucide/circle";
 import Done from "~icons/lucide/circle-check";
 import Pending from "~icons/lucide/circle-dashed";
 import Active from "~icons/lucide/circle-dot";
+import Input from "~icons/lucide/circle-help";
 import Failed from "~icons/lucide/circle-x";
 import Clock from "~icons/lucide/clock";
 import Cost from "~icons/lucide/coins";
@@ -105,6 +106,7 @@ const appIcons = {
   globe: Globe,
   grip: Grip,
   important: Important,
+  input: Input,
   launch: Launch,
   light: Light,
   maximize: Maximize,

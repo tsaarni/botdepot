@@ -7,6 +7,7 @@ import { duration, theme } from "../style/theme.stylex.ts";
 /** The words for a status, as menus and tooltips show them. */
 export function formatStatus(status: SessionStatus): string {
   if (status === "waiting_permission") return "needs permission";
+  if (status === "waiting_input") return "needs input";
   if (status === "disconnected") return "reconnecting";
   return status;
 }
@@ -16,6 +17,7 @@ const icons: Record<SessionStatus, AppIconName> = {
   idle: "done",
   running: "running",
   waiting_permission: "permission",
+  waiting_input: "input",
   disconnected: "offline",
   ended: "pending",
   error: "failed",
@@ -82,6 +84,7 @@ const colors = stylex.create({
   idle: { color: theme.success },
   running: { color: theme.accent },
   waiting_permission: { color: theme.warning },
+  waiting_input: { color: theme.accent },
   disconnected: { color: theme.warning },
   ended: { color: theme.textMuted },
   error: { color: theme.error },

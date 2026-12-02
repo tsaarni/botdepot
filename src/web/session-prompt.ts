@@ -18,6 +18,10 @@ const prompts: Record<SessionStatus, SessionPrompt> = {
     hint: "Waiting for your permission · queue a follow-up…",
     placeholder: "Waiting for your permission · queue a follow-up…",
   },
+  waiting_input: {
+    hint: "Waiting for your input · queue a follow-up…",
+    placeholder: "Waiting for your input · queue a follow-up…",
+  },
   disconnected: {
     hint: "Reconnecting to agent · queue a follow-up…",
     placeholder: "Reconnecting to agent · queue a follow-up…",

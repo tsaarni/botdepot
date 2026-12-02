@@ -1,7 +1,13 @@
 /** Scrollable conversation timeline: one left edge in a centered frame, text at 600px, wide blocks snapped wider. */
 import * as stylex from "@stylexjs/stylex";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { PermissionRequest, PermissionScope, TimelineItem } from "../../protocol/ws-ui.ts";
+import type {
+  ElicitationRequest,
+  ElicitationResponse,
+  PermissionRequest,
+  PermissionScope,
+  TimelineItem,
+} from "../../protocol/ws-ui.ts";
 import { attachmentUrl } from "../attachments.ts";
 import { AppIcon, type AppIconName } from "../controls/app-icon.tsx";
 import { AssistantMessage } from "../mdx-renderer.tsx";
@@ -22,6 +28,7 @@ import {
   when,
 } from "../style/theme.stylex.ts";
 import { groupTimelineIntoTurns, stabilizeTurns, type Turn, turnDurationMs } from "../turns.ts";
+import { ElicitationCard } from "./elicitation-card.tsx";
 import { MessageMeta, messageMetaHost } from "./message-meta.tsx";
 import { PermissionCard } from "./permission-card.tsx";
 import { ReferenceChips } from "./reference-chips.tsx";
@@ -73,6 +80,8 @@ export interface TimelineProps {
     optionId: string | null,
     scope?: PermissionScope,
   ) => void;
+  elicitationRequests: ElicitationRequest[];
+  onRespondElicitation: (requestId: string, response: ElicitationResponse) => void;
   /** Rewind to the reply before the prompt `itemId`, dropping that prompt and what follows. */
   onRewind: (itemId: string) => void;
   /** The session this one is a copy of; its name opens it. */
@@ -86,6 +95,8 @@ export const Timeline = memo(function Timeline({
   isBusy,
   permissionRequests,
   onRespondPermission,
+  elicitationRequests,
+  onRespondElicitation,
   onRewind,
   copiedFrom,
   onOpenSession,
@@ -109,11 +120,15 @@ export const Timeline = memo(function Timeline({
   // Keep viewport anchored to the latest content while pinned.
   useLayoutEffect(() => {
     const el = scrollerRef.current;
-    if (!el || !pinnedRef.current || (turns.length === 0 && permissionRequests.length === 0)) {
+    if (
+      !el ||
+      !pinnedRef.current ||
+      (turns.length === 0 && permissionRequests.length === 0 && elicitationRequests.length === 0)
+    ) {
       return;
     }
     el.scrollTop = el.scrollHeight;
-  }, [turns, permissionRequests]);
+  }, [turns, permissionRequests, elicitationRequests]);
 
   // Note when the reader acts, so only their scrolling unpins the timeline. The browser also
   // scrolls on its own, for scroll anchoring when turns render late, and that must not unpin it.
@@ -305,6 +320,16 @@ export const Timeline = memo(function Timeline({
                 index={idx}
                 count={permissionRequests.length}
                 onRespond={onRespondPermission}
+              />
+            ))}
+
+            {elicitationRequests.map((req, idx) => (
+              <ElicitationCard
+                key={req.requestId}
+                request={req}
+                index={idx}
+                count={elicitationRequests.length}
+                onRespond={onRespondElicitation}
               />
             ))}
           </div>

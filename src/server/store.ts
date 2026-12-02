@@ -397,6 +397,7 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
     availableCommands: [],
     queuedPrompts: [],
     permissionRequests: [],
+    elicitationRequests: [],
     plans: [],
     usage,
   };

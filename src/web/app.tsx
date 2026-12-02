@@ -1,7 +1,12 @@
 /** Top-level application shell: foldable sessions drawer, URL routing, and session wiring. */
 import * as stylex from "@stylexjs/stylex";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { PermissionScope, PromptAttachment, PromptReference } from "../protocol/ws-ui.ts";
+import type {
+  ElicitationResponse,
+  PermissionScope,
+  PromptAttachment,
+  PromptReference,
+} from "../protocol/ws-ui.ts";
 import { Composer } from "./chat/composer.tsx";
 import { Dock, type DockHandle } from "./chat/dock.tsx";
 import { FileDrawer } from "./chat/file-drawer.tsx";
@@ -108,6 +113,7 @@ export function App() {
     setConfig,
     setConfigDefault,
     respondPermission,
+    respondElicitation,
     deleteSessions,
     clearEndedSessions,
     copySession,
@@ -208,7 +214,7 @@ export function App() {
     let unreadCount = 0;
     for (const s of sessions) {
       if (s.id === effectiveSessionId) continue;
-      if (s.status === "waiting_permission") {
+      if (s.status === "waiting_permission" || s.status === "waiting_input") {
         permissionCount++;
         if (!firstPermissionId) firstPermissionId = s.id;
       } else if (isSessionUnread(s, effectiveSessionId, seenAt)) {
@@ -230,7 +236,10 @@ export function App() {
 
   const activeId = active?.id;
   const isBusy =
-    !!active && (active.status === "running" || active.status === "waiting_permission");
+    !!active &&
+    (active.status === "running" ||
+      active.status === "waiting_permission" ||
+      active.status === "waiting_input");
 
   const openFile = useCallback((target: FileTarget) => {
     setOpenFileTarget(target);
@@ -425,6 +434,13 @@ export function App() {
     [activeId, respondPermission],
   );
 
+  const handleRespondElicitation = useCallback(
+    (requestId: string, response: ElicitationResponse) => {
+      if (activeId) respondElicitation(activeId, requestId, response);
+    },
+    [activeId, respondElicitation],
+  );
+
   return (
     <div {...styled("shell", styles.shell)}>
       <div {...styled("app-slot", styles.appSlot)}>
@@ -506,6 +522,8 @@ export function App() {
                   isBusy={isBusy}
                   permissionRequests={active.permissionRequests}
                   onRespondPermission={handleRespondPermission}
+                  elicitationRequests={active.elicitationRequests}
+                  onRespondElicitation={handleRespondElicitation}
                   onRewind={handleRewind}
                   copiedFrom={active.copiedFrom}
                   onOpenSession={selectSession}

@@ -971,6 +971,11 @@ export class Server {
           if (session) session.respondToPermission(msg.requestId, msg.optionId, msg.scope);
           return;
         }
+        case "elicitation.respond": {
+          const session = this.sessions.get(msg.sessionId);
+          if (session) session.respondToElicitation(msg.requestId, msg.response);
+          return;
+        }
       }
     });
 

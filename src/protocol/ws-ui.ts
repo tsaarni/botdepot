@@ -6,6 +6,7 @@ export type SessionStatus =
   | "idle"
   | "running"
   | "waiting_permission"
+  | "waiting_input"
   | "disconnected"
   | "ended"
   | "error";
@@ -94,6 +95,82 @@ export interface PermissionRequest {
   /** Where an `allow_always` or `reject_always` answer can be remembered; the first is the default. */
   scopes?: PermissionScope[];
 }
+
+export type ElicitationStringFormat = "email" | "uri" | "date" | "date-time";
+
+export interface ElicitationEnumOption {
+  const: string;
+  title: string;
+  description?: string;
+}
+
+export type ElicitationPropertySchema =
+  | {
+      type: "string";
+      title?: string;
+      description?: string;
+      minLength?: number;
+      maxLength?: number;
+      pattern?: string;
+      format?: ElicitationStringFormat;
+      default?: string;
+      enum?: string[];
+      oneOf?: ElicitationEnumOption[];
+    }
+  | {
+      type: "number" | "integer";
+      title?: string;
+      description?: string;
+      minimum?: number;
+      maximum?: number;
+      default?: number;
+    }
+  | {
+      type: "boolean";
+      title?: string;
+      description?: string;
+      default?: boolean;
+    }
+  | {
+      type: "array";
+      title?: string;
+      description?: string;
+      minItems?: number;
+      maxItems?: number;
+      default?: string[];
+      items: { enum: string[] } | { anyOf: ElicitationEnumOption[] };
+    };
+
+export interface ElicitationSchema {
+  title?: string;
+  description?: string;
+  properties: Record<string, ElicitationPropertySchema>;
+  required?: string[];
+}
+
+export type ElicitationContentValue = string | number | boolean | string[];
+
+export type ElicitationRequest =
+  | {
+      requestId: string;
+      mode: "form";
+      message: string;
+      schema: ElicitationSchema;
+      toolCallId?: string;
+    }
+  | {
+      requestId: string;
+      mode: "url";
+      message: string;
+      elicitationId: string;
+      url: string;
+      toolCallId?: string;
+    };
+
+export type ElicitationResponse =
+  | { action: "accept"; content?: Record<string, ElicitationContentValue> }
+  | { action: "decline" }
+  | { action: "cancel" };
 
 export interface ToolCallLocation {
   path: string;
@@ -315,6 +392,7 @@ export interface SessionLiveState {
   usage?: UsageInfo;
   queuedPrompts: QueuedPrompt[];
   permissionRequests: PermissionRequest[];
+  elicitationRequests: ElicitationRequest[];
   plans: Plan[];
 }
 
@@ -415,4 +493,10 @@ export type UiToServerMessage =
       optionId: string | null;
       /** Where an "always" answer is remembered, one of the request's `scopes`. */
       scope?: PermissionScope;
+    }
+  | {
+      type: "elicitation.respond";
+      sessionId: string;
+      requestId: string;
+      response: ElicitationResponse;
     };

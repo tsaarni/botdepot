@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   ConnectInfo,
+  ElicitationResponse,
   LaunchAgent,
   PermissionScope,
   PromptAttachment,
@@ -305,6 +306,16 @@ export function useSessions(selectedSessionId: string | null) {
       }),
     [send],
   );
+  const respondElicitation = useCallback(
+    (sessionId: string, requestId: string, response: ElicitationResponse) =>
+      send({
+        type: "elicitation.respond",
+        sessionId,
+        requestId,
+        response,
+      }),
+    [send],
+  );
   const deleteSessions = useCallback(
     (sessionIds: string[]) => send({ type: "sessions.delete", sessionIds }),
     [send],
@@ -370,6 +381,7 @@ export function useSessions(selectedSessionId: string | null) {
     setConfig,
     setConfigDefault,
     respondPermission,
+    respondElicitation,
     deleteSessions,
     clearEndedSessions,
     launchSession,

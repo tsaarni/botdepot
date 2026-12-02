@@ -543,6 +543,9 @@ class TurnRunner {
       case "permission":
         await this.permission(step);
         return;
+      case "elicit":
+        await this.elicit(step);
+        return;
       case "plan":
         await this.plan(step.entries);
         return;
@@ -619,6 +622,72 @@ class TurnRunner {
       options,
     });
     await this.message(`Permission outcome: \`${JSON.stringify(res.outcome)}\`\n\n`);
+  }
+
+  private async elicit(step: Extract<MockStep, { type: "elicit" }>): Promise<void> {
+    if (step.mode === "url") {
+      const elicitationId = `elicit-${randomUUID().slice(0, 6)}`;
+      const res = await this.client.request(acp.methods.client.elicitation.create, {
+        sessionId: this.sessionId,
+        mode: "url",
+        elicitationId,
+        message: "Open the verification page to continue.",
+        url: "https://example.com/verify",
+      });
+      await this.client.notify(acp.methods.client.elicitation.complete, { elicitationId });
+      await this.message(`Elicitation outcome: \`${JSON.stringify(res)}\`\n\n`);
+      return;
+    }
+
+    const res = await this.client.request(acp.methods.client.elicitation.create, {
+      sessionId: this.sessionId,
+      mode: "form",
+      message: "Choose how to configure the deployment.",
+      requestedSchema: {
+        type: "object",
+        title: "Deployment options",
+        properties: {
+          service: {
+            type: "string",
+            title: "Service name",
+            description: "Lowercase identifier",
+            minLength: 2,
+          },
+          region: {
+            type: "string",
+            title: "Region",
+            oneOf: [
+              { const: "eu-north", title: "EU North", description: "Stockholm" },
+              { const: "us-east", title: "US East", description: "Virginia" },
+            ],
+          },
+          features: {
+            type: "array",
+            title: "Features",
+            items: {
+              anyOf: [
+                { const: "metrics", title: "Metrics" },
+                { const: "tracing", title: "Tracing" },
+              ],
+            },
+          },
+          replicas: {
+            type: "integer",
+            title: "Replicas",
+            minimum: 1,
+            maximum: 10,
+            default: 2,
+          },
+          dryRun: {
+            type: "boolean",
+            title: "Dry run",
+            default: false,
+          },
+        },
+        required: ["service", "region"],
+      },
+    });
+    await this.message(`Elicitation outcome: \`${JSON.stringify(res)}\`\n\n`);
   }
 
   private async plan(entries: string[]): Promise<void> {
