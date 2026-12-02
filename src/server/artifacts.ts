@@ -1,9 +1,9 @@
-/** Server-side artifact compiler using vendored `yapparatus` diagram engine (`vm`, `fontkit`, Lucide). */
+/** Artifact references and the compiler for source kinds, using the vendored `yapparatus` diagram engine (`vm`, `fontkit`, Lucide). */
 import type { DiagramBuilder } from "../diagram/builder.ts";
 import type { CompiledDiagram } from "../diagram/drawing.ts";
 import { compileFigure, drawFailed, type FigureStep } from "../diagram/figure.ts";
 import { diagnosticCodes } from "../document/diagnostic.ts";
-import type { ArtifactDiagnostic } from "../protocol/ws-ui.ts";
+import type { ArtifactDiagnostic, ArtifactEntry, SourceArtifactKind } from "../protocol/ws-ui.ts";
 import { authorFunction, timedOut } from "./author-function.ts";
 import { fontMeasure } from "./font-measure.ts";
 import { lucideIcons } from "./lucide-icons.ts";
@@ -21,35 +21,27 @@ export interface CompileDiagramOptions {
 
 const drawFile = "botdepot:draw";
 
-export function artifactKey(kind: string, id: string): string {
-  return `${kind}:${id}`;
+/** The Markdown that shows an artifact in a reply: `<Diagram>` for walkthrough steps, else a standard image or link. */
+export function artifactReference(
+  entry: Pick<ArtifactEntry, "kind" | "id" | "caption" | "file">,
+): string {
+  if (entry.kind === "diagram") return `<Diagram id="${entry.id}" />`;
+  const label = (entry.caption ?? entry.file?.name ?? entry.id).replace(/[[\]\r\n]/g, " ");
+  if (entry.kind === "pdf" || entry.kind === "html" || entry.kind === "file")
+    return `[${label}](artifact:${entry.id})`;
+  return `![${label}](artifact:${entry.id})`;
 }
 
-export function artifactReferenceTag(kind: string, id: string): string {
-  if (kind === "diagram") {
-    return `<Diagram id="${id}" />`;
-  }
-  return `<Artifact kind="${kind}" id="${id}" />`;
-}
-
+/** Compile source text of a source kind. */
 export function compileArtifact(
-  kind: string,
+  kind: SourceArtifactKind,
   source: string,
   options?: CompileDiagramOptions,
 ): CompileArtifactResult {
-  if (kind === "diagram") {
-    return compileYapparatusDiagram(source, options?.steps ?? [], options?.build ?? false);
+  switch (kind) {
+    case "diagram":
+      return compileYapparatusDiagram(source, options?.steps ?? [], options?.build ?? false);
   }
-  return {
-    ok: false,
-    diagnostics: [
-      {
-        severity: "error",
-        code: "UNSUPPORTED_KIND",
-        message: `Unsupported artifact kind "${kind}". Supported kinds: diagram.`,
-      },
-    ],
-  };
 }
 
 function compileYapparatusDiagram(
@@ -66,7 +58,7 @@ function compileYapparatusDiagram(
           severity: "error",
           code: "EMPTY_SOURCE",
           message:
-            'Diagram source is empty. Provide a draw function `(d) => { ... }`. Call `get_guide({ topic: "diagram" })` for the builder API.',
+            "Diagram source is empty. Provide a draw function `(d) => { ... }`. Read guide `diagram` for the builder API.",
         },
       ],
     };
@@ -80,7 +72,7 @@ function compileYapparatusDiagram(
           severity: "error",
           code: "DRAW_FAILED",
           message:
-            'Diagram source must be a JavaScript draw function `(d) => { ... }`, not raw SVG. Call `get_guide({ topic: "diagram" })` for the builder API.',
+            "Diagram source must be a JavaScript draw function `(d) => { ... }`, not raw SVG. Read guide `diagram` for the builder API.",
         },
       ],
     };

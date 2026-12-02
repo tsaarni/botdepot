@@ -10,7 +10,7 @@ Click the [Settings button](#ui:settings-button) in the [top bar](#ui:top-bar) (
 ## Settings Page Sections
 
 - **Agents** — enable or disable launching from the UI (`launch.enabled`, default `true`), and add, edit, or reorder (by drag or keyboard) configured agents (`agents.<id>` in `config.yaml`).
-- **Diagrams** — choose how connected agents access BotDepot tools (**MCP** or **CLI**) and toggle the automatic orientation prompt (`orientation.enabled`).
+- **Artifacts** — choose how connected agents submit diagrams and files (**MCP** or **CLI**) and toggle the automatic orientation prompt (`orientation.enabled`).
 - **Web UI** — choose **Color scheme** (System, Light, or Dark) and **Line editing** (**Readline** for `Ctrl+A/E/K/W`… terminal bindings, or **Browser** to leave `Ctrl` chords to the browser).
 - **Remote access** — configure the listener address, TLS mode/certificates, and authentication token.
 
@@ -34,7 +34,7 @@ A client attaching an agent looks for `server.json` in `.botdepot/server.json` i
 | Path | Contents |
 |---|---|
 | `sessions/<session-id>/session.jsonl` | Append-only session transcript, used to restore the session list and timeline after a restart. |
-| `sessions/<session-id>/artifacts/` | One JSON file per submitted diagram or other artifact. |
+| `sessions/<session-id>/artifacts/` | One JSON file per submitted diagram or other artifact, and a `.data` copy of each submitted file. |
 | `sessions/<session-id>/attachments/` | Images and files attached to prompts. |
 | `agent-preferences.json` | Per-agent default model and option values pinned in the session pickers. |
 

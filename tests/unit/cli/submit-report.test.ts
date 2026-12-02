@@ -5,8 +5,9 @@ import { submitReport } from "../../../src/cli/submit-report.ts";
 
 describe("submitReport", () => {
   it("lists warnings and the reference for a submitted diagram", () => {
-    const text = submitReport("diagram", "flow", {
+    const text = submitReport("flow", {
       ok: true,
+      kind: "diagram",
       rev: 2,
       diagnostics: [{ severity: "warning", code: "LABEL_OVERLAP", message: "Labels overlap" }],
       reference: '<Diagram id="flow" />',
@@ -25,12 +26,12 @@ describe("submitReport", () => {
   });
 
   it("says a failed revision needs fixing and gives no reference", () => {
-    const text = submitReport("diagram", "flow", {
+    const text = submitReport("flow", {
       ok: false,
       rev: 3,
       diagnostics: [{ severity: "error", code: "DRAW_FAILED", message: "d.bx is not a function" }],
     });
-    assert.match(text, /^Failed diagram "flow" revision 3\. Fix the errors/);
+    assert.match(text, /^Failed artifact "flow" revision 3\. Fix the errors/);
     assert.match(text, /- error DRAW_FAILED: d\.bx is not a function/);
     assert.doesNotMatch(text, /Reference/);
   });

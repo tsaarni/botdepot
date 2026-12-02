@@ -194,8 +194,8 @@ export function SettingsPage() {
             </SettingsSection>
 
             <SettingsSection
-              title="Diagrams"
-              description="How connected agents learn to draw diagrams and send them here."
+              title="Artifacts"
+              description="How connected agents learn to send diagrams and files here."
             >
               <SettingsField
                 label="Teach agents diagrams and MDX"
@@ -211,7 +211,7 @@ export function SettingsPage() {
                 )}
               />
               <SettingsField
-                label="Agents submit diagrams with"
+                label="Agents submit artifacts with"
                 description={chosenDescription(TOOL_CHOICES, draft.tools)}
                 control={(ids) => (
                   <Segmented

@@ -7,7 +7,11 @@ import path from "node:path";
 import type { Duplex } from "node:stream";
 import type * as acp from "@agentclientprotocol/sdk/unstable";
 import { type WebSocket, WebSocketServer } from "ws";
-import type { DirListResponse, SettingsResponse } from "../protocol/rest-api.ts";
+import type {
+  DirListResponse,
+  SettingsResponse,
+  SubmitArtifactRequest,
+} from "../protocol/rest-api.ts";
 import type {
   AttachedResponse,
   AttachRequest,
@@ -17,6 +21,8 @@ import type {
   ResumeRequest,
 } from "../protocol/ws-agent.ts";
 import type {
+  ArtifactFile,
+  ArtifactKind,
   ConnectInfo,
   LaunchAgent,
   ServerToUiMessage,
@@ -50,10 +56,12 @@ import {
   copyAttachment,
   deleteSessionData,
   loadArchivedSessions,
+  readArtifactData,
   readAttachment,
   replaySessionLog,
   sessionLogPath,
   writeArtifact,
+  writeArtifactData,
   writeAttachment,
 } from "./store.ts";
 
@@ -169,8 +177,7 @@ export class Server {
     // Agent/MCP endpoints authenticate with the bearer token.
     if (
       (url.pathname === "/api/mcp" && method === "POST") ||
-      (/^\/api\/sessions\/([^/]+)\/artifacts\/([^/]+)\/([^/]+)$/.test(url.pathname) &&
-        method === "PUT")
+      (/^\/api\/sessions\/([^/]+)\/artifacts\/([^/]+)$/.test(url.pathname) && method === "PUT")
     ) {
       return this.handleAgentApiRoutes(req, res, url, method);
     }
@@ -380,6 +387,29 @@ export class Server {
       return true;
     }
 
+    // GET /api/sessions/:sessionId/artifacts/:id/data — a file artifact's stored copy.
+    const artifactData = /^\/api\/sessions\/([^/]+)\/artifacts\/([^/]+)\/data$/.exec(url.pathname);
+    if (artifactData && method === "GET") {
+      if (!authedAgent && !isAllowedRawBrowserRequest(req, listenHost)) {
+        sendJson(res, 403, { error: "Forbidden" });
+        return true;
+      }
+      const sessionId = decodeURIComponent(artifactData[1]);
+      const id = decodeURIComponent(artifactData[2]);
+      const entry = this.sessions.get(sessionId)?.getArtifact(id);
+      const data = entry?.file ? readArtifactData(sessionId, id) : null;
+      if (!entry?.file || !data) {
+        sendJson(res, 404, { error: "Artifact not found" });
+        return true;
+      }
+      res.statusCode = 200;
+      for (const [name, value] of Object.entries(artifactDataHeaders(entry.kind, entry.file))) {
+        res.setHeader(name, value);
+      }
+      res.end(data);
+      return true;
+    }
+
     // GET /api/dirs?path=... — subdirectories for the launch form's directory completion.
     if (url.pathname === "/api/dirs" && method === "GET") {
       if (!this.config.launch.enabled || !isAllowedUiJsonRequest(req, listenHost)) {
@@ -482,31 +512,32 @@ export class Server {
       return true;
     }
 
-    // PUT /api/sessions/:sessionId/artifacts/:kind/:id
-    const artifactPut = /^\/api\/sessions\/([^/]+)\/artifacts\/([^/]+)\/([^/]+)$/.exec(
-      url.pathname,
-    );
+    // PUT /api/sessions/:sessionId/artifacts/:id — source text to compile, or a file to store.
+    const artifactPut = /^\/api\/sessions\/([^/]+)\/artifacts\/([^/]+)$/.exec(url.pathname);
     if (artifactPut && method === "PUT") {
       if (!this.hasValidBearer(req)) {
         sendJson(res, 401, { error: "Unauthorized" });
         return true;
       }
-      const [, rawSessionId, rawKind, rawId] = artifactPut;
-      const sessionId = decodeURIComponent(rawSessionId);
-      const kind = decodeURIComponent(rawKind);
-      const id = decodeURIComponent(rawId);
+      const sessionId = decodeURIComponent(artifactPut[1]);
+      const id = decodeURIComponent(artifactPut[2]);
       const session = this.sessions.get(sessionId);
       if (!session) {
         sendJson(res, 404, { error: `Unknown session: ${sessionId}` });
         return true;
       }
-      const body = (await readJsonBody(req)) as { source?: unknown; caption?: unknown } | null;
-      if (!body || typeof body.source !== "string") {
-        sendJson(res, 400, { error: 'Request body must be JSON with string field "source".' });
+      const body = parseSubmitArtifactRequest(await readJsonBody(req));
+      if (!body) {
+        sendJson(res, 400, {
+          error:
+            'Request body must be JSON with "kind" ("diagram") and "source", or with "path"; "caption" is optional.',
+        });
         return true;
       }
-      const caption = typeof body.caption === "string" ? body.caption : undefined;
-      const result = session.submitArtifact(kind, id, body.source, caption);
+      const result =
+        "path" in body
+          ? await session.submitFile(id, body.path, body.caption)
+          : session.submitSource(body.kind, id, body.source, body.caption);
       sendJson(res, 200, result);
       return true;
     }
@@ -865,7 +896,11 @@ export class Server {
         for (const att of record.attachments) copyAttachment(sourceId, copyId, att.id);
       }
     }
-    for (const artifact of copy.artifacts) writeArtifact(copyId, artifact);
+    for (const artifact of copy.artifacts) {
+      writeArtifact(copyId, artifact);
+      const data = artifact.file ? readArtifactData(sourceId, artifact.id) : null;
+      if (data) writeArtifactData(copyId, artifact.id, data);
+    }
     const archived = replaySessionLog(readFileSync(sessionLogPath(copyId), "utf8"));
     if (!archived) return;
     const session = Session.fromArchived(archived, (msg) => this.broadcast(msg));
@@ -1119,6 +1154,45 @@ async function readBinaryBody(
     chunks.push(buf);
   }
   return Buffer.concat(chunks);
+}
+
+/**
+ * Headers for a file artifact's stored copy. Images, media, and PDFs display inline under a CSP
+ * that runs nothing. An HTML page opens in its own tab with its scripts and CDN resources, but
+ * sandboxed without `allow-same-origin`: its opaque origin sends `Origin: null`, which the UI
+ * routes and `/ws/ui` refuse. Anything else downloads. The URL names the revision, so the copy is
+ * cached as immutable.
+ */
+const MEDIA_ARTIFACT_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+const HTML_ARTIFACT_CSP =
+  "sandbox allow-scripts allow-forms allow-modals allow-popups; default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https:";
+
+export function artifactDataHeaders(
+  kind: ArtifactKind,
+  file: ArtifactFile,
+): Record<string, string> {
+  const safeName = file.name.replace(/["\\\r\n]/g, "_");
+  return {
+    "content-type": file.mimeType,
+    "x-content-type-options": "nosniff",
+    "content-security-policy": kind === "html" ? HTML_ARTIFACT_CSP : MEDIA_ARTIFACT_CSP,
+    "cache-control": "private, max-age=31536000, immutable",
+    "content-disposition": `${kind === "file" ? "attachment" : "inline"}; filename="${safeName}"`,
+  };
+}
+
+/** The submit body, or undefined when it has neither a known `kind` with `source` nor a `path`. */
+function parseSubmitArtifactRequest(body: unknown): SubmitArtifactRequest | undefined {
+  if (typeof body !== "object" || body === null) return undefined;
+  const { kind, source, path: filePath, caption } = body as Record<string, unknown>;
+  const withCaption = typeof caption === "string" ? { caption } : {};
+  if (typeof filePath === "string" && filePath.trim() && source === undefined) {
+    return { path: filePath, ...withCaption };
+  }
+  if (kind === "diagram" && typeof source === "string" && filePath === undefined) {
+    return { kind, source, ...withCaption };
+  }
+  return undefined;
 }
 
 async function readJsonBody(req: IncomingMessage): Promise<unknown> {

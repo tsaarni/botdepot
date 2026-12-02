@@ -1,4 +1,4 @@
-/** Per-key external React store for session artifacts so updates only re-render matching components. */
+/** Per-id external React store for session artifacts, so an update only re-renders the components that show it. */
 import { useSyncExternalStore } from "react";
 import type { ArtifactEntry } from "../protocol/ws-ui.ts";
 
@@ -6,17 +6,12 @@ class ArtifactStore {
   private entries = new Map<string, ArtifactEntry>();
   private listeners = new Map<string, Set<() => void>>();
 
-  private key(kind: string, id: string): string {
-    return `${kind}:${id}`;
-  }
-
   hydrate(artifacts: ArtifactEntry[]): void {
     const affected = new Set<string>(this.entries.keys());
     this.entries.clear();
     for (const art of artifacts) {
-      const k = this.key(art.kind, art.id);
-      this.entries.set(k, art);
-      affected.add(k);
+      this.entries.set(art.id, art);
+      affected.add(art.id);
     }
     for (const k of affected) {
       this.notify(k);
@@ -24,30 +19,28 @@ class ArtifactStore {
   }
 
   upsert(artifact: ArtifactEntry): void {
-    const k = this.key(artifact.kind, artifact.id);
-    this.entries.set(k, artifact);
-    this.notify(k);
+    this.entries.set(artifact.id, artifact);
+    this.notify(artifact.id);
   }
 
   clear(): void {
     this.hydrate([]);
   }
 
-  get(kind: string, id: string): ArtifactEntry | undefined {
-    return this.entries.get(this.key(kind, id));
+  get(id: string): ArtifactEntry | undefined {
+    return this.entries.get(id);
   }
 
-  subscribe(kind: string, id: string, listener: () => void): () => void {
-    const k = this.key(kind, id);
-    let set = this.listeners.get(k);
+  subscribe(id: string, listener: () => void): () => void {
+    let set = this.listeners.get(id);
     if (!set) {
       set = new Set();
-      this.listeners.set(k, set);
+      this.listeners.set(id, set);
     }
     set.add(listener);
     return () => {
       set.delete(listener);
-      if (set.size === 0) this.listeners.delete(k);
+      if (set.size === 0) this.listeners.delete(id);
     };
   }
 
@@ -62,9 +55,9 @@ class ArtifactStore {
 
 export const artifactStore = new ArtifactStore();
 
-export function useArtifact(kind: string, id: string): ArtifactEntry | undefined {
+export function useArtifact(id: string): ArtifactEntry | undefined {
   return useSyncExternalStore(
-    (onStoreChange) => artifactStore.subscribe(kind, id, onStoreChange),
-    () => artifactStore.get(kind, id),
+    (onStoreChange) => artifactStore.subscribe(id, onStoreChange),
+    () => artifactStore.get(id),
   );
 }

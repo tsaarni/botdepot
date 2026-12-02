@@ -2,11 +2,13 @@
 import { runSync } from "@mdx-js/mdx";
 import * as stylex from "@stylexjs/stylex";
 import {
+  Children,
   Component,
   type ComponentProps,
   createContext,
   createElement,
   type ErrorInfo,
+  isValidElement,
   memo,
   type ReactNode,
   useContext,
@@ -18,15 +20,18 @@ import Markdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { CompiledDiagram } from "../diagram/drawing.ts";
 import type { HighlightedLine } from "../protocol/rest-api.ts";
-import type { CompiledBlock } from "../protocol/ws-ui.ts";
+import type { ArtifactEntry, CompiledBlock } from "../protocol/ws-ui.ts";
 import { splitMarkdownBlocks } from "../shared/blocks.ts";
 import { parseUiSpotHref, UI_SPOTS } from "../shared/ui-spots.ts";
 import { headingSlug } from "./anchors.ts";
+import { artifactDataUrl, parseArtifactHref } from "./artifact-links.ts";
 import { useArtifact } from "./artifact-store.ts";
 import { Columns, Panel } from "./components/alternatives.tsx";
 import { Excerpt } from "./components/excerpt.tsx";
 import { FileTree } from "./components/file-tree.tsx";
+import { formatBytes } from "./components/file-view.tsx";
 import { SourceView } from "./components/source-view.tsx";
+import { AppIcon } from "./controls/app-icon.tsx";
 import { IconAction } from "./controls/icon-action.tsx";
 import { DiagramFigure, Step } from "./diagram/diagram.tsx";
 import { parseFileLinkHref, useFileViewer } from "./file-viewer-context.tsx";
@@ -83,7 +88,7 @@ const emptyFailedDiagram: CompiledDiagram = {
 
 function DiagramSlot({ id, caption, build, debug, children }: DiagramSlotProps) {
   const isStreaming = useContext(StreamingContext);
-  const entry = useArtifact("diagram", id);
+  const entry = useArtifact(id);
 
   if (!entry) {
     return (
@@ -94,6 +99,7 @@ function DiagramSlot({ id, caption, build, debug, children }: DiagramSlotProps) 
       </div>
     );
   }
+  if (entry.kind !== "diagram") return <FileArtifact entry={entry} caption={caption} />;
 
   const activeDiagnostics = entry.error ? entry.error.diagnostics : entry.diagnostics;
   const displayCaption = caption ?? entry.caption;
@@ -128,6 +134,130 @@ function DiagramSlot({ id, caption, build, debug, children }: DiagramSlotProps) 
   );
 }
 
+/**
+ * A Markdown image. `![caption](artifact:<id>)` shows a session artifact by its kind: a diagram,
+ * an image, a player, or a file card; any other source is an ordinary image.
+ */
+function ProseImage({ src, alt, ...rest }: ComponentProps<"img">) {
+  const id = parseArtifactHref(typeof src === "string" ? src : undefined);
+  if (!id) return <img {...rest} src={src} alt={alt} {...stylex.props(styles.image)} />;
+  return <ArtifactImage id={id} caption={alt || undefined} />;
+}
+
+function ArtifactImage({ id, caption }: { id: string; caption?: string }) {
+  const isStreaming = useContext(StreamingContext);
+  const entry = useArtifact(id);
+  if (!entry) {
+    return (
+      <div {...stylex.props(styles.placeholder)}>
+        {isStreaming
+          ? `Waiting for artifact "${id}"…`
+          : `Artifact "${id}" was not submitted in this session.`}
+      </div>
+    );
+  }
+  if (entry.kind === "diagram") return <DiagramSlot id={id} caption={caption} />;
+  return <FileArtifact entry={entry} caption={caption} />;
+}
+
+const FILE_CARD_ICONS: Partial<Record<ArtifactEntry["kind"], "page" | "globe" | "file">> = {
+  pdf: "page",
+  html: "globe",
+};
+
+/**
+ * A file artifact's stored copy: inline for images and media, a card for PDFs, HTML pages, and
+ * other files. An HTML page opens in its own tab, away from BotDepot's styles.
+ */
+function FileArtifact({ entry, caption }: { entry: ArtifactEntry; caption?: string }) {
+  const viewer = useFileViewer();
+  if (!entry.file || !viewer) {
+    const message = entry.error?.diagnostics[0]?.message;
+    return (
+      <div {...stylex.props(styles.placeholder)}>
+        {`Artifact "${entry.id}" has no stored file${message ? `: ${message}` : "."}`}
+      </div>
+    );
+  }
+  const url = artifactDataUrl(viewer.sessionId, entry);
+  const label = caption ?? entry.caption;
+  if (entry.kind === "image") {
+    return (
+      <WideBlock>
+        <figure {...stylex.props(styles.artifactFigure)}>
+          <a href={url} target="_blank" rel="noreferrer" title="Open full size">
+            <img src={url} alt={label ?? entry.file.name} {...stylex.props(styles.artifactImage)} />
+          </a>
+          {label && <figcaption {...stylex.props(styles.artifactCaption)}>{label}</figcaption>}
+        </figure>
+      </WideBlock>
+    );
+  }
+  if (entry.kind === "video") {
+    return (
+      <WideBlock>
+        <figure {...stylex.props(styles.artifactFigure)}>
+          <video src={url} controls preload="metadata" {...stylex.props(styles.artifactImage)} />
+          {label && <figcaption {...stylex.props(styles.artifactCaption)}>{label}</figcaption>}
+        </figure>
+      </WideBlock>
+    );
+  }
+  if (entry.kind === "audio") {
+    return (
+      <figure {...stylex.props(styles.artifactBlock)}>
+        <audio src={url} controls preload="metadata" {...stylex.props(styles.artifactAudio)} />
+        {label && <figcaption {...stylex.props(styles.artifactCaption)}>{label}</figcaption>}
+      </figure>
+    );
+  }
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noreferrer"
+      {...stylex.props(styles.artifactBlock, styles.fileCard)}
+    >
+      <AppIcon name={FILE_CARD_ICONS[entry.kind] ?? "file"} size={16} />
+      <span {...stylex.props(styles.fileCardName)}>{label ?? entry.file.name}</span>
+      <span {...stylex.props(styles.fileCardMeta)}>
+        {formatBytes(entry.file.size)} · {entry.kind === "file" ? "Download" : "Open"}
+      </span>
+    </a>
+  );
+}
+
+/** A paragraph; one that holds only an artifact image yields to the block the image shows. */
+function ProseParagraph({ children, ...props }: ComponentProps<"p">) {
+  const parts = Children.toArray(children);
+  const only = parts.length === 1 ? parts[0] : undefined;
+  if (isValidElement<{ src?: unknown }>(only) && typeof only.props.src === "string") {
+    if (parseArtifactHref(only.props.src)) return <>{children}</>;
+  }
+  return (
+    <p {...props} {...stylex.props(styles.p)}>
+      {children}
+    </p>
+  );
+}
+
+/** A link to `artifact:<id>`: opens or downloads a file artifact's stored copy. */
+function ArtifactLink({ id, children }: { id: string; children?: ReactNode }) {
+  const viewer = useFileViewer();
+  const entry = useArtifact(id);
+  if (!entry?.file || !viewer) return <span>{children}</span>;
+  return (
+    <a
+      href={artifactDataUrl(viewer.sessionId, entry)}
+      target="_blank"
+      rel="noreferrer"
+      {...stylex.props(styles.a)}
+    >
+      {children}
+    </a>
+  );
+}
+
 /** True inside a tab or column panel, whose container already sizes and spaces the block. */
 const NestedBlockContext = createContext(false);
 
@@ -147,7 +277,7 @@ function WideBlock({ children }: { children: ReactNode }) {
 
 /** Preserve host file links (`file://`, workspace paths) alongside `react-markdown`'s safe defaults. */
 function transformMarkdownUrl(url: string): string {
-  if (parseFileLinkHref(url)) return url;
+  if (parseFileLinkHref(url) || parseArtifactHref(url)) return url;
   return defaultUrlTransform(url);
 }
 
@@ -156,6 +286,9 @@ function ProseLink({ href, children, ...rest }: ComponentProps<"a">) {
   const spotlight = useUiSpotlight();
   const trimmedHref = href?.trim();
   const uiSpot = parseUiSpotHref(trimmedHref);
+  const artifactId = parseArtifactHref(trimmedHref);
+
+  if (artifactId) return <ArtifactLink id={artifactId}>{children}</ArtifactLink>;
 
   if (uiSpot && spotlight) {
     const meta = UI_SPOTS[uiSpot] as { keepsDock?: boolean };
@@ -372,8 +505,9 @@ const proseComponents = {
     <h6 {...props} data-anchor={headingAnchor(props.children)} {...stylex.props(styles.h3)} />
   ),
   hr: (props: ComponentProps<"hr">) => <hr {...props} {...stylex.props(styles.hr)} />,
-  p: (props: ComponentProps<"p">) => <p {...props} {...stylex.props(styles.p)} />,
+  p: ProseParagraph,
   a: ProseLink,
+  img: ProseImage,
   ul: (props: ComponentProps<"ul">) => <ul {...props} {...stylex.props(styles.list)} />,
   ol: (props: ComponentProps<"ol">) => <ol {...props} {...stylex.props(styles.list)} />,
   blockquote: ProseBlockquote,
@@ -709,6 +843,58 @@ const styles = stylex.create({
   a: {
     color: theme.accentStrong,
     textDecoration: { default: "none", ":hover": "underline" },
+  },
+  image: {
+    maxWidth: "100%",
+    height: "auto",
+  },
+  artifactFigure: {
+    marginBlock: space.md,
+    marginInline: 0,
+  },
+  artifactImage: {
+    display: "block",
+    maxWidth: "100%",
+    height: "auto",
+    borderRadius: radius.md,
+  },
+  artifactBlock: {
+    gridColumn: "text-start / text-end",
+    marginBlock: space.md,
+    marginInline: 0,
+  },
+  artifactAudio: {
+    display: "block",
+    width: "100%",
+  },
+  artifactCaption: {
+    marginTop: space.sm,
+    color: theme.textMuted,
+    fontSize: fontSize.sm,
+  },
+  fileCard: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.sm,
+    paddingBlock: space.sm,
+    paddingInline: space.md,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: { default: theme.border, ":hover": theme.borderControl },
+    borderRadius: radius.lg,
+    color: theme.text,
+    textDecoration: "none",
+  },
+  fileCardName: {
+    flexGrow: 1,
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  fileCardMeta: {
+    color: theme.textMuted,
+    fontSize: fontSize.sm,
   },
   /** Nested lists indent by one bullet, so deep items keep most of the column. */
   list: {

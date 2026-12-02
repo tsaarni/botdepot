@@ -1,7 +1,6 @@
 /** Format attached chat quotes and diagram element picks into clear plain-text context for ACP prompts. */
 import type { CompiledDiagram } from "../diagram/drawing.ts";
 import type { ArtifactEntry, PromptReference } from "../protocol/ws-ui.ts";
-import { artifactKey } from "./artifacts.ts";
 
 function isCompiledDiagram(value: unknown): value is CompiledDiagram {
   return (
@@ -23,7 +22,7 @@ function formatDiagramReference(
   ref: Extract<PromptReference, { kind: "diagram" }>,
   artifacts: Map<string, ArtifactEntry>,
 ): string {
-  const entry = artifacts.get(artifactKey("diagram", ref.diagramId));
+  const entry = artifacts.get(ref.diagramId);
   const revPart = entry ? ` (rev ${entry.rev})` : "";
   if (entry && isCompiledDiagram(entry.compiled)) {
     const diagram = entry.compiled;

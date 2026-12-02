@@ -7,6 +7,7 @@ import type { SubmitArtifactResult } from "../protocol/rest-api.ts";
 import type { ClientOs } from "../protocol/ws-agent.ts";
 import type {
   AgentFeatures,
+  ArtifactDiagnostic,
   ArtifactEntry,
   AvailableCommand,
   CompiledBlock,
@@ -26,6 +27,7 @@ import type {
   SessionLiveState,
   SessionStatus,
   SessionSummary,
+  SourceArtifactKind,
   SteerStatus,
   TimelineItem,
   ToolCallState,
@@ -46,8 +48,9 @@ import {
 } from "./agent-adapter.ts";
 import type { AgentPreferences } from "./agent-preferences.ts";
 import type { AgentTransport } from "./agent-transport.ts";
-import { artifactKey, artifactReferenceTag, compileArtifact } from "./artifacts.ts";
+import { artifactReference, compileArtifact } from "./artifacts.ts";
 import { type AppConfig, defaultConfig } from "./config.ts";
+import { detectFile } from "./file-kind.ts";
 import type { HostRpcClient, SessionFileProvider } from "./host-rpc.ts";
 import { LocalFileProvider } from "./local-file-provider.ts";
 import { compileMarkdownBlocks } from "./mdx.ts";
@@ -60,9 +63,37 @@ import {
   appendSessionLog,
   type ForkSource,
   readAttachment,
+  removeArtifactData,
   type SessionLogRecord,
   writeArtifact,
+  writeArtifactData,
 } from "./store.ts";
+
+/** Largest file an agent may submit as an artifact. */
+const MAX_ARTIFACT_FILE_BYTES = 10 * 1024 * 1024;
+/** Artifact ids: short names of letters, digits, `.`, `_`, and `-`, which are also their file names. */
+const ARTIFACT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
+
+/** A failed submit result when `id` is not a valid artifact id, else undefined. */
+function invalidArtifactId(id: string): SubmitArtifactResult | undefined {
+  if (ARTIFACT_ID_RE.test(id)) return undefined;
+  return {
+    ok: false,
+    rev: 0,
+    diagnostics: [
+      {
+        severity: "error",
+        code: "INVALID_ID",
+        message: `Artifact id "${id}" must be up to 80 letters, digits, ".", "_", or "-", starting with a letter or digit.`,
+      },
+    ],
+  };
+}
+
+/** The revision after every revision `prev` has had, good or failed. */
+function nextArtifactRev(prev: ArtifactEntry | undefined): number {
+  return Math.max(prev?.rev ?? 0, prev?.error?.rev ?? 0) + 1;
+}
 
 /** How much of the latest prompt the session summary carries. */
 const LAST_PROMPT_CHARS = 280;
@@ -280,7 +311,7 @@ export class Session {
     s.forkSource = archived.forkSource;
     s.sessionHeaderWritten = true;
     for (const art of data.artifacts ?? []) {
-      s.artifacts.set(artifactKey(art.kind, art.id), art);
+      s.artifacts.set(art.id, art);
     }
     return s;
   }
@@ -415,65 +446,132 @@ export class Session {
     return [...this.plans.values()];
   }
 
+  getArtifact(id: string): ArtifactEntry | undefined {
+    return this.artifacts.get(id);
+  }
+
   listArtifacts(): ArtifactEntry[] {
     return [...this.artifacts.values()];
   }
 
-  submitArtifact(kind: string, id: string, source: string, caption?: string): SubmitArtifactResult {
-    const key = artifactKey(kind, id);
-    const prev = this.artifacts.get(key);
-    const prevHighestRev = Math.max(prev?.rev ?? 0, prev?.error?.rev ?? 0);
-    const nextRev = prevHighestRev + 1;
-    const now = Date.now();
-
+  /** Compile `source` as a `kind` artifact `id`; a failed compile keeps the last good revision. */
+  submitSource(
+    kind: SourceArtifactKind,
+    id: string,
+    source: string,
+    caption?: string,
+  ): SubmitArtifactResult {
+    const invalid = invalidArtifactId(id);
+    if (invalid) return invalid;
+    const prev = this.artifacts.get(id);
+    const rev = nextArtifactRev(prev);
     const compiled = compileArtifact(kind, source);
+    if (!compiled.ok) return this.failArtifact(id, rev, compiled.diagnostics, caption, kind);
+    if (prev?.file) removeArtifactData(this.id, id);
+    return this.storeArtifact({
+      kind,
+      id,
+      caption: caption ?? prev?.caption,
+      rev,
+      source,
+      compiled: compiled.compiled,
+      diagnostics: compiled.diagnostics,
+      updatedAt: Date.now(),
+    });
+  }
 
-    let entry: ArtifactEntry;
-    if (compiled.ok) {
-      entry = {
-        kind,
-        id,
-        caption: caption ?? prev?.caption,
-        rev: nextRev,
-        source,
-        compiled: compiled.compiled,
-        diagnostics: compiled.diagnostics,
-        updatedAt: now,
-      };
-    } else if (prev && prev.compiled !== undefined) {
-      entry = {
-        ...prev,
-        caption: caption ?? prev.caption,
-        error: { rev: nextRev, diagnostics: compiled.diagnostics },
-        updatedAt: now,
-      };
-    } else {
-      entry = {
-        kind,
-        id,
-        caption: caption ?? prev?.caption,
-        rev: nextRev,
-        source,
-        diagnostics: compiled.diagnostics,
-        error: { rev: nextRev, diagnostics: compiled.diagnostics },
-        updatedAt: now,
-      };
+  /**
+   * Store a copy of the file at `filePath` on the session's host as artifact `id`, with its kind
+   * detected from the content; a file that cannot be read keeps the last good revision.
+   */
+  async submitFile(id: string, filePath: string, caption?: string): Promise<SubmitArtifactResult> {
+    const invalid = invalidArtifactId(id);
+    if (invalid) return invalid;
+    const rev = nextArtifactRev(this.artifacts.get(id));
+    const provider = this.getFileProvider();
+    if (!provider) {
+      return this.failArtifact(id, rev, [
+        {
+          severity: "error",
+          code: "HOST_UNAVAILABLE",
+          message: "The session's host is not connected, so the file cannot be read.",
+        },
+      ]);
     }
+    let read: Awaited<ReturnType<SessionFileProvider["read"]>>;
+    try {
+      read = await provider.read(filePath, MAX_ARTIFACT_FILE_BYTES);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return this.failArtifact(id, rev, [{ severity: "error", code: "FILE_UNREADABLE", message }]);
+    }
+    if (read.data.length === 0) {
+      return this.failArtifact(id, rev, [
+        { severity: "error", code: "FILE_EMPTY", message: `${read.displayPath} is empty.` },
+      ]);
+    }
+    const prev = this.artifacts.get(id);
+    const { kind, mimeType } = detectFile(read.data);
+    try {
+      if (!this.disposed) writeArtifactData(this.id, id, read.data);
+    } catch {
+      // Non-fatal persistence error.
+    }
+    return this.storeArtifact({
+      kind,
+      id,
+      caption: caption ?? prev?.caption,
+      rev,
+      file: { name: path.basename(read.resolvedPath), mimeType, size: read.data.length },
+      diagnostics: [],
+      updatedAt: Date.now(),
+    });
+  }
 
-    this.artifacts.set(key, entry);
-    this.updatedAt = now;
+  /** Record a failed revision: the last good one stays shown, with the failure beside it. */
+  private failArtifact(
+    id: string,
+    rev: number,
+    diagnostics: ArtifactDiagnostic[],
+    caption?: string,
+    kind?: SourceArtifactKind,
+  ): SubmitArtifactResult {
+    const prev = this.artifacts.get(id);
+    if (!prev && !kind) return { ok: false, rev, diagnostics };
+    const updatedAt = Date.now();
+    const entry: ArtifactEntry = prev
+      ? { ...prev, caption: caption ?? prev.caption, error: { rev, diagnostics }, updatedAt }
+      : {
+          kind: kind ?? "diagram",
+          id,
+          caption,
+          rev,
+          diagnostics,
+          error: { rev, diagnostics },
+          updatedAt,
+        };
+    this.storeArtifact(entry);
+    return { ok: false, rev, diagnostics };
+  }
+
+  /** Keep, persist, and broadcast a successful revision. */
+  private storeArtifact(entry: ArtifactEntry): SubmitArtifactResult {
+    this.artifacts.set(entry.id, entry);
+    this.updatedAt = entry.updatedAt;
     try {
       if (!this.disposed) writeArtifact(this.id, entry);
     } catch {
       // Non-fatal persistence error.
     }
     this.emit({ type: "artifact.upsert", sessionId: this.id, artifact: entry });
-
+    if (entry.error)
+      return { ok: false, rev: entry.error.rev, diagnostics: entry.error.diagnostics };
     return {
-      ok: compiled.ok,
-      rev: nextRev,
-      diagnostics: compiled.diagnostics,
-      ...(compiled.ok ? { reference: artifactReferenceTag(kind, id) } : {}),
+      ok: true,
+      kind: entry.kind,
+      rev: entry.rev,
+      diagnostics: entry.diagnostics,
+      reference: artifactReference(entry),
     };
   }
 
@@ -1783,7 +1881,9 @@ function isOwnMcpToolCall(req: AgentPermissionPrompt): boolean {
   if (req.kind === "execute" || req.kind === "edit" || req.kind === "delete") {
     return false;
   }
-  return /(?:^|[\s_:./-])(draw_diagram|get_guide)(?:$|[\s_:./-])/i.test(req.title);
+  return /(?:^|[\s_:./-])(submit_artifact_source|submit_artifact_file|get_guide)(?:$|[\s_:./-])/i.test(
+    req.title,
+  );
 }
 
 /** Whether a prompt invokes the slash command `name`, with or without arguments. */

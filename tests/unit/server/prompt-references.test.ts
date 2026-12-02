@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ArtifactEntry, PromptReference } from "../../../src/protocol/ws-ui.ts";
-import { artifactKey, compileArtifact } from "../../../src/server/artifacts.ts";
+import { compileArtifact } from "../../../src/server/artifacts.ts";
 import { formatPromptWithReferences } from "../../../src/server/prompt-references.ts";
 
 function makeDiagramArtifacts(): Map<string, ArtifactEntry> {
@@ -29,7 +29,7 @@ function makeDiagramArtifacts(): Map<string, ArtifactEntry> {
     diagnostics: [],
     updatedAt: Date.now(),
   };
-  return new Map([[artifactKey("diagram", "request-flow"), entry]]);
+  return new Map([["request-flow", entry]]);
 }
 
 describe("formatPromptWithReferences", () => {

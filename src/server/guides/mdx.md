@@ -1,6 +1,6 @@
 ---
 title: MDX Response Components
-summary: Syntax details for MDX components, file links, and in-session links in replies.
+summary: Syntax details for MDX components, artifacts, file links, and in-session links in replies.
 ---
 
 # MDX in BotDepot
@@ -10,6 +10,7 @@ Replies render as GitHub Flavored Markdown plus the MDX components below. Keep g
 ## Components
 
 - `<Diagram id="..." />` — on its own line with blank lines around it. Steps, `build`, and `caption` are in guide `diagram`.
+- Artifacts — after submitting a file as an artifact, `![caption](artifact:<id>)` on its own line shows it: an image inline, a video or audio file with a player, a PDF, an HTML page, or another file as a card that opens or downloads it. An HTML page, such as a mockup or proof of concept, opens in its own tab, sandboxed: it runs its scripts and loads from `https:` CDNs, but must be one file, since relative links to other files do not load, and has no `localStorage` or cookies. `[text](artifact:<id>)` links to it inside a sentence. The reply shows the copy kept when the file was submitted; resubmitting the `id` updates it in every reply. `![caption](artifact:<id>)` also shows a diagram, without steps.
 - `<Excerpt path lines highlight caption />` — `path` is relative to the session directory or absolute; `lines` and `highlight` take `N` or `N-M`; `caption` is optional. The excerpt is read from the session's host and opens the full file in the viewer.
 - `<FileTree>` — put a blank line after `<FileTree>` and before `</FileTree>`. A trailing `/` or a nested list marks a directory, `**name**` highlights an entry, `...` marks omitted entries, and words after the name become a comment:
   ```mdx

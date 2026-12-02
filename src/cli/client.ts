@@ -4,6 +4,7 @@ import {
   connectionFromServerConfig,
   parseConnection,
 } from "../protocol/connect.ts";
+import type { SubmitArtifactRequest } from "../protocol/rest-api.ts";
 import { discoverServerConfig } from "../shared/paths.ts";
 import { pinnedHttpsRequest } from "./tls-client.ts";
 
@@ -13,11 +14,6 @@ export interface ClientOptions {
   sessionId?: string;
   connect?: string;
   auth?: string;
-}
-
-export interface SubmitArtifactInput {
-  source: string;
-  caption?: string;
 }
 
 export class ServerClient {
@@ -100,16 +96,12 @@ export class ServerClient {
     return data as T;
   }
 
-  async submitArtifact<T = unknown>(
-    kind: string,
-    id: string,
-    input: SubmitArtifactInput,
-  ): Promise<T> {
+  async submitArtifact<T = unknown>(id: string, request: SubmitArtifactRequest): Promise<T> {
     if (!this.sessionId) {
       throw new Error("Missing session ID (pass --session <id> or set BOTDEPOT_SESSION_ID).");
     }
-    const pathname = `/api/sessions/${encodeURIComponent(this.sessionId)}/artifacts/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`;
-    return this.request<T>("PUT", pathname, input);
+    const pathname = `/api/sessions/${encodeURIComponent(this.sessionId)}/artifacts/${encodeURIComponent(id)}`;
+    return this.request<T>("PUT", pathname, request);
   }
 
   async getGuide<T = unknown>(topic?: string): Promise<T> {

@@ -5,5 +5,5 @@ Use a diagram whenever the user asks to illustrate, visualize, sketch, map out, 
 MDX components are available; use your judgment: `<Excerpt path="src/a.ts" lines="10-40" highlight="22-25" />` (file excerpt), `<FileTree>` (directory layout from a bullet list), `<Columns>` + `<Panel label="...">` (side by side), `> [!NOTE]` / `[!TIP]` / `[!IMPORTANT]` / `[!WARNING]` / `[!CAUTION]` (alerts), `<Icon name="..." />` (Lucide icon), `$x^2$` / `$$` blocks (TeX math). Guide `mdx` has syntax details and in-session `#heading` / `#diagram--element` links.
 If the user asks how BotDepot itself works (UI, shortcuts, settings, sessions, CLI), read guide `manual` first; it also documents `#ui:<spot>` links that highlight parts of the interface.
 {{tools}}
-To display a submitted diagram in your reply, place `<Diagram id="..." />` (optionally with `<Step focus="...">...</Step>` children) on its own line.
+Each submit returns a reference; put it on its own line in your reply. A diagram's `<Diagram id="..." />` can take `<Step focus="...">...</Step>` children; a file shows as `![caption](artifact:<id>)`.
 [End BotDepot UI Context]

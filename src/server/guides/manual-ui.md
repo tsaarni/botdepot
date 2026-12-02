@@ -56,7 +56,7 @@ Click the [BotDepot button](#ui:brand-button) to open the Start screen (`/`):
 The [timeline](#ui:timeline) renders turns in order:
 
 - **User prompts** appear as neutral raised bubbles aligned to the right edge of the frame. Hovering a prompt or reply reveals its timestamp and Copy button (and Rewind on replies when supported by the agent).
-- **Assistant replies** stream as Markdown + MDX, supporting syntax-highlighted code blocks, diffs, `<Diagram>` with interactive `<Step>` walkthroughs, `<Excerpt>` inline file snippets, `<FileTree>`, `<Columns>`, and GitHub alerts.
+- **Assistant replies** stream as Markdown + MDX, supporting syntax-highlighted code blocks, diffs, `<Diagram>` with interactive `<Step>` walkthroughs, artifacts (images, videos, audio, and files the agent submitted), `<Excerpt>` inline file snippets, `<FileTree>`, `<Columns>`, and GitHub alerts.
 - **Quoting** — select text in the timeline or click a diagram element to quote it as a reference chip in the prompt.
 - **Permissions & elicitations** — appear inline as interactive cards when an agent requests tool approval or structured input. When an agent offers an "always" approval option, a scope selector lets you remember it for **this session**, **this workspace**, or **every workspace**.
 

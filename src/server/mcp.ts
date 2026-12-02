@@ -4,12 +4,48 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
 import type { SubmitArtifactResult } from "../protocol/rest-api.ts";
+import type { SourceArtifactKind } from "../protocol/ws-ui.ts";
 import { getGuide, listGuides, type ManualRuntimeContext } from "./guides.ts";
 
 export interface McpSessionTarget {
   id: string;
-  submitArtifact(kind: string, id: string, source: string, caption?: string): SubmitArtifactResult;
+  submitSource(
+    kind: SourceArtifactKind,
+    id: string,
+    source: string,
+    caption?: string,
+  ): SubmitArtifactResult;
+  submitFile(id: string, path: string, caption?: string): Promise<SubmitArtifactResult>;
 }
+
+/** The tool result for a submit: the result as JSON, flagged as an error when it failed. */
+function submitResult(result: SubmitArtifactResult) {
+  return {
+    ...(result.ok ? {} : { isError: true }),
+    content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }],
+  };
+}
+
+const noSession = {
+  isError: true,
+  content: [
+    {
+      type: "text" as const,
+      text: "Missing or unknown BotDepot session (X-Botdepot-Session header).",
+    },
+  ],
+};
+
+const idSchema = z
+  .string()
+  .min(1)
+  .describe(
+    "Short kebab-case identifier, unique in the session (e.g. 'request-flow'). Reusing an id updates that artifact in every reply that shows it.",
+  );
+const captionSchema = z
+  .string()
+  .optional()
+  .describe("Optional short caption shown below the artifact.");
 
 export function createBotdepotMcpServer(
   session: McpSessionTarget | undefined,
@@ -66,44 +102,39 @@ export function createBotdepotMcpServer(
   );
 
   server.registerTool(
-    "draw_diagram",
+    "submit_artifact_source",
     {
-      title: "Draw Diagram",
+      title: "Submit Artifact Source",
       description:
-        'Submit or update a structured diagram artifact for the current BotDepot session. Call get_guide({ topic: \'diagram\' }) first for the `(d) => { ... }` builder API. After ok=true, embed `<Diagram id="..." />` (optionally with `<Step focus="...">...</Step>` children) on its own line in your reply.',
+        "Submit or update an artifact that the server compiles from source text. Kind 'diagram' takes a `(d) => { ... }` draw function: call get_guide({ topic: 'diagram' }) first. When ok is true, put the returned `reference` on its own line in your reply; for a diagram it can take `<Step>` children.",
       inputSchema: {
-        id: z
-          .string()
-          .min(1)
-          .describe(
-            "Short kebab-case identifier, unique in the session (e.g. 'request-flow'). Reusing an id updates that diagram in place.",
-          ),
-        source: z
-          .string()
-          .describe(
-            "JavaScript draw function `(d) => { ... }` using the BotDepot diagram builder API.",
-          ),
-        caption: z.string().optional().describe("Optional short caption shown below the diagram."),
+        id: idSchema,
+        kind: z.enum(["diagram"]).describe("What the source is."),
+        source: z.string().describe("The source text, such as a diagram's draw function."),
+        caption: captionSchema,
       },
     },
-    async ({ id, source, caption }) => {
-      if (!session) {
-        return {
-          isError: true,
-          content: [
-            {
-              type: "text",
-              text: "Missing or unknown BotDepot session (X-Botdepot-Session header).",
-            },
-          ],
-        };
-      }
-      const result = session.submitArtifact("diagram", id.trim(), source, caption);
-      return {
-        ...(result.ok ? {} : { isError: true }),
-        content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
-      };
+    async ({ id, kind, source, caption }) =>
+      session ? submitResult(session.submitSource(kind, id.trim(), source, caption)) : noSession,
+  );
+
+  server.registerTool(
+    "submit_artifact_file",
+    {
+      title: "Submit Artifact File",
+      description:
+        "Submit or update an artifact from a file in the workspace, such as a screenshot, video, audio, PDF, or single-file HTML mockup. The server stores a copy and detects its kind from the content. When ok is true, put the returned `reference` on its own line in your reply.",
+      inputSchema: {
+        id: idSchema,
+        path: z
+          .string()
+          .min(1)
+          .describe("File path, relative to the session's directory or absolute. At most 10 MB."),
+        caption: captionSchema,
+      },
     },
+    async ({ id, path, caption }) =>
+      session ? submitResult(await session.submitFile(id.trim(), path, caption)) : noSession,
   );
 
   return server;

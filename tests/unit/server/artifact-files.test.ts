@@ -1,0 +1,155 @@
+/** Unit tests for file artifacts: submitting by path, replacing, failures, storage, and served headers. */
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, before, describe, it } from "node:test";
+import type { ArtifactEntry } from "../../../src/protocol/ws-ui.ts";
+import { artifactReference } from "../../../src/server/artifacts.ts";
+import { LocalFileProvider } from "../../../src/server/local-file-provider.ts";
+import { artifactDataHeaders } from "../../../src/server/server.ts";
+import { Session } from "../../../src/server/session.ts";
+import { artifactsDir, loadSessionArtifacts, readArtifactData } from "../../../src/server/store.ts";
+
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+const DRAW = `(d) => { d.box("A") }`;
+
+describe("file artifacts", () => {
+  let prevStateDir: string | undefined;
+  let stateDir = "";
+  let workspace = "";
+
+  before(() => {
+    prevStateDir = process.env.BOTDEPOT_STATE_DIR;
+    stateDir = mkdtempSync(path.join(os.tmpdir(), "botdepot-artifact-state-"));
+    workspace = mkdtempSync(path.join(os.tmpdir(), "botdepot-artifact-ws-"));
+    process.env.BOTDEPOT_STATE_DIR = stateDir;
+    writeFileSync(path.join(workspace, "shot.png"), PNG);
+    writeFileSync(path.join(workspace, "page.html"), "<!doctype html><script>alert(1)</script>");
+    writeFileSync(path.join(workspace, "empty.png"), "");
+  });
+
+  after(() => {
+    if (prevStateDir === undefined) delete process.env.BOTDEPOT_STATE_DIR;
+    else process.env.BOTDEPOT_STATE_DIR = prevStateDir;
+    rmSync(stateDir, { recursive: true, force: true });
+    rmSync(workspace, { recursive: true, force: true });
+  });
+
+  /** A session that reads files from `workspace`, as a launched agent's session does. */
+  function makeSession(id: string, upserts: ArtifactEntry[] = []): Session {
+    const session = new Session({
+      id,
+      cwd: workspace,
+      command: "agent",
+      args: [],
+      emit: (msg) => {
+        if (msg.type === "artifact.upsert") upserts.push(msg.artifact);
+      },
+    });
+    // `launch()` sets this provider; tests read the workspace without starting an agent.
+    (session as unknown as { localFiles: LocalFileProvider }).localFiles = new LocalFileProvider(
+      workspace,
+    );
+    return session;
+  }
+
+  it("stores a copy of a submitted file with its detected kind and returns a Markdown image", async () => {
+    const upserts: ArtifactEntry[] = [];
+    const session = makeSession("files-1", upserts);
+    const result = await session.submitFile("shot", "shot.png", "The shot");
+    assert.deepEqual(result, {
+      ok: true,
+      kind: "image",
+      rev: 1,
+      diagnostics: [],
+      reference: "![The shot](artifact:shot)",
+    });
+    assert.deepEqual(upserts[0]?.file, {
+      name: "shot.png",
+      mimeType: "image/png",
+      size: PNG.length,
+    });
+    assert.deepEqual(readArtifactData("files-1", "shot"), PNG);
+    assert.equal(loadSessionArtifacts("files-1")[0]?.kind, "image");
+  });
+
+  it("changes kind when an id is resubmitted as another kind, and drops the stored copy", async () => {
+    const session = makeSession("files-2");
+    await session.submitFile("thing", "shot.png");
+    const asDiagram = session.submitSource("diagram", "thing", DRAW);
+    assert.equal(asDiagram.ok, true);
+    assert.equal(asDiagram.kind, "diagram");
+    assert.equal(asDiagram.rev, 2);
+    assert.equal(readArtifactData("files-2", "thing"), null);
+    const asFile = await session.submitFile("thing", "page.html");
+    assert.equal(asFile.kind, "html");
+    assert.equal(asFile.reference, "[page.html](artifact:thing)");
+  });
+
+  it("keeps the last good revision when a file cannot be read", async () => {
+    const session = makeSession("files-3");
+    await session.submitFile("shot", "shot.png");
+    const missing = await session.submitFile("shot", "missing.png");
+    assert.equal(missing.ok, false);
+    assert.equal(missing.rev, 2);
+    assert.equal(missing.diagnostics[0]?.code, "FILE_UNREADABLE");
+    const empty = await session.submitFile("shot", "empty.png");
+    assert.equal(empty.diagnostics[0]?.code, "FILE_EMPTY");
+    const entry = session.getArtifact("shot");
+    assert.equal(entry?.rev, 1);
+    assert.equal(entry?.file?.name, "shot.png");
+    assert.equal(entry?.error?.rev, 3);
+  });
+
+  it("rejects ids that are not short names", async () => {
+    const session = makeSession("files-4");
+    for (const id of ["../x", "a/b", "", "-x"]) {
+      const result = await session.submitFile(id, "shot.png");
+      assert.equal(result.diagnostics[0]?.code, "INVALID_ID", id);
+    }
+  });
+
+  it("loads the newest entry when one id has entries under two file names", () => {
+    const dir = artifactsDir("files-5");
+    const base = { kind: "diagram" as const, id: "flow", diagnostics: [] };
+    const session = makeSession("files-5");
+    session.submitSource("diagram", "flow", DRAW);
+    writeFileSync(
+      path.join(dir, "diagram-flow.json"),
+      JSON.stringify({ ...base, rev: 9, updatedAt: 1 }),
+    );
+    const loaded = loadSessionArtifacts("files-5");
+    assert.equal(loaded.length, 1);
+    assert.equal(loaded[0]?.rev, 1);
+  });
+
+  it("references each kind with the Markdown a reply uses", () => {
+    const file = { name: "r.pdf", mimeType: "application/pdf", size: 1 };
+    assert.equal(artifactReference({ kind: "diagram", id: "flow" }), '<Diagram id="flow" />');
+    assert.equal(artifactReference({ kind: "video", id: "demo" }), "![demo](artifact:demo)");
+    assert.equal(artifactReference({ kind: "pdf", id: "r", file }), "[r.pdf](artifact:r)");
+  });
+
+  it("serves media inline and other files as downloads, always sandboxed", () => {
+    const png = artifactDataHeaders("image", { name: "a.png", mimeType: "image/png", size: 1 });
+    assert.match(png["content-disposition"] ?? "", /^inline;/);
+    const html = artifactDataHeaders("file", {
+      name: 'x".html',
+      mimeType: "application/octet-stream",
+      size: 1,
+    });
+    assert.equal(html["content-disposition"], 'attachment; filename="x_.html"');
+    assert.equal(html["content-type"], "application/octet-stream");
+    assert.match(html["content-security-policy"] ?? "", /sandbox/);
+    assert.equal(html["x-content-type-options"], "nosniff");
+  });
+
+  it("opens an HTML page sandboxed: scripts run, but never with BotDepot's origin", () => {
+    const page = artifactDataHeaders("html", { name: "m.html", mimeType: "text/html", size: 1 });
+    const csp = page["content-security-policy"] ?? "";
+    assert.match(page["content-disposition"] ?? "", /^inline;/);
+    assert.match(csp, /sandbox allow-scripts/);
+    assert.doesNotMatch(csp, /allow-same-origin/);
+  });
+});

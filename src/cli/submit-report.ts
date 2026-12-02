@@ -2,11 +2,11 @@
 import type { SubmitArtifactResult } from "../protocol/rest-api.ts";
 
 /** The submit result as lines an agent reads in its shell output: status, diagnostics, reference. */
-export function submitReport(kind: string, id: string, result: SubmitArtifactResult): string {
+export function submitReport(id: string, result: SubmitArtifactResult): string {
   const lines = [
     result.ok
-      ? `Submitted ${kind} "${id}" revision ${result.rev}.`
-      : `Failed ${kind} "${id}" revision ${result.rev}. Fix the errors and submit again with the same id.`,
+      ? `Submitted ${result.kind ?? "artifact"} "${id}" revision ${result.rev}.`
+      : `Failed artifact "${id}" revision ${result.rev}. Fix the errors and submit again with the same id.`,
   ];
   if (result.diagnostics.length > 0) {
     lines.push("", "diagnostics:");

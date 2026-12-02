@@ -35,14 +35,19 @@ test("the orientation names MCP tools or botdepot commands, and the guides name 
   assert.match(cli, /manual/);
   assert.match(mcp, /#ui:<spot>/);
   assert.match(cli, /#ui:<spot>/);
-  assert.match(mcp, /draw_diagram/);
+  assert.match(mcp, /submit_artifact_source/);
+  assert.match(mcp, /submit_artifact_file/);
   assert.doesNotMatch(mcp, /botdepot submit/);
-  assert.match(cli, /botdepot submit diagram <id>/);
+  assert.match(cli, /botdepot submit <id> --kind diagram/);
+  assert.match(cli, /botdepot submit <id> <path>/);
   assert.match(cli, /botdepot guide diagram/);
-  assert.doesNotMatch(cli, /draw_diagram|get_guide/);
+  assert.doesNotMatch(cli, /submit_artifact|get_guide/);
   for (const { topic, summary } of listGuides()) {
     const guide = getGuide(topic);
     assert.ok(guide);
-    assert.doesNotMatch(`${summary}\n${guide.content}`, /draw_diagram|get_guide|botdepot submit/);
+    assert.doesNotMatch(
+      `${summary}\n${guide.content}`,
+      /submit_artifact|get_guide|botdepot submit/,
+    );
   }
 });

@@ -197,7 +197,7 @@ All ACP protocol logic lives on the server using `@agentclientprotocol/sdk/unsta
 - **Permission prompts**: Handle incoming `session/request_permission` RPC requests by auto-approving calls to our own dynamic MCP server, and otherwise parking a Promise on the server, pushing a permission request event to connected UI clients, and resolving the RPC response when the user chooses Allow / Reject / Always Allow. When the agent offers places to remember an "always" answer (`PermissionRequest.scopes`: `session`, `workspace`, `user`; Kiro's `_meta.kiro.consent.scopes`), the card shows a "Remember “always” for" choice and `permission.respond` carries the `scope`, which the extension sends back (Kiro: `_meta.kiro.consent.scope`). A tool call the agent's own reviewer approved (Kiro's Approve for me) is marked `autoApproved` and shows a shield-check icon with an "Approved for you" label. (Phase 4 adds a configurable auto-approval policy engine—e.g., CEL expressions over `toolCall.kind`, `title`, `rawInput`, and `cwd`.)
 - **Persistence**: Save each session in its own directory under `$XDG_STATE_HOME/botdepot/sessions/<sessionId>/`:
   - `session.jsonl` — append-only, flat, ACP-aligned JSONL log (no per-token streaming chunks). Live-only ACP events (`available_commands_update`, `current_mode_update`, etc.) are not persisted; config option values are kept only as their latest `config` record, for continuing the session.
-  - `artifacts/<kind>-<id>.json` — one file per compiled artifact.
+  - `artifacts/<id>.json` — one file per artifact, and `artifacts/<id>.data` — the stored copy of a file artifact.
   - Refreshing the browser or revisiting `/s/<sessionId>` after the agent exits replays `session.jsonl` and loads its artifacts.
 
 #### `session.jsonl` Record Types
@@ -247,8 +247,8 @@ CLI agents stream plain Markdown by default, and can emit MDX components (`<Diag
 
 - A Zod-validated `AppConfig` (`src/server/config.ts`, loaded from `<configDir>/config.yaml`) controls global policy such as `orientation.enabled` (default `true`) and `tools` (`mcp` or `cli`, default `mcp`; see [Per-Session Artifact Registry](#5-per-session-artifact-registry)). The settings page edits it, and the schema's doc comments describe each field.
 - Prompts BotDepot sends to agents are Markdown files, `src/server/prompts/<name>.md`, kept out of code so they read as sent. `renderPrompt(name, slots)` (`src/server/prompts.ts`) fills each `{{slot}}` with a value the code supplies and throws on a slot without one; there are no includes or conditionals, so when a prompt varies, the code picks the file that fills a slot. The files are read once at startup, and the server build copies them to `dist/prompts/`.
-- `orientationPrompt(tools)` renders `orientation.md` with `{{tools}}` filled from `orientation-tools-mcp.md` or `orientation-tools-cli.md`, giving one of two texts: the `mcp` one names `get_guide` and `draw_diagram`; the `cli` one names `botdepot guide` and `botdepot submit` for the agent's shell tool. The orientation is the only place that names them: the guides describe operations ("submit the diagram with an `id`…"), so one guide text serves both channels without templating. The orientation also lists the MDX components (`<Excerpt>`, `<FileTree>`, `<Columns>`, alerts, `<Icon>`) in one neutral line, without saying when to use them, because agents rarely fetch a guide before writing a reply; guide `mdx` holds the syntax details and links.
-- The dynamic MCP server (`src/server/mcp.ts`) exposes the `mcp` orientation via MCP `InitializeResult.instructions` (when enabled) alongside self-describing tool schemas (`draw_diagram`, `get_guide`).
+- `orientationPrompt(tools)` renders `orientation.md` with `{{tools}}` filled from `orientation-tools-mcp.md` or `orientation-tools-cli.md`, giving one of two texts: the `mcp` one names `get_guide`, `submit_artifact_source`, and `submit_artifact_file`; the `cli` one names `botdepot guide` and `botdepot submit` for the agent's shell tool. The orientation is the only place that names them: the guides describe operations ("submit the diagram with an `id`…"), so one guide text serves both channels without templating. The orientation also lists the MDX components (`<Excerpt>`, `<FileTree>`, `<Columns>`, alerts, `<Icon>`) in one neutral line, without saying when to use them, because agents rarely fetch a guide before writing a reply; guide `mdx` holds the syntax details and links.
+- The dynamic MCP server (`src/server/mcp.ts`) exposes the `mcp` orientation via MCP `InitializeResult.instructions` (when enabled) alongside self-describing tool schemas (`get_guide`, `submit_artifact_source`, `submit_artifact_file`).
 - The agent's extension (see Agent extensions above) sets how the orientation is delivered:
   - In `_meta` (`AgentHooks.orientationMeta(prompt, "new" | "load")`): the adapter adds it to `session/new`, and to `session/load` and `session/resume` when the hook returns one for `"load"` (merged with `reopenMeta`). The orientation then never enters the conversation.
     - **Native system-prompt append (`antigravity`)**: when `agentCapabilities._meta.antigravity.systemPrompt.append === true`, `session/new` sends `_meta.antigravity.systemPrompt.append` directly (verified live on `agy acp`: zero extra LLM turn, zero `/slash` command conflict).
@@ -257,30 +257,37 @@ CLI agents stream plain Markdown by default, and can emit MDX components (`<Diag
 
 ### 5. Per-Session Artifact Registry
 
-Compiled visual artifacts—starting with `yapparatus` diagrams and extensible to future server-compiled types (charts, structured tables, interactive widgets, etc.)—are stored in a session-scoped registry keyed by `(kind, id)`, rather than as one-off static blobs inside a single message:
+Artifacts are what an agent shows in replies beyond prose: diagrams it compiles from source, and files it submits, such as screenshots, recordings, and PDFs. They live in a session-scoped registry keyed by `id`, rather than as one-off blobs inside a single message:
 
 ```ts
+type ArtifactKind = "diagram" | "image" | "video" | "audio" | "pdf" | "html" | "file";
+
 interface ArtifactEntry {
-  kind: "diagram" | string;
+  kind: ArtifactKind;
   id: string;
   caption?: string;
   rev: number;
-  source: string;
-  compiled?: unknown; // e.g. CompiledDiagram (SVG data, diagnostics); preserved on failed edits
+  source?: string; // source kinds: the submitted text
+  compiled?: unknown; // e.g. CompiledDiagram; preserved on failed edits
+  file?: { name: string; mimeType: string; size: number }; // file kinds: the stored copy
   diagnostics: Diagnostic[];
   error?: { rev: number; diagnostics: Diagnostic[] }; // set when a newer attempt fails
   updatedAt: number;
 }
 
-artifacts: Map<string, ArtifactEntry> // key: `${kind}:${id}`, e.g. "diagram:request-flow"
+artifacts: Map<string, ArtifactEntry> // key: id, unique across kinds, e.g. "request-flow"
 ```
 
-- **Reference-by-ID in chat**: The agent writes normal Markdown/MDX chat responses containing references like `<Diagram id="request-flow" />`. React resolves each reference from the session's artifact registry and renders it in place.
+- **The kind says what an artifact is, not how it arrived**: a source kind (`diagram`, later charts or tables) is compiled from text the agent sends with its `kind`; a file kind is detected from the content of a file the agent names by path (`src/server/file-kind.ts`: magic bytes for PNG, JPEG, GIF, WebP, AVIF, MP4, QuickTime, WebM, MP3, WAV, OGG, FLAC, PDF; a document whose first element is `<svg`; one that starts with `<!doctype html` or `<html` is `html`; anything else is `file`). The extension plays no part, so a misnamed file gets its real kind. Resubmitting an id may change its kind. Ids are short names (`[A-Za-z0-9][A-Za-z0-9._-]{0,79}`), because they also name the files on disk.
+- **Submitting by path**: `Session.submitFile(id, path)` reads the file through the session's file provider, so it works the same for a launched agent (server file system) and an attached one (`/ws/host` on the agent's machine), and the agent never sends file bytes itself. Files are limited to 10 MB. A file that cannot be read, or is empty, fails the submit and keeps the last good revision, as a failed compile does.
+- **One revision on screen**: as with diagrams, resubmitting an id updates it in every reply that shows it, so only the latest copy is stored. The data URL carries the revision (`/api/sessions/:sessionId/artifacts/:id/data?rev=N`) so caches never show an older copy.
+- **Serving files safely**: the data route sends the detected MIME type with `nosniff` and the sandbox CSP of the raw-file route. Images, media, and PDFs display inline under a CSP that runs nothing; kind `file` downloads (`content-disposition: attachment`). An `html` artifact, such as a mockup, opens in its own tab, where BotDepot's styles cannot reach it, under `sandbox allow-scripts allow-forms allow-modals allow-popups` with `default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https:`: its scripts run and CDN resources load, but without `allow-same-origin` the page has an opaque origin, so its requests carry `Origin: null` and `Sec-Fetch-Site: cross-site`, which `isAllowedOriginFor` and the same-origin checks on `/ws/ui` and the raw routes refuse. It cannot reach the UI WebSocket or read workspace files. It must be one file (relative links to sibling files do not load) and has no `localStorage` or cookies. SVG shows only through `<img>`, where its scripts do not run.
+- **Reference-by-ID in chat**: The agent writes normal Markdown/MDX chat responses containing references. Files use standard Markdown: `![caption](artifact:<id>)` on its own line shows an image, a video or audio player, or a card that opens or downloads a PDF, HTML page, or other file; `[text](artifact:<id>)` links to the stored copy. `<Diagram id="request-flow" />` stays for diagrams because it takes `<Step>` children; `![caption](artifact:<id>)` also shows a diagram, without steps. Each successful submit returns the reference to use. React resolves each reference from the session's artifact registry and renders it in place (`ProseImage`, `ProseLink`, and `DiagramSlot` in `src/web/mdx-renderer.tsx`); a paragraph that holds only an artifact image yields to the block it shows.
 - **The id names the figure**: A figure's card holds only the drawing (with its legend, steps, and diagnostics). Above it on the page ground sits the id read as a title in the UI font (`request-flow` → `Request flow`, `figureTitle` in `src/web/figure-title.ts`), and below it the caption in muted text within the text column's width, so a figure does not read as another tool widget. An agent gives no separate title, and prose names a figure by it. The `diagram` guide asks for a short id unique in the session, because resubmitting an id replaces that figure in every reply that references it: that is how an agent changes a figure later, without placing the reference again (allowed, but it shows the figure twice), and a new figure takes a new id. The title row names the revision only from 2 on (`Revision 3`), and a failed newer attempt as `Revision 4 failed` with a warning icon while the working revision stays on screen.
-- **In-place redrawing without full-page re-renders**: Artifacts live in a per-key React store (`useSyncExternalStore` keyed by `${kind}:${id}`), separate from the timeline array. When a new revision arrives under the same `id`, **only** that `<Diagram id="request-flow" />` re-renders in place.
+- **In-place redrawing without full-page re-renders**: Artifacts live in a per-id React store (`useSyncExternalStore` keyed by `id`), separate from the timeline array. When a new revision arrives under the same `id`, **only** that `<Diagram id="request-flow" />` re-renders in place.
 - **No blanking on broken attempts**: If a newer attempt fails (`ok: false`), `compiled` stays untouched and `error` records the failed revision's diagnostics. The UI keeps showing the working diagram dimmed with the new diagnostics beneath it (matching `yapparatus`'s `lastValid` behavior).
-- **Per-artifact disk storage**: Each artifact is persisted in its own file under `$XDG_STATE_HOME/botdepot/sessions/<sessionId>/artifacts/<kind>-<id>.json`. This keeps `session.jsonl` purely append-only and compact even in long chats.
-- **Unified REST API**: All submission paths `PUT` to `/api/sessions/:sessionId/artifacts/:kind/:id` (e.g., `/api/sessions/:sessionId/artifacts/diagram/request-flow`), which compiles the source on the server, stores the revision in the session registry, broadcasts an update to `/ws/ui`, and returns synchronous `{ ok, rev, diagnostics, ... }` feedback so the agent can fix errors and re-submit.
+- **Per-artifact disk storage**: Each artifact is persisted in its own file under `$XDG_STATE_HOME/botdepot/sessions/<sessionId>/artifacts/<id>.json`, with a file kind's copy beside it as `<id>.data`. This keeps `session.jsonl` purely append-only and compact even in long chats. Loading keeps the newest entry when one id was saved under two file names (sessions from before artifacts were keyed by id named them `<kind>-<id>.json`). Copying a session copies both.
+- **Unified REST API**: All submission paths `PUT` to `/api/sessions/:sessionId/artifacts/:id` with `{ kind, source, caption? }` or `{ path, caption? }` (`SubmitArtifactRequest`). The server compiles the source or reads and detects the file, stores the revision in the session registry, broadcasts an update to `/ws/ui`, and returns synchronous `{ ok, kind, rev, diagnostics, reference }` feedback so the agent can fix errors and re-submit.
 - **Primary submission channel — Server-Side MCP (`POST /api/mcp`) + Zero-Config `session/new` Attachment**:
   - All MCP logic (`initialize`, `tools/list`, `tools/call`, schemas, validation) lives on the **server** at a fixed endpoint `POST /api/mcp`, scoped to a session via the `X-Botdepot-Session: <sessionId>` header (and authenticated with `Authorization: Bearer <token>`).
   - This single server handler supports all three ACP MCP transports without duplicating tool logic:
@@ -288,14 +295,13 @@ artifacts: Map<string, ArtifactEntry> // key: `${kind}:${id}`, e.g. "diagram:req
     - **Stdio (`botdepot mcp`)**: universal fallback for agents without HTTP MCP (such as `agy acp`). `botdepot mcp` is a ~30-line dumb stdio-to-HTTP bridge that reads each JSON-RPC line from `stdin`, `POST`s it verbatim to `/api/mcp`, and writes the JSON-RPC response line to `stdout`.
     - **In-band MCP-over-ACP (`type: "acp"`)**: future support can invoke the exact same server-side MCP handler in memory.
   - Exposes typed, self-describing tools so the agent automatically knows what it can submit without shell-quoting TypeScript or cluttering user prompts:
-    - `draw_diagram({ id, source, caption? })`: compiles and stores the diagram artifact (backing the same internal handler as `PUT /api/sessions/:sessionId/artifacts/diagram/:id`) and returns synchronous compiler errors/warnings + `<Diagram id="..." />` reference.
+    - `submit_artifact_source({ id, kind, source, caption? })` and `submit_artifact_file({ id, path, caption? })`: the two shapes of the same `PUT` route, split by input so each tool has a fixed schema with required fields; a tool that took either `source` or `path` would leave the rule to its description. A new source kind adds a `kind` value, not a tool. Both return the result with its reference.
     - `get_guide({ topic? })`: calls the same internal handler as `GET /api/guides/:topic` (or `GET /api/guides` to list topics) and returns concise syntax and manual guides on demand (`diagram`, which points to `diagram-sequences`, `diagram-structures`, and `diagram-trees` for those forms; `mdx`; and `manual`, which points to `manual-ui`, `manual-shortcuts`, and `manual-settings`). Each guide is a Markdown file, `src/server/guides/<topic>.md`, whose file name is its topic and whose `---` frontmatter holds `title` and `summary` (one `key: value` per line). `src/server/guides.ts` reads the directory beside it once at startup and strips the frontmatter before serving; the server build copies the files to `dist/guides/` beside `dist/server.js`. Adding a guide is adding a file. When `manual` is requested (over MCP or `GET /api/guides/manual` with `x-botdepot-session`), the server appends a live non-secret summary of listener mode, `~`-shortened config and state directories, launch config, and the active session's `AgentFeatures`. Manual replies can also link to `#ui:<spot>` landmarks registered in `src/shared/ui-spots.ts`; `UiSpotlightProvider` (`src/web/ui-spotlight.tsx`) outlines the landmark on hover/focus without opening collapsed chrome, and flashes/reveals it on click.
-    - Future artifact kinds add their own typed tools (e.g., `submit_chart`) or a generic `submit_artifact` tool backed by the same endpoint.
   - Because our server handles `session/request_permission`, it safely auto-approves calls belonging to its own `botdepot` MCP server.
 - **Shell channel — CLI subcommands (`config.yaml` `tools: cli`)**:
-  - For agents without MCP (Kiro can have MCP turned off by enterprise policy), one server-wide setting, `tools: cli`, replaces the MCP channel. It is global so the server never has to recognize the agent: `Session` attaches no `mcpServers` and sends the `cli` orientation, which tells the agent to run `botdepot guide <topic>` and `botdepot submit diagram <id> [--caption "…"] <<'EOF'` with its shell tool. The settings page offers it as a two-way choice; a change applies to new sessions. An agent reopened after the setting changed may still remember the other channel's tools from its earlier turns.
+  - For agents without MCP (Kiro can have MCP turned off by enterprise policy), one server-wide setting, `tools: cli`, replaces the MCP channel. It is global so the server never has to recognize the agent: `Session` attaches no `mcpServers` and sends the `cli` orientation, which tells the agent to run `botdepot guide <topic>`, `botdepot submit <id> --kind diagram [--caption "…"] <<'EOF'`, and `botdepot submit <id> <path>` with its shell tool. The CLI makes a relative path absolute against its own working directory, since the agent's shell may have left the session's directory. The settings page offers it as a two-way choice; a change applies to new sessions. An agent reopened after the setting changed may still remember the other channel's tools from its earlier turns.
   - `botdepot` must be on the agent's `PATH` (a global install, or `pnpm link --global` in development). The CLI finds the server through the variables the agent process inherits: `BOTDEPOT_SESSION_ID`, plus `BOTDEPOT_CONNECT`/`BOTDEPOT_AUTH` or `BOTDEPOT_CONFIG_DIR` from `attach`, or the server's own environment for launched agents (`serve --config-dir` sets `BOTDEPOT_CONFIG_DIR`).
-  - `botdepot submit` prints a report for the agent to read (`src/cli/submit-report.ts`): the status and revision, each diagnostic as `- <severity> <code>: <message>`, and the `<Diagram id="…" />` reference. It exits 1 when `ok` is false, so the shell tool shows the failure; warnings alone exit 0.
+  - `botdepot submit` prints a report for the agent to read (`src/cli/submit-report.ts`): the status and revision, each diagnostic as `- <severity> <code>: <message>`, and the reference. It exits 1 when `ok` is false, so the shell tool shows the failure; warnings alone exit 0.
   - Shell commands go through the agent's own permission prompts; allowing them is the user's choice in the agent's settings.
   - Both channels call the same thin client and server REST endpoint.
 
@@ -409,7 +415,7 @@ One multiplexed WebSocket serves both the sidebar (all sessions) and the current
 | `timeline.upsert` | Subscribed session | Append new timeline item or update `tool_call` / `plan` in place by `id` |
 | `timeline.delta` | Subscribed session | Live streaming text chunk for the active `agent_message` / `agent_thought` |
 | `timeline.block` | Subscribed session | One newly compiled MDX `function-body` block at `block.index` |
-| `artifact.upsert` | Subscribed session | Compiled artifact update routed directly into the per-key React `artifactStore` |
+| `artifact.upsert` | Subscribed session | Artifact update routed directly into the per-id React `artifactStore` |
 
 ## Directory Layout
 
@@ -457,7 +463,8 @@ botdepot/
     │   ├── settings-file.ts # The settings page's reads and writes of config.yaml
     │   ├── store.ts         # session.jsonl and artifact persistence
     │   ├── mdx.ts           # Per-block MDX compiler; highlight.ts is the Shiki singleton
-    │   ├── artifacts.ts     # Artifact compiler (author-function, font-measure, lucide-icons)
+    │   ├── artifacts.ts     # Artifact references and source compiler (author-function, font-measure, lucide-icons)
+    │   ├── file-kind.ts     # Detects a submitted file's artifact kind from its content
     │   ├── mcp.ts
     │   ├── guides.ts        # Loads guides/<topic>.md
     │   ├── guides/          # Agent guides as Markdown with title/summary frontmatter
@@ -468,7 +475,8 @@ botdepot/
     └── web/
         ├── main.tsx, app.tsx      # React entry and shell
         ├── use-sessions.ts        # /ws/ui client hook
-        ├── artifact-store.ts      # Per-key artifact store
+        ├── artifact-store.ts      # Per-id artifact store
+        ├── artifact-links.ts      # artifact:<id> references and data URLs
         ├── mdx-renderer.tsx       # Runs compiled blocks with the component registry
         ├── *.ts                   # Pure view logic (turns, rail-stops, dock-room, width-step, slash-commands, …)
         ├── chat/                  # Timeline, Dock, Composer, PlanBar, ToolCard, TurnRail, Sidebar, SessionCard, …
@@ -492,7 +500,7 @@ botdepot/
    - Verify with a real local ACP CLI agent.
 3. **Phase 3 — Vendored `yapparatus` Diagrams, Artifact Registry & Progressive MDX** *(Complete)*
    - Vendored `yapparatus`'s pure diagram compiler, Node VM/font/icon glue, StyleX theme tokens, and React `<Diagram>` / `<Step>` / `<Legend>` / `<Diagnostics>` components.
-   - Implemented the Per-Session Artifact Registry (`PUT /api/sessions/:id/artifacts/:kind/:id`), shared thin REST client, server-side MCP (`POST /api/mcp`) + stdio bridge (`botdepot mcp`), and globally runnable `dist/cli.js` (`attach`, `mcp`, `submit`, `guide`).
+   - Implemented the Per-Session Artifact Registry (`PUT /api/sessions/:id/artifacts/:id`), shared thin REST client, server-side MCP (`POST /api/mcp`) + stdio bridge (`botdepot mcp`), and globally runnable `dist/cli.js` (`attach`, `mcp`, `submit`, `guide`).
    - Implemented server-side `@mdx-js/mdx` compilation (`function-body`) with per-block Markdown fallback and client-side `runSync()` evaluation.
 4. **Phase 4 — Workspace Visibility, Polish & Production Lifecycle**
    - **Workspace & ACP visibility**:
@@ -516,7 +524,7 @@ botdepot/
      - Standalone `botdepot serve` *(implemented via `dist/server.js`, serving built `dist/` SPA + WS/API without Vite dev mode)*.
      - Add configurable permission auto-approval policy engine (e.g., CEL rules over `toolCall.kind`, `title`, `rawInput`, and `cwd`).
    - **Rich MDX, build hygiene & testing**:
-     - Shiki dual-theme syntax highlighting for fenced code blocks, `<Excerpt />`, `<DiffView>`, and `FileDrawer`, plus verbatim-vendored `<FileTree>`, `<Columns>` / `<Panel>`, and GitHub alert blockquotes from `yapparatus` and TeX math via `remark-math` + `temml` MathML *(implemented)*; remaining: optional `<Step>` focus validation on `draw_diagram` / MDX compile, and additional artifact kinds (e.g., `<Chart>`).
+     - Shiki dual-theme syntax highlighting for fenced code blocks, `<Excerpt />`, `<DiffView>`, and `FileDrawer`, plus verbatim-vendored `<FileTree>`, `<Columns>` / `<Panel>`, and GitHub alert blockquotes from `yapparatus` and TeX math via `remark-math` + `temml` MathML *(implemented)*; remaining: optional `<Step>` focus validation on diagram submit / MDX compile, and additional artifact kinds (e.g., `<Chart>`).
      - `"browserslist": ["defaults"]` in `package.json` keeps StyleX's Babel pass from walking up parent directories *(implemented)*.
      - Tests *(implemented)*: `pnpm test:unit` (`node --test`, mirroring `src/` in `tests/unit/`) and `pnpm test:browser` (Playwright against the mock agent and an isolated server per run); see `AGENTS.md`.
 

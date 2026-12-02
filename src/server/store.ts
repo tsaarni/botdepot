@@ -1,4 +1,4 @@
-/** Discovery file (`server.json`) and per-session directory persistence (`sessions/<id>/session.jsonl` + `artifacts/`). */
+/** Discovery file (`server.json`) and per-session directory persistence (`sessions/<id>/session.jsonl`, `artifacts/`, `attachments/`). */
 import {
   appendFileSync,
   existsSync,
@@ -155,11 +155,34 @@ export function appendSessionLog(sessionId: string, record: SessionLogRecord): v
   appendFileSync(sessionLogPath(sessionId), `${JSON.stringify(record)}\n`, { mode: 0o600 });
 }
 
+/** Persist an artifact entry as `artifacts/<id>.json`. */
 export function writeArtifact(sessionId: string, artifact: ArtifactEntry): void {
   const dir = artifactsDir(sessionId);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const file = path.join(dir, `${safeSegment(artifact.kind)}-${safeSegment(artifact.id)}.json`);
-  writeFileSync(file, JSON.stringify(artifact), { mode: 0o600 });
+  writeFileSync(path.join(dir, `${safeSegment(artifact.id)}.json`), JSON.stringify(artifact), {
+    mode: 0o600,
+  });
+}
+
+function artifactDataPath(sessionId: string, id: string): string {
+  return path.join(artifactsDir(sessionId), `${safeSegment(id)}.data`);
+}
+
+/** Persist the stored copy of a file artifact as `artifacts/<id>.data`. */
+export function writeArtifactData(sessionId: string, id: string, data: Uint8Array): void {
+  mkdirSync(artifactsDir(sessionId), { recursive: true, mode: 0o700 });
+  writeFileSync(artifactDataPath(sessionId, id), data, { mode: 0o600 });
+}
+
+/** The stored copy of a file artifact, or `null` when it has none. */
+export function readArtifactData(sessionId: string, id: string): Buffer | null {
+  const file = artifactDataPath(sessionId, id);
+  return existsSync(file) ? readFileSync(file) : null;
+}
+
+/** Remove a stored copy, when an id that was a file becomes a source kind. */
+export function removeArtifactData(sessionId: string, id: string): void {
+  rmSync(artifactDataPath(sessionId, id), { force: true });
 }
 
 const ATTACHMENT_EXT_BY_MIME: Record<string, string> = {
@@ -213,19 +236,22 @@ export function copyAttachment(sourceSessionId: string, targetSessionId: string,
   if (data) writeAttachment(targetSessionId, id, data);
 }
 
+/** The session's artifacts; of entries saved under two file names for one id, the newest wins. */
 export function loadSessionArtifacts(sessionId: string): ArtifactEntry[] {
   const dir = artifactsDir(sessionId);
   if (!existsSync(dir)) return [];
-  const artifacts: ArtifactEntry[] = [];
+  const byId = new Map<string, ArtifactEntry>();
   for (const name of readdirSync(dir)) {
     if (!name.endsWith(".json")) continue;
     try {
-      artifacts.push(JSON.parse(readFileSync(path.join(dir, name), "utf8")) as ArtifactEntry);
+      const entry = JSON.parse(readFileSync(path.join(dir, name), "utf8")) as ArtifactEntry;
+      const known = byId.get(entry.id);
+      if (!known || entry.updatedAt > known.updatedAt) byId.set(entry.id, entry);
     } catch {
       // Skip unreadable artifact files.
     }
   }
-  return artifacts;
+  return [...byId.values()];
 }
 
 export function replaySessionLog(raw: string): ArchivedSession | null {

@@ -233,13 +233,34 @@ export interface ArtifactDiagnostic {
   message: string;
 }
 
+/** Artifact kinds an agent compiles from source text. */
+export type SourceArtifactKind = "diagram";
+
+/** Artifact kinds the server detects from a submitted file's content. */
+export type FileArtifactKind = "image" | "video" | "audio" | "pdf" | "html" | "file";
+
+export type ArtifactKind = SourceArtifactKind | FileArtifactKind;
+
+/** A submitted file's stored copy; its bytes are served at `/api/sessions/<sessionId>/artifacts/<id>/data`. */
+export interface ArtifactFile {
+  /** File name of the submitted path, for downloads and file cards. */
+  name: string;
+  /** Detected from the content; served with this type. */
+  mimeType: string;
+  size: number;
+}
+
+/** One artifact of a session, keyed by `id`; its `kind` says what it is and how replies show it. */
 export interface ArtifactEntry {
-  kind: string;
+  kind: ArtifactKind;
   id: string;
   caption?: string;
   rev: number;
-  source: string;
+  /** Source text of a source kind. */
+  source?: string;
   compiled?: unknown;
+  /** Stored copy of a file kind. */
+  file?: ArtifactFile;
   diagnostics: ArtifactDiagnostic[];
   error?: { rev: number; diagnostics: ArtifactDiagnostic[] };
   updatedAt: number;
@@ -281,7 +302,7 @@ export type PromptReference =
       kind: "diagram";
       /** Artifact id, e.g. "request-flow". */
       diagramId: string;
-      /** Element id from `draw_diagram`, e.g. "auth-service". */
+      /** Element id in the diagram, e.g. "auth-service". */
       elementId: string;
       /** Human label shown in the chip. */
       label: string;
