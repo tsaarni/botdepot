@@ -21,6 +21,15 @@ pnpm test:unit     # Unit tests only (node --test)
 pnpm test:browser  # Browser tests only (Playwright Chromium)
 ```
 
+## Self-hosted development
+
+Editing `src/server/` restarts `pnpm dev`, disconnecting any agents hosted on it. When using BotDepot to develop BotDepot itself, host your agents on a built `botdepot serve` instance and run `pnpm dev` separately on another port and state directory:
+
+```bash
+botdepot serve  # hosts your working agents on :5173
+BOTDEPOT_LISTEN=127.0.0.1:5174 BOTDEPOT_CONFIG_DIR=/tmp/bd-dev/cfg BOTDEPOT_STATE_DIR=/tmp/bd-dev/state pnpm dev
+```
+
 ## Releasing
 
 Published to npm as `botdepot`. `npm pack` and `npm publish` build `dist/` through `prepack`. `npm version` needs a clean tree and creates the version commit and `v*` tag.
