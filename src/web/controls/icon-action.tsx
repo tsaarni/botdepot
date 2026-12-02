@@ -15,6 +15,8 @@ export interface IconActionProps {
   label: string;
   onClick: () => void;
   disabled?: boolean;
+  /** Whether the controlled section or panel is expanded (`aria-expanded`). */
+  expanded?: boolean;
   /** `danger` turns the icon red on hover, for a destructive confirmation. */
   tone?: "default" | "danger";
   className?: string;
@@ -25,6 +27,7 @@ export function IconAction({
   label,
   onClick,
   disabled,
+  expanded,
   tone = "default",
   className = "icon-action",
 }: IconActionProps) {
@@ -33,6 +36,7 @@ export function IconAction({
       type="button"
       title={label}
       aria-label={label}
+      aria-expanded={expanded}
       disabled={disabled}
       onClick={onClick}
       {...styled(className, styles.button, focus.ring, tone === "danger" && styles.danger)}

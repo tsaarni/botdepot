@@ -22,6 +22,9 @@ import {
 } from "../style/theme.stylex.ts";
 import { StepsButton } from "./steps-button.tsx";
 
+const IS_MAC = typeof navigator !== "undefined" && /mac/i.test(navigator.platform);
+const DRAWER_SHORTCUT = IS_MAC ? "⌘B" : "Ctrl+B";
+
 export interface SessionAttention {
   permissionCount: number;
   firstPermissionId: string | null;
@@ -156,7 +159,8 @@ export const SessionHeader = memo(function SessionHeader({
             size="small"
             aria-label={drawerOpen ? "Close sessions" : "Open sessions"}
             aria-expanded={drawerOpen}
-            title={menuTooltip(drawerOpen, sessionCount, attention)}
+            aria-keyshortcuts={IS_MAC ? "Meta+B" : "Control+B"}
+            title={`${menuTooltip(drawerOpen, sessionCount, attention)} (${DRAWER_SHORTCUT})`}
             onClick={onToggleDrawer}
           >
             <AppIcon name={drawerOpen ? "sessionsClose" : "sessions"} size={16} />

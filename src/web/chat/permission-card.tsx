@@ -56,7 +56,7 @@ export const PermissionCard = memo(function PermissionCard({
       }
       if (
         document.querySelector(
-          '.file-drawer[data-expanded="true"], [role="dialog"], [role="menu"], [role="listbox"]',
+          '.file-drawer[data-expanded="true"], .sessions-nav, [role="dialog"], [role="menu"], [role="listbox"]',
         )
       ) {
         return;

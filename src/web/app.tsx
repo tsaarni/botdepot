@@ -51,6 +51,13 @@ const HEADER_HEIGHT = `calc(${sizes.control} + ${space.sm})`;
 
 /** The path of the settings page. */
 const SETTINGS_PATH = "/settings";
+const IS_MAC = typeof navigator !== "undefined" && /mac/i.test(navigator.platform);
+
+function focusDrawerToggle() {
+  requestAnimationFrame(() => {
+    document.querySelector<HTMLElement>(".masthead button[aria-expanded]")?.focus();
+  });
+}
 
 function settingsFromLocation(): boolean {
   return window.location.pathname === SETTINGS_PATH;
@@ -84,11 +91,30 @@ export function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
-  // Close sessions drawer on Escape.
+  // Toggle sessions drawer with Cmd+B (macOS) / Ctrl+B (other platforms).
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.defaultPrevented || ev.altKey || ev.shiftKey) return;
+      const mod = IS_MAC ? ev.metaKey && !ev.ctrlKey : ev.ctrlKey && !ev.metaKey;
+      if (!mod || ev.key.toLowerCase() !== "b") return;
+      ev.preventDefault();
+      setDrawerOpen((wasOpen) => {
+        if (wasOpen) focusDrawerToggle();
+        return !wasOpen;
+      });
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  // Close sessions drawer on Escape and return focus to its toggle button.
   useEffect(() => {
     if (!drawerOpen) return;
     const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape") setDrawerOpen(false);
+      if (ev.defaultPrevented || ev.key !== "Escape") return;
+      ev.preventDefault();
+      setDrawerOpen(false);
+      focusDrawerToggle();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -482,7 +508,7 @@ export function App() {
           </>
         )}
 
-        <main {...styled("workspace-main", styles.main)}>
+        <main inert={drawerOpen || undefined} {...styled("workspace-main", styles.main)}>
           {settingsOpen ? (
             <SettingsPage />
           ) : !selectedId ? (

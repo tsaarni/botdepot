@@ -7,6 +7,7 @@ import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from "re
 import type { ConfigOption, ConfigOptionChoice } from "../../protocol/ws-ui.ts";
 import { filterChoices, groupChoices, SEARCH_THRESHOLD } from "../config-placement.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
+import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {
   duration,
@@ -91,6 +92,10 @@ export function OptionList({
         if (e.nativeEvent.isComposing) return;
         onPick(shown[active].value);
         break;
+      case " ":
+        if (searchable) return;
+        onPick(shown[active].value);
+        break;
       default:
         return;
     }
@@ -160,7 +165,7 @@ export function OptionList({
               setQuery(e.target.value);
               setActiveIndex(0);
             }}
-            {...stylex.props(styles.searchInput)}
+            {...stylex.props(styles.searchInput, focus.ring)}
           />
         </div>
       ) : (
@@ -176,7 +181,7 @@ export function OptionList({
         aria-label={option.name}
         {...(searchable ? {} : { ...focusOwner, tabIndex: 0 })}
         onMouseLeave={() => onDescribe(undefined)}
-        {...stylex.props(styles.list)}
+        {...stylex.props(styles.list, !searchable && focus.ring)}
       >
         {rows}
         {shown.length === 0 && <div {...stylex.props(styles.empty)}>No matches</div>}
@@ -253,6 +258,7 @@ function ChoiceRow({
                 styles.pinButton,
                 (isDefault || active) && styles.pinVisible,
                 isDefault && styles.pinActive,
+                focus.ring,
               )}
             >
               <AppIcon name="pin" size={12} />

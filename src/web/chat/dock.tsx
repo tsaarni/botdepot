@@ -11,6 +11,7 @@
  */
 import * as stylex from "@stylexjs/stylex";
 import {
+  type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
@@ -53,6 +54,8 @@ function canScrollWithin(target: Element, root: Element, deltaY: number): boolea
 }
 
 /** True when a key event types into an editable element, so the dock must not take it. */
+const IS_MAC = typeof navigator !== "undefined" && /mac/i.test(navigator.platform);
+
 function isEditableTarget(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
@@ -71,7 +74,17 @@ export function Dock({ dockRef, children }: DockProps) {
   const [open, setOpen] = useState(false);
   const expanded = isTouch || open;
 
-  const expand = useCallback(() => setOpen(true), []);
+  const expand = useCallback(() => {
+    setOpen(true);
+    requestAnimationFrame(() => {
+      const root = rootRef.current;
+      if (!root) return;
+      const active = document.activeElement;
+      if (!active || active === document.body || !root.contains(active)) {
+        root.querySelector<HTMLElement>("textarea:not(:disabled), button:not(:disabled)")?.focus();
+      }
+    });
+  }, []);
 
   /** Focus the prompt, or the continue command's copy button when the session has ended. */
   const focusPrompt = useCallback(() => {
@@ -171,9 +184,28 @@ export function Dock({ dockRef, children }: DockProps) {
   }, [expanded]);
 
   useEffect(() => {
-    // Typing anywhere outside a text field focuses the prompt without expanding the dock.
-    // Space still scrolls the page.
+    // Cmd/Ctrl+J toggles the composer dock; typing anywhere outside a text field focuses the
+    // prompt without expanding the dock. Space still scrolls the page.
     function onKeyDown(e: globalThis.KeyboardEvent) {
+      const mod = IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+      if (!e.defaultPrevented && mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "j") {
+        if (document.querySelector(".sessions-nav")) return;
+        e.preventDefault();
+        setOpen((wasOpen) => {
+          if (wasOpen) {
+            const active = document.activeElement;
+            if (active instanceof HTMLElement && rootRef.current?.contains(active)) active.blur();
+            return false;
+          }
+          requestAnimationFrame(() => {
+            rootRef.current
+              ?.querySelector<HTMLElement>("textarea:not(:disabled), button:not(:disabled)")
+              ?.focus();
+          });
+          return true;
+        });
+        return;
+      }
       if (
         e.defaultPrevented ||
         e.ctrlKey ||
@@ -183,7 +215,9 @@ export function Dock({ dockRef, children }: DockProps) {
         e.key === " " ||
         isEditableTarget(e.target) ||
         (e.target instanceof Element && e.target.closest("form")) ||
-        document.querySelector('.file-drawer[data-expanded="true"]')
+        document.querySelector(
+          '.file-drawer[data-expanded="true"], .sessions-nav, [role="dialog"], [role="listbox"]',
+        )
       ) {
         return;
       }
@@ -242,14 +276,29 @@ export function Dock({ dockRef, children }: DockProps) {
     });
   }
 
-  /** Enter sends and keeps the current dock state; Escape in the prompt blurs and minimizes. */
+  /** Enter in the prompt sends; Escape from any control inside the dock blurs and minimizes. */
   function onKeyDownInDock(e: KeyboardEvent<HTMLDivElement>) {
-    if (!(e.target instanceof HTMLTextAreaElement)) return;
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-      noteIfSent();
-    } else if (e.key === "Escape" && !e.defaultPrevented) {
+    if (e.key === "Escape" && !e.defaultPrevented) {
+      e.preventDefault();
       collapseAndBlur();
+      return;
     }
+    if (
+      e.target instanceof HTMLTextAreaElement &&
+      e.key === "Enter" &&
+      !e.shiftKey &&
+      !e.nativeEvent.isComposing
+    ) {
+      noteIfSent();
+    }
+  }
+
+  /** Tabbing completely out of the expanded dock minimizes it (never on pointer-down blur). */
+  function onBlurInDock(e: FocusEvent<HTMLDivElement>) {
+    if (!open || !(e.relatedTarget instanceof Element)) return;
+    if (rootRef.current?.contains(e.relatedTarget)) return;
+    if (!e.relatedTarget.matches(":focus-visible")) return;
+    setOpen(false);
   }
 
   /**
@@ -278,6 +327,7 @@ export function Dock({ dockRef, children }: DockProps) {
     <div
       ref={rootRef}
       onKeyDown={onKeyDownInDock}
+      onBlur={onBlurInDock}
       onClick={onClickInDock}
       onWheel={onWheel}
       {...styled("dock", styles.root)}

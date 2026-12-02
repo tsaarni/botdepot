@@ -3,7 +3,7 @@
  * such as Kiro's Autopilot and Approve for me (`placeConfigOptions`).
  */
 import * as stylex from "@stylexjs/stylex";
-import { memo, useCallback, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import type { ConfigOption } from "../../protocol/ws-ui.ts";
 import { describeSettings } from "../config-placement.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
@@ -46,6 +46,7 @@ export const SessionSettings = memo(function SessionSettings({
   const [hint, setHint] = useState<string | undefined>();
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const rowsRef = useRef<HTMLDivElement>(null);
 
   const close = useCallback((returnFocus: boolean) => {
     setOpen(false);
@@ -53,6 +54,11 @@ export const SessionSettings = memo(function SessionSettings({
     if (returnFocus) triggerRef.current?.focus();
   }, []);
   usePopoverDismiss(open, rootRef, close);
+
+  useEffect(() => {
+    if (!open || disabled) return;
+    rowsRef.current?.querySelector<HTMLElement>('[tabindex="0"], button:not(:disabled)')?.focus();
+  }, [open, disabled]);
 
   const hasDescriptions = options.some((o) => o.options.some((c) => c.description));
 
@@ -78,7 +84,7 @@ export const SessionSettings = memo(function SessionSettings({
           placement="above-start"
         >
           <div {...stylex.props(styles.heading)}>Session settings</div>
-          <div {...stylex.props(styles.rows)}>
+          <div ref={rowsRef} {...stylex.props(styles.rows)}>
             {options.map((opt) => (
               <SettingRow
                 key={opt.id}

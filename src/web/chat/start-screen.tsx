@@ -1,6 +1,6 @@
 /** The start screen: launch or attach an agent, and the most recent sessions to return to. */
 import * as stylex from "@stylexjs/stylex";
-import { memo, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import type { ConnectInfo, LaunchAgent, SessionInfo } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
@@ -78,6 +78,39 @@ export const StartScreen = memo(function StartScreen({
   const [startingIds, setStartingIds] = useState<ReadonlySet<string>>(() => new Set());
   /** The session whose Delete was pressed and now waits for confirmation in place. */
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+
+  // On the start screen, ArrowDown/ArrowUp jumps directly into Recent sessions when focus is
+  // outside the launch form, tabs, or any open overlay.
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.defaultPrevented || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+      if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
+      if (
+        document.querySelector(
+          '.sessions-nav, [role="dialog"], [role="listbox"], .file-drawer[data-expanded="true"]',
+        )
+      ) {
+        return;
+      }
+      if (
+        ev.target instanceof Element &&
+        ev.target.closest('form, input, textarea, select, [role="tablist"], .recent-sessions-list')
+      ) {
+        return;
+      }
+      const list = listRef.current;
+      if (!list) return;
+      const items = [...list.querySelectorAll<HTMLButtonElement>(".recent-session")];
+      if (items.length === 0) return;
+      ev.preventDefault();
+      const target = ev.key === "ArrowDown" ? items[0] : items[items.length - 1];
+      target.focus();
+      target.scrollIntoView({ block: "nearest" });
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
   const [agentId, setAgentId] = useState<string | undefined>(undefined);
   const [tab, setTab] = useState<StartMethod>(storedStartMethod);
   const selectTab = (next: StartMethod) => {
@@ -169,11 +202,55 @@ export const StartScreen = memo(function StartScreen({
             <h2 id="recent-sessions" {...stylex.props(styles.caps)}>
               Recent sessions
             </h2>
-            <ul {...stylex.props(styles.list)}>
+            <ul
+              ref={listRef}
+              onKeyDown={(ev) => {
+                if (ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+                if (
+                  ev.key !== "ArrowDown" &&
+                  ev.key !== "ArrowUp" &&
+                  ev.key !== "Home" &&
+                  ev.key !== "End"
+                ) {
+                  return;
+                }
+                const items = [
+                  ...ev.currentTarget.querySelectorAll<HTMLButtonElement>(".recent-session"),
+                ];
+                if (items.length === 0) return;
+                const activeEl = document.activeElement;
+                const current =
+                  activeEl instanceof HTMLButtonElement ? items.indexOf(activeEl) : -1;
+                let nextIndex: number;
+                if (ev.key === "ArrowDown") {
+                  nextIndex = current < 0 ? 0 : (current + 1) % items.length;
+                } else if (ev.key === "ArrowUp") {
+                  nextIndex =
+                    current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length;
+                } else if (ev.key === "Home") {
+                  nextIndex = 0;
+                } else {
+                  nextIndex = items.length - 1;
+                }
+                ev.preventDefault();
+                items[nextIndex].focus();
+                items[nextIndex].scrollIntoView({ block: "nearest" });
+              }}
+              {...styled("recent-sessions-list", styles.list)}
+            >
               {recent.map((s) => {
                 if (confirmingId === s.id) {
                   return (
-                    <li key={s.id} {...styled("session-confirm", styles.confirm)}>
+                    <li
+                      key={s.id}
+                      onKeyDown={(ev) => {
+                        if (ev.key === "Escape") {
+                          ev.preventDefault();
+                          setConfirmingId(null);
+                        }
+                      }}
+                      {...styled("session-confirm", styles.confirm)}
+                    >
                       <AppIcon name="trash" />
                       <span {...stylex.props(styles.confirmText)}>Delete “{s.title}”?</span>
                       <Button
@@ -186,7 +263,12 @@ export const StartScreen = memo(function StartScreen({
                       >
                         Delete
                       </Button>
-                      <Button variant="ghost" size="small" onClick={() => setConfirmingId(null)}>
+                      <Button
+                        variant="ghost"
+                        size="small"
+                        autoFocus
+                        onClick={() => setConfirmingId(null)}
+                      >
                         Cancel
                       </Button>
                     </li>
@@ -201,7 +283,7 @@ export const StartScreen = memo(function StartScreen({
                     <button
                       type="button"
                       onClick={() => onSelectSession(s.id)}
-                      {...styled("recent-session", styles.row, focus.ring)}
+                      {...styled("recent-session", styles.row, focus.ring, styles.insetRing)}
                     >
                       <SessionStatusIcon status={s.status} unread={unread} size={16} />
                       <span {...stylex.props(styles.rowBody)}>
@@ -390,11 +472,14 @@ const styles = stylex.create({
     borderStyle: "solid",
     borderColor: theme.border,
     borderRadius: radius.lg,
-    overflow: "hidden",
   },
   item: {
     display: "flex",
     alignItems: "center",
+    borderTopLeftRadius: { default: 0, ":first-child": radius.lg },
+    borderTopRightRadius: { default: 0, ":first-child": radius.lg },
+    borderBottomLeftRadius: { default: 0, ":last-child": radius.lg },
+    borderBottomRightRadius: { default: 0, ":last-child": radius.lg },
     borderBottomWidth: { default: 1, ":last-child": 0 },
     borderBottomStyle: "solid",
     borderBottomColor: theme.border,
@@ -411,12 +496,16 @@ const styles = stylex.create({
     paddingInlineStart: space.lg,
     paddingInlineEnd: space.sm,
     borderWidth: 0,
+    borderRadius: radius.md,
     backgroundColor: "transparent",
     color: theme.textBody,
     fontFamily: "inherit",
     fontSize: fontSize.sm,
     textAlign: "left",
     cursor: "pointer",
+  },
+  insetRing: {
+    outlineOffset: { default: null, ":focus-visible": -3 },
   },
   rowBody: {
     display: "flex",

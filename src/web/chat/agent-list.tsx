@@ -158,6 +158,7 @@ export function AgentList({
                   <IconAction
                     icon={open ? "up" : "edit"}
                     label={open ? `Close ${title}` : `Edit ${title}`}
+                    expanded={open}
                     onClick={() => onEdit(open ? null : agent.key)}
                   />
                   <IconAction
@@ -173,6 +174,7 @@ export function AgentList({
                     builtin={builtin}
                     title={title}
                     onChange={(patch) => onChange(agent.key, patch)}
+                    onClose={() => onEdit(null)}
                   />
                 )}
               </li>
@@ -213,13 +215,29 @@ interface AgentEditorProps {
   builtin?: BuiltinAgentInfo;
   title: string;
   onChange: (patch: Partial<AgentDraft>) => void;
+  onClose: () => void;
 }
 
 /** One agent's fields. For a built-in id, empty fields show the built-in values they fall back to. */
-function AgentEditor({ agent, builtin, title, onChange }: AgentEditorProps) {
+function AgentEditor({ agent, builtin, title, onChange, onClose }: AgentEditorProps) {
   const required = builtin ? undefined : "Required";
+  const editorRef = useRef<HTMLFieldSetElement>(null);
+
+  useEffect(() => {
+    editorRef.current?.querySelector<HTMLElement>("input, textarea")?.focus();
+  }, []);
+
   return (
-    <fieldset {...styled("agent-editor", styles.editor)}>
+    <fieldset
+      ref={editorRef}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          onClose();
+        }
+      }}
+      {...styled("agent-editor", styles.editor)}
+    >
       <legend {...stylex.props(styles.srOnly)}>{title}</legend>
       <div {...stylex.props(styles.pair)}>
         <LabeledInput

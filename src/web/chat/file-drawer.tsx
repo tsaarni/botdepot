@@ -77,7 +77,8 @@ export const FileDrawer = memo(function FileDrawer({
   // Escape restores split view first when expanded, otherwise closes the drawer.
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key !== "Escape") return;
+      if (ev.defaultPrevented || ev.key !== "Escape") return;
+      ev.preventDefault();
       if (expanded) setExpanded(false);
       else onClose();
     };

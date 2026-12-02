@@ -54,6 +54,5 @@ const styles = stylex.create({
     borderColor: theme.border,
     borderRadius: radius.lg,
     backgroundColor: theme.surface,
-    overflow: "hidden",
   },
 });

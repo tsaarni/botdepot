@@ -78,17 +78,17 @@ test("with no agents, the start screen points to the settings page", async ({ pa
 
 test("the tools choice saves and loads again", async ({ page }) => {
   await page.goto("/settings");
-  const tools = page.getByRole("group", { name: "Agents submit diagrams with" });
-  const mcp = tools.getByRole("button", { name: "MCP tools" });
-  const shell = tools.getByRole("button", { name: "Shell commands" });
-  await expect(mcp).toHaveAttribute("aria-pressed", "true");
+  const tools = page.getByRole("radiogroup", { name: "Agents submit diagrams with" });
+  const mcp = tools.getByRole("radio", { name: "MCP tools" });
+  const shell = tools.getByRole("radio", { name: "Shell commands" });
+  await expect(mcp).toHaveAttribute("aria-checked", "true");
   await shell.click();
   const save = page.getByRole("button", { name: "Save" });
   await save.click();
   await expect(save).toBeHidden();
 
   await page.reload();
-  await expect(shell).toHaveAttribute("aria-pressed", "true");
+  await expect(shell).toHaveAttribute("aria-checked", "true");
 
   // Back to the default so other tests attach the MCP server.
   await mcp.click();
@@ -98,40 +98,42 @@ test("the tools choice saves and loads again", async ({ page }) => {
 
 test("the color scheme applies to open pages and saves", async ({ page }) => {
   await page.goto("/settings");
-  const schemes = page.getByRole("group", { name: "Color scheme" });
+  const schemes = page.getByRole("radiogroup", { name: "Color scheme" });
   const save = page.getByRole("button", { name: "Save" });
-  await expect(schemes.getByRole("button", { name: "System" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  await schemes.getByRole("button", { name: "Light" }).click();
+  const system = schemes.getByRole("radio", { name: "System" });
+  const light = schemes.getByRole("radio", { name: "Light" });
+  const dark = schemes.getByRole("radio", { name: "Dark" });
+  await expect(system).toHaveAttribute("aria-checked", "true");
+
+  // ArrowRight moves selection and focus across the radiogroup.
+  await system.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(light).toBeFocused();
+  await expect(light).toHaveAttribute("aria-checked", "true");
   await save.click();
   await expect(page.locator("html")).toHaveAttribute("data-appearance", "light");
 
-  await schemes.getByRole("button", { name: "Dark" }).click();
+  await dark.click();
   await save.click();
   await expect(page.locator("html")).toHaveAttribute("data-appearance", "dark");
   await page.reload();
-  await expect(schemes.getByRole("button", { name: "Dark" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  await expect(dark).toHaveAttribute("aria-checked", "true");
 
   // Back to the default for the other tests.
-  await schemes.getByRole("button", { name: "System" }).click();
+  await system.click();
   await save.click();
   await expect(save).toBeHidden();
 });
 
 test("browser line editing leaves Ctrl chords to the browser", async ({ page }) => {
   await page.goto("/settings");
-  const keys = page.getByRole("group", { name: "Text field keys" });
+  const keys = page.getByRole("radiogroup", { name: "Text field keys" });
   const save = page.getByRole("button", { name: "Save" });
-  await expect(keys.getByRole("button", { name: "Readline" })).toHaveAttribute(
-    "aria-pressed",
+  await expect(keys.getByRole("radio", { name: "Readline" })).toHaveAttribute(
+    "aria-checked",
     "true",
   );
-  await keys.getByRole("button", { name: "Browser" }).click();
+  await keys.getByRole("radio", { name: "Browser" }).click();
   await save.click();
   await expect(save).toBeHidden();
 
@@ -143,7 +145,7 @@ test("browser line editing leaves Ctrl chords to the browser", async ({ page }) 
 
   // Back to the default for the other tests.
   await page.goto("/settings");
-  await keys.getByRole("button", { name: "Readline" }).click();
+  await keys.getByRole("radio", { name: "Readline" }).click();
   await save.click();
   await expect(save).toBeHidden();
 

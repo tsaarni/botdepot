@@ -1,5 +1,6 @@
 /** `TextInput`, the settings page's one-line or multi-line text field. */
 import * as stylex from "@stylexjs/stylex";
+import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import { fontSize, lineHeight, radius, sizes, space, theme } from "../style/theme.stylex.ts";
 
@@ -29,7 +30,13 @@ export function TextInput({
     placeholder,
     spellCheck: false,
     "aria-describedby": describedBy,
-    ...styled("text-input", styles.input, mono && styles.mono, multiline && styles.textarea),
+    ...styled(
+      "text-input",
+      styles.input,
+      mono && styles.mono,
+      multiline && styles.textarea,
+      focus.ring,
+    ),
   };
   return multiline ? (
     <textarea

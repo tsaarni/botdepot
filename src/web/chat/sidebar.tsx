@@ -1,6 +1,6 @@
 /** Foldable sessions drawer: sessions by recent activity or by directory, hover details, and cleanup. */
 import * as stylex from "@stylexjs/stylex";
-import { memo, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { SessionInfo } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
@@ -106,6 +106,47 @@ export const Sidebar = memo(function Sidebar({
   onClearEnded,
 }: SidebarProps) {
   const [hovered, setHovered] = useState<HoveredSession | null>(null);
+  const navRef = useRef<HTMLElement>(null);
+
+  // Move focus to the active (or first) session when the drawer opens for instant ↑/↓ + Enter switching.
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const target =
+      nav.querySelector<HTMLElement>('.session-item[aria-current="page"]') ??
+      nav.querySelector<HTMLElement>(".session-item") ??
+      nav.querySelector<HTMLElement>("button:not(:disabled)");
+    target?.focus();
+    target?.scrollIntoView({ block: "nearest" });
+  }, []);
+
+  function onNavKeyDown(ev: React.KeyboardEvent<HTMLElement>) {
+    if (ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+    if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp" && ev.key !== "Home" && ev.key !== "End") {
+      return;
+    }
+    const nav = navRef.current;
+    if (!nav) return;
+    const items = [...nav.querySelectorAll<HTMLButtonElement>(".session-item")].filter(
+      (el) => !el.closest("[inert]"),
+    );
+    if (items.length === 0) return;
+    const activeEl = document.activeElement;
+    const current = activeEl instanceof HTMLButtonElement ? items.indexOf(activeEl) : -1;
+    let nextIndex: number;
+    if (ev.key === "ArrowDown") {
+      nextIndex = current < 0 ? 0 : (current + 1) % items.length;
+    } else if (ev.key === "ArrowUp") {
+      nextIndex = current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length;
+    } else if (ev.key === "Home") {
+      nextIndex = 0;
+    } else {
+      nextIndex = items.length - 1;
+    }
+    ev.preventDefault();
+    items[nextIndex].focus();
+    items[nextIndex].scrollIntoView({ block: "nearest" });
+  }
   /** The session whose Delete was pressed and now waits for confirmation beside its row. */
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   /** The group under the pointer or focus, which shows its Delete button. */
@@ -172,7 +213,17 @@ export const Sidebar = memo(function Sidebar({
 
     if (confirmingId === s.id) {
       return (
-        <li key={s.id} {...styled("session-confirm", styles.confirm)}>
+        <li
+          key={s.id}
+          onKeyDown={(ev) => {
+            if (ev.key === "Escape") {
+              ev.preventDefault();
+              ev.stopPropagation();
+              setConfirmingId(null);
+            }
+          }}
+          {...styled("session-confirm", styles.confirm)}
+        >
           <AppIcon name="trash" />
           <span {...stylex.props(styles.confirmText)}>Delete “{s.title}”?</span>
           <Button
@@ -185,7 +236,7 @@ export const Sidebar = memo(function Sidebar({
           >
             Delete
           </Button>
-          <Button variant="ghost" size="small" onClick={() => setConfirmingId(null)}>
+          <Button variant="ghost" size="small" autoFocus onClick={() => setConfirmingId(null)}>
             Cancel
           </Button>
         </li>
@@ -209,7 +260,7 @@ export const Sidebar = memo(function Sidebar({
             const rect = ev.currentTarget.getBoundingClientRect();
             setHovered({ session: s, top: rect.top });
           }}
-          {...styled("session-item", styles.item, focus.ring)}
+          {...styled("session-item", styles.item, focus.ring, styles.insetRing)}
         >
           <SessionStatusIcon status={s.status} unread={unread} />
           <span {...stylex.props(styles.text)}>
@@ -262,7 +313,7 @@ export const Sidebar = memo(function Sidebar({
                 setHovered(null);
                 setConfirmingId(s.id);
               }}
-              {...styled("session-delete", styles.deleteBtn, focus.ring)}
+              {...styled("session-delete", styles.deleteBtn, focus.ring, styles.insetRing)}
             >
               <AppIcon name="trash" />
             </button>
@@ -274,8 +325,17 @@ export const Sidebar = memo(function Sidebar({
   return (
     <>
       <nav
+        ref={navRef}
         aria-label="Sessions"
+        onKeyDown={onNavKeyDown}
         onMouseLeave={() => setHovered(null)}
+        onBlur={(ev) => {
+          if (ev.relatedTarget instanceof Node && ev.currentTarget.contains(ev.relatedTarget)) {
+            return;
+          }
+          setHovered(null);
+          setHoveredGroup(null);
+        }}
         {...styled("sessions-nav", styles.drawer)}
       >
         <div {...stylex.props(styles.headerRow)}>
@@ -636,7 +696,9 @@ const styles = stylex.create({
     minHeight: 0,
     overflow: "hidden",
     marginInlineStart: `calc(${space.sm} + 7px)`,
+    paddingBlock: 3,
     paddingInlineStart: `calc(${space.sm} - 2px)`,
+    paddingInlineEnd: 3,
     borderInlineStartWidth: 1,
     borderInlineStartStyle: "solid",
     borderInlineStartColor: theme.border,
@@ -686,6 +748,9 @@ const styles = stylex.create({
     fontFamily: "inherit",
     fontSize: fontSize.sm,
     lineHeight: lineHeight.normal,
+  },
+  insetRing: {
+    outlineOffset: { default: null, ":focus-visible": -2 },
   },
   text: {
     flex: 1,

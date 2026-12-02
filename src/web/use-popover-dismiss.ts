@@ -16,13 +16,15 @@ export function usePopoverDismiss(
       if (!rootRef.current?.contains(ev.target as Node)) close(false);
     };
     const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape") close(true);
+      if (ev.defaultPrevented || ev.key !== "Escape") return;
+      ev.preventDefault();
+      close(true);
     };
     window.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
     return () => {
       window.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onKeyDown, true);
     };
   }, [open, rootRef, close]);
 }

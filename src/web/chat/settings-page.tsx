@@ -82,7 +82,7 @@ export function SettingsPage() {
   const dirty = Boolean(draft && loaded && JSON.stringify(draft) !== JSON.stringify(loaded.saved));
 
   const save = () => {
-    if (!draft || !loaded || saving) return;
+    if (!draft || !loaded || !dirty || saving) return;
     setError(null);
     let body: string;
     try {
@@ -140,6 +140,12 @@ export function SettingsPage() {
         onSubmit={(e) => {
           e.preventDefault();
           save();
+        }}
+        onKeyDown={(e) => {
+          if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+            e.preventDefault();
+            save();
+          }
         }}
         {...stylex.props(styles.column)}
       >

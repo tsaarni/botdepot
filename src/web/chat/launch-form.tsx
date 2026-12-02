@@ -1,11 +1,10 @@
 /** The start screen's launch form: pick an agent and a directory, and the server starts it. */
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { LaunchAgent } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import type { RecentDir } from "../recent-dirs.ts";
-import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import { fontSize, fontWeight, radius, space, theme } from "../style/theme.stylex.ts";
 import { DirectoryInput } from "./directory-input.tsx";
@@ -37,6 +36,7 @@ export function LaunchForm({
   const dir = editedDir ?? defaultDir(recentDirs);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const dirId = useId();
   const agent = agents.find((a) => a.id === agentId);
 
   const launch = () => {
@@ -78,7 +78,7 @@ export function LaunchForm({
                 value={a.id}
                 checked={a.id === agent?.id}
                 onChange={() => onAgentChange(a.id)}
-                {...stylex.props(styles.radio, focus.ring)}
+                {...stylex.props(styles.radio)}
               />
               {a.id === agent?.id && <AppIcon name="check" size={14} />}
               {a.name}
@@ -88,10 +88,18 @@ export function LaunchForm({
       </fieldset>
 
       <div>
-        <span {...stylex.props(styles.label)}>Directory</span>
+        <label htmlFor={dirId} {...stylex.props(styles.label)}>
+          Directory
+        </label>
         <div {...stylex.props(styles.row)}>
           <div {...stylex.props(styles.grow)}>
-            <DirectoryInput value={dir} onChange={setDir} onSubmit={launch} recent={recentDirs} />
+            <DirectoryInput
+              id={dirId}
+              value={dir}
+              onChange={setDir}
+              onSubmit={launch}
+              recent={recentDirs}
+            />
           </div>
           <Button type="submit" variant="primary" disabled={busy}>
             <AppIcon name={busy ? "running" : "launch"} size={14} />
@@ -154,6 +162,12 @@ const styles = stylex.create({
     color: { default: theme.textBody, ":hover": theme.text },
     fontSize: fontSize.sm,
     cursor: "pointer",
+    ":has(:focus-visible)": {
+      outlineWidth: 2,
+      outlineStyle: "solid",
+      outlineColor: theme.accent,
+      outlineOffset: 2,
+    },
   },
   agentSelected: {
     borderColor: theme.accentBorder,

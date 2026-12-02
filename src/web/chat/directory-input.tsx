@@ -21,6 +21,7 @@ import { CompletionMenu, completionOptionId } from "./completion-menu.tsx";
 const LIST_LIMIT = 8;
 
 export interface DirectoryInputProps {
+  id?: string;
   value: string;
   onChange: (value: string) => void;
   onSubmit: () => void;
@@ -29,7 +30,7 @@ export interface DirectoryInputProps {
 }
 
 /** The path field; Tab completes, arrows pick a suggestion, Enter launches. */
-export function DirectoryInput({ value, onChange, onSubmit, recent }: DirectoryInputProps) {
+export function DirectoryInput({ id, value, onChange, onSubmit, recent }: DirectoryInputProps) {
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [focused, setFocused] = useState(false);
@@ -99,6 +100,7 @@ export function DirectoryInput({ value, onChange, onSubmit, recent }: DirectoryI
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     switch (completionAction(menuKey(e))) {
       case "complete": {
+        if (!open) break;
         const next = chosen ?? (showRecent ? undefined : tabCompletion(completion)?.text);
         if (next === undefined) break;
         e.preventDefault();
@@ -160,11 +162,12 @@ export function DirectoryInput({ value, onChange, onSubmit, recent }: DirectoryI
           {ghost}
         </span>
         <input
+          id={id}
           ref={inputRef}
           role="combobox"
           aria-label="Project directory"
           aria-expanded={open}
-          aria-controls={listId}
+          aria-controls={open ? listId : undefined}
           aria-autocomplete="list"
           aria-activedescendant={
             open && menu.active >= 0 ? completionOptionId(listId, menu.active) : undefined
@@ -215,6 +218,12 @@ const styles = stylex.create({
     borderColor: { default: theme.borderControl, ":focus-within": theme.accent },
     borderRadius: radius.md,
     backgroundColor: theme.canvas,
+    ":has(input:focus-visible)": {
+      outlineWidth: 2,
+      outlineStyle: "solid",
+      outlineColor: theme.accent,
+      outlineOffset: 2,
+    },
   },
   iconBtn: {
     display: "inline-flex",
