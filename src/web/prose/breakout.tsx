@@ -1,4 +1,4 @@
-/** `Breakout`, a wide chat block that starts at the text edge and snaps its width to a step. */
+/** `Breakout`, a boxed chat block that starts at its own left edge and snaps its right edge to a step. */
 import * as stylex from "@stylexjs/stylex";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { styled } from "../style/styled.ts";
@@ -6,8 +6,24 @@ import { sizes } from "../style/theme.stylex.ts";
 import { widthStep } from "../width-step.ts";
 
 /**
- * A block such as code, a diff, a table, or a figure. It is as wide as its content rounded up to
- * a width step, and never narrower than the text column or wider than its container.
+ * Marks the element whose left edge the width steps are measured from: the timeline frame. It
+ * also publishes the steps as the `--width-step` and `--width-frame` custom properties, set from
+ * `sizes.stepWidth` and `sizes.frameWidth`, so the theme stays their one source.
+ */
+export const widthFrameAttribute = "data-width-frame";
+
+/** The width steps the frame publishes, in px, or none outside a frame. */
+function frameSteps(frame: HTMLElement): number[] {
+  const style = getComputedStyle(frame);
+  return ["--width-step", "--width-frame"]
+    .map((name) => Number.parseFloat(style.getPropertyValue(name)))
+    .filter((step) => Number.isFinite(step));
+}
+
+/**
+ * A boxed block such as code, a diff, a table, a figure, or a tool card. Its right edge sits on
+ * the boxed-width line, or on the frame's right edge when its content needs more room, wherever
+ * its left edge is. It never grows wider than its container.
  */
 export function Breakout({
   className = "breakout",
@@ -25,8 +41,16 @@ export function Breakout({
     const parent = el?.parentElement;
     if (!el || !parent) return;
     const fit = () => {
+      const frame = el.closest<HTMLElement>(`[${widthFrameAttribute}]`);
+      const steps = frame ? frameSteps(frame) : [];
       el.style.width = "fit-content";
-      el.style.width = `${widthStep(el.offsetWidth)}px`;
+      if (!frame || steps.length === 0) return;
+      const indent = Math.max(
+        0,
+        Math.round(el.getBoundingClientRect().left - frame.getBoundingClientRect().left),
+      );
+      el.style.minWidth = `min(${steps[0] - indent}px, 100%)`;
+      el.style.width = `${widthStep(el.offsetWidth, steps, indent)}px`;
     };
     fit();
     let parentWidth = parent.clientWidth;
@@ -54,7 +78,7 @@ export function Breakout({
 
 const styles = stylex.create({
   breakout: {
-    minWidth: `min(${sizes.textWidth}, 100%)`,
+    minWidth: `min(${sizes.stepWidth}, 100%)`,
     maxWidth: "100%",
     justifySelf: "start",
   },

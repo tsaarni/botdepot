@@ -6,7 +6,7 @@ import { attachmentUrl } from "../attachments.ts";
 import { AppIcon, type AppIconName } from "../controls/app-icon.tsx";
 import { AssistantMessage } from "../mdx-renderer.tsx";
 import { usePromptReferences } from "../prompt-reference-context.tsx";
-import { Breakout } from "../prose/breakout.tsx";
+import { widthFrameAttribute } from "../prose/breakout.tsx";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {
@@ -271,7 +271,11 @@ export const Timeline = memo(function Timeline({
         {...styled("timeline-scroller", styles.scroller)}
       >
         <div {...styled("timeline-inner", styles.inner)}>
-          <div ref={frameRef} {...styled("timeline-frame", styles.frame)}>
+          <div
+            ref={frameRef}
+            {...{ [widthFrameAttribute]: "" }}
+            {...styled("timeline-frame", styles.frame)}
+          >
             {copiedFrom && (
               <p {...styled("copied-from", styles.copiedFrom)}>
                 <AppIcon name="branch" />
@@ -446,9 +450,9 @@ const TurnView = memo(function TurnView({
       )}
 
       {showSteps && (
-        <Breakout className="agent-steps">
+        <div {...styled("agent-steps", styles.agentSteps)}>
           <TurnSteps turn={turn} />
-        </Breakout>
+        </div>
       )}
 
       {turn.finalMessage && (
@@ -543,6 +547,9 @@ const styles = stylex.create({
   },
   /** The frame every block starts in: one left edge, wide blocks grow right up to its width. */
   frame: {
+    /** The width steps `Breakout` snaps boxed blocks to (`widthFrameAttribute`). */
+    "--width-step": sizes.stepWidth,
+    "--width-frame": sizes.frameWidth,
     display: "flex",
     flexDirection: "column",
     gap: space.lg,
@@ -565,7 +572,7 @@ const styles = stylex.create({
   turnDivided: {
     paddingTop: space.sm,
   },
-  /** The user's prompt: right-aligned to the text column, with its time to the left. */
+  /** The user's prompt: right-aligned to the boxed-block line, with its time to the left. */
   /** A copy's first line: where it was copied from, quiet like the hover rows. */
   copiedFrom: {
     display: "flex",
@@ -586,11 +593,11 @@ const styles = stylex.create({
     color: { default: theme.textBody, ":hover": theme.accentStrong },
     cursor: "pointer",
   },
-  /** The prompt and, under it, its hover row, both ending at the text column's right edge. */
+  /** The prompt and, under it, its hover row, both ending at the frame's right edge, in line with the composer. */
   userMessage: {
     display: "flex",
     flexDirection: "column",
-    width: sizes.textWidth,
+    width: "100%",
     maxWidth: "100%",
   },
   userRow: {
@@ -598,6 +605,10 @@ const styles = stylex.create({
     alignItems: "flex-end",
     justifyContent: "flex-end",
     gap: space.sm,
+  },
+  /** The work trace spans the frame: its summary lines keep to the text column, its tool cards box out. */
+  agentSteps: {
+    minWidth: 0,
   },
   /** The final reply and, under it, its hover row. */
   agentReply: {
@@ -622,7 +633,7 @@ const styles = stylex.create({
     flexDirection: "column",
     gap: space.xs,
     minWidth: 0,
-    maxWidth: "85%",
+    maxWidth: `min(85%, ${sizes.textWidth})`,
     paddingBlock: space.sm,
     paddingInline: space.md,
     borderRadius: radius.lg,

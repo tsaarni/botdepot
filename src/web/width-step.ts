@@ -1,12 +1,11 @@
-/** Width steps that wide chat blocks snap to, so their right edges fall on a few shared lines. */
+/** Width steps that boxed chat blocks snap to, so their right edges fall on a few shared lines. */
 
 /**
- * The text column, the middle step, and the frame, in px. They match `sizes.textWidth`,
- * `sizes.stepWidth`, and `sizes.frameWidth` in the theme.
+ * The width of a block whose left edge sits `indent` px right of the frame's left edge, so that
+ * its right edge lands on the smallest of `steps` (ascending, in px from the frame's left edge)
+ * that holds its natural width; the last step when none does.
  */
-export const widthSteps = [600, 760, 960] as const;
-
-/** The smallest step that holds a block of the given natural width; the frame when none does. */
-export function widthStep(naturalWidth: number): number {
-  return widthSteps.find((step) => step >= naturalWidth) ?? widthSteps[widthSteps.length - 1];
+export function widthStep(naturalWidth: number, steps: readonly number[], indent = 0): number {
+  const right = steps.find((step) => step >= naturalWidth + indent) ?? steps[steps.length - 1];
+  return right - indent;
 }

@@ -6,6 +6,7 @@ import { DiffView } from "../components/diff-view.tsx";
 import { AppIcon, type AppIconName } from "../controls/app-icon.tsx";
 import { Disclosure } from "../controls/disclosure.tsx";
 import { useFileViewer } from "../file-viewer-context.tsx";
+import { Breakout } from "../prose/breakout.tsx";
 import { focus } from "../style/focus.ts";
 import {
   duration,
@@ -50,103 +51,105 @@ export const ToolCard = memo(function ToolCard({ toolCall }: { toolCall: ToolCal
   const status = toolStatus(toolCall.status);
 
   return (
-    <Disclosure
-      variant="card"
-      tone={toolCall.status === "failed" ? "error" : "default"}
-      disabled={!hasDetails}
-      leading={hasDetails ? undefined : null}
-      summary={
-        <>
-          <span aria-hidden="true" {...stylex.props(styles.kindIcon)}>
-            <AppIcon name={kindIcon} />
-          </span>
-          <span {...stylex.props(styles.title)}>{displayTitle}</span>
-          {showRawTitle && <span {...stylex.props(styles.rawTitle)}>{toolCall.title}</span>}
-          <span {...stylex.props(styles.trailing)}>
-            {toolCall.autoApproved && (
+    <Breakout className="tool-card-breakout">
+      <Disclosure
+        variant="card"
+        tone={toolCall.status === "failed" ? "error" : "default"}
+        disabled={!hasDetails}
+        leading={hasDetails ? undefined : null}
+        summary={
+          <>
+            <span aria-hidden="true" {...stylex.props(styles.kindIcon)}>
+              <AppIcon name={kindIcon} />
+            </span>
+            <span {...stylex.props(styles.title)}>{displayTitle}</span>
+            {showRawTitle && <span {...stylex.props(styles.rawTitle)}>{toolCall.title}</span>}
+            <span {...stylex.props(styles.trailing)}>
+              {toolCall.autoApproved && (
+                <span
+                  role="img"
+                  aria-label="Approved for you"
+                  title="Approved for you: the agent's reviewer allowed this without asking"
+                  {...stylex.props(styles.autoApproved)}
+                >
+                  <AppIcon name="autoApproved" />
+                </span>
+              )}
+              {durationLabel && (
+                <span {...stylex.props(styles.duration, isRunning && styles.durationRunning)}>
+                  {durationLabel}
+                </span>
+              )}
               <span
                 role="img"
-                aria-label="Approved for you"
-                title="Approved for you: the agent's reviewer allowed this without asking"
-                {...stylex.props(styles.autoApproved)}
+                aria-label={toolCall.status}
+                title={toolCall.status}
+                {...stylex.props(styles.status, status.style)}
               >
-                <AppIcon name="autoApproved" />
+                <AppIcon name={status.icon} />
               </span>
-            )}
-            {durationLabel && (
-              <span {...stylex.props(styles.duration, isRunning && styles.durationRunning)}>
-                {durationLabel}
-              </span>
-            )}
-            <span
-              role="img"
-              aria-label={toolCall.status}
-              title={toolCall.status}
-              {...stylex.props(styles.status, status.style)}
-            >
-              <AppIcon name={status.icon} />
             </span>
-          </span>
-        </>
-      }
-    >
-      {hasDetails && (
-        <div {...stylex.props(styles.body)}>
-          {hasLocations && toolCall.locations && (
-            <div {...stylex.props(styles.locations)}>
-              {toolCall.locations.map((loc) => (
-                <button
-                  key={`${loc.path}:${loc.line ?? ""}`}
-                  type="button"
-                  disabled={!viewer}
-                  onClick={() => viewer?.openFile({ path: loc.path, startLine: loc.line })}
-                  title={`Open ${loc.path}${loc.line !== undefined ? `:${loc.line}` : ""}`}
-                  {...stylex.props(styles.locationChip, focus.ring)}
-                >
-                  <AppIcon name="file" size={12} />
-                  <span>
-                    {loc.path}
-                    {loc.line !== undefined ? `:${loc.line}` : ""}
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-
-          {commandText && (
-            <div {...stylex.props(styles.commandBar)}>
-              <span aria-hidden="true" {...stylex.props(styles.promptSign)}>
-                $
-              </span>
-              <code {...stylex.props(styles.commandCode)}>{commandText}</code>
-            </div>
-          )}
-
-          {hasContent && toolCall.content && (
-            <div {...stylex.props(styles.contentStack)}>
-              {keyedContentItems(toolCall.content).map(({ key, item }) => (
-                <ToolContentBlockView
-                  key={key}
-                  item={item}
-                  isExecute={toolCall.kind === "execute"}
-                />
-              ))}
-            </div>
-          )}
-
-          {hasRaw &&
-            (hasContent ? (
-              <div {...stylex.props(styles.rawFold)}>
-                <Disclosure variant="inline" summary={<span>Raw payload</span>}>
-                  <RawPayloadView rawInput={toolCall.rawInput} rawOutput={toolCall.rawOutput} />
-                </Disclosure>
+          </>
+        }
+      >
+        {hasDetails && (
+          <div {...stylex.props(styles.body)}>
+            {hasLocations && toolCall.locations && (
+              <div {...stylex.props(styles.locations)}>
+                {toolCall.locations.map((loc) => (
+                  <button
+                    key={`${loc.path}:${loc.line ?? ""}`}
+                    type="button"
+                    disabled={!viewer}
+                    onClick={() => viewer?.openFile({ path: loc.path, startLine: loc.line })}
+                    title={`Open ${loc.path}${loc.line !== undefined ? `:${loc.line}` : ""}`}
+                    {...stylex.props(styles.locationChip, focus.ring)}
+                  >
+                    <AppIcon name="file" size={12} />
+                    <span>
+                      {loc.path}
+                      {loc.line !== undefined ? `:${loc.line}` : ""}
+                    </span>
+                  </button>
+                ))}
               </div>
-            ) : (
-              <RawPayloadView rawInput={toolCall.rawInput} rawOutput={toolCall.rawOutput} />
-            ))}
-        </div>
-      )}
-    </Disclosure>
+            )}
+
+            {commandText && (
+              <div {...stylex.props(styles.commandBar)}>
+                <span aria-hidden="true" {...stylex.props(styles.promptSign)}>
+                  $
+                </span>
+                <code {...stylex.props(styles.commandCode)}>{commandText}</code>
+              </div>
+            )}
+
+            {hasContent && toolCall.content && (
+              <div {...stylex.props(styles.contentStack)}>
+                {keyedContentItems(toolCall.content).map(({ key, item }) => (
+                  <ToolContentBlockView
+                    key={key}
+                    item={item}
+                    isExecute={toolCall.kind === "execute"}
+                  />
+                ))}
+              </div>
+            )}
+
+            {hasRaw &&
+              (hasContent ? (
+                <div {...stylex.props(styles.rawFold)}>
+                  <Disclosure variant="inline" summary={<span>Raw payload</span>}>
+                    <RawPayloadView rawInput={toolCall.rawInput} rawOutput={toolCall.rawOutput} />
+                  </Disclosure>
+                </div>
+              ) : (
+                <RawPayloadView rawInput={toolCall.rawInput} rawOutput={toolCall.rawOutput} />
+              ))}
+          </div>
+        )}
+      </Disclosure>
+    </Breakout>
   );
 });
 

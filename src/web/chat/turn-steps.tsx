@@ -1,7 +1,7 @@
 /**
  * A turn's work steps: each thought and narration stays visible, and the tool calls after it fold
- * under a one-line summary of what they did. Tool cards widen into the breakout track. The reader
- * can fold every turn's steps under one line instead.
+ * under a one-line summary of what they did. Summary lines keep to the text column; tool cards box
+ * out to the boxed-block width. The reader can fold every turn's steps under one line instead.
  */
 import * as stylex from "@stylexjs/stylex";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -48,6 +48,7 @@ export const TurnSteps = memo(function TurnSteps({ turn }: { turn: Turn }) {
   return (
     <Disclosure
       variant="inline"
+      toggleStyle={styles.foldedLine}
       defaultExpanded={openFailures}
       leading={
         turn.isActive ? <span {...stylex.props(styles.liveDot)} aria-hidden="true" /> : undefined
@@ -249,6 +250,7 @@ function ToolRun({
   return (
     <Disclosure
       variant="inline"
+      toggleStyle={styles.summaryLine}
       expanded={expanded}
       onExpandedChange={setUserExpanded}
       summary={
@@ -293,6 +295,7 @@ const ToolGroup = memo(function ToolGroup({
   return (
     <Disclosure
       variant="inline"
+      toggleStyle={styles.summaryLine}
       defaultExpanded={openTools}
       leading={
         hasRunning ? <span {...stylex.props(styles.liveDot)} aria-hidden="true" /> : undefined
@@ -448,8 +451,17 @@ const styles = stylex.create({
     backgroundColor: theme.accent,
     flexShrink: 0,
   },
+  /** A folded turn's line ends at the text column's right edge. */
+  foldedLine: {
+    maxWidth: `min(100%, ${sizes.textWidth})`,
+  },
+  /** A tool summary line ends at the text column's right edge, like the thoughts beside it. */
+  summaryLine: {
+    maxWidth: `min(100%, calc(${sizes.textWidth} - ${RAIL_INDENT}))`,
+  },
   live: {
     display: "flex",
+    maxWidth: `calc(${sizes.textWidth} - ${RAIL_INDENT})`,
     alignItems: "center",
     gap: space.sm,
     paddingBlock: space.xs,

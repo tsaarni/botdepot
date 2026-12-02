@@ -1,4 +1,6 @@
 /** Reusable collapsible disclosure control with lazy body mounting in inline, card, and bar variants. */
+
+import type { StyleXStyles } from "@stylexjs/stylex";
 import * as stylex from "@stylexjs/stylex";
 import { type ReactNode, useState } from "react";
 import { focus } from "../style/focus.ts";
@@ -23,6 +25,8 @@ export interface DisclosureProps {
   disabled?: boolean;
   /** A card's edge color: `error` marks a failed tool call even while it is folded. */
   tone?: "default" | "error";
+  /** Extra styles for the header row, such as a narrower width than the body. */
+  toggleStyle?: StyleXStyles;
 }
 
 export function Disclosure({
@@ -35,6 +39,7 @@ export function Disclosure({
   leading,
   disabled = false,
   tone = "default",
+  toggleStyle,
 }: DisclosureProps) {
   const [uncontrolledExpanded, setUncontrolledExpanded] = useState(defaultExpanded);
   const isControlled = controlledExpanded !== undefined;
@@ -67,6 +72,7 @@ export function Disclosure({
           variant === "card" && styles.toggleCard,
           variant === "bar" && styles.toggleBar,
           disabled && styles.toggleDisabled,
+          toggleStyle,
         )}
       >
         {leading !== undefined ? (
