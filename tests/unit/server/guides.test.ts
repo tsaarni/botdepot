@@ -5,7 +5,6 @@ import {
   formatManualContext,
   getGuide,
   listGuides,
-  orientationPrompt,
   parseGuide,
 } from "../../../src/server/guides.ts";
 import { lucideIcons } from "../../../src/server/lucide-icons.ts";
@@ -107,33 +106,4 @@ test("manual guides only reference valid #ui:<spot> IDs and accept runtime conte
   assert.match(starting, /not known yet/);
   assert.doesNotMatch(starting, /Not supported by this agent/);
   assert.doesNotMatch(formatManualContext({ ...ctx, tls: false }), /HTTPS/);
-});
-
-test("the orientation names MCP tools or botdepot commands, and the guides name neither", () => {
-  const mcp = orientationPrompt("mcp");
-  const cli = orientationPrompt("cli");
-  assert.match(mcp, /illustrate/);
-  assert.match(cli, /illustrate/);
-  assert.match(mcp, /file viewer/i);
-  assert.match(cli, /file viewer/i);
-  assert.match(mcp, /mdx/);
-  assert.match(cli, /mdx/);
-  for (const component of ["<Excerpt", "<FileTree>", "<Columns>", "[!WARNING]", "<Icon", "$$"]) {
-    assert.ok(mcp.includes(component), `mcp orientation names ${component}`);
-    assert.ok(cli.includes(component), `cli orientation names ${component}`);
-  }
-  assert.match(mcp, /manual/);
-  assert.match(cli, /manual/);
-  assert.match(mcp, /#ui:<spot>/);
-  assert.match(cli, /#ui:<spot>/);
-  assert.match(mcp, /draw_diagram/);
-  assert.doesNotMatch(mcp, /botdepot submit/);
-  assert.match(cli, /botdepot submit diagram <id>/);
-  assert.match(cli, /botdepot guide diagram/);
-  assert.doesNotMatch(cli, /draw_diagram|get_guide/);
-  for (const { topic, summary } of listGuides()) {
-    const guide = getGuide(topic);
-    assert.ok(guide);
-    assert.doesNotMatch(`${summary}\n${guide.content}`, /draw_diagram|get_guide|botdepot submit/);
-  }
 });

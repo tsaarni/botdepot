@@ -34,12 +34,13 @@ import { AgentPreferences } from "./agent-preferences.ts";
 import { type AppConfig, defaultConfig, loadConfig } from "./config.ts";
 import { copyTitle } from "./copy-title.ts";
 import { loadSessionFileView, loadSessionRawFile } from "./files.ts";
-import { getGuide, listGuides, type ManualRuntimeContext, orientationPrompt } from "./guides.ts";
+import { getGuide, listGuides, type ManualRuntimeContext } from "./guides.ts";
 import { computeHighlightedDiff } from "./highlight.ts";
 import { resolveHomePath } from "./home-path.ts";
 import { HostRpcClient } from "./host-rpc.ts";
 import { isLoopbackHost, stripHostBrackets } from "./listen.ts";
 import { handleMcpHttpRequest } from "./mcp.ts";
+import { orientationPrompt } from "./prompts.ts";
 import { Session } from "./session.ts";
 import { readSettings, writeSettings } from "./settings-file.ts";
 import {

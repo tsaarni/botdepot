@@ -48,12 +48,12 @@ import type { AgentPreferences } from "./agent-preferences.ts";
 import type { AgentTransport } from "./agent-transport.ts";
 import { artifactKey, artifactReferenceTag, compileArtifact } from "./artifacts.ts";
 import { type AppConfig, defaultConfig } from "./config.ts";
-import { orientationPrompt } from "./guides.ts";
 import type { HostRpcClient, SessionFileProvider } from "./host-rpc.ts";
 import { LocalFileProvider } from "./local-file-provider.ts";
 import { compileMarkdownBlocks } from "./mdx.ts";
 import { ProcessAgentTransport, type ProcessExit, type ProcessSpec } from "./process-transport.ts";
 import { formatPromptWithReferences } from "./prompt-references.ts";
+import { orientationPrompt } from "./prompts.ts";
 import { ResumableAgentTransport } from "./resumable-ws.ts";
 import {
   type ArchivedSession,

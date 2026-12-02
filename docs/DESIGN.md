@@ -246,7 +246,8 @@ CLI agents stream plain Markdown by default, and can emit MDX components (`<Diag
 #### Agent orientation (global config + extension delivery + MCP `instructions`)
 
 - A Zod-validated `AppConfig` (`src/server/config.ts`, loaded from `<configDir>/config.yaml`) controls global policy such as `orientation.enabled` (default `true`) and `tools` (`mcp` or `cli`, default `mcp`; see [Per-Session Artifact Registry](#5-per-session-artifact-registry)). The settings page edits it, and the schema's doc comments describe each field.
-- `orientationPrompt(tools)` (`src/server/guides.ts`) returns one of two fixed texts: the `mcp` one names `get_guide` and `draw_diagram`; the `cli` one names `botdepot guide` and `botdepot submit` for the agent's shell tool. The orientation is the only place that names them: the guides describe operations ("submit the diagram with an `id`…"), so one guide text serves both channels without templating. The orientation also lists the MDX components (`<Excerpt>`, `<FileTree>`, `<Columns>`, alerts, `<Icon>`) in one neutral line, without saying when to use them, because agents rarely fetch a guide before writing a reply; guide `mdx` holds the syntax details and links.
+- Prompts BotDepot sends to agents are Markdown files, `src/server/prompts/<name>.md`, kept out of code so they read as sent. `renderPrompt(name, slots)` (`src/server/prompts.ts`) fills each `{{slot}}` with a value the code supplies and throws on a slot without one; there are no includes or conditionals, so when a prompt varies, the code picks the file that fills a slot. The files are read once at startup, and the server build copies them to `dist/prompts/`.
+- `orientationPrompt(tools)` renders `orientation.md` with `{{tools}}` filled from `orientation-tools-mcp.md` or `orientation-tools-cli.md`, giving one of two texts: the `mcp` one names `get_guide` and `draw_diagram`; the `cli` one names `botdepot guide` and `botdepot submit` for the agent's shell tool. The orientation is the only place that names them: the guides describe operations ("submit the diagram with an `id`…"), so one guide text serves both channels without templating. The orientation also lists the MDX components (`<Excerpt>`, `<FileTree>`, `<Columns>`, alerts, `<Icon>`) in one neutral line, without saying when to use them, because agents rarely fetch a guide before writing a reply; guide `mdx` holds the syntax details and links.
 - The dynamic MCP server (`src/server/mcp.ts`) exposes the `mcp` orientation via MCP `InitializeResult.instructions` (when enabled) alongside self-describing tool schemas (`draw_diagram`, `get_guide`).
 - The agent's extension (see Agent extensions above) sets how the orientation is delivered:
   - In `_meta` (`AgentHooks.orientationMeta(prompt, "new" | "load")`): the adapter adds it to `session/new`, and to `session/load` and `session/resume` when the hook returns one for `"load"` (merged with `reopenMeta`). The orientation then never enters the conversation.
@@ -458,8 +459,10 @@ botdepot/
     │   ├── mdx.ts           # Per-block MDX compiler; highlight.ts is the Shiki singleton
     │   ├── artifacts.ts     # Artifact compiler (author-function, font-measure, lucide-icons)
     │   ├── mcp.ts
-    │   ├── guides.ts        # Loads guides/<topic>.md; holds ORIENTATION_PROMPT
+    │   ├── guides.ts        # Loads guides/<topic>.md
     │   ├── guides/          # Agent guides as Markdown with title/summary frontmatter
+    │   ├── prompts.ts       # Renders prompts/<name>.md with {{slot}} values
+    │   ├── prompts/         # Prompts sent to agents (orientation)
     │   ├── files.ts, host-rpc.ts  # Workspace files over /ws/host; local-file-provider.ts for launched agents
     │   └── config.ts, listen.ts, tls.ts, home-path.ts
     └── web/
