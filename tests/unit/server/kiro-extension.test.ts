@@ -183,6 +183,19 @@ describe("kiroExtension", () => {
   it("reopens without replay and refuses unknown sessions", () => {
     assert.deepEqual(open().reopenMeta, { kiro: { noReplay: true, requireExisting: true } });
     assert.equal(open().steer, "steer-ext");
+    assert.equal(open().reportsSteerDelivery, true);
+  });
+
+  it("reports mid-turn steer delivery and cancel drops", () => {
+    const hooks = open();
+    const update = (kiro: Record<string, unknown>) => hooks.sessionUpdate?.("s1", info(kiro));
+    assert.deepEqual(update({ kind: "steering_queued", messageId: "m1", content: "hi" }), []);
+    assert.deepEqual(update({ kind: "steering_injected", messageId: "m1", content: "hi" }), [
+      { type: "steer_status", ids: ["m1"], status: "delivered" },
+    ]);
+    assert.deepEqual(update({ kind: "steering_cleared", messageIds: ["m2", "m3"] }), [
+      { type: "steer_status", ids: ["m2", "m3"], status: "dropped" },
+    ]);
   });
 
   it("sends the orientation as an always-included steering document and loads forks", () => {

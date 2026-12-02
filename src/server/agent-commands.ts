@@ -1,5 +1,7 @@
 /** The agents the server can launch: the `config.yaml` `agents`, filled in from built-in defaults. */
+import { existsSync, readFileSync } from "node:fs";
 import os from "node:os";
+import path from "node:path";
 import type { AgentConfig } from "./config.ts";
 import { expandTilde } from "./home-path.ts";
 
@@ -60,4 +62,54 @@ export function resolveAgentCommands(
     });
   }
   return agents;
+}
+
+const PI_PACKAGE = path.join("node_modules", "@earendil-works", "pi-coding-agent");
+const PI_VERSION_RE = /^[0-9A-Za-z._+-]+$/;
+
+/**
+ * Locate Pi's managed-installer package (`~/.pi/agent/install/releases/<ver>/node_modules/...`)
+ * when present, so `@openma/pi-acp` can load it without manual configuration.
+ */
+function findManagedPiPackage(home: string): string | undefined {
+  const versionFile = path.join(home, ".pi", "agent", "install", "current-version");
+  if (!existsSync(versionFile)) return undefined;
+  let version: string;
+  try {
+    version = readFileSync(versionFile, "utf8").trim();
+  } catch {
+    return undefined;
+  }
+  if (!version || version === "." || version === ".." || !PI_VERSION_RE.test(version)) {
+    return undefined;
+  }
+  const pkgDir = path.join(home, ".pi", "agent", "install", "releases", version, PI_PACKAGE);
+  return existsSync(pkgDir) ? pkgDir : undefined;
+}
+
+/**
+ * Build the environment for launching `agent` in `cwd`. For the built-in `pi` agent, fills in
+ * `PI_ACP_PI_PACKAGE_DIR` from Pi's managed installer unless explicitly configured, passed via
+ * `--pi-package-dir`, or present in `cwd/node_modules`.
+ */
+export function resolveLaunchEnv(
+  agent: AgentCommand,
+  cwd: string,
+  baseEnv: NodeJS.ProcessEnv = process.env,
+  home = os.homedir(),
+): Record<string, string | undefined> {
+  const env: Record<string, string | undefined> = { ...baseEnv, ...agent.env };
+  if (agent.id !== "pi") return env;
+  if (Object.hasOwn(agent.env, "PI_ACP_PI_PACKAGE_DIR")) {
+    if (!agent.env.PI_ACP_PI_PACKAGE_DIR) delete env.PI_ACP_PI_PACKAGE_DIR;
+    return env;
+  }
+  if (env.PI_ACP_PI_PACKAGE_DIR) return env;
+  if (agent.args.some((a) => a === "--pi-package-dir" || a.startsWith("--pi-package-dir="))) {
+    return env;
+  }
+  if (existsSync(path.join(cwd, PI_PACKAGE))) return env;
+  const managed = findManagedPiPackage(home);
+  if (managed) env.PI_ACP_PI_PACKAGE_DIR = managed;
+  return env;
 }

@@ -352,6 +352,27 @@ const noticeIcons: Record<"info" | "warning" | "error", AppIconName> = {
   error: "caution",
 };
 
+const steerMarks: Record<
+  "pending" | "delivered" | "dropped",
+  { icon: AppIconName; label: string; title: string }
+> = {
+  pending: {
+    icon: "pending",
+    label: "Steering…",
+    title: "Buffered by the agent; waiting for the next step",
+  },
+  delivered: {
+    icon: "steer",
+    label: "Steered",
+    title: "Sent into the running turn",
+  },
+  dropped: {
+    icon: "failed",
+    label: "Not delivered",
+    title: "Dropped when the turn stopped before the agent read it",
+  },
+};
+
 const TurnView = memo(function TurnView({
   sessionId,
   turn,
@@ -391,14 +412,20 @@ const TurnView = memo(function TurnView({
           <div {...stylex.props(styles.userRow)}>
             {prompt.steered && (
               <span
-                title="Sent into the running turn"
+                title={steerMarks[prompt.steered].title}
+                data-steer-status={prompt.steered}
                 {...styled("steered-mark", styles.steeredMark)}
               >
-                <AppIcon name="steer" size={12} />
-                Steered
+                <AppIcon name={steerMarks[prompt.steered].icon} size={12} />
+                {steerMarks[prompt.steered].label}
               </span>
             )}
-            <div {...stylex.props(styles.userBubble)}>
+            <div
+              {...stylex.props(
+                styles.userBubble,
+                prompt.steered === "dropped" && styles.userBubbleDropped,
+              )}
+            >
               {prompt.references && prompt.references.length > 0 && (
                 <ReferenceChips references={prompt.references} inBubble />
               )}
@@ -637,6 +664,10 @@ const styles = stylex.create({
     lineHeight: lineHeight.normal,
     whiteSpace: "pre-wrap",
     overflowWrap: "break-word",
+  },
+  userBubbleDropped: {
+    color: theme.textMuted,
+    opacity: 0.65,
   },
   userAttachments: {
     display: "flex",

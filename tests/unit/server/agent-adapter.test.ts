@@ -342,7 +342,7 @@ describe("connectAcpAgent with concurrent-prompt steering", () => {
     await seenPrompt[0].promise;
     assert.deepEqual(states, ["running"]);
 
-    assert.equal(await adapter.steer("second"), "injected");
+    assert.equal(await adapter.steer("second"), "delivered");
     await seenPrompt[1].promise;
 
     // Prompt A is superseded and resolves early while Prompt B owns the rest of the turn.
@@ -351,7 +351,7 @@ describe("connectAcpAgent with concurrent-prompt steering", () => {
     assert.deepEqual(states, ["running"]);
 
     // Chaining another steer keeps the turn running until the last prompt settles.
-    assert.equal(await adapter.steer("third"), "injected");
+    assert.equal(await adapter.steer("third"), "delivered");
     await seenPrompt[2].promise;
     prompts[1].done.resolve({ stopReason: "end_turn" });
     await new Promise((r) => setTimeout(r, 20));

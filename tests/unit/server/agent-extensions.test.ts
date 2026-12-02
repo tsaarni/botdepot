@@ -31,6 +31,11 @@ describe("resolveAgentExtension", () => {
     assert.equal(resolveAgentExtension(res).id, "kiro");
   });
 
+  it("picks pi by `agentCapabilities._meta.pi`", () => {
+    const res = init({ _meta: { pi: { version: "0.1.9" } } });
+    assert.equal(resolveAgentExtension(res).id, "pi");
+  });
+
   it("falls back to standard ACP only", () => {
     const res = init({});
     const ext = resolveAgentExtension(res);

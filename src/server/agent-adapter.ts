@@ -29,8 +29,8 @@ export type AgentEvent =
   | { type: "current_mode"; modeId: string }
   | { type: "available_commands"; commands: AvailableCommand[] }
   | { type: "session_info"; title: string }
-  /** The parts of the usage that changed; the others keep their last value. */
-  | { type: "usage"; usage: UsageInfo }
+  /** The parts of the usage that changed; the others keep their last value. With `addCost`, `usage.cost.amount` adds to the running session total. */
+  | { type: "usage"; usage: UsageInfo; addCost?: true }
   /**
    * A point `session/fork` accepts, announced as a prompt is taken in, just before that prompt: an
    * ACP cursor anchored `before` it or, since ACP v1 does not echo the client's prompt, `after`
@@ -38,7 +38,11 @@ export type AgentEvent =
    */
   | { type: "rewind_point"; point: RewindPoint }
   /** The agent replaced its history with a summary; earlier rewind points no longer fork. */
-  | { type: "compacted" };
+  | { type: "compacted" }
+  /** The agent reported delivery or discard of specific steered messages (by steer id). */
+  | { type: "steer_status"; ids: string[]; status: "delivered" | "dropped" }
+  /** Snapshot of how many steered messages remain buffered in the agent's queue. */
+  | { type: "steer_queue"; remaining: number };
 
 /**
  * Where `session/fork` cuts an ACP session: at `cursorId`, or the whole session without one.
@@ -76,8 +80,8 @@ export interface AgentAdapterCallbacks {
   onDisconnect(): void;
 }
 
-/** Whether a steered message reached the running turn, or the turn had already ended. */
-export type SteerOutcome = "injected" | "not_running";
+/** Whether a steered message was delivered, buffered pending delivery, or the turn had ended. */
+export type SteerOutcome = "delivered" | "pending" | "not_running";
 
 /** How `connectAcpAgent` treated a request to reopen or fork an earlier ACP session. */
 export type RestoreOutcome =
@@ -165,7 +169,7 @@ export interface AgentAdapter {
    * Send a message into the running turn. Call only when `features.canSteer`; throws when the agent
    * refuses it. The agent does not echo the message, so the caller adds it to the timeline.
    */
-  steer(text: string, attachments?: ResolvedAttachment[]): Promise<SteerOutcome>;
+  steer(text: string, attachments?: ResolvedAttachment[], steerId?: string): Promise<SteerOutcome>;
   /** Summarize the conversation to free context. Call only when `features.canCompact`. */
   compact(): Promise<void>;
   cancel(): Promise<void>;
@@ -576,9 +580,14 @@ class AcpV1Adapter implements AgentAdapter {
     }
   }
 
-  async steer(text: string, attachments?: ResolvedAttachment[]): Promise<SteerOutcome> {
+  async steer(
+    text: string,
+    attachments?: ResolvedAttachment[],
+    steerId?: string,
+  ): Promise<SteerOutcome> {
     const sessionId = this.currentAcpSessionId;
     const prompt = buildPromptBlocks(text, attachments);
+    const accepted: SteerOutcome = this.hooks.reportsSteerDelivery ? "pending" : "delivered";
     switch (this.steerRoute) {
       case "steering-ext": {
         const res = await this.conn.agent.request<{ outcome?: string }>("_session/steering", {
@@ -586,7 +595,7 @@ class AcpV1Adapter implements AgentAdapter {
           prompt,
           _meta: { steering: { idleBehavior: "promptRequired" } },
         });
-        return res.outcome === "promptRequired" ? "not_running" : "injected";
+        return res.outcome === "promptRequired" ? "not_running" : accepted;
       }
       case "steer-ext": {
         if (attachments?.length) {
@@ -595,8 +604,9 @@ class AcpV1Adapter implements AgentAdapter {
         const res = await this.conn.agent.request<{ queued?: boolean }>("_session/steer", {
           sessionId,
           message: text,
+          ...(steerId ? { messageId: steerId } : {}),
         });
-        return res.queued === false ? "not_running" : "injected";
+        return res.queued === false ? "not_running" : accepted;
       }
       case "concurrent-prompt":
         // The agent may supersede and resolve the earlier `session/prompt` while this steering
@@ -615,7 +625,7 @@ class AcpV1Adapter implements AgentAdapter {
           .finally(() => {
             this.finishPrompt(sessionId);
           });
-        return "injected";
+        return "delivered";
       case undefined:
         throw new Error("the agent does not support steering");
     }
@@ -816,6 +826,7 @@ function normalizeSessionUpdate(update: acp.SessionUpdate, hooks: AgentHooks): A
               ? { cost: { amount: update.cost.amount, unit: update.cost.currency } }
               : {}),
           },
+          ...(update.cost && hooks.costIsPerMessage ? { addCost: true as const } : {}),
         };
       }
       return null;

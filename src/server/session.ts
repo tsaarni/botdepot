@@ -24,6 +24,7 @@ import type {
   SessionLiveState,
   SessionStatus,
   SessionSummary,
+  SteerStatus,
   TimelineItem,
   ToolCallState,
   UsageInfo,
@@ -170,6 +171,14 @@ export class Session {
   private activeAssistantId?: string;
   private activeThoughtId?: string;
   private turnActive = false;
+  /** Steered `user_message` ids still buffered by the agent, in send order. */
+  private pendingSteers: string[] = [];
+  /** Delivery updates that arrived before `adapter.steer()` resolved. */
+  private earlySteerStatus = new Map<string, "delivered" | "dropped">();
+  /** Last pending steer count reported by `steer_queue` snapshots (Pi). */
+  private lastSteerQueueLen = 0;
+  /** Set by `cancel()` until the turn settles, so a cleared `steer_queue` marks steers dropped. */
+  private cancelling = false;
   private queuedPrompts: QueuedPrompt[] = [];
   private plans = new Map<string, Plan>();
   private sessionHeaderWritten = false;
@@ -714,7 +723,7 @@ export class Session {
     this.turnActive = true;
     this.activeAssistantId = undefined;
     this.activeThoughtId = undefined;
-    this.recordUserMessage(trimmed, false, refs, promptRefs);
+    this.recordUserMessage(trimmed, undefined, refs, promptRefs);
     if (this.forkedAt) this.recordRewindPoint(this.forkedAt);
     this.forkedAt = undefined;
     this.setStatus("running");
@@ -753,10 +762,11 @@ export class Session {
       await this.sendPrompt(trimmed, refs, promptRefs);
       return;
     }
+    const itemId = randomUUID();
     let outcome: SteerOutcome;
     const promptText = formatPromptWithReferences(trimmed, promptRefs, this.artifacts);
     try {
-      outcome = await adapter.steer(promptText, resolved);
+      outcome = await adapter.steer(promptText, resolved, itemId);
     } catch (err) {
       this.pushNotice(
         "warning",
@@ -780,7 +790,17 @@ export class Session {
     }
     // The agent's reply to the steer starts below the message, in new blocks.
     await this.flushActiveBlocks();
-    this.recordUserMessage(trimmed, true, refs, promptRefs);
+    let steered: SteerStatus = outcome;
+    if (steered === "pending") {
+      const early = this.earlySteerStatus.get(itemId);
+      if (early) {
+        this.earlySteerStatus.delete(itemId);
+        steered = early;
+      } else {
+        this.pendingSteers.push(itemId);
+      }
+    }
+    this.recordUserMessage(trimmed, steered, refs, promptRefs, itemId);
   }
 
   /** Move a queued prompt into the running turn. Does nothing when steering is not possible now. */
@@ -795,24 +815,50 @@ export class Session {
   /** Add a user message to the timeline and the session log. */
   private recordUserMessage(
     text: string,
-    steered: boolean,
+    steered?: SteerStatus,
     attachments?: PromptAttachment[],
     references?: PromptReference[],
+    id = randomUUID(),
   ): void {
     const flags = {
-      ...(steered ? { steered: true as const } : {}),
+      ...(steered ? { steered } : {}),
       ...(attachments?.length ? { attachments } : {}),
       ...(references?.length ? { references } : {}),
     };
     const item: TimelineItem = {
       kind: "user_message",
-      id: randomUUID(),
+      id,
       text,
       timestamp: Date.now(),
       ...flags,
     };
     this.pushItem(item);
     this.logRecord({ type: "user_message", id: item.id, text, ts: item.timestamp, ...flags });
+  }
+
+  private setSteerStatus(itemId: string, status: "delivered" | "dropped"): void {
+    const item = this.items.find((i) => i.id === itemId);
+    if (item?.kind !== "user_message" || item.steered === status) return;
+    const updated: TimelineItem = { ...item, steered: status };
+    this.upsertItem(updated);
+    this.logRecord({
+      type: "user_message",
+      id: updated.id,
+      text: updated.text,
+      ...(updated.attachments?.length ? { attachments: updated.attachments } : {}),
+      ...(updated.references?.length ? { references: updated.references } : {}),
+      ts: updated.timestamp,
+      steered: status,
+    });
+  }
+
+  private dropPendingSteers(): void {
+    for (const id of this.pendingSteers.splice(0)) {
+      this.setSteerStatus(id, "dropped");
+    }
+    this.earlySteerStatus.clear();
+    this.lastSteerQueueLen = 0;
+    this.cancelling = false;
   }
 
   /**
@@ -995,7 +1041,7 @@ export class Session {
             text: item.text,
             ...(item.attachments?.length ? { attachments: item.attachments } : {}),
             ts: item.timestamp,
-            ...(item.steered ? { steered: true as const } : {}),
+            ...(item.steered ? { steered: item.steered } : {}),
           });
           const rewind = this.rewindPoints.get(item.id);
           if (rewind) records.push({ type: "rewind_point", itemId: item.id, point: rewind, ts });
@@ -1062,6 +1108,7 @@ export class Session {
 
   async cancel(): Promise<void> {
     if (!this.adapter) return;
+    this.cancelling = true;
     if (this.clearPermissionRequests() && this.status === "waiting_permission") {
       this.setStatus("running");
     }
@@ -1148,8 +1195,9 @@ export class Session {
       return;
     }
 
-    // Turn ended (`idle`): clear stale permissions, flush logs/MDX, and drain next queued prompt.
+    // Turn ended (`idle`): clear stale permissions, settle undelivered steers, flush logs/MDX, and drain next queued prompt.
     this.turnActive = false;
+    this.dropPendingSteers();
     this.clearPermissionRequests();
     await this.flushActiveBlocks();
 
@@ -1209,6 +1257,29 @@ export class Session {
       }
       case "compacted": {
         this.dropRewindPoints();
+        return;
+      }
+      case "steer_status": {
+        for (const id of event.ids) {
+          const idx = this.pendingSteers.indexOf(id);
+          if (idx !== -1) {
+            this.pendingSteers.splice(idx, 1);
+            this.setSteerStatus(id, event.status);
+          } else if (this.turnActive) {
+            this.earlySteerStatus.set(id, event.status);
+          }
+        }
+        return;
+      }
+      case "steer_queue": {
+        const shrank = this.lastSteerQueueLen - event.remaining;
+        this.lastSteerQueueLen = event.remaining;
+        if (shrank > 0 && this.pendingSteers.length > 0) {
+          const status = this.cancelling ? "dropped" : "delivered";
+          for (const id of this.pendingSteers.splice(0, shrank)) {
+            this.setSteerStatus(id, status);
+          }
+        }
         return;
       }
       case "agent_thought_delta": {
@@ -1315,7 +1386,17 @@ export class Session {
         return;
       }
       case "usage": {
-        this.usage = { ...this.usage, ...event.usage };
+        const prevCost = this.usage?.cost;
+        const nextCost = event.usage.cost;
+        const cost =
+          event.addCost && nextCost && prevCost && prevCost.unit === nextCost.unit
+            ? { amount: prevCost.amount + nextCost.amount, unit: nextCost.unit }
+            : (nextCost ?? prevCost);
+        this.usage = {
+          ...this.usage,
+          ...event.usage,
+          ...(cost ? { cost } : {}),
+        };
         this.usageDirty = true;
         this.emitPatch({ usage: this.usage });
         return;
@@ -1335,6 +1416,7 @@ export class Session {
 
   private onDisconnect(): void {
     this.turnActive = false;
+    this.dropPendingSteers();
     this.dequeuePrompt();
     this.clearPermissionRequests();
     if (this.plans.size > 0) {

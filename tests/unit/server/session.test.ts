@@ -108,7 +108,7 @@ describe("Session dispose", () => {
         initialConfigOptions: [],
         acpSessionId: "agent-1",
         sendPrompt: async () => {},
-        steer: async () => "injected",
+        steer: async () => "delivered",
         newSession: async () => [],
         forkAt: async () => [],
         compact: async () => {},
@@ -163,7 +163,7 @@ function countingAdapter(steer?: SteerOutcome | "refuse", { canCompact = false }
     steer: async (text) => {
       calls.steers.push(text);
       if (steer === "refuse") throw new Error("busy");
-      return steer ?? "injected";
+      return steer ?? "delivered";
     },
     newSession: async () => {
       calls.newSessions++;
@@ -910,16 +910,16 @@ describe("Session steering", () => {
   it(
     "sends the message into the running turn and logs it as steered",
     withStateDir(async () => {
-      const { session, calls } = await runningSession("st1", "injected");
+      const { session, calls } = await runningSession("st1", "delivered");
       await session.steerPrompt("use the v2 api");
       assert.deepEqual(calls.steers, ["use the v2 api"]);
       assert.deepEqual(userMessages(session), [
         { text: "first question", steered: undefined },
-        { text: "use the v2 api", steered: true },
+        { text: "use the v2 api", steered: "delivered" },
       ]);
       const replayed = replaySessionLog(readFileSync(sessionLogPath("st1"), "utf8"));
       assert.equal(
-        replayed?.data.items.some((i) => i.kind === "user_message" && i.steered),
+        replayed?.data.items.some((i) => i.kind === "user_message" && i.steered === "delivered"),
         true,
       );
     }),
@@ -967,7 +967,7 @@ describe("Session steering", () => {
   it(
     "moves a queued prompt into the running turn",
     withStateDir(async () => {
-      const { session, calls } = await runningSession("st5", "injected");
+      const { session, calls } = await runningSession("st5", "delivered");
       await session.sendPrompt("use the v2 api");
       const [queued] = session.data().queuedPrompts;
       await session.steerQueuedPrompt(queued.id);
@@ -975,4 +975,138 @@ describe("Session steering", () => {
       assert.deepEqual(session.data().queuedPrompts, []);
     }),
   );
+
+  it(
+    "tracks pending steers until steer_status marks them delivered or dropped",
+    withStateDir(async () => {
+      const { session } = await runningSession("st6", "pending");
+      const emit = session as unknown as {
+        handleAgentEvent(e: unknown): void;
+        handleTurnState(s: "idle"): Promise<void>;
+      };
+      await session.steerPrompt("first steer");
+      await session.steerPrompt("second steer");
+      const items = session.data().items.filter((i) => i.kind === "user_message");
+      assert.deepEqual(
+        items.map((i) => ({ text: i.text, steered: i.steered })),
+        [
+          { text: "first question", steered: undefined },
+          { text: "first steer", steered: "pending" },
+          { text: "second steer", steered: "pending" },
+        ],
+      );
+
+      emit.handleAgentEvent({ type: "steer_status", ids: [items[1].id], status: "delivered" });
+      emit.handleAgentEvent({ type: "steer_status", ids: [items[2].id], status: "dropped" });
+      assert.deepEqual(userMessages(session), [
+        { text: "first question", steered: undefined },
+        { text: "first steer", steered: "delivered" },
+        { text: "second steer", steered: "dropped" },
+      ]);
+
+      const replayed = replaySessionLog(readFileSync(sessionLogPath("st6"), "utf8"));
+      assert.deepEqual(
+        replayed?.data.items
+          .filter((i) => i.kind === "user_message")
+          .map((i) => ({ text: i.text, steered: i.steered })),
+        [
+          { text: "first question", steered: undefined },
+          { text: "first steer", steered: "delivered" },
+          { text: "second steer", steered: "dropped" },
+        ],
+      );
+    }),
+  );
+
+  it(
+    "tracks steer delivery and cancel drops from steer_queue snapshots",
+    withStateDir(async () => {
+      const { session } = await runningSession("st7", "pending");
+      const emit = session as unknown as {
+        handleAgentEvent(e: unknown): void;
+        handleTurnState(s: "idle"): Promise<void>;
+      };
+      await session.steerPrompt("first");
+      emit.handleAgentEvent({ type: "steer_queue", remaining: 1 });
+      await session.steerPrompt("second");
+      emit.handleAgentEvent({ type: "steer_queue", remaining: 2 });
+      assert.deepEqual(userMessages(session), [
+        { text: "first question", steered: undefined },
+        { text: "first", steered: "pending" },
+        { text: "second", steered: "pending" },
+      ]);
+
+      // Queue shrinks during a running turn -> oldest steer delivered.
+      emit.handleAgentEvent({ type: "steer_queue", remaining: 1 });
+      assert.deepEqual(userMessages(session), [
+        { text: "first question", steered: undefined },
+        { text: "first", steered: "delivered" },
+        { text: "second", steered: "pending" },
+      ]);
+
+      // Cancel clears the remaining queue -> remaining steer marked dropped.
+      await session.cancel();
+      emit.handleAgentEvent({ type: "steer_queue", remaining: 0 });
+      assert.deepEqual(userMessages(session), [
+        { text: "first question", steered: undefined },
+        { text: "first", steered: "delivered" },
+        { text: "second", steered: "dropped" },
+      ]);
+    }),
+  );
+
+  it(
+    "settles leftover pending steers to dropped when the turn ends",
+    withStateDir(async () => {
+      const { session } = await runningSession("st8", "pending");
+      await session.steerPrompt("unanswered");
+      assert.deepEqual(userMessages(session)[1], { text: "unanswered", steered: "pending" });
+      await (session as unknown as { handleTurnState(s: "idle"): Promise<void> }).handleTurnState(
+        "idle",
+      );
+      assert.deepEqual(userMessages(session)[1], { text: "unanswered", steered: "dropped" });
+    }),
+  );
+
+  it("normalizes legacy boolean steered and dangling pending steers on log replay", () => {
+    const raw = [
+      JSON.stringify({ type: "session", id: "r1", cwd: "/tmp", command: "agy", args: [], ts: 1 }),
+      JSON.stringify({ type: "user_message", id: "u1", text: "old", steered: true, ts: 2 }),
+      JSON.stringify({ type: "user_message", id: "u2", text: "stuck", steered: "pending", ts: 3 }),
+    ].join("\n");
+    const replayed = replaySessionLog(raw);
+    assert.deepEqual(
+      replayed?.data.items
+        .filter((i) => i.kind === "user_message")
+        .map((i) => ({ text: i.text, steered: i.steered })),
+      [
+        { text: "old", steered: "delivered" },
+        { text: "stuck", steered: "dropped" },
+      ],
+    );
+  });
+
+  it("accumulates per-message cost when usage events carry addCost", () => {
+    const session = new Session({
+      id: "u-cost",
+      cwd: "/tmp",
+      command: "pi",
+      args: [],
+      emit: () => {},
+    });
+    const emit = session as unknown as { handleAgentEvent(e: unknown): void };
+    emit.handleAgentEvent({
+      type: "usage",
+      usage: { context: { share: 0.01 }, cost: { amount: 0.001, unit: "USD" } },
+      addCost: true,
+    });
+    emit.handleAgentEvent({
+      type: "usage",
+      usage: { context: { share: 0.02 }, cost: { amount: 0.0025, unit: "USD" } },
+      addCost: true,
+    });
+    assert.equal(session.data().usage?.context?.share, 0.02);
+    assert.equal(session.data().usage?.cost?.unit, "USD");
+    assert.ok(Math.abs((session.data().usage?.cost?.amount ?? 0) - 0.0035) < 1e-9);
+  });
 });

@@ -60,6 +60,10 @@ export interface AgentHooks {
   readonly loadAfterFork?: boolean;
   /** Steering the agent supports without advertising it. */
   readonly steer?: SteerRoute;
+  /** The extension emits `steer_status` or `steer_queue` events to track mid-turn steer delivery. */
+  readonly reportsSteerDelivery?: boolean;
+  /** `usage_update.cost.amount` is per LLM call rather than cumulative for the session (Pi). */
+  readonly costIsPerMessage?: boolean;
   /**
    * The `session/fork` params that cut at `point`, for agents that fork by their own position ids
    * instead of ACP cursors. Replaces the standard `cursorId` param.

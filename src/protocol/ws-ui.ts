@@ -210,6 +210,9 @@ export type PromptReference =
       itemId?: string;
     };
 
+/** Delivery state of a message steered into a running turn. */
+export type SteerStatus = "pending" | "delivered" | "dropped";
+
 export type TimelineItem =
   | {
       kind: "user_message";
@@ -219,7 +222,7 @@ export type TimelineItem =
       references?: PromptReference[];
       timestamp: number;
       /** Sent into a running turn instead of starting a new one. */
-      steered?: true;
+      steered?: SteerStatus;
       /** The agent reported a fork point before this prompt (ACP `cursor_update` or extension), so the reply before it offers Rewind. */
       rewindable?: true;
     }

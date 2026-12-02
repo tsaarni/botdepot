@@ -44,8 +44,10 @@ export const kiroExtension: AgentExtension = {
       },
       // §3 session/fork only writes the copy; Kiro's own client loads it next.
       loadAfterFork: true,
-      // §8: `_session/steer` is handled but not in `extensionMethods`.
+      // §8: `_session/steer` is handled but not in `extensionMethods`, and Kiro reports delivery
+      // through `steering_queued` / `steering_injected` / `steering_cleared`.
       steer: "steer-ext",
+      reportsSteerDelivery: true,
       // §3 session/load: `noReplay` skips the replay, `requireExisting` refuses an unknown id.
       reopenMeta: { kiro: { noReplay: true, requireExisting: true } },
       sessionUpdate(acpSessionId, update) {
@@ -134,6 +136,18 @@ export const kiroExtension: AgentExtension = {
               },
             },
           ];
+        }
+        case "steering_queued":
+          return [];
+        case "steering_injected":
+          return typeof meta.messageId === "string"
+            ? [{ type: "steer_status", ids: [meta.messageId], status: "delivered" }]
+            : [];
+        case "steering_cleared": {
+          const ids = Array.isArray(meta.messageIds)
+            ? meta.messageIds.filter((id): id is string => typeof id === "string")
+            : [];
+          return ids.length > 0 ? [{ type: "steer_status", ids, status: "dropped" }] : [];
         }
         default:
           return undefined;

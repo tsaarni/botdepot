@@ -24,7 +24,12 @@ import type {
 } from "../protocol/ws-ui.ts";
 import { HostFsError, tildePath } from "../shared/host-fs.ts";
 import { configDir } from "../shared/paths.ts";
-import { type AgentCommand, builtinAgents, resolveAgentCommands } from "./agent-commands.ts";
+import {
+  type AgentCommand,
+  builtinAgents,
+  resolveAgentCommands,
+  resolveLaunchEnv,
+} from "./agent-commands.ts";
 import { AgentPreferences } from "./agent-preferences.ts";
 import { type AppConfig, defaultConfig, loadConfig } from "./config.ts";
 import { copyTitle } from "./copy-title.ts";
@@ -699,7 +704,7 @@ export class Server {
       command: agent.command,
       args: agent.args,
       cwd,
-      env: { ...process.env, ...agent.env, BOTDEPOT_SESSION_ID: sessionId },
+      env: { ...resolveLaunchEnv(agent, cwd), BOTDEPOT_SESSION_ID: sessionId },
     });
     return sessionId;
   }

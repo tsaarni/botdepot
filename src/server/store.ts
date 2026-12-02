@@ -18,6 +18,7 @@ import type {
   PromptAttachment,
   PromptReference,
   SessionData,
+  SteerStatus,
   TimelineItem,
   ToolCallState,
   UsageInfo,
@@ -58,7 +59,7 @@ export type SessionLogRecord =
       attachments?: PromptAttachment[];
       references?: PromptReference[];
       ts: number;
-      steered?: true;
+      steered?: SteerStatus | true;
     }
   | { type: "agent_thought"; id: string; text: string; ts: number }
   | { type: "agent_message"; id: string; text: string; ts: number; completedAt?: number }
@@ -269,17 +270,20 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
       case "usage":
         usage = rec.usage;
         break;
-      case "user_message":
+      case "user_message": {
+        const prev = itemsById.get(rec.id);
+        const steered: SteerStatus | undefined = rec.steered === true ? "delivered" : rec.steered;
         itemsById.set(rec.id, {
           kind: "user_message",
           id: rec.id,
           text: rec.text,
           ...(rec.attachments?.length ? { attachments: rec.attachments } : {}),
           ...(rec.references?.length ? { references: rec.references } : {}),
-          timestamp: rec.ts,
-          ...(rec.steered ? { steered: true as const } : {}),
+          timestamp: prev?.timestamp ?? rec.ts,
+          ...(steered ? { steered } : {}),
         });
         break;
+      }
       case "agent_thought":
         itemsById.set(rec.id, {
           kind: "agent_thought",
@@ -361,6 +365,13 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
   }
 
   if (!header) return null;
+
+  // An ended or crashed session cannot keep a steered message pending.
+  for (const [id, item] of itemsById) {
+    if (item.kind === "user_message" && item.steered === "pending") {
+      itemsById.set(id, { ...item, steered: "dropped" });
+    }
+  }
 
   const data: SessionData = {
     id: header.id,

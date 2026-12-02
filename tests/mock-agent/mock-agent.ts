@@ -100,9 +100,14 @@ function setField(target: Record<string, unknown>, assignment: string): void {
   else node[last] = value;
 }
 
+interface MockSteer {
+  id: string;
+  text: string;
+}
+
 /** A running turn: steers waiting to be answered, and a way to wake a step that waits. */
 interface Turn {
-  steers: string[];
+  steers: MockSteer[];
   cancelled: boolean;
   wake?: () => void;
   ended: Promise<void>;
@@ -117,7 +122,7 @@ interface MockSession {
   approval: string;
   turn?: Turn;
   /** With `--steer steer`, a steer sent while idle waits for the next turn. */
-  pendingSteers: string[];
+  pendingSteers: MockSteer[];
   /** This process has run a turn in the session, so the client holds an entity to anchor to. */
   answered?: boolean;
 }
@@ -239,9 +244,10 @@ function pause(turn: Turn, ms: number): Promise<void> {
   });
 }
 
-function addSteer(turn: Turn, text: string): void {
-  turn.steers.push(text);
+function addSteer(turn: Turn, text: string, id: string = randomUUID()): string {
+  turn.steers.push({ id, text });
   turn.wake?.();
+  return id;
 }
 
 /** What the behavior flags advertise, then the `--set` changes. */
@@ -347,10 +353,20 @@ const app = acp
     if (params.configId === "approval") s.approval = String(params.value);
     return { configOptions: configOptions(s) };
   })
-  .onNotification(acp.methods.agent.session.cancel, ({ params }) => {
+  .onNotification(acp.methods.agent.session.cancel, ({ params, client }) => {
     const turn = sessions.get(params.sessionId)?.turn;
     if (!turn) return;
     turn.cancelled = true;
+    const dropped = turn.steers.splice(0);
+    if (steer === "steer" && dropped.length > 0) {
+      void client.notify(acp.methods.client.session.update, {
+        sessionId: params.sessionId,
+        update: {
+          sessionUpdate: "session_info_update",
+          _meta: { kiro: { kind: "steering_cleared", messageIds: dropped.map((s) => s.id) } },
+        },
+      });
+    }
     turn.wake?.();
   })
   .onRequest(acp.methods.agent.session.prompt, async ({ params, client }) => {
@@ -385,12 +401,20 @@ if (steer === "steering") {
 if (steer === "steer") {
   app.onRequest(
     "_session/steer",
-    (params) => params as { sessionId: string; message: string },
-    ({ params }) => {
+    (params) => params as { sessionId: string; message: string; messageId?: string },
+    ({ params, client }) => {
       const s = session(params.sessionId);
-      if (s.turn) addSteer(s.turn, params.message);
-      else s.pendingSteers.push(params.message);
-      return { queued: true, messageId: randomUUID() };
+      const messageId = params.messageId ?? randomUUID();
+      if (s.turn) addSteer(s.turn, params.message, messageId);
+      else s.pendingSteers.push({ id: messageId, text: params.message });
+      void client.notify(acp.methods.client.session.update, {
+        sessionId: params.sessionId,
+        update: {
+          sessionUpdate: "session_info_update",
+          _meta: { kiro: { kind: "steering_queued", messageId, content: params.message } },
+        },
+      });
+      return { queued: true, messageId };
     },
   );
 }
@@ -487,8 +511,15 @@ class TurnRunner {
   async answerSteers(): Promise<void> {
     if (this.turn.steers.length === 0) return;
     await new Promise((resolve) => setTimeout(resolve, 25));
-    for (const text of this.turn.steers.splice(0)) {
-      await this.message(`Steered: **${text}**\n\n`);
+    if (this.turn.cancelled) return;
+    for (const entry of this.turn.steers.splice(0)) {
+      if (steer === "steer") {
+        await this.update({
+          sessionUpdate: "session_info_update",
+          _meta: { kiro: { kind: "steering_injected", messageId: entry.id, content: entry.text } },
+        });
+      }
+      await this.message(`Steered: **${entry.text}**\n\n`);
     }
   }
 

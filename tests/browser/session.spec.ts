@@ -389,6 +389,36 @@ test("a queued prompt or a Ctrl+Enter draft steers the running turn", async ({ p
   }
 });
 
+test("reports steer delivery status for agents with steering feedback", async ({ page }) => {
+  const { url, child } = await attach(
+    [],
+    [
+      "--steer",
+      "steer",
+      "--set",
+      "agentCapabilities._meta.kiro={}",
+      ...ownAgentName("mock-steer-status"),
+    ],
+  );
+  try {
+    await page.goto(url);
+    await expect(page.getByText("Mock Agent").first()).toBeVisible();
+
+    const prompt = page.getByRole("combobox", { name: "Prompt" });
+    await prompt.fill("/until-steered");
+    await prompt.press("Enter");
+    await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+
+    await prompt.fill("kiro note");
+    await prompt.press("Control+Enter");
+    await expect(page.getByText("Steered: kiro note")).toBeVisible();
+    await expect(page.locator(".steered-mark")).toHaveAttribute("data-steer-status", "delivered");
+    await expect(page.locator(".steered-mark")).toHaveText("Steered");
+  } finally {
+    if (!child.killed) child.kill("SIGTERM");
+  }
+});
+
 test("slash commands complete from a popup and /clear starts a new conversation", async ({
   page,
 }) => {
