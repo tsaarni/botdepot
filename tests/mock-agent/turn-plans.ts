@@ -12,11 +12,14 @@ export const mockSpeeds: { value: MockSpeed; name: string }[] = [
   { value: "slow", name: "Slow" },
 ];
 
-/** Pauses in milliseconds: between message chunks, before tool and plan steps, and between `/forever` ticks (slow enough to read at every speed). */
-export const speedDelays: Record<MockSpeed, { chunk: number; step: number; tick: number }> = {
-  instant: { chunk: 0, step: 0, tick: 1000 },
-  realistic: { chunk: 30, step: 400, tick: 1000 },
-  slow: { chunk: 150, step: 1500, tick: 2000 },
+/**
+ * Pauses in milliseconds: per streamed token (a model's average output rate), before tool and
+ * plan steps, and between `/forever` ticks (slow enough to read at every speed).
+ */
+export const speedDelays: Record<MockSpeed, { token: number; step: number; tick: number }> = {
+  instant: { token: 0, step: 0, tick: 1000 },
+  realistic: { token: 15, step: 400, tick: 1000 },
+  slow: { token: 60, step: 1500, tick: 2000 },
 };
 
 export interface MockToolCall {
@@ -92,10 +95,67 @@ export function stripOrientation(text: string): string {
   return text.replace(ORIENTATION, "").trim();
 }
 
-/** Split a message into stream chunks: paragraphs when instant, a few words otherwise. */
-export function chunkText(text: string, speed: MockSpeed): string[] {
-  if (speed === "instant") return text.match(/[^\n]*\n*/g)?.filter(Boolean) ?? [text];
-  return text.match(/\S+\s*/g) ?? [text];
+/** One `agent_message_chunk` and the pause after it. */
+export interface StreamChunk {
+  text: string;
+  pauseMs: number;
+}
+
+/**
+ * Splits text into model-like tokens: a word with its leading space, long words in pieces of
+ * up to four letters, and each punctuation mark or newline run on its own.
+ */
+export function tokenize(text: string): string[] {
+  const words = text.match(/ ?[A-Za-z]+| ?\d{1,3}|\n+| +|[^\sA-Za-z\d]/g) ?? [text];
+  return words.flatMap((word) => {
+    const letters = word.trimStart();
+    if (letters.length <= 7 || !/^[A-Za-z]+$/.test(letters)) return [word];
+    const pieces = letters.match(/[A-Za-z]{1,4}/g) ?? [letters];
+    return pieces.map(
+      (piece, i) => (i === 0 ? word.slice(0, word.length - letters.length) : "") + piece,
+    );
+  });
+}
+
+/** A small seeded random generator (mulberry32), so a text always streams the same way. */
+function seededRandom(seed: string): () => number {
+  let state = 0;
+  for (const ch of seed) state = (Math.imul(state, 31) + ch.charCodeAt(0)) | 0;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Splits a message into stream chunks. Instant sends whole lines. Otherwise it streams as a
+ * model does: bursts of 1–6 tokens, each followed by a pause that varies around `tokenMs` per
+ * token, with an occasional longer stall.
+ */
+export function streamChunks(text: string, speed: MockSpeed): StreamChunk[] {
+  if (speed === "instant") {
+    return (text.match(/[^\n]*\n*/g)?.filter(Boolean) ?? [text]).map((line) => ({
+      text: line,
+      pauseMs: 0,
+    }));
+  }
+  const tokenMs = speedDelays[speed].token;
+  const random = seededRandom(text);
+  const tokens = tokenize(text);
+  const chunks: StreamChunk[] = [];
+  for (let i = 0; i < tokens.length; ) {
+    const size = 1 + Math.floor(random() * random() * 6);
+    const burst = tokens.slice(i, i + size);
+    i += burst.length;
+    const stall = random() < 0.04 ? tokenMs * (10 + random() * 20) : 0;
+    chunks.push({
+      text: burst.join(""),
+      pauseMs: Math.round(burst.length * tokenMs * (0.4 + random() * 1.2) + stall),
+    });
+  }
+  return chunks;
 }
 
 /** A positive whole number from a command argument, or `fallback`. */

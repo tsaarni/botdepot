@@ -1,7 +1,7 @@
 /** Unit tests for the mock agent's turn plans. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { chunkText, planTurn, stripOrientation } from "../../mock-agent/turn-plans.ts";
+import { planTurn, streamChunks, stripOrientation, tokenize } from "../../mock-agent/turn-plans.ts";
 
 describe("planTurn", () => {
   it("echoes plain text with the turn and speed, and names the session on the first turn", () => {
@@ -53,9 +53,34 @@ describe("stripOrientation", () => {
   });
 });
 
-describe("chunkText", () => {
-  it("streams whole lines when instant and a few words otherwise", () => {
-    assert.deepEqual(chunkText("a b\n\nc\n", "instant"), ["a b\n\n", "c\n"]);
-    assert.deepEqual(chunkText("a b c", "realistic"), ["a ", "b ", "c"]);
+describe("streamChunks", () => {
+  it("streams whole lines when instant", () => {
+    assert.deepEqual(streamChunks("a b\n\nc\n", "instant"), [
+      { text: "a b\n\n", pauseMs: 0 },
+      { text: "c\n", pauseMs: 0 },
+    ]);
+  });
+
+  it("streams model-like token bursts that rebuild the text and repeat exactly", () => {
+    const text = "Paragraph 1 of 40. The mock writes fixed, deterministic text.\n\n";
+    const chunks = streamChunks(text, "realistic");
+    assert.equal(chunks.map((c) => c.text).join(""), text);
+    assert.ok(chunks.length > 4 && chunks.length < tokenize(text).length);
+    assert.ok(chunks.every((c) => c.pauseMs > 0));
+    assert.deepEqual(streamChunks(text, "realistic"), chunks);
+  });
+
+  it("tokenizes words with their leading space and splits long words", () => {
+    assert.deepEqual(tokenize("Hi, deterministic 2024."), [
+      "Hi",
+      ",",
+      " dete",
+      "rmin",
+      "isti",
+      "c",
+      " 202",
+      "4",
+      ".",
+    ]);
   });
 });

@@ -11,7 +11,6 @@ import { Readable, Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import {
-  chunkText,
   type MockSpeed,
   type MockStep,
   type MockToolCall,
@@ -19,6 +18,7 @@ import {
   mockSpeeds,
   planTurn,
   speedDelays,
+  streamChunks,
 } from "./turn-plans.ts";
 
 const steerMethods = ["steering", "steer", "prompt", "none"] as const;
@@ -494,13 +494,13 @@ class TurnRunner {
   }
 
   private async message(text: string): Promise<void> {
-    for (const chunk of chunkText(text, this.s.speed)) {
+    for (const chunk of streamChunks(text, this.s.speed)) {
       if (this.turn.cancelled) return;
       await this.update({
         sessionUpdate: "agent_message_chunk",
-        content: { type: "text", text: chunk },
+        content: { type: "text", text: chunk.text },
       });
-      if (this.delays.chunk > 0) await pause(this.turn, this.delays.chunk);
+      if (chunk.pauseMs > 0) await pause(this.turn, chunk.pauseMs);
     }
   }
 

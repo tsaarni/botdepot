@@ -1652,3 +1652,49 @@ test("#ui:<spot> links preview on hover without opening chrome and flash/reveal 
     if (!child.killed) child.kill("SIGTERM");
   }
 });
+
+test("small wheel steps up while a reply streams unpin the timeline", async ({ page }) => {
+  test.setTimeout(90_000);
+  const { url, child } = await attach([], ownAgentName("mock-scroll"));
+  try {
+    await page.goto(url);
+    await expect(page.getByText("Mock Agent").first()).toBeVisible();
+    const prompt = page.getByRole("combobox", { name: "Prompt" });
+    await prompt.click();
+    await page.getByRole("button", { name: /^Model: Instant/ }).click();
+    await page.getByRole("option", { name: "Realistic" }).click();
+    await page.keyboard.press("Escape");
+    await prompt.focus();
+    await prompt.fill("/long 400");
+    await prompt.press("Enter");
+
+    const scroller = page.locator(".timeline-scroller");
+    const fromEnd = () =>
+      scroller.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
+    await expect(page.getByText("Paragraph 20 of 400.")).toBeVisible({ timeout: 30_000 });
+    expect(await scroller.evaluate((el) => el.scrollHeight > el.clientHeight * 1.5)).toBe(true);
+
+    // Trackpad-sized steps, each smaller than the pin threshold, while chunks keep arriving.
+    await page.mouse.move(400, 300);
+    for (let i = 0; i < 6; i += 1) {
+      await page.mouse.wheel(0, -10);
+      await page.waitForTimeout(50);
+    }
+    await expect(page.locator(".jump-latest")).toBeVisible();
+    const parked = await scroller.evaluate((el) => el.scrollTop);
+    // Two more paragraphs stream in; the reader stays where they stopped.
+    const shown = await page.getByText(/Paragraph \d+ of 400\./).count();
+    await expect
+      .poll(() => page.getByText(/Paragraph \d+ of 400\./).count())
+      .toBeGreaterThan(shown + 1);
+    expect(await scroller.evaluate((el) => el.scrollTop)).toBe(parked);
+    expect(await fromEnd()).toBeGreaterThan(48);
+
+    // Scrolling back down to the end follows the stream again.
+    await page.locator(".jump-latest").click();
+    await expect.poll(fromEnd).toBeLessThan(2);
+    await expect(page.locator(".jump-latest")).toBeHidden();
+  } finally {
+    if (!child.killed) child.kill("SIGTERM");
+  }
+});

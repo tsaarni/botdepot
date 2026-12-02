@@ -40,6 +40,15 @@ const PIN_THRESHOLD_PX = 48;
 const USER_SCROLL_MS = 1000;
 /** Keys that scroll the timeline; other keys, such as Enter to send, do not unpin it. */
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
+/** Keys that scroll the timeline up; Shift+Space does too. */
+const SCROLL_UP_KEYS = new Set(["ArrowUp", "PageUp", "Home"]);
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
+  );
+}
 /** Max characters captured in a single chat quote reference. */
 const MAX_QUOTE_CHARS = 4000;
 
@@ -130,13 +139,40 @@ export const Timeline = memo(function Timeline({
     el.scrollTop = el.scrollHeight;
   }, [turns, permissionRequests, elicitationRequests]);
 
+  const unpin = useCallback(() => {
+    if (!pinnedRef.current) return;
+    jumpingRef.current = false;
+    pinnedRef.current = false;
+    setIsPinned(false);
+  }, []);
+
   // Note when the reader acts, so only their scrolling unpins the timeline. The browser also
   // scrolls on its own, for scroll anchoring when turns render late, and that must not unpin it.
+  // A step up unpins at once: a wheel or trackpad step is smaller than the pin threshold, and
+  // while a reply streams, the next chunk would scroll a still-pinned timeline back down.
   const userScrollUntilRef = useRef(0);
   const pressedRef = useRef(false);
   useEffect(() => {
+    const inTimeline = (target: EventTarget | null) => {
+      const el = scrollerRef.current;
+      return Boolean(el && el.scrollTop > 0 && target instanceof Node && el.contains(target));
+    };
+    let touchY = 0;
     const note = () => {
       userScrollUntilRef.current = performance.now() + USER_SCROLL_MS;
+    };
+    const wheel = (e: WheelEvent) => {
+      note();
+      if (e.deltaY < 0 && inTimeline(e.target)) unpin();
+    };
+    const touchStart = (e: TouchEvent) => {
+      touchY = e.touches[0]?.clientY ?? 0;
+    };
+    const touchMove = (e: TouchEvent) => {
+      note();
+      const y = e.touches[0]?.clientY ?? touchY;
+      if (y > touchY && inTimeline(e.target)) unpin();
+      touchY = y;
     };
     const press = () => {
       pressedRef.current = true;
@@ -147,21 +183,27 @@ export const Timeline = memo(function Timeline({
       note();
     };
     const key = (e: KeyboardEvent) => {
-      if (SCROLL_KEYS.has(e.key)) note();
+      if (!SCROLL_KEYS.has(e.key)) return;
+      note();
+      const up = SCROLL_UP_KEYS.has(e.key) || (e.key === " " && e.shiftKey);
+      if (up && !isEditableTarget(e.target) && (scrollerRef.current?.scrollTop ?? 0) > 0) unpin();
     };
-    const events = ["wheel", "touchmove"] as const;
-    for (const type of events)
-      document.addEventListener(type, note, { capture: true, passive: true });
+    const passive = { capture: true, passive: true };
+    document.addEventListener("wheel", wheel, passive);
+    document.addEventListener("touchstart", touchStart, passive);
+    document.addEventListener("touchmove", touchMove, passive);
     document.addEventListener("keydown", key, true);
     document.addEventListener("pointerdown", press, true);
     document.addEventListener("pointerup", release, true);
     return () => {
+      document.removeEventListener("wheel", wheel, { capture: true });
+      document.removeEventListener("touchstart", touchStart, { capture: true });
+      document.removeEventListener("touchmove", touchMove, { capture: true });
       document.removeEventListener("keydown", key, true);
-      for (const type of events) document.removeEventListener(type, note, { capture: true });
       document.removeEventListener("pointerdown", press, true);
       document.removeEventListener("pointerup", release, true);
     };
-  }, []);
+  }, [unpin]);
 
   // Stay at the end while pinned when the content changes size without a new item: the dock's
   // room below it (`--dock-room`), or turns that render late under `content-visibility`.
@@ -176,18 +218,23 @@ export const Timeline = memo(function Timeline({
     return () => observer.disconnect();
   }, []);
 
+  const lastScrollTopRef = useRef(0);
   const onScroll = useCallback(() => {
     const el = scrollerRef.current;
     if (!el) return;
+    const movedUp = el.scrollTop < lastScrollTopRef.current;
+    lastScrollTopRef.current = el.scrollTop;
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < PIN_THRESHOLD_PX;
     if (jumpingRef.current) {
       if (nearBottom) jumpingRef.current = false;
       return;
     }
     const byReader = pressedRef.current || performance.now() < userScrollUntilRef.current;
-    if (nearBottom !== pinnedRef.current && (nearBottom || byReader)) {
-      pinnedRef.current = nearBottom;
-      setIsPinned(nearBottom);
+    // Moving up near the end, as the reader's wheel steps do, never pins again.
+    const pin = nearBottom ? !movedUp : !byReader && pinnedRef.current;
+    if (pin !== pinnedRef.current && (pin || byReader)) {
+      pinnedRef.current = pin;
+      setIsPinned(pin);
     }
   }, []);
 
