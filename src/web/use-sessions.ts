@@ -265,8 +265,7 @@ export function useSessions(selectedSessionId: string | null) {
     [send],
   );
   const copySession = useCallback(
-    (sessionId: string, afterItemId?: string) =>
-      send({ type: "session.copy", sessionId, ...(afterItemId ? { afterItemId } : {}) }),
+    (sessionId: string) => send({ type: "session.copy", sessionId }),
     [send],
   );
   const renameSession = useCallback(

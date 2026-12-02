@@ -804,13 +804,13 @@ export class Server {
    * Write a copy of a session as a new ended session, load it, and list it. Its first agent attaches
    * with `botdepot attach --continue <id>` and forks the source's history.
    */
-  private copySession(sourceId: string, afterItemId?: string): void {
+  private copySession(sourceId: string): void {
     const source = this.sessions.get(sourceId);
-    if (!source) return;
+    const info = source?.info();
+    if (!source || !info?.features?.canFork || info.awaitingAgent) return;
     const copyId = randomBytes(4).toString("hex");
     const titles = new Set([...this.sessions.values()].map((s) => s.info().title));
-    const copy = source.copyLog(copyId, copyTitle(source.info().title, titles), afterItemId);
-    if (!copy) return;
+    const copy = source.copyLog(copyId, copyTitle(source.info().title, titles));
     for (const record of copy.records) {
       appendSessionLog(copyId, record);
       if (record.type === "user_message" && record.attachments) {
@@ -932,7 +932,7 @@ export class Server {
           return;
         }
         case "session.copy": {
-          this.copySession(msg.sessionId, msg.afterItemId);
+          this.copySession(msg.sessionId);
           return;
         }
         case "session.rename": {

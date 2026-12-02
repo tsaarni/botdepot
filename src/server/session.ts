@@ -579,7 +579,12 @@ export class Session {
     this.openingSession = true;
     this.adapter = adapter;
     this.agentName = adapter.agentName;
-    this.logRecord({ type: "agent", agentName: adapter.agentName, ts: Date.now() });
+    this.logRecord({
+      type: "agent",
+      agentName: adapter.agentName,
+      features: adapter.features,
+      ts: Date.now(),
+    });
     this.features = adapter.features;
     this.configOptions = adapter.initialConfigOptions;
     if (Object.keys(this.configValues).length === 0 && this.agentPreferences) {
@@ -935,24 +940,18 @@ export class Session {
 
   /**
    * The log records and artifacts of a copy of this session as `copyId`, named `title`: the
-   * timeline up to the reply `afterItemId` (up to the next prompt), or up to the newest finished
-   * reply. Undefined when `afterItemId` is not in the timeline.
+   * timeline up to the newest finished reply.
    */
   copyLog(
     copyId: string,
     title: string,
-    afterItemId?: string,
-  ): { records: SessionLogRecord[]; artifacts: ArtifactEntry[] } | undefined {
-    const isPrompt = (i: TimelineItem) => i.kind === "user_message";
-    let end = this.items.length;
-    if (afterItemId) {
-      const index = this.items.findIndex((i) => i.id === afterItemId);
-      if (index < 0) return undefined;
-      const next = this.items.findIndex((i, j) => j > index && isPrompt(i));
-      if (next >= 0) end = next;
-    } else if (this.turnActive) {
-      end = Math.max(0, this.items.findLastIndex(isPrompt));
-    }
+  ): { records: SessionLogRecord[]; artifacts: ArtifactEntry[] } {
+    const end = this.turnActive
+      ? Math.max(
+          0,
+          this.items.findLastIndex((i) => i.kind === "user_message"),
+        )
+      : this.items.length;
     const kept = this.items.slice(0, end);
     const lastId = kept.at(-1)?.id;
     const point =
@@ -976,7 +975,16 @@ export class Session {
         copiedFrom: { sessionId: this.id, title: this.title },
         ts,
       },
-      ...(this.agentName ? [{ type: "agent" as const, agentName: this.agentName, ts }] : []),
+      ...(this.agentName
+        ? [
+            {
+              type: "agent" as const,
+              agentName: this.agentName,
+              ...(this.features ? { features: this.features } : {}),
+              ts,
+            },
+          ]
+        : []),
     ];
     for (const item of kept) {
       switch (item.kind) {

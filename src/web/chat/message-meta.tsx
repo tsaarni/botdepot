@@ -25,8 +25,6 @@ export interface MessageMetaProps {
   durationMs?: number;
   /** Shown for a reply the conversation can rewind to; disabled while a turn runs. */
   rewind?: { disabled: boolean; onRewind: () => void };
-  /** Shown for a finished reply: copy the session up to it into a new one, listed in the drawer. */
-  onCopySession?: () => void;
 }
 
 /** Put on the message's container, so hovering anywhere over the message shows its row. */
@@ -38,13 +36,10 @@ export const MessageMeta = memo(function MessageMeta({
   align,
   durationMs,
   rewind,
-  onCopySession,
 }: MessageMetaProps) {
   const [now, setNow] = useState(() => Date.now());
   const [copied, setCopied] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  /** Set briefly after Copy to a new session, like `copied`. */
-  const [branched, setBranched] = useState(false);
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), REFRESH_MS);
@@ -57,12 +52,6 @@ export const MessageMeta = memo(function MessageMeta({
     return () => window.clearTimeout(id);
   }, [copied]);
 
-  useEffect(() => {
-    if (!branched) return;
-    const id = window.setTimeout(() => setBranched(false), COPIED_MS);
-    return () => window.clearTimeout(id);
-  }, [branched]);
-
   function copy() {
     void navigator.clipboard?.writeText(text).then(() => setCopied(true));
   }
@@ -74,7 +63,7 @@ export const MessageMeta = memo(function MessageMeta({
         styles.row,
         align === "end" && styles.rowEnd,
         align === "start" && styles.rowStart,
-        (confirming || copied || branched) && styles.rowShown,
+        (confirming || copied) && styles.rowShown,
       )}
     >
       <time
@@ -120,16 +109,6 @@ export const MessageMeta = memo(function MessageMeta({
             onClick={() => setConfirming(true)}
           />
         ))}
-      {onCopySession && !confirming && (
-        <IconAction
-          icon={branched ? "check" : "branch"}
-          label={branched ? "Copied to a new session" : "Copy to a new session"}
-          onClick={() => {
-            onCopySession();
-            setBranched(true);
-          }}
-        />
-      )}
     </div>
   );
 });

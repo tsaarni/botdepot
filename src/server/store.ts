@@ -12,6 +12,7 @@ import path from "node:path";
 import type { ServerConfig } from "../protocol/server-config.ts";
 import type { ClientOs } from "../protocol/ws-agent.ts";
 import type {
+  AgentFeatures,
   ArtifactEntry,
   NoticeSeverity,
   PromptAttachment,
@@ -45,8 +46,8 @@ export type SessionLogRecord =
       copiedFrom?: { sessionId: string; title: string };
       ts: number;
     }
-  /** The agent's display name, written each time an agent connects. */
-  | { type: "agent"; agentName: string; ts: number }
+  /** The agent's display name and capabilities, written each time an agent connects. */
+  | { type: "agent"; agentName: string; features?: AgentFeatures; ts: number }
   /** A title from the agent, or with `byUser` one the user gave, which the agent's no longer replace. */
   | { type: "session_info"; title: string; byUser?: true; ts: number }
   | { type: "usage"; usage: UsageInfo; ts: number }
@@ -228,6 +229,7 @@ export function loadSessionArtifacts(sessionId: string): ArtifactEntry[] {
 
 export function replaySessionLog(raw: string): ArchivedSession | null {
   let agentName: string | undefined;
+  let features: AgentFeatures | undefined;
   let acpSessionId: string | undefined;
   let configValues: Record<string, string> = {};
   const rewindPoints = new Map<string, RewindPoint>();
@@ -258,6 +260,7 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
         break;
       case "agent":
         agentName = rec.agentName;
+        if (rec.features) features = rec.features;
         break;
       case "session_info":
         title = rec.title;
@@ -372,6 +375,7 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
     ...(header.hostCommand ? { hostCommand: header.hostCommand } : {}),
     ...(header.hostArgs ? { hostArgs: header.hostArgs } : {}),
     agentName,
+    ...(features ? { features } : {}),
     status: "ended",
     createdAt: header.ts,
     updatedAt: updatedAt || header.ts,

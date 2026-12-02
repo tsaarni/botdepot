@@ -314,12 +314,14 @@ export async function connectAcpAgent(
   )?.steering?.supported
     ? "steering-ext"
     : hooks.steer;
+  // Translate ACP `initialize` capabilities and extension hooks into UI-facing feature flags.
   const features: AgentFeatures = {
     canSteer: steerRoute !== undefined,
     canRestore: Boolean(
       initRes.agentCapabilities?.sessionCapabilities?.resume ||
         initRes.agentCapabilities?.loadSession,
     ),
+    canFork: Boolean(initRes.agentCapabilities?.sessionCapabilities?.fork),
     canCompact: hooks.compact !== undefined,
     acceptedAttachmentTypes: acceptedAttachmentTypesFrom(
       initRes.agentCapabilities?.promptCapabilities,

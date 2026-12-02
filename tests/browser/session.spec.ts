@@ -710,33 +710,43 @@ test("a session renamed from the title bar keeps its name over the agent's title
   }
 });
 
-test("a session copied from a reply or the drawer starts its agent from a fork", async ({
-  page,
-}) => {
+test("a session copied from the drawer starts its agent from a fork", async ({ page }) => {
   const base = await attach(["--title", "Copy base"]);
   const children: ChildProcess[] = [base.child];
   try {
     await page.goto(base.url);
     await expect(page.getByText("Mock Agent").first()).toBeVisible();
     const prompt = page.getByRole("combobox", { name: "Prompt" });
-    for (const [n, text] of ["base one", "base two", "base three"].entries()) {
+    const sendBase = async (text: string, turn: number) => {
       await prompt.focus();
       await prompt.fill(text);
       await prompt.press("Enter");
-      await expect(page.getByText(`Turn ${n + 1} of this conversation.`)).toBeVisible();
-    }
+      await expect(page.getByText(`Turn ${turn} of this conversation.`)).toBeVisible();
+    };
+    await sendBase("base one", 1);
     const title = page.locator(".session-title");
     const openSessions = () => page.getByRole("button", { name: "Open sessions" }).click();
     const sessionId = () => new URL(page.url()).pathname.split("/").pop() ?? "";
+    const baseRow = page
+      .locator(".session-row")
+      .filter({ hasText: "Copy base" })
+      .filter({ hasNotText: "(copy" });
 
-    // Copy from the first reply: the copy is listed under a generated name, and the base stays open.
-    const firstReply = page.locator(".agent-reply").first();
-    await firstReply.hover();
-    await firstReply.getByRole("button", { name: "Copy to a new session" }).click();
-    await expect(firstReply.getByRole("button", { name: "Copied to a new session" })).toBeVisible();
+    // Copy after the first turn: the copy is listed under a generated name, and the base stays open.
+    await openSessions();
+    await baseRow.hover();
+    await baseRow.getByRole("button", { name: "Copy session Copy base" }).click();
+    await expect(
+      page.locator(".session-row").filter({ hasText: "Copy base (copy)" }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
     await expect(title).toHaveText("Copy base");
 
-    // Open it from the drawer and rename it from the title bar.
+    // The base moves on after the copy.
+    await sendBase("base two", 2);
+    await sendBase("base three", 3);
+
+    // Open the copy from the drawer and rename it from the title bar.
     await openSessions();
     await page.locator(".session-row").filter({ hasText: "Copy base (copy)" }).click();
     await expect(title).toHaveText("Copy base (copy)");
@@ -749,7 +759,7 @@ test("a session copied from a reply or the drawer starts its agent from a fork",
     await field.press("Enter");
     await expect(title).toHaveText("Task A");
 
-    // Its first agent forks the base at the second prompt, so it has seen one turn.
+    // Its first agent forks the base at the second prompt, its state at copy time: one turn.
     const taskA = await attach(["--continue", sessionId()]);
     children.push(taskA.child);
     await expect(
@@ -762,10 +772,6 @@ test("a session copied from a reply or the drawer starts its agent from a fork",
 
     // Copy the whole base from the drawer. The first copy was renamed, so its name is free again.
     await openSessions();
-    const baseRow = page
-      .locator(".session-row")
-      .filter({ hasText: "Copy base" })
-      .filter({ hasNotText: "(copy" });
     await baseRow.hover();
     await baseRow.getByRole("button", { name: "Copy session Copy base" }).click();
     await page.locator(".session-row").filter({ hasText: "Copy base (copy)" }).click();

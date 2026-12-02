@@ -234,7 +234,7 @@ export const Sidebar = memo(function Sidebar({
           )}
         </button>
 
-        {isHovered && (
+        {isHovered && s.features?.canFork && !s.awaitingAgent && (
           <IconAction
             icon="branch"
             label={`Copy session ${s.title}`}

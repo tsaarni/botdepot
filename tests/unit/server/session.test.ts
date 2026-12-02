@@ -101,6 +101,7 @@ describe("Session dispose", () => {
         features: {
           canSteer: false,
           canRestore: false,
+          canFork: false,
           canCompact: false,
           acceptedAttachmentTypes: [],
         },
@@ -150,6 +151,7 @@ function countingAdapter(steer?: SteerOutcome | "refuse", { canCompact = false }
     features: {
       canSteer: steer !== undefined,
       canRestore: false,
+      canFork: true,
       canCompact,
       acceptedAttachmentTypes: [],
     },
@@ -297,7 +299,7 @@ describe("Session rewind", () => {
 
 describe("Session copy", () => {
   it(
-    "copies up to a reply, names the copy, and forks at the next prompt's point",
+    "copies up to the newest reply, names the copy, and forks at the source's next prompt",
     withStateDir(async () => {
       const session = new Session({
         id: "s1",
@@ -321,36 +323,26 @@ describe("Session copy", () => {
         await agent.handleTurnState("idle");
       }
       const items = session.data().items;
-      const reply1 = items.find((i) => i.kind === "agent_message" && i.text === "reply 1");
 
-      const replay = (copyId: string, afterItemId?: string) => {
-        const copy = session.copyLog(copyId, "Task", afterItemId);
-        for (const record of copy?.records ?? []) appendSessionLog(copyId, record);
-        return replaySessionLog(readFileSync(sessionLogPath(copyId), "utf8"));
-      };
-
-      const partial = replay("c-part", reply1?.id);
-      const replayedReply = partial?.data.items.find((i) => i.kind === "agent_message");
+      for (const record of session.copyLog("c-whole", "Task").records) {
+        appendSessionLog("c-whole", record);
+      }
+      const whole = replaySessionLog(readFileSync(sessionLogPath("c-whole"), "utf8"));
+      assert.deepEqual(
+        whole?.data.items.map((i) => ("text" in i ? i.text : i.kind)),
+        items.map((i) => ("text" in i ? i.text : i.kind)),
+      );
+      const replayedReply = whole?.data.items.find((i) => i.kind === "agent_message");
       assert.equal(
         replayedReply?.kind === "agent_message" && typeof replayedReply.completedAt,
         "number",
         "a finished reply keeps when it stopped streaming across the log",
       );
-      assert.deepEqual(
-        partial?.data.items.map((i) => ("text" in i ? i.text : i.kind)),
-        ["prompt 1", "reply 1"],
-      );
-      assert.equal(partial?.data.title, "Task");
-      assert.equal(partial?.titleByUser, true);
-      assert.deepEqual(partial?.copiedFrom, { sessionId: "s1", title: "proj" });
-      assert.deepEqual(partial?.forkSource?.point, {
-        acpSessionId: "agent-1",
-        cursorId: "before:2",
-      });
-
-      const whole = replay("c-whole");
-      assert.equal(whole?.data.items.length, items.length);
+      assert.equal(whole?.data.title, "Task");
+      assert.equal(whole?.titleByUser, true);
+      assert.deepEqual(whole?.copiedFrom, { sessionId: "s1", title: "proj" });
       assert.deepEqual(whole?.forkSource?.point, { acpSessionId: "agent-1" });
+      assert.equal(whole?.data.features?.canFork, true);
 
       // The source moves on after the whole copy: on attach, the copy forks before that prompt.
       const copy = Session.fromArchived(whole as NonNullable<typeof whole>, () => {});

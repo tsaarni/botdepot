@@ -220,7 +220,7 @@ export type TimelineItem =
       timestamp: number;
       /** Sent into a running turn instead of starting a new one. */
       steered?: true;
-      /** The agent can fork just before this prompt, so the reply before it offers Rewind. */
+      /** The agent reported a fork point before this prompt (ACP `cursor_update` or extension), so the reply before it offers Rewind. */
       rewindable?: true;
     }
   | { kind: "agent_thought"; id: string; text: string; timestamp: number }
@@ -242,15 +242,20 @@ export type TimelineItem =
       timestamp: number;
     };
 
-/** What the user can do with this agent; the UI shows or hides those controls by these flags. */
+/**
+ * What the user can do with this agent; the UI shows or hides controls by these flags.
+ * Derived by the ACP adapter from the agent's `initialize` capabilities and its extension.
+ */
 export interface AgentFeatures {
-  /** The agent accepts a message into a running turn. */
+  /** The agent accepts a message into a running turn (ACP `_meta.steering` or agent extension). */
   canSteer: boolean;
-  /** The agent can reopen one of its earlier sessions (`session/resume` or `session/load`). */
+  /** The agent can reopen an earlier session (ACP `sessionCapabilities.resume` or `loadSession`). */
   canRestore: boolean;
-  /** The agent can summarize the conversation to free context (`/compact`). */
+  /** The agent can fork a session (ACP `sessionCapabilities.fork`). */
+  canFork: boolean;
+  /** The agent can summarize the conversation via `/compact` (agent extension). */
   canCompact: boolean;
-  /** MIME types the agent accepts as prompt attachments; empty when unsupported. */
+  /** MIME types accepted as prompt attachments (ACP `promptCapabilities.image` / `audio`). */
   acceptedAttachmentTypes: string[];
 }
 
@@ -389,10 +394,10 @@ export type UiToServerMessage =
   | { type: "prompt.dequeue"; sessionId: string; promptId?: string }
   | { type: "prompt.cancel"; sessionId: string }
   /**
-   * Copy the session into a new one named "*title* (copy)": up to the reply `afterItemId`, or up to
-   * the newest finished reply. The copy's first agent forks the source's history.
+   * Copy the session up to its newest finished reply into a new one named "*title* (copy)". The
+   * copy's first agent forks the source's history.
    */
-  | { type: "session.copy"; sessionId: string; afterItemId?: string }
+  | { type: "session.copy"; sessionId: string }
   /** Name the session; the agent's titles no longer replace a name the user gave. */
   | { type: "session.rename"; sessionId: string; title: string }
   /** Rewind to the reply before the prompt `itemId`: drop that prompt and everything after it. */

@@ -75,8 +75,6 @@ export interface TimelineProps {
   ) => void;
   /** Rewind to the reply before the prompt `itemId`, dropping that prompt and what follows. */
   onRewind: (itemId: string) => void;
-  /** Copy the session up to the reply `itemId` into a new one. */
-  onCopy: (itemId: string) => void;
   /** The session this one is a copy of; its name opens it. */
   copiedFrom?: { sessionId: string; title: string };
   onOpenSession: (sessionId: string) => void;
@@ -89,7 +87,6 @@ export const Timeline = memo(function Timeline({
   permissionRequests,
   onRespondPermission,
   onRewind,
-  onCopy,
   copiedFrom,
   onOpenSession,
 }: TimelineProps) {
@@ -298,7 +295,6 @@ export const Timeline = memo(function Timeline({
                 nextPrompt={turns[idx + 1]?.userMessage}
                 isBusy={isBusy}
                 onRewind={onRewind}
-                onCopy={onCopy}
               />
             ))}
 
@@ -363,7 +359,6 @@ const TurnView = memo(function TurnView({
   nextPrompt,
   isBusy,
   onRewind,
-  onCopy,
 }: {
   sessionId: string;
   turn: Turn;
@@ -372,7 +367,6 @@ const TurnView = memo(function TurnView({
   nextPrompt: Turn["userMessage"];
   isBusy: boolean;
   onRewind: (itemId: string) => void;
-  onCopy: (itemId: string) => void;
 }) {
   const showSteps = turn.steps.length > 0 || turn.isActive;
   const prompt = turn.userMessage;
@@ -477,7 +471,6 @@ const TurnView = memo(function TurnView({
                   ? { disabled: isBusy, onRewind: () => onRewind(nextPrompt.id) }
                   : undefined
               }
-              onCopySession={() => onCopy(turn.finalMessage?.id ?? "")}
             />
           )}
         </div>

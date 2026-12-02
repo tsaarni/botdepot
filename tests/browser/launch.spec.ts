@@ -77,17 +77,23 @@ test("a copy of a launched session launches its first agent from a fork", async 
 
   // The idle placeholder shows once the agent is ready for prompts.
   const prompt = page.getByPlaceholder(/Message the agent/i);
-  for (const [n, text] of ["base one", "base two"].entries()) {
+  const sendBase = async (text: string, turn: number) => {
     await prompt.focus();
     await prompt.fill(text);
     await prompt.press("Enter");
-    await expect(page.getByText(`Turn ${n + 1} of this conversation.`)).toBeVisible();
-  }
+    await expect(page.getByText(`Turn ${turn} of this conversation.`)).toBeVisible();
+  };
+  await sendBase("base one", 1);
 
-  // Copy from the first reply and open the copy, which has no agent yet.
-  const firstReply = page.locator(".agent-reply").first();
-  await firstReply.hover();
-  await firstReply.getByRole("button", { name: "Copy to a new session" }).click();
+  // Copy the base after its first turn from the drawer, and move the base on.
+  await page.getByRole("button", { name: "Open sessions" }).click();
+  const baseRow = page.locator(".session-row").filter({ has: page.locator("[aria-current=page]") });
+  await baseRow.hover();
+  await baseRow.locator(".session-copy-button").click();
+  await page.keyboard.press("Escape");
+  await sendBase("base two", 2);
+
+  // Open the copy, which has no agent yet.
   await page.getByRole("button", { name: "Open sessions" }).click();
   await page.locator(".session-row").filter({ hasText: "(copy)" }).click();
   await expect(page.locator(".session-title")).toContainText("(copy)");

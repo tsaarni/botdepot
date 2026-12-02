@@ -371,13 +371,6 @@ export function App() {
     [activeId, renameSession],
   );
 
-  const handleCopyFromReply = useCallback(
-    (itemId: string) => {
-      if (activeId) copySession(activeId, itemId);
-    },
-    [activeId, copySession],
-  );
-
   const handleRewind = useCallback(
     (itemId: string) => {
       if (activeId) rewindPrompt(activeId, itemId);
@@ -514,7 +507,6 @@ export function App() {
                   permissionRequests={active.permissionRequests}
                   onRespondPermission={handleRespondPermission}
                   onRewind={handleRewind}
-                  onCopy={handleCopyFromReply}
                   copiedFrom={active.copiedFrom}
                   onOpenSession={selectSession}
                 />

@@ -170,6 +170,7 @@ describe("connectAcpAgent with Kiro", () => {
     assert.deepEqual(adapter.features, {
       canSteer: true,
       canRestore: true,
+      canFork: true,
       canCompact: true,
       acceptedAttachmentTypes: [],
     });
@@ -335,6 +336,7 @@ describe("connectAcpAgent with concurrent-prompt steering", () => {
       },
     );
     assert.equal(adapter.features.canSteer, true);
+    assert.equal(adapter.features.canFork, false);
 
     const first = adapter.sendPrompt("first");
     await seenPrompt[0].promise;
