@@ -3,11 +3,15 @@
 ## Setup
 
 ```bash
-pnpm install
-pnpm build
-pnpm add -g link:.                 # Link `botdepot` CLI into pnpm's global bin dir (`pnpm bin -g`)
-pnpm exec playwright install chromium
+git clone https://github.com/tsaarni/botdepot.git
+cd botdepot
+pnpm install                            # npm: npm install
+pnpm exec playwright install chromium   # npm: npx playwright install chromium
+pnpm dev                                # npm: npm run dev
+pnpm build && pnpm add -g link:.        # optional, `botdepot` on PATH; npm: npm run build && npm link
 ```
+
+With npm, run the commands below as `npm run <script>`.
 
 ## Commands
 

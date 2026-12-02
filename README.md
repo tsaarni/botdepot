@@ -14,6 +14,14 @@ npm install -g botdepot@alpha    # releases are alpha for now
 
 Run the same command to upgrade.
 
+To run it without a global install, use `npx`, which downloads the package into npm's cache:
+
+```bash
+npx botdepot@alpha serve
+```
+
+Use `npx botdepot@alpha` in place of `botdepot` in the commands below, including the `botdepot attach` command copied from the start page.
+
 ## Usage
 
 > [!WARNING]

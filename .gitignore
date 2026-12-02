@@ -6,3 +6,6 @@ test-results/
 playwright-report/
 *.log
 .DS_Store
+
+# npm users: pnpm-lock.yaml is the lockfile
+package-lock.json
