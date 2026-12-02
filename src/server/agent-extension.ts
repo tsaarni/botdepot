@@ -11,6 +11,7 @@ import type {
   AgentPermissionPrompt,
   ForkPoint,
   PermissionDecision,
+  RewindPoint,
 } from "./agent-adapter.ts";
 
 /**
@@ -69,6 +70,11 @@ export interface AgentHooks {
    * instead of ACP cursors. Replaces the standard `cursorId` param.
    */
   forkParams?(point: ForkPoint): Partial<acp.ForkSessionRequest>;
+  /**
+   * The fork point to attach to a prompt about to be sent, for agents that do not emit a cursor
+   * or user-message-id update as each prompt is taken in (Pi).
+   */
+  rewindPoint?(acpSessionId: string): RewindPoint | undefined;
   /** Summarize the conversation to free context; present when the agent can. */
   compact?(acpSessionId: string): Promise<void>;
   /** Translate a `session/update` the extension understands; `undefined` leaves it to ACP. */

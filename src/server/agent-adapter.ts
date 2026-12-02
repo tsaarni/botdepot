@@ -558,6 +558,8 @@ class AcpV1Adapter implements AgentAdapter {
   async sendPrompt(text: string, attachments?: ResolvedAttachment[]): Promise<void> {
     const sessionId = this.currentAcpSessionId;
     this.cancelling = false;
+    const point = this.hooks.rewindPoint?.(sessionId);
+    if (point) this.callbacks.onEvent({ type: "rewind_point", point });
     this.inFlightPrompts++;
     this.callbacks.onTurnState("running");
     let outgoing = text;
