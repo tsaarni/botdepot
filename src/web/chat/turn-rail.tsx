@@ -215,7 +215,10 @@ export const TurnRail = memo(function TurnRail({ turns, scrollerRef }: TurnRailP
       if (!navRef.current?.contains(e.target as Node)) setListOpen(false);
     }
     function onKeyDown(e: globalThis.KeyboardEvent) {
-      if (e.key === "Escape") setListOpen(false);
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setListOpen(false);
+      }
     }
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("keydown", onKeyDown);

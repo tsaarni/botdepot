@@ -15,7 +15,7 @@ Shortcuts adapt to the browser platform: `⌘` on macOS, `Ctrl` on Linux and Win
 | `⌘J` / `Ctrl+J` | Expand or minimize the [Dock](#ui:dock) |
 | `Alt+Up` / `Alt+Down` | Step to the previous or next prompt in the [timeline](#ui:timeline) (outside text fields) |
 | Browser Back / Forward | Navigate between previously visited sessions, the Start screen, and Settings |
-| `Esc` | Close the Sessions drawer, File viewer, popovers, or minimize the Dock |
+| `Esc` | Close the Sessions drawer, File viewer, popovers, or minimize the Dock; with none of those open and focus outside text fields, stop the running turn |
 | Any printable key (except Space) | Focus the [Composer](#ui:composer) directly when not in a text field or overlay (`Space` still scrolls the timeline) |
 
 ## Composer

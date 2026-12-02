@@ -389,6 +389,34 @@ test("a queued prompt or a Ctrl+Enter draft steers the running turn", async ({ p
   }
 });
 
+test("Escape minimizes a focused dock first, then stops the running turn", async ({ page }) => {
+  const { url, child } = await attach();
+  try {
+    await page.goto(url);
+    await expect(page.getByText("Mock Agent").first()).toBeVisible();
+    const prompt = page.getByRole("combobox", { name: "Prompt" });
+    const stopButton = page.locator(".composer").getByRole("button", { name: "Stop" });
+
+    await prompt.focus();
+    await page.keyboard.type("/forever");
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("Tick 1.")).toBeVisible();
+
+    // With focus in the composer, Escape only minimizes the dock; the turn keeps running.
+    await prompt.focus();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".dock-panel")).not.toHaveAttribute("data-open", "true");
+    await expect(page.getByText("Tick 2.")).toBeVisible();
+    await expect(stopButton).toBeVisible();
+
+    // With nothing focused, Escape stops the turn.
+    await page.keyboard.press("Escape");
+    await expect(stopButton).toBeHidden();
+  } finally {
+    if (!child.killed) child.kill("SIGTERM");
+  }
+});
+
 test("reports steer delivery status for agents with steering feedback", async ({ page }) => {
   const { url, child } = await attach(
     [],

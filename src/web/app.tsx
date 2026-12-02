@@ -433,6 +433,38 @@ export function App() {
     if (activeId) cancelPrompt(activeId);
   }, [activeId, cancelPrompt]);
 
+  // Escape stops a running turn when nothing else used it: no text field has focus, no overlay is
+  // open, and no other handler (Dock, drawers, menus, permission cards) prevented the default.
+  const turnRunning = active?.status === "running";
+  useEffect(() => {
+    if (!turnRunning) return;
+    let timer: number | undefined;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape" || ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey) return;
+      if (
+        ev.target instanceof Element &&
+        ev.target.closest("input, textarea, select, [contenteditable]")
+      ) {
+        return;
+      }
+      if (
+        document.querySelector('.sessions-nav, [role="dialog"], [role="menu"], [role="listbox"]')
+      ) {
+        return;
+      }
+      // Decide after every window listener has run, so their `preventDefault()` counts.
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        if (!ev.defaultPrevented) handleCancel();
+      });
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [turnRunning, handleCancel]);
+
   const handleSetConfig = useCallback(
     (configId: string, value: string) => {
       if (activeId) setConfig(activeId, configId, value);
