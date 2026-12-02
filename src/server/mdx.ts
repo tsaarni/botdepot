@@ -1,7 +1,10 @@
-/** Progressive per-block `@mdx-js/mdx` compiler with Shiki `<SourceView />` code blocks, `<FileTree>`/`<Columns>` transforms, and resilient Markdown fallback. */
+/** Progressive per-block `@mdx-js/mdx` compiler with Shiki `<SourceView />` code blocks, Temml MathML, `<FileTree>`/`<Columns>` transforms, and resilient Markdown fallback. */
 import { createHash } from "node:crypto";
-import { compile } from "@mdx-js/mdx";
+import { type CompileOptions, compile } from "@mdx-js/mdx";
+import { fromHtml } from "hast-util-from-html";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+import temml from "temml";
 import { alertKinds, type FileTreeEntry } from "../document/page-module.ts";
 import type { CompiledBlock } from "../protocol/ws-ui.ts";
 import { splitMarkdownBlocks } from "../shared/blocks.ts";
@@ -94,6 +97,88 @@ function rehypeShiki() {
     await Promise.all(tasks);
   };
 }
+
+function hasClass(node: HastNode | undefined, name: string): boolean {
+  const cls = node?.properties?.className;
+  return Array.isArray(cls) ? cls.includes(name) : cls === name;
+}
+
+/** Renders TeX to MathML hast nodes; Temml reports parse errors inline instead of throwing. */
+function mathNodes(tex: string, displayMode: boolean): HastNode[] {
+  const html = temml.renderToString(tex, { displayMode, throwOnError: false });
+  return fromHtml(html, { fragment: true }).children as HastNode[];
+}
+
+/**
+ * Rehype plugin that replaces `remark-math` output (`code.math-inline`, `pre > code.math-display`)
+ * with Temml MathML, so math renders natively in the browser without client-side TeX code.
+ */
+function rehypeMath() {
+  return (tree: HastNode) => {
+    const walk = (node: HastNode) => {
+      if (!node.children) return;
+      node.children = node.children.flatMap((child) => {
+        if (child.type !== "element") {
+          walk(child);
+          return [child];
+        }
+        const inner = child.tagName === "pre" ? child.children?.[0] : undefined;
+        if (inner?.tagName === "code" && hasClass(inner, "math-display")) {
+          return mathNodes(extractText(inner), true);
+        }
+        if (child.tagName === "code" && hasClass(child, "math-inline")) {
+          return mathNodes(extractText(child), false);
+        }
+        walk(child);
+        return [child];
+      });
+    };
+    walk(tree);
+  };
+}
+
+interface MdastNode {
+  type: string;
+  value?: string;
+  position?: { start: { offset?: number }; end: { offset?: number } };
+  children?: MdastNode[];
+}
+
+/** True when a `$…$` span reads as prose with prices, not math (Pandoc's rule). */
+function isPriceSpan(source: string, start: number, end: number): boolean {
+  const content = source.slice(start + 1, end - 1);
+  return /^\s|\s$/.test(content) || /\d/.test(source[end] ?? "");
+}
+
+/**
+ * Remark plugin that turns a single-dollar `inlineMath` back into text when the span opens or
+ * closes on whitespace or the closing `$` precedes a digit, so "$5 and $10" stays prose.
+ */
+function remarkDollarPrices() {
+  return (tree: MdastNode, file: { value: unknown }) => {
+    const source = String(file.value);
+    const walk = (node: MdastNode) => {
+      for (const [i, child] of (node.children ?? []).entries()) {
+        const start = child.position?.start.offset;
+        const end = child.position?.end.offset;
+        if (
+          child.type === "inlineMath" &&
+          start !== undefined &&
+          end !== undefined &&
+          !source.startsWith("$$", start) &&
+          isPriceSpan(source, start, end)
+        ) {
+          node.children?.splice(i, 1, { type: "text", value: source.slice(start, end) });
+        } else {
+          walk(child);
+        }
+      }
+    };
+    walk(tree);
+  };
+}
+
+const remarkPlugins: CompileOptions["remarkPlugins"] = [remarkGfm, remarkMath, remarkDollarPrices];
 
 function jsonToEstree(value: unknown): Record<string, unknown> {
   if (
@@ -292,8 +377,8 @@ export async function compileBlock(
       const file = await compile(source, {
         outputFormat: "function-body",
         format: "mdx",
-        remarkPlugins: [remarkGfm],
-        rehypePlugins: [rehypeComponents, rehypeAlerts, rehypeShiki],
+        remarkPlugins,
+        rehypePlugins: [rehypeComponents, rehypeAlerts, rehypeMath, rehypeShiki],
         development: false,
       });
       return { key, index, source, code: String(file), format: "mdx" };
@@ -305,8 +390,8 @@ export async function compileBlock(
   const file = await compile(source, {
     outputFormat: "function-body",
     format: "md",
-    remarkPlugins: [remarkGfm],
-    rehypePlugins: [rehypeAlerts, rehypeShiki],
+    remarkPlugins,
+    rehypePlugins: [rehypeAlerts, rehypeMath, rehypeShiki],
     development: false,
   });
   return { key, index, source, code: String(file), format: "md" };

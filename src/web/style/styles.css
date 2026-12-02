@@ -30,6 +30,15 @@ button {
 .prose > :last-child {
   margin-bottom: 0;
 }
+/* Display math sizes to its content, over Temml's unlayered `width: 100%`, so a wide
+   equation can grow right while one that fits stays centered in the text column. */
+.prose > math.tml-display {
+  width: fit-content;
+}
+/* Consecutive display equations read as one derivation: no extra gap between them. */
+.prose > math.tml-display + math.tml-display {
+  margin-top: 0;
+}
 pre code {
   background: transparent;
   padding: 0;

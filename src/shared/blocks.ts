@@ -7,8 +7,8 @@ const listItem = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
 const indented = /^(?: {2,}|\t)/;
 
 /**
- * Splits Markdown into top-level blocks at blank lines, keeping fenced code, JSX
- * components, and lists (with their indented tables, code, and paragraphs) whole.
+ * Splits Markdown into top-level blocks at blank lines, keeping fenced code, `$$` display
+ * math, JSX components, and lists (with their indented tables, code, and paragraphs) whole.
  */
 export function splitMarkdownBlocks(input: string): string[] {
   const lines = input.replace(/\r\n/g, "\n").split("\n");
@@ -18,6 +18,7 @@ export function splitMarkdownBlocks(input: string): string[] {
   let fenceChar: "`" | "~" | null = null;
   let fenceLen = 0;
   let openJsxTag: string | null = null;
+  let inMath = false;
   /** A blank line was seen; it ends the block unless the next line continues a list. */
   let blankPending = false;
 
@@ -35,6 +36,12 @@ export function splitMarkdownBlocks(input: string): string[] {
         fenceChar = null;
         fenceLen = 0;
       }
+      continue;
+    }
+
+    if (inMath) {
+      current.push(line);
+      if (line.includes("$$")) inMath = false;
       continue;
     }
 
@@ -64,6 +71,12 @@ export function splitMarkdownBlocks(input: string): string[] {
     if (fenceOpen) {
       fenceChar = fenceOpen[1][0] as "`" | "~";
       fenceLen = fenceOpen[1].length;
+      current.push(line);
+      continue;
+    }
+
+    if (/^\s*\$\$/.test(line) && line.split("$$").length === 2) {
+      inMath = true;
       current.push(line);
       continue;
     }

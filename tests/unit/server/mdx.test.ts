@@ -171,3 +171,25 @@ test("Icon resolves a Lucide body on the server and ignores an author-supplied b
   assert.match(html, /data-name="spread" data-body=""/);
   assert.doesNotMatch(html, /script/);
 });
+
+test("Math compiles to MathML inline and as a display block, and prices stay text", async () => {
+  const source = "Area $\\pi r^2$ costs $5 and $10, or $5-$10, and $$x^2$$.";
+  const inline = await compileBlock(source, 0);
+  const { default: Inline } = runSync(inline.code, { ...jsxRuntime, baseUrl: import.meta.url });
+  const inlineHtml = renderToStaticMarkup(createElement(Inline));
+  assert.equal(inlineHtml.match(/<math>/g)?.length, 2);
+  assert.match(inlineHtml, /<math><mrow>.*π.*<\/math>/);
+  assert.match(inlineHtml, /costs \$5 and \$10, or \$5-\$10, and <math>/);
+  assert.doesNotMatch(inlineHtml, /<code/);
+
+  for (const format of ["mdx", "md"] as const) {
+    const display = await compileBlock("$$\n\\frac{a}{b}\n$$", 0, {
+      plainMarkdownOnly: format === "md",
+    });
+    assert.equal(display.format, format);
+    const { default: Display } = runSync(display.code, { ...jsxRuntime, baseUrl: import.meta.url });
+    const html = renderToStaticMarkup(createElement(Display));
+    assert.match(html, /^<math display="block" class="tml-display"[^>]*><mfrac>/);
+    assert.doesNotMatch(html, /<pre/);
+  }
+});

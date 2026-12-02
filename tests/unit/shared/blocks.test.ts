@@ -29,6 +29,28 @@ describe("splitMarkdownBlocks", () => {
     assert.equal(blocks[3], "Closing line.");
   });
 
+  it("keeps $$ display math whole across blank lines", () => {
+    const md = [
+      "Before.",
+      "",
+      "$$",
+      "a = b",
+      "",
+      "c = d",
+      "$$",
+      "",
+      "Inline $$x$$ here.",
+      "",
+      "After.",
+    ];
+    assert.deepEqual(splitMarkdownBlocks(md.join("\n")), [
+      "Before.",
+      "$$\na = b\n\nc = d\n$$",
+      "Inline $$x$$ here.",
+      "After.",
+    ]);
+  });
+
   it("keeps a list whole across blank lines inside its items", () => {
     const list = [
       "1. First item:",

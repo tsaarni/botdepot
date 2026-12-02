@@ -234,7 +234,7 @@ CLI agents stream plain Markdown by default, and can emit MDX components (`<Diag
 2. **On settled blocks / turn completion (per-block compiled MDX on server)**:
    - The server splits the message into top-level blocks (fenced code, `<Diagram id="..." />` / other known JSX component blocks, and prose blocks) and compiles each block independently with `@mdx-js/mdx` (`outputFormat: "function-body"`) through the remark/rehype pipeline:
      - `remark-gfm` (tables, task lists, strikethrough)
-     - `remark-math` + `temml` (TeX math)
+     - `remark-math` + `temml` (TeX math): `rehypeMath` renders math to MathML on the server, so the browser needs only Temml's stylesheet (`Temml-Local.css`) and a `math` component that puts display math in the text column. `remarkDollarPrices` applies Pandoc's rule to single-dollar spans: one that opens or closes on whitespace, or whose closing `$` precedes a digit, goes back to text, so "$5 and $10" stays prose. Inline math is `$…$` (or `$$…$$` within a line), display math `$$` on its own lines, which `splitMarkdownBlocks` keeps in one block. The streaming tail shows the TeX source until its block settles.
      - Shiki syntax highlighting (with diff/highlight line markers)
      - Workspace file link / `<Excerpt>` resolution (relative to the session's `cwd`; absolute and `~` paths reach outside it)
    - **Reference-only artifacts**: Diagrams are never compiled inline inside MDX (`draw={...}` is not supported in chat prose). All artifact compilation (`node:vm`, `fontkit`, Lucide icons) happens in one place: the server's Artifact Registry endpoint, giving the agent synchronous compile/retry diagnostics before referencing `<Diagram id="..." />`.
@@ -513,7 +513,7 @@ botdepot/
      - Standalone `botdepot serve` *(implemented via `dist/server.js`, serving built `dist/` SPA + WS/API without Vite dev mode)*.
      - Add configurable permission auto-approval policy engine (e.g., CEL rules over `toolCall.kind`, `title`, `rawInput`, and `cwd`).
    - **Rich MDX, build hygiene & testing**:
-     - Shiki dual-theme syntax highlighting for fenced code blocks, `<Excerpt />`, `<DiffView>`, and `FileDrawer`, plus verbatim-vendored `<FileTree>`, `<Columns>` / `<Panel>`, and GitHub alert blockquotes from `yapparatus` *(implemented)*; remaining: TeX math (`remark-math` + `temml`), optional `<Step>` focus validation on `draw_diagram` / MDX compile, and additional artifact kinds (e.g., `<Chart>`).
+     - Shiki dual-theme syntax highlighting for fenced code blocks, `<Excerpt />`, `<DiffView>`, and `FileDrawer`, plus verbatim-vendored `<FileTree>`, `<Columns>` / `<Panel>`, and GitHub alert blockquotes from `yapparatus` and TeX math via `remark-math` + `temml` MathML *(implemented)*; remaining: optional `<Step>` focus validation on `draw_diagram` / MDX compile, and additional artifact kinds (e.g., `<Chart>`).
      - `"browserslist": ["defaults"]` in `package.json` keeps StyleX's Babel pass from walking up parent directories *(implemented)*.
      - Tests *(implemented)*: `pnpm test:unit` (`node --test`, mirroring `src/` in `tests/unit/`) and `pnpm test:browser` (Playwright against the mock agent and an isolated server per run); see `AGENTS.md`.
 

@@ -43,6 +43,14 @@ Replies render as GitHub Flavored Markdown plus the MDX components below. Keep g
   </Columns>
   ```
 - `<Icon name tone spin />` — `name` is a lowercase kebab-case [Lucide](https://lucide.dev/icons) name; an unknown name renders nothing. `tone`: `muted`, `accent`, `success`, `warning`, `error`. `spin` animates loaders.
+- Math — TeX as `$x^2$` inside a sentence, or `$$` on its own lines around a display equation. A `$` followed by a space, or a closing `$` before a digit, stays literal, so "$5 and $10" reads as prices:
+  ```md
+  The sum $\sum_{i=1}^n i$ grows quadratically:
+
+  $$
+  \sum_{i=1}^n i = \frac{n(n+1)}{2}
+  $$
+  ```
 - Alerts — a blockquote starting with `> [!NOTE]`, `> [!TIP]`, `> [!IMPORTANT]`, `> [!WARNING]`, or `> [!CAUTION]`.
 
 ## Links

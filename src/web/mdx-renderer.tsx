@@ -5,6 +5,7 @@ import {
   Component,
   type ComponentProps,
   createContext,
+  createElement,
   type ErrorInfo,
   memo,
   type ReactNode,
@@ -379,9 +380,28 @@ const proseComponents = {
   code: (props: ComponentProps<"code">) => <code {...props} {...stylex.props(styles.code)} />,
   pre: FencedCodeBlock,
   table: ProseTable,
+  math: ProseMath,
   th: (props: ComponentProps<"th">) => <th {...props} {...stylex.props(styles.th)} />,
   td: (props: ComponentProps<"td">) => <td {...props} {...stylex.props(styles.td)} />,
 };
+
+/**
+ * Temml MathML, scaled up to match Inter's x-height; display math is placed on the text
+ * column instead of an auto-placed grid cell.
+ */
+function ProseMath({
+  display,
+  className,
+  ...props
+}: {
+  display?: string;
+  className?: string;
+  children?: ReactNode;
+}) {
+  const block = display === "block";
+  const placed = styled(className ?? "", styles.math, block && styles.mathDisplay);
+  return createElement("math", { ...props, display, ...placed });
+}
 
 const compactComponents = {
   h1: (props: ComponentProps<"h1">) => <p {...props} {...stylex.props(styles.compactHeading)} />,
@@ -626,6 +646,25 @@ const styles = stylex.create({
   textBlock: {
     gridColumn: "text-start / text-end",
     minWidth: 0,
+  },
+  /** A wide equation scrolls inside the text column instead of widening the reply. */
+  /** Math fonts have a smaller x-height than Inter, so math reads a size small at 1em. */
+  math: {
+    fontSize: "1.15em",
+  },
+  /**
+   * Centered in the text column; a wider equation grows to the right like other wide blocks
+   * and scrolls past the frame edge. With the paragraph's bottom margin above, it has 24px
+   * on both sides.
+   */
+  mathDisplay: {
+    gridColumn: "text-start / wide-end",
+    justifySelf: "start",
+    minWidth: `min(100%, ${sizes.textWidth})`,
+    maxWidth: "100%",
+    overflowX: "auto",
+    overflowY: "hidden",
+    marginBlock: `${space.md} ${space.xl}`,
   },
   h1: {
     gridColumn: "text-start / text-end",

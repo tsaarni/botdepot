@@ -118,7 +118,7 @@ test("the orientation names MCP tools or botdepot commands, and the guides name 
   assert.match(cli, /file viewer/i);
   assert.match(mcp, /mdx/);
   assert.match(cli, /mdx/);
-  for (const component of ["<Excerpt", "<FileTree>", "<Columns>", "[!WARNING]", "<Icon"]) {
+  for (const component of ["<Excerpt", "<FileTree>", "<Columns>", "[!WARNING]", "<Icon", "$$"]) {
     assert.ok(mcp.includes(component), `mcp orientation names ${component}`);
     assert.ok(cli.includes(component), `cli orientation names ${component}`);
   }
