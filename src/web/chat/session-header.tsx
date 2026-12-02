@@ -20,6 +20,7 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
+import { LogoMark } from "./logo-mark.tsx";
 import { StepsButton } from "./steps-button.tsx";
 
 const IS_MAC = typeof navigator !== "undefined" && /mac/i.test(navigator.platform);
@@ -187,8 +188,8 @@ export const SessionHeader = memo(function SessionHeader({
           title="Back to start screen"
           {...styled("brand-button", styles.brand, focus.ring)}
         >
-          <span aria-hidden="true" {...stylex.props(styles.brandMark)}>
-            <AppIcon name="bot" size={13} />
+          <span {...stylex.props(styles.brandMark)}>
+            <LogoMark size={20} />
           </span>
           <span {...stylex.props(styles.brandName)}>BotDepot</span>
         </button>
@@ -453,13 +454,8 @@ const styles = stylex.create({
     cursor: "pointer",
   },
   brandMark: {
-    display: "inline-grid",
-    placeItems: "center",
-    width: space.xl,
-    height: space.xl,
-    borderRadius: radius.md,
-    backgroundColor: theme.accentSurface,
-    color: theme.accentStrong,
+    display: "inline-flex",
+    color: theme.accent,
   },
   brandName: {
     display: { default: "inline", [when.smallScreen]: "none" },
