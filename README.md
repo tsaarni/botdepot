@@ -1,39 +1,40 @@
-# botdepot
+<img alt="botdepot" src="assets/logo-text-animated-light.svg#gh-light-mode-only" height="96">
+<img alt="botdepot" src="assets/logo-text-animated-dark.svg#gh-dark-mode-only" height="96">
 
-Local web UI for ACP-compatible CLI coding agents with streaming Markdown/MDX and diagrams (vendored from [yapparatus](https://github.com/tsaarni/yapparatus)).
+A web UI for CLI coding agents. Use Claude Code, Kiro, Antigravity, or Pi in your browser.
 
-## Requirements
+- **Agent replies**: rendered Markdown that can contain visualizations, such as diagrams, math, code excerpts, and diffs.
+- **File viewer**: click a file link in a reply, and the file opens next to the chat at the right lines.
+- **Sessions**: run many agents at the same time. Continue old sessions. Go back to an earlier point, or start a copy of a session.
+- **Built-in help**: ask the agent how to use BotDepot.
+- **Launch or attach**: start agents from the browser, or in your own terminal with `botdepot attach`. The agent can run on remote machine.
 
-- Node.js `>= 22.18.0`
+Agents connect with the [Agent Client Protocol](https://agentclientprotocol.com). The diagram library comes from [yapparatus](https://github.com/tsaarni/yapparatus).
 
-## Install
+## Quick start
+
+You need Node.js 22.18 or later.
 
 ```bash
-npm install -g botdepot@alpha    # releases are alpha for now
+npm install -g botdepot@alpha    # alpha releases for now; run again to upgrade
+botdepot serve
 ```
 
-Run the same command to upgrade.
+To try it without installing, run `npx botdepot@alpha serve`. Then use `npx botdepot@alpha` instead of `botdepot` in all commands.
 
-To run it without a global install, use `npx`, which downloads the package into npm's cache:
+1. Open the address that the server prints: http://127.0.0.1:5173.
+2. Open **Settings** (the gear button). Add an agent and click **Save**.
+3. On the start page, choose the agent. Type the project folder (Tab completes it) and click **Launch**.
 
-```bash
-npx botdepot@alpha serve
-```
+To run the agent in your own terminal, open **From a terminal** on the start page. Copy the `botdepot attach` command and run it.
 
-Use `npx botdepot@alpha` in place of `botdepot` in the commands below, including the `botdepot attach` command copied from the start page.
-
-## Usage
+## Security
 
 > [!WARNING]
-> The web UI has no login, so anyone who can open it can make agents run any command with the permissions of the user running the server. By default it listens on localhost only.
+> The web UI has no login. Anyone who can open it can make the agents run any command, as the user who runs the server. By default, the server listens only on localhost.
+>
+> Diagrams are JavaScript code that the server runs to render them. The code can do anything the server's user can.
 
-1. Start the server and open the URL it prints (http://127.0.0.1:5173):
+## Contributing
 
-   ```bash
-   botdepot serve
-   ```
-
-2. Open **Settings** (gear button), add an agent (Claude Code, Kiro, Antigravity, or Pi), and click **Save**.
-3. On the start page, pick the agent, type the project directory (Tab completes), and click **Launch**.
-
-To run the agent from your own terminal instead, open **From a terminal** on the start page and copy the `botdepot attach` command.
+See [CONTRIBUTING.md](CONTRIBUTING.md).
