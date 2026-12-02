@@ -169,10 +169,18 @@ export function useSessions(selectedSessionId: string | null) {
             setSession((prev) => {
               if (!prev || prev.id !== msg.sessionId) return prev;
               const idx = prev.items.findIndex((i) => i.id === msg.item.id);
-              const items =
-                idx >= 0
-                  ? prev.items.map((item, i) => (i === idx ? msg.item : item))
-                  : [...prev.items, msg.item];
+              let items = prev.items;
+              if (idx >= 0) {
+                items = prev.items.map((item, i) => (i === idx ? msg.item : item));
+              } else {
+                const before = msg.beforeId
+                  ? prev.items.findIndex((i) => i.id === msg.beforeId)
+                  : -1;
+                items =
+                  before >= 0
+                    ? [...prev.items.slice(0, before), msg.item, ...prev.items.slice(before)]
+                    : [...prev.items, msg.item];
+              }
               return { ...prev, items };
             });
             break;

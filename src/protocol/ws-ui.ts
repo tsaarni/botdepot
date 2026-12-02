@@ -365,7 +365,7 @@ export type ServerToUiMessage =
   | { type: "session.cleared"; sessionId: string }
   /** A rewind dropped the prompt `itemId` and everything after it, and the plans and usage. */
   | { type: "session.rewound"; sessionId: string; itemId: string }
-  | { type: "timeline.upsert"; sessionId: string; item: TimelineItem }
+  | { type: "timeline.upsert"; sessionId: string; item: TimelineItem; beforeId?: string }
   | { type: "timeline.delta"; sessionId: string; itemId: string; delta: string }
   | { type: "timeline.block"; sessionId: string; itemId: string; block: CompiledBlock }
   | { type: "artifact.upsert"; sessionId: string; artifact: ArtifactEntry };

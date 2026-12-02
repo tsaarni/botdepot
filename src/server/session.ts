@@ -788,8 +788,6 @@ export class Session {
       await this.sendPrompt(trimmed, refs, promptRefs);
       return;
     }
-    // The agent's reply to the steer starts below the message, in new blocks.
-    await this.flushActiveBlocks();
     let steered: SteerStatus = outcome;
     if (steered === "pending") {
       const early = this.earlySteerStatus.get(itemId);
@@ -800,6 +798,9 @@ export class Session {
         this.pendingSteers.push(itemId);
       }
     }
+    // For already-delivered steers, close the open assistant block so the reply starts below it;
+    // pending steers flush when they are actually delivered.
+    if (steered !== "pending") await this.flushActiveBlocks();
     this.recordUserMessage(trimmed, steered, refs, promptRefs, itemId);
   }
 
@@ -833,12 +834,17 @@ export class Session {
       ...flags,
     };
     this.pushItem(item);
-    this.logRecord({ type: "user_message", id: item.id, text, ts: item.timestamp, ...flags });
+    // Pending steers are logged once they settle (`delivered` or `dropped`), at their final order.
+    if (steered !== "pending") {
+      this.logRecord({ type: "user_message", id: item.id, text, ts: item.timestamp, ...flags });
+    }
   }
 
   private setSteerStatus(itemId: string, status: "delivered" | "dropped"): void {
     const item = this.items.find((i) => i.id === itemId);
     if (item?.kind !== "user_message" || item.steered === status) return;
+    // Flush any open pre-steer block so it is logged before the settled steer record.
+    void this.flushActiveBlocks();
     const updated: TimelineItem = { ...item, steered: status };
     this.upsertItem(updated);
     this.logRecord({
@@ -1553,18 +1559,32 @@ export class Session {
   }
 
   private pushItem(item: TimelineItem): void {
-    this.items.push(item);
+    const beforeId =
+      this.pendingSteers.length > 0 && item.kind !== "user_message" && item.kind !== "notice"
+        ? this.pendingSteers[0]
+        : undefined;
+    const beforeIdx = beforeId ? this.items.findIndex((i) => i.id === beforeId) : -1;
+    if (beforeIdx >= 0) {
+      this.items.splice(beforeIdx, 0, item);
+    } else {
+      this.items.push(item);
+    }
     this.updatedAt = Date.now();
-    this.emit({ type: "timeline.upsert", sessionId: this.id, item });
+    this.emit({
+      type: "timeline.upsert",
+      sessionId: this.id,
+      item,
+      ...(beforeIdx >= 0 ? { beforeId } : {}),
+    });
   }
 
   private upsertItem(item: TimelineItem): void {
     const idx = this.items.findIndex((i) => i.id === item.id);
-    if (idx >= 0) {
-      this.items[idx] = item;
-    } else {
-      this.items.push(item);
+    if (idx < 0) {
+      this.pushItem(item);
+      return;
     }
+    this.items[idx] = item;
     this.updatedAt = Date.now();
     this.emit({ type: "timeline.upsert", sessionId: this.id, item });
   }

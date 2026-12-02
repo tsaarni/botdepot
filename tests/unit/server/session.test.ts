@@ -1157,4 +1157,71 @@ describe("Session steering", () => {
     assert.deepEqual(tools[1]?.rawOutput, { exit_code: 0 });
     assert.deepEqual(tools[2]?.rawOutput, { error: big });
   });
+
+  it(
+    "keeps pre-steer agent items above pending steers and logs steers at delivery order",
+    withStateDir(async () => {
+      const upserts: Array<{ id: string; beforeId?: string }> = [];
+      const session = new Session({
+        id: "st-order",
+        cwd: "/tmp",
+        command: "pi",
+        args: [],
+        emit: (m) => {
+          if (m.type === "timeline.upsert") upserts.push({ id: m.item.id, beforeId: m.beforeId });
+        },
+      });
+      const { adapter } = countingAdapter("pending");
+      await session.startAdapter(adapter);
+      await session.sendPrompt("initial");
+
+      const emit = session as unknown as {
+        handleAgentEvent(e: unknown): void;
+        handleTurnState(s: "idle"): Promise<void>;
+      };
+      await session.steerPrompt("first steer");
+      await session.steerPrompt("second steer");
+      const [s1, s2] = session
+        .data()
+        .items.filter((i) => i.kind === "user_message" && i.steered === "pending");
+
+      // Pre-steer tool call arrives before s1 is delivered -> inserts before s1.
+      emit.handleAgentEvent({
+        type: "tool_call",
+        toolCall: { toolCallId: "pre", title: "Read file", status: "completed" },
+      });
+      assert.equal(upserts.at(-1)?.beforeId, s1.id);
+
+      // s1 delivered -> post-s1 reply inserts between s1 and pending s2.
+      emit.handleAgentEvent({ type: "steer_status", ids: [s1.id], status: "delivered" });
+      emit.handleAgentEvent({ type: "agent_message_delta", text: "after s1" });
+      assert.equal(upserts.at(-1)?.beforeId, s2.id);
+
+      // s2 dropped on turn end.
+      await emit.handleTurnState("idle");
+
+      const order = (items: typeof session extends { data(): { items: infer T } } ? T : never) =>
+        items.map((i) =>
+          i.kind === "user_message"
+            ? `${i.text}:${i.steered ?? "normal"}`
+            : i.kind === "tool_call"
+              ? `tool:${i.toolCall.toolCallId}`
+              : i.kind === "agent_message"
+                ? `msg:${i.text}`
+                : i.kind,
+        );
+
+      const expected = [
+        "initial:normal",
+        "tool:pre",
+        "first steer:delivered",
+        "msg:after s1",
+        "second steer:dropped",
+      ];
+      assert.deepEqual(order(session.data().items), expected);
+
+      const replayed = replaySessionLog(readFileSync(sessionLogPath("st-order"), "utf8"));
+      assert.deepEqual(order(replayed?.data.items ?? []), expected);
+    }),
+  );
 });
