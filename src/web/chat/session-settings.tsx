@@ -63,7 +63,7 @@ export const SessionSettings = memo(function SessionSettings({
   const hasDescriptions = options.some((o) => o.options.some((c) => c.description));
 
   return (
-    <div ref={rootRef} {...styled("session-settings", styles.root)}>
+    <div ref={rootRef} data-ui-spot="session-settings" {...styled("session-settings", styles.root)}>
       <Button
         ref={triggerRef}
         variant="icon"

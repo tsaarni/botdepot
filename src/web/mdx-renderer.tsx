@@ -19,6 +19,7 @@ import type { CompiledDiagram } from "../diagram/drawing.ts";
 import type { HighlightedLine } from "../protocol/rest-api.ts";
 import type { CompiledBlock } from "../protocol/ws-ui.ts";
 import { splitMarkdownBlocks } from "../shared/blocks.ts";
+import { parseUiSpotHref, UI_SPOTS } from "../shared/ui-spots.ts";
 import { headingSlug } from "./anchors.ts";
 import { useArtifact } from "./artifact-store.ts";
 import { Columns, Panel } from "./components/alternatives.tsx";
@@ -33,6 +34,7 @@ import { Breakout } from "./prose/breakout.tsx";
 import type { Breakout as FlowBreakout } from "./prose/flow.tsx";
 import { styled } from "./style/styled.ts";
 import {
+  duration,
   fontSize,
   fontWeight,
   letterSpacing,
@@ -43,6 +45,7 @@ import {
   theme,
 } from "./style/theme.stylex.ts";
 import { jumpToAnchor } from "./timeline-jump.ts";
+import { useUiSpotlight } from "./ui-spotlight.tsx";
 
 interface DiagramSlotProps {
   id: string;
@@ -149,7 +152,32 @@ function transformMarkdownUrl(url: string): string {
 
 function ProseLink({ href, children, ...rest }: ComponentProps<"a">) {
   const viewer = useFileViewer();
+  const spotlight = useUiSpotlight();
   const trimmedHref = href?.trim();
+  const uiSpot = parseUiSpotHref(trimmedHref);
+
+  if (uiSpot && spotlight) {
+    const meta = UI_SPOTS[uiSpot] as { keepsDock?: boolean };
+    return (
+      <a
+        {...rest}
+        href={trimmedHref}
+        data-keep-dock={meta.keepsDock ? "" : undefined}
+        onMouseEnter={() => spotlight.previewSpot(uiSpot)}
+        onMouseLeave={() => spotlight.previewSpot(null)}
+        onFocus={() => spotlight.previewSpot(uiSpot)}
+        onBlur={() => spotlight.previewSpot(null)}
+        onClick={(ev) => {
+          if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+          ev.preventDefault();
+          spotlight.flashSpot(uiSpot);
+        }}
+        {...stylex.props(styles.a)}
+      >
+        {children}
+      </a>
+    );
+  }
 
   if (trimmedHref?.startsWith("#") && trimmedHref.length > 1) {
     return (
@@ -371,8 +399,51 @@ const compactComponents = {
   pre: (props: ComponentProps<"pre">) => <pre {...props} {...stylex.props(styles.pre)} />,
 };
 
+/** An inline Lucide icon; the server resolves `name` to the SVG `body` (`rehypeComponents`). */
+function ProseIcon({
+  body,
+  tone,
+  spin,
+}: {
+  name?: string;
+  body?: string;
+  tone?: string;
+  spin?: boolean;
+}) {
+  if (!body) return null;
+  return (
+    <span
+      aria-hidden="true"
+      {...styled(
+        "prose-icon",
+        styles.inlineIcon,
+        tone === "muted" && styles.toneMuted,
+        tone === "accent" && styles.toneAccent,
+        tone === "success" && styles.toneSuccess,
+        tone === "warning" && styles.toneWarning,
+        tone === "error" && styles.toneError,
+        Boolean(spin) && styles.inlineIconSpin,
+      )}
+    >
+      <svg
+        width={14}
+        height={14}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        // biome-ignore lint/security/noDangerouslySetInnerHtml: Lucide SVG body resolved on the server.
+        dangerouslySetInnerHTML={{ __html: body }}
+      />
+    </span>
+  );
+}
+
 const mdxComponents = {
   ...proseComponents,
+  Icon: ProseIcon,
   Diagram: DiagramSlot,
   Step,
   Excerpt: BreakoutExcerpt,
@@ -512,7 +583,28 @@ export const AssistantMessage = memo(function AssistantMessage({
   );
 });
 
+const iconSpin = stylex.keyframes({
+  to: { transform: "rotate(360deg)" },
+});
+
 const styles = stylex.create({
+  inlineIcon: {
+    display: "inline-flex",
+    alignItems: "center",
+    verticalAlign: "-2px",
+    flexShrink: 0,
+  },
+  inlineIconSpin: {
+    animationName: iconSpin,
+    animationDuration: duration.live,
+    animationTimingFunction: "linear",
+    animationIterationCount: "infinite",
+  },
+  toneMuted: { color: theme.textMuted },
+  toneAccent: { color: theme.accent },
+  toneSuccess: { color: theme.success },
+  toneWarning: { color: theme.warning },
+  toneError: { color: theme.error },
   prose: {
     display: "grid",
     gridTemplateColumns: `[text-start] min(100%, ${sizes.textWidth}) [text-end] minmax(0, 1fr) [wide-end]`,

@@ -295,6 +295,7 @@ export const TurnRail = memo(function TurnRail({ turns, scrollerRef }: TurnRailP
     <nav
       ref={navRef}
       aria-label="Prompts"
+      data-ui-spot="turn-rail"
       onPointerEnter={(e) => {
         if (e.pointerType === "mouse") setHovered(true);
       }}

@@ -1056,6 +1056,42 @@ describe("Session steering", () => {
   );
 
   it(
+    "marks a steer delivered when the queue drains before the steer call resolves",
+    withStateDir(async () => {
+      const { session } = await runningSession("st9", "pending");
+      const internals = session as unknown as {
+        handleAgentEvent(e: unknown): void;
+        adapter: { steer(...args: unknown[]): Promise<SteerOutcome> };
+      };
+      internals.adapter.steer = async () => {
+        internals.handleAgentEvent({ type: "steer_queue", remaining: 1 });
+        internals.handleAgentEvent({ type: "steer_queue", remaining: 0 });
+        return "pending";
+      };
+      await session.steerPrompt("fast");
+      assert.deepEqual(userMessages(session)[1], { text: "fast", steered: "delivered" });
+    }),
+  );
+
+  it(
+    "ignores a cancel that arrives after the turn ended",
+    withStateDir(async () => {
+      const { session } = await runningSession("st10", "pending");
+      const emit = session as unknown as {
+        handleAgentEvent(e: unknown): void;
+        handleTurnState(s: "running" | "idle"): Promise<void>;
+      };
+      await emit.handleTurnState("idle");
+      await session.cancel();
+      await session.sendPrompt("next question");
+      await session.steerPrompt("steer");
+      emit.handleAgentEvent({ type: "steer_queue", remaining: 1 });
+      emit.handleAgentEvent({ type: "steer_queue", remaining: 0 });
+      assert.deepEqual(userMessages(session).at(-1), { text: "steer", steered: "delivered" });
+    }),
+  );
+
+  it(
     "settles leftover pending steers to dropped when the turn ends",
     withStateDir(async () => {
       const { session } = await runningSession("st8", "pending");

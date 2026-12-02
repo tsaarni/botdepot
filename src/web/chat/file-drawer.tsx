@@ -29,7 +29,6 @@ export interface FileDrawerProps {
 }
 
 const MIN_WIDTH = 340;
-const DEFAULT_WIDTH = 520;
 
 export const FileDrawer = memo(function FileDrawer({
   sessionId,
@@ -44,7 +43,7 @@ export const FileDrawer = memo(function FileDrawer({
   const [mdMode, setMdMode] = useState<"preview" | "source">("preview");
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [width, setWidth] = useState(DEFAULT_WIDTH);
+  const [width, setWidth] = useState<number | null>(null);
   const draggingRef = useRef(false);
 
   useEffect(() => {
@@ -123,8 +122,9 @@ export const FileDrawer = memo(function FileDrawer({
   return (
     <aside
       aria-label={`File viewer: ${displayPath}`}
+      data-ui-spot="file-viewer"
       data-expanded={expanded ? "true" : undefined}
-      style={expanded ? undefined : { width }}
+      style={expanded || width === null ? undefined : { width }}
       {...styled("file-drawer", styles.pane, expanded && styles.paneExpanded)}
     >
       {!expanded && (
@@ -250,6 +250,7 @@ const styles = stylex.create({
     flexDirection: "column",
     flexShrink: 0,
     height: "100dvh",
+    width: sizes.fileViewerWidth,
     minWidth: { default: MIN_WIDTH, [when.smallScreen]: "100vw" },
     maxWidth: { default: "75vw", [when.smallScreen]: "100vw" },
     minHeight: 0,

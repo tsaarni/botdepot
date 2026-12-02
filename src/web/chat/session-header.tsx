@@ -116,6 +116,7 @@ function SessionTitle({ title, onRename }: { title: string; onRename: (title: st
       <button
         type="button"
         title="Rename"
+        data-ui-spot="session-title"
         onClick={() => setDraft(title)}
         {...styled("session-title", styles.titleButton, focus.ring)}
       >
@@ -151,9 +152,9 @@ export const SessionHeader = memo(function SessionHeader({
           : null;
 
   return (
-    <header {...styled("masthead", styles.header)}>
+    <header data-ui-spot="top-bar" {...styled("masthead", styles.header)}>
       <div {...stylex.props(styles.start)}>
-        <div {...stylex.props(styles.menuWrap)}>
+        <div data-ui-spot="sessions-toggle" {...stylex.props(styles.menuWrap)}>
           <Button
             variant="icon"
             size="small"
@@ -181,6 +182,7 @@ export const SessionHeader = memo(function SessionHeader({
         </div>
         <button
           type="button"
+          data-ui-spot="brand-button"
           onClick={onGoHome}
           title="Back to start screen"
           {...styled("brand-button", styles.brand, focus.ring)}
@@ -226,6 +228,7 @@ export const SessionHeader = memo(function SessionHeader({
         {attention.permissionCount > 0 && attention.firstPermissionId && (
           <button
             type="button"
+            data-ui-spot="attention-pill"
             onClick={() => {
               if (attention.firstPermissionId) onJumpToSession(attention.firstPermissionId);
             }}
@@ -268,6 +271,7 @@ export const SessionHeader = memo(function SessionHeader({
         <Button
           variant="icon"
           size="small"
+          data-ui-spot="settings-button"
           aria-label="Settings"
           aria-pressed={settingsOpen}
           title="Settings"
@@ -302,7 +306,7 @@ function HeaderConfirmButton({
 
   if (confirming) {
     return (
-      <span {...styled(confirmClassName, styles.quitConfirm)}>
+      <span data-ui-spot="session-action" {...styled(confirmClassName, styles.quitConfirm)}>
         <span {...stylex.props(styles.wideOnly)}>{prompt}</span>
         <button
           type="button"
@@ -329,6 +333,7 @@ function HeaderConfirmButton({
     <Button
       variant="icon"
       size="small"
+      data-ui-spot="session-action"
       aria-label={label}
       title={title}
       onClick={() => setConfirming(true)}
@@ -345,7 +350,11 @@ const CONTEXT_WARNING = 0.8;
 function CostChip({ cost }: { cost: NonNullable<UsageInfo["cost"]> }) {
   const label = costLabel(cost);
   return (
-    <span title={`Cost so far: ${label}`} {...styled("cost-chip", styles.gauge)}>
+    <span
+      data-ui-spot="cost-chip"
+      title={`Cost so far: ${label}`}
+      {...styled("cost-chip", styles.gauge)}
+    >
       <AppIcon name="cost" />
       <span {...stylex.props(styles.gaugeText)}>{label}</span>
     </span>
@@ -365,7 +374,11 @@ function ContextGauge({ usage }: { usage: UsageInfo }) {
       : `${percent}% used`;
   const label = `Context window: ${tokens}`;
   return (
-    <span title={label} {...styled("context-gauge", styles.gauge, high && styles.gaugeHigh)}>
+    <span
+      data-ui-spot="context-gauge"
+      title={label}
+      {...styled("context-gauge", styles.gauge, high && styles.gaugeHigh)}
+    >
       <AppIcon name="gauge" />
       <span aria-hidden="true" {...stylex.props(styles.gaugeTrack)}>
         <span {...stylex.props(styles.gaugeFill(`${percent}%`), high && styles.gaugeFillHigh)} />

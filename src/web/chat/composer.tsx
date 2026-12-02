@@ -506,7 +506,7 @@ export const Composer = memo(function Composer({
   const menuLabel = trigger?.kind === "mention" ? "Files" : "Commands";
 
   return (
-    <footer {...styled("composer", styles.wrap)}>
+    <footer data-ui-spot="composer" {...styled("composer", styles.wrap)}>
       <div {...stylex.props(styles.track)}>
         {/* biome-ignore lint/a11y/noStaticElementInteractions: drop target wraps the composer box and its interactive textarea. */}
         <div

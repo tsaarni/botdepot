@@ -327,6 +327,7 @@ export const Sidebar = memo(function Sidebar({
       <nav
         ref={navRef}
         aria-label="Sessions"
+        data-ui-spot="sessions-drawer"
         onKeyDown={onNavKeyDown}
         onMouseLeave={() => setHovered(null)}
         onBlur={(ev) => {

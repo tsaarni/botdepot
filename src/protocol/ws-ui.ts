@@ -17,6 +17,8 @@ export interface ConnectInfo {
   urls: string[];
   /** The `--auth` value: `<token>.<fingerprint>` over HTTPS, `<token>` over plain HTTP. */
   auth: string;
+  /** The listener serves HTTPS/WSS. */
+  tls: boolean;
   /** Plain HTTP on a network address (`listen.insecure`): the token travels unencrypted. */
   insecure: boolean;
   /** The listener is bound to a loopback address, so only this host can connect. */

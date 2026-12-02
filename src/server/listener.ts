@@ -93,6 +93,7 @@ export function listenerConnectInfo(
   return {
     urls: hosts.map((h) => `${scheme}://${formatUrlHost(h)}:${boundPort}`),
     auth: setup.tls ? formatAuth(setup.token, setup.tls.fingerprint) : setup.token,
+    tls: Boolean(setup.tls),
     insecure: !setup.tls && !loopbackOnly,
     loopbackOnly,
     discoveryFile: tildePath(serverConfigPath(), os.homedir()),

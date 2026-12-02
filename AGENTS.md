@@ -8,10 +8,10 @@ Rules for agents working on this project.
 |---|---|
 | Why is it built this way and what is planned next? | [DESIGN.md](docs/DESIGN.md) |
 | How do I build, typecheck, and run it? | [package.json](package.json) |
-| What diagram and MDX syntax do connected agents read? | `src/server/guides/<topic>.md` (loaded by [src/server/guides.ts](src/server/guides.ts)) |
+| What diagram, MDX, and user-manual guides do connected agents read? | `src/server/guides/<topic>.md` (loaded by [src/server/guides.ts](src/server/guides.ts)) |
 | What does each target agent support over ACP (sessions, commands, steering, extensions)? | `docs/acp-capabilities-<agent>.md` (agy, Kiro, Claude Code, Pi) |
 
-Follow `docs/DESIGN.md` when changing the server, ACP adapter, CLI, or web app. When a change settles a design question, update `docs/DESIGN.md` in the same change. When a change affects what connected agents write or submit, update the guide in `src/server/guides/` and `orientationPrompt` in `src/server/guides.ts` too. Guides describe operations (submit a diagram, read a guide) without naming MCP tools or `botdepot` commands; only the orientation names them, for the configured `tools` channel.
+Follow `docs/DESIGN.md` when changing the server, ACP adapter, CLI, or web app. When a change settles a design question, update `docs/DESIGN.md` in the same change. When a change affects what connected agents write or submit, update the guide in `src/server/guides/` and `orientationPrompt` in `src/server/guides.ts` too. When a change adds or alters user-facing UI features, shortcuts, or settings that users are likely to ask about, update the matching `manual*.md` guide (and `src/shared/ui-spots.ts` if landmarks change)—skip minor visual or internal tweaks. Guides describe operations (submit a diagram, read a guide) without naming MCP tools or the `botdepot` commands agents run; only the orientation names them, for the configured `tools` channel. The `manual*.md` guides may name commands users run themselves, such as `botdepot attach`.
 
 ## Engineering
 
@@ -30,7 +30,7 @@ Follow `docs/DESIGN.md` when changing the server, ACP adapter, CLI, or web app. 
   - Use theme tokens for all sizes, spaces (4px grid), `layer.*`, `duration.*`, and `when.*`; `borderControl` (3:1) for control edges, `border` for dividers, and quiet uppercase `letterSpacing.caps` menu headings aligned with item text.
   - Keep chrome quiet: slim single-line top bar, foldable sessions drawer, `PlanBar` and composer in a `Dock` that lies over the timeline behind a one-line hint and opens on a click, typing, or focus, never on pointer proximity (always open on touch screens), quoted-only thoughts, a quiet one-color `TurnRail` scrubber in the timeline's right padding, and shared `Button` controls. Actions inside the conversation (message copy and rewind, code and excerpt copy) are icon-only `IconAction`s, and disclosure toggles have no hover box: on hover only the color changes.
   - Show a session's directory as `SessionInfo.displayCwd`, which `Session.info()` computes once with `tildePath` (`src/shared/host-fs.ts`) so paths under the host's home directory read `~/…`. Never render `session.cwd` or rebuild the `~` rule in the browser; keep the absolute path only in a `title` tooltip.
-  - Use Lucide icons through `AppIcon` (`~icons/lucide/<name>` via `unplugin-icons`), 14px in controls and 16px in headers. Never show status by color alone: pair it with an icon or text.
+  - Use Lucide icons through `AppIcon` (`~icons/lucide/<name>` via `unplugin-icons`), 14px in controls and 16px in headers. The one exception is the MDX `<Icon>` in agent prose: its name is known only at runtime, so the server resolves the Lucide body (`rehypeComponents` in `src/server/mdx.ts`) and `ProseIcon` renders it. Never show status by color alone: pair it with an icon or text.
   - Animate menus and submenus with `duration.fast` (`120ms`) `ease-out` GPU fades (`opacity` + subtle `scale(0.97 -> 1)`) from their trigger origin; never slide a submenu vertically between anchors.
 - **React best practices (enforced by `biome.json` and review):**
   - Biome enforces `domains.react`, `useExhaustiveDependencies`, `useHookAtTopLevel`, `noNestedComponentDefinitions`, `noChildrenProp`, and `noArrayIndexKey`.
@@ -55,11 +55,11 @@ Each directory under `src/` targets one runtime: pure (no DOM, no Node), node, o
 | `protocol/` | pure | nothing |
 | `document/`, `figure/` | pure | nothing |
 | `diagram/` | pure | `document`, `figure` |
-| `shared/blocks.ts` | pure | nothing |
+| `shared/blocks.ts`, `shared/ui-spots.ts` | pure | nothing |
 | `shared/paths.ts` | node | `protocol` |
 | `cli/` | node (zero-dep) | `protocol`, `shared/paths.ts` |
 | `server/` | node | `protocol`, `shared`, `document`, `figure`, `diagram` |
-| `web/` | browser | `protocol`, `shared/blocks.ts`, `document`, `figure`, `diagram` |
+| `web/` | browser | `protocol`, `shared/blocks.ts`, `shared/ui-spots.ts`, `document`, `figure`, `diagram` |
 
 Unit tests mirror the tree in `tests/unit/<directory>/`; browser tests live in `tests/browser/`.
 

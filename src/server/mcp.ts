@@ -4,7 +4,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
 import type { SubmitArtifactResult } from "../protocol/rest-api.ts";
-import { getGuide, listGuides } from "./guides.ts";
+import { getGuide, listGuides, type ManualRuntimeContext } from "./guides.ts";
 
 export interface McpSessionTarget {
   id: string;
@@ -14,6 +14,7 @@ export interface McpSessionTarget {
 export function createBotdepotMcpServer(
   session: McpSessionTarget | undefined,
   instructions?: string,
+  manualContext?: ManualRuntimeContext,
 ): McpServer {
   const server = new McpServer(
     {
@@ -43,7 +44,7 @@ export function createBotdepotMcpServer(
           content: [{ type: "text", text: JSON.stringify({ topics: listGuides() }, null, 2) }],
         };
       }
-      const guide = getGuide(normalized);
+      const guide = getGuide(normalized, manualContext);
       if (!guide) {
         const available = listGuides()
           .map((g) => g.topic)
@@ -115,8 +116,9 @@ export async function handleMcpHttpRequest(
   res: ServerResponse,
   parsedBody: unknown,
   instructions?: string,
+  manualContext?: ManualRuntimeContext,
 ): Promise<void> {
-  const server = createBotdepotMcpServer(session, instructions);
+  const server = createBotdepotMcpServer(session, instructions, manualContext);
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,

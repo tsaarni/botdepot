@@ -61,7 +61,7 @@ export const ModelPicker = memo(function ModelPicker({
   }
 
   return (
-    <div ref={rootRef} {...styled("model-picker", styles.root)}>
+    <div ref={rootRef} data-ui-spot="model-picker" {...styled("model-picker", styles.root)}>
       <PickerTrigger
         name="model-trigger"
         icon="model"

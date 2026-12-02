@@ -114,7 +114,8 @@ export class ServerClient {
 
   async getGuide<T = unknown>(topic?: string): Promise<T> {
     const pathname = topic ? `/api/guides/${encodeURIComponent(topic)}` : "/api/guides";
-    return this.request<T>("GET", pathname);
+    const headers = this.sessionId ? { "x-botdepot-session": this.sessionId } : undefined;
+    return this.request<T>("GET", pathname, undefined, headers);
   }
 
   /** Forward one JSON-RPC message to `POST /api/mcp`; returns raw response text (empty for 202 notifications). */

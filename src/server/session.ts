@@ -181,6 +181,8 @@ export class Session {
   private turnActive = false;
   /** Steered `user_message` ids still buffered by the agent, in send order. */
   private pendingSteers: string[] = [];
+  /** Steer ids whose `adapter.steer()` has not resolved yet, in send order. */
+  private inflightSteers: string[] = [];
   /** Delivery updates that arrived before `adapter.steer()` resolved. */
   private earlySteerStatus = new Map<string, "delivered" | "dropped">();
   /** Last pending steer count reported by `steer_queue` snapshots (Pi). */
@@ -785,9 +787,11 @@ export class Session {
     const itemId = randomUUID();
     let outcome: SteerOutcome;
     const promptText = formatPromptWithReferences(trimmed, promptRefs, this.artifacts);
+    this.inflightSteers.push(itemId);
     try {
       outcome = await adapter.steer(promptText, resolved, itemId);
     } catch (err) {
+      this.settleInflightSteer(itemId);
       this.pushNotice(
         "warning",
         `The agent did not accept the message mid-turn (${err instanceof Error ? err.message : String(err)}). It is queued instead.`,
@@ -804,19 +808,15 @@ export class Session {
       this.emitQueuedPrompts();
       return;
     }
+    const early = this.settleInflightSteer(itemId);
     if (outcome === "not_running") {
       await this.sendPrompt(trimmed, refs, promptRefs);
       return;
     }
     let steered: SteerStatus = outcome;
     if (steered === "pending") {
-      const early = this.earlySteerStatus.get(itemId);
-      if (early) {
-        this.earlySteerStatus.delete(itemId);
-        steered = early;
-      } else {
-        this.pendingSteers.push(itemId);
-      }
+      if (early) steered = early;
+      else this.pendingSteers.push(itemId);
     }
     // For already-delivered steers, close the open assistant block so the reply starts below it;
     // pending steers flush when they are actually delivered.
@@ -876,6 +876,14 @@ export class Session {
       ts: updated.timestamp,
       steered: status,
     });
+  }
+
+  /** Stop tracking a steer whose `adapter.steer()` call has settled; returns its early status. */
+  private settleInflightSteer(itemId: string): "delivered" | "dropped" | undefined {
+    this.inflightSteers = this.inflightSteers.filter((id) => id !== itemId);
+    const early = this.earlySteerStatus.get(itemId);
+    this.earlySteerStatus.delete(itemId);
+    return early;
   }
 
   private dropPendingSteers(): void {
@@ -1134,7 +1142,8 @@ export class Session {
 
   async cancel(): Promise<void> {
     if (!this.adapter) return;
-    this.cancelling = true;
+    // Only a running turn ends with `idle`, which clears the flag; otherwise it would leak into the next turn.
+    if (this.turnActive) this.cancelling = true;
     const clearedPermissions = this.clearPermissionRequests();
     const clearedElicitations = this.clearElicitationRequests();
     if (
@@ -1350,14 +1359,19 @@ export class Session {
         return;
       }
       case "steer_queue": {
+        // The agent drains its queue in send order: settle the oldest pending steers first, then
+        // steers whose `adapter.steer()` has not resolved yet. A count snapshot cannot tell a delivery
+        // from the agent's own queue clearing (Pi `/queue clear`), so both count as delivered.
         const shrank = this.lastSteerQueueLen - event.remaining;
         this.lastSteerQueueLen = event.remaining;
-        if (shrank > 0 && this.pendingSteers.length > 0) {
-          const status = this.cancelling ? "dropped" : "delivered";
-          for (const id of this.pendingSteers.splice(0, shrank)) {
-            this.setSteerStatus(id, status);
-          }
-        }
+        if (shrank <= 0) return;
+        const status = this.cancelling ? "dropped" : "delivered";
+        const settled = this.pendingSteers.splice(0, shrank);
+        for (const id of settled) this.setSteerStatus(id, status);
+        const early = this.inflightSteers
+          .filter((id) => !this.earlySteerStatus.has(id))
+          .slice(0, shrank - settled.length);
+        for (const id of early) this.earlySteerStatus.set(id, status);
         return;
       }
       case "agent_thought_delta": {

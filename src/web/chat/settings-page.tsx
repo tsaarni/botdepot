@@ -495,6 +495,7 @@ const styles = stylex.create({
     minHeight: 0,
     overflowY: "auto",
     display: "flex",
+    alignItems: "flex-start",
     justifyContent: "center",
     paddingTop: space.xl3,
     paddingInline: space.xl2,
@@ -505,7 +506,7 @@ const styles = stylex.create({
     gap: space.xl2,
     width: "100%",
     maxWidth: sizes.textWidth,
-    paddingBottom: space.xl3,
+    paddingBottom: space.xl4,
   },
   heading: {
     margin: 0,

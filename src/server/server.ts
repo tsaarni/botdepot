@@ -23,7 +23,7 @@ import type {
   UiToServerMessage,
 } from "../protocol/ws-ui.ts";
 import { HostFsError, tildePath } from "../shared/host-fs.ts";
-import { configDir } from "../shared/paths.ts";
+import { configDir, stateDir } from "../shared/paths.ts";
 import {
   type AgentCommand,
   builtinAgents,
@@ -34,7 +34,7 @@ import { AgentPreferences } from "./agent-preferences.ts";
 import { type AppConfig, defaultConfig, loadConfig } from "./config.ts";
 import { copyTitle } from "./copy-title.ts";
 import { loadSessionFileView, loadSessionRawFile } from "./files.ts";
-import { getGuide, listGuides, orientationPrompt } from "./guides.ts";
+import { getGuide, listGuides, type ManualRuntimeContext, orientationPrompt } from "./guides.ts";
 import { computeHighlightedDiff } from "./highlight.ts";
 import { resolveHomePath } from "./home-path.ts";
 import { HostRpcClient } from "./host-rpc.ts";
@@ -434,7 +434,10 @@ export class Server {
         return true;
       }
       const topic = decodeURIComponent(guideMatch[1]);
-      const guide = getGuide(topic);
+      const rawSessionId = req.headers["x-botdepot-session"];
+      const sessionId = typeof rawSessionId === "string" ? rawSessionId.trim() : "";
+      const session = sessionId ? this.sessions.get(sessionId) : undefined;
+      const guide = getGuide(topic, this.manualContext(session));
       if (!guide) {
         sendJson(res, 404, {
           error: `Unknown guide topic: ${topic}`,
@@ -467,7 +470,14 @@ export class Server {
       const sessionId = typeof rawSessionId === "string" ? rawSessionId.trim() : "";
       const session = sessionId ? this.sessions.get(sessionId) : undefined;
       const instructions = this.config.orientation.enabled ? orientationPrompt("mcp") : undefined;
-      await handleMcpHttpRequest(session, req, res, body, instructions);
+      await handleMcpHttpRequest(
+        session,
+        req,
+        res,
+        body,
+        instructions,
+        this.manualContext(session),
+      );
       return true;
     }
 
@@ -707,6 +717,38 @@ export class Server {
       env: { ...resolveLaunchEnv(agent, cwd), BOTDEPOT_SESSION_ID: sessionId },
     });
     return sessionId;
+  }
+
+  /** Build non-secret server and session facts appended to the `manual` guide. */
+  private manualContext(session?: Session): ManualRuntimeContext {
+    const info = session?.info();
+    const features = info?.features;
+    return {
+      launchEnabled: this.config.launch.enabled,
+      agents: this.launchAgents.map((a) => a.name),
+      tls: this.connectInfo?.tls ?? false,
+      loopbackOnly: this.connectInfo?.loopbackOnly ?? true,
+      configDir: tildePath(configDir(), os.homedir()),
+      stateDir: tildePath(stateDir(), os.homedir()),
+      ...(info
+        ? {
+            session: {
+              agentName: info.agentName ?? info.command,
+              ...(features
+                ? {
+                    features: {
+                      canSteer: features.canSteer,
+                      canRestore: features.canRestore,
+                      canFork: features.canFork,
+                      canCompact: features.canCompact,
+                      acceptedAttachments: features.acceptedAttachmentTypes.length > 0,
+                    },
+                  }
+                : {}),
+            },
+          }
+        : {}),
+    };
   }
 
   private hasValidBearer(req: IncomingMessage): boolean {

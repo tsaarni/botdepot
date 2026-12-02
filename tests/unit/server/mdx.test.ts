@@ -153,3 +153,21 @@ test("Columns extracts Panel labels and GitHub alerts set data-alert on blockquo
   assert.doesNotMatch(alertBlock.code, /\[!WARNING\]/);
   assert.match(alertBlock.code, /Back up first\./);
 });
+
+function StubIcon({ body, name }: { body?: string; name?: string }) {
+  return createElement("i", { "data-name": name, "data-body": body ?? "" });
+}
+
+test("Icon resolves a Lucide body on the server and ignores an author-supplied body", async () => {
+  const source =
+    '<Icon name="shield-question" /> and <Icon name="nope-icon" body="<script>" /> and ' +
+    "<Icon name=\"spread\" {...{ body: '<script>' }} />";
+  const compiled = await compileBlock(source, 0);
+  assert.equal(compiled.format, "mdx");
+  const { default: Content } = runSync(compiled.code, { ...jsxRuntime, baseUrl: import.meta.url });
+  const html = renderToStaticMarkup(createElement(Content, { components: { Icon: StubIcon } }));
+  assert.match(html, /data-name="shield-question" data-body="[^"]+"/);
+  assert.match(html, /data-name="nope-icon" data-body=""/);
+  assert.match(html, /data-name="spread" data-body=""/);
+  assert.doesNotMatch(html, /script/);
+});

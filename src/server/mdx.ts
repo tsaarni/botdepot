@@ -6,6 +6,7 @@ import { alertKinds, type FileTreeEntry } from "../document/page-module.ts";
 import type { CompiledBlock } from "../protocol/ws-ui.ts";
 import { splitMarkdownBlocks } from "../shared/blocks.ts";
 import { highlightCodeLines } from "./highlight.ts";
+import { lucideIcons } from "./lucide-icons.ts";
 
 export { splitMarkdownBlocks };
 
@@ -22,12 +23,18 @@ interface MdxJsxAttribute {
       };
 }
 
+/** A `{...spread}` attribute; it has no name. */
+interface MdxJsxExpressionAttribute {
+  type: "mdxJsxExpressionAttribute";
+  value: string;
+}
+
 interface HastNode {
   type: string;
   name?: string;
   tagName?: string;
   value?: string;
-  attributes?: MdxJsxAttribute[];
+  attributes?: (MdxJsxAttribute | MdxJsxExpressionAttribute)[];
   properties?: Record<string, unknown>;
   children?: HastNode[];
 }
@@ -206,6 +213,9 @@ function rehypeAlerts() {
   };
 }
 
+/** The `<Icon>` attributes authors may set; the server adds `body`. */
+const ICON_ATTRIBUTES = new Set(["name", "tone", "spin"]);
+
 /**
  * Rehype plugin that transforms `<FileTree>` Markdown lists into `entries` and extracts
  * `<Panel label="...">` names into `labels` on `<Columns>`, aligned with `yapparatus`.
@@ -213,6 +223,23 @@ function rehypeAlerts() {
 function rehypeComponents() {
   return (tree: HastNode) => {
     const walk = (node: HastNode) => {
+      if (
+        (node.type === "mdxJsxTextElement" || node.type === "mdxJsxFlowElement") &&
+        node.name === "Icon"
+      ) {
+        const name = literalAttribute(node, "name")?.trim().toLowerCase();
+        const body = name ? lucideIcons().body(name) : undefined;
+        // Keep only literal `name`/`tone`/`spin`, so only server-resolved Lucide paths reach the browser.
+        const attributes = (node.attributes ?? []).filter(
+          (a) =>
+            a.type === "mdxJsxAttribute" &&
+            ICON_ATTRIBUTES.has(a.name) &&
+            (a.value === null || typeof a.value === "string"),
+        );
+        if (body) attributes.push(compiledAttribute("body", body));
+        node.attributes = attributes;
+        return;
+      }
       if (node.type === "mdxJsxFlowElement") {
         if (node.name === "FileTree") {
           const content = (node.children ?? []).filter(

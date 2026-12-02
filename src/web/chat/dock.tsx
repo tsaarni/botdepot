@@ -335,6 +335,7 @@ export function Dock({ dockRef, children }: DockProps) {
       <div
         ref={panelRef}
         data-open={expanded}
+        data-ui-spot="dock"
         {...styled("dock-panel", styles.panel, expanded && styles.panelOpen)}
       >
         {children({ expanded, expand })}

@@ -274,7 +274,7 @@ export const Timeline = memo(function Timeline({
   }, [selectionQuote, promptRefs]);
 
   return (
-    <div {...styled("timeline-shell", styles.shell)}>
+    <div data-ui-spot="timeline" {...styled("timeline-shell", styles.shell)}>
       <div
         ref={scrollerRef}
         onScroll={onScroll}

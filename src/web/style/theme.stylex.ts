@@ -312,6 +312,8 @@ export const sizes = stylex.defineConsts({
   gutter: "48px",
   pageMaxWidth: "1440px",
   chatWidth: "clamp(380px, 32vw, 520px)",
+  /** The File viewer pane when it opens, before the user resizes it. */
+  fileViewerWidth: "520px",
   control: "32px",
   controlSmall: "28px",
   /** A hover card or menu with a few lines of details. */

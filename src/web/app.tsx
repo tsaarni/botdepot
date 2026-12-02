@@ -7,6 +7,7 @@ import type {
   PromptAttachment,
   PromptReference,
 } from "../protocol/ws-ui.ts";
+import { UI_SPOTS, type UiSpotId } from "../shared/ui-spots.ts";
 import { Composer } from "./chat/composer.tsx";
 import { Dock, type DockHandle } from "./chat/dock.tsx";
 import { FileDrawer } from "./chat/file-drawer.tsx";
@@ -44,6 +45,7 @@ import {
   theme,
   when,
 } from "./style/theme.stylex.ts";
+import { UiSpotlightProvider } from "./ui-spotlight.tsx";
 import { useSessions } from "./use-sessions.ts";
 
 /** Top bar height: 32px control + 4px top/bottom padding = 40px. */
@@ -467,145 +469,155 @@ export function App() {
     [activeId, respondElicitation],
   );
 
+  const handleRevealSpot = useCallback((spot: UiSpotId) => {
+    if (spot === "sessions-drawer") {
+      setDrawerOpen(true);
+    } else if ("keepsDock" in UI_SPOTS[spot] && UI_SPOTS[spot].keepsDock) {
+      dockRef.current?.expandAndFocus();
+    }
+  }, []);
+
   return (
-    <div {...styled("shell", styles.shell)}>
-      <div {...styled("app-slot", styles.appSlot)}>
-        <SessionHeader
-          drawerOpen={drawerOpen}
-          sessionCount={sessions.length}
-          attention={attention}
-          onToggleDrawer={toggleDrawer}
-          onGoHome={goHome}
-          onOpenSettings={openSettings}
-          settingsOpen={settingsOpen}
-          onJumpToSession={selectSession}
-          connected={connected}
-          session={active}
-          onRename={handleRename}
-          onTerminate={handleTerminate}
-          onDelete={handleDeleteActive}
-        />
+    <UiSpotlightProvider onRevealSpot={handleRevealSpot}>
+      <div {...styled("shell", styles.shell)}>
+        <div {...styled("app-slot", styles.appSlot)}>
+          <SessionHeader
+            drawerOpen={drawerOpen}
+            sessionCount={sessions.length}
+            attention={attention}
+            onToggleDrawer={toggleDrawer}
+            onGoHome={goHome}
+            onOpenSettings={openSettings}
+            settingsOpen={settingsOpen}
+            onJumpToSession={selectSession}
+            connected={connected}
+            session={active}
+            onRename={handleRename}
+            onTerminate={handleTerminate}
+            onDelete={handleDeleteActive}
+          />
 
-        {drawerOpen && (
-          <>
-            <Sidebar
-              sessions={sessions}
-              selectedId={effectiveSessionId}
-              seenAt={seenAt}
-              onSelectSession={selectSession}
-              onDeleteSessions={handleDeleteSessions}
-              onCopySession={copySession}
-              onTerminateSession={terminateSession}
-              onClearEnded={handleClearEnded}
-            />
-            <button
-              type="button"
-              aria-label="Close sessions"
-              tabIndex={-1}
-              onClick={closeDrawer}
-              {...stylex.props(styles.scrim)}
-            />
-          </>
-        )}
-
-        <main inert={drawerOpen || undefined} {...styled("workspace-main", styles.main)}>
-          {settingsOpen ? (
-            <SettingsPage />
-          ) : !selectedId ? (
-            // Wait for the first `server.info`, so the start screen appears whole instead of
-            // drawing the launch section in a moment later.
-            launchEnabled !== undefined && (
-              <StartScreen
+          {drawerOpen && (
+            <>
+              <Sidebar
                 sessions={sessions}
+                selectedId={effectiveSessionId}
                 seenAt={seenAt}
-                launchAgents={launchAgents}
-                launchHostname={launchHostname}
-                onLaunch={launchSession}
                 onSelectSession={selectSession}
                 onDeleteSessions={handleDeleteSessions}
+                onCopySession={copySession}
                 onTerminateSession={terminateSession}
-                onContinueSession={continueSession}
-                launchEnabled={launchEnabled}
-                onOpenSettings={openSettings}
-                connectInfo={connectInfo}
+                onClearEnded={handleClearEnded}
               />
-            )
-          ) : notFound ? (
-            <div {...stylex.props(styles.emptyMain)}>
-              <h1 {...stylex.props(styles.emptyHeading)}>Session not found</h1>
-              <p {...stylex.props(styles.emptyText)}>
-                Session <code {...stylex.props(styles.inlineCode)}>{selectedId}</code> does not
-                exist or was removed.
-              </p>
-            </div>
-          ) : !active ? null : (
-            <FileViewerContext value={fileViewerContext}>
-              <PromptReferenceContext value={promptReferenceContext}>
-                <Timeline
-                  key={`timeline-${active.id}`}
-                  sessionId={active.id}
-                  items={active.items}
-                  isBusy={isBusy}
-                  permissionRequests={active.permissionRequests}
-                  onRespondPermission={handleRespondPermission}
-                  elicitationRequests={active.elicitationRequests}
-                  onRespondElicitation={handleRespondElicitation}
-                  onRewind={handleRewind}
-                  copiedFrom={active.copiedFrom}
-                  onOpenSession={selectSession}
-                />
-                <Dock key={`dock-${active.id}`} dockRef={dockRef}>
-                  {({ expanded, expand }) => (
-                    <>
-                      {expanded && <PlanBar plans={active.plans} />}
-                      <Composer
-                        sessionId={active.id}
-                        status={active.status}
-                        awaitingAgent={Boolean(active.awaitingAgent)}
-                        configOptions={active.configOptions}
-                        configDefaults={active.configDefaults}
-                        commands={active.availableCommands}
-                        continueCommand={continueCommand(active)}
-                        displayCwd={active.displayCwd}
-                        launchAgentName={activeLaunchAgent?.name}
-                        onLaunchAgent={activeLaunchAgent ? handleLaunchAgent : undefined}
-                        queuedPrompts={active.queuedPrompts}
-                        history={history}
-                        canSteer={active.features?.canSteer ?? false}
-                        acceptedAttachmentTypes={
-                          active.features?.acceptedAttachmentTypes ?? EMPTY_TYPES
-                        }
-                        references={references}
-                        onRemoveReference={removeReference}
-                        onRestoreReferences={restoreReferences}
-                        onClearReferences={clearReferences}
-                        compact={!expanded}
-                        onExpand={expand}
-                        onSend={handleSend}
-                        onSteerQueued={handleSteerQueued}
-                        onDequeue={handleDequeue}
-                        onCancel={handleCancel}
-                        onSetConfig={handleSetConfig}
-                        onSetDefault={handleSetConfigDefault}
-                      />
-                    </>
-                  )}
-                </Dock>
-              </PromptReferenceContext>
-            </FileViewerContext>
+              <button
+                type="button"
+                aria-label="Close sessions"
+                tabIndex={-1}
+                onClick={closeDrawer}
+                {...stylex.props(styles.scrim)}
+              />
+            </>
           )}
-        </main>
-      </div>
 
-      {active && openFileTarget && (
-        <FileDrawer
-          sessionId={active.id}
-          target={openFileTarget}
-          onOpenFile={openFile}
-          onClose={closeFile}
-        />
-      )}
-    </div>
+          <main inert={drawerOpen || undefined} {...styled("workspace-main", styles.main)}>
+            {settingsOpen ? (
+              <SettingsPage />
+            ) : !selectedId ? (
+              // Wait for the first `server.info`, so the start screen appears whole instead of
+              // drawing the launch section in a moment later.
+              launchEnabled !== undefined && (
+                <StartScreen
+                  sessions={sessions}
+                  seenAt={seenAt}
+                  launchAgents={launchAgents}
+                  launchHostname={launchHostname}
+                  onLaunch={launchSession}
+                  onSelectSession={selectSession}
+                  onDeleteSessions={handleDeleteSessions}
+                  onTerminateSession={terminateSession}
+                  onContinueSession={continueSession}
+                  launchEnabled={launchEnabled}
+                  onOpenSettings={openSettings}
+                  connectInfo={connectInfo}
+                />
+              )
+            ) : notFound ? (
+              <div {...stylex.props(styles.emptyMain)}>
+                <h1 {...stylex.props(styles.emptyHeading)}>Session not found</h1>
+                <p {...stylex.props(styles.emptyText)}>
+                  Session <code {...stylex.props(styles.inlineCode)}>{selectedId}</code> does not
+                  exist or was removed.
+                </p>
+              </div>
+            ) : !active ? null : (
+              <FileViewerContext value={fileViewerContext}>
+                <PromptReferenceContext value={promptReferenceContext}>
+                  <Timeline
+                    key={`timeline-${active.id}`}
+                    sessionId={active.id}
+                    items={active.items}
+                    isBusy={isBusy}
+                    permissionRequests={active.permissionRequests}
+                    onRespondPermission={handleRespondPermission}
+                    elicitationRequests={active.elicitationRequests}
+                    onRespondElicitation={handleRespondElicitation}
+                    onRewind={handleRewind}
+                    copiedFrom={active.copiedFrom}
+                    onOpenSession={selectSession}
+                  />
+                  <Dock key={`dock-${active.id}`} dockRef={dockRef}>
+                    {({ expanded, expand }) => (
+                      <>
+                        {expanded && <PlanBar plans={active.plans} />}
+                        <Composer
+                          sessionId={active.id}
+                          status={active.status}
+                          awaitingAgent={Boolean(active.awaitingAgent)}
+                          configOptions={active.configOptions}
+                          configDefaults={active.configDefaults}
+                          commands={active.availableCommands}
+                          continueCommand={continueCommand(active)}
+                          displayCwd={active.displayCwd}
+                          launchAgentName={activeLaunchAgent?.name}
+                          onLaunchAgent={activeLaunchAgent ? handleLaunchAgent : undefined}
+                          queuedPrompts={active.queuedPrompts}
+                          history={history}
+                          canSteer={active.features?.canSteer ?? false}
+                          acceptedAttachmentTypes={
+                            active.features?.acceptedAttachmentTypes ?? EMPTY_TYPES
+                          }
+                          references={references}
+                          onRemoveReference={removeReference}
+                          onRestoreReferences={restoreReferences}
+                          onClearReferences={clearReferences}
+                          compact={!expanded}
+                          onExpand={expand}
+                          onSend={handleSend}
+                          onSteerQueued={handleSteerQueued}
+                          onDequeue={handleDequeue}
+                          onCancel={handleCancel}
+                          onSetConfig={handleSetConfig}
+                          onSetDefault={handleSetConfigDefault}
+                        />
+                      </>
+                    )}
+                  </Dock>
+                </PromptReferenceContext>
+              </FileViewerContext>
+            )}
+          </main>
+        </div>
+
+        {active && openFileTarget && (
+          <FileDrawer
+            sessionId={active.id}
+            target={openFileTarget}
+            onOpenFile={openFile}
+            onClose={closeFile}
+          />
+        )}
+      </div>
+    </UiSpotlightProvider>
   );
 }
 

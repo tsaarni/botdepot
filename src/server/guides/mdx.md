@@ -1,16 +1,17 @@
 ---
 title: MDX Response Components
-summary: Available MDX components and formatting tips for rich web UI responses.
+summary: Syntax details for MDX components, file links, and in-session links in replies.
 ---
 
 # MDX in BotDepot
 
-Assistant replies are rendered as Markdown + MDX.
+Replies render as GitHub Flavored Markdown plus the MDX components below. Keep generics such as `Vec<T>` inside backticks.
 
-## Available Components
-- `<Diagram id="my-diagram" />` — renders the diagram you submitted with that `id`. Place it on its own line with blank lines around it. Steps, `build`, and `caption` are in guide `diagram`.
-- `<Excerpt path="src/server/mdx.ts" lines="15-40" highlight="24-28" caption="Optional caption" />` — renders a syntax-highlighted inline file excerpt read from the attached host, with a button to open the full file in the viewer.
-- `<FileTree>` — renders a directory layout from a Markdown bullet list (include a blank line after `<FileTree>` and before `</FileTree>`). Trailing `/` or a nested list marks a directory; `**name**` highlights an entry; `...` or `…` marks omitted entries; words after the name become an inline comment:
+## Components
+
+- `<Diagram id="..." />` — on its own line with blank lines around it. Steps, `build`, and `caption` are in guide `diagram`.
+- `<Excerpt path lines highlight caption />` — `path` is relative to the session directory or absolute; `lines` and `highlight` take `N` or `N-M`; `caption` is optional. The excerpt is read from the session's host and opens the full file in the viewer.
+- `<FileTree>` — put a blank line after `<FileTree>` and before `</FileTree>`. A trailing `/` or a nested list marks a directory, `**name**` highlights an entry, `...` marks omitted entries, and words after the name become a comment:
   ```mdx
   <FileTree>
 
@@ -22,7 +23,7 @@ Assistant replies are rendered as Markdown + MDX.
 
   </FileTree>
   ```
-- `<Columns>` + `<Panel label="...">` — shows two or three panels side by side (stacked on a narrow page) for the reader to compare: an old and a new version, a client and its server. Keep panels short. For a small change to one file, a `diff` code block reads better:
+- `<Columns>` + `<Panel label="...">` — two or three short panels, stacked on a narrow page. Put blank lines around Markdown inside a panel. For a small change to one file, a `diff` code block reads better:
   ```mdx
   <Columns>
   <Panel label="Before">
@@ -41,15 +42,12 @@ Assistant replies are rendered as Markdown + MDX.
   </Panel>
   </Columns>
   ```
-- GitHub alerts — start a blockquote with `> [!NOTE]`, `> [!TIP]`, `> [!IMPORTANT]`, `> [!WARNING]`, or `> [!CAUTION]`.
+- `<Icon name tone spin />` — `name` is a lowercase kebab-case [Lucide](https://lucide.dev/icons) name; an unknown name renders nothing. `tone`: `muted`, `accent`, `success`, `warning`, `error`. `spin` animates loaders.
+- Alerts — a blockquote starting with `> [!NOTE]`, `> [!TIP]`, `> [!IMPORTANT]`, `> [!WARNING]`, or `> [!CAUTION]`.
 
-## File Links
-- Standard Markdown links to workspace or host files (e.g. `[timeline.tsx](src/web/chat/timeline.tsx#L38-L55)` or `[DESIGN.md](file:///abs/path/DESIGN.md)`) open directly in the side-by-side File Viewer scrolled to the referenced line.
+## Links
 
-## In-Session Links
-- Link to an earlier heading in the conversation by its lowercase dash-separated slug (e.g. `[Auth flow](#auth-flow)`). When a heading appears more than once, the link jumps to the most recent match above it.
-- Link to a submitted diagram (`[Request flow](#request-flow)`) or a specific element inside it (`[Auth Service](#request-flow--auth-service)`). Clicking jumps to the target and briefly highlights it.
-
-## Formatting Tips
-- Standard GitHub Flavored Markdown (tables, task lists, fenced code blocks) works normally.
-- Keep inline code / generics like `Vec<T>` inside backticks.
+- File links such as `[timeline.tsx](src/web/chat/timeline.tsx#L38-L55)` or `[DESIGN.md](file:///abs/path/DESIGN.md)` open the file viewer at that line.
+- `[Auth flow](#auth-flow)` jumps to an earlier heading by its lowercase dash-separated slug; with duplicates, the most recent one above wins.
+- `[Request flow](#request-flow)` jumps to a submitted diagram, and `[Auth Service](#request-flow--auth-service)` to an element in it, with a brief highlight.
+- `[the Dock](#ui:dock)` outlines a UI landmark on hover and flashes it on click; guide `manual` lists the spot IDs.

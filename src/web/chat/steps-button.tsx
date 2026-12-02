@@ -28,6 +28,7 @@ export function StepsButton() {
   return (
     <Button
       className="steps-switch"
+      data-ui-spot="steps-toggle"
       variant="icon"
       size="small"
       aria-label={label}

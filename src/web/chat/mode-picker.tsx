@@ -45,7 +45,7 @@ export const ModePicker = memo(function ModePicker({
   )?.description;
 
   return (
-    <div ref={rootRef} {...styled("mode-picker", styles.root)}>
+    <div ref={rootRef} data-ui-spot="mode-picker" {...styled("mode-picker", styles.root)}>
       <PickerTrigger
         name="mode-trigger"
         icon="mode"

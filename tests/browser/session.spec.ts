@@ -1581,3 +1581,46 @@ test("renders ACP elicitation form and URL cards and sends responses", async ({ 
     if (!child.killed) child.kill("SIGTERM");
   }
 });
+
+test("#ui:<spot> links preview on hover without opening chrome and flash/reveal on click", async ({
+  page,
+}) => {
+  const { url, child } = await attach();
+  try {
+    await page.goto(url);
+    const prompt = page.getByRole("combobox", { name: "Prompt" });
+    await prompt.fill("Inspect [the Dock](#ui:dock) and [Sessions drawer](#ui:sessions-drawer).");
+    await prompt.press("Enter");
+
+    const reply = page.locator(".agent-reply").last();
+    const dockLink = reply.getByRole("link", { name: "the Dock" });
+    const drawerLink = reply.getByRole("link", { name: "Sessions drawer" });
+    await expect(dockLink).toBeVisible();
+
+    // Collapse the dock by clicking the timeline.
+    await page.locator(".timeline-scroller").click({ position: { x: 20, y: 20 } });
+    await expect(page.locator(".dock-panel")).toHaveAttribute("data-open", "false");
+
+    // Hovering #ui:dock previews the spotlight ring without expanding the dock.
+    await dockLink.hover();
+    const ring = page.locator(".ui-spotlight-ring");
+    await expect(ring).toBeVisible();
+    await expect(ring).toHaveAttribute("data-ui-spotlight", "dock");
+    await expect(ring).toHaveAttribute("data-spotlight-mode", "preview");
+    await expect(page.locator(".dock-panel")).toHaveAttribute("data-open", "false");
+
+    // Clicking #ui:dock expands the dock and flashes the spotlight ring.
+    await dockLink.click();
+    await expect(page.locator(".dock-panel")).toHaveAttribute("data-open", "true");
+    await expect(ring).toHaveAttribute("data-ui-spotlight", "dock");
+    await expect(ring).toHaveAttribute("data-spotlight-mode", "flash");
+
+    // Clicking #ui:sessions-drawer opens the sessions drawer and flashes it.
+    await drawerLink.click();
+    await expect(page.getByRole("navigation", { name: "Sessions" })).toBeVisible();
+    await expect(ring).toHaveAttribute("data-ui-spotlight", "sessions-drawer");
+    await expect(ring).toHaveAttribute("data-spotlight-mode", "flash");
+  } finally {
+    if (!child.killed) child.kill("SIGTERM");
+  }
+});

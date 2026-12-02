@@ -197,6 +197,10 @@ export const StartScreen = memo(function StartScreen({
           </span>
         </div>
 
+        <p {...styled("start-manual-hint", styles.manualHint)}>
+          New to BotDepot? Ask any agent about its UI, shortcuts, or settings.
+        </p>
+
         {recent.length > 0 && (
           <section aria-labelledby="recent-sessions" {...stylex.props(styles.section)}>
             <h2 id="recent-sessions" {...stylex.props(styles.caps)}>
@@ -391,7 +395,7 @@ const styles = stylex.create({
     display: "flex",
     alignItems: "center",
     gap: space.md,
-    marginBottom: space.xl2,
+    marginBottom: space.sm,
   },
   logo: {
     display: "block",
@@ -438,6 +442,13 @@ const styles = stylex.create({
   },
   section: {
     marginBottom: space.xl2,
+  },
+  manualHint: {
+    margin: 0,
+    marginBottom: space.xl2,
+    color: theme.textMuted,
+    fontSize: fontSize.sm,
+    lineHeight: lineHeight.normal,
   },
   panel: {
     display: "flex",

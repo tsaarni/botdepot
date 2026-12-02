@@ -30,7 +30,7 @@ export const PlanBar = memo(function PlanBar({ plans }: PlanBarProps) {
   const allDone = completed === allEntries.length;
 
   return (
-    <section aria-label="Agent plan" {...styled("plan-bar", styles.wrap)}>
+    <section aria-label="Agent plan" data-ui-spot="plan-bar" {...styled("plan-bar", styles.wrap)}>
       <div {...stylex.props(styles.card)}>
         <span
           aria-hidden="true"

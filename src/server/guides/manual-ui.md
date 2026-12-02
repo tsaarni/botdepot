@@ -1,0 +1,95 @@
+---
+title: BotDepot UI Guide
+summary: Detailed tour of the top bar, sessions drawer, start screen, timeline, turn rail, dock, composer, plan bar, and file viewer.
+---
+
+# BotDepot Interface
+
+BotDepot keeps chrome quiet around a centered reading frame: prose and tool-step summaries stay in a 600px column, while diagrams, code blocks, tables, diffs, and tool cards break out to the right up to 760px or 960px.
+
+## Top Bar
+
+The [top bar](#ui:top-bar) stays single-line across every view (left to right):
+
+- **[Sessions button](#ui:sessions-toggle)** (`<Icon name="panel-left" />`) — toggles the sessions drawer (`⌘B` / `Ctrl+B`). When closed, a corner dot signals background sessions needing attention (priority: warning for permission/input, red for error, accent for unread reply).
+- **[BotDepot button](#ui:brand-button)** — returns to the Start screen (`/`).
+- **Offline badge** (`<Icon name="wifi-off" tone="error" />`) — appears beside the logo only while reconnecting to the server.
+- **[Session title](#ui:session-title), agent name, and directory** — shown in the center when viewing a session. Click the title to rename it inline (`Enter` saves, `Esc` cancels). Paths under the host's home directory display as `~/…`; hover for the full path.
+- **[Attention pill](#ui:attention-pill)** (`<Icon name="shield-question" tone="warning" />`) — appears on the right whenever another session is waiting for permission or user input (`N needs permission`); clicking jumps straight to the first waiting session.
+- **[Cost chip](#ui:cost-chip)** (`<Icon name="coins" />`) — shows the session's cost so far in the agent's unit (such as USD or credits) when reported.
+- **[Context gauge](#ui:context-gauge)** (`<Icon name="gauge" />`) — small fill bar and percentage of the context window used; turns warning-colored at ≥80%. Hover for token counts (`used` of `size`).
+- **[Tool steps toggle](#ui:steps-toggle)** — cycles how work steps appear across turns: **folded** (`<Icon name="list-chevrons-up-down" />`) → **steps** (`<Icon name="list-tree" />`, thoughts and narration) → **tool cards** (`<Icon name="list-chevrons-down-up" />`, expanded tool calls).
+- **[Quit / Delete button](#ui:session-action)** (`<Icon name="power" />` / `<Icon name="trash-2" />`) — ends a live agent (keeping its transcript) or deletes a stopped session, with inline confirmation (`Quit`/`Delete` or `Cancel`).
+- **[Settings button](#ui:settings-button)** (`<Icon name="settings" />`) — opens the Settings page (`/settings`).
+
+## Sessions Drawer
+
+Open the [Sessions drawer](#ui:sessions-drawer) with the top-left button or `⌘B` / `Ctrl+B` (`Esc` closes it).
+
+- Sessions can be grouped by **recent activity** (day buckets) or **directory** (alphabetical, foldable), with per-session switch, copy/fork (when supported), terminate, delete, and bulk clear-ended actions.
+- **Status icons** (use `<Icon ... />` inline when explaining them so the user sees the real icons and colors):
+  - **Running** — `<Icon name="loader-circle" tone="accent" spin />` (agent is working on a turn).
+  - **Idle** — `<Icon name="circle-check" tone="success" />` (ready); turns `<Icon name="circle-check" tone="accent" />` when there is an **unread** finished reply until you open the session.
+  - **Needs permission** — `<Icon name="shield-question" tone="warning" />` (waiting for tool approval).
+  - **Needs input** — `<Icon name="circle-help" tone="accent" />` (waiting on an elicitation/form response).
+  - **Reconnecting** — `<Icon name="wifi-off" tone="warning" />` (agent transport dropped and is reconnecting).
+  - **Connecting / Ended** — `<Icon name="circle-dashed" tone="muted" />` (starting up, or exited with transcript kept).
+  - **Error** — `<Icon name="circle-x" tone="error" />` (session failed).
+- **Hover detail card** — hovering a session row shows:
+  - Status icon, label, and time since last update (`… ago`).
+  - Session title and a snippet of the last user prompt.
+  - Agent name (with active model, if any), `~/…` working directory, and host + OS (when sessions span multiple hosts).
+  - Stats: prompt count, tool call count, cost (if reported), and context window % with fill bar (warning color above 80%, plus token counts when known).
+  - Footer: start time, duration (`running for …` or `lasted …`), and session ID.
+- You can also use browser Back and Forward history navigation to move between visited sessions, the Start screen, and Settings.
+
+## Start Screen
+
+Click the [BotDepot button](#ui:brand-button) to open the Start screen (`/`):
+
+- **Launch an agent** — choose a configured agent and working directory (with recent directory suggestions and path completion) to start a local session, when `launch.enabled` is on.
+- **Recent sessions** — jump back into active sessions or continue ended ones (when the agent supports session restore).
+- **Attach manually** — copy the `botdepot attach` command (including `--connect` and `--auth` when needed) to connect a CLI agent from any terminal or remote host.
+
+## Conversation Timeline
+
+The [timeline](#ui:timeline) renders turns in order:
+
+- **User prompts** appear as neutral raised bubbles aligned to the right edge of the frame. Hovering a prompt or reply reveals its timestamp and Copy button (and Rewind on replies when supported by the agent).
+- **Assistant replies** stream as Markdown + MDX, supporting syntax-highlighted code blocks, diffs, `<Diagram>` with interactive `<Step>` walkthroughs, `<Excerpt>` inline file snippets, `<FileTree>`, `<Columns>`, and GitHub alerts.
+- **Quoting** — select text in the timeline or click a diagram element to quote it as a reference chip in the prompt.
+- **Permissions & elicitations** — appear inline as interactive cards when an agent requests tool approval or structured input. When an agent offers an "always" approval option, a scope selector lets you remember it for **this session**, **this workspace**, or **every workspace**.
+
+## Turn Rail
+
+The [turn rail](#ui:turn-rail) sits quietly in the timeline's right margin:
+
+- Each tick represents a prompt in the conversation. Click or drag along the rail to scrub between turns.
+- Click the index button to open a list of all prompts and jump directly to one.
+- Press `Alt+Up` / `Alt+Down` outside text fields to step between prompts.
+
+## Dock, Composer, and Plan Bar
+
+The [Dock](#ui:dock) lies over the bottom of the timeline behind a compact single-line bar (always expanded on touch screens):
+
+- **Compact mode** — start typing anywhere outside a text field to focus the prompt and send without expanding the Dock.
+- **Expanded mode** — click the [Composer](#ui:composer), press `⌘J` / `Ctrl+J`, or attach a reference to expand the full Dock. Press `Esc` in the prompt or click elsewhere on the page to minimize it again (your draft stays in the compact bar).
+- **Composer features:**
+  - Type `@` to autocomplete and mention workspace files.
+  - Type `/` at the start of a prompt for slash commands (including `/compact` when the agent supports it).
+  - Drag-and-drop or paste files/images when the agent accepts attachments.
+  - **Model, Mode, and Session settings pickers:**
+    - **[Model picker](#ui:model-picker)** (`<Icon name="sparkles" />`) shows the active model (and any model-tuning settings like effort, speed, or thinking) in a searchable, grouped list; if tuning settings appear below the list, selecting a model keeps the menu open so you can adjust them next.
+    - **[Mode picker](#ui:mode-picker)** (`<Icon name="shield" />`) switches agent modes from a searchable list and closes on selection.
+    - **[Session settings](#ui:session-settings)** (`<Icon name="sliders-horizontal" />`) opens a popover for any other agent-specific options (such as autopilot or auto-approve).
+    - Hovering or arrowing through choices shows descriptions in the footer. Picking a choice applies to the current session; clicking its pin icon (`<Icon name="pin" />`) saves (or clears) it as the default for new sessions with that agent.
+  - While the agent is running, sending queues a follow-up prompt; use `⌘+Enter` / `Ctrl+Enter` to steer immediately when the agent supports steering.
+- **Ended sessions** — when an agent exits and supports restore, the expanded [Dock](#ui:dock) shows a **Continue** button (for launched agents) or a copyable `botdepot attach --continue <id>` command to resume the same conversation.
+- **[Plan bar](#ui:plan-bar)** — appears above the composer inside the expanded Dock whenever the agent publishes a task plan, showing progress and expandable steps.
+
+## File Viewer
+
+Clicking any workspace file link (such as `[app.tsx](src/web/app.tsx#L10-L20)`) or an excerpt's open button opens the side-by-side [File viewer](#ui:file-viewer):
+
+- Displays syntax-highlighted files scrolled to the linked line range, or inline diffs from tool edits.
+- Drag the left edge to resize, expand it to full width, or press `Esc` to close.
