@@ -45,8 +45,10 @@ const SCROLL_UP_KEYS = new Set(["ArrowUp", "PageUp", "Home"]);
 
 /** Part of the previous page that a PageUp or PageDown step keeps in view. */
 const PAGE_OVERLAP_PX = 48;
-/** Share of the remaining distance that a PageUp or PageDown glide covers each frame. */
+/** Share of the remaining distance that a keyboard scroll glide covers each frame. */
 const PAGE_GLIDE_RATE = 0.2;
+/** How far an ArrowUp or ArrowDown step scrolls, as browsers do. */
+const LINE_STEP_PX = 40;
 
 function isEditableTarget(target: EventTarget | null): boolean {
   return (
@@ -56,19 +58,22 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 /**
- * Whether a plain PageUp or PageDown pages the timeline: from the composer prompt and from any
- * target that is neither another field nor inside an overlay with its own scrolling.
+ * Whether the timeline takes a plain scrolling key itself. PageUp and PageDown page it from the
+ * composer prompt and from any target that is neither another field nor inside an overlay with
+ * its own scrolling. The other scrolling keys go to it only with focus on the page body, as after
+ * Escape leaves the prompt: the browser would scroll the page, which does not scroll.
  */
-function pagesTimeline(e: KeyboardEvent): boolean {
-  if (e.key !== "PageUp" && e.key !== "PageDown") return false;
-  if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) {
+function timelineTakesKey(e: KeyboardEvent): boolean {
+  if (!SCROLL_KEYS.has(e.key)) return false;
+  if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return false;
+  if (e.shiftKey && e.key !== " ") return false;
+  if (document.querySelector('[role="dialog"], [role="menu"], [role="listbox"], .sessions-nav')) {
     return false;
   }
   const target = e.target;
+  if (e.key !== "PageUp" && e.key !== "PageDown") return target === document.body;
   if (!(target instanceof Element)) return true;
-  if (target.closest('[role="dialog"], [role="listbox"], .file-drawer, .sessions-nav')) {
-    return false;
-  }
+  if (target.closest(".file-drawer")) return false;
   return !isEditableTarget(target) || target.matches(".composer textarea");
 }
 /** Max characters captured in a single chat quote reference. */
@@ -233,13 +238,15 @@ export const Timeline = memo(function Timeline({
       // Page by the part the dock leaves visible, so no line hides behind it.
       const cover = Number.parseFloat(getComputedStyle(el).getPropertyValue("--dock-cover")) || 0;
       const visible = el.clientHeight - cover;
-      const step = Math.max(visible - PAGE_OVERLAP_PX, visible / 2);
-      const up = e.key === "PageUp";
+      const pageStep = Math.max(visible - PAGE_OVERLAP_PX, visible / 2);
+      const max = el.scrollHeight - el.clientHeight;
+      const up = SCROLL_UP_KEYS.has(e.key) || (e.key === " " && e.shiftKey);
       if (up && el.scrollTop > 0) unpin();
       // A held key's repeats lead the current position by one step; separate presses add up.
       const from = e.repeat || pageTarget === undefined ? el.scrollTop : pageTarget;
-      const max = el.scrollHeight - el.clientHeight;
-      pageTarget = Math.min(max, Math.max(0, from + (up ? -step : step)));
+      const step = e.key.startsWith("Arrow") ? LINE_STEP_PX : pageStep;
+      const next = e.key === "Home" ? 0 : e.key === "End" ? max : from + (up ? -step : step);
+      pageTarget = Math.min(max, Math.max(0, next));
       if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
         el.scrollTop = pageTarget;
         return stopPaging();
@@ -250,7 +257,7 @@ export const Timeline = memo(function Timeline({
       if (!SCROLL_KEYS.has(e.key)) return;
       note();
       const el = scrollerRef.current;
-      if (el && pagesTimeline(e)) {
+      if (el && timelineTakesKey(e)) {
         e.preventDefault();
         page(el, e);
         return;
