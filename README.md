@@ -3,11 +3,11 @@
 
 A web UI for CLI coding agents. Use Claude Code, Kiro, Antigravity, or Pi in your browser.
 
-- **Agent replies**: rendered Markdown that can contain visualizations, such as diagrams, math, code excerpts, and diffs.
-- **File viewer**: click a file link in a reply, and the file opens next to the chat at the right lines.
-- **Sessions**: run many agents at the same time. Continue old sessions. Go back to an earlier point, or start a copy of a session.
-- **Built-in help**: ask the agent how to use BotDepot.
-- **Launch or attach**: start agents from the browser, or in your own terminal with `botdepot attach`. The agent can run on remote machine.
+- **Agent replies** are rendered in Markdown with visualizations such as diagrams, math, code excerpts, and diffs.
+- **Files** open beside the chat at the referenced lines when you click a file link in a reply.
+- **Sessions** keep multiple agent conversations at once and can be resumed. Rewind and copy support depend on the provider.
+- **Built-in help** lets you ask an agent how to use BotDepot.
+- **Agents** can be launched from the browser or attached from your terminal with `botdepot attach`, including on a remote machine.
 
 Agents connect with the [Agent Client Protocol](https://agentclientprotocol.com). The diagram library comes from [yapparatus](https://github.com/tsaarni/yapparatus).
 
