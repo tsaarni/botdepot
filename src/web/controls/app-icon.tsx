@@ -72,6 +72,7 @@ import Trash from "~icons/lucide/trash-2";
 import Warning from "~icons/lucide/triangle-alert";
 import Return from "~icons/lucide/undo-2";
 import Offline from "~icons/lucide/wifi-off";
+import Wrap from "~icons/lucide/wrap-text";
 import Tool from "~icons/lucide/wrench";
 import Close from "~icons/lucide/x";
 import { Icon } from "./icon.tsx";
@@ -153,6 +154,7 @@ const appIcons = {
   trash: Trash,
   up: Up,
   warning: Warning,
+  wrap: Wrap,
 };
 
 /** The name of an icon the app's controls use. */

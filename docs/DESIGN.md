@@ -388,6 +388,7 @@ artifacts: Map<string, ArtifactEntry> // key: id, unique across kinds, e.g. "req
   - `botdepot attach` opens an outbound `/ws/host` WebSocket (zero listening ports on the client) that serves `fs.stat` / `fs.read` / `fs.readdir` (and future `git.*`) with the client's exact OS permissions, `cwd`, and `~` resolution.
 - **File viewer, inline excerpts & Shiki highlighting**:
   - Server-side lazy Shiki singleton (`src/server/highlight.ts`, using the zero-WASM JS regex engine with a 1-line switch to Oniguruma WASM) emits dual-theme (`dark`/`light`) structured `HighlightedLine[]` tokens rendered through one shared `<SourceView />` across MDX fenced code blocks, inline `<Excerpt />` cards, and `<FileView />` (wrapped by the resizable right-side `FileDrawer`, collapsing to an overlay drawer on narrow viewports), plus `ToolCard` `<DiffView>` hunks.
+  - `<SourceView wrap>` wraps long lines instead of scrolling sideways. Fenced code blocks and `<Excerpt />` cards have a Wrap lines toggle in their header; it starts on for prose (`markdown`, `mdx`, `text`, and untagged blocks) and off for code.
   - Prose `file://` and relative file links (`#L10-L25`) open directly in `FileDrawer` scrolled and highlighted at the target lines.
 
 #### `/ws/ui` WebSocket API

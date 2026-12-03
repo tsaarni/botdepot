@@ -7,7 +7,7 @@ import { IconAction } from "../controls/icon-action.tsx";
 import { parseLineRange, useFileViewer } from "../file-viewer-context.tsx";
 import { focus } from "../style/focus.ts";
 import { fontSize, fontWeight, radius, sizes, space, theme } from "../style/theme.stylex.ts";
-import { SourceView } from "./source-view.tsx";
+import { SourceView, wrapsByDefault } from "./source-view.tsx";
 
 export interface ExcerptProps {
   path: string;
@@ -23,6 +23,8 @@ export const Excerpt = memo(function Excerpt({ path, lines, highlight, caption }
   const [view, setView] = useState<FileViewResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [wrapChoice, setWrapChoice] = useState<boolean | null>(null);
+  const wrap = wrapChoice ?? (view?.kind === "code" && wrapsByDefault(view.language));
 
   useEffect(() => {
     if (!viewer) return;
@@ -82,6 +84,14 @@ export const Excerpt = memo(function Excerpt({ path, lines, highlight, caption }
           {view?.kind === "code" && view.language !== "text" && (
             <span {...stylex.props(styles.lang)}>{view.language}</span>
           )}
+          {view?.kind === "code" && (
+            <IconAction
+              icon="wrap"
+              label={wrap ? "Unwrap lines" : "Wrap lines"}
+              pressed={wrap}
+              onClick={() => setWrapChoice(!wrap)}
+            />
+          )}
           {view?.kind === "code" && view.raw && (
             <IconAction
               icon={copied ? "check" : "copy"}
@@ -110,7 +120,12 @@ export const Excerpt = memo(function Excerpt({ path, lines, highlight, caption }
 
       {view?.kind === "code" && (
         <div {...stylex.props(styles.body)}>
-          <SourceView lines={view.lines} highlightStart={hi.startLine} highlightEnd={hi.endLine} />
+          <SourceView
+            lines={view.lines}
+            highlightStart={hi.startLine}
+            highlightEnd={hi.endLine}
+            wrap={wrap}
+          />
         </div>
       )}
 

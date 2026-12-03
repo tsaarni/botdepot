@@ -6,6 +6,14 @@ import { fontSize, lineHeight, space, theme } from "../style/theme.stylex.ts";
 
 const CHUNK_SIZE = 50;
 
+/** Prose languages whose code blocks and excerpts wrap long lines until the reader turns wrapping off. */
+const WRAPPED_LANGUAGES = new Set(["markdown", "mdx", "text"]);
+
+/** Whether a view of `language` starts with long lines wrapped. */
+export function wrapsByDefault(language: string | undefined): boolean {
+  return WRAPPED_LANGUAGES.has(language || "text");
+}
+
 export function renderTokens(tokens: HighlightToken[]) {
   if (tokens.length === 0) return "\u00A0";
   let offset = 0;
@@ -32,6 +40,8 @@ export interface SourceViewProps {
   highlightEnd?: number;
   autoScrollToHighlight?: boolean;
   showLineNumbers?: boolean;
+  /** Wrap long lines at the view's edge instead of scrolling sideways. */
+  wrap?: boolean;
 }
 
 export const SourceView = memo(function SourceView({
@@ -40,6 +50,7 @@ export const SourceView = memo(function SourceView({
   highlightEnd,
   autoScrollToHighlight = false,
   showLineNumbers = true,
+  wrap = false,
 }: SourceViewProps) {
   const firstHighlightRef = useRef<HTMLDivElement>(null);
 
@@ -81,6 +92,7 @@ export const SourceView = memo(function SourceView({
                   ref={isFirstHighlight ? firstHighlightRef : undefined}
                   {...stylex.props(
                     styles.row,
+                    wrap && styles.rowWrapped,
                     !showLineNumbers && styles.rowNoGutter,
                     isHighlighted && styles.rowHighlighted,
                   )}
@@ -93,7 +105,9 @@ export const SourceView = memo(function SourceView({
                       {line.lineNumber}
                     </span>
                   )}
-                  <span {...stylex.props(styles.code)}>{renderTokens(line.tokens)}</span>
+                  <span {...stylex.props(styles.code, wrap && styles.codeWrapped)}>
+                    {renderTokens(line.tokens)}
+                  </span>
                 </div>
               );
             })}
@@ -125,6 +139,9 @@ const styles = stylex.create({
     minWidth: "fit-content",
     paddingInlineEnd: space.md,
   },
+  rowWrapped: {
+    minWidth: 0,
+  },
   rowNoGutter: {
     paddingInlineStart: space.md,
   },
@@ -148,5 +165,11 @@ const styles = stylex.create({
   code: {
     whiteSpace: "pre",
     color: theme.textBody,
+  },
+  codeWrapped: {
+    flexGrow: 1,
+    minWidth: 0,
+    whiteSpace: "pre-wrap",
+    overflowWrap: "anywhere",
   },
 });

@@ -30,7 +30,7 @@ import { Columns, Panel } from "./components/alternatives.tsx";
 import { Excerpt } from "./components/excerpt.tsx";
 import { FileTree } from "./components/file-tree.tsx";
 import { formatBytes } from "./components/file-view.tsx";
-import { SourceView } from "./components/source-view.tsx";
+import { SourceView, wrapsByDefault } from "./components/source-view.tsx";
 import { AppIcon } from "./controls/app-icon.tsx";
 import { IconAction } from "./controls/icon-action.tsx";
 import { DiagramFigure, Step } from "./diagram/diagram.tsx";
@@ -368,6 +368,8 @@ function FencedCodeBlock({
   ...rest
 }: FencedPreProps) {
   const [copied, setCopied] = useState(false);
+  const [wrapChoice, setWrapChoice] = useState<boolean | null>(null);
+  const wrap = wrapChoice ?? wrapsByDefault(language);
 
   const lines = useMemo<HighlightedLine[] | null>(() => {
     if (!sourceLinesJson) return null;
@@ -403,16 +405,24 @@ function FencedCodeBlock({
           <span {...stylex.props(styles.codeCardLang)}>
             {language && language !== "text" ? language : "text"}
           </span>
-          {rawCode && (
+          <div {...stylex.props(styles.codeCardActions)}>
             <IconAction
-              icon={copied ? "check" : "copy"}
-              label={copied ? "Copied" : "Copy code"}
-              onClick={handleCopy}
+              icon="wrap"
+              label={wrap ? "Unwrap lines" : "Wrap lines"}
+              pressed={wrap}
+              onClick={() => setWrapChoice(!wrap)}
             />
-          )}
+            {rawCode && (
+              <IconAction
+                icon={copied ? "check" : "copy"}
+                label={copied ? "Copied" : "Copy code"}
+                onClick={handleCopy}
+              />
+            )}
+          </div>
         </div>
         <div {...stylex.props(styles.codeCardBody)}>
-          <SourceView lines={lines} showLineNumbers={false} />
+          <SourceView lines={lines} showLineNumbers={false} wrap={wrap} />
         </div>
       </div>
     </WideBlock>
@@ -948,6 +958,12 @@ const styles = stylex.create({
     fontFamily: theme.mono,
     fontSize: fontSize.xs,
     color: theme.textMuted,
+  },
+  codeCardActions: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.xs,
+    flexShrink: 0,
   },
   codeCardBody: {
     backgroundColor: theme.canvas,

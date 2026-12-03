@@ -18,6 +18,8 @@ export interface IconActionProps {
   disabled?: boolean;
   /** Whether the controlled section or panel is expanded (`aria-expanded`). */
   expanded?: boolean;
+  /** Whether the toggle this button controls is on (`aria-pressed`); the icon keeps the text color. */
+  pressed?: boolean;
   /** `danger` turns the icon red on hover, for a destructive action. */
   tone?: "default" | "danger";
   className?: string;
@@ -29,6 +31,7 @@ export function IconAction({
   onClick,
   disabled,
   expanded,
+  pressed,
   tone = "default",
   className = "icon-action",
 }: IconActionProps) {
@@ -38,9 +41,16 @@ export function IconAction({
       title={label}
       aria-label={label}
       aria-expanded={expanded}
+      aria-pressed={pressed}
       disabled={disabled}
       onClick={onClick}
-      {...styled(className, styles.button, focus.ring, tone === "danger" && styles.danger)}
+      {...styled(
+        className,
+        styles.button,
+        focus.ring,
+        pressed && styles.pressed,
+        tone === "danger" && styles.danger,
+      )}
     >
       <AppIcon name={icon} />
     </button>
@@ -64,6 +74,9 @@ const styles = stylex.create({
     cursor: { default: "pointer", ":disabled": "default" },
     transitionProperty: "color",
     transitionDuration: duration.fast,
+  },
+  pressed: {
+    color: theme.text,
   },
   danger: {
     color: { default: theme.textMuted, ":hover": theme.error, ":disabled": theme.textMuted },
