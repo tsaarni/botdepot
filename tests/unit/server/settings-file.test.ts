@@ -19,7 +19,7 @@ describe("settings file", () => {
   it("reads defaults when the file does not exist", () => {
     assert.deepEqual(readSettings(file), {
       agents: [],
-      orientation: true,
+      prompts: { instructions: { enabled: true } },
       tools: "mcp",
       launch: true,
       ui: { colorScheme: "system", lineEditing: "readline", workSteps: "steps" },
@@ -59,7 +59,9 @@ describe("settings file", () => {
     const settings: Settings = {
       ...readSettings(file),
       agents: [{ id: "claude" }, { id: "goose", name: "Goose", command: "goose", env: { A: "1" } }],
-      orientation: false,
+      prompts: {
+        instructions: { enabled: false, template: "Mine.\n{{#cli}}\nRun `botdepot`.\n{{/cli}}" },
+      },
       tools: "cli",
       ui: { colorScheme: "light", lineEditing: "browser", workSteps: "tools" },
     };
@@ -78,11 +80,11 @@ describe("settings file", () => {
   it("removes sections that are back to their defaults", () => {
     writeFileSync(
       file,
-      "orientation:\n  enabled: false\ntools: cli\nlaunch:\n  enabled: false\nui:\n  colorScheme: dark\n  lineEditing: browser\n",
+      "prompts:\n  instructions:\n    enabled: false\ntools: cli\nlaunch:\n  enabled: false\nui:\n  colorScheme: dark\n  lineEditing: browser\n",
     );
     writeSettings(file, {
       agents: [],
-      orientation: true,
+      prompts: { instructions: { enabled: true } },
       tools: "mcp",
       launch: true,
       ui: { colorScheme: "system", lineEditing: "readline", workSteps: "steps" },
@@ -111,6 +113,14 @@ describe("settings file", () => {
       }),
     );
     assert.throws(() => writeSettings(file, { ...base, authToken: "short" }));
+    assert.throws(
+      () =>
+        writeSettings(file, {
+          ...base,
+          prompts: { instructions: { enabled: true, template: "{{#tools}}\nx" } },
+        }),
+      /prompts\.instructions\.template: \{\{#tools\}\} needs a matching marker/,
+    );
     assert.throws(
       () =>
         writeSettings(file, {

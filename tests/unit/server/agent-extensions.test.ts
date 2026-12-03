@@ -20,10 +20,10 @@ describe("resolveAgentExtension", () => {
     assert.equal(ext.id, "antigravity");
     const hooks = ext.open(res, conn);
     assert.equal(hooks.steer, "concurrent-prompt");
-    assert.deepEqual(hooks.orientationMeta?.("hello", "new"), {
+    assert.deepEqual(hooks.instructionsMeta?.("hello", "new"), {
       antigravity: { systemPrompt: { append: "hello" } },
     });
-    assert.equal(hooks.orientationMeta?.("hello", "load"), undefined);
+    assert.equal(hooks.instructionsMeta?.("hello", "load"), undefined);
   });
 
   it("picks kiro by `agentCapabilities._meta.kiro`", () => {

@@ -46,7 +46,7 @@ import { resolveHomePath } from "./home-path.ts";
 import { HostRpcClient } from "./host-rpc.ts";
 import { isLoopbackHost, stripHostBrackets } from "./listen.ts";
 import { handleMcpHttpRequest } from "./mcp.ts";
-import { orientationPrompt } from "./prompts.ts";
+import { promptTemplate } from "./prompts.ts";
 import { Session } from "./session.ts";
 import { readSettings, writeSettings } from "./settings-file.ts";
 import {
@@ -147,7 +147,7 @@ export class Server {
     };
   }
 
-  /** Use a config saved from the settings page: the UI settings apply at once, agents, orientation, and tools to new sessions. */
+  /** Use a config saved from the settings page: the UI settings apply at once, agents, instructions, and tools to new sessions. */
   private applyConfig(config: AppConfig): void {
     this.launchAgents = resolveAgentCommands(config.agents);
     this.config = config;
@@ -160,6 +160,7 @@ export class Server {
       settings: readSettings(file),
       builtinAgents: Object.entries(builtinAgents).map(([id, agent]) => ({ id, ...agent })),
       displayPath: tildePath(file, os.homedir()),
+      defaultInstructions: promptTemplate("instructions"),
       restartNeeded:
         JSON.stringify([saved.listen, saved.auth]) !==
         JSON.stringify([this.startConfig.listen, this.startConfig.auth]),
@@ -500,15 +501,7 @@ export class Server {
       const rawSessionId = req.headers["x-botdepot-session"];
       const sessionId = typeof rawSessionId === "string" ? rawSessionId.trim() : "";
       const session = sessionId ? this.sessions.get(sessionId) : undefined;
-      const instructions = this.config.orientation.enabled ? orientationPrompt("mcp") : undefined;
-      await handleMcpHttpRequest(
-        session,
-        req,
-        res,
-        body,
-        instructions,
-        this.manualContext(session),
-      );
+      await handleMcpHttpRequest(session, req, res, body, this.manualContext(session));
       return true;
     }
 

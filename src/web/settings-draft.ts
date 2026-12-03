@@ -17,7 +17,9 @@ export interface AgentDraft {
 
 export interface SettingsDraft {
   agents: AgentDraft[];
-  orientation: boolean;
+  instructions: boolean;
+  /** The user's own instructions template; `null` uses BotDepot's. */
+  instructionsTemplate: string | null;
   tools: Settings["tools"];
   listenAddress: string;
   tlsCert: string;
@@ -55,7 +57,8 @@ export function draftFromSettings(settings: Settings): SettingsDraft {
       args: agent.args ? joinArgs(agent.args) : "",
       env: joinEnv(agent.env ?? {}),
     })),
-    orientation: settings.orientation,
+    instructions: settings.prompts.instructions.enabled,
+    instructionsTemplate: settings.prompts.instructions.template ?? null,
     tools: settings.tools,
     listenAddress: settings.listen.address ?? "",
     tlsCert: settings.listen.tlsCert ?? "",
@@ -82,7 +85,14 @@ export function settingsFromDraft(draft: SettingsDraft): Settings {
         ...(env ? { env: parseEnv(env, agent.id) } : {}),
       };
     }),
-    orientation: draft.orientation,
+    prompts: {
+      instructions: {
+        enabled: draft.instructions,
+        ...(text(draft.instructionsTemplate ?? "")
+          ? { template: draft.instructionsTemplate?.trim() }
+          : {}),
+      },
+    },
     tools: draft.tools,
     listen: {
       ...(text(draft.listenAddress) ? { address: text(draft.listenAddress) } : {}),

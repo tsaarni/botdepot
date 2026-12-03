@@ -198,12 +198,12 @@ describe("kiroExtension", () => {
     ]);
   });
 
-  it("sends the orientation as an always-included steering document and loads forks", () => {
+  it("sends the instructions as an always-included steering document and loads forks", () => {
     const steering = {
       kiro: { steering: [{ name: "botdepot", inclusion: "always", content: "hello" }] },
     };
-    assert.deepEqual(open().orientationMeta?.("hello", "new"), steering);
-    assert.deepEqual(open().orientationMeta?.("hello", "load"), steering);
+    assert.deepEqual(open().instructionsMeta?.("hello", "new"), steering);
+    assert.deepEqual(open().instructionsMeta?.("hello", "load"), steering);
     assert.equal(open().loadAfterFork, true);
   });
 

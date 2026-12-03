@@ -52,7 +52,7 @@ describe("settings draft", () => {
           env: { A: "1", B: "two words" },
         },
       ],
-      orientation: false,
+      prompts: { instructions: { enabled: false, template: "Mine." } },
       tools: "cli",
       launch: false,
       ui: { colorScheme: "dark", lineEditing: "browser", workSteps: "folded" },
@@ -65,17 +65,18 @@ describe("settings draft", () => {
   it("treats blank fields as not set", () => {
     const draft = draftFromSettings({
       agents: [{ id: "kiro" }],
-      orientation: true,
+      prompts: { instructions: { enabled: true, template: "Mine." } },
       tools: "mcp",
       launch: true,
       ui: { colorScheme: "system", lineEditing: "readline", workSteps: "steps" },
       listen: { insecure: false },
     });
     draft.agents[0].name = "  ";
+    draft.instructionsTemplate = " \n";
     draft.listenAddress = " ";
     assert.deepEqual(settingsFromDraft(draft), {
       agents: [{ id: "kiro" }],
-      orientation: true,
+      prompts: { instructions: { enabled: true } },
       tools: "mcp",
       launch: true,
       ui: { colorScheme: "system", lineEditing: "readline", workSteps: "steps" },

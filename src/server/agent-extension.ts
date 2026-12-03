@@ -47,12 +47,12 @@ export interface AgentExtension {
  */
 export interface AgentHooks {
   /**
-   * The `_meta` that carries the orientation on a `session/new` or `session/load`; without this hook
-   * the orientation goes before the session's first prompt. Undefined for `load` when the agent
-   * keeps the orientation with the session.
+   * The `_meta` that carries the instructions on a `session/new` or `session/load`; without this hook
+   * the instructions go before the session's first prompt. Undefined for `load` when the agent
+   * keeps the instructions with the session.
    */
-  orientationMeta?(
-    orientationPrompt: string,
+  instructionsMeta?(
+    instructions: string,
     request: "new" | "load",
   ): Record<string, unknown> | undefined;
   /** `session/load` `_meta` for reopening a session whose transcript BotDepot already has. */

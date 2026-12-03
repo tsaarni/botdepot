@@ -1,4 +1,7 @@
-/** Prompts BotDepot sends to agents: `prompts/<name>.md` files whose `{{slot}}` placeholders the code fills in. */
+/**
+ * Prompts BotDepot sends to agents: `prompts/<name>.md` templates whose `{{#flag}}` … `{{/flag}}`
+ * blocks the code keeps or drops.
+ */
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,18 +28,44 @@ function loadPrompts(dir: string): Map<string, string> {
 
 const PROMPTS = loadPrompts(PROMPTS_DIR);
 
-/** The prompt `name` with each `{{slot}}` replaced by its value; a slot without a value throws. */
-export function renderPrompt(name: string, slots: Record<string, string> = {}): string {
+/** The shipped template `name`, unrendered. */
+export function promptTemplate(name: string): string {
   const text = PROMPTS.get(name);
   if (text === undefined) throw new Error(`No prompt "${name}" in ${PROMPTS_DIR}`);
-  return text.replace(/\{\{(\w+)\}\}/g, (_, slot: string) => {
-    const value = slots[slot];
-    if (value === undefined) throw new Error(`Prompt "${name}" has no value for {{${slot}}}`);
-    return value;
-  });
+  return text;
 }
 
-/** The orientation for connected agents; `tools` picks MCP tools or `botdepot` shell commands. */
-export function orientationPrompt(tools: ToolChannel): string {
-  return renderPrompt("orientation", { tools: renderPrompt(`orientation-tools-${tools}`) });
+const BLOCK = /^\{\{#(\w+)\}\}\n([\s\S]*?)^\{\{\/\1\}\}(?:\n|$)/gm;
+
+/**
+ * `template` with each `{{#flag}}` … `{{/flag}}` block kept when `flags[flag]` is true and dropped
+ * otherwise. The markers stand on lines of their own. Throws on an unknown flag or a stray marker.
+ */
+export function renderTemplate(template: string, flags: Record<string, boolean>): string {
+  const text = template.replace(BLOCK, (_, flag: string, body: string) => {
+    if (!(flag in flags)) throw new Error(`Unknown block {{#${flag}}}`);
+    return flags[flag] ? body : "";
+  });
+  const stray = /\{\{[#/]\w+\}\}/.exec(text);
+  if (stray) throw new Error(`${stray[0]} needs a matching marker, each on a line of its own`);
+  return text.trim();
+}
+
+/** The flags the instructions template sees: `mcp` or `cli`, after the tool channel. */
+function instructionsFlags(tools: ToolChannel): Record<string, boolean> {
+  return { mcp: tools === "mcp", cli: tools === "cli" };
+}
+
+/**
+ * The instructions for connected agents, from the user's `template` or the shipped one. `tools`
+ * keeps the `{{#mcp}}` or the `{{#cli}}` blocks.
+ */
+export function agentInstructions(tools: ToolChannel, template?: string): string {
+  return renderTemplate(template ?? promptTemplate("instructions"), instructionsFlags(tools));
+}
+
+/** Throws when `template` does not render for either tool channel. */
+export function checkInstructionsTemplate(template: string): void {
+  agentInstructions("mcp", template);
+  agentInstructions("cli", template);
 }

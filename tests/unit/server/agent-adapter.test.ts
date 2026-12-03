@@ -68,7 +68,7 @@ function info(kiro: Record<string, unknown>): acp.SessionUpdate {
 }
 
 describe("connectAcpAgent with Kiro", () => {
-  it("opts in, steers in the orientation, rewinds by message id, scopes permission answers, and compacts", async () => {
+  it("opts in, steers in the instructions, rewinds by message id, scopes permission answers, and compacts", async () => {
     const seen: {
       clientMeta?: unknown;
       newMeta?: unknown;
@@ -153,7 +153,7 @@ describe("connectAcpAgent with Kiro", () => {
     const prompts: AgentPermissionPrompt[] = [];
     const adapter = await connectAcpAgent(
       transport,
-      { cwd: "/tmp", command: "kiro-cli", orientationPrompt: "orient" },
+      { cwd: "/tmp", command: "kiro-cli", instructions: "orient" },
       {
         onEvent: (e) => events.push(e),
         onTurnState: () => {},
@@ -181,7 +181,7 @@ describe("connectAcpAgent with Kiro", () => {
 
     await adapter.sendPrompt("first");
     await adapter.sendPrompt("second");
-    // The orientation reached Kiro as steering, so the prompts carry only the user's text.
+    // The instructions reached Kiro as steering, so the prompts carry only the user's text.
     assert.deepEqual(seen.prompts, ["first", "second"]);
 
     assert.deepEqual(prompts[0].scopes, ["session", "workspace", "user"]);
@@ -213,7 +213,7 @@ describe("connectAcpAgent with Kiro", () => {
         mcpServers: [],
       },
     ]);
-    // Kiro's fork only stores the copy; loading it opens it, with the orientation again.
+    // Kiro's fork only stores the copy; loading it opens it, with the instructions again.
     assert.deepEqual(seen.loads, [
       {
         sessionId: "s2",

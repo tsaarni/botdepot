@@ -32,7 +32,7 @@ export function SettingsField({
   const ids = { control: `${base}c`, label: `${base}l`, description: `${base}d` };
   return (
     <div {...styled("settings-field", styles.row, layout === "wide" && styles.wide)}>
-      <div {...stylex.props(styles.text)}>
+      <div {...stylex.props(styles.text, layout === "wide" && styles.wideText)}>
         <label id={ids.label} htmlFor={ids.control} {...stylex.props(styles.label)}>
           {label}
         </label>
@@ -74,6 +74,10 @@ const styles = stylex.create({
     flexShrink: 1,
     flexBasis: "240px",
     minWidth: 0,
+  },
+  /** In a column, a flex basis is a height: let the text take only the height it needs. */
+  wideText: {
+    flexBasis: "auto",
   },
   label: {
     color: theme.text,

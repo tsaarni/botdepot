@@ -129,7 +129,8 @@ export interface AgentSettings {
 export interface Settings {
   /** In file order; the first is preselected in the launch form. */
   agents: AgentSettings[];
-  orientation: boolean;
+  /** Prompts sent to agents. `template` is the user's own instructions, replacing BotDepot's. */
+  prompts: { instructions: { enabled: boolean; template?: string } };
   /** How agents reach BotDepot's tools: MCP, or `botdepot` commands in their shell. */
   tools: "mcp" | "cli";
   /** The web UI can start configured agents on the server host. */
@@ -161,6 +162,8 @@ export interface SettingsResponse {
   builtinAgents: BuiltinAgentInfo[];
   /** `config.yaml`, with the home directory as `~`. */
   displayPath: string;
+  /** BotDepot's instructions template, the starting point for the user's own. */
+  defaultInstructions: string;
   /** The saved listener or auth settings differ from the ones the server started with. */
   restartNeeded: boolean;
 }

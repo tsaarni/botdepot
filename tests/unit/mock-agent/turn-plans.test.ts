@@ -1,7 +1,12 @@
 /** Unit tests for the mock agent's turn plans. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { planTurn, streamChunks, stripOrientation, tokenize } from "../../mock-agent/turn-plans.ts";
+import {
+  planTurn,
+  streamChunks,
+  stripInstructions,
+  tokenize,
+} from "../../mock-agent/turn-plans.ts";
 
 describe("planTurn", () => {
   it("echoes plain text with the turn and speed, and names the session on the first turn", () => {
@@ -45,11 +50,11 @@ describe("planTurn", () => {
   });
 });
 
-describe("stripOrientation", () => {
-  it("drops the BotDepot orientation block in front of the first prompt", () => {
+describe("stripInstructions", () => {
+  it("drops the BotDepot instructions block in front of the first prompt", () => {
     const text = "[BotDepot UI Context — follow these]\nrules\n[End BotDepot UI Context]\n\nhello";
-    assert.equal(stripOrientation(text), "hello");
-    assert.equal(stripOrientation("hello"), "hello");
+    assert.equal(stripInstructions(text), "hello");
+    assert.equal(stripInstructions("hello"), "hello");
   });
 });
 

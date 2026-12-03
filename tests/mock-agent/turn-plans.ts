@@ -88,11 +88,11 @@ export const mockCommands: MockCommand[] = [
   { name: "crash", description: "Exit the agent process" },
 ];
 
-const ORIENTATION = /^\[BotDepot UI Context[\s\S]*?\[End BotDepot UI Context\]\s*/;
+const INSTRUCTIONS = /^\[BotDepot UI Context[\s\S]*?\[End BotDepot UI Context\]\s*/;
 
-/** The prompt without the orientation BotDepot prepends to the first prompt. */
-export function stripOrientation(text: string): string {
-  return text.replace(ORIENTATION, "").trim();
+/** The prompt without the instructions BotDepot prepends to the first prompt. */
+export function stripInstructions(text: string): string {
+  return text.replace(INSTRUCTIONS, "").trim();
 }
 
 /** One `agent_message_chunk` and the pause after it. */
@@ -177,7 +177,7 @@ const TOOLS_THOUGHT =
 
 /** The steps for one prompt. `turn` counts prompts in this ACP session, from 1. */
 export function planTurn(text: string, turn: number, speed: MockSpeed): MockStep[] {
-  const prompt = stripOrientation(text);
+  const prompt = stripInstructions(text);
   const [, name, arg = ""] = /^\/([\w-]+)\s*(.*)$/s.exec(prompt) ?? [];
   // The first plain-text prompt names the session, as real agents do; commands do not.
   if (name === undefined) {

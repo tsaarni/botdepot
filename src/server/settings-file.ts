@@ -22,7 +22,9 @@ const settingsSchema = z.object({
       env: z.record(z.string(), z.string()).optional(),
     }),
   ),
-  orientation: z.boolean(),
+  prompts: z.object({
+    instructions: z.object({ enabled: z.boolean(), template: z.string().optional() }),
+  }),
   tools: z.enum(["mcp", "cli"]),
   launch: z.boolean(),
   ui: z.object({
@@ -62,7 +64,7 @@ export function writeSettings(file: string, input: unknown): void {
   const current = readSettings(file);
   const sections: [keyof Settings, string, unknown][] = [
     ["agents", "agents", agentsSection(next.agents)],
-    ["orientation", "orientation", next.orientation ? undefined : { enabled: false }],
+    ["prompts", "prompts", promptsSection(next.prompts)],
     ["tools", "tools", next.tools === "mcp" ? undefined : next.tools],
     ["launch", "launch", next.launch ? undefined : { enabled: false }],
     ["ui", "ui", uiSection(next.ui)],
@@ -95,6 +97,16 @@ function uiSection(ui: Settings["ui"]): Record<string, string> | undefined {
   return Object.keys(section).length > 0 ? section : undefined;
 }
 
+/** The `prompts` section without its defaults, or `undefined` when every value is the default. */
+function promptsSection(prompts: Settings["prompts"]): Record<string, unknown> | undefined {
+  const template = prompts.instructions.template?.trim();
+  const instructions = {
+    ...(prompts.instructions.enabled ? {} : { enabled: false }),
+    ...(template ? { template: `${template}\n` } : {}),
+  };
+  return Object.keys(instructions).length > 0 ? { instructions } : undefined;
+}
+
 function readDocument(file: string): Document {
   if (!existsSync(file)) return new Document({});
   const doc = parseDocument(readFileSync(file, "utf8"));
@@ -106,7 +118,14 @@ function settingsOf(config: AppConfig): Settings {
   const listen = config.listen;
   return {
     agents: Object.entries(config.agents).map(([id, entry]) => ({ id, ...entry })),
-    orientation: config.orientation.enabled,
+    prompts: {
+      instructions: {
+        enabled: config.prompts.instructions.enabled,
+        ...(config.prompts.instructions.template
+          ? { template: config.prompts.instructions.template }
+          : {}),
+      },
+    },
     tools: config.tools,
     launch: config.launch.enabled,
     ui: config.ui,

@@ -6,6 +6,7 @@ import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { TOKEN_RE } from "../protocol/connect.ts";
 import { configDir } from "../shared/paths.ts";
+import { checkInstructionsTemplate } from "./prompts.ts";
 
 export const listenTlsSchema = z
   .object({
@@ -53,14 +54,40 @@ export const appConfigSchema = z.object({
   listen: listenConfigSchema.optional(),
   auth: authConfigSchema.optional(),
   agents: z.record(z.string().regex(/^[a-z0-9][a-z0-9-]*$/), agentConfigSchema).default({}),
-  orientation: z
+  /** Prompts BotDepot sends to agents. */
+  prompts: z
     .object({
-      enabled: z.boolean().default(true),
+      /** The agent instructions each new session starts with. */
+      instructions: z
+        .object({
+          enabled: z.boolean().default(true),
+          /**
+           * The user's own instructions template, which replaces the shipped
+           * `prompts/instructions.md`. `{{#mcp}}` and `{{#cli}}` blocks apply only to that tool channel.
+           */
+          template: z
+            .string()
+            .trim()
+            .min(1)
+            .optional()
+            .superRefine((template, ctx) => {
+              if (template === undefined) return;
+              try {
+                checkInstructionsTemplate(template);
+              } catch (err) {
+                ctx.addIssue({
+                  code: "custom",
+                  message: `prompts.instructions.template: ${String(err instanceof Error ? err.message : err)}`,
+                });
+              }
+            }),
+        })
+        .default({ enabled: true }),
     })
-    .default({ enabled: true }),
+    .default({ instructions: { enabled: true } }),
   /**
    * How agents reach BotDepot's tools: `mcp` attaches the `botdepot` MCP server to each session;
-   * `cli` attaches none and the orientation tells agents to run `botdepot` commands in their shell,
+   * `cli` attaches none and the instructions tell agents to run `botdepot` commands in their shell,
    * for agents without MCP.
    */
   tools: z.enum(["mcp", "cli"]).default("mcp"),

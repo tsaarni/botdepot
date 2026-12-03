@@ -47,18 +47,15 @@ const captionSchema = z
   .optional()
   .describe("Optional short caption shown below the artifact.");
 
+/**
+ * The `botdepot` MCP server. It sends no `instructions`: the session's instructions already reach
+ * the agent, and the tool descriptions carry the details of each call.
+ */
 export function createBotdepotMcpServer(
   session: McpSessionTarget | undefined,
-  instructions?: string,
   manualContext?: ManualRuntimeContext,
 ): McpServer {
-  const server = new McpServer(
-    {
-      name: "botdepot",
-      version: "0.1.0",
-    },
-    instructions ? { instructions } : undefined,
-  );
+  const server = new McpServer({ name: "botdepot", version: "0.1.0" });
 
   server.registerTool(
     "get_guide",
@@ -106,7 +103,7 @@ export function createBotdepotMcpServer(
     {
       title: "Submit Artifact Source",
       description:
-        "Submit or update an artifact that the server compiles from source text. Kind 'diagram' takes a `(d) => { ... }` draw function: call get_guide({ topic: 'diagram' }) first. When ok is true, put the returned `reference` on its own line in your reply; for a diagram it can take `<Step>` children.",
+        "Submit or update an artifact that the server compiles from source text. Kind 'diagram' takes a `(d) => { ... }` draw function: call get_guide({ topic: 'diagram' }) first. When ok is true, put the returned `reference` on its own line in your reply; for a diagram it can take `<Step>` children. If ok is false or warnings appear, fix the diagnostics and resubmit with the same id.",
       inputSchema: {
         id: idSchema,
         kind: z.enum(["diagram"]).describe("What the source is."),
@@ -146,10 +143,9 @@ export async function handleMcpHttpRequest(
   req: IncomingMessage,
   res: ServerResponse,
   parsedBody: unknown,
-  instructions?: string,
   manualContext?: ManualRuntimeContext,
 ): Promise<void> {
-  const server = createBotdepotMcpServer(session, instructions, manualContext);
+  const server = createBotdepotMcpServer(session, manualContext);
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,

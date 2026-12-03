@@ -202,7 +202,7 @@ export interface AgentAdapter {
 export interface ConnectAcpOptions {
   cwd: string;
   command: string;
-  orientationPrompt?: string;
+  instructions?: string;
   getMcpServers?: (supportsHttp: boolean) => acp.McpServer[];
   /**
    * Reopen this earlier ACP session instead of starting a new one: `session/resume` when
@@ -379,10 +379,10 @@ export async function connectAcpAgent(
     ),
   };
 
-  /** The orientation as `_meta` for a `request`, when the extension sends it that way. */
-  const orientationMeta = (request: "new" | "load") =>
-    opts.orientationPrompt ? hooks.orientationMeta?.(opts.orientationPrompt, request) : undefined;
-  const pendingOrientation = hooks.orientationMeta ? undefined : opts.orientationPrompt;
+  /** The instructions as `_meta` for a `request`, when the extension sends them that way. */
+  const instructionsMeta = (request: "new" | "load") =>
+    opts.instructions ? hooks.instructionsMeta?.(opts.instructions, request) : undefined;
+  const pendingInstructions = hooks.instructionsMeta ? undefined : opts.instructions;
   const withMeta = (meta: Record<string, unknown> | undefined) => (meta ? { _meta: meta } : {});
 
   const mcpServers = () => opts.getMcpServers?.(supportsHttpMcp) ?? [];
@@ -390,7 +390,7 @@ export async function connectAcpAgent(
     conn.agent.request(acp.methods.agent.session.new, {
       cwd: opts.cwd,
       mcpServers: mcpServers(),
-      ...withMeta(orientationMeta("new")),
+      ...withMeta(instructionsMeta("new")),
     });
 
   /** `session/load` with its history replay dropped: BotDepot already has the transcript. */
@@ -401,7 +401,7 @@ export async function connectAcpAgent(
         sessionId,
         cwd: opts.cwd,
         mcpServers: mcpServers(),
-        ...withMeta(mergeMeta(hooks.reopenMeta, orientationMeta("load"))),
+        ...withMeta(mergeMeta(hooks.reopenMeta, instructionsMeta("load"))),
       });
     } finally {
       replayingSessionId = undefined;
@@ -435,7 +435,7 @@ export async function connectAcpAgent(
         sessionId,
         cwd: opts.cwd,
         mcpServers: mcpServers(),
-        ...withMeta(orientationMeta("load")),
+        ...withMeta(instructionsMeta("load")),
       });
     }
     if (initRes.agentCapabilities?.loadSession) return loadSession(sessionId);
@@ -481,9 +481,9 @@ export async function connectAcpAgent(
     features,
     steerRoute,
     initialConfigOptions: extractInitialConfigOptions(setup, hooks),
-    // A reopened session already received the orientation; `newSession()` sends it again.
-    orientationPrompt: pendingOrientation,
-    orientationPending: restore?.kind !== "restored" && restore?.kind !== "forked",
+    // A reopened session already received the instructions; `newSession()` sends it again.
+    instructions: pendingInstructions,
+    instructionsPending: restore?.kind !== "restored" && restore?.kind !== "forked",
     restore,
     openSession,
     forkSession,
@@ -504,9 +504,9 @@ interface AcpV1AdapterInit {
   steerRoute: SteerRoute | undefined;
   initialConfigOptions: ConfigOption[];
   /** Prepended to the first non-slash prompt of each ACP session, when not sent in `_meta`. */
-  orientationPrompt: string | undefined;
-  /** False when the first session was reopened and already has the orientation. */
-  orientationPending: boolean;
+  instructions: string | undefined;
+  /** False when the first session was reopened and already has the instructions. */
+  instructionsPending: boolean;
   restore?: RestoreOutcome;
   openSession: () => Promise<acp.NewSessionResponse>;
   forkSession: (point: ForkPoint) => Promise<SessionSetupResponse & { sessionId: string }>;
@@ -528,7 +528,7 @@ class AcpV1Adapter implements AgentAdapter {
   private readonly conn: acp.ClientConnection;
   private currentAcpSessionId: string;
   private readonly callbacks: AgentAdapterCallbacks;
-  private readonly orientationPrompt?: string;
+  private readonly instructions?: string;
   private readonly openSession: () => Promise<acp.NewSessionResponse>;
   private readonly forkSession: (
     point: ForkPoint,
@@ -537,7 +537,7 @@ class AcpV1Adapter implements AgentAdapter {
   private readonly canClose: boolean;
   private readonly retiredSessionIds: Set<string>;
   private readonly steerRoute: SteerRoute | undefined;
-  private pendingOrientation?: string;
+  private pendingInstructions?: string;
   private inFlightPrompts = 0;
   private cancelling = false;
 
@@ -554,8 +554,8 @@ class AcpV1Adapter implements AgentAdapter {
     this.features = init.features;
     this.steerRoute = init.steerRoute;
     this.initialConfigOptions = init.initialConfigOptions;
-    this.orientationPrompt = init.orientationPrompt;
-    this.pendingOrientation = init.orientationPending ? init.orientationPrompt : undefined;
+    this.instructions = init.instructions;
+    this.pendingInstructions = init.instructionsPending ? init.instructions : undefined;
     this.restore = init.restore;
     this.openSession = init.openSession;
     this.forkSession = init.forkSession;
@@ -567,14 +567,14 @@ class AcpV1Adapter implements AgentAdapter {
 
   async newSession(): Promise<ConfigOption[]> {
     const res = await this.replaceSession(this.openSession);
-    this.pendingOrientation = this.orientationPrompt;
+    this.pendingInstructions = this.instructions;
     return extractInitialConfigOptions(res, this.hooks);
   }
 
   async forkAt(point: RewindPoint): Promise<ConfigOption[]> {
-    // The fork keeps the history before the cursor, which already holds the orientation.
+    // The fork keeps the history before the cursor, which already holds the instructions.
     const res = await this.replaceSession(() => this.forkSession(point));
-    this.pendingOrientation = undefined;
+    this.pendingInstructions = undefined;
     return extractInitialConfigOptions(res, this.hooks);
   }
 
@@ -610,9 +610,9 @@ class AcpV1Adapter implements AgentAdapter {
     this.inFlightPrompts++;
     this.callbacks.onTurnState("running");
     let outgoing = text;
-    if (this.pendingOrientation && !text.trimStart().startsWith("/")) {
-      outgoing = text ? `${this.pendingOrientation}\n\n${text}` : this.pendingOrientation;
-      this.pendingOrientation = undefined;
+    if (this.pendingInstructions && !text.trimStart().startsWith("/")) {
+      outgoing = text ? `${this.pendingInstructions}\n\n${text}` : this.pendingInstructions;
+      this.pendingInstructions = undefined;
     }
     const prompt = buildPromptBlocks(outgoing, attachments);
     try {

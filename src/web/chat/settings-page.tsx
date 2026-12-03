@@ -48,6 +48,7 @@ async function requestSettings(init?: RequestInit): Promise<SettingsResponse> {
 interface Loaded {
   builtinAgents: BuiltinAgentInfo[];
   displayPath: string;
+  defaultInstructions: string;
   restartNeeded: boolean;
   /** The draft as last loaded or saved, to tell whether there are unsaved changes. */
   saved: SettingsDraft;
@@ -198,18 +199,25 @@ export function SettingsPage() {
               description="How connected agents learn to send diagrams and files here."
             >
               <SettingsField
-                label="Teach agents diagrams and MDX"
-                description="Each new session starts with a short guide to the diagram syntax."
+                label="Send agent instructions"
+                description="Each new session starts with instructions on diagrams, MDX, and submitting artifacts."
                 control={(ids) => (
                   <Toggle
                     id={ids.control}
                     labelledBy={ids.label}
                     describedBy={ids.description}
-                    checked={draft.orientation}
-                    onChange={(orientation) => update({ orientation })}
+                    checked={draft.instructions}
+                    onChange={(instructions) => update({ instructions })}
                   />
                 )}
               />
+              {draft.instructions && (
+                <InstructionsField
+                  template={draft.instructionsTemplate}
+                  defaultTemplate={loaded.defaultInstructions}
+                  onChange={(instructionsTemplate) => update({ instructionsTemplate })}
+                />
+              )}
               <SettingsField
                 label="Agents submit artifacts with"
                 description={chosenDescription(TOOL_CHOICES, draft.tools)}
@@ -405,6 +413,67 @@ export function SettingsPage() {
   );
 }
 
+/**
+ * The agent instructions: BotDepot's, or the user's own copy, which replaces it. Customize starts
+ * the copy from BotDepot's text; Reset drops it.
+ */
+function InstructionsField({
+  template,
+  defaultTemplate,
+  onChange,
+}: {
+  template: string | null;
+  defaultTemplate: string;
+  onChange: (template: string | null) => void;
+}) {
+  if (template === null) {
+    return (
+      <SettingsField
+        label="Agent instructions"
+        description="BotDepot's own. Customize it to edit a copy that replaces it."
+        control={() => (
+          <Button onClick={() => onChange(defaultTemplate)}>
+            <AppIcon name="edit" />
+            Customize
+          </Button>
+        )}
+      />
+    );
+  }
+  return (
+    <SettingsField
+      label="Agent instructions"
+      description={
+        <>
+          Your copy replaces BotDepot's. Lines between{" "}
+          <code {...stylex.props(styles.code)}>{"{{#mcp}}"}</code> and{" "}
+          <code {...stylex.props(styles.code)}>{"{{/mcp}}"}</code>, or the same with{" "}
+          <code {...stylex.props(styles.code)}>cli</code>, apply only to that tool channel.
+        </>
+      }
+      layout="wide"
+      control={(ids) => (
+        <div {...stylex.props(styles.promptEditor)}>
+          <TextInput
+            id={ids.control}
+            describedBy={ids.description}
+            value={template}
+            mono
+            multiline
+            onChange={onChange}
+          />
+          <div>
+            <Button variant="ghost" onClick={() => onChange(null)}>
+              <AppIcon name="rewind" />
+              Reset to default
+            </Button>
+          </div>
+        </div>
+      )}
+    />
+  );
+}
+
 /** The description of the chosen value, shown under the setting's name. */
 function chosenDescription(
   choices: readonly ConfigOptionChoice[],
@@ -527,6 +596,11 @@ const styles = stylex.create({
     fontFamily: theme.mono,
     fontSize: fontSize.sm,
     color: theme.text,
+  },
+  promptEditor: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space.sm,
   },
   inputBox: {
     width: "min(100%, 240px)",

@@ -10,7 +10,7 @@ Click the [Settings button](#ui:settings-button) in the [top bar](#ui:top-bar) (
 ## Settings Page Sections
 
 - **Agents** — enable or disable launching from the UI (`launch.enabled`, default `true`), and add, edit, or reorder (by drag or keyboard) configured agents (`agents.<id>` in `config.yaml`).
-- **Artifacts** — choose how connected agents submit diagrams and files (**MCP** or **CLI**) and toggle the automatic orientation prompt (`orientation.enabled`).
+- **Artifacts** — choose how connected agents submit diagrams and files (**MCP** or **CLI**) and toggle the automatic agent instructions (`prompts.instructions.enabled`). **Customize** the agent instructions to edit a copy of BotDepot's (`prompts.instructions.template`); your copy replaces it for new sessions, and **Reset to default** removes it. Lines between `{{#mcp}}` and `{{/mcp}}`, or `{{#cli}}` and `{{/cli}}`, apply only to that tool channel.
 - **Web UI** — choose **Color scheme** (System, Light, or Dark) and **Line editing** (**Readline** for `Ctrl+A/E/K/W`… terminal bindings, or **Browser** to leave `Ctrl` chords to the browser).
 - **Remote access** — configure the listener address, TLS mode/certificates, and authentication token.
 
@@ -22,7 +22,7 @@ BotDepot keeps configuration and state in two directories. The live section of t
 
 | File | Contents |
 |---|---|
-| `config.yaml` | Settings page values: listener, TLS, auth token, agents, tool channel, orientation, and web UI preferences. Read at startup and written when the settings page saves. |
+| `config.yaml` | Settings page values: listener, TLS, auth token, agents, tool channel, instructions, and web UI preferences. Read at startup and written when the settings page saves. |
 | `auth.json` | Auto-generated server token (`0600`), used when `auth.token` is not set. |
 | `tls/cert.pem`, `tls/key.pem` | Auto-generated ECDSA P-256 certificate and key (`0600`), used for HTTPS when `listen.tls` is not set. |
 | `server.json` | Discovery file (`0600`) with the active URL, token, and certificate fingerprint. Written while the server runs and removed when it stops. |

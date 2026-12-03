@@ -32,13 +32,13 @@ export const kiroExtension: AgentExtension = {
     const lastMessage = new Map<string, string>();
 
     const hooks: AgentHooks = {
-      // §3 session/new: client steering documents join the system prompt, so the orientation
+      // §3 session/new: client steering documents join the system prompt, so the instructions
       // stays out of the conversation and the title Kiro derives from the first prompt. They are
       // not stored with the session, so `session/load` takes them again.
-      orientationMeta(orientationPrompt) {
+      instructionsMeta(instructions) {
         return {
           kiro: {
-            steering: [{ name: "botdepot", inclusion: "always", content: orientationPrompt }],
+            steering: [{ name: "botdepot", inclusion: "always", content: instructions }],
           },
         };
       },

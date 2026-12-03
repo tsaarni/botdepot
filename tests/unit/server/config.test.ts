@@ -20,21 +20,21 @@ describe("loadConfig", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it("defaults to localhost-only (no listen config) with orientation enabled", () => {
+  it("defaults to localhost-only (no listen config) with instructions enabled", () => {
     const cfg = loadConfig();
-    assert.equal(cfg.orientation.enabled, true);
+    assert.equal(cfg.prompts.instructions.enabled, true);
     assert.equal(cfg.listen, undefined);
     assert.equal(cfg.auth, undefined);
   });
 
-  it("allows configuring listen.address, listen.tls, auth.token, and orientation", () => {
+  it("allows configuring listen.address, listen.tls, auth.token, and instructions", () => {
     const token = "t".repeat(43);
     const cfg = loadConfig({
-      orientation: { enabled: false },
+      prompts: { instructions: { enabled: false } },
       listen: { address: "0.0.0.0:5174", insecure: false, tls: {} },
       auth: { token },
     });
-    assert.equal(cfg.orientation.enabled, false);
+    assert.equal(cfg.prompts.instructions.enabled, false);
     assert.equal(cfg.listen?.address, "0.0.0.0:5174");
     assert.deepEqual(cfg.listen?.tls, {});
     assert.equal(cfg.auth?.token, token);

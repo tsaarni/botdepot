@@ -1,4 +1,4 @@
-/** The Antigravity (`agy`) extension: orientation as an appended system prompt, prompt-folding steering. */
+/** The Antigravity (`agy`) extension: instructions as an appended system prompt, prompt-folding steering. */
 import { type AgentExtension, record } from "./agent-extension.ts";
 
 export const antigravityExtension: AgentExtension = {
@@ -11,9 +11,9 @@ export const antigravityExtension: AgentExtension = {
     return {
       // docs/acp-capabilities-agy.md "Steering": a second prompt joins the running turn.
       steer: "concurrent-prompt",
-      orientationMeta(orientationPrompt, request) {
+      instructionsMeta(instructions, request) {
         return request === "new"
-          ? { antigravity: { systemPrompt: { append: orientationPrompt } } }
+          ? { antigravity: { systemPrompt: { append: instructions } } }
           : undefined;
       },
     };
