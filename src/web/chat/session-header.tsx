@@ -1,9 +1,10 @@
 /** Slim single-line top bar: sessions drawer toggle with signal dot, session metadata, and controls. */
 import * as stylex from "@stylexjs/stylex";
-import { type KeyboardEvent, memo, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, memo, useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { SessionData, UsageInfo } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
+import { ConfirmPopover, type ConfirmRequest } from "../controls/confirm-popover.tsx";
 import { costLabel } from "../cost-label.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
@@ -252,8 +253,8 @@ export const SessionHeader = memo(function SessionHeader({
             label="Quit agent"
             title={`Quit ${session.agentName ?? session.command} (keeps transcript)`}
             prompt={`Quit ${session.agentName ?? session.command}?`}
+            detail="Keeps the transcript, so you can continue later."
             confirmLabel="Quit"
-            confirmClassName="header-quit-confirm"
             onConfirm={onTerminate}
           />
         )}
@@ -263,9 +264,9 @@ export const SessionHeader = memo(function SessionHeader({
             icon="trash"
             label="Delete session"
             title="Delete session"
-            prompt="Delete session?"
+            prompt={`Delete “${session.title}”?`}
+            detail="Removes its transcript and artifacts. This cannot be undone."
             confirmLabel="Delete"
-            confirmClassName="header-delete-confirm"
             onConfirm={onDelete}
           />
         )}
@@ -285,62 +286,55 @@ export const SessionHeader = memo(function SessionHeader({
   );
 });
 
-/** Top-bar icon button with inline danger confirmation (used for quitting an agent or deleting a stopped session). */
+/** Top-bar icon button that asks in a `ConfirmPopover` (quitting an agent or deleting a stopped session). */
 function HeaderConfirmButton({
   icon,
   label,
   title,
   prompt,
+  detail,
   confirmLabel,
-  confirmClassName,
   onConfirm,
 }: {
   icon: "terminate" | "trash";
   label: string;
   title: string;
   prompt: string;
+  detail: string;
   confirmLabel: string;
-  confirmClassName: string;
   onConfirm: () => void;
 }) {
-  const [confirming, setConfirming] = useState(false);
-
-  if (confirming) {
-    return (
-      <span data-ui-spot="session-action" {...styled(confirmClassName, styles.quitConfirm)}>
-        <span {...stylex.props(styles.wideOnly)}>{prompt}</span>
-        <button
-          type="button"
-          onClick={() => {
-            setConfirming(false);
-            onConfirm();
-          }}
-          {...stylex.props(styles.quitConfirmDanger, focus.ring)}
-        >
-          {confirmLabel}
-        </button>
-        <button
-          type="button"
-          onClick={() => setConfirming(false)}
-          {...stylex.props(styles.quitConfirmCancel, focus.ring)}
-        >
-          Cancel
-        </button>
-      </span>
-    );
-  }
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const closeConfirm = useCallback(() => setConfirm(null), []);
 
   return (
-    <Button
-      variant="icon"
-      size="small"
-      data-ui-spot="session-action"
-      aria-label={label}
-      title={title}
-      onClick={() => setConfirming(true)}
-    >
-      <AppIcon name={icon} size={16} />
-    </Button>
+    <>
+      <Button
+        variant="icon"
+        size="small"
+        data-ui-spot="session-action"
+        aria-label={label}
+        aria-expanded={confirm !== null}
+        title={title}
+        onClick={(ev) =>
+          setConfirm(
+            confirm
+              ? null
+              : {
+                  key: label,
+                  anchor: ev.currentTarget,
+                  title: prompt,
+                  body: detail,
+                  confirmLabel,
+                  onConfirm,
+                },
+          )
+        }
+      >
+        <AppIcon name={icon} size={16} />
+      </Button>
+      {confirm && <ConfirmPopover request={confirm} onClose={closeConfirm} />}
+    </>
   );
 }
 
@@ -628,42 +622,5 @@ const styles = stylex.create({
   },
   gaugeText: {
     display: { default: "inline", [when.smallScreen]: "none" },
-  },
-  quitConfirm: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: space.xs,
-    flexShrink: 0,
-    color: theme.textBody,
-    fontSize: fontSize.xs,
-    lineHeight: lineHeight.tight,
-    whiteSpace: "nowrap",
-  },
-  quitConfirmDanger: {
-    paddingBlock: space.xxs,
-    paddingInline: space.sm,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: theme.errorBorder,
-    borderRadius: radius.sm,
-    backgroundColor: theme.errorSurface,
-    color: theme.error,
-    fontFamily: theme.sans,
-    fontSize: fontSize.xs,
-    fontWeight: fontWeight.medium,
-    lineHeight: lineHeight.tight,
-    cursor: "pointer",
-  },
-  quitConfirmCancel: {
-    paddingBlock: space.xxs,
-    paddingInline: space.xs,
-    borderWidth: 0,
-    borderRadius: radius.sm,
-    backgroundColor: { default: "transparent", ":hover": theme.surfaceHover },
-    color: { default: theme.textMuted, ":hover": theme.text },
-    fontFamily: theme.sans,
-    fontSize: fontSize.xs,
-    lineHeight: lineHeight.tight,
-    cursor: "pointer",
   },
 });

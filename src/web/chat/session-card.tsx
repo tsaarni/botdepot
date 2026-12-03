@@ -53,15 +53,22 @@ function formatStart(ts: number, now = Date.now()): string {
   return `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}, ${time}`;
 }
 
-/** The hover card for `session`, placed at `top` and kept inside the window. */
+/**
+ * The hover card for `session`, placed at `top` and kept inside the window. The pointer can move
+ * onto it; `onPointerEnter` and `onPointerLeave` let the drawer keep it open meanwhile.
+ */
 export function SessionCard({
   session,
   top,
   showHost,
+  onPointerEnter,
+  onPointerLeave,
 }: {
   session: SessionInfo;
   top: number;
   showHost: boolean;
+  onPointerEnter: () => void;
+  onPointerLeave: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [y, setY] = useState(top);
@@ -95,7 +102,11 @@ export function SessionCard({
     <div
       ref={ref}
       role="tooltip"
+      // Focusable, so a click or text selection on the card keeps focus off the page behind it.
+      tabIndex={-1}
       style={{ top: `${y}px` }}
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
       {...styled("session-card", styles.card)}
     >
       <div {...stylex.props(styles.status)}>
@@ -190,10 +201,10 @@ const styles = stylex.create({
   card: {
     position: "fixed",
     left: `calc(min(${sizes.sidebarWidth}, 86vw) + ${space.sm})`,
+    outlineStyle: "none",
     zIndex: layer.popover,
     width: sizes.popoverWidth,
     maxWidth: `calc(100vw - min(${sizes.sidebarWidth}, 86vw) - ${space.lg})`,
-    pointerEvents: "none",
     display: { default: "flex", [when.smallScreen]: "none", [when.print]: "none" },
     flexDirection: "column",
     gap: space.md,

@@ -1,9 +1,10 @@
 /** Foldable sessions drawer: sessions by recent activity or by directory, hover details, and cleanup. */
 import * as stylex from "@stylexjs/stylex";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SessionInfo } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
+import { ConfirmPopover, type ConfirmRequest } from "../controls/confirm-popover.tsx";
 import { IconAction } from "../controls/icon-action.tsx";
 import { formatShortRelative, isSessionUnread, type SeenMap } from "../seen-sessions.ts";
 import {
@@ -47,6 +48,11 @@ export interface SidebarProps {
   onClearEnded: () => void;
 }
 
+/** How long the hover card stays after the pointer leaves, so it can cross the gap to the card. */
+const CARD_CLOSE_MS = 200;
+/** How long the pointer must rest on another row before an open card switches to it. */
+const CARD_SWITCH_MS = 120;
+
 interface HoveredSession {
   session: SessionInfo;
   top: number;
@@ -77,14 +83,19 @@ function needsUser(session: SessionInfo): boolean {
   return session.status === "waiting_permission" || session.status === "waiting_input";
 }
 
-/** The confirmation text for deleting a group, naming how many sessions are still live. */
-function deleteGroupPrompt(label: string, sessions: SessionInfo[]): string {
+/** The confirmation for deleting a group, naming how many sessions are still live. */
+function deleteGroupPrompt(
+  label: string,
+  sessions: SessionInfo[],
+): { title: string; body: string } {
   const n = sessions.length;
   const live = sessions.filter((s) => s.status !== "ended" && s.status !== "error").length;
-  const what = `${n} session${n === 1 ? "" : "s"}`;
-  return live > 0
-    ? `Delete ${what} in ${label}? ${live} still live.`
-    : `Delete ${what} in ${label}?`;
+  const title = `Delete ${n} session${n === 1 ? "" : "s"} in ${label}?`;
+  const removes = "Removes their transcripts and artifacts.";
+  return {
+    title,
+    body: live > 0 ? `${live} still live; their agents are stopped. ${removes}` : removes,
+  };
 }
 
 function persist(key: string, value: string) {
@@ -106,7 +117,20 @@ export const Sidebar = memo(function Sidebar({
   onClearEnded,
 }: SidebarProps) {
   const [hovered, setHovered] = useState<HoveredSession | null>(null);
+  /** The pending close or row switch of the hover card. */
+  const cardTimer = useRef<number | undefined>(undefined);
   const navRef = useRef<HTMLElement>(null);
+
+  useEffect(() => () => window.clearTimeout(cardTimer.current), []);
+
+  /** Shows the card for a row at once, or after `delay` ms unless the pointer reaches the card. */
+  const showCard = (next: HoveredSession | null, delay = 0) => {
+    window.clearTimeout(cardTimer.current);
+    if (delay === 0) setHovered(next);
+    else cardTimer.current = window.setTimeout(() => setHovered(next), delay);
+  };
+  /** Keeps the card while the pointer is on it. */
+  const holdCard = () => window.clearTimeout(cardTimer.current);
 
   // Move focus to the active (or first) session when the drawer opens for instant ↑/↓ + Enter switching.
   useEffect(() => {
@@ -147,13 +171,16 @@ export const Sidebar = memo(function Sidebar({
     items[nextIndex].focus();
     items[nextIndex].scrollIntoView({ block: "nearest" });
   }
-  /** The session whose Delete was pressed and now waits for confirmation beside its row. */
-  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  /** The destructive action that waits for confirmation in a popover. */
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const closeConfirm = useCallback(() => setConfirm(null), []);
+  /** Opens the popover for a request, or closes it when its trigger is pressed again. */
+  const ask = (request: ConfirmRequest) => {
+    showCard(null);
+    setConfirm((current) => (current?.key === request.key ? null : request));
+  };
   /** The group under the pointer or focus, which shows its Delete button. */
   const [hoveredGroup, setHoveredGroup] = useState<string | null>(null);
-  /** The group whose Delete was pressed and now waits for confirmation in its heading. */
-  const [confirmingGroup, setConfirmingGroup] = useState<string | null>(null);
-  const [confirmingClear, setConfirmingClear] = useState(false);
   const [sort, setSort] = useState<DrawerSort>(loadSort);
   const [collapsed, setCollapsed] = useState<Set<string>>(loadCollapsed);
   /** Snapshot `updatedAt` on drawer open so Recent rows do not jump while the user looks at them. */
@@ -211,44 +238,18 @@ export const Sidebar = memo(function Sidebar({
     const isLive = s.status !== "ended" && s.status !== "error";
     const finished = s.status === "ended";
 
-    if (confirmingId === s.id) {
-      return (
-        <li
-          key={s.id}
-          onKeyDown={(ev) => {
-            if (ev.key === "Escape") {
-              ev.preventDefault();
-              ev.stopPropagation();
-              setConfirmingId(null);
-            }
-          }}
-          {...styled("session-confirm", styles.confirm)}
-        >
-          <AppIcon name="trash" />
-          <span {...stylex.props(styles.confirmText)}>Delete “{s.title}”?</span>
-          <Button
-            variant="danger"
-            size="small"
-            onClick={() => {
-              setConfirmingId(null);
-              onDeleteSessions([s.id]);
-            }}
-          >
-            Delete
-          </Button>
-          <Button variant="ghost" size="small" autoFocus onClick={() => setConfirmingId(null)}>
-            Cancel
-          </Button>
-        </li>
-      );
-    }
+    // A row whose action waits for confirmation keeps its buttons, so the popover has its anchor.
+    const showActions = isHovered || confirm?.key.endsWith(`:${s.id}`);
 
     return (
       <li
         key={s.id}
-        onMouseEnter={(ev) => {
+        onPointerEnter={(ev) => {
+          if (confirm) return;
           const rect = ev.currentTarget.getBoundingClientRect();
-          setHovered({ session: s, top: rect.top });
+          // While a card is open, wait a moment: the pointer may only be crossing toward it.
+          const switching = hovered !== null && hovered.session.id !== s.id;
+          showCard({ session: s, top: rect.top }, switching ? CARD_SWITCH_MS : 0);
         }}
         {...styled("session-row", styles.row, active && styles.rowActive)}
       >
@@ -258,7 +259,7 @@ export const Sidebar = memo(function Sidebar({
           onClick={() => onSelectSession(s.id)}
           onFocus={(ev) => {
             const rect = ev.currentTarget.getBoundingClientRect();
-            setHovered({ session: s, top: rect.top });
+            showCard({ session: s, top: rect.top });
           }}
           {...styled("session-item", styles.item, focus.ring, styles.insetRing)}
         >
@@ -280,12 +281,12 @@ export const Sidebar = memo(function Sidebar({
               </span>
             )}
           </span>
-          {!isHovered && (
+          {!showActions && (
             <span {...stylex.props(styles.age)}>{formatShortRelative(s.updatedAt)}</span>
           )}
         </button>
 
-        {isHovered && s.features?.canFork && !s.awaitingAgent && (
+        {showActions && s.features?.canFork && !s.awaitingAgent && (
           <IconAction
             icon="branch"
             label={`Copy session ${s.title}`}
@@ -293,14 +294,23 @@ export const Sidebar = memo(function Sidebar({
             onClick={() => onCopySession(s.id)}
           />
         )}
-        {isHovered &&
+        {showActions &&
           (isLive ? (
             <span {...stylex.props(styles.rowEndAction)}>
               <IconAction
                 icon="terminate"
                 label={`Terminate agent of ${s.title}`}
                 className="session-terminate-button"
-                onClick={() => onTerminateSession(s.id)}
+                onClick={(ev) =>
+                  ask({
+                    key: `terminate:${s.id}`,
+                    anchor: ev.currentTarget,
+                    title: `Terminate ${s.agentName ?? s.command}?`,
+                    body: "Keeps the transcript, so you can continue later.",
+                    confirmLabel: "Terminate",
+                    onConfirm: () => onTerminateSession(s.id),
+                  })
+                }
               />
             </span>
           ) : (
@@ -310,8 +320,14 @@ export const Sidebar = memo(function Sidebar({
               title="Delete session"
               onClick={(ev) => {
                 ev.stopPropagation();
-                setHovered(null);
-                setConfirmingId(s.id);
+                ask({
+                  key: `delete:${s.id}`,
+                  anchor: ev.currentTarget,
+                  title: `Delete “${s.title}”?`,
+                  body: "Removes its transcript and artifacts. This cannot be undone.",
+                  confirmLabel: "Delete",
+                  onConfirm: () => onDeleteSessions([s.id]),
+                });
               }}
               {...styled("session-delete", styles.deleteBtn, focus.ring, styles.insetRing)}
             >
@@ -329,12 +345,13 @@ export const Sidebar = memo(function Sidebar({
         aria-label="Sessions"
         data-ui-spot="sessions-drawer"
         onKeyDown={onNavKeyDown}
-        onMouseLeave={() => setHovered(null)}
+        onPointerLeave={() => showCard(null, CARD_CLOSE_MS)}
         onBlur={(ev) => {
-          if (ev.relatedTarget instanceof Node && ev.currentTarget.contains(ev.relatedTarget)) {
-            return;
-          }
-          setHovered(null);
+          const next = ev.relatedTarget;
+          if (next instanceof Node && ev.currentTarget.contains(next)) return;
+          // A click on the hover card moves focus to it; the card stays.
+          if (next instanceof Element && next.closest(".session-card")) return;
+          showCard(null);
           setHoveredGroup(null);
         }}
         {...styled("sessions-nav", styles.drawer)}
@@ -387,71 +404,56 @@ export const Sidebar = memo(function Sidebar({
             // A collapsed group still shows the sessions that wait for the user.
             const pinned = group.sessions.filter(needsUser);
             const folded = group.sessions.filter((s) => !needsUser(s));
+            const groupActions =
+              hoveredGroup === group.key || confirm?.key === `group:${group.key}`;
             return (
               <section
                 key={group.key}
                 aria-label={group.title || group.label}
                 {...stylex.props(styles.group)}
               >
-                {confirmingGroup === group.key ? (
-                  <div {...styled("session-group-confirm", styles.confirm, styles.groupConfirm)}>
-                    <AppIcon name="trash" />
-                    <span {...stylex.props(styles.groupConfirmText)}>
-                      {deleteGroupPrompt(group.label, group.sessions)}
-                    </span>
-                    <Button
-                      variant="danger"
-                      size="small"
-                      onClick={() => {
-                        setConfirmingGroup(null);
-                        onDeleteSessions(group.sessions.map((s) => s.id));
-                      }}
-                    >
-                      Delete
-                    </Button>
-                    <Button variant="ghost" size="small" onClick={() => setConfirmingGroup(null)}>
-                      Cancel
-                    </Button>
-                  </div>
-                ) : (
-                  <h3
-                    onMouseEnter={() => setHoveredGroup(group.key)}
-                    onMouseLeave={() => setHoveredGroup(null)}
-                    onFocus={() => setHoveredGroup(group.key)}
-                    {...styled("session-group-heading", styles.heading)}
+                <h3
+                  onMouseEnter={() => setHoveredGroup(group.key)}
+                  onMouseLeave={() => setHoveredGroup(null)}
+                  onFocus={() => setHoveredGroup(group.key)}
+                  {...styled("session-group-heading", styles.heading)}
+                >
+                  <button
+                    type="button"
+                    aria-expanded={!isCollapsed}
+                    title={group.title || undefined}
+                    onClick={() => toggleGroup(group.key)}
+                    {...styled("session-group-toggle", styles.folder, focus.ring)}
                   >
+                    <span {...stylex.props(styles.chevron, !isCollapsed && styles.chevronOpen)}>
+                      <AppIcon name="next" size={12} />
+                    </span>
+                    <span {...stylex.props(styles.folderName)}>{group.label}</span>
+                    <span {...stylex.props(styles.folderPath)}>{group.detail}</span>
+                    {!groupActions && (
+                      <span {...stylex.props(styles.count)}>{group.sessions.length}</span>
+                    )}
+                  </button>
+                  {groupActions && (
                     <button
                       type="button"
-                      aria-expanded={!isCollapsed}
-                      title={group.title || undefined}
-                      onClick={() => toggleGroup(group.key)}
-                      {...styled("session-group-toggle", styles.folder, focus.ring)}
+                      aria-label={`Delete ${group.sessions.length} sessions in ${group.label}`}
+                      title={`Delete ${group.sessions.length} sessions`}
+                      onClick={(ev) =>
+                        ask({
+                          key: `group:${group.key}`,
+                          anchor: ev.currentTarget,
+                          ...deleteGroupPrompt(group.label, group.sessions),
+                          confirmLabel: "Delete",
+                          onConfirm: () => onDeleteSessions(group.sessions.map((s) => s.id)),
+                        })
+                      }
+                      {...styled("session-group-delete", styles.deleteBtn, focus.ring)}
                     >
-                      <span {...stylex.props(styles.chevron, !isCollapsed && styles.chevronOpen)}>
-                        <AppIcon name="next" size={12} />
-                      </span>
-                      <span {...stylex.props(styles.folderName)}>{group.label}</span>
-                      <span {...stylex.props(styles.folderPath)}>{group.detail}</span>
-                      {hoveredGroup !== group.key && (
-                        <span {...stylex.props(styles.count)}>{group.sessions.length}</span>
-                      )}
+                      <AppIcon name="trash" />
                     </button>
-                    {hoveredGroup === group.key && (
-                      <button
-                        type="button"
-                        aria-label={`Delete ${group.sessions.length} sessions in ${group.label}`}
-                        title={`Delete ${group.sessions.length} sessions`}
-                        onClick={() => {
-                          setHoveredGroup(null);
-                          setConfirmingGroup(group.key);
-                        }}
-                        {...styled("session-group-delete", styles.deleteBtn, focus.ring)}
-                      >
-                        <AppIcon name="trash" />
-                      </button>
-                    )}
-                  </h3>
-                )}
+                  )}
+                </h3>
                 <div
                   inert={isCollapsed}
                   {...styled("session-group-body", styles.fold, isCollapsed && styles.folded)}
@@ -470,37 +472,36 @@ export const Sidebar = memo(function Sidebar({
 
         {endedCount > 0 && (
           <div {...stylex.props(styles.footer)}>
-            {confirmingClear ? (
-              <>
-                <Button
-                  variant="danger"
-                  size="small"
-                  onClick={() => {
-                    setConfirmingClear(false);
-                    onClearEnded();
-                  }}
-                >
-                  Clear {endedCount}
-                </Button>
-                <Button variant="ghost" size="small" onClick={() => setConfirmingClear(false)}>
-                  Cancel
-                </Button>
-              </>
-            ) : (
-              <Button variant="ghost" size="small" onClick={() => setConfirmingClear(true)}>
-                <AppIcon name="trash" />
-                Clear {endedCount} ended
-              </Button>
-            )}
+            <Button
+              variant="ghost"
+              size="small"
+              aria-expanded={confirm?.key === "clear"}
+              onClick={(ev) =>
+                ask({
+                  key: "clear",
+                  anchor: ev.currentTarget,
+                  title: `Clear ${endedCount} ended session${endedCount === 1 ? "" : "s"}?`,
+                  body: "Removes their transcripts and artifacts. This cannot be undone.",
+                  confirmLabel: "Clear",
+                  onConfirm: onClearEnded,
+                })
+              }
+            >
+              <AppIcon name="trash" />
+              Clear {endedCount} ended
+            </Button>
           </div>
         )}
       </nav>
+      {confirm && <ConfirmPopover request={confirm} onClose={closeConfirm} />}
 
-      {hoveredSession && (
+      {hoveredSession && !confirm && (
         <SessionCard
           session={hoveredSession.session}
           top={hoveredSession.top}
           showHost={!!remoteHost(hoveredSession.session, homeHost)}
+          onPointerEnter={holdCard}
+          onPointerLeave={() => showCard(null, CARD_CLOSE_MS)}
         />
       )}
     </>
@@ -602,17 +603,6 @@ const styles = stylex.create({
     fontSize: "inherit",
     borderRadius: radius.md,
     backgroundColor: { default: "transparent", ":hover": theme.surfaceRaised },
-  },
-  /** A group's confirmation: the question on one line, its buttons right-aligned below. */
-  groupConfirm: {
-    flexWrap: "wrap",
-    justifyContent: "flex-end",
-    marginTop: space.sm,
-    lineHeight: lineHeight.snug,
-  },
-  groupConfirmText: {
-    flexBasis: `calc(100% - 14px - ${space.xs})`,
-    minWidth: 0,
   },
   folder: {
     flex: 1,
@@ -807,26 +797,5 @@ const styles = stylex.create({
     color: { default: theme.textMuted, ":hover": theme.error },
     cursor: "pointer",
     padding: 0,
-  },
-  confirm: {
-    display: "flex",
-    alignItems: "center",
-    gap: space.xs,
-    paddingBlock: space.xs,
-    paddingInline: space.sm,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: theme.errorBorder,
-    borderRadius: radius.md,
-    backgroundColor: theme.errorSurface,
-    color: theme.error,
-    fontSize: fontSize.xs,
-  },
-  confirmText: {
-    flex: 1,
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
 });

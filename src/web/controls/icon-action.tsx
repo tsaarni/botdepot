@@ -4,6 +4,7 @@
  * tooltip and accessible label.
  */
 import * as stylex from "@stylexjs/stylex";
+import type { MouseEvent } from "react";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import { duration, radius, sizes, theme } from "../style/theme.stylex.ts";
@@ -13,11 +14,11 @@ export interface IconActionProps {
   icon: AppIconName;
   /** The action's name, shown as the tooltip and read by screen readers. */
   label: string;
-  onClick: () => void;
+  onClick: (ev: MouseEvent<HTMLButtonElement>) => void;
   disabled?: boolean;
   /** Whether the controlled section or panel is expanded (`aria-expanded`). */
   expanded?: boolean;
-  /** `danger` turns the icon red on hover, for a destructive confirmation. */
+  /** `danger` turns the icon red on hover, for a destructive action. */
   tone?: "default" | "danger";
   className?: string;
 }

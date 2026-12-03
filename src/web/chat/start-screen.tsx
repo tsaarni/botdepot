@@ -1,9 +1,10 @@
 /** The start screen: launch or attach an agent, and the most recent sessions to return to. */
 import * as stylex from "@stylexjs/stylex";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import type { ConnectInfo, LaunchAgent, SessionInfo } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
+import { ConfirmPopover, type ConfirmRequest } from "../controls/confirm-popover.tsx";
 import { IconAction } from "../controls/icon-action.tsx";
 import { Tabs } from "../controls/tabs.tsx";
 import { matchingAgent } from "../matching-agent.ts";
@@ -76,8 +77,12 @@ export const StartScreen = memo(function StartScreen({
   connectInfo,
 }: StartScreenProps) {
   const [startingIds, setStartingIds] = useState<ReadonlySet<string>>(() => new Set());
-  /** The session whose Delete was pressed and now waits for confirmation in place. */
-  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  /** The destructive action that waits for confirmation in a popover. */
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const closeConfirm = useCallback(() => setConfirm(null), []);
+  /** Opens the popover for a request, or closes it when its trigger is pressed again. */
+  const ask = (request: ConfirmRequest) =>
+    setConfirm((current) => (current?.key === request.key ? null : request));
   const listRef = useRef<HTMLUListElement>(null);
 
   // On the start screen, ArrowDown/ArrowUp jumps directly into Recent sessions when focus is
@@ -243,42 +248,6 @@ export const StartScreen = memo(function StartScreen({
               {...styled("recent-sessions-list", styles.list)}
             >
               {recent.map((s) => {
-                if (confirmingId === s.id) {
-                  return (
-                    <li
-                      key={s.id}
-                      onKeyDown={(ev) => {
-                        if (ev.key === "Escape") {
-                          ev.preventDefault();
-                          setConfirmingId(null);
-                        }
-                      }}
-                      {...styled("session-confirm", styles.confirm)}
-                    >
-                      <AppIcon name="trash" />
-                      <span {...stylex.props(styles.confirmText)}>Delete “{s.title}”?</span>
-                      <Button
-                        variant="danger"
-                        size="small"
-                        onClick={() => {
-                          setConfirmingId(null);
-                          onDeleteSessions([s.id]);
-                        }}
-                      >
-                        Delete
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="small"
-                        autoFocus
-                        onClick={() => setConfirmingId(null)}
-                      >
-                        Cancel
-                      </Button>
-                    </li>
-                  );
-                }
-
                 const unread = isSessionUnread(s, null, seenAt);
                 const isLive = s.status !== "ended" && s.status !== "error";
                 const launchAgent = isLive ? undefined : matchingAgent(launchAgents, s);
@@ -312,7 +281,16 @@ export const StartScreen = memo(function StartScreen({
                           icon="terminate"
                           label={`Terminate agent of ${s.title}`}
                           className="session-terminate-button"
-                          onClick={() => onTerminateSession(s.id)}
+                          onClick={(ev) =>
+                            ask({
+                              key: `terminate:${s.id}`,
+                              anchor: ev.currentTarget,
+                              title: `Terminate ${s.agentName ?? s.command}?`,
+                              body: "Keeps the transcript, so you can continue later.",
+                              confirmLabel: "Terminate",
+                              onConfirm: () => onTerminateSession(s.id),
+                            })
+                          }
                         />
                       ) : (
                         <>
@@ -341,7 +319,16 @@ export const StartScreen = memo(function StartScreen({
                             type="button"
                             aria-label={`Delete session ${s.title}`}
                             title="Delete session"
-                            onClick={() => setConfirmingId(s.id)}
+                            onClick={(ev) =>
+                              ask({
+                                key: `delete:${s.id}`,
+                                anchor: ev.currentTarget,
+                                title: `Delete “${s.title}”?`,
+                                body: "Removes its transcript and artifacts. This cannot be undone.",
+                                confirmLabel: "Delete",
+                                onConfirm: () => onDeleteSessions([s.id]),
+                              })
+                            }
                             {...styled("session-delete", styles.deleteBtn, focus.ring)}
                           >
                             <AppIcon name="trash" />
@@ -353,6 +340,7 @@ export const StartScreen = memo(function StartScreen({
                 );
               })}
             </ul>
+            {confirm && <ConfirmPopover request={confirm} onClose={closeConfirm} />}
           </section>
         )}
         <section aria-labelledby="new-session" {...stylex.props(styles.section)}>
@@ -547,26 +535,6 @@ const styles = stylex.create({
     backgroundColor: { default: "transparent", ":hover": theme.errorSurface },
     color: { default: theme.textMuted, ":hover": theme.error },
     cursor: "pointer",
-  },
-  confirm: {
-    display: "flex",
-    alignItems: "center",
-    gap: space.sm,
-    paddingBlock: space.sm,
-    paddingInline: space.lg,
-    borderBottomWidth: { default: 1, ":last-child": 0 },
-    borderBottomStyle: "solid",
-    borderBottomColor: theme.border,
-    backgroundColor: theme.errorSurface,
-    color: theme.error,
-    fontSize: fontSize.sm,
-  },
-  confirmText: {
-    flex: 1,
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
   rowTitle: {
     overflow: "hidden",

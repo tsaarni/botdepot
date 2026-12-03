@@ -40,6 +40,8 @@ test("terminating a launched agent from the drawer keeps the session to launch a
   const row = page.locator(".session-row", { hasText: "scripts" });
   await row.hover();
   await row.getByRole("button", { name: "Terminate agent of scripts" }).click();
+  // Terminating asks in a popover anchored to the button.
+  await page.getByRole("alertdialog").getByRole("button", { name: "Terminate" }).click();
   await expect(page.getByText("The agent was terminated.")).toBeVisible();
 
   await page.keyboard.press("Escape");
@@ -52,6 +54,7 @@ test("terminating a launched agent from the drawer keeps the session to launch a
   await page.goto("/");
   const recentItem = page.locator(".recent-session-item", { hasText: "scripts" }).first();
   await recentItem.getByRole("button", { name: "Terminate agent of scripts" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Terminate" }).click();
   const restartBtn = recentItem.getByRole("button", { name: "Continue scripts with Mock agent" });
   await expect(restartBtn).toBeEnabled();
   await restartBtn.click();

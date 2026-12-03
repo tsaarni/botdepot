@@ -448,7 +448,7 @@ test("sessions drawer orders by time or directory, folds groups, shows details, 
     await nav
       .getByRole("button", { name: new RegExp(`^Delete \\d+ sessions in ${repoDirName}$`) })
       .click();
-    const confirm = nav.locator(".session-group-confirm");
+    const confirm = page.getByRole("alertdialog");
     await expect(confirm).toContainText("still live");
     await confirm.getByRole("button", { name: "Delete" }).click();
     await expect(folder).toHaveCount(0);

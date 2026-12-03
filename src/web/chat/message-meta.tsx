@@ -1,10 +1,11 @@
 /**
  * `MessageMeta`, the quiet row under a prompt or a reply that shows on hover: when it was sent
  * ("5m ago", with the date and time when not today), for a reply how long the turn took, then Copy
- * and, for a reply, Rewind as icons.
+ * and, for a reply, Rewind as icons; Rewind asks in a `ConfirmPopover`.
  */
 import * as stylex from "@stylexjs/stylex";
-import { memo, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
+import { ConfirmPopover, type ConfirmRequest } from "../controls/confirm-popover.tsx";
 import { IconAction } from "../controls/icon-action.tsx";
 import { styled } from "../style/styled.ts";
 import { duration, fontSize, lineHeight, space, theme, when } from "../style/theme.stylex.ts";
@@ -39,7 +40,8 @@ export const MessageMeta = memo(function MessageMeta({
 }: MessageMetaProps) {
   const [now, setNow] = useState(() => Date.now());
   const [copied, setCopied] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const closeConfirm = useCallback(() => setConfirm(null), []);
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), REFRESH_MS);
@@ -63,7 +65,7 @@ export const MessageMeta = memo(function MessageMeta({
         styles.row,
         align === "end" && styles.rowEnd,
         align === "start" && styles.rowStart,
-        (confirming || copied) && styles.rowShown,
+        (confirm || copied) && styles.rowShown,
       )}
     >
       <time
@@ -83,32 +85,29 @@ export const MessageMeta = memo(function MessageMeta({
         label={copied ? "Copied" : "Copy"}
         onClick={copy}
       />
-      {rewind &&
-        (confirming ? (
-          <>
-            <span {...stylex.props(styles.confirm)}>Rewind to here?</span>
-            <IconAction
-              icon="check"
-              label="Rewind to here"
-              tone="danger"
-              disabled={rewind.disabled}
-              onClick={() => {
-                setConfirming(false);
-                rewind.onRewind();
-              }}
-            />
-            <IconAction icon="close" label="Cancel" onClick={() => setConfirming(false)} />
-          </>
-        ) : (
-          <IconAction
-            icon="rewind"
-            label={
-              rewind.disabled ? "Rewind (wait for the agent to finish)" : "Rewind to this reply"
-            }
-            disabled={rewind.disabled}
-            onClick={() => setConfirming(true)}
-          />
-        ))}
+      {rewind && (
+        <IconAction
+          icon="rewind"
+          label={rewind.disabled ? "Rewind (wait for the agent to finish)" : "Rewind to this reply"}
+          disabled={rewind.disabled}
+          expanded={confirm !== null}
+          onClick={(ev) =>
+            setConfirm(
+              confirm
+                ? null
+                : {
+                    key: "rewind",
+                    anchor: ev.currentTarget,
+                    title: "Rewind to this reply?",
+                    body: "Keeps this reply and drops every prompt and reply after it.",
+                    confirmLabel: "Rewind",
+                    onConfirm: rewind.onRewind,
+                  },
+            )
+          }
+        />
+      )}
+      {confirm && <ConfirmPopover request={confirm} onClose={closeConfirm} />}
     </div>
   );
 });
@@ -144,10 +143,6 @@ const styles = stylex.create({
   },
   rowShown: {
     opacity: 1,
-  },
-  confirm: {
-    marginInlineStart: space.xs,
-    color: theme.textBody,
   },
   time: {
     marginInlineEnd: space.xs,
