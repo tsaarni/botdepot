@@ -40,7 +40,7 @@ export const FileDrawer = memo(function FileDrawer({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
-  const [mdMode, setMdMode] = useState<"preview" | "source">("preview");
+  const [mode, setMode] = useState<"preview" | "source">("preview");
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [width, setWidth] = useState<number | null>(null);
@@ -56,11 +56,7 @@ export const FileDrawer = memo(function FileDrawer({
         if (!ctrl.signal.aborted) {
           setView(res);
           setLoading(false);
-          if (res.kind === "markdown" && target.startLine !== undefined) {
-            setMdMode("source");
-          } else if (res.kind === "markdown") {
-            setMdMode("preview");
-          }
+          setMode(target.startLine !== undefined ? "source" : "preview");
         }
       })
       .catch((err) => {
@@ -152,26 +148,26 @@ export const FileDrawer = memo(function FileDrawer({
         </div>
 
         <div {...stylex.props(styles.actions)}>
-          {view?.kind === "markdown" && (
+          {(view?.kind === "markdown" || view?.kind === "html") && (
             <div {...stylex.props(styles.segmented)}>
               <button
                 type="button"
-                onClick={() => setMdMode("preview")}
+                onClick={() => setMode("preview")}
                 {...stylex.props(
                   styles.segBtn,
                   focus.ring,
-                  mdMode === "preview" && styles.segBtnActive,
+                  mode === "preview" && styles.segBtnActive,
                 )}
               >
                 Preview
               </button>
               <button
                 type="button"
-                onClick={() => setMdMode("source")}
+                onClick={() => setMode("source")}
                 {...stylex.props(
                   styles.segBtn,
                   focus.ring,
-                  mdMode === "source" && styles.segBtnActive,
+                  mode === "source" && styles.segBtnActive,
                 )}
               >
                 Source
@@ -231,7 +227,7 @@ export const FileDrawer = memo(function FileDrawer({
             view={view}
             highlightStart={target.startLine}
             highlightEnd={target.endLine}
-            markdownMode={mdMode}
+            mode={mode}
             onOpenFile={onOpenFile}
           />
         )}

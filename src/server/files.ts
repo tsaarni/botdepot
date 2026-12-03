@@ -31,12 +31,17 @@ const MEDIA_MIME: Record<string, string> = {
 };
 
 const MARKDOWN_EXTS = new Set([".md", ".mdx", ".markdown"]);
+const HTML_EXTS = new Set([".html", ".htm"]);
 
-/** Allowlist of MIME types permitted to render inline (still under strict sandbox CSP). */
+/**
+ * Allowlist of MIME types permitted to render inline. HTML is safe here only because the raw route's
+ * CSP `sandbox` (no `allow-scripts`) blocks scripts and gives the page an opaque origin.
+ */
 export const SAFE_INLINE_MIMES = new Set([
   ...Object.values(IMAGE_MIME),
   ...Object.values(MEDIA_MIME),
   "application/pdf",
+  "text/html",
 ]);
 
 export function detectMimeType(filePath: string): string {
@@ -44,6 +49,7 @@ export function detectMimeType(filePath: string): string {
   if (IMAGE_MIME[ext]) return IMAGE_MIME[ext];
   if (MEDIA_MIME[ext]) return MEDIA_MIME[ext];
   if (ext === ".pdf") return "application/pdf";
+  if (HTML_EXTS.has(ext)) return "text/html";
   return "application/octet-stream";
 }
 
@@ -166,6 +172,19 @@ export async function loadSessionFileView(
       truncated: highlighted.truncated,
       lines: highlighted.lines,
       compiledBlocks,
+    };
+  }
+
+  if (!isExcerpt && HTML_EXTS.has(ext)) {
+    const highlighted = await highlightCodeLines(text, detectLanguage(readRes.resolvedPath));
+    return {
+      kind: "html",
+      path: readRes.resolvedPath,
+      displayPath: readRes.displayPath,
+      totalLines: highlighted.totalLines,
+      truncated: highlighted.truncated,
+      lines: highlighted.lines,
+      rawUrl,
     };
   }
 

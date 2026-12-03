@@ -92,4 +92,5 @@ The [Dock](#ui:dock) lies over the bottom of the timeline behind a compact singl
 Clicking any workspace file link (such as `[app.tsx](src/web/app.tsx#L10-L20)`) or an excerpt's open button opens the side-by-side [File viewer](#ui:file-viewer):
 
 - Displays syntax-highlighted files scrolled to the linked line range, or inline diffs from tool edits.
+- Markdown and HTML files open as a rendered preview; switch to the highlighted text with **Source**. HTML previews show the page's own inline styles but run no scripts and load no external images, fonts, or stylesheets.
 - Drag the left edge to resize, expand it to full width, or press `Esc` to close.

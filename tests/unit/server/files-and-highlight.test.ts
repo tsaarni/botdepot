@@ -99,7 +99,7 @@ describe("host-fs RPC", () => {
     assert.equal((decodedStat.result as { isFile: boolean }).isFile, true);
   });
 
-  it("loads code excerpts, plain-markdown previews, directories, binaries, and forces attachment on html", async () => {
+  it("loads code excerpts, plain-markdown and html previews, directories, and binaries", async () => {
     const provider: SessionFileProvider = {
       stat: async (p) => hostStat(p, tmpDir),
       read: async (p, maxBytes) => hostRead(p, tmpDir, maxBytes),
@@ -122,6 +122,15 @@ describe("host-fs RPC", () => {
     assert.ok(md.compiledBlocks.length >= 1);
     assert.ok(md.compiledBlocks.every((b) => b.format === "md"));
 
+    const html = await loadSessionFileView("s1", provider, { path: "page.html" });
+    assert.equal(html.kind, "html");
+    assert.match(html.rawUrl, /\/file\/raw\?path=.*page\.html$/);
+    const htmlExcerpt = await loadSessionFileView("s1", provider, {
+      path: "page.html",
+      startLine: 1,
+    });
+    assert.equal(htmlExcerpt.kind, "code");
+
     const dir = await loadSessionFileView("s1", provider, { path: "." });
     assert.equal(dir.kind, "directory");
     assert.ok(dir.entries.length >= 4);
@@ -130,8 +139,8 @@ describe("host-fs RPC", () => {
     assert.equal(bin.kind, "binary");
 
     const rawHtml = await loadSessionRawFile(provider, "page.html");
-    assert.equal(rawHtml.inlineAllowed, false);
-    assert.equal(rawHtml.mimeType, "application/octet-stream");
+    assert.equal(rawHtml.inlineAllowed, true);
+    assert.equal(rawHtml.mimeType, "text/html");
   });
 });
 

@@ -1,4 +1,4 @@
-/** Multi-kind host file renderer: source, Markdown preview, image, PDF, media, directory, and binary. */
+/** Multi-kind host file renderer: source, Markdown and HTML preview, image, PDF, media, directory, and binary. */
 import * as stylex from "@stylexjs/stylex";
 import { memo } from "react";
 import type { FileViewResponse } from "../../protocol/rest-api.ts";
@@ -14,7 +14,8 @@ export interface FileViewProps {
   view: FileViewResponse;
   highlightStart?: number;
   highlightEnd?: number;
-  markdownMode?: "preview" | "source";
+  /** Preview or source for kinds that have both (`markdown`, `html`). */
+  mode?: "preview" | "source";
   onOpenFile?: (target: FileTarget) => void;
 }
 
@@ -28,7 +29,7 @@ export const FileView = memo(function FileView({
   view,
   highlightStart,
   highlightEnd,
-  markdownMode = "preview",
+  mode = "preview",
   onOpenFile,
 }: FileViewProps) {
   switch (view.kind) {
@@ -50,10 +51,28 @@ export const FileView = memo(function FileView({
       );
 
     case "markdown":
-      return markdownMode === "preview" ? (
+      return mode === "preview" ? (
         <div {...stylex.props(styles.markdownPreview)}>
           <PlainMarkdownBlocks blocks={view.compiledBlocks} />
         </div>
+      ) : (
+        <SourceView
+          lines={view.lines}
+          highlightStart={highlightStart}
+          highlightEnd={highlightEnd}
+          autoScrollToHighlight
+        />
+      );
+
+    case "html":
+      // `sandbox` without `allow-scripts` matches the raw route's CSP: no scripts, opaque origin.
+      return mode === "preview" ? (
+        <iframe
+          src={view.rawUrl}
+          title={view.displayPath}
+          sandbox=""
+          {...stylex.props(styles.frame)}
+        />
       ) : (
         <SourceView
           lines={view.lines}
@@ -71,9 +90,7 @@ export const FileView = memo(function FileView({
       );
 
     case "pdf":
-      return (
-        <iframe src={view.rawUrl} title={view.displayPath} {...stylex.props(styles.pdfFrame)} />
-      );
+      return <iframe src={view.rawUrl} title={view.displayPath} {...stylex.props(styles.frame)} />;
 
     case "media":
       return (
@@ -164,7 +181,7 @@ const styles = stylex.create({
     borderStyle: "solid",
     borderColor: theme.border,
   },
-  pdfFrame: {
+  frame: {
     flex: 1,
     width: "100%",
     borderWidth: 0,

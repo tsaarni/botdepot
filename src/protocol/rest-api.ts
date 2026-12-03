@@ -67,6 +67,15 @@ export type FileViewResponse =
       compiledBlocks: CompiledBlock[];
     }
   | {
+      kind: "html";
+      path: string;
+      displayPath: string;
+      totalLines: number;
+      truncated: boolean;
+      lines: HighlightedLine[];
+      rawUrl: string;
+    }
+  | {
       kind: "image" | "pdf" | "media";
       path: string;
       displayPath: string;
