@@ -23,6 +23,7 @@ What the Claude Code ACP adapter supports, for BotDepot as an ACP client. Launch
 | Plans | `plan`, or `plan_update` / `plan_removed` when the client declares `plan` |
 | Modes | `default`, `acceptEdits`, `plan`, `auto` (if allowed), `bypassPermissions` (if not disabled) |
 | Permissions | `allow_once`, `allow_always` (when safe), `reject_once`; never `reject_always` |
+| System prompt | `sessionCapabilities.systemPrompt` with `override`; `systemPrompt {mode, content}` on new, load, resume, and fork, taken from each request and not stored (BotDepot sends `append`) |
 | MCP | stdio, http, sse, and `acp` (servers the client serves over ACP through `mcp/message`) |
 
 ## 0. Version routing (`serve.ts`)

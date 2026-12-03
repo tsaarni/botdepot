@@ -33,9 +33,10 @@ export const kiroExtension: AgentExtension = {
 
     const hooks: AgentHooks = {
       // §3 session/new: client steering documents join the system prompt, so the instructions
-      // stays out of the conversation and the title Kiro derives from the first prompt. They are
-      // not stored with the session, so `session/load` takes them again.
-      instructionsMeta(instructions) {
+      // stay out of the conversation and the title Kiro derives from the first prompt. They are
+      // not stored with the session, so `session/load` takes them again; a fork is loaded next.
+      instructionsMeta(instructions, request) {
+        if (request !== "new" && request !== "load") return undefined;
         return {
           kiro: {
             steering: [{ name: "botdepot", inclusion: "always", content: instructions }],

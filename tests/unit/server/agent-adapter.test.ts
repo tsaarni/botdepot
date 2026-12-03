@@ -305,6 +305,86 @@ function deferred<T = void>() {
   return { promise, resolve, reject };
 }
 
+describe("connectAcpAgent instructions", () => {
+  const callbacks = {
+    onEvent: () => {},
+    onTurnState: () => {},
+    onPermissionRequest: async () => ({ outcome: "cancelled" as const }),
+    onElicitationRequest: async () => ({ action: "cancel" as const }),
+    onElicitationComplete: () => {},
+    onError: () => {},
+    onDisconnect: () => {},
+  };
+
+  /** Starts, reconnects to, and forks one session; returns what each request carried. */
+  async function lifecycle(sessionCapabilities: acp.SessionCapabilities) {
+    const requests: Array<[string, unknown]> = [];
+    const prompts: string[] = [];
+    const agent = () =>
+      inProcessAgent((app) => {
+        app
+          .onRequest(acp.methods.agent.initialize, () => ({
+            protocolVersion: 1,
+            agentCapabilities: {
+              sessionCapabilities: { resume: {}, fork: {}, ...sessionCapabilities },
+            },
+          }))
+          .onRequest(acp.methods.agent.session.new, ({ params }) => {
+            requests.push(["new", params.systemPrompt]);
+            return { sessionId: "s1" };
+          })
+          .onRequest(acp.methods.agent.session.resume, ({ params }) => {
+            requests.push(["resume", params.systemPrompt]);
+            return {};
+          })
+          .onRequest(acp.methods.agent.session.fork, ({ params }) => {
+            requests.push(["fork", params.systemPrompt]);
+            return { sessionId: "s2" };
+          })
+          .onRequest(acp.methods.agent.session.prompt, ({ params }) => {
+            prompts.push(params.prompt.map((b) => (b.type === "text" ? b.text : "")).join(""));
+            return { stopReason: "end_turn" };
+          });
+      });
+    const opts = { cwd: "/tmp", command: "agent", instructions: "orient" };
+    const fresh = await connectAcpAgent(agent(), opts, callbacks);
+    await fresh.sendPrompt("hello");
+    fresh.close();
+    const reopened = await connectAcpAgent(agent(), { ...opts, restoreSessionId: "s1" }, callbacks);
+    await reopened.sendPrompt("again");
+    reopened.close();
+    const copied = await connectAcpAgent(
+      agent(),
+      { ...opts, forkFrom: { acpSessionId: "s1" } },
+      callbacks,
+    );
+    await copied.sendPrompt("copy");
+    copied.close();
+    return { requests, prompts };
+  }
+
+  it("sends the standard systemPrompt on every lifecycle request and keeps prompts clean", async () => {
+    const systemPrompt = { mode: "append", content: [{ type: "text", text: "orient" }] };
+    assert.deepEqual(await lifecycle({ systemPrompt: {} }), {
+      requests: [
+        ["new", systemPrompt],
+        ["resume", systemPrompt],
+        ["fork", systemPrompt],
+      ],
+      prompts: ["hello", "again", "copy"],
+    });
+  });
+
+  it("puts the instructions before the first prompt only, not again after a reconnect or fork", async () => {
+    const { requests, prompts } = await lifecycle({});
+    assert.deepEqual(
+      requests.map(([, systemPrompt]) => systemPrompt),
+      [undefined, undefined, undefined],
+    );
+    assert.deepEqual(prompts, ["orient\n\nhello", "again", "copy"]);
+  });
+});
+
 describe("connectAcpAgent with concurrent-prompt steering", () => {
   it("keeps the turn running when a steered prompt supersedes and resolves the first prompt early", async () => {
     const prompts: Array<{

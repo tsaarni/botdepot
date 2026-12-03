@@ -16,7 +16,12 @@ import type {
   ToolCallState,
   UsageInfo,
 } from "../protocol/ws-ui.ts";
-import { type AgentHooks, record, type SteerRoute } from "./agent-extension.ts";
+import {
+  type AgentHooks,
+  type LifecycleRequest,
+  record,
+  type SteerRoute,
+} from "./agent-extension.ts";
 import { clientCapabilityMeta, resolveAgentExtension } from "./agent-extensions.ts";
 import type { AgentTransport } from "./agent-transport.ts";
 
@@ -379,18 +384,34 @@ export async function connectAcpAgent(
     ),
   };
 
-  /** The instructions as `_meta` for a `request`, when the extension sends them that way. */
-  const instructionsMeta = (request: "new" | "load") =>
-    opts.instructions ? hooks.instructionsMeta?.(opts.instructions, request) : undefined;
-  const pendingInstructions = hooks.instructionsMeta ? undefined : opts.instructions;
+  const route = instructionsRoute(opts.instructions, initRes, hooks);
   const withMeta = (meta: Record<string, unknown> | undefined) => (meta ? { _meta: meta } : {});
+  /**
+   * The params that carry the instructions on a lifecycle `request`, merged with the request's own
+   * `meta`. Every route outside the conversation is sent again on each request that needs it, so
+   * reopening a session never adds a second copy to its history.
+   */
+  const lifecycleParams = (
+    request: LifecycleRequest,
+    meta?: Record<string, unknown>,
+  ): Pick<acp.NewSessionRequest, "systemPrompt" | "_meta"> => {
+    const text = opts.instructions;
+    if (text && route === "system-prompt") {
+      return {
+        systemPrompt: { mode: "append", content: [{ type: "text", text }] },
+        ...withMeta(meta),
+      };
+    }
+    const own = text && route === "meta" ? hooks.instructionsMeta?.(text, request) : undefined;
+    return withMeta(mergeMeta(meta, own));
+  };
 
   const mcpServers = () => opts.getMcpServers?.(supportsHttpMcp) ?? [];
   const openSession = () =>
     conn.agent.request(acp.methods.agent.session.new, {
       cwd: opts.cwd,
       mcpServers: mcpServers(),
-      ...withMeta(instructionsMeta("new")),
+      ...lifecycleParams("new"),
     });
 
   /** `session/load` with its history replay dropped: BotDepot already has the transcript. */
@@ -401,7 +422,7 @@ export async function connectAcpAgent(
         sessionId,
         cwd: opts.cwd,
         mcpServers: mcpServers(),
-        ...withMeta(mergeMeta(hooks.reopenMeta, instructionsMeta("load"))),
+        ...lifecycleParams("load", hooks.reopenMeta),
       });
     } finally {
       replayingSessionId = undefined;
@@ -423,6 +444,7 @@ export async function connectAcpAgent(
           : {}),
       cwd: opts.cwd,
       mcpServers: mcpServers(),
+      ...lifecycleParams("fork"),
     });
     if (!hooks.loadAfterFork) return fork;
     return { ...(await loadSession(fork.sessionId)), sessionId: fork.sessionId };
@@ -435,7 +457,7 @@ export async function connectAcpAgent(
         sessionId,
         cwd: opts.cwd,
         mcpServers: mcpServers(),
-        ...withMeta(instructionsMeta("load")),
+        ...lifecycleParams("resume"),
       });
     }
     if (initRes.agentCapabilities?.loadSession) return loadSession(sessionId);
@@ -481,8 +503,8 @@ export async function connectAcpAgent(
     features,
     steerRoute,
     initialConfigOptions: extractInitialConfigOptions(setup, hooks),
-    // A reopened session already received the instructions; `newSession()` sends it again.
-    instructions: pendingInstructions,
+    // A reopened or forked conversation already holds them; `newSession()` starts a new one.
+    instructions: route === "first-prompt" ? opts.instructions : undefined,
     instructionsPending: restore?.kind !== "restored" && restore?.kind !== "forked",
     restore,
     openSession,
@@ -503,7 +525,7 @@ interface AcpV1AdapterInit {
   features: AgentFeatures;
   steerRoute: SteerRoute | undefined;
   initialConfigOptions: ConfigOption[];
-  /** Prepended to the first non-slash prompt of each ACP session, when not sent in `_meta`. */
+  /** Prepended to the first non-slash prompt of each new conversation, on the `first-prompt` route. */
   instructions: string | undefined;
   /** False when the first session was reopened and already has the instructions. */
   instructionsPending: boolean;
@@ -987,6 +1009,27 @@ function extractInitialConfigOptions(res: SessionSetupResponse, hooks: AgentHook
 }
 
 /** `a` and `b` merged, the objects under each agent's key merged one level deep. */
+/**
+ * How the agent instructions reach the agent, chosen once at `initialize`, standard ACP first:
+ * - `system-prompt`: `systemPrompt` in `append` mode on every lifecycle request, when the agent
+ *   advertises `sessionCapabilities.systemPrompt`. ACP lets an agent drop it on load or resume
+ *   unless it is sent again, and asks for the same value each time.
+ * - `meta`: the extension's `_meta` (`AgentHooks.instructionsMeta`), on the requests it answers.
+ * - `first-prompt`: before the first non-slash prompt of each new conversation. Reopened and
+ *   forked conversations hold it in their history, so it is not sent to them again.
+ */
+type InstructionsRoute = "system-prompt" | "meta" | "first-prompt";
+
+function instructionsRoute(
+  instructions: string | undefined,
+  init: acp.InitializeResponse,
+  hooks: AgentHooks,
+): InstructionsRoute | undefined {
+  if (!instructions) return undefined;
+  if (init.agentCapabilities?.sessionCapabilities?.systemPrompt) return "system-prompt";
+  return hooks.instructionsMeta ? "meta" : "first-prompt";
+}
+
 function mergeMeta(
   a: Record<string, unknown> | undefined,
   b: Record<string, unknown> | undefined,

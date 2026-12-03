@@ -41,19 +41,23 @@ export interface AgentExtension {
   open(init: acp.InitializeResponse, conn: ExtensionConnection): AgentHooks;
 }
 
+/** A session lifecycle request, which can carry the agent instructions. */
+export type LifecycleRequest = "new" | "load" | "resume" | "fork";
+
 /**
  * What an extension changes. Every hook is optional; standard ACP handling applies where a hook is
  * absent or returns `undefined`.
  */
 export interface AgentHooks {
   /**
-   * The `_meta` that carries the instructions on a `session/new` or `session/load`; without this hook
-   * the instructions go before the session's first prompt. Undefined for `load` when the agent
-   * keeps the instructions with the session.
+   * The `_meta` that carries the instructions on a session lifecycle `request`, for an agent that
+   * takes them outside the conversation without the standard `systemPrompt`. Undefined for a
+   * request whose session already holds them. Without this hook, and without `systemPrompt`, the
+   * instructions go before the conversation's first prompt.
    */
   instructionsMeta?(
     instructions: string,
-    request: "new" | "load",
+    request: LifecycleRequest,
   ): Record<string, unknown> | undefined;
   /** `session/load` `_meta` for reopening a session whose transcript BotDepot already has. */
   readonly reopenMeta?: Record<string, unknown>;
