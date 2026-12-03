@@ -43,11 +43,33 @@ const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home
 /** Keys that scroll the timeline up; Shift+Space does too. */
 const SCROLL_UP_KEYS = new Set(["ArrowUp", "PageUp", "Home"]);
 
+/** Part of the previous page that a PageUp or PageDown step keeps in view. */
+const PAGE_OVERLAP_PX = 48;
+/** Share of the remaining distance that a PageUp or PageDown glide covers each frame. */
+const PAGE_GLIDE_RATE = 0.2;
+
 function isEditableTarget(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
     (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
   );
+}
+
+/**
+ * Whether a plain PageUp or PageDown pages the timeline: from the composer prompt and from any
+ * target that is neither another field nor inside an overlay with its own scrolling.
+ */
+function pagesTimeline(e: KeyboardEvent): boolean {
+  if (e.key !== "PageUp" && e.key !== "PageDown") return false;
+  if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) {
+    return false;
+  }
+  const target = e.target;
+  if (!(target instanceof Element)) return true;
+  if (target.closest('[role="dialog"], [role="listbox"], .file-drawer, .sessions-nav')) {
+    return false;
+  }
+  return !isEditableTarget(target) || target.matches(".composer textarea");
 }
 /** Max characters captured in a single chat quote reference. */
 const MAX_QUOTE_CHARS = 4000;
@@ -163,6 +185,7 @@ export const Timeline = memo(function Timeline({
     };
     const wheel = (e: WheelEvent) => {
       note();
+      stopPaging();
       if (e.deltaY < 0 && inTimeline(e.target)) unpin();
     };
     const touchStart = (e: TouchEvent) => {
@@ -177,14 +200,62 @@ export const Timeline = memo(function Timeline({
     const press = () => {
       pressedRef.current = true;
       note();
+      stopPaging();
     };
     const release = () => {
       pressedRef.current = false;
       note();
     };
+    // PageUp and PageDown move a target that one frame loop glides toward, so a held key's
+    // repeats extend a single motion instead of restarting a smooth scroll each time.
+    let pageTarget: number | undefined;
+    let pageFrame = 0;
+    const stopPaging = () => {
+      cancelAnimationFrame(pageFrame);
+      pageFrame = 0;
+      pageTarget = undefined;
+    };
+    const glide = () => {
+      const el = scrollerRef.current;
+      if (!el || pageTarget === undefined) return stopPaging();
+      const left = pageTarget - el.scrollTop;
+      if (Math.abs(left) < 1) {
+        el.scrollTop = pageTarget;
+        return stopPaging();
+      }
+      const before = el.scrollTop;
+      el.scrollTop += Math.sign(left) * Math.max(1, Math.abs(left) * PAGE_GLIDE_RATE);
+      // Stop at an edge the target can no longer reach, such as after the content shrank.
+      if (el.scrollTop === before) return stopPaging();
+      pageFrame = requestAnimationFrame(glide);
+    };
+    const page = (el: HTMLElement, e: KeyboardEvent) => {
+      // Page by the part the dock leaves visible, so no line hides behind it.
+      const cover = Number.parseFloat(getComputedStyle(el).getPropertyValue("--dock-cover")) || 0;
+      const visible = el.clientHeight - cover;
+      const step = Math.max(visible - PAGE_OVERLAP_PX, visible / 2);
+      const up = e.key === "PageUp";
+      if (up && el.scrollTop > 0) unpin();
+      // A held key's repeats lead the current position by one step; separate presses add up.
+      const from = e.repeat || pageTarget === undefined ? el.scrollTop : pageTarget;
+      const max = el.scrollHeight - el.clientHeight;
+      pageTarget = Math.min(max, Math.max(0, from + (up ? -step : step)));
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        el.scrollTop = pageTarget;
+        return stopPaging();
+      }
+      if (!pageFrame) pageFrame = requestAnimationFrame(glide);
+    };
     const key = (e: KeyboardEvent) => {
       if (!SCROLL_KEYS.has(e.key)) return;
       note();
+      const el = scrollerRef.current;
+      if (el && pagesTimeline(e)) {
+        e.preventDefault();
+        page(el, e);
+        return;
+      }
+      stopPaging();
       const up = SCROLL_UP_KEYS.has(e.key) || (e.key === " " && e.shiftKey);
       if (up && !isEditableTarget(e.target) && (scrollerRef.current?.scrollTop ?? 0) > 0) unpin();
     };
@@ -196,6 +267,7 @@ export const Timeline = memo(function Timeline({
     document.addEventListener("pointerdown", press, true);
     document.addEventListener("pointerup", release, true);
     return () => {
+      stopPaging();
       document.removeEventListener("wheel", wheel, { capture: true });
       document.removeEventListener("touchstart", touchStart, { capture: true });
       document.removeEventListener("touchmove", touchMove, { capture: true });
