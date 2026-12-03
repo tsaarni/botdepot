@@ -400,7 +400,7 @@ const styles = stylex.create({
   logo: {
     display: "block",
     width: "auto",
-    height: space.xl3,
+    height: space.xl4,
   },
   brandEnd: {
     marginInlineStart: "auto",

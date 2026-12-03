@@ -1,7 +1,7 @@
 /**
  * Writes the README logo files in assets/: `node scripts/logo.ts`. The drawing copies
  * `src/web/chat/logo.tsx` and adds the name beside it, as on the start screen. The robots only
- * blink; the side robots' outer ears are left out, since only a sliver of each shows past the rim.
+ * blink.
  */
 
 import { mkdirSync, writeFileSync } from "node:fs";

@@ -26,7 +26,10 @@ function distanceToRect(x: number, y: number, rect: DOMRect): number {
   return Math.hypot(dx, dy);
 }
 
-/** One side robot (drawn on the left; mirrored for the right). */
+/**
+ * One side robot (drawn on the left; mirrored for the right). Its outer ear is left out: only a
+ * sliver of it would show past the rim.
+ */
 function SideRobot({ pose, side }: { pose: Pose; side: "left" | "right" }) {
   const motion =
     pose === "hiding"
@@ -41,15 +44,6 @@ function SideRobot({ pose, side }: { pose: Pose; side: "left" | "right" }) {
       <g transform="translate(0 12) rotate(-13 245 240)">
         <path d="M245 150v-34" fill="none" {...stylex.props(styles.stroke)} />
         <circle cx="245" cy="104" r="17" stroke="none" {...stylex.props(styles.fill)} />
-        <rect
-          x="120"
-          y="225"
-          width="26"
-          height="55"
-          rx="10"
-          stroke="none"
-          {...stylex.props(styles.fill)}
-        />
         <rect x="140" y="150" width="210" height="260" rx="44" fill={paper} />
         <circle
           cx="205"
