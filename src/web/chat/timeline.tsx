@@ -224,14 +224,17 @@ export const Timeline = memo(function Timeline({
     if (!el) return;
     const movedUp = el.scrollTop < lastScrollTopRef.current;
     lastScrollTopRef.current = el.scrollTop;
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < PIN_THRESHOLD_PX;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distance < PIN_THRESHOLD_PX;
     if (jumpingRef.current) {
       if (nearBottom) jumpingRef.current = false;
       return;
     }
     const byReader = pressedRef.current || performance.now() < userScrollUntilRef.current;
-    // Moving up near the end, as the reader's wheel steps do, never pins again.
-    const pin = nearBottom ? !movedUp : !byReader && pinnedRef.current;
+    // At the very end it stays pinned: content that shrinks (a folded card, a smaller dock) moves
+    // the scroll position up to the new end, which is not the reader leaving it. Moving up near
+    // the end, as the reader's wheel steps do, never pins again.
+    const pin = distance <= 1 || (nearBottom ? !movedUp : !byReader && pinnedRef.current);
     if (pin !== pinnedRef.current && (pin || byReader)) {
       pinnedRef.current = pin;
       setIsPinned(pin);
