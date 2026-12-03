@@ -60,6 +60,7 @@ export type SessionLogRecord =
       references?: PromptReference[];
       ts: number;
       steered?: SteerStatus | true;
+      steerNote?: string;
     }
   | { type: "agent_thought"; id: string; text: string; ts: number }
   | { type: "agent_message"; id: string; text: string; ts: number; completedAt?: number }
@@ -307,6 +308,7 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
           ...(rec.references?.length ? { references: rec.references } : {}),
           timestamp: prev?.timestamp ?? rec.ts,
           ...(steered ? { steered } : {}),
+          ...(rec.steerNote ? { steerNote: rec.steerNote } : {}),
         });
         break;
       }

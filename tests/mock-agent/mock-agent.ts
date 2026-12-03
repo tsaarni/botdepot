@@ -404,7 +404,8 @@ if (steer === "steer") {
     (params) => params as { sessionId: string; message: string; messageId?: string },
     ({ params, client }) => {
       const s = session(params.sessionId);
-      const messageId = params.messageId ?? randomUUID();
+      // Like Kiro (§8), report the id with a `steer-` prefix.
+      const messageId = `steer-${params.messageId ?? randomUUID()}`;
       if (s.turn) addSteer(s.turn, params.message, messageId);
       else s.pendingSteers.push({ id: messageId, text: params.message });
       void client.notify(acp.methods.client.session.update, {

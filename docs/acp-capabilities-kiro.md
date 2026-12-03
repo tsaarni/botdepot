@@ -447,6 +447,7 @@ There are two ways to send a message while a turn runs.
 ### A. `_session/steer` ext request (@~17751000)
 Not listed in `extensionMethods`, but handled.
 - Params: `{sessionId:string, message:string(non-empty), messageId?:string}`. Errors are plain `Error`s: missing session, unknown session, empty message.
+- [C] The id is rewritten: `fE("user", messageId)` (@7607621) prefixes `steer-` unless it already starts with it (`notify-` for notifications), and a missing id becomes `steer-<uuid>`. The result and every `steering_*` update carry the prefixed id.
 - A message matching `^\s*\[notification/(info|success|warning|error)\]` is treated as a notification, not a user message.
 - Flow:
   1. KAS persists a `user` row with `source:"steer"`.

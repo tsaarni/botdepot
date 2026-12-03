@@ -323,6 +323,8 @@ export type TimelineItem =
       timestamp: number;
       /** Sent into a running turn instead of starting a new one. */
       steered?: SteerStatus;
+      /** The agent's note on how it handled this steered message. */
+      steerNote?: string;
       /** The agent reported a fork point before this prompt (ACP `cursor_update` or extension), so the reply before it offers Rewind. */
       rewindable?: true;
     }

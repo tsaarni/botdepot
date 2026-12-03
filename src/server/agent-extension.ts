@@ -83,6 +83,11 @@ export interface AgentHooks {
   compact?(acpSessionId: string): Promise<void>;
   /** Translate a `session/update` the extension understands; `undefined` leaves it to ACP. */
   sessionUpdate?(acpSessionId: string, update: acp.SessionUpdate): AgentEvent[] | undefined;
+  /**
+   * Release the reply text `sessionUpdate` held back from `agent_message_chunk`s. Called when the
+   * reply block ends: before other turn content (thoughts, tool calls) and when the turn ends.
+   */
+  endAgentMessage?(acpSessionId: string): AgentEvent[];
   /** Fields read from a `tool_call` or `tool_call_update` `_meta`. */
   toolCall?(meta: unknown): Partial<ToolCallState>;
   /** Fields read from a `session/request_permission` request. */

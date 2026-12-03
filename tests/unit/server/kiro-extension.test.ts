@@ -6,7 +6,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type * as acp from "@agentclientprotocol/sdk/unstable";
 import type { ExtensionConnection } from "../../../src/server/agent-extension.ts";
-import { kiroExtension } from "../../../src/server/kiro-extension.ts";
+import {
+  kiroExtension,
+  SteerNoteFilter,
+  type SteerNoteOutput,
+} from "../../../src/server/kiro-extension.ts";
 
 const initResponse = {
   protocolVersion: 1,
@@ -111,10 +115,22 @@ describe("kiroExtension", () => {
       _meta: { kiro: { kind: "focus_update", title: "Run a command" } },
     } as acp.SessionUpdate;
     assert.equal(hooks.sessionUpdate?.("s1", titled), undefined);
-    assert.equal(
-      hooks.sessionUpdate?.("s1", { sessionUpdate: "agent_message_chunk" } as acp.SessionUpdate),
-      undefined,
-    );
+  });
+
+  it("moves the note on a queued steer out of the reply", () => {
+    const hooks = open();
+    const chunk = (text: string) =>
+      hooks.sessionUpdate?.("s1", {
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text },
+      } as acp.SessionUpdate);
+    hooks.sessionUpdate?.("s1", info({ kind: "steering_queued", messageId: "steer-m1" }));
+    assert.deepEqual(chunk("Done.\n\n[STEERING steer-m1: Handled it.]"), [
+      { type: "agent_message_delta", text: "Done.\n\n" },
+    ]);
+    assert.deepEqual(hooks.endAgentMessage?.("s1"), [
+      { type: "steer_note", id: "m1", text: "Handled it." },
+    ]);
   });
 
   it("marks tool calls Approve for me let through", () => {
@@ -189,11 +205,11 @@ describe("kiroExtension", () => {
   it("reports mid-turn steer delivery and cancel drops", () => {
     const hooks = open();
     const update = (kiro: Record<string, unknown>) => hooks.sessionUpdate?.("s1", info(kiro));
-    assert.deepEqual(update({ kind: "steering_queued", messageId: "m1", content: "hi" }), []);
-    assert.deepEqual(update({ kind: "steering_injected", messageId: "m1", content: "hi" }), [
+    assert.deepEqual(update({ kind: "steering_queued", messageId: "steer-m1", content: "hi" }), []);
+    assert.deepEqual(update({ kind: "steering_injected", messageId: "steer-m1", content: "hi" }), [
       { type: "steer_status", ids: ["m1"], status: "delivered" },
     ]);
-    assert.deepEqual(update({ kind: "steering_cleared", messageIds: ["m2", "m3"] }), [
+    assert.deepEqual(update({ kind: "steering_cleared", messageIds: ["steer-m2", "steer-m3"] }), [
       { type: "steer_status", ids: ["m2", "m3"], status: "dropped" },
     ]);
   });
@@ -221,5 +237,45 @@ describe("kiroExtension", () => {
         ["autopilot", undefined],
       ],
     );
+  });
+});
+
+/** Stream `chunks` through a filter that knows `steer-a`, then end the block. */
+function stream(chunks: string[]): SteerNoteOutput {
+  const filter = new SteerNoteFilter((id) => id === "steer-a");
+  const outs = [...chunks.map((c) => filter.push(c)), filter.end()];
+  return { text: outs.map((o) => o.text).join(""), notes: outs.flatMap((o) => o.notes) };
+}
+
+describe("SteerNoteFilter", () => {
+  it("takes out a note split across chunks, including links and line breaks", () => {
+    const out = stream([
+      "Done.\n\n[STEER",
+      "ING steer-a: Fixed [the link](a.mdx)\nand reran ",
+      "the check.]",
+    ]);
+    assert.equal(out.text, "Done.\n\n");
+    assert.deepEqual(out.notes, [
+      { id: "steer-a", text: "Fixed [the link](a.mdx)\nand reran the check." },
+    ]);
+  });
+
+  it("keeps text after a note mid-reply", () => {
+    const out = stream(["[STEERING steer-a: ok]\n\nMore text."]);
+    assert.equal(out.text, "More text.");
+    assert.equal(out.notes.length, 1);
+  });
+
+  it("leaves unknown ids, mid-line mentions, code fences, and unclosed notes as text", () => {
+    const texts = [
+      "[STEERING steer-b: other session]",
+      "Kiro asks for [STEERING steer-a: note] lines.",
+      "```\n[STEERING steer-a: example]\n```\n",
+      "[STEERING steer-a: no closing bracket",
+      "[Link](x) at a line start",
+    ];
+    for (const text of texts) {
+      assert.deepEqual(stream([text]), { text, notes: [] }, text);
+    }
   });
 });

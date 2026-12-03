@@ -1,6 +1,6 @@
 /**
  * The Kiro CLI (V3 engine) extension: Approve for me, rewind by message id, context and credit
- * usage, remembered permission scopes, and compaction. See `docs/acp-capabilities-kiro.md`.
+ * usage, remembered permission scopes, compaction, and steer notes. See `docs/acp-capabilities-kiro.md`.
  */
 import type { PermissionScope } from "../protocol/ws-ui.ts";
 import type { AgentEvent } from "./agent-adapter.ts";
@@ -12,6 +12,119 @@ const SCOPES: readonly PermissionScope[] = ["session", "workspace", "user"];
 /** The `kiro` object of a `_meta` field. */
 function kiroMeta(meta: unknown): Record<string, unknown> | undefined {
   return record(record(meta)?.kiro);
+}
+
+/**
+ * The steer id BotDepot sent for a Kiro message id. §8: Kiro prefixes the `messageId` given to
+ * `_session/steer` with `steer-` and reports the prefixed id in `steering_*` updates.
+ */
+function steerId(kiroId: string): string {
+  return kiroId.startsWith("steer-") ? kiroId.slice("steer-".length) : kiroId;
+}
+
+/** A note the agent wrote about how it handled one steer. */
+interface SteerNote {
+  /** The id as the agent wrote it. */
+  id: string;
+  text: string;
+}
+
+/** The reply text to show and the notes taken out of it. */
+export interface SteerNoteOutput {
+  text: string;
+  notes: SteerNote[];
+}
+
+const MARK = "[STEERING ";
+const ID = /^([^\s:]+): /;
+const ID_SO_FAR = /^[^\s:]*:?$/;
+
+/**
+ * Takes steer notes out of reply text as it streams in. §8: Kiro asks the agent to answer each
+ * steer with a paragraph `[STEERING steer-<id>: <note>]`. A note counts only when it starts a line
+ * outside a code fence, names an id `isKnown` accepts, and fills its paragraph up to a closing
+ * `]`. Text that may still become a note is held back until it does or cannot.
+ */
+export class SteerNoteFilter {
+  private held = "";
+  private lineStart = true;
+  private line = "";
+  private inFence = false;
+  private readonly isKnown: (id: string) => boolean;
+
+  constructor(isKnown: (id: string) => boolean) {
+    this.isKnown = isKnown;
+  }
+
+  /** Add reply text. */
+  push(text: string): SteerNoteOutput {
+    return this.run(this.held + text, false);
+  }
+
+  /** End the reply block: release held text and start the next block at a line start. */
+  end(): SteerNoteOutput {
+    const out = this.run(this.held, true);
+    this.lineStart = true;
+    this.line = "";
+    this.inFence = false;
+    return out;
+  }
+
+  private run(buf: string, final: boolean): SteerNoteOutput {
+    this.held = "";
+    const notes: SteerNote[] = [];
+    let text = "";
+    let i = 0;
+    while (i < buf.length) {
+      if (this.lineStart && !this.inFence && buf[i] === "[") {
+        const match = this.match(buf.slice(i), final);
+        if (match === "partial") {
+          this.held = buf.slice(i);
+          break;
+        }
+        if (match) {
+          notes.push(match.note);
+          i += match.length;
+          continue;
+        }
+      }
+      const ch = buf[i];
+      text += ch;
+      if (ch === "\n") {
+        if (this.line.trimStart().startsWith("```")) this.inFence = !this.inFence;
+        this.line = "";
+        this.lineStart = true;
+      } else {
+        this.line += ch;
+        this.lineStart = false;
+      }
+      i++;
+    }
+    return { text, notes };
+  }
+
+  /** The note at the start of `rest`, `"partial"` while more text may complete it, or null. */
+  private match(
+    rest: string,
+    final: boolean,
+  ): { note: SteerNote; length: number } | "partial" | null {
+    if (rest.length < MARK.length) return !final && MARK.startsWith(rest) ? "partial" : null;
+    if (!rest.startsWith(MARK)) return null;
+    const after = rest.slice(MARK.length);
+    const id = ID.exec(after);
+    if (!id) return !final && ID_SO_FAR.test(after) ? "partial" : null;
+    if (!this.isKnown(id[1])) return null;
+    const bodyStart = MARK.length + id[0].length;
+    const paragraphEnd = rest.indexOf("\n\n", bodyStart);
+    if (paragraphEnd === -1 && !final) return "partial";
+    const end = paragraphEnd === -1 ? rest.length : paragraphEnd;
+    const body = rest.slice(bodyStart, end).trimEnd();
+    if (!body.endsWith("]")) return null;
+    return {
+      note: { id: id[1], text: body.slice(0, -1).trim() },
+      length: paragraphEnd === -1 ? end : end + 2,
+    };
+  }
 }
 
 export const kiroExtension: AgentExtension = {
@@ -30,6 +143,20 @@ export const kiroExtension: AgentExtension = {
       true;
     /** The last message of each ACP session, which a fork just before the next prompt keeps. */
     const lastMessage = new Map<string, string>();
+    /** §8: the ids of steers Kiro queued, as Kiro reports them (`steer-<id>`). */
+    const queuedSteers = new Set<string>();
+    /** Per ACP session, the filter that takes steer notes out of the streamed reply. */
+    const noteFilters = new Map<string, SteerNoteFilter>();
+
+    /** Reply text and steer notes from one filter step, as events. */
+    function noteEvents(out: SteerNoteOutput): AgentEvent[] {
+      return [
+        ...(out.text ? [{ type: "agent_message_delta", text: out.text } as const] : []),
+        ...out.notes.map(
+          (note) => ({ type: "steer_note", id: steerId(note.id), text: note.text }) as const,
+        ),
+      ];
+    }
 
     const hooks: AgentHooks = {
       // §3 session/new: client steering documents join the system prompt, so the instructions
@@ -52,8 +179,21 @@ export const kiroExtension: AgentExtension = {
       // §3 session/load: `noReplay` skips the replay, `requireExisting` refuses an unknown id.
       reopenMeta: { kiro: { noReplay: true, requireExisting: true } },
       sessionUpdate(acpSessionId, update) {
+        if (update.sessionUpdate === "agent_message_chunk") {
+          if (update.content.type !== "text") return undefined;
+          let filter = noteFilters.get(acpSessionId);
+          if (!filter) {
+            filter = new SteerNoteFilter((id) => queuedSteers.has(id));
+            noteFilters.set(acpSessionId, filter);
+          }
+          return noteEvents(filter.push(update.content.text));
+        }
         if (update.sessionUpdate !== "session_info_update") return undefined;
         return infoEvents(acpSessionId, kiroMeta(update._meta));
+      },
+      endAgentMessage(acpSessionId) {
+        const filter = noteFilters.get(acpSessionId);
+        return filter ? noteEvents(filter.end()) : [];
       },
       toolCall(meta) {
         // §5 tool calls: set when Approve for me let the call run without asking.
@@ -139,14 +279,15 @@ export const kiroExtension: AgentExtension = {
           ];
         }
         case "steering_queued":
+          if (typeof meta.messageId === "string") queuedSteers.add(meta.messageId);
           return [];
         case "steering_injected":
           return typeof meta.messageId === "string"
-            ? [{ type: "steer_status", ids: [meta.messageId], status: "delivered" }]
+            ? [{ type: "steer_status", ids: [steerId(meta.messageId)], status: "delivered" }]
             : [];
         case "steering_cleared": {
           const ids = Array.isArray(meta.messageIds)
-            ? meta.messageIds.filter((id): id is string => typeof id === "string")
+            ? meta.messageIds.filter((id): id is string => typeof id === "string").map(steerId)
             : [];
           return ids.length > 0 ? [{ type: "steer_status", ids, status: "dropped" }] : [];
         }

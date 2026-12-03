@@ -52,7 +52,18 @@ export type AgentEvent =
   /** The agent reported delivery or discard of specific steered messages (by steer id). */
   | { type: "steer_status"; ids: string[]; status: "delivered" | "dropped" }
   /** Snapshot of how many steered messages remain buffered in the agent's queue. */
-  | { type: "steer_queue"; remaining: number };
+  | { type: "steer_queue"; remaining: number }
+  /** The agent's own note on how it handled a steered message (by steer id). */
+  | { type: "steer_note"; id: string; text: string };
+
+/** `session/update` kinds that end the reply block before them. */
+const TURN_CONTENT = new Set<acp.SessionUpdate["sessionUpdate"]>([
+  "user_message_chunk",
+  "agent_thought_chunk",
+  "tool_call",
+  "tool_call_update",
+  "plan",
+]);
 
 /**
  * Where `session/fork` cuts an ACP session: at `cursorId`, or the whole session without one.
@@ -283,6 +294,11 @@ export async function connectAcpAgent(
       if (retiredSessionIds.has(params.sessionId) || params.sessionId === replayingSessionId)
         return;
       const { update } = params;
+      if (TURN_CONTENT.has(update.sessionUpdate)) {
+        for (const event of hooks.endAgentMessage?.(params.sessionId) ?? []) {
+          callbacks.onEvent(event);
+        }
+      }
       const extended = hooks.sessionUpdate?.(params.sessionId, update);
       if (extended) {
         for (const event of extended) callbacks.onEvent(event);
@@ -707,6 +723,9 @@ class AcpV1Adapter implements AgentAdapter {
     this.inFlightPrompts = Math.max(0, this.inFlightPrompts - 1);
     if (this.inFlightPrompts === 0) {
       this.cancelling = false;
+      for (const event of this.hooks.endAgentMessage?.(sessionId) ?? []) {
+        this.callbacks.onEvent(event);
+      }
       this.callbacks.onTurnState("idle");
     }
   }

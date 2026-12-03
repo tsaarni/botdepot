@@ -541,6 +541,11 @@ const TurnView = memo(function TurnView({
               {prompt.text}
             </div>
           </div>
+          {prompt.steerNote && (
+            <p title="The agent's note on this message" {...styled("steer-note", styles.steerNote)}>
+              {prompt.steerNote}
+            </p>
+          )}
           <MessageMeta ts={prompt.timestamp} text={prompt.text} align="end" />
         </article>
       )}
@@ -721,6 +726,18 @@ const styles = stylex.create({
     color: theme.textMuted,
     fontSize: fontSize.xs,
     lineHeight: lineHeight.normal,
+  },
+  /** The agent's note on a steered message, quiet under its bubble. */
+  steerNote: {
+    alignSelf: "flex-end",
+    maxWidth: `min(85%, ${sizes.textWidth})`,
+    marginBlock: 0,
+    paddingTop: space.xs,
+    paddingInline: space.md,
+    color: theme.textMuted,
+    fontSize: fontSize.xs,
+    lineHeight: lineHeight.normal,
+    overflowWrap: "break-word",
   },
   /** A neutral bubble: position, not color, tells it apart from agent output. */
   userBubble: {

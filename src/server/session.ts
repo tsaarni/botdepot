@@ -965,14 +965,29 @@ export class Session {
     void this.flushActiveBlocks();
     const updated: TimelineItem = { ...item, steered: status };
     this.upsertItem(updated);
+    this.logUserMessage(updated);
+  }
+
+  /** Attach the agent's note on how it handled the steered message `itemId`. */
+  private setSteerNote(itemId: string, note: string): void {
+    const item = this.items.find((i) => i.id === itemId);
+    if (item?.kind !== "user_message" || !item.steered) return;
+    const updated: TimelineItem = { ...item, steerNote: note };
+    this.upsertItem(updated);
+    // A pending steer is logged, note included, once it settles.
+    if (updated.steered !== "pending") this.logUserMessage(updated);
+  }
+
+  private logUserMessage(item: Extract<TimelineItem, { kind: "user_message" }>): void {
     this.logRecord({
       type: "user_message",
-      id: updated.id,
-      text: updated.text,
-      ...(updated.attachments?.length ? { attachments: updated.attachments } : {}),
-      ...(updated.references?.length ? { references: updated.references } : {}),
-      ts: updated.timestamp,
-      steered: status,
+      id: item.id,
+      text: item.text,
+      ...(item.attachments?.length ? { attachments: item.attachments } : {}),
+      ...(item.references?.length ? { references: item.references } : {}),
+      ts: item.timestamp,
+      ...(item.steered ? { steered: item.steered } : {}),
+      ...(item.steerNote ? { steerNote: item.steerNote } : {}),
     });
   }
 
@@ -1174,6 +1189,7 @@ export class Session {
             ...(item.attachments?.length ? { attachments: item.attachments } : {}),
             ts: item.timestamp,
             ...(item.steered ? { steered: item.steered } : {}),
+            ...(item.steerNote ? { steerNote: item.steerNote } : {}),
           });
           const rewind = this.rewindPoints.get(item.id);
           if (rewind) records.push({ type: "rewind_point", itemId: item.id, point: rewind, ts });
@@ -1454,6 +1470,10 @@ export class Session {
             this.earlySteerStatus.set(id, event.status);
           }
         }
+        return;
+      }
+      case "steer_note": {
+        this.setSteerNote(event.id, event.text);
         return;
       }
       case "steer_queue": {
