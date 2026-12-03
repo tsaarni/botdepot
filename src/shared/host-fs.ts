@@ -16,10 +16,11 @@ import type {
 
 export const DEFAULT_MAX_READ_BYTES = 10 * 1024 * 1024; // 10 MiB
 
-/** Expand `file://`, `~/`, and relative paths using this host's `cwd` and `homedir`. */
+/** Expand `file://`, `~/`, and relative paths against `cwd` and `home` (this host's by default). */
 export function resolveHostPath(
   rawPath: string,
   cwd: string,
+  home = os.homedir(),
 ): { resolvedPath: string; displayPath: string } {
   let target = rawPath.trim();
   if (target.startsWith("file://")) {
@@ -29,7 +30,6 @@ export function resolveHostPath(
       target = decodeURIComponent(target.slice("file://".length));
     }
   }
-  const home = os.homedir();
   if (target === "~") {
     target = home;
   } else if (target.startsWith("~/")) {

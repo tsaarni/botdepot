@@ -93,6 +93,8 @@ export interface PermissionRequest {
   title: string;
   kind?: string;
   rawInput?: unknown;
+  /** The shell command the request would run, read by the server from the agent's input. */
+  command?: string;
   options: PermissionOption[];
   /** Where an `allow_always` or `reject_always` answer can be remembered; the first is the default. */
   scopes?: PermissionScope[];
@@ -208,12 +210,37 @@ export interface ToolCallState {
   status: string;
   rawInput?: unknown;
   rawOutput?: unknown;
+  /** The shell command the call runs, read by the server from the agent's input. */
+  command?: string;
+  /** What a `search` call looks for, read by the agent's extension from its input. */
+  search?: ToolCallSearch;
   content?: ToolCallContentItem[];
   locations?: ToolCallLocation[];
   /** The agent's own reviewer approved the call instead of asking the user. */
   autoApproved?: true;
   startedAt?: number;
   completedAt?: number;
+  /** The file or directory the call touches, added by the server for the UI and never logged. */
+  target?: ToolCallTarget;
+}
+
+/** The text or pattern a search looks for, and the files it looks in. */
+export interface ToolCallSearch {
+  query: string;
+  /** A glob or path the search is limited to, such as `**\/*.ts`. */
+  scope?: string;
+}
+
+/** The first file a tool call names in its `locations` or diffs. */
+export interface ToolCallTarget {
+  /** Absolute path on the session's host. */
+  path: string;
+  /** Relative to the session's directory, or `~/…` under the host's home directory. */
+  displayPath: string;
+  /** 1-based line, given only when the call names a single location. */
+  line?: number;
+  /** How many other distinct files the call names. */
+  more: number;
 }
 
 export interface PlanEntry {

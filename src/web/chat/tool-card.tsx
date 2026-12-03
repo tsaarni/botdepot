@@ -18,7 +18,7 @@ import {
   space,
   theme,
 } from "../style/theme.stylex.ts";
-import { commandOf, formatDuration, toolDisplayTitle } from "../turns.ts";
+import { formatDuration, toolDisplayTitle, toolSubject } from "../turns.ts";
 
 export const ToolCard = memo(function ToolCard({ toolCall }: { toolCall: ToolCallState }) {
   const viewer = useFileViewer();
@@ -42,12 +42,13 @@ export const ToolCard = memo(function ToolCard({ toolCall }: { toolCall: ToolCal
 
   const displayTitle = toolDisplayTitle(toolCall);
   const showRawTitle = displayTitle !== toolCall.title;
+  const subject = toolSubject(toolCall);
   const kindIcon = toolKindIcon(toolCall.kind);
   const hasContent = Boolean(toolCall.content && toolCall.content.length > 0);
   const hasLocations = Boolean(toolCall.locations && toolCall.locations.length > 0);
   const hasRaw = toolCall.rawInput !== undefined || toolCall.rawOutput !== undefined;
   const hasDetails = hasContent || hasLocations || hasRaw;
-  const commandText = toolCall.kind === "execute" ? commandOf(toolCall.rawInput) : undefined;
+  const commandText = toolCall.kind === "execute" ? toolCall.command : undefined;
   const status = toolStatus(toolCall.status);
 
   return (
@@ -62,7 +63,17 @@ export const ToolCard = memo(function ToolCard({ toolCall }: { toolCall: ToolCal
             <span aria-hidden="true" {...stylex.props(styles.kindIcon)}>
               <AppIcon name={kindIcon} />
             </span>
-            <span {...stylex.props(styles.title)}>{displayTitle}</span>
+            <span title={displayTitle} {...stylex.props(styles.title)}>
+              {displayTitle}
+            </span>
+            {subject && (
+              <span
+                title={subject.tooltip}
+                {...stylex.props(styles.rawTitle, styles.subject, subject.isPath && styles.path)}
+              >
+                <bdi>{subject.text}</bdi>
+              </span>
+            )}
             {showRawTitle && <span {...stylex.props(styles.rawTitle)}>{toolCall.title}</span>}
             <span {...stylex.props(styles.trailing)}>
               {toolCall.autoApproved && (
@@ -367,6 +378,15 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
     minWidth: 0,
+  },
+  /** Shrinks before the title does, so a long command never hides the agent's description. */
+  subject: {
+    flexShrink: 1000,
+  },
+  /** Right-to-left so a long path loses its start, not the file name; `<bdi>` keeps it in order. */
+  path: {
+    direction: "rtl",
+    textAlign: "left",
   },
   trailing: {
     display: "inline-flex",

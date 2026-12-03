@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { TimelineItem, ToolCallState } from "../../../src/protocol/ws-ui.ts";
 import {
-  commandOf,
   formatRelative,
   formatToolGroupSummary,
   groupStepEntries,
@@ -17,6 +16,7 @@ import {
   type Turn,
   toolCallsElapsedMs,
   toolDisplayTitle,
+  toolSubject,
   turnDurationMs,
 } from "../../../src/web/turns.ts";
 
@@ -132,6 +132,34 @@ describe("groupTimelineIntoTurns", () => {
       }),
       "Diagram guide lookup",
     );
+  });
+
+  it("names what a call works on unless the title already holds it", () => {
+    const text = (tc: ToolCallState) => toolSubject(tc)?.text;
+    const target = { path: "/p/src/a.ts", displayPath: "src/a.ts", line: 4, more: 0 };
+    const read = { toolCallId: "1", title: "Read File", status: "completed", target };
+    assert.deepEqual(toolSubject(read), {
+      text: "src/a.ts:4",
+      tooltip: "/p/src/a.ts",
+      isPath: true,
+    });
+    assert.equal(text({ ...read, target: { ...target, line: undefined, more: 2 } }), "src/a.ts +2");
+    assert.equal(text({ ...read, title: "Read src/a.ts" }), undefined);
+    assert.equal(text({ ...read, target: undefined }), undefined);
+
+    const run = { toolCallId: "2", title: "Run Command", kind: "execute", status: "completed" };
+    assert.equal(text({ ...run, command: "git status\ngit log" }), "git status");
+    assert.equal(text({ ...run, command: 'cd "~/a b" && grep -n x pom.xml' }), "grep -n x pom.xml");
+    assert.equal(text({ ...run, command: "cd ~/work" }), "cd ~/work");
+    assert.equal(text({ ...run, title: "ls -la", command: "ls -la" }), undefined);
+    assert.equal(text({ ...run, kind: "other", command: "ls" }), undefined);
+
+    const grep = { toolCallId: "3", title: "Grep Search", kind: "search", status: "completed" };
+    assert.equal(
+      text({ ...grep, search: { query: "foo|bar", scope: "**/*.ts" } }),
+      "foo|bar in **/*.ts",
+    );
+    assert.equal(text({ ...grep, search: { query: "foo" } }), "foo");
   });
 });
 
@@ -299,21 +327,6 @@ describe("stabilizeTurns", () => {
     assert.equal(secondPass.length, 2);
     assert.equal(secondPass[0], firstPass[0]);
     assert.equal(secondPass[1]?.isActive, true);
-  });
-});
-
-describe("commandOf", () => {
-  it("reads the command field that agents use for shell tools", () => {
-    assert.equal(commandOf({ command: " git status " }), "git status");
-    assert.equal(commandOf({ CommandLine: "ls -la" }), "ls -la");
-    assert.equal(commandOf({ cmd: "pwd" }), "pwd");
-  });
-
-  it("returns undefined without a command", () => {
-    assert.equal(commandOf(undefined), undefined);
-    assert.equal(commandOf("echo hi"), undefined);
-    assert.equal(commandOf({ path: "a.ts" }), undefined);
-    assert.equal(commandOf({ command: "  " }), undefined);
   });
 });
 

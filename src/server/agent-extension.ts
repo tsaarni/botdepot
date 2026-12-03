@@ -44,6 +44,9 @@ export interface AgentExtension {
 /** A session lifecycle request, which can carry the agent instructions. */
 export type LifecycleRequest = "new" | "load" | "resume" | "fork";
 
+/** The fields of a `tool_call` or `tool_call_update` an extension may read. */
+export type ToolCallUpdateFields = Pick<acp.ToolCallUpdate, "kind" | "rawInput" | "_meta">;
+
 /**
  * What an extension changes. Every hook is optional; standard ACP handling applies where a hook is
  * absent or returns `undefined`.
@@ -88,8 +91,8 @@ export interface AgentHooks {
    * reply block ends: before other turn content (thoughts, tool calls) and when the turn ends.
    */
   endAgentMessage?(acpSessionId: string): AgentEvent[];
-  /** Fields read from a `tool_call` or `tool_call_update` `_meta`. */
-  toolCall?(meta: unknown): Partial<ToolCallState>;
+  /** Fields read from a `tool_call` or `tool_call_update`, such as its `_meta` or `rawInput`. */
+  toolCall?(update: ToolCallUpdateFields): Partial<ToolCallState>;
   /** Fields read from a `session/request_permission` request. */
   permissionPrompt?(params: acp.RequestPermissionRequest): Partial<AgentPermissionPrompt>;
   /** `_meta` for the permission response that carries `decision`. */

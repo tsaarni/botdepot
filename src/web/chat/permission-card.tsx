@@ -9,7 +9,6 @@ import { Radio } from "../controls/radio.tsx";
 import { Breakout } from "../prose/breakout.tsx";
 import { styled } from "../style/styled.ts";
 import { fontSize, fontWeight, lineHeight, radius, space, theme } from "../style/theme.stylex.ts";
-import { commandOf } from "../turns.ts";
 
 export interface PermissionCardProps {
   request: PermissionRequest;
@@ -34,7 +33,7 @@ export const PermissionCard = memo(function PermissionCard({
   count,
   onRespond,
 }: PermissionCardProps) {
-  const command = commandOf(request.rawInput);
+  const command = request.command;
   const primary = primaryOption(request.options);
   const reject = rejectOption(request.options);
   const scopes = request.options.some(isAlways) ? (request.scopes ?? []) : [];

@@ -234,15 +234,49 @@ export function toolDisplayTitle(toolCall: ToolCallState): string {
   return toolCall.title;
 }
 
-/** The shell command in a tool call's or permission request's raw input, if it has one. */
-export function commandOf(rawInput: unknown): string | undefined {
-  if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) return undefined;
-  const fields = rawInput as Record<string, unknown>;
-  for (const key of ["command", "CommandLine", "cmd"]) {
-    const value = fields[key];
-    if (typeof value === "string" && value.trim()) return value.trim();
+/** What a tool call works on, shown beside its title in muted mono text. */
+export interface ToolSubject {
+  text: string;
+  /** The full value, for the tooltip. */
+  tooltip: string;
+  /** A path, trimmed from its start so the file name stays visible. */
+  isPath: boolean;
+}
+
+/** A leading `cd <dir> &&` or `cd <dir>;`, which agents put before most commands. */
+const LEADING_CD = /^cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*(?:&&|;)\s*/;
+
+/** The first line of a command, without a leading `cd`, so the line starts with what it runs. */
+function commandLine(command: string | undefined): string {
+  const first = command?.split("\n", 1)[0]?.trim() ?? "";
+  return first.replace(LEADING_CD, "") || first;
+}
+
+/**
+ * What a tool call works on: the first line of an `execute` call's command, a search's query and
+ * scope, or the file it touches, as in `src/a.ts:12` or `src/a.ts +2`. `undefined` when the call
+ * names none or the title already holds it (agy titles a command with its command line).
+ */
+export function toolSubject(toolCall: ToolCallState): ToolSubject | undefined {
+  const titles = [toolCall.title, toolDisplayTitle(toolCall)];
+  const inTitle = (s: string) => titles.some((t) => t.includes(s));
+  const line = toolCall.kind === "execute" ? commandLine(toolCall.command) : "";
+  if (line && toolCall.command) {
+    return inTitle(line) ? undefined : { text: line, tooltip: toolCall.command, isPath: false };
   }
-  return undefined;
+  const search = toolCall.search;
+  if (search) {
+    if (inTitle(search.query)) return undefined;
+    const text = search.scope ? `${search.query} in ${search.scope}` : search.query;
+    return { text, tooltip: text, isPath: false };
+  }
+  const target = toolCall.target;
+  if (!target) return undefined;
+  const fileName = target.displayPath.split(/[\\/]/).pop() || target.displayPath;
+  if (inTitle(fileName)) return undefined;
+  const at = target.line !== undefined ? `:${target.line}` : "";
+  const more = target.more > 0 ? ` +${target.more}` : "";
+  return { text: `${target.displayPath}${at}${more}`, tooltip: target.path, isPath: true };
 }
 
 /** How long ago a time was, in words: "just now", "4m ago", "2h ago", "3d ago". */

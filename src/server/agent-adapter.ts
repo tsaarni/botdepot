@@ -83,6 +83,7 @@ export interface AgentPermissionPrompt {
   title: string;
   kind?: string;
   rawInput?: unknown;
+  command?: string;
   options: PermissionOption[];
   /** Where an "always" answer can be remembered, when the agent lets the user choose. */
   scopes?: PermissionScope[];
@@ -317,6 +318,7 @@ export async function connectAcpAgent(
         title: permissionTitle(params.toolCall?.title, params.toolCall?.rawInput),
         kind: params.toolCall?.kind ?? undefined,
         rawInput: params.toolCall?.rawInput,
+        ...commandField(params.toolCall?.rawInput),
         options: (params.options ?? []).map((o) => ({
           optionId: o.optionId,
           name: o.name,
@@ -827,9 +829,10 @@ function normalizeSessionUpdate(update: acp.SessionUpdate, hooks: AgentHooks): A
           status: update.status ?? "pending",
           rawInput: update.rawInput,
           rawOutput: update.rawOutput,
+          ...commandField(update.rawInput),
           content: normalizeToolCallContent(update.content),
           locations: update.locations?.map((l) => ({ path: l.path, line: l.line ?? undefined })),
-          ...hooks.toolCall?.(update._meta),
+          ...hooks.toolCall?.(update),
         },
       };
     case "tool_call_update":
@@ -842,7 +845,9 @@ function normalizeSessionUpdate(update: acp.SessionUpdate, hooks: AgentHooks): A
           ...(update.status !== undefined && update.status !== null
             ? { status: update.status }
             : {}),
-          ...(update.rawInput !== undefined ? { rawInput: update.rawInput } : {}),
+          ...(update.rawInput !== undefined
+            ? { rawInput: update.rawInput, ...commandField(update.rawInput) }
+            : {}),
           ...(update.rawOutput !== undefined ? { rawOutput: update.rawOutput } : {}),
           ...(update.content !== undefined
             ? { content: normalizeToolCallContent(update.content) }
@@ -855,7 +860,7 @@ function normalizeSessionUpdate(update: acp.SessionUpdate, hooks: AgentHooks): A
                 })),
               }
             : {}),
-          ...hooks.toolCall?.(update._meta),
+          ...hooks.toolCall?.(update),
         },
       };
     case "plan":
@@ -1225,6 +1230,19 @@ export function normalizeElicitationRequest(
 
 function nonEmptyString(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+/**
+ * The shell command in a tool's raw input, as `{ command }`. ACP has no command field; agents
+ * name it `command` (Kiro, Claude Code, Pi), `CommandLine` (agy), or `cmd`.
+ */
+export function commandField(rawInput: unknown): { command?: string } {
+  const input = record(rawInput);
+  for (const value of [input?.command, input?.CommandLine, input?.cmd]) {
+    const command = typeof value === "string" ? value.trim() : "";
+    if (command) return { command };
+  }
+  return {};
 }
 
 /** Include an MCP server name from `rawInput` in the permission title when the agent omitted it. */

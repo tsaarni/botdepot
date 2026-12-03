@@ -2,9 +2,14 @@
  * The Kiro CLI (V3 engine) extension: Approve for me, rewind by message id, context and credit
  * usage, remembered permission scopes, compaction, and steer notes. See `docs/acp-capabilities-kiro.md`.
  */
-import type { PermissionScope } from "../protocol/ws-ui.ts";
+import type { PermissionScope, ToolCallState } from "../protocol/ws-ui.ts";
 import type { AgentEvent } from "./agent-adapter.ts";
-import { type AgentExtension, type AgentHooks, record } from "./agent-extension.ts";
+import {
+  type AgentExtension,
+  type AgentHooks,
+  record,
+  type ToolCallUpdateFields,
+} from "./agent-extension.ts";
 
 /** The places Kiro can remember an "always" answer that BotDepot offers. */
 const SCOPES: readonly PermissionScope[] = ["session", "workspace", "user"];
@@ -12,6 +17,30 @@ const SCOPES: readonly PermissionScope[] = ["session", "workspace", "user"];
 /** The `kiro` object of a `_meta` field. */
 function kiroMeta(meta: unknown): Record<string, unknown> | undefined {
   return record(record(meta)?.kiro);
+}
+
+/** A non-empty string after trimming, else undefined. */
+function nonEmpty(value: unknown): string | undefined {
+  const s = typeof value === "string" ? value.trim() : "";
+  return s || undefined;
+}
+
+/**
+ * What Kiro's built-in search tools work on, which ACP leaves in `rawInput` (seen in session logs):
+ * Grep Search `{ query, includePattern?, excludePattern?, caseSensitive? }`, File Search
+ * `{ query }`, and List Directory `{ path, depth? }`. A listed directory becomes a standard
+ * location, so it shows and opens like a read file.
+ */
+function searchInput(update: ToolCallUpdateFields): Partial<ToolCallState> {
+  if (update.kind && update.kind !== "search") return {};
+  const input = record(update.rawInput);
+  const query = nonEmpty(input?.query);
+  if (query) {
+    const scope = nonEmpty(input?.includePattern);
+    return { search: { query, ...(scope ? { scope } : {}) } };
+  }
+  const dir = nonEmpty(input?.path);
+  return dir && "depth" in (input ?? {}) ? { locations: [{ path: dir }] } : {};
 }
 
 /**
@@ -195,9 +224,14 @@ export const kiroExtension: AgentExtension = {
         const filter = noteFilters.get(acpSessionId);
         return filter ? noteEvents(filter.end()) : [];
       },
-      toolCall(meta) {
-        // §5 tool calls: set when Approve for me let the call run without asking.
-        return kiroMeta(meta)?.trustClassifierApproved === true ? { autoApproved: true } : {};
+      toolCall(update) {
+        return {
+          ...searchInput(update),
+          // §5 tool calls: set when Approve for me let the call run without asking.
+          ...(kiroMeta(update._meta)?.trustClassifierApproved === true
+            ? { autoApproved: true as const }
+            : {}),
+        };
       },
       permissionPrompt(params) {
         const meta = kiroMeta(params._meta);
@@ -205,10 +239,10 @@ export const kiroExtension: AgentExtension = {
         const offered = Array.isArray(consent?.scopes) ? consent.scopes : [];
         const scopes = SCOPES.filter((s) => offered.includes(s));
         // The request's tool call carries the command only as its title.
-        const command = typeof meta?.command === "string" ? meta.command : undefined;
+        const command = typeof meta?.command === "string" ? meta.command.trim() : "";
         return {
           ...(scopes.length > 0 ? { scopes } : {}),
-          ...(params.toolCall?.rawInput === undefined && command ? { rawInput: { command } } : {}),
+          ...(params.toolCall?.rawInput === undefined && command ? { command } : {}),
         };
       },
       permissionResponseMeta(decision) {

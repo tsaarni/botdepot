@@ -135,10 +135,30 @@ describe("kiroExtension", () => {
 
   it("marks tool calls Approve for me let through", () => {
     const hooks = open();
-    assert.deepEqual(hooks.toolCall?.({ kiro: { trustClassifierApproved: true } }), {
+    assert.deepEqual(hooks.toolCall?.({ _meta: { kiro: { trustClassifierApproved: true } } }), {
       autoApproved: true,
     });
-    assert.deepEqual(hooks.toolCall?.({ kiro: { toolOrigin: "default" } }), {});
+    assert.deepEqual(hooks.toolCall?.({ _meta: { kiro: { toolOrigin: "default" } } }), {});
+  });
+
+  it("reads what the built-in search tools look for", () => {
+    const hooks = open();
+    const call = (kind: acp.ToolKind | undefined, rawInput: unknown) =>
+      hooks.toolCall?.({ kind, rawInput });
+    assert.deepEqual(
+      call("search", { query: "a|b", includePattern: "**/*.ts", excludePattern: "x" }),
+      {
+        search: { query: "a|b", scope: "**/*.ts" },
+      },
+    );
+    assert.deepEqual(call(undefined, { query: "pom.xml", explanation: "e" }), {
+      search: { query: "pom.xml" },
+    });
+    assert.deepEqual(call("search", { path: "/w/src", depth: 2 }), {
+      locations: [{ path: "/w/src" }],
+    });
+    assert.deepEqual(call("read", { path: "/w/a.ts", offset: null, limit: null }), {});
+    assert.deepEqual(call("other", { query: "weather" }), {});
   });
 
   it("offers the consent scopes and the command of a permission request, and sends the chosen scope", () => {
@@ -159,7 +179,7 @@ describe("kiroExtension", () => {
     } as unknown as acp.RequestPermissionRequest;
     assert.deepEqual(hooks.permissionPrompt?.(params), {
       scopes: ["session", "workspace", "user"],
-      rawInput: { command: "touch a.txt" },
+      command: "touch a.txt",
     });
     assert.deepEqual(
       hooks.permissionResponseMeta?.({

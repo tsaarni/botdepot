@@ -68,6 +68,7 @@ import {
   writeArtifact,
   writeArtifactData,
 } from "./store.ts";
+import { toolCallTarget } from "./tool-call-target.ts";
 
 /** Largest file an agent may submit as an artifact. */
 const MAX_ARTIFACT_FILE_BYTES = 10 * 1024 * 1024;
@@ -403,7 +404,7 @@ export class Session {
   data(): SessionData {
     return {
       ...this.info(),
-      items: this.items,
+      items: this.items.map((item) => this.uiItem(item)),
       artifacts: this.listArtifacts(),
       configOptions: this.configOptions,
       configDefaults: this.configDefaults(),
@@ -1393,6 +1394,7 @@ export class Session {
       title: req.title,
       kind: req.kind,
       rawInput: req.rawInput,
+      ...(req.command ? { command: req.command } : {}),
       options: req.options,
       ...(req.scopes?.length ? { scopes: req.scopes } : {}),
     };
@@ -1526,6 +1528,10 @@ export class Session {
         const prev = this.toolCalls.get(u.toolCallId);
         const now = Date.now();
         const nextStatus = u.status ?? prev?.status ?? "in_progress";
+        // A command follows the raw input it is read from; a search keeps its last value when an
+        // update does not repeat it.
+        const command = u.rawInput !== undefined ? u.command : prev?.command;
+        const search = u.search ?? prev?.search;
         const merged = compactToolOutput({
           toolCallId: u.toolCallId,
           title: u.title ?? prev?.title ?? "Tool call",
@@ -1533,6 +1539,8 @@ export class Session {
           status: nextStatus,
           rawInput: u.rawInput !== undefined ? u.rawInput : prev?.rawInput,
           rawOutput: u.rawOutput !== undefined ? u.rawOutput : prev?.rawOutput,
+          ...(command ? { command } : {}),
+          ...(search ? { search } : {}),
           content: u.content !== undefined ? u.content : prev?.content,
           locations: u.locations !== undefined ? u.locations : prev?.locations,
           ...((u.autoApproved ?? prev?.autoApproved) ? { autoApproved: true as const } : {}),
@@ -1788,7 +1796,7 @@ export class Session {
     this.emit({
       type: "timeline.upsert",
       sessionId: this.id,
-      item,
+      item: this.uiItem(item),
       ...(beforeIdx >= 0 ? { beforeId } : {}),
     });
   }
@@ -1801,7 +1809,14 @@ export class Session {
     }
     this.items[idx] = item;
     this.updatedAt = Date.now();
-    this.emit({ type: "timeline.upsert", sessionId: this.id, item });
+    this.emit({ type: "timeline.upsert", sessionId: this.id, item: this.uiItem(item) });
+  }
+
+  /** A timeline item as sent to the UI: tool calls gain their `target`, which is not logged. */
+  private uiItem(item: TimelineItem): TimelineItem {
+    if (item.kind !== "tool_call") return item;
+    const target = toolCallTarget(item.toolCall, this.cwd, this.homeDir);
+    return target ? { ...item, toolCall: { ...item.toolCall, target } } : item;
   }
 
   private pushNotice(severity: NoticeSeverity, message: string): void {

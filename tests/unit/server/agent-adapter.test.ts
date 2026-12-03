@@ -10,6 +10,7 @@ import {
   type AgentElicitationPrompt,
   type AgentEvent,
   type AgentPermissionPrompt,
+  commandField,
   connectAcpAgent,
   permissionTitle,
 } from "../../../src/server/agent-adapter.ts";
@@ -185,7 +186,8 @@ describe("connectAcpAgent with Kiro", () => {
     assert.deepEqual(seen.prompts, ["first", "second"]);
 
     assert.deepEqual(prompts[0].scopes, ["session", "workspace", "user"]);
-    assert.deepEqual(prompts[0].rawInput, { command: "touch a.txt" });
+    assert.equal(prompts[0].rawInput, undefined);
+    assert.equal(prompts[0].command, "touch a.txt");
     assert.deepEqual(seen.permission, {
       outcome: { outcome: "selected", optionId: "always-accept" },
       _meta: { kiro: { consent: { scope: "workspace" } } },
@@ -581,6 +583,16 @@ describe("connectAcpAgent elicitation", () => {
     assert.deepEqual(urlRes, { action: "accept" });
     assert.deepEqual(completed, ["e-1"]);
     adapter.close();
+  });
+});
+
+describe("commandField", () => {
+  it("reads the command under the key each agent uses", () => {
+    assert.deepEqual(commandField({ command: " git status " }), { command: "git status" });
+    assert.deepEqual(commandField({ CommandLine: "ls -la" }), { command: "ls -la" });
+    assert.deepEqual(commandField({ cmd: "pwd" }), { command: "pwd" });
+    assert.deepEqual(commandField({ command: "  " }), {});
+    assert.deepEqual(commandField("echo hi"), {});
   });
 });
 
