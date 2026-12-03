@@ -63,6 +63,9 @@ function isEditableTarget(target: EventTarget | null): boolean {
   );
 }
 
+/** Keys that edit or send a waiting draft when focus is on the page itself. */
+const EDIT_KEYS = new Set(["Backspace", "Delete", "Enter"]);
+
 export function Dock({ dockRef, children }: DockProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -211,8 +214,7 @@ export function Dock({ dockRef, children }: DockProps) {
         e.ctrlKey ||
         e.metaKey ||
         e.altKey ||
-        e.key.length !== 1 ||
-        e.key === " " ||
+        e.isComposing ||
         isEditableTarget(e.target) ||
         (e.target instanceof Element && e.target.closest("form")) ||
         document.querySelector(
@@ -221,7 +223,30 @@ export function Dock({ dockRef, children }: DockProps) {
       ) {
         return;
       }
-      rootRef.current?.querySelector<HTMLElement>("textarea:not(:disabled)")?.focus();
+      const prompt = rootRef.current?.querySelector<HTMLTextAreaElement>("textarea:not(:disabled)");
+      if (!prompt) return;
+      // Typing on the page writes in the prompt; with focus back on the page, Backspace edits
+      // the waiting draft and Enter sends it.
+      if (e.key.length === 1 && e.key !== " ") {
+        prompt.focus();
+        return;
+      }
+      // With a draft waiting and focus on the page rather than a control, Backspace and Delete
+      // edit the draft and Enter sends it, as they would in the prompt.
+      if (
+        !EDIT_KEYS.has(e.key) ||
+        e.shiftKey ||
+        prompt.value === "" ||
+        e.target !== document.body
+      ) {
+        return;
+      }
+      if (e.key === "Enter") {
+        e.preventDefault();
+        rootRef.current?.querySelector<HTMLButtonElement>(".send-button:not(:disabled)")?.click();
+        return;
+      }
+      prompt.focus();
     }
 
     // A finished click elsewhere on the page minimizes the expanded dock; a draft stays in the bar. Minimizing on the

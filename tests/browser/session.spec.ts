@@ -37,8 +37,15 @@ test("streams mock replies, folds work trace, and handles permissions", async ({
     await expect(page.getByText("Mock Agent").first()).toBeVisible();
 
     const composer = page.getByPlaceholder(/Message the agent/i);
-    await composer.fill("hello world");
-    await composer.press("Enter");
+    // Typing on the page writes in the prompt; after a click on the page, Backspace still edits
+    // the draft and Enter sends it.
+    await page.keyboard.type("hello worldx");
+    await expect(composer).toHaveValue("hello worldx");
+    await page.locator(".timeline-scroller").click({ position: { x: 4, y: 4 } });
+    await expect(composer).not.toBeFocused();
+    await page.keyboard.press("Backspace");
+    await expect(composer).toHaveValue("hello world");
+    await page.keyboard.press("Enter");
 
     await expect(page.getByText("Echo (instant)")).toBeVisible();
     await expect(page.getByText("hello world").last()).toBeVisible();
