@@ -73,7 +73,7 @@ The [turn rail](#ui:turn-rail) sits quietly in the timeline's right margin:
 The [Dock](#ui:dock) lies over the bottom of the timeline behind a compact single-line bar (always expanded on touch screens):
 
 - **Compact mode** — start typing anywhere outside a text field to focus the prompt and send without expanding the Dock. While a draft waits and focus is on the page, `Backspace` and `Delete` edit it and `Enter` sends it.
-- **Expanded mode** — click the [Composer](#ui:composer), press `⌘J` / `Ctrl+J`, or attach a reference to expand the full Dock. Press `Esc` in the prompt or click elsewhere on the page to minimize it again (your draft stays in the compact bar).
+- **Expanded mode** — click the [Composer](#ui:composer), press `⌘J` / `Ctrl+J`, or attach a reference to expand the full Dock. Click the chevron in the Composer's top-right corner or press `⌘J` / `Ctrl+J` to minimize it again (`Esc` only leaves the prompt); a click elsewhere on the page leaves it open (your draft stays in the compact bar when it minimizes).
 - **Composer features:**
   - Type `@` to autocomplete and mention workspace files.
   - Type `/` at the start of a prompt for slash commands (including `/compact` when the agent supports it).

@@ -16,7 +16,7 @@ Shortcuts adapt to the browser platform: `⌘` on macOS, `Ctrl` on Linux and Win
 | `Alt+Up` / `Alt+Down` | Step to the previous or next prompt in the [timeline](#ui:timeline) (outside text fields) |
 | `PageUp` / `PageDown` | Scroll the [timeline](#ui:timeline) by a page, also from the prompt |
 | Browser Back / Forward | Navigate between previously visited sessions, the Start screen, and Settings |
-| `Esc` | Close the Sessions drawer, File viewer, popovers, or minimize the Dock; with none of those open and focus outside text fields, stop the running turn |
+| `Esc` | Close the Sessions drawer, File viewer, or popovers; with none of those open and focus outside text fields, stop the running turn |
 | Any printable key (except Space) | Focus the [Composer](#ui:composer) directly when not in a text field or overlay (`Space` still scrolls the timeline) |
 
 ## Composer
@@ -29,7 +29,7 @@ Shortcuts adapt to the browser platform: `⌘` on macOS, `Ctrl` on Linux and Win
 | `Up` / `Down` | Cycle through prompt history (at the first/last line of the input) |
 | `@` | Open workspace file mention completion |
 | `/` | Open slash command completion (at the start of the prompt) |
-| `Esc` | Close completion menu, or minimize the expanded [Dock](#ui:dock) |
+| `Esc` | Close completion menu, or leave the prompt (a second `Esc` stops the running turn) |
 
 ## Readline Line Editing (in text fields)
 

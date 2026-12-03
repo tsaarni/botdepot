@@ -31,6 +31,7 @@ import { composerDrafts } from "../composer-drafts.ts";
 import { placeConfigOptions } from "../config-placement.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
+import { IconAction } from "../controls/icon-action.tsx";
 import { handleLineEditingKey } from "../line-editor.ts";
 import { continueList } from "../list-continuation.ts";
 import { htmlListToMarkdown } from "../paste-list.ts";
@@ -116,6 +117,8 @@ export interface ComposerProps {
   compact?: boolean;
   /** Expand from the minimized bar to the full composer. */
   onExpand?: () => void;
+  /** Minimize the full composer; shown as a Minimize button in its top-right corner. */
+  onMinimize?: () => void;
   onCancel: () => void;
   onSetConfig: (configId: string, value: string) => void;
   /** Pin (`value`) or clear (`null`) a saved default for this session's agent. */
@@ -129,6 +132,8 @@ const MENTION_LIMIT = 50;
 
 /** The modifier that, with Enter, steers: ⌘ on Apple platforms, Ctrl elsewhere. */
 const STEER_MODIFIER = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
+/** The Minimize button's name, with the shortcut that also minimizes the dock. */
+const MINIMIZE_LABEL = `Minimize (${STEER_MODIFIER === "⌘" ? "⌘J" : "Ctrl+J"})`;
 
 function syncTextareaHeight(el: HTMLTextAreaElement | null) {
   if (!el) return;
@@ -162,6 +167,7 @@ export const Composer = memo(function Composer({
   onDequeue,
   compact = false,
   onExpand,
+  onMinimize,
   onCancel,
   onSetConfig,
   onSetDefault,
@@ -504,6 +510,15 @@ export const Composer = memo(function Composer({
   }
 
   const menuLabel = trigger?.kind === "mention" ? "Files" : "Commands";
+  const minimizeButton =
+    !compact && onMinimize ? (
+      <IconAction
+        icon="down"
+        label={MINIMIZE_LABEL}
+        className="dock-minimize"
+        onClick={onMinimize}
+      />
+    ) : null;
 
   return (
     <footer data-ui-spot="composer" {...styled("composer", styles.wrap)}>
@@ -648,14 +663,19 @@ export const Composer = memo(function Composer({
                 </span>
               </button>
             ) : (
-              <ContinuePanel
-                failed={status === "error"}
-                awaitingAgent={awaitingAgent}
-                command={continueCommand}
-                displayCwd={displayCwd}
-                launchAgentName={launchAgentName}
-                onLaunch={onLaunchAgent}
-              />
+              <>
+                {minimizeButton && (
+                  <span {...stylex.props(styles.minimizeCorner)}>{minimizeButton}</span>
+                )}
+                <ContinuePanel
+                  failed={status === "error"}
+                  awaitingAgent={awaitingAgent}
+                  command={continueCommand}
+                  displayCwd={displayCwd}
+                  launchAgentName={launchAgentName}
+                  onLaunch={onLaunchAgent}
+                />
+              </>
             )
           ) : (
             <div {...stylex.props(styles.editor, compact && styles.editorCompact)}>
@@ -687,6 +707,7 @@ export const Composer = memo(function Composer({
                   onKeyDown={onKeyDown}
                   {...stylex.props(styles.textarea, compact && styles.textareaCompact)}
                 />
+                {minimizeButton && <span {...stylex.props(styles.minimize)}>{minimizeButton}</span>}
               </div>
 
               <div
@@ -979,13 +1000,28 @@ const styles = stylex.create({
     display: "flex",
     alignItems: "flex-start",
     gap: space.sm,
-    paddingInline: space.md,
+    paddingInlineStart: space.md,
+    /** Puts the Minimize button in line with the footer's Send button below it. */
+    paddingInlineEnd: space.sm,
   },
   inputRowCompact: {
     flex: 1,
     minWidth: 0,
     alignItems: "flex-end",
-    paddingInline: 0,
+    paddingInlineStart: 0,
+    paddingInlineEnd: 0,
+  },
+  /** Centers the Minimize button on the prompt's first line. */
+  minimize: {
+    display: "inline-flex",
+    flexShrink: 0,
+    marginTop: space.sm,
+  },
+  /** The Minimize button over an ended session's continue panel. */
+  minimizeCorner: {
+    position: "absolute",
+    top: space.sm,
+    right: space.sm,
   },
   statusIcon: {
     display: "inline-flex",

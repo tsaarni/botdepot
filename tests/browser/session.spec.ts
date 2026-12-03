@@ -192,10 +192,21 @@ test("a queued prompt or a Ctrl+Enter draft steers the running turn", async ({ p
     await expect(page.getByText("Steered: direct note")).toBeVisible();
     await expect(page.locator(".steered-mark")).toHaveCount(3);
 
-    // Stop ends the turn that runs until Stop; the dock is still open from the send.
+    // A first Escape in the prompt only moves focus out of the dock; a second stops the turn that
+    // runs until Stop. Neither minimizes the dock.
     await expect(panel).toHaveAttribute("data-open", "true");
-    await stopButton.click();
+    await prompt.press("Escape");
+    await expect(prompt).not.toBeFocused();
+    await expect(stopButton).toBeVisible();
+    await page.keyboard.press("Escape");
     await expect(prompt).toHaveAttribute("placeholder", /Message the agent/);
+    await expect(panel).toHaveAttribute("data-open", "true");
+
+    // A click on the page leaves the dock open; its Minimize button closes it.
+    await page.locator(".timeline-scroller").click({ position: { x: 4, y: 4 } });
+    await expect(panel).toHaveAttribute("data-open", "true");
+    await page.getByRole("button", { name: /^Minimize/ }).click();
+    await expect(panel).toHaveAttribute("data-open", "false");
   } finally {
     if (!child.killed) child.kill("SIGTERM");
   }
@@ -368,11 +379,11 @@ test("an ended session continues with the agent's earlier conversation and model
     await expect(page.getByText("Turn 1 of this conversation.")).toBeVisible();
 
     // Stopping the agent ends the session; the dock, still open from the send, shows the command
-    // that continues it, and the hint offers it once the dock closes.
+    // that continues it, and the hint offers it once Minimize closes the dock.
     first.child.kill("SIGTERM");
     const sessionId = new URL(first.url).pathname.split("/").pop() ?? "";
     await expect(page.locator(".continue-session")).toBeVisible();
-    await page.locator(".timeline-scroller").click({ position: { x: 20, y: 20 } });
+    await page.getByRole("button", { name: /^Minimize/ }).click();
     await expect(page.locator(".dock-hint")).toContainText("open to continue it");
     await page.locator(".dock-hint").getByText("open to continue it").click();
     await expect(page.locator(".continue-session")).toBeVisible();

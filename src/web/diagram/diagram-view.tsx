@@ -232,7 +232,6 @@ export function DiagramView({
   return (
     <svg
       data-figure={marker}
-      data-keep-dock={selectable ? "" : undefined}
       viewBox={`${vb.x} ${vb.y} ${vb.width} ${vb.height}`}
       width={vb.width}
       height={vb.height}

@@ -598,7 +598,7 @@ export function App() {
                     onOpenSession={selectSession}
                   />
                   <Dock key={`dock-${active.id}`} dockRef={dockRef}>
-                    {({ expanded, expand }) => (
+                    {({ expanded, expand, minimize }) => (
                       <>
                         {expanded && <PlanBar plans={active.plans} />}
                         <Composer
@@ -624,6 +624,7 @@ export function App() {
                           onClearReferences={clearReferences}
                           compact={!expanded}
                           onExpand={expand}
+                          onMinimize={minimize}
                           onSend={handleSend}
                           onSteerQueued={handleSteerQueued}
                           onDequeue={handleDequeue}

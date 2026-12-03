@@ -465,7 +465,6 @@ export const Timeline = memo(function Timeline({
       {canQuote && selectionQuote && (
         <button
           type="button"
-          data-keep-dock=""
           onMouseDown={(e) => e.preventDefault()}
           onClick={attachSelectionQuote}
           style={{ top: selectionQuote.top, left: selectionQuote.left }}

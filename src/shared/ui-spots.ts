@@ -8,7 +8,7 @@ export interface UiSpotMeta {
   label: string;
   /** Fallback spot to outline when this landmark is currently collapsed or unmounted. */
   fallback?: UiSpotId;
-  /** True when clicking this spot reveals the Dock, so clicks must not trigger outside-click collapse. */
+  /** True when this spot is in the Dock, so revealing it expands the Dock. */
   keepsDock?: boolean;
 }
 

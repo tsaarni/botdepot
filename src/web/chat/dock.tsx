@@ -3,8 +3,8 @@
  * lies over the timeline, starting in its compact single-line composer so typing anywhere
  * outside a text field writes and sends without expanding it. Clicking the text field, the
  * queued count, or an ended session's bar opens the full composer with model/mode pickers,
- * queued prompts, and the plan bar; it minimizes again on Escape in the prompt or a click
- * elsewhere on the page, keeping any draft in the compact bar. It keeps room below the timeline's last item
+ * queued prompts, and the plan bar; it minimizes again on its Minimize button, Cmd/Ctrl+J,
+ * or tabbing out, never on a click elsewhere, keeping any draft in the compact bar. It keeps room below the timeline's last item
  * for the height it covers (`dock-room.ts`), published on its parent as `--dock-room` and
  * `--dock-cover`, and stops short of the timeline's scrollbar (`--dock-scrollbar`) so the
  * scrollbar stays reachable. On touch screens it is always expanded and takes its own space.
@@ -31,6 +31,8 @@ import { layer, space, theme, when } from "../style/theme.stylex.ts";
 export interface DockState {
   expanded: boolean;
   expand: () => void;
+  /** Minimize the expanded dock and move focus out of it; undefined where it is always expanded. */
+  minimize?: () => void;
 }
 
 export interface DockHandle {
@@ -249,29 +251,8 @@ export function Dock({ dockRef, children }: DockProps) {
       prompt.focus();
     }
 
-    // A finished click elsewhere on the page minimizes the expanded dock; a draft stays in the bar. Minimizing on the
-    // click, not on the blur at pointer down, keeps the timeline still until the clicked control
-    // has its click.
-    function onClick(e: globalThis.MouseEvent) {
-      const root = rootRef.current;
-      if (
-        !root ||
-        !(e.target instanceof Node) ||
-        root.contains(e.target) ||
-        e.composedPath().includes(root) ||
-        (e.target instanceof Element && e.target.closest("[data-keep-dock]"))
-      ) {
-        return;
-      }
-      setOpen(false);
-    }
-
     document.addEventListener("keydown", onKeyDown);
-    document.addEventListener("click", onClick);
-    return () => {
-      document.removeEventListener("keydown", onKeyDown);
-      document.removeEventListener("click", onClick);
-    };
+    return () => document.removeEventListener("keydown", onKeyDown);
   }, []);
 
   /** Scrolling over the dock scrolls the timeline behind it, unless a prompt or menu can scroll. */
@@ -301,11 +282,26 @@ export function Dock({ dockRef, children }: DockProps) {
     });
   }
 
-  /** Enter in the prompt sends; Escape from any control inside the dock blurs and minimizes. */
+  /**
+   * Enter in the prompt sends. Escape moves focus out of the dock without minimizing it, so a
+   * second Escape, now on the page, stops a running turn; an open menu or dialog takes it first.
+   */
   function onKeyDownInDock(e: KeyboardEvent<HTMLDivElement>) {
-    if (e.key === "Escape" && !e.defaultPrevented) {
-      e.preventDefault();
-      collapseAndBlur();
+    if (
+      e.key === "Escape" &&
+      !e.defaultPrevented &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      !e.shiftKey &&
+      !e.nativeEvent.isComposing &&
+      !document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')
+    ) {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && rootRef.current?.contains(active)) {
+        e.preventDefault();
+        active.blur();
+      }
       return;
     }
     if (
@@ -363,7 +359,7 @@ export function Dock({ dockRef, children }: DockProps) {
         data-ui-spot="dock"
         {...styled("dock-panel", styles.panel, expanded && styles.panelOpen)}
       >
-        {children({ expanded, expand })}
+        {children({ expanded, expand, minimize: isTouch ? undefined : collapseAndBlur })}
       </div>
     </div>
   );

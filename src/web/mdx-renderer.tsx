@@ -22,7 +22,7 @@ import type { CompiledDiagram } from "../diagram/drawing.ts";
 import type { HighlightedLine } from "../protocol/rest-api.ts";
 import type { ArtifactEntry, CompiledBlock } from "../protocol/ws-ui.ts";
 import { splitMarkdownBlocks } from "../shared/blocks.ts";
-import { parseUiSpotHref, UI_SPOTS } from "../shared/ui-spots.ts";
+import { parseUiSpotHref } from "../shared/ui-spots.ts";
 import { headingSlug } from "./anchors.ts";
 import { artifactDataUrl, parseArtifactHref } from "./artifact-links.ts";
 import { useArtifact } from "./artifact-store.ts";
@@ -291,12 +291,10 @@ function ProseLink({ href, children, ...rest }: ComponentProps<"a">) {
   if (artifactId) return <ArtifactLink id={artifactId}>{children}</ArtifactLink>;
 
   if (uiSpot && spotlight) {
-    const meta = UI_SPOTS[uiSpot] as { keepsDock?: boolean };
     return (
       <a
         {...rest}
         href={trimmedHref}
-        data-keep-dock={meta.keepsDock ? "" : undefined}
         onMouseEnter={() => spotlight.previewSpot(uiSpot)}
         onMouseLeave={() => spotlight.previewSpot(null)}
         onFocus={() => spotlight.previewSpot(uiSpot)}
