@@ -223,6 +223,11 @@ test("a queued prompt or a Ctrl+Enter draft steers the running turn", async ({ p
     await page.keyboard.press("Escape");
     await expect(prompt).toHaveAttribute("placeholder", /Message the agent/);
     await expect(panel).toHaveAttribute("data-open", "true");
+    // Stopping returns focus to the prompt, where ↑ recalls the last prompt sent.
+    await expect(prompt).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(prompt).toHaveValue("direct note");
+    await prompt.fill("");
 
     // A click on the page leaves the dock open; its Minimize button closes it.
     await page.locator(".timeline-scroller").click({ position: { x: 4, y: 4 } });

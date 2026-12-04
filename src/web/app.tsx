@@ -372,8 +372,11 @@ export function App() {
     [activeId, dequeuePrompt],
   );
 
+  /** Stop the turn and return focus to the prompt, where ↑ recalls the prompt just stopped. */
   const handleCancel = useCallback(() => {
-    if (activeId) cancelPrompt(activeId);
+    if (!activeId) return;
+    cancelPrompt(activeId);
+    dockRef.current?.focusPrompt();
   }, [activeId, cancelPrompt]);
 
   // Escape stops a running turn when nothing else used it: no text field has focus, no overlay is

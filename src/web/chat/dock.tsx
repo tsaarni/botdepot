@@ -40,6 +40,8 @@ export interface DockState {
 
 export interface DockHandle {
   expandAndFocus: () => void;
+  /** Focus the prompt without expanding the dock, so ↑ recalls the last prompt. */
+  focusPrompt: () => void;
 }
 
 export interface DockProps {
@@ -134,6 +136,7 @@ export function Dock({ sessionId, dockRef, children }: DockProps) {
         setOpen(true);
         requestAnimationFrame(() => focusPrompt());
       },
+      focusPrompt,
     }),
     [focusPrompt, setOpen],
   );
