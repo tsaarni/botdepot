@@ -3,6 +3,7 @@
  * directory, and apply Tab. The launch form completes server directories with it and the composer
  * completes `@` mentions of workspace files.
  */
+import { fuzzyMatch } from "./fuzzy-match.ts";
 
 /** One name in a directory listing. */
 export interface PathEntry {
@@ -16,9 +17,16 @@ export interface PathCompletion {
   parent: string;
   /** The text after the last `/`. */
   partial: string;
-  /** Entries whose name starts with `partial`, sorted; hidden ones only when `partial` starts with `.`. */
+  /**
+   * Entries whose name fits `partial` (`fuzzyMatch`): names that start with it, then names that
+   * contain it, then names that contain its characters in order, each by name. Hidden entries
+   * only when `partial` starts with `.`.
+   */
   matches: PathEntry[];
-  /** The longest prefix all matches share; at least `partial` when there are matches. */
+  /**
+   * The longest prefix shared by the matches that start with `partial`, as typed; at least
+   * `partial` when there are such matches, else empty.
+   */
   common: string;
 }
 
@@ -54,10 +62,18 @@ export function completePath(input: string, entries: readonly PathEntry[]): Path
   const parent = completionParent(input) ?? "";
   const partial = input.slice(parent.length);
   const showHidden = partial.startsWith(".");
-  const matches = entries
-    .filter((e) => e.name.startsWith(partial) && (showHidden || !e.name.startsWith(".")))
-    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  return { parent, partial, matches, common: commonPrefix(matches.map((e) => e.name)) };
+  const ranked = entries.flatMap((entry) => {
+    if (!showHidden && entry.name.startsWith(".")) return [];
+    const match = fuzzyMatch(entry.name, partial);
+    return match ? [{ entry, rank: match.rank }] : [];
+  });
+  ranked.sort(
+    (a, b) =>
+      a.rank - b.rank || (a.entry.name < b.entry.name ? -1 : a.entry.name > b.entry.name ? 1 : 0),
+  );
+  const matches = ranked.map((r) => r.entry);
+  const prefixed = matches.filter((e) => e.name.startsWith(partial)).map((e) => e.name);
+  return { parent, partial, matches, common: commonPrefix(prefixed) };
 }
 
 /** The path after Tab, and the entry it completed when it completed a whole one. */
@@ -66,7 +82,10 @@ export interface TabResult {
   entry?: PathEntry;
 }
 
-/** Tab: `chosen` or the only match completes in full; else the common prefix, if it adds anything. */
+/**
+ * Tab: `chosen` or the only match completes in full; else the common prefix of the names that
+ * start with what was typed, if it adds anything.
+ */
 export function tabCompletion(
   completion: PathCompletion,
   chosen?: PathEntry,

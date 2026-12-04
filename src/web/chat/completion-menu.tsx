@@ -1,7 +1,7 @@
 /** Popup listbox of completion candidates for a text field: slash commands, `@` mentions, and directories. */
 import * as stylex from "@stylexjs/stylex";
 import { Fragment, useLayoutEffect, useRef } from "react";
-import type { Candidate } from "../completion.ts";
+import { type Candidate, labelRuns } from "../completion.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { styled } from "../style/styled.ts";
 import {
@@ -77,7 +77,6 @@ export function CompletionMenu({
       <div ref={listRef} id={id} role="listbox" aria-label={label} {...stylex.props(styles.list)}>
         {candidates.map((c, index) => {
           const groupStart = c.group && c.group !== candidates[index - 1]?.group;
-          const typed = c.typedLength ?? 0;
           return (
             <Fragment key={c.key}>
               {groupStart && (
@@ -103,10 +102,15 @@ export function CompletionMenu({
                   </span>
                 )}
                 <span {...stylex.props(styles.label)}>
-                  {typed > 0 && (
-                    <span {...stylex.props(styles.typed)}>{c.label.slice(0, typed)}</span>
+                  {labelRuns(c.label, c.matched).map((run) =>
+                    run.matched ? (
+                      <span key={run.start} {...stylex.props(styles.typed)}>
+                        {run.text}
+                      </span>
+                    ) : (
+                      <Fragment key={run.start}>{run.text}</Fragment>
+                    ),
                   )}
-                  {c.label.slice(typed)}
                 </span>
                 {c.hint && <span {...stylex.props(styles.hint)}>{c.hint}</span>}
                 {c.detail && <span {...stylex.props(styles.detail)}>{c.detail}</span>}

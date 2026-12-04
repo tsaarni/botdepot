@@ -1,6 +1,7 @@
 /** Unit tests for shell-style path completion of launch directories and `@` mentions. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { fuzzyMatch } from "../../../src/web/fuzzy-match.ts";
 import {
   completePath,
   completionParent,
@@ -37,6 +38,20 @@ describe("completePath", () => {
     assert.deepEqual(names("~/w"), ["web-agent", "web-components", "work"]);
     assert.deepEqual(names("~/"), ["hobby", "web-agent", "web-components", "work"]);
     assert.deepEqual(names("~/."), [".config"]);
+  });
+
+  it("ranks names that start with the query, then contain it, then contain its letters", () => {
+    const names = (input: string) =>
+      completePath(
+        input,
+        dirs("botdepot-yapparatus", "yapparatus", "yet-another-app", "zzz"),
+      ).matches.map((e) => e.name);
+    assert.deepEqual(names("YAPP"), ["yapparatus", "botdepot-yapparatus", "yet-another-app"]);
+    assert.equal(
+      completePath("ya", dirs("botdepot-yapparatus", "yapparatus")).common,
+      "yapparatus",
+    );
+    assert.deepEqual(fuzzyMatch("yet-another-app", "yap")?.positions, [0, 4, 13]);
   });
 
   it("finds the common prefix of the matches", () => {

@@ -7,8 +7,8 @@ export interface Candidate {
   key: string;
   /** The completed text as shown, in monospace. */
   label: string;
-  /** How many leading characters of `label` the user typed; shown stronger. */
-  typedLength?: number;
+  /** Indexes of the characters in `label` that match what the user typed; shown stronger. */
+  matched?: readonly number[];
   /** A muted monospace note after the label, such as a command's input hint. */
   hint?: string;
   /** A muted description that fills the rest of the row. */
@@ -76,4 +76,25 @@ export function stepActive(active: number, count: number, step: 1 | -1): number 
   if (count === 0) return -1;
   if (active < 0) return step === 1 ? 0 : count - 1;
   return (active + step + count) % count;
+}
+
+/** A run of a candidate label, matched or not. */
+export interface LabelRun {
+  /** Index of the run's first character in the label. */
+  start: number;
+  text: string;
+  matched: boolean;
+}
+
+/** Split `label` into runs of matched and unmatched characters. */
+export function labelRuns(label: string, matched: readonly number[] = []): LabelRun[] {
+  const marks = new Set(matched);
+  const runs: LabelRun[] = [];
+  for (let i = 0; i < label.length; i++) {
+    const isMatched = marks.has(i);
+    const last = runs[runs.length - 1];
+    if (last && last.matched === isMatched) last.text += label[i];
+    else runs.push({ start: i, text: label[i], matched: isMatched });
+  }
+  return runs;
 }

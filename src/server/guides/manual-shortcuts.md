@@ -28,7 +28,7 @@ Shortcuts adapt to the browser platform: `⌘` on macOS, `Ctrl` on Linux and Win
 | `Shift+Enter` | Insert a newline |
 | `⌘+Enter` / `Ctrl+Enter` | Steer a running turn immediately (when the agent supports steering) |
 | `Up` / `Down` | Cycle through prompt history (at the first/last line of the input) |
-| `@` | Open workspace file mention completion |
+| `@` | Open file mention completion: recent files, then workspace files |
 | `/` | Open slash command completion (at the start of the prompt) |
 | `Esc` | Close completion menu, or leave the prompt (a second `Esc` stops the running turn and returns to the prompt, where `Up` recalls the stopped prompt) |
 

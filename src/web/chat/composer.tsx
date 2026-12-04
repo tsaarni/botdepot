@@ -32,6 +32,7 @@ import { placeConfigOptions } from "../config-placement.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { IconAction } from "../controls/icon-action.tsx";
+import { fuzzyMatch } from "../fuzzy-match.ts";
 import { handleLineEditingKey } from "../line-editor.ts";
 import { continueList } from "../list-continuation.ts";
 import { htmlListToMarkdown } from "../paste-list.ts";
@@ -48,6 +49,15 @@ import {
   type HistoryCursor,
   stepHistory,
 } from "../prompt-history.ts";
+import {
+  matchRecentFiles,
+  mentionPath,
+  mentionText,
+  type RecentFile,
+  recentFiles,
+  sentMentions,
+  useRecentFiles,
+} from "../recent-files.ts";
 import { sessionPrompt } from "../session-prompt.ts";
 import { completeCommand, matchCommands, pendingInputHint } from "../slash-commands.ts";
 import { focus } from "../style/focus.ts";
@@ -91,6 +101,8 @@ export interface ComposerProps {
   continueCommand?: string;
   /** The session's directory, as `SessionInfo.displayCwd`. */
   displayCwd: string;
+  /** The session's host, as `SessionInfo.hostname`; its recent files show in the mention menu. */
+  hostname?: string;
   /** The configured agent that runs this session's command, when this browser may launch it. */
   launchAgentName?: string;
   /** Launch that agent on the server host to continue the session. */
@@ -122,8 +134,13 @@ export interface ComposerProps {
 
 const MAX_TEXTAREA_HEIGHT = 200;
 
+/** A row of the mention menu: a recent file or an entry of the listed directory. */
+type MentionRow = { kind: "recent"; file: RecentFile } | { kind: "entry"; entry: PathEntry };
+
 /** How many workspace entries the mention menu lists; the rest show as "N more". */
 const MENTION_LIMIT = 50;
+/** How many recent files the mention menu lists above the workspace entries. */
+const RECENT_LIMIT = 8;
 
 /** The modifier that, with Enter, steers: ⌘ on Apple platforms, Ctrl elsewhere. */
 const STEER_MODIFIER = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
@@ -149,6 +166,7 @@ export const Composer = memo(function Composer({
   history,
   continueCommand,
   displayCwd,
+  hostname,
   launchAgentName,
   onLaunchAgent,
   canSteer,
@@ -179,6 +197,8 @@ export const Composer = memo(function Composer({
   const [stash, setStash] = useState("");
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  /** Mentions picked from the menu for this draft; those still in it are recorded on send. */
+  const pickedMentions = useRef(new Set<string>());
   const menuId = useId();
 
   // Recalculate textarea height when switching between compact and expanded widths/paddings.
@@ -205,14 +225,40 @@ export const Composer = memo(function Composer({
     trigger?.kind === "mention" && mentionListDir !== undefined
       ? completePath(trigger.query, entries)
       : null;
-  const mentionShown = mention?.matches.slice(0, MENTION_LIMIT) ?? [];
+  const recent = useRecentFiles(hostname);
+  const mentionQuery = trigger?.kind === "mention" ? trigger.query : "";
+  const recentShown =
+    trigger?.kind === "mention"
+      ? matchRecentFiles(recent, displayCwd, mentionQuery).slice(0, RECENT_LIMIT)
+      : [];
+  const recentTexts = new Set(recentShown.map((f) => mentionText(displayCwd, f.path)));
+  const entriesListed = mention?.matches.slice(0, MENTION_LIMIT) ?? [];
+  const entriesShown = entriesListed.filter(
+    (entry) => !recentTexts.has(`${mention?.parent ?? ""}${entryText(entry)}`),
+  );
+  /** The mention rows in menu order: recent files, then the listed directory's entries. */
+  const mentionRows: MentionRow[] = [
+    ...recentShown.map((file) => ({ kind: "recent" as const, file })),
+    ...entriesShown.map((entry) => ({ kind: "entry" as const, entry })),
+  ];
   const candidates: Candidate[] = mention
-    ? mentionShown.map((entry) => ({
-        key: entry.name,
-        label: entryText(entry),
-        typedLength: mention.partial.length,
-        icon: entry.isDir ? "folder" : "file",
-      }))
+    ? mentionRows.map((row) =>
+        row.kind === "recent"
+          ? {
+              key: `recent:${row.file.path}`,
+              label: mentionText(displayCwd, row.file.path),
+              matched: fuzzyMatch(mentionText(displayCwd, row.file.path), mentionQuery)?.positions,
+              icon: "clock",
+              group: "Recent",
+            }
+          : {
+              key: row.entry.name,
+              label: entryText(row.entry),
+              matched: fuzzyMatch(row.entry.name, mention.partial)?.positions,
+              icon: row.entry.isDir ? "folder" : "file",
+              group: recentShown.length > 0 ? "Files" : undefined,
+            },
+      )
     : commandMatches.map((command) => ({
         key: command.name,
         label: `/${command.name}`,
@@ -279,6 +325,11 @@ export const Composer = memo(function Composer({
     nextReferences?: PromptReference[],
   ) {
     onSend(text, steer, nextAttachments, nextReferences);
+    const mentioned = sentMentions(text, pickedMentions.current).flatMap(
+      (m) => mentionPath(displayCwd, m) ?? [],
+    );
+    if (hostname) recentFiles.record(hostname, mentioned);
+    pickedMentions.current.clear();
     updateDraft("");
     setAttachments([]);
     composerDrafts.clear(sessionId);
@@ -403,13 +454,28 @@ export const Composer = memo(function Composer({
     if (!mention) return;
     const result = tabCompletion(mention, entry);
     if (!result) return;
+    if (result.entry) pickedMentions.current.add(result.text);
     const done = result.entry && !result.entry.isDir ? " " : "";
     replaceDraft(t.start + 1, t.end, `${result.text}${done}`);
   }
 
+  /** Insert a recent file's mention text; a file ends the mention, a directory keeps it open. */
+  function completeRecent(t: CompletionTrigger, file: RecentFile) {
+    const text = mentionText(displayCwd, file.path);
+    pickedMentions.current.add(text);
+    replaceDraft(t.start + 1, t.end, text.endsWith("/") ? text : `${text} `);
+  }
+
+  /** Complete the mention row at `index`, or with Tab's rule when there is none. */
+  function completeMentionRow(t: CompletionTrigger, index: number | undefined) {
+    const row = index === undefined ? undefined : mentionRows[index];
+    if (row?.kind === "recent") completeRecent(t, row.file);
+    else completeMention(t, row?.entry);
+  }
+
   function pick(index: number) {
     if (!trigger) return;
-    if (trigger.kind === "mention") completeMention(trigger, mention?.matches[index]);
+    if (trigger.kind === "mention") completeMentionRow(trigger, index);
     else pickCommand(commandMatches[index]);
   }
 
@@ -426,7 +492,7 @@ export const Composer = memo(function Composer({
         break;
       case "complete":
         if (trigger.kind === "mention") {
-          completeMention(trigger, chosen === undefined ? undefined : mention?.matches[chosen]);
+          completeMentionRow(trigger, chosen);
         } else {
           completeCommandAt(commandMatches[chosen ?? 0]);
         }
@@ -539,7 +605,7 @@ export const Composer = memo(function Composer({
               }}
               candidates={candidates}
               activeIndex={menu.active}
-              more={(mention?.matches.length ?? 0) - mentionShown.length}
+              more={(mention?.matches.length ?? 0) - entriesListed.length}
               placement="above"
               onHover={menu.setActive}
               onPick={pick}

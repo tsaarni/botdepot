@@ -556,6 +556,7 @@ export function App() {
                           commands={active.availableCommands}
                           continueCommand={continueCommand(active)}
                           displayCwd={active.displayCwd}
+                          hostname={active.hostname}
                           launchAgentName={activeLaunchAgent?.name}
                           onLaunchAgent={activeLaunchAgent ? handleLaunchAgent : undefined}
                           queuedPrompts={active.queuedPrompts}

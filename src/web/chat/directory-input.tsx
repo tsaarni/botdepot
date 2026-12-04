@@ -6,6 +6,7 @@ import * as stylex from "@stylexjs/stylex";
 import { type KeyboardEvent, useId, useRef, useState } from "react";
 import { type Candidate, completionAction, menuKey } from "../completion.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
+import { fuzzyMatch } from "../fuzzy-match.ts";
 import { handleLineEditingKey } from "../line-editor.ts";
 import { completePath, completionParent, entryText, tabCompletion } from "../path-completion.ts";
 import { matchRecentDirs, type RecentDir } from "../recent-dirs.ts";
@@ -59,7 +60,7 @@ export function DirectoryInput({ id, value, onChange, onSubmit, recent }: Direct
     ...dirsShown.map((e) => ({
       key: `dir:${e.name}`,
       label: entryText(e),
-      typedLength: completion.partial.length,
+      matched: fuzzyMatch(e.name, completion.partial)?.positions,
       icon: "folder" as const,
       group: recentShown.length > 0 ? "Directories" : undefined,
     })),
