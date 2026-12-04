@@ -61,6 +61,26 @@ describe("resolveAgentCommands", () => {
 });
 
 describe("resolveLaunchEnv", () => {
+  it("drops the variables of the server's script run but keeps the agent's own", () => {
+    const [claude] = resolveAgentCommands({ claude: {} }, home);
+    const [own] = resolveAgentCommands({ claude: { env: { NODE_ENV: "test" } } }, home);
+    assert.ok(claude && own);
+    const base = {
+      NODE_ENV: "development",
+      INIT_CWD: "/botdepot",
+      npm_lifecycle_event: "dev",
+      npm_package_name: "botdepot",
+      npm_config_user_agent: "pnpm",
+      npm_config_registry: "https://mirror",
+      PATH: "/bin",
+    };
+    assert.deepEqual(resolveLaunchEnv(claude, "/", base, home), {
+      npm_config_registry: "https://mirror",
+      PATH: "/bin",
+    });
+    assert.equal(resolveLaunchEnv(own, "/", base, home).NODE_ENV, "test");
+  });
+
   it("detects Pi's managed install unless overridden, opted out, or project-local", () => {
     const tmp = mkdtempSync(path.join(os.tmpdir(), "botdepot-pi-env-"));
     try {

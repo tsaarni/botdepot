@@ -88,9 +88,33 @@ function findManagedPiPackage(home: string): string | undefined {
 }
 
 /**
- * Build the environment for launching `agent` in `cwd`. For the built-in `pi` agent, fills in
- * `PI_ACP_PI_PACKAGE_DIR` from Pi's managed installer unless explicitly configured, passed via
- * `--pi-package-dir`, or present in `cwd/node_modules`.
+ * Whether a variable is one that Vite or `pnpm run` adds to the server process in `pnpm dev`.
+ * They describe BotDepot's own script run: `NODE_ENV=development` turns the agent's builds into
+ * development builds, and the rest point tools at BotDepot's package and directory.
+ */
+function isRunScriptVariable(name: string): boolean {
+  return (
+    /^npm_(lifecycle|package)_/.test(name) ||
+    [
+      "NODE_ENV",
+      "NODE",
+      "INIT_CWD",
+      "PNPM_SCRIPT_SRC_DIR",
+      "pnpm_config_verify_deps_before_run",
+      "npm_command",
+      "npm_execpath",
+      "npm_node_execpath",
+      "npm_config_user_agent",
+      "npm_config_local_prefix",
+    ].includes(name)
+  );
+}
+
+/**
+ * Build the environment for launching `agent` in `cwd`: the server's environment without the
+ * variables of its own script run (`isRunScriptVariable`), then the agent's `env`. For the
+ * built-in `pi` agent, fills in `PI_ACP_PI_PACKAGE_DIR` from Pi's managed installer unless
+ * explicitly configured, passed via `--pi-package-dir`, or present in `cwd/node_modules`.
  */
 export function resolveLaunchEnv(
   agent: AgentCommand,
@@ -98,7 +122,10 @@ export function resolveLaunchEnv(
   baseEnv: NodeJS.ProcessEnv = process.env,
   home = os.homedir(),
 ): Record<string, string | undefined> {
-  const env: Record<string, string | undefined> = { ...baseEnv, ...agent.env };
+  const inherited = Object.fromEntries(
+    Object.entries(baseEnv).filter(([name]) => !isRunScriptVariable(name)),
+  );
+  const env: Record<string, string | undefined> = { ...inherited, ...agent.env };
   if (agent.id !== "pi") return env;
   if (Object.hasOwn(agent.env, "PI_ACP_PI_PACKAGE_DIR")) {
     if (!agent.env.PI_ACP_PI_PACKAGE_DIR) delete env.PI_ACP_PI_PACKAGE_DIR;
