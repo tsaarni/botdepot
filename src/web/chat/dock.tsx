@@ -1,8 +1,8 @@
 /**
  * `Dock`, the bottom of the chat panel that holds the plan bar and composer. With a mouse it
- * lies over the timeline, starting in its compact single-line composer so typing anywhere
- * outside a text field writes and sends without expanding it. Clicking the text field, the
- * queued count, or an ended session's bar opens the full composer with model/mode pickers,
+ * lies over the timeline, starting in its compact single-line composer so typing or pasting
+ * anywhere outside a text field writes and sends without expanding it. Clicking the text field,
+ * the queued count, or an ended session's bar opens the full composer with model/mode pickers,
  * queued prompts, and the plan bar; it minimizes again on its Minimize button, Cmd/Ctrl+J,
  * or tabbing out, never on a click elsewhere, keeping any draft in the compact bar. It keeps room below the timeline's last item
  * for the height it covers (`dock-room.ts`), published on its parent as `--dock-room` and
@@ -27,6 +27,7 @@ import {
 import { coverChanged, type DockRoom, initialDockRoom, promptSent } from "../dock-room.ts";
 import { styled } from "../style/styled.ts";
 import { layer, space, theme, when } from "../style/theme.stylex.ts";
+import { replaceText } from "../text-field-edit.ts";
 
 export interface DockState {
   expanded: boolean;
@@ -62,6 +63,21 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
     (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
+  );
+}
+
+/**
+ * True when a key or paste event lands on the page rather than a text field, a form, an
+ * expanded file drawer, the sessions nav, a dialog, or a listbox, so the dock may send it to the
+ * prompt.
+ */
+function isPageTarget(target: EventTarget | null): boolean {
+  return !(
+    isEditableTarget(target) ||
+    (target instanceof Element && target.closest("form")) ||
+    document.querySelector(
+      '.file-drawer[data-expanded="true"], .sessions-nav, [role="dialog"], [role="listbox"]',
+    )
   );
 }
 
@@ -189,8 +205,8 @@ export function Dock({ dockRef, children }: DockProps) {
   }, [expanded]);
 
   useEffect(() => {
-    // Cmd/Ctrl+J toggles the composer dock; typing anywhere outside a text field focuses the
-    // prompt without expanding the dock. Space still scrolls the page.
+    // Cmd/Ctrl+J toggles the composer dock; typing or pasting anywhere outside a text field
+    // focuses the prompt without expanding the dock. Space still scrolls the page.
     function onKeyDown(e: globalThis.KeyboardEvent) {
       const mod = IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
       if (!e.defaultPrevented && mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "j") {
@@ -217,11 +233,7 @@ export function Dock({ dockRef, children }: DockProps) {
         e.metaKey ||
         e.altKey ||
         e.isComposing ||
-        isEditableTarget(e.target) ||
-        (e.target instanceof Element && e.target.closest("form")) ||
-        document.querySelector(
-          '.file-drawer[data-expanded="true"], .sessions-nav, [role="dialog"], [role="listbox"]',
-        )
+        !isPageTarget(e.target)
       ) {
         return;
       }
@@ -251,8 +263,30 @@ export function Dock({ dockRef, children }: DockProps) {
       prompt.focus();
     }
 
+    // A paste on the page, by any means (shortcut, menu, or a dictation tool), goes to the prompt
+    // through the composer's own paste handling; plain text not taken there is inserted.
+    function onPaste(e: globalThis.ClipboardEvent) {
+      if (e.defaultPrevented || !e.clipboardData || !isPageTarget(e.target)) return;
+      const prompt = rootRef.current?.querySelector<HTMLTextAreaElement>("textarea:not(:disabled)");
+      if (!prompt) return;
+      e.preventDefault();
+      prompt.focus();
+      const forwarded = new ClipboardEvent("paste", {
+        clipboardData: e.clipboardData,
+        bubbles: true,
+        cancelable: true,
+      });
+      if (!prompt.dispatchEvent(forwarded)) return;
+      const text = e.clipboardData.getData("text/plain");
+      if (text) replaceText(prompt, prompt.selectionStart, prompt.selectionEnd, text);
+    }
+
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    document.addEventListener("paste", onPaste);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("paste", onPaste);
+    };
   }, []);
 
   /** Scrolling over the dock scrolls the timeline behind it, unless a prompt or menu can scroll. */

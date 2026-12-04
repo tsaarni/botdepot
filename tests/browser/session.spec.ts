@@ -29,7 +29,11 @@ function attach(attachArgs: string[] = [], agentArgs: string[] = []) {
   return attachMockAgent({ configDir: testConfigDir, attachArgs, agentArgs });
 }
 
-test("streams mock replies, folds work trace, and handles permissions", async ({ page }) => {
+test("streams mock replies, folds work trace, and handles permissions", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const { url, child } = await attach();
   try {
     await page.goto(url);
@@ -37,11 +41,16 @@ test("streams mock replies, folds work trace, and handles permissions", async ({
     await expect(page.getByText("Mock Agent").first()).toBeVisible();
 
     const composer = page.getByPlaceholder(/Message the agent/i);
-    // Typing on the page writes in the prompt; after a click on the page, Backspace still edits
-    // the draft and Enter sends it.
-    await page.keyboard.type("hello worldx");
+    // Typing and pasting on the page write in the prompt; after a click on the page, Backspace
+    // still edits the draft and Enter sends it.
+    await page.keyboard.type("hello");
+    await expect(composer).toHaveValue("hello");
+    const pageSpot = page.locator(".timeline-scroller");
+    await pageSpot.click({ position: { x: 4, y: 4 } });
+    await page.evaluate(() => navigator.clipboard.writeText(" worldx"));
+    await page.keyboard.press("ControlOrMeta+V");
     await expect(composer).toHaveValue("hello worldx");
-    await page.locator(".timeline-scroller").click({ position: { x: 4, y: 4 } });
+    await pageSpot.click({ position: { x: 4, y: 4 } });
     await expect(composer).not.toBeFocused();
     await page.keyboard.press("Backspace");
     await expect(composer).toHaveValue("hello world");
