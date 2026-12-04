@@ -6,7 +6,7 @@ import type { FontSpec, Measure } from "../../figure/font.ts";
 import type { TextLine } from "../drawing.ts";
 import type { Node, Shape } from "../elements.ts";
 import { round } from "../geometry.ts";
-import { fontsOf, type Metrics, shapes, tab } from "../metrics.ts";
+import { fontsOf, type Metrics, shapes, tab, timelineSpacing } from "../metrics.ts";
 import { room } from "../outlines.ts";
 import type { Icons } from "./icons.ts";
 
@@ -111,10 +111,17 @@ const labelShapes = new Set<Shape>([
   "decision",
   "actor",
   "icon",
+  "lane",
 ]);
 
 /** The shapes whose text wraps at `textWrapWidth` when no width is fixed. */
-const textShapes = new Set<Shape>(["note", "text", "start", "end"]);
+const textShapes = new Set<Shape>(["note", "text", "start", "end", "event"]);
+
+/** Timeline shapes whose label stays on one line and must fit inside their fixed width. */
+const timedShapes = new Set<Shape>(["span", "value"]);
+
+/** The shapes whose label is set in the small font. */
+const smallShapes = new Set<Shape>(["note", "text", "span", "value", "event"]);
 
 /** Text measuring for one compile, with each node's measured content cached. */
 export function createText(m: Metrics, measure: Measure, report: Report, icons: Icons) {
@@ -125,12 +132,20 @@ export function createText(m: Metrics, measure: Measure, report: Report, icons: 
     const cached = content.get(node);
     if (cached) return cached;
     const o = node.options;
-    const small = node.shape === "note" || node.shape === "text";
-    const labelFont = {
-      family: o.mono ? m.mono : m.sans,
-      size: small ? m.smallSize : m.labelSize,
-      weight: small ? m.textWeight : m.labelWeight,
-    };
+    const small = smallShapes.has(node.shape);
+    const labelFont =
+      node.shape === "heading"
+        ? fonts.tab
+        : {
+            family: o.mono ? m.mono : m.sans,
+            size: small ? m.smallSize : m.labelSize,
+            weight:
+              node.shape === "span" || node.shape === "event"
+                ? m.edgeWeight
+                : small
+                  ? m.textWeight
+                  : m.labelWeight,
+          };
     const subFont = { family: m.sans, size: m.smallSize, weight: m.textWeight };
     const pad =
       node.shape === "text" ||
@@ -138,13 +153,21 @@ export function createText(m: Metrics, measure: Measure, report: Report, icons: 
       node.shape === "icon" ||
       node.shape === "bar" ||
       node.shape === "start" ||
-      node.shape === "end"
+      node.shape === "end" ||
+      node.shape === "event" ||
+      node.shape === "lane" ||
+      node.shape === "heading"
         ? 0
         : node.shape === "note"
           ? shapes.note.padX
-          : m.padX;
+          : node.shape === "span"
+            ? timelineSpacing.spanPad
+            : node.shape === "value"
+              ? timelineSpacing.valuePad
+              : m.padX;
     const outline = room(node.shape, { width: o.width ?? 0, height: o.height ?? m.minHeight });
-    const icon = node.shape === "box" && icons.iconOf(node) !== undefined;
+    const icon =
+      (node.shape === "box" || node.shape === "lane") && icons.iconOf(node) !== undefined;
     const lead = icon ? shapes.labelIcon.size + shapes.labelIcon.gap : 0;
     const fixed = o.width !== undefined ? o.width - 2 * pad - outline.width - lead : undefined;
     const shapeWidth =
@@ -153,8 +176,11 @@ export function createText(m: Metrics, measure: Measure, report: Report, icons: 
         : textShapes.has(node.shape)
           ? m.textWrapWidth
           : Number.POSITIVE_INFINITY) - lead;
+    const timed = timedShapes.has(node.shape);
     const wrapWidth = (font: FontSpec) =>
-      fixed ?? (font.family === m.mono ? Number.POSITIVE_INFINITY : shapeWidth);
+      timed
+        ? Number.POSITIVE_INFINITY
+        : (fixed ?? (font.family === m.mono ? Number.POSITIVE_INFINITY : shapeWidth));
     const lines: Content["lines"] = [];
     const push = (text: string, font: FontSpec, muted: boolean) => {
       for (const paragraph of text.split("\n")) {
@@ -170,13 +196,24 @@ export function createText(m: Metrics, measure: Measure, report: Report, icons: 
         }
       }
     };
-    if (node.label) push(node.label, labelFont, false);
+    if (node.label)
+      push(
+        node.shape === "heading" ? node.label.toUpperCase() : node.label,
+        labelFont,
+        node.shape === "heading",
+      );
     if (o.sub) push(o.sub, subFont, true);
     const textWidth = Math.max(0, ...lines.map((l) => l.width));
     const height = Math.max(linesHeight(lines, m), icon ? shapes.labelIcon.size : 0);
     const c = { lines, width: lead + textWidth, height, lead };
     content.set(node, c);
-    if (fixed !== undefined && lines.length && textWidth > fixed + 0.5)
+    if (timed && fixed !== undefined && lines.length && textWidth > fixed + 0.5)
+      report(
+        "TEXT_OVERFLOW",
+        `${node.id}: its label is ${round(textWidth - fixed)} units wider than its stretch of time. Shorten the label, leave it out and say it in a step, or raise the timeline's scale.`,
+        [node.id],
+      );
+    else if (fixed !== undefined && lines.length && textWidth > fixed + 0.5)
       report(
         "TEXT_OVERFLOW",
         `${node.id}: a word is ${round(textWidth - fixed)} units wider than the fixed width allows. Increase width.`,

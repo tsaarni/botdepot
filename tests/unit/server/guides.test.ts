@@ -35,6 +35,7 @@ test("the shipped guides load by file name, without their frontmatter", () => {
       "diagram",
       "diagram-sequences",
       "diagram-structures",
+      "diagram-timelines",
       "diagram-trees",
       "manual",
       "manual-settings",

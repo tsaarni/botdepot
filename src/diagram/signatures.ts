@@ -14,6 +14,7 @@ import type {
   GridOptions,
   HeadKind,
   LabelOptions,
+  LaneOptions,
   LineOptions,
   MarkOptions,
   NodeOptions,
@@ -22,6 +23,7 @@ import type {
   Role,
   Route,
   Side,
+  SpanState,
   StackOptions,
   TerminalOptions,
   TextOptions,
@@ -48,12 +50,21 @@ import {
   optional,
   options,
   point,
+  reference,
   type Signature,
   standIn,
   text,
   tuple,
   type Value as ValueOf,
 } from "./signature.ts";
+import type {
+  TimelineEvent,
+  TimelineFlow,
+  TimelineGroup,
+  TimelineOptions,
+  TimelineSpan,
+  TimelineValue,
+} from "./timeline.ts";
 import type { TreeBranch, TreeEdge, TreeLayout, TreeOptions } from "./tree.ts";
 
 /** What an element is for. */
@@ -232,6 +243,61 @@ const sequenceEntry: ValueOf = either(
   ),
 );
 
+/** A lane of a timeline: one of the shapes its first argument lists, in a group or not. */
+const lane = among("shape", { arg: "lanes", noun: "lane", code: "UNKNOWN_PARTICIPANT" });
+/** A time on a timeline: 0 or later. */
+const time = number({ min: 0 });
+/** A timeline's lanes: shapes, and groups of shapes under a heading. */
+const timelineLanes = standIn(
+  list(
+    either(
+      element("shape"),
+      options<TimelineGroup>()(
+        { group: text, lanes: list(element("shape")) },
+        { required: ["group", "lanes"], tag: "group", noun: "a group { group, lanes }" },
+      ),
+    ),
+  ),
+  [],
+  "An empty list stands in.",
+);
+/** An entry of a timeline: an event, a value, a span, or a flow between two of them. */
+const timelineEntry: ValueOf = either(
+  options<TimelineEvent>()(
+    { on: lane, at: time, label: text, labelSide: side, ...entry },
+    { required: ["on", "at", "label"], tag: "at", noun: "an event { on, at, label }" },
+  ),
+  options<TimelineValue>()(
+    { on: lane, from: time, to: time, value: text, ...entry },
+    {
+      required: ["on", "from", "to", "value"],
+      tag: "value",
+      noun: "a value { on, from, to, value }",
+    },
+  ),
+  options<TimelineSpan>()(
+    {
+      on: lane,
+      from: time,
+      to: time,
+      label: text,
+      state: oneOf<SpanState>()("running", "ready", "waiting"),
+      ...entry,
+    },
+    { required: ["on", "from", "to"], tag: "on", noun: "a span { on, from, to }" },
+  ),
+  options<TimelineFlow>()(
+    {
+      from: reference("entry of this list"),
+      to: reference("entry of this list"),
+      label: text,
+      dashed: boolean,
+      ...entry,
+    },
+    { required: ["from", "to"], tag: "from", noun: "a flow { from, to }" },
+  ),
+);
+
 /** A tree's children, which stand in empty when they are not a list. */
 const treeChildren: ValueOf = standIn(
   list(() => treeChild, "a list of children"),
@@ -306,6 +372,35 @@ export const signatures = {
       optional(
         "options",
         options<SequenceOptions>()({ id: text, gap, rowHeight: size, numbered: boolean }),
+        {},
+      ),
+    ],
+  },
+  lane: call(
+    "lane",
+    options<LaneOptions>()({ id: text, role, category: text, stepOnly: boolean, icon: text }),
+  ),
+  timeline: {
+    name: "timeline",
+    args: [
+      arg("lanes", timelineLanes),
+      arg(
+        "entries",
+        standIn(
+          list(timelineEntry, "a list of spans, values, events, and flows"),
+          [],
+          "An empty list stands in.",
+        ),
+      ),
+      optional(
+        "options",
+        options<TimelineOptions>()({
+          id: text,
+          scale: number({ min: 0.01 }),
+          step: number({ min: 0.000001 }),
+          unit: text,
+          laneHeight: number({ min: 32 }),
+        }),
         {},
       ),
     ],

@@ -4,9 +4,24 @@
 
 import type { Measure } from "../../figure/font.ts";
 import type { CompiledEnclosure, CompiledFrame, CompiledNode, TextLine } from "../drawing.ts";
-import { type Corner, type Enclosure, type Frame, type Node, toExpr } from "../elements.ts";
-import type { Rect, Vec } from "../geometry.ts";
-import { enclosure, fontsOf, fragment, type Metrics, shapes, tab } from "../metrics.ts";
+import {
+  type AxisSpec,
+  type Corner,
+  type Enclosure,
+  type Frame,
+  type Node,
+  toExpr,
+} from "../elements.ts";
+import { type Rect, union, type Vec } from "../geometry.ts";
+import {
+  enclosure,
+  fontsOf,
+  fragment,
+  type Metrics,
+  shapes,
+  tab,
+  timelineSpacing,
+} from "../metrics.ts";
 import { room, stack } from "../outlines.ts";
 import type { Icons } from "./icons.ts";
 import type { Layout } from "./layout.ts";
@@ -41,12 +56,67 @@ export function createNodes(
     let divider: number | undefined;
     let rules: Array<[Vec, Vec]> | undefined;
     let iconRect: Rect | undefined;
-    const labelRect = terminalLabel(node, rect);
+    let axis: CompiledNode["axis"];
+    let labelRect = terminalLabel(node, rect);
     switch (node.shape) {
       case "cell":
       case "mark":
         lines = member(node).lines;
         break;
+      case "lane": {
+        const left = rect.x + c.lead;
+        if (c.lead) {
+          const size = shapes.labelIcon.size;
+          iconRect = {
+            x: rect.x,
+            y: rect.y + rect.height / 2 - size / 2,
+            width: size,
+            height: size,
+          };
+        }
+        lines = stackLines(
+          c.lines,
+          rect.y + (rect.height - linesHeight(c.lines, m)) / 2,
+          left,
+          "start",
+        );
+        break;
+      }
+      case "heading":
+        lines = stackLines(
+          c.lines,
+          rect.y + rect.height - timelineSpacing.headingText - linesHeight(c.lines, m) / 2,
+          rect.x,
+          "start",
+        );
+        break;
+      case "span":
+      case "value": {
+        const pad = node.shape === "span" ? timelineSpacing.spanPad : timelineSpacing.valuePad;
+        const quiet = node.state === "ready" || node.state === "waiting";
+        lines = stackLines(
+          quiet ? c.lines.map((l) => ({ ...l, muted: true })) : c.lines,
+          rect.y + (rect.height - linesHeight(c.lines, m)) / 2,
+          rect.x + pad,
+          "start",
+        );
+        break;
+      }
+      case "axis":
+        lines = (node.axis?.ticks ?? []).map((tick) =>
+          textAt(
+            tick.label,
+            rect.x + tick.x,
+            rect.y + timelineSpacing.tickLabelY,
+            fonts.ruler,
+            true,
+            "middle",
+          ),
+        );
+        axis = node.axis && axisLines(node.axis, rect, bounds(node.axis.headers).x);
+        labelRect = union(lines.map((l) => lineRect(l, measure(l.text, fonts.ruler))));
+        break;
+      case "event":
       case "start":
       case "end":
         lines = labelRect
@@ -119,6 +189,8 @@ export function createNodes(
       ...(node.membership?.pin !== undefined ? { pin: node.membership.pin } : {}),
       ...(labelRect ? { labelRect } : {}),
       ...(node.options.replicas ? { replicas: node.options.replicas } : {}),
+      ...(node.state && node.state !== "running" ? { state: node.state } : {}),
+      ...(axis ? { axis } : {}),
       ...(icon && iconRect ? { icon: { name: icon, rect: iconRect } } : {}),
     };
   }
@@ -197,4 +269,28 @@ export function createNodes(
   }
 
   return { compileNode, compileFrame, compileEnclosure };
+}
+
+/** The box of a line of text `width` wide, centered on its x unless it starts there. */
+function lineRect(line: TextLine, width: number): Rect {
+  const x = line.align === "start" ? line.x : line.x - width / 2;
+  return { x, y: line.y - line.size / 2, width, height: line.size };
+}
+
+/** An axis's rules across the lanes from `left`, its tick lines, and its baselines. */
+function axisLines(spec: AxisSpec, rect: Rect, left: number): NonNullable<CompiledNode["axis"]> {
+  const right = rect.x + rect.width;
+  const bottom = rect.y + rect.height;
+  const across = (y: number, from: number): [Vec, Vec] => [
+    { x: from, y: rect.y + y },
+    { x: right, y: rect.y + y },
+  ];
+  return {
+    rules: spec.rules.map((y) => across(y, left)),
+    ticks: spec.ticks.map((tick): [Vec, Vec] => [
+      { x: rect.x + tick.x, y: rect.y + timelineSpacing.tickTop },
+      { x: rect.x + tick.x, y: bottom },
+    ]),
+    baselines: spec.baselines.map((y) => across(y, rect.x)),
+  };
 }

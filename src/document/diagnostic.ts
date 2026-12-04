@@ -139,7 +139,8 @@ export const diagnosticCodes = {
   },
   UNKNOWN_PARTICIPANT: {
     severity: "error",
-    meaning: "A sequence message or note names a shape that is not a participant.",
+    meaning:
+      "A sequence message or note names a shape that is not a participant, or a timeline entry a shape that is not a lane.",
   },
   UNKNOWN_ELEMENT: {
     severity: "error",
@@ -158,6 +159,10 @@ export const diagnosticCodes = {
     meaning: "A step's id or focus is computed; the compiler reads only plain text.",
   },
   TEXT_OVERFLOW: { severity: "warning", meaning: "Text does not fit its box." },
+  TIMELINE_OVERLAP: {
+    severity: "error",
+    meaning: "Two spans or values on one timeline lane overlap in time.",
+  },
   REPLY_WITHOUT_CALL: {
     severity: "warning",
     meaning: "A sequence reply has no open call from the participant it returns to.",

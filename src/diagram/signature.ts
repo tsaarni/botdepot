@@ -48,9 +48,12 @@ interface NumberValue extends Described {
   whole: boolean;
 }
 
-/** Text, `true` or `false`, a function, or `null` for an empty grid cell. */
+/**
+ * Text, `true` or `false`, a function, `null` for an empty grid cell, or an object that names
+ * another value the call takes, such as the timeline entry a flow starts from.
+ */
 interface Plain extends Described {
-  kind: "text" | "boolean" | "function" | "empty";
+  kind: "text" | "boolean" | "function" | "empty" | "reference";
 }
 
 /** A point, or an element or `[x, y]`, which stand for points. */
@@ -193,6 +196,13 @@ export const boolean: Value = { kind: "boolean", noun: "true or false", nouns: "
 export const fn: Value = { kind: "function", noun: "a function", nouns: "functions" };
 /** `null`: an empty cell of a grid. */
 export const empty: Value = { kind: "empty", noun: "null", nouns: "null" };
+/**
+ * An object given elsewhere in the call, such as an entry of the same list. It is kept as given,
+ * and `CallCheck.copyOf` gives the checked object that it names.
+ */
+export function reference(noun: string): Value {
+  return { kind: "reference", noun, nouns: `${noun}s` };
+}
 /** A point, or an element or `[x, y]`, which stand for points. */
 export const point: Value = {
   kind: "point",
@@ -382,6 +392,8 @@ function accepts(takes: Value, value: unknown): boolean {
       return typeof value === "function";
     case "empty":
       return value === null;
+    case "reference":
+      return isObject(value);
     case "point":
       return (
         value instanceof Point ||
@@ -464,6 +476,8 @@ export class CallCheck {
   readonly #args = new Map<string, unknown>();
   /** The path of each object this check gave, so a call can name it in a later problem. */
   readonly #paths = new WeakMap<object, string>();
+  /** The checked object this check gave for each object of options it was given. */
+  readonly #copies = new WeakMap<object, object>();
   constructor(report: Reporter, signature: Signature) {
     this.#report = report;
     this.#signature = signature;
@@ -486,6 +500,11 @@ export class CallCheck {
   /** The path of an object this check gave, such as `steps[2]`. */
   pathOf(value: object): string {
     return this.#paths.get(value) ?? "";
+  }
+
+  /** The checked object this check gave for an object it was given, if it kept it. */
+  copyOf(given: object): object | undefined {
+    return this.#copies.get(given);
   }
 
   /** Report a value that the call takes but that has no effect here, and why. */
@@ -561,8 +580,7 @@ export class CallCheck {
 
   /** The element when it is one of the argument's elements; otherwise it is reported. */
   #among(among: Among, given: unknown, at: At): unknown {
-    const all = this.#args.get(among.arg);
-    const elements: Named[] = Array.isArray(all) ? all.filter(isNamed) : [];
+    const elements = namedIn(this.#args.get(among.arg));
     if (elements.includes(given as Named)) return given;
     this.#problem(
       among.code,
@@ -604,6 +622,7 @@ export class CallCheck {
       if (checked !== rejected) out[key] = checked;
     }
     this.#paths.set(out, at.path);
+    this.#copies.set(given, out);
     for (const key of takes.required) {
       if (usable.some(([k]) => k === key)) continue;
       const of = takes.options[key] as Value;
@@ -696,6 +715,14 @@ export class CallCheck {
     );
     return takes.standIn ? takes.standIn.value : rejected;
   }
+}
+
+/** The elements in a value: itself, or those in its lists and objects, such as lane groups. */
+function namedIn(value: unknown): Named[] {
+  if (isNamed(value)) return [value];
+  if (Array.isArray(value)) return value.flatMap(namedIn);
+  if (isObject(value)) return Object.values(value).flatMap(namedIn);
+  return [];
 }
 
 /** The path of an option inside an object's path; the call's own options have none. */

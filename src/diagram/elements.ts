@@ -159,6 +159,18 @@ export type Shape =
   | "mark"
   /** Internal: activation bars in sequence diagrams. */
   | "bar"
+  /** A timeline's lane header: its label, with an optional icon, and no outline. */
+  | "lane"
+  /** Internal: the title of a group of timeline lanes. */
+  | "heading"
+  /** Internal: a stretch of time on a timeline lane, drawn by its state. */
+  | "span"
+  /** Internal: a value a timeline lane holds for a stretch of time. */
+  | "value"
+  /** Internal: a moment on a timeline lane: a dot with its label beside it. */
+  | "event"
+  /** Internal: a timeline's time axis, ticks, and lane rules, drawn under the rest. */
+  | "axis"
   /** Internal: empty space that reserves room, such as under a sequence's lifelines. */
   | "space";
 
@@ -206,6 +218,26 @@ export interface TerminalOptions
   extends Pick<NodeOptions, "id" | "sub" | "role" | "category" | "stepOnly"> {
   /** The side of the dot where the label sits. Default: right. */
   labelSide?: Side;
+}
+
+/** Options of a timeline lane. */
+export interface LaneOptions extends Pick<NodeOptions, "id" | "role" | "category" | "stepOnly"> {
+  /** A Lucide icon's name, such as `"lock"`, drawn left of the label. */
+  icon?: string;
+}
+
+/** What a timeline span shows its lane doing: working, ready to run, or waiting. */
+export type SpanState = "running" | "ready" | "waiting";
+
+/**
+ * A timeline's axis, in units from the axis node's top-left corner: the tick labels, the lane
+ * bottoms that get a rule, and the lane centers that get a baseline. Rules start at `headers`.
+ */
+export interface AxisSpec {
+  headers: Element;
+  ticks: Array<{ x: number; label: string }>;
+  rules: number[];
+  baselines: number[];
 }
 
 /** Options of one member: a record cell or a text mark. */
@@ -274,6 +306,10 @@ export interface NodeInternals {
   passive?: boolean;
   /** A decoration that steps show and fade with this edge, such as an activation bar. */
   follows?: Edge;
+  /** A timeline span's state. */
+  state?: SpanState;
+  /** A timeline axis's ticks and rules. */
+  axis?: AxisSpec;
 }
 
 /** Where a member sits in its parent: a cell with its span, or a mark with its text or lines. */
@@ -294,6 +330,8 @@ export class Node extends Element {
     Pick<RecordOptions, "columns" | "ruler" | "header">;
   readonly passive: boolean;
   readonly follows: Edge | undefined;
+  readonly state: SpanState | undefined;
+  readonly axis: AxisSpec | undefined;
   /** Set on a member: its parent and its place there. */
   readonly membership: Membership | undefined;
   /** Record cells or text marks, in order. */
@@ -313,6 +351,8 @@ export class Node extends Element {
     this.options = options;
     this.passive = internals.passive ?? false;
     this.follows = internals.follows;
+    this.state = internals.state;
+    this.axis = internals.axis;
     this.membership = internals.membership;
   }
   /** Set by the scene: where a missing member is reported. */

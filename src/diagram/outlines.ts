@@ -51,6 +51,36 @@ export function segments(lines: Array<[Vec, Vec]>): string {
   return lines.map(([a, b]) => `M${a.x} ${a.y}L${b.x} ${b.y}`).join("");
 }
 
+/** A timeline value's band: a rectangle whose two ends come to a point. */
+export function band(r: Rect, slant: number): Vec[] {
+  const k = Math.min(slant, r.width / 2);
+  const mid = r.y + r.height / 2;
+  const right = r.x + r.width;
+  const bottom = r.y + r.height;
+  return [
+    { x: r.x, y: mid },
+    { x: r.x + k, y: r.y },
+    { x: right - k, y: r.y },
+    { x: right, y: mid },
+    { x: right - k, y: bottom },
+    { x: r.x + k, y: bottom },
+  ];
+}
+
+/** Lines that rise to the right at 45 degrees, `gap` apart, cut to a rectangle: a hatch. */
+export function hatch(r: Rect, gap: number): Array<[Vec, Vec]> {
+  const right = r.x + r.width;
+  const bottom = r.y + r.height;
+  const lines: Array<[Vec, Vec]> = [];
+  for (let start = r.x - r.height + gap; start < right; start += gap) {
+    const from = start < r.x ? { x: r.x, y: bottom - (r.x - start) } : { x: start, y: bottom };
+    const end = start + r.height;
+    const to = end > right ? { x: right, y: r.y + (end - right) } : { x: end, y: r.y };
+    if (to.x - from.x > 0.5) lines.push([from, to]);
+  }
+  return lines;
+}
+
 /** A cylinder's caps: the ellipse of the top cap, and the center of the bottom curve. */
 function cylinderCaps(r: Rect) {
   const ry = cylinderCap(r.width);

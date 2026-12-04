@@ -1,13 +1,13 @@
 ---
 title: Drawing Diagrams
-summary: Author diagrams as `(d) => { ... }`, submit them, and embed <Diagram id /> with <Step> walkthroughs. Read first; sequences, structures, and trees have their own guides.
+summary: Author diagrams as `(d) => { ... }`, submit them, and embed <Diagram id /> with <Step> walkthroughs. Read first; sequences, timelines, structures, and trees have their own guides.
 ---
 
 # Drawing Diagrams
 
 A diagram is a program `(d) => { ... }`. You choose the composition (rows, placement, routes); the server measures text, sizes and places shapes, attaches edges, and reports problems. It never moves a node or reroutes an edge itself.
 
-Other guides: `diagram-sequences` (messages over time), `diagram-structures` (tables, types, headers, registers, arrays, marked text), `diagram-trees` (org charts, class trees, mind maps, decision trees). A directory listing is `<FileTree>` (guide `mdx`).
+Other guides: `diagram-sequences` (messages over time), `diagram-timelines` (what runs at once and what waits: threads, locks, scheduling), `diagram-structures` (tables, types, headers, registers, arrays, marked text), `diagram-trees` (org charts, class trees, mind maps, decision trees). A directory listing is `<FileTree>` (guide `mdx`).
 
 ## Workflow
 
@@ -73,7 +73,7 @@ An element's id is its `id` option, or else its label in lowercase with letters,
 
 - Edge: its ends' ids joined by `->`, as `orders-api->cache`.
 - Record cell or text mark: parent id, `.`, own id, as `users.team_id`.
-- Without text: call name and count, as `row-1`, `start-1`, `enclosure-1`, `frame-1`. Enclosure titles and category names slug like labels.
+- Without text: call name and count, as `row-1`, `start-1`, `enclosure-1`, `frame-1`, `timeline-1`. Enclosure titles and category names slug like labels.
 - Repeats: `box`, `box-2`.
 
 Set `id` when the derived one is long or unclear, or when two edges join the same shapes.
@@ -125,7 +125,7 @@ Same `category`, same color, named in a legend; colors follow first use, and ele
 Use steps when the text would say "first … then … finally". Skip them for four elements or fewer, or a structure with no order. Each `<Step>` holds one or two sentences; focused elements are highlighted, the rest fade.
 
 - `focus`: ids separated by spaces, as plain text, never `focus={…}`. An edge brings both ends (an end at an anchor, port, or offset counts as its shape). Name the edge when only one end is meant, when an end is a computed point, and for `stepOnly` edges.
-- Focusing an enclosure, grid, row, column, sequence, fragment, tree branch, or category focuses all it holds.
+- Focusing an enclosure, grid, row, column, sequence, fragment, timeline lane or heading, tree branch, or category focuses all it holds.
 - No `focus`: the whole figure.
 - `stepOnly` elements (callouts, a label that changes between steps) show only in their steps and may overlap others unless one step shows both.
 - `build` on `<Diagram>` hides each element until a step focuses it, and an edge while an end is hidden; a step without `focus` reveals nothing. Unfocused elements show faded: focus every shape that has an edge, leaving only edge-less shapes and enclosures as scenery.

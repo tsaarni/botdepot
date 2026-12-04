@@ -115,6 +115,9 @@ export const shapes = {
   end: 20,
   /** Between a start or end dot and its label. */
   terminalGap: 8,
+  /** The diameter of a timeline event's dot, and the gap to its label. */
+  event: 9,
+  eventGap: 5,
   bar: 10,
 } as const;
 
@@ -205,6 +208,37 @@ export const sequenceSpacing = {
    * level by which it is shallower than `levels`.
    */
   inset: { base: 14, level: 8, levels: 3 },
+};
+
+/**
+ * Timelines. The plot is `width` wide unless `scale` is given, and ticks are at least `tickGap`
+ * apart. Lanes are `lane` tall, or `eventLane` when they hold events, with bars `bar` tall.
+ */
+export const timelineSpacing = {
+  width: 600,
+  tickGap: 44,
+  /** Between the lane headers and the plot. */
+  headerGap: 24,
+  lane: 56,
+  eventLane: 64,
+  bar: 24,
+  /** The band above the lanes that holds the tick labels, and its labels' center. */
+  axisBand: 28,
+  tickLabelY: 10,
+  /** Where tick lines start, below the top of the band. */
+  tickTop: 20,
+  /** A lane group's heading, and its text's center above the heading's bottom. */
+  heading: 32,
+  headingText: 10,
+  /** How far a span's label sits in from its left end. */
+  spanPad: 9,
+  /** A value band's pointed ends, and how far its label sits in from its left end. */
+  valueSlant: 6,
+  valuePad: 12,
+  /** How far a drawn span stays in from its times, so neighbors stay apart. */
+  inset: 1.5,
+  /** The space between a waiting span's hatch lines. */
+  hatch: 6,
 };
 
 /** Fonts that several steps use. */

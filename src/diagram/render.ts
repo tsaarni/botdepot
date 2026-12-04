@@ -11,8 +11,8 @@ import {
   type TextLine,
 } from "./drawing.ts";
 import type { Role } from "./elements.ts";
-import { type Rect, union } from "./geometry.ts";
-import { badge, corner, defaultMetrics, iconGrid } from "./metrics.ts";
+import { type Rect, union, type Vec } from "./geometry.ts";
+import { badge, corner, defaultMetrics, iconGrid, timelineSpacing } from "./metrics.ts";
 import * as shape from "./outlines.ts";
 import type { ColorToken, DashToken, StrokeToken } from "./paint.ts";
 
@@ -122,6 +122,17 @@ const rect = (r: Rect, rx: number, paint: SvgAttributes) =>
     rx: rx || undefined,
     ...paint,
   });
+
+/**
+ * The rectangle whose top-right corner holds an element's warning badge: its own, or for an
+ * event, one that puts the badge after its label.
+ */
+function badgeRect(node: CompiledNode): Rect {
+  const label = node.labelRect;
+  if (node.shape !== "event" || !label) return node.rect;
+  const y = label.y + label.height / 2 - 2;
+  return { x: label.x, y, width: label.width + badge.radius + 6, height: 0 };
+}
 
 /**
  * Draws a compiled diagram, in the web app's layers: frame outlines, enclosures, passive edges,
@@ -296,6 +307,81 @@ export function drawDiagram(
           ),
         ];
       }
+      case "span": {
+        const bar = {
+          ...r,
+          x: r.x + timelineSpacing.inset,
+          width: r.width - 2 * timelineSpacing.inset,
+        };
+        const quiet = node.role === "default" && node.category === undefined;
+        const line = quiet ? color.borderStrong : k.ink;
+        if (node.state === "ready")
+          return [
+            rect(bar, corner.shape, {
+              ...style,
+              fill: pointer ? "transparent" : "none",
+              stroke: line,
+              "stroke-dasharray": dash.dotted,
+            }),
+          ];
+        if (node.state === "waiting")
+          return [
+            rect(bar, corner.shape, { fill: background, stroke: "none" }),
+            element("path", {
+              d: shape.segments(shape.hatch(shape.outline(bar, -1), timelineSpacing.hatch)),
+              stroke: line,
+              "stroke-width": stroke.hairline,
+            }),
+            rect(bar, corner.shape, {
+              ...style,
+              fill: "none",
+              stroke: line,
+              "stroke-dasharray": dash.dashed,
+            }),
+          ];
+        return [rect(bar, corner.shape, style)];
+      }
+      case "value": {
+        const bar = {
+          ...r,
+          x: r.x + timelineSpacing.inset,
+          width: r.width - 2 * timelineSpacing.inset,
+        };
+        return [
+          element("polygon", {
+            points: shape.pointList(shape.band(bar, timelineSpacing.valueSlant)),
+            ...style,
+          }),
+        ];
+      }
+      case "event":
+        return [
+          element("circle", {
+            cx: r.x + r.width / 2,
+            cy: r.y + r.height / 2,
+            r: r.width / 2,
+            fill: node.role === "default" && node.category === undefined ? color.text : k.ink,
+            stroke: background,
+            "stroke-width": 2,
+          }),
+        ];
+      case "axis": {
+        const lines = node.axis;
+        if (!lines) return [];
+        const hairline = (d: Array<[Vec, Vec]>, ink: string, dashed?: string) =>
+          element("path", {
+            d: shape.segments(d),
+            fill: "none",
+            stroke: ink,
+            "stroke-width": stroke.hairline,
+            "stroke-dasharray": dashed,
+          });
+        return [
+          hairline(lines.ticks, color.border, dash.dotted),
+          hairline(lines.rules, color.border),
+          hairline(lines.baselines, color.borderStrong),
+        ];
+      }
       case "mark":
         return [
           rect(r, corner.mark, {
@@ -330,6 +416,11 @@ export function drawDiagram(
 
   const nodeOf = (node: CompiledNode): SvgElement | undefined => {
     if (node.shape === "space") return;
+    if (node.shape === "axis")
+      return layer({ shape: "axis" }, [
+        ...shapeOf(node, paint.ink({})),
+        ...node.lines.map((line) => text(line, color.textMuted)),
+      ]);
     const state = node.passive ? node.follows : node.id;
     if (node.shape === "bar")
       return layer({ id: node.id, shape: "bar", ...(state && { state }) }, [
@@ -349,8 +440,8 @@ export function drawDiagram(
     return layer(info, [
       ...shapeOf(node, k),
       iconOf(node, k),
-      ...node.lines.map((line) => text(line, k.label)),
-      node.role === "warning" && !layered && warningBadge(r),
+      ...node.lines.map((line) => text(line, k.label, node.state === "waiting")),
+      node.role === "warning" && !layered && warningBadge(badgeRect(node)),
       flagged.has(node.id) &&
         !layered &&
         flag(node.labelRect ? (union([r, node.labelRect]) as Rect) : r, 4, 8),
@@ -440,6 +531,7 @@ export function drawDiagram(
     f.role ? { role: f.role, category: f.category } : { frame: true, category: f.category };
 
   const out: (SvgElement | undefined)[] = [];
+  for (const node of diagram.nodes) if (node.shape === "axis") out.push(nodeOf(node));
   for (const f of diagram.frames) {
     const look = frameLook(f);
     const k = paint.ink(look);
@@ -480,7 +572,7 @@ export function drawDiagram(
   }
   for (const edge of diagram.edges) if (edge.passive) out.push(edgeOf(edge));
   for (const edge of diagram.edges) if (!edge.passive) out.push(edgeOf(edge));
-  for (const node of diagram.nodes) out.push(nodeOf(node));
+  for (const node of diagram.nodes) if (node.shape !== "axis") out.push(nodeOf(node));
   for (const node of diagram.nodes) if (node.rules) out.push(recordOutline(node));
   for (const node of diagram.nodes)
     if (node.shape === "cell" && node.role === "warning")

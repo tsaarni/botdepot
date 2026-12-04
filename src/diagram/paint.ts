@@ -8,6 +8,7 @@ import type { Role } from "./elements.ts";
 export const colorTokens = [
   "accent",
   "accentSurface",
+  "border",
   "borderControl",
   "borderStrong",
   "canvas",

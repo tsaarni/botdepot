@@ -23,6 +23,9 @@ import type { Scene } from "../scene.ts";
 import { createRecords } from "./records.ts";
 import type { Report, Text } from "./text.ts";
 
+/** The shapes whose label sits beside a dot, outside their bounds. */
+const terminalShapes = new Set(["start", "end", "event"]);
+
 /** A placement chain that depends on itself. */
 export class CycleError extends Error {
   readonly chain: string[];
@@ -126,6 +129,15 @@ export function createLayout(
         return fixed(shapes.end, shapes.end);
       case "bar":
         return fixed(shapes.bar, 0);
+      case "event":
+        return fixed(shapes.event, shapes.event);
+      case "lane":
+      case "heading":
+        return fixed(c.width, c.height);
+      case "span":
+      case "value":
+      case "axis":
+        return fixed(0, 0);
       case "actor":
         return fixed(
           Math.max(c.width, shapes.actor.minWidth),
@@ -334,9 +346,9 @@ export function createLayout(
   }
 
   function terminalLabel(node: Node, rect: Rect): Rect | undefined {
-    if ((node.shape !== "start" && node.shape !== "end") || !node.label) return undefined;
+    if (!terminalShapes.has(node.shape) || !node.label) return undefined;
     const c = measureNode(node);
-    const gap = shapes.terminalGap;
+    const gap = node.shape === "event" ? shapes.eventGap : shapes.terminalGap;
     const cx = rect.x + rect.width / 2;
     const cy = rect.y + rect.height / 2;
     switch (node.options.labelSide ?? "right") {

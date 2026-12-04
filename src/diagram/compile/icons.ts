@@ -2,9 +2,12 @@
  * Icons: each node's icon looked up in the icon set, and the drawing of each icon used, once.
  */
 import { editDistance } from "../edit-distance.ts";
-import type { Node } from "../elements.ts";
+import type { Node, Shape } from "../elements.ts";
 import type { IconSet } from "../metrics.ts";
 import type { Report } from "./text.ts";
+
+/** The shapes that take an icon. */
+const iconShapes = new Set<Shape>(["box", "icon", "lane"]);
 
 /** The most names an unknown icon's message suggests. */
 const suggestions = 5;
@@ -13,7 +16,7 @@ const suggestions = 5;
 export type Icons = ReturnType<typeof createIcons>;
 
 /**
- * Look up the icon of every box and icon shape, and report each name the set does not have.
+ * Look up the icon of every box, icon shape, and lane, and report each name the set does not have.
  * `iconOf` gives a node's known icon, and `table` each icon used, once, with its drawing.
  */
 export function createIcons(set: IconSet, nodes: readonly Node[], report: Report) {
@@ -21,7 +24,7 @@ export function createIcons(set: IconSet, nodes: readonly Node[], report: Report
   const table = new Map<string, string>();
   for (const node of nodes) {
     const name = node.options.icon;
-    if (name === undefined || (node.shape !== "box" && node.shape !== "icon")) continue;
+    if (name === undefined || !iconShapes.has(node.shape)) continue;
     const body = set.body(name);
     if (body === undefined) {
       const near = nearest(name, set.names);

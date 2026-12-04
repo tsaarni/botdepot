@@ -3,7 +3,7 @@
  * so coordinates are rounded to hundredths and false flags and default values are left out.
  */
 
-import type { Diagnostic, HeadKind, Role, Shape } from "./elements.ts";
+import type { Diagnostic, HeadKind, Role, Shape, SpanState } from "./elements.ts";
 import type { Rect, Vec } from "./geometry.ts";
 
 /** A category in a figure's legend: its words, its color slot, and the elements that have it. */
@@ -61,6 +61,13 @@ export interface CompiledNode {
   replicas?: number;
   /** A box's or icon shape's icon: its name in the diagram's `icons`, and where it is drawn. */
   icon?: { name: string; rect: Rect };
+  /** A timeline span that is ready to run or waiting; a running span leaves it out. */
+  state?: Exclude<SpanState, "running">;
+  /**
+   * A timeline axis: rules under each lane, dotted lines at the ticks, and a baseline through
+   * each lane that holds only events.
+   */
+  axis?: { rules: Array<[Vec, Vec]>; ticks: Array<[Vec, Vec]>; baselines: Array<[Vec, Vec]> };
 }
 
 /** A frame with its rectangle, operator tab, title, and dividers placed. */
