@@ -15,6 +15,7 @@ import {
   remoteHost,
   splitDirectory,
 } from "../session-groups.ts";
+import { browserPreferences, createStoredValue, useStoredValue } from "../stored-value.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {
@@ -58,25 +59,20 @@ interface HoveredSession {
   top: number;
 }
 
-const SORT_KEY = "botdepot:drawer-sort";
-const COLLAPSED_KEY = "botdepot:drawer-collapsed";
+/** How the drawer orders sessions. */
+const drawerSort = createStoredValue<DrawerSort>(
+  browserPreferences,
+  "botdepot:drawer-sort",
+  (raw) => (raw === "directory" ? "directory" : "recent"),
+);
 
-function loadSort(): DrawerSort {
-  try {
-    return localStorage.getItem(SORT_KEY) === "directory" ? "directory" : "recent";
-  } catch {
-    return "recent";
-  }
-}
-
-function loadCollapsed(): Set<string> {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? "[]") as unknown;
-    return new Set(Array.isArray(parsed) ? parsed.filter((k) => typeof k === "string") : []);
-  } catch {
-    return new Set();
-  }
-}
+/** Keys of the drawer groups the user folded. */
+const drawerCollapsed = createStoredValue<string[]>(
+  browserPreferences,
+  "botdepot:drawer-collapsed",
+  (raw) => (Array.isArray(raw) ? raw.filter((k): k is string => typeof k === "string") : []),
+  (keys) => keys.length === 0,
+);
 
 /** Whether a session waits for the user, so it stays visible inside a collapsed group. */
 function needsUser(session: SessionInfo): boolean {
@@ -96,14 +92,6 @@ function deleteGroupPrompt(
     title,
     body: live > 0 ? `${live} still live; their agents are stopped. ${removes}` : removes,
   };
-}
-
-function persist(key: string, value: string) {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // Ignore storage quota / private mode errors.
-  }
 }
 
 export const Sidebar = memo(function Sidebar({
@@ -181,8 +169,9 @@ export const Sidebar = memo(function Sidebar({
   };
   /** The group under the pointer or focus, which shows its Delete button. */
   const [hoveredGroup, setHoveredGroup] = useState<string | null>(null);
-  const [sort, setSort] = useState<DrawerSort>(loadSort);
-  const [collapsed, setCollapsed] = useState<Set<string>>(loadCollapsed);
+  const sort = useStoredValue(drawerSort);
+  const collapsedKeys = useStoredValue(drawerCollapsed);
+  const collapsed = useMemo(() => new Set(collapsedKeys), [collapsedKeys]);
   /** Snapshot `updatedAt` on drawer open so Recent rows do not jump while the user looks at them. */
   const [openedUpdatedAt] = useState(() => new Map(sessions.map((s) => [s.id, s.updatedAt])));
 
@@ -203,10 +192,7 @@ export const Sidebar = memo(function Sidebar({
   const hoveredSession =
     hovered && sessions.some((s) => s.id === hovered.session.id) ? hovered : null;
 
-  const chooseSort = (next: DrawerSort) => {
-    setSort(next);
-    persist(SORT_KEY, next);
-  };
+  const chooseSort = drawerSort.set;
 
   const toggleGroup = (key: string) => {
     const next = new Set(collapsed);
@@ -214,10 +200,7 @@ export const Sidebar = memo(function Sidebar({
     saveCollapsed(next);
   };
 
-  const saveCollapsed = (next: Set<string>) => {
-    setCollapsed(next);
-    persist(COLLAPSED_KEY, JSON.stringify([...next]));
-  };
+  const saveCollapsed = (next: Set<string>) => drawerCollapsed.set([...next]);
 
   /** Whether any group in the current view is open; then the header offers Collapse all. */
   const anyExpanded = groups.some((g) => !collapsed.has(g.key));

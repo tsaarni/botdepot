@@ -7,6 +7,7 @@ import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import type { FileTarget } from "../file-viewer-context.tsx";
 import { fetchSessionFile } from "../file-viewer-context.tsx";
+import { browserPreferences, createStoredValue, useStoredValue } from "../stored-value.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {
@@ -30,6 +31,14 @@ export interface FileDrawerProps {
 
 const MIN_WIDTH = 340;
 
+/** The width the reader dragged the drawer to, kept in this browser; null for the default. */
+const drawerWidth = createStoredValue<number | null>(
+  browserPreferences,
+  "botdepot:file-drawer-width",
+  (raw) => (typeof raw === "number" && raw >= MIN_WIDTH ? raw : null),
+  (value) => value === null,
+);
+
 export const FileDrawer = memo(function FileDrawer({
   sessionId,
   target,
@@ -43,7 +52,9 @@ export const FileDrawer = memo(function FileDrawer({
   const [mode, setMode] = useState<"preview" | "source">("preview");
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [width, setWidth] = useState<number | null>(null);
+  const storedWidth = useStoredValue(drawerWidth);
+  const [dragWidth, setDragWidth] = useState<number | null>(null);
+  const width = dragWidth ?? storedWidth;
   const draggingRef = useRef(false);
 
   useEffect(() => {
@@ -84,14 +95,18 @@ export const FileDrawer = memo(function FileDrawer({
   const startResize = useCallback((ev: React.PointerEvent) => {
     ev.preventDefault();
     draggingRef.current = true;
+    let last: number | null = null;
     const onMove = (moveEv: PointerEvent) => {
       if (!draggingRef.current) return;
       const maxWidth = Math.max(MIN_WIDTH, Math.floor(window.innerWidth * 0.72));
       const next = Math.min(maxWidth, Math.max(MIN_WIDTH, window.innerWidth - moveEv.clientX));
-      setWidth(next);
+      last = next;
+      setDragWidth(next);
     };
     const onUp = () => {
       draggingRef.current = false;
+      if (last !== null) drawerWidth.set(last);
+      setDragWidth(null);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
     };

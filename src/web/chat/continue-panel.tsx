@@ -7,12 +7,8 @@ import { useId, useState } from "react";
 import { AppIcon, type AppIconName } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { Tabs } from "../controls/tabs.tsx";
-import {
-  START_METHOD_TABS,
-  type StartMethod,
-  saveStartMethod,
-  storedStartMethod,
-} from "../start-method.ts";
+import { START_METHOD_TABS, startMethod } from "../start-method.ts";
+import { useStoredValue } from "../stored-value.ts";
 import { styled } from "../style/styled.ts";
 import {
   fontSize,
@@ -79,7 +75,7 @@ export function ContinuePanel({
   onLaunch,
 }: ContinuePanelProps) {
   const titleId = useId();
-  const [method, setMethod] = useState<StartMethod>(storedStartMethod);
+  const method = useStoredValue(startMethod);
   const text = panelText(failed, awaitingAgent);
 
   const terminalPanel = (
@@ -105,10 +101,7 @@ export function ContinuePanel({
           label="How to start the agent"
           tabs={START_METHOD_TABS}
           selected={method}
-          onSelect={(next) => {
-            setMethod(next);
-            saveStartMethod(next);
-          }}
+          onSelect={startMethod.set}
         >
           {method === "server" ? (
             <LaunchPanel agentName={launchAgentName} displayCwd={displayCwd} onLaunch={onLaunch} />

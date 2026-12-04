@@ -33,6 +33,7 @@ import {
   PromptReferenceContext,
 } from "./prompt-reference-context.tsx";
 import { isSessionUnread, useSeenSessions } from "./seen-sessions.ts";
+import { forgetSessionViews, updateSessionView, useSessionView } from "./session-views.ts";
 import { styled } from "./style/styled.ts";
 import {
   fontSize,
@@ -71,14 +72,11 @@ function sessionIdFromLocation(): string | null {
 }
 
 const EMPTY_TYPES: string[] = [];
-const EMPTY_REFERENCES: PromptReference[] = [];
 
 export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(() => sessionIdFromLocation());
   const [settingsOpen, setSettingsOpen] = useState(settingsFromLocation);
-  const [openFileTarget, setOpenFileTarget] = useState<FileTarget | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [draftRefs, setDraftRefs] = useState<Record<string, PromptReference[]>>({});
   const dockRef = useRef<DockHandle>(null);
 
   // Sync with browser Back/Forward navigation.
@@ -86,7 +84,6 @@ export function App() {
     const onPopState = () => {
       setSelectedId(sessionIdFromLocation());
       setSettingsOpen(settingsFromLocation());
-      setOpenFileTarget(null);
       setDrawerOpen(false);
     };
     window.addEventListener("popstate", onPopState);
@@ -168,7 +165,6 @@ export function App() {
   const goHome = useCallback(() => {
     setSelectedId(null);
     setSettingsOpen(false);
-    setOpenFileTarget(null);
     setDrawerOpen(false);
     if (window.location.pathname !== "/") {
       window.history.pushState({}, "", "/");
@@ -179,15 +175,9 @@ export function App() {
     (ids: string[]) => {
       deleteSessions(ids);
       composerDrafts.deleteMany(ids);
-      setDraftRefs((prev) => {
-        if (!ids.some((id) => id in prev)) return prev;
-        const next = { ...prev };
-        for (const id of ids) delete next[id];
-        return next;
-      });
+      forgetSessionViews(ids);
       if (selectedId && ids.includes(selectedId)) {
         setSelectedId(null);
-        setOpenFileTarget(null);
         if (window.location.pathname !== "/") {
           window.history.replaceState({}, "", "/");
         }
@@ -204,15 +194,9 @@ export function App() {
       activeInfo && (activeInfo.status === "ended" || activeInfo.status === "error");
     clearEndedSessions();
     composerDrafts.deleteMany(endedIds);
-    setDraftRefs((prev) => {
-      if (!endedIds.some((id) => id in prev)) return prev;
-      const next = { ...prev };
-      for (const id of endedIds) delete next[id];
-      return next;
-    });
+    forgetSessionViews(endedIds);
     if (activeEnded) {
       setSelectedId(null);
-      setOpenFileTarget(null);
       if (window.location.pathname !== "/") {
         window.history.replaceState({}, "", "/");
       }
@@ -223,7 +207,6 @@ export function App() {
     (id: string) => {
       setSelectedId(id);
       setSettingsOpen(false);
-      setOpenFileTarget(null);
       setDrawerOpen(false);
       const info = sessions.find((s) => s.id === id);
       if (info) markSeen(id, info.updatedAt);
@@ -269,18 +252,22 @@ export function App() {
       active.status === "waiting_permission" ||
       active.status === "waiting_input");
 
-  const openFile = useCallback((target: FileTarget) => {
-    setOpenFileTarget(target);
-  }, []);
+  const openFileTarget = useSessionView(activeId, "openFile");
+
+  const openFile = useCallback(
+    (target: FileTarget) => {
+      if (activeId) updateSessionView(activeId, { openFile: target });
+    },
+    [activeId],
+  );
 
   const closeFile = useCallback(() => {
-    setOpenFileTarget(null);
-  }, []);
+    if (activeId) updateSessionView(activeId, { openFile: undefined });
+  }, [activeId]);
 
   const openSettings = useCallback(() => {
     setSelectedId(null);
     setSettingsOpen(true);
-    setOpenFileTarget(null);
     setDrawerOpen(false);
     if (window.location.pathname !== SETTINGS_PATH) {
       window.history.pushState({}, "", SETTINGS_PATH);
@@ -324,69 +311,25 @@ export function App() {
     [activeId, sendPrompt],
   );
 
-  const references = (activeId && draftRefs[activeId]) || EMPTY_REFERENCES;
-
   const attachReference = useCallback(
     (ref: NewPromptReference) => {
       if (!activeId) return;
-      setDraftRefs((prev) => {
-        const items = prev[activeId] ?? [];
-        if (
-          ref.kind === "diagram" &&
-          items.some(
-            (item) =>
-              item.kind === "diagram" &&
-              item.diagramId === ref.diagramId &&
-              item.elementId === ref.elementId,
-          )
-        ) {
-          return prev;
-        }
-        return { ...prev, [activeId]: [...items, { ...ref, id: crypto.randomUUID() }] };
-      });
+      const items = composerDrafts.load(activeId).references;
+      const duplicate =
+        ref.kind === "diagram" &&
+        items.some(
+          (item) =>
+            item.kind === "diagram" &&
+            item.diagramId === ref.diagramId &&
+            item.elementId === ref.elementId,
+        );
+      if (!duplicate) {
+        composerDrafts.saveReferences(activeId, [...items, { ...ref, id: crypto.randomUUID() }]);
+      }
       dockRef.current?.expandAndFocus();
     },
     [activeId],
   );
-
-  const removeReference = useCallback(
-    (id: string) => {
-      if (!activeId) return;
-      setDraftRefs((prev) => {
-        const items = prev[activeId];
-        if (!items) return prev;
-        const filtered = items.filter((item) => item.id !== id);
-        if (filtered.length === 0) {
-          const next = { ...prev };
-          delete next[activeId];
-          return next;
-        }
-        return { ...prev, [activeId]: filtered };
-      });
-    },
-    [activeId],
-  );
-
-  const restoreReferences = useCallback(
-    (restored: PromptReference[]) => {
-      if (!activeId) return;
-      setDraftRefs((prev) => ({
-        ...prev,
-        [activeId]: [...restored, ...(prev[activeId] ?? [])],
-      }));
-    },
-    [activeId],
-  );
-
-  const clearReferences = useCallback(() => {
-    if (!activeId) return;
-    setDraftRefs((prev) => {
-      if (!(activeId in prev)) return prev;
-      const next = { ...prev };
-      delete next[activeId];
-      return next;
-    });
-  }, [activeId]);
 
   const canAttachReferences = Boolean(
     active && active.status !== "ended" && active.status !== "error",
@@ -597,7 +540,7 @@ export function App() {
                     copiedFrom={active.copiedFrom}
                     onOpenSession={selectSession}
                   />
-                  <Dock key={`dock-${active.id}`} dockRef={dockRef}>
+                  <Dock key={`dock-${active.id}`} sessionId={active.id} dockRef={dockRef}>
                     {({ expanded, expand, minimize }) => (
                       <>
                         {expanded && <PlanBar plans={active.plans} />}
@@ -618,10 +561,6 @@ export function App() {
                           acceptedAttachmentTypes={
                             active.features?.acceptedAttachmentTypes ?? EMPTY_TYPES
                           }
-                          references={references}
-                          onRemoveReference={removeReference}
-                          onRestoreReferences={restoreReferences}
-                          onClearReferences={clearReferences}
                           compact={!expanded}
                           onExpand={expand}
                           onMinimize={minimize}

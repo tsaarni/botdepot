@@ -5,22 +5,20 @@
  */
 import * as stylex from "@stylexjs/stylex";
 import type { ColorScheme } from "../protocol/ws-ui.ts";
+import { browserPreferences, createStoredValue } from "./stored-value.ts";
 import { lightTheme } from "./style/theme.stylex.ts";
 
-const storageKey = "botdepot:color-scheme";
+/** The last scheme the server sent, for the first paint of the next page load. */
+const cachedScheme = createStoredValue<ColorScheme>(
+  browserPreferences,
+  "botdepot:color-scheme",
+  (raw) => (raw === "light" || raw === "dark" ? raw : "system"),
+  (scheme) => scheme === "system",
+);
 const systemLight = window.matchMedia("(prefers-color-scheme: light)");
 const lightClasses = (stylex.props(lightTheme).className ?? "").split(" ").filter(Boolean);
 
 let current: ColorScheme = "system";
-
-function cachedColorScheme(): ColorScheme {
-  try {
-    const stored = localStorage.getItem(storageKey);
-    return stored === "light" || stored === "dark" ? stored : "system";
-  } catch {
-    return "system";
-  }
-}
 
 /** Apply the resolved theme classes, Shiki appearance attribute, and browser theme-color. */
 function apply() {
@@ -35,7 +33,7 @@ function apply() {
 
 /** Install the cached color scheme before React mounts, and follow the OS while it is "system". */
 export function installColorScheme() {
-  current = cachedColorScheme();
+  current = cachedScheme.get();
   apply();
   systemLight.addEventListener("change", () => {
     if (current === "system") apply();
@@ -47,10 +45,5 @@ export function applyColorScheme(scheme: ColorScheme) {
   if (scheme === current) return;
   current = scheme;
   apply();
-  try {
-    if (scheme === "system") localStorage.removeItem(storageKey);
-    else localStorage.setItem(storageKey, scheme);
-  } catch {
-    // Ignore storage errors.
-  }
+  cachedScheme.set(scheme);
 }

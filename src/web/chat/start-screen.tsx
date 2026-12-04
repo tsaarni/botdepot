@@ -10,12 +10,8 @@ import { Tabs } from "../controls/tabs.tsx";
 import { matchingAgent } from "../matching-agent.ts";
 import { recentDirs } from "../recent-dirs.ts";
 import { formatShortRelative, isSessionUnread, type SeenMap } from "../seen-sessions.ts";
-import {
-  START_METHOD_TABS,
-  type StartMethod,
-  saveStartMethod,
-  storedStartMethod,
-} from "../start-method.ts";
+import { START_METHOD_TABS, startMethod } from "../start-method.ts";
+import { useStoredValue } from "../stored-value.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {
@@ -117,11 +113,7 @@ export const StartScreen = memo(function StartScreen({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
   const [agentId, setAgentId] = useState<string | undefined>(undefined);
-  const [tab, setTab] = useState<StartMethod>(storedStartMethod);
-  const selectTab = (next: StartMethod) => {
-    setTab(next);
-    saveStartMethod(next);
-  };
+  const tab = useStoredValue(startMethod);
   const agent = launchAgents.find((a) => a.id === agentId) ?? launchAgents[0];
   const recent = [...sessions].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, RECENT_LIMIT);
 
@@ -352,7 +344,7 @@ export const StartScreen = memo(function StartScreen({
               label="How to start the agent"
               tabs={START_METHOD_TABS}
               selected={tab}
-              onSelect={selectTab}
+              onSelect={startMethod.set}
             >
               {tab === "server" ? serverPanel : terminalPanel}
             </Tabs>

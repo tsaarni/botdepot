@@ -1,10 +1,11 @@
 /** Unit tests for per-session composer draft persistence. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { PromptAttachment } from "../../../src/protocol/ws-ui.ts";
-import { createComposerDraftStore, type DraftStorage } from "../../../src/web/composer-drafts.ts";
+import type { PromptAttachment, PromptReference } from "../../../src/protocol/ws-ui.ts";
+import { createComposerDraftStore } from "../../../src/web/composer-drafts.ts";
+import type { KeyValueStorage } from "../../../src/web/stored-value.ts";
 
-function memoryStorage(initial: Record<string, string> = {}): DraftStorage & {
+function memoryStorage(initial: Record<string, string> = {}): KeyValueStorage & {
   data: Map<string, string>;
 } {
   const data = new Map<string, string>(Object.entries(initial));
@@ -27,10 +28,17 @@ const sampleAttachment: PromptAttachment = {
   size: 1024,
 };
 
+const sampleQuote: PromptReference = {
+  id: "ref-1",
+  kind: "quote",
+  text: "quoted reply",
+  source: "reply",
+};
+
 describe("createComposerDraftStore", () => {
   it("returns an empty draft for an unknown session", () => {
     const store = createComposerDraftStore(memoryStorage());
-    assert.deepEqual(store.load("missing"), { text: "", attachments: [] });
+    assert.deepEqual(store.load("missing"), { text: "", attachments: [], references: [] });
   });
 
   it("keeps text and attachments per session across store reloads", () => {
@@ -40,14 +48,31 @@ describe("createComposerDraftStore", () => {
     store.saveText("s1", "first draft");
     store.saveText("s2", "second draft");
     store.appendAttachment("s1", sampleAttachment);
+    store.saveReferences("s2", [sampleQuote]);
 
-    assert.deepEqual(store.load("s1"), { text: "first draft", attachments: [sampleAttachment] });
-    assert.deepEqual(store.load("s2"), { text: "second draft", attachments: [] });
+    assert.deepEqual(store.load("s1"), {
+      text: "first draft",
+      attachments: [sampleAttachment],
+      references: [],
+    });
+    assert.deepEqual(store.load("s2"), {
+      text: "second draft",
+      attachments: [],
+      references: [sampleQuote],
+    });
 
     // A fresh store over the same storage restores both drafts.
     const reloaded = createComposerDraftStore(storage);
-    assert.deepEqual(reloaded.load("s1"), { text: "first draft", attachments: [sampleAttachment] });
-    assert.deepEqual(reloaded.load("s2"), { text: "second draft", attachments: [] });
+    assert.deepEqual(reloaded.load("s1"), {
+      text: "first draft",
+      attachments: [sampleAttachment],
+      references: [],
+    });
+    assert.deepEqual(reloaded.load("s2"), {
+      text: "second draft",
+      attachments: [],
+      references: [sampleQuote],
+    });
   });
 
   it("removes empty entries and clears storage when no drafts remain", () => {
@@ -58,7 +83,7 @@ describe("createComposerDraftStore", () => {
     assert.equal(storage.data.size, 1);
 
     store.saveText("s1", "");
-    assert.deepEqual(store.load("s1"), { text: "", attachments: [] });
+    assert.deepEqual(store.load("s1"), { text: "", attachments: [], references: [] });
     assert.equal(storage.data.size, 0);
   });
 
@@ -71,16 +96,16 @@ describe("createComposerDraftStore", () => {
     store.saveText("s3", "three");
 
     store.clear("s1");
-    assert.deepEqual(store.load("s1"), { text: "", attachments: [] });
+    assert.deepEqual(store.load("s1"), { text: "", attachments: [], references: [] });
 
     store.deleteMany(["s2", "s3"]);
-    assert.deepEqual(store.load("s2"), { text: "", attachments: [] });
-    assert.deepEqual(store.load("s3"), { text: "", attachments: [] });
+    assert.deepEqual(store.load("s2"), { text: "", attachments: [], references: [] });
+    assert.deepEqual(store.load("s3"), { text: "", attachments: [], references: [] });
     assert.equal(storage.data.size, 0);
   });
 
   it("keeps drafts in memory even when storage throws and ignores malformed JSON", () => {
-    const broken: DraftStorage = {
+    const broken: KeyValueStorage = {
       getItem: () => "{not json",
       setItem: () => {
         throw new Error("quota exceeded");
@@ -90,9 +115,9 @@ describe("createComposerDraftStore", () => {
       },
     };
     const store = createComposerDraftStore(broken);
-    assert.deepEqual(store.load("s1"), { text: "", attachments: [] });
+    assert.deepEqual(store.load("s1"), { text: "", attachments: [], references: [] });
 
     store.saveText("s1", "still works");
-    assert.deepEqual(store.load("s1"), { text: "still works", attachments: [] });
+    assert.deepEqual(store.load("s1"), { text: "still works", attachments: [], references: [] });
   });
 });

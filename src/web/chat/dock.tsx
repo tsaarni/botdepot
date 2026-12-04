@@ -16,6 +16,7 @@ import {
   type MouseEvent,
   type ReactNode,
   type Ref,
+  type SetStateAction,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -25,6 +26,7 @@ import {
   type WheelEvent,
 } from "react";
 import { coverChanged, type DockRoom, initialDockRoom, promptSent } from "../dock-room.ts";
+import { sessionView, updateSessionView } from "../session-views.ts";
 import { styled } from "../style/styled.ts";
 import { layer, space, theme, when } from "../style/theme.stylex.ts";
 import { replaceText } from "../text-field-edit.ts";
@@ -41,6 +43,8 @@ export interface DockHandle {
 }
 
 export interface DockProps {
+  /** The session whose dock this is; it keeps the dock open or minimized across switches and reloads. */
+  sessionId: string;
   dockRef?: Ref<DockHandle>;
   children: (dock: DockState) => ReactNode;
 }
@@ -84,7 +88,7 @@ function isPageTarget(target: EventTarget | null): boolean {
 /** Keys that edit or send a waiting draft when focus is on the page itself. */
 const EDIT_KEYS = new Set(["Backspace", "Delete", "Enter"]);
 
-export function Dock({ dockRef, children }: DockProps) {
+export function Dock({ sessionId, dockRef, children }: DockProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const measureCoverRef = useRef<(isOpen: boolean) => void>(() => {});
@@ -92,7 +96,16 @@ export function Dock({ dockRef, children }: DockProps) {
   const [isTouch] = useState(
     () => typeof window !== "undefined" && window.matchMedia("(hover: none)").matches,
   );
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(() => sessionView(sessionId).dockOpen ?? false);
+  const setOpen = useCallback(
+    (next: SetStateAction<boolean>) =>
+      setOpenState((was) => {
+        const value = typeof next === "function" ? next(was) : next;
+        updateSessionView(sessionId, { dockOpen: value || undefined });
+        return value;
+      }),
+    [sessionId],
+  );
   const expanded = isTouch || open;
 
   const expand = useCallback(() => {
@@ -105,7 +118,7 @@ export function Dock({ dockRef, children }: DockProps) {
         root.querySelector<HTMLElement>("textarea:not(:disabled), button:not(:disabled)")?.focus();
       }
     });
-  }, []);
+  }, [setOpen]);
 
   /** Focus the prompt, or the continue command's copy button when the session has ended. */
   const focusPrompt = useCallback(() => {
@@ -122,7 +135,7 @@ export function Dock({ dockRef, children }: DockProps) {
         requestAnimationFrame(() => focusPrompt());
       },
     }),
-    [focusPrompt],
+    [focusPrompt, setOpen],
   );
 
   // Keep room below the timeline for what the dock covers, and scroll the timeline when the dock
@@ -287,7 +300,7 @@ export function Dock({ dockRef, children }: DockProps) {
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("paste", onPaste);
     };
-  }, []);
+  }, [setOpen]);
 
   /** Scrolling over the dock scrolls the timeline behind it, unless a prompt or menu can scroll. */
   function onWheel(e: WheelEvent<HTMLDivElement>) {

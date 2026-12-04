@@ -6,14 +6,6 @@ import { fontSize, lineHeight, space, theme } from "../style/theme.stylex.ts";
 
 const CHUNK_SIZE = 50;
 
-/** Prose languages whose code blocks and excerpts wrap long lines until the reader turns wrapping off. */
-const WRAPPED_LANGUAGES = new Set(["markdown", "mdx", "text"]);
-
-/** Whether a view of `language` starts with long lines wrapped. */
-export function wrapsByDefault(language: string | undefined): boolean {
-  return WRAPPED_LANGUAGES.has(language || "text");
-}
-
 export function renderTokens(tokens: HighlightToken[]) {
   if (tokens.length === 0) return "\u00A0";
   let offset = 0;

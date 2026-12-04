@@ -20,7 +20,9 @@ import {
   type WheelEvent,
 } from "react";
 import { AppIcon } from "../controls/app-icon.tsx";
-import { adjacentStop, type RailStop, railGap, railStops, stopIndexAt } from "../rail-stops.ts";
+import { adjacentStop, railGap, railStops, stopIndexAt } from "../rail-stops.ts";
+import { anchorDistance, readScrollAnchor, turnElement } from "../scroll-anchor.ts";
+import { type RailReturn, sessionView, updateSessionView } from "../session-views.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {
@@ -48,48 +50,23 @@ const ORIGIN_REACHED_PX = 40;
 const ABOVE_MARGIN_PX = 8;
 
 export interface TurnRailProps {
+  /** The session whose Return target the rail keeps across switches and reloads. */
+  sessionId: string;
   turns: Turn[];
   scrollerRef: RefObject<HTMLDivElement | null>;
-}
-
-/** Where the reader was, kept by turn rather than by scroll offset: turns rendered later change the timeline's height. */
-interface Origin {
-  turnId: string;
-  /** How far the top of the viewport was below the top of that turn, in px. */
-  offset: number;
-  /** The reader was at the end of the timeline. */
-  atEnd: boolean;
-  time: string;
-  label: string;
 }
 
 function formatTime(ts: number | undefined): string {
   return ts ? new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
 }
 
-function turnElement(scroller: HTMLElement, turnId: string): HTMLElement | null {
-  return scroller.querySelector(`[data-turn-id="${CSS.escape(turnId)}"]`);
-}
-
-/** The index of the last turn that starts at or above the top of the scroller's viewport. */
 /** How far, in px, the scroller is from showing `origin` at the top of its viewport. */
-function distanceTo(scroller: HTMLElement, origin: Origin): number {
+function distanceTo(scroller: HTMLElement, origin: RailReturn): number {
   if (origin.atEnd) return scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
-  const turn = turnElement(scroller, origin.turnId);
-  if (!turn) return 0;
-  return turn.getBoundingClientRect().top + origin.offset - scroller.getBoundingClientRect().top;
+  return anchorDistance(scroller, origin) ?? 0;
 }
 
-function turnAtTop(scroller: HTMLElement, stops: RailStop[]): number {
-  const top = scroller.getBoundingClientRect().top;
-  for (let i = stops.length - 1; i >= 0; i--) {
-    const rect = turnElement(scroller, stops[i].turnId)?.getBoundingClientRect();
-    if (rect && rect.top - top <= 1) return i;
-  }
-  return 0;
-}
-
-export const TurnRail = memo(function TurnRail({ turns, scrollerRef }: TurnRailProps) {
+export const TurnRail = memo(function TurnRail({ sessionId, turns, scrollerRef }: TurnRailProps) {
   const stops = useMemo(() => railStops(turns), [turns]);
   const gap = railGap(stops.length);
   const trackHeight = gap * Math.max(stops.length - 1, 0) + TRACK_PAD_PX * 2;
@@ -101,31 +78,33 @@ export const TurnRail = memo(function TurnRail({ turns, scrollerRef }: TurnRailP
   const [focused, setFocused] = useState(false);
   const [visible, setVisible] = useState<[number, number] | null>(null);
   const [pointIndex, setPointIndex] = useState<number | null>(null);
-  const [origin, setOrigin] = useState<Origin | null>(null);
-  const originRef = useRef<Origin | null>(null);
+  const [origin, setOrigin] = useState(() => sessionView(sessionId).railReturn ?? null);
+  const originRef = useRef(origin);
   const scrubbingRef = useRef(false);
 
-  const clearOrigin = useCallback(() => {
-    originRef.current = null;
-    setOrigin(null);
-  }, []);
+  const saveOrigin = useCallback(
+    (next: RailReturn | null) => {
+      originRef.current = next;
+      setOrigin(next);
+      updateSessionView(sessionId, { railReturn: next ?? undefined });
+    },
+    [sessionId],
+  );
+  const clearOrigin = useCallback(() => saveOrigin(null), [saveOrigin]);
 
   /** Remembers the current spot once per excursion, for the Return button. */
   function rememberOrigin() {
     const scroller = scrollerRef.current;
     if (!scroller || originRef.current) return;
-    const stop = stops[turnAtTop(scroller, stops)];
-    if (!stop) return;
-    const turnTop = turnElement(scroller, stop.turnId)?.getBoundingClientRect().top ?? 0;
-    const next: Origin = {
-      turnId: stop.turnId,
-      offset: scroller.getBoundingClientRect().top - turnTop,
+    const anchor = readScrollAnchor(scroller);
+    const stop = stops.find((s) => s.turnId === anchor?.turnId);
+    if (!anchor || !stop) return;
+    saveOrigin({
+      ...anchor,
       atEnd: scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < ORIGIN_REACHED_PX,
-      time: formatTime(stop?.timestamp),
-      label: stop?.label ?? "",
-    };
-    originRef.current = next;
-    setOrigin(next);
+      time: formatTime(stop.timestamp),
+      label: stop.label,
+    });
   }
 
   /** Scrolls the timeline, and only the timeline, so a turn's prompt sits near the top. */

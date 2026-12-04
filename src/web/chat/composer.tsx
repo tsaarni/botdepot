@@ -27,7 +27,7 @@ import {
 } from "../attachments.ts";
 import { type Candidate, completionAction, menuKey } from "../completion.ts";
 import { type CompletionTrigger, findTrigger, triggerKey } from "../completion-trigger.ts";
-import { composerDrafts } from "../composer-drafts.ts";
+import { composerDrafts, useDraftReferences } from "../composer-drafts.ts";
 import { placeConfigOptions } from "../config-placement.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
@@ -99,11 +99,6 @@ export interface ComposerProps {
   canSteer: boolean;
   /** MIME types the agent accepts as prompt attachments; empty hides attach controls. */
   acceptedAttachmentTypes: string[];
-  /** Chat quotes and diagram elements attached to the draft prompt. */
-  references: PromptReference[];
-  onRemoveReference: (id: string) => void;
-  onRestoreReferences: (refs: PromptReference[]) => void;
-  onClearReferences: () => void;
   /** `steer` asks to send the message into the running turn; the server queues it when it cannot. */
   onSend: (
     text: string,
@@ -158,10 +153,6 @@ export const Composer = memo(function Composer({
   onLaunchAgent,
   canSteer,
   acceptedAttachmentTypes,
-  references,
-  onRemoveReference,
-  onRestoreReferences,
-  onClearReferences,
   onSend,
   onSteerQueued,
   onDequeue,
@@ -173,6 +164,8 @@ export const Composer = memo(function Composer({
   onSetDefault,
 }: ComposerProps) {
   const [draft, setDraft] = useState(() => composerDrafts.load(sessionId).text);
+  /** Chat quotes and diagram elements attached to the draft prompt. */
+  const references = useDraftReferences(sessionId);
   const [attachments, setAttachments] = useState<PromptAttachment[]>(
     () => composerDrafts.load(sessionId).attachments,
   );
@@ -289,7 +282,6 @@ export const Composer = memo(function Composer({
     updateDraft("");
     setAttachments([]);
     composerDrafts.clear(sessionId);
-    onClearReferences();
     setAttachError(null);
     if (inputRef.current) inputRef.current.style.height = "auto";
   }
@@ -464,7 +456,7 @@ export const Composer = memo(function Composer({
       });
     }
     if (qp.references?.length) {
-      onRestoreReferences(qp.references);
+      composerDrafts.saveReferences(sessionId, [...qp.references, ...references]);
     }
     requestAnimationFrame(() => {
       syncTextareaHeight(inputRef.current);
@@ -603,7 +595,15 @@ export const Composer = memo(function Composer({
 
           {!compact && references.length > 0 && (
             <div {...styled("composer-references", styles.referenceList)}>
-              <ReferenceChips references={references} onRemove={onRemoveReference} />
+              <ReferenceChips
+                references={references}
+                onRemove={(id) =>
+                  composerDrafts.saveReferences(
+                    sessionId,
+                    references.filter((ref) => ref.id !== id),
+                  )
+                }
+              />
             </div>
           )}
 

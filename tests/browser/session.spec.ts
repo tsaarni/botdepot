@@ -122,6 +122,19 @@ test("streams mock replies, folds work trace, and handles permissions", async ({
     await expect(page.getByRole("region", { name: "After", exact: true })).toContainText(
       "await cache.get(id)",
     );
+
+    // The tab keeps where the reader was: a reload returns to the first prompt, not the end.
+    const firstPrompt = page.locator(".user-message").first();
+    await pageSpot.hover();
+    await page.mouse.wheel(0, -100_000);
+    await expect(firstPrompt).toBeInViewport();
+    await expect
+      .poll(() => page.evaluate(() => sessionStorage.getItem("botdepot:views") ?? ""))
+      .toContain('"scroll"');
+    await page.reload();
+    await expect(page.getByText("Components Demo").first()).toBeAttached();
+    await expect(firstPrompt).toBeInViewport();
+    await expect(page.getByRole("button", { name: /Jump to latest/i })).toBeVisible();
   } finally {
     if (!child.killed) child.kill("SIGTERM");
   }

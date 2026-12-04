@@ -18,7 +18,7 @@ The [top bar](#ui:top-bar) stays single-line across every view (left to right):
 - **[Attention pill](#ui:attention-pill)** (`<Icon name="shield-question" tone="warning" />`) — appears on the right whenever another session is waiting for permission or user input (`N needs permission`); clicking jumps straight to the first waiting session.
 - **[Cost chip](#ui:cost-chip)** (`<Icon name="coins" />`) — shows the session's cost so far in the agent's unit (such as USD or credits) when reported.
 - **[Context gauge](#ui:context-gauge)** (`<Icon name="gauge" />`) — small fill bar and percentage of the context window used; turns warning-colored at ≥80%. Hover for token counts (`used` of `size`).
-- **[Tool steps toggle](#ui:steps-toggle)** — cycles how work steps appear across turns: **folded** (`<Icon name="list-chevrons-up-down" />`) → **steps** (`<Icon name="list-tree" />`, thoughts and narration) → **tool cards** (`<Icon name="list-chevrons-down-up" />`, expanded tool calls).
+- **[Tool steps toggle](#ui:steps-toggle)** — cycles how work steps appear across turns: **folded** (`<Icon name="list-chevrons-up-down" />`) → **steps** (`<Icon name="list-tree" />`, thoughts and narration) → **tool cards** (`<Icon name="list-chevrons-down-up" />`, expanded tool calls). The browser keeps the choice; the Settings page sets the default, and changing it there resets the choice.
 - **[Quit / Delete button](#ui:session-action)** (`<Icon name="power" />` / `<Icon name="trash-2" />`) — ends a live agent (keeping its transcript) or deletes a stopped session, after confirming in a small popover under the button (Esc or a click outside cancels).
 - **[Settings button](#ui:settings-button)** (`<Icon name="settings" />`) — opens the Settings page (`/settings`).
 
@@ -58,6 +58,8 @@ The [timeline](#ui:timeline) renders turns in order:
 - **User prompts** appear as neutral raised bubbles aligned to the right edge of the frame. Hovering a prompt or reply reveals its timestamp and Copy button (and Rewind on replies when supported by the agent).
 - **Assistant replies** stream as Markdown + MDX, supporting syntax-highlighted code blocks, diffs, `<Diagram>` with interactive `<Step>` walkthroughs, artifacts (images, videos, audio, and files the agent submitted), `<Excerpt>` inline file snippets, `<FileTree>`, `<Columns>`, and GitHub alerts.
 - **Quoting** — select text in the timeline or click a diagram element to quote it as a reference chip in the prompt.
+- **Wrap** (`<Icon name="text-wrap" />`) on a code block or excerpt wraps or unwraps long lines. The choice applies to every block of its kind, prose (Markdown, plain text) or code, and the browser keeps it.
+- **Where you were** — each browser tab keeps your place in every session: switching back from the [Sessions drawer](#ui:sessions-drawer) or reloading returns to the same spot, with the Dock, the Turn Rail's Return button, and the open file as you left them. A new tab opens each session at its latest content. Drafts, with their quotes, are kept by the browser.
 - **Permissions & elicitations** — appear inline as interactive cards when an agent requests tool approval or structured input. When an agent offers an "always" approval option, a scope selector lets you remember it for **this session**, **this workspace**, or **every workspace**.
 
 ## Turn Rail

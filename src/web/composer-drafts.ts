@@ -1,147 +1,134 @@
-/** Per-session composer drafts (text and attachments), kept across session switches and reloads. */
-import type { PromptAttachment } from "../protocol/ws-ui.ts";
+/**
+ * Per-session composer drafts (text, attachments, and prompt references), kept in this browser
+ * across session switches, reloads, and restarts.
+ */
+import { useSyncExternalStore } from "react";
+import type { PromptAttachment, PromptReference } from "../protocol/ws-ui.ts";
+import {
+  browserPreferences,
+  createStoredValue,
+  isObject,
+  type KeyValueStorage,
+  parseRecord,
+} from "./stored-value.ts";
 
 const STORAGE_KEY = "botdepot:drafts";
 
 export interface ComposerDraft {
   text: string;
   attachments: PromptAttachment[];
+  references: PromptReference[];
 }
 
-export type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
-
 export interface ComposerDraftStore {
+  /** The session's draft; the same object until it changes, so it can feed `useSyncExternalStore`. */
   load: (sessionId: string) => ComposerDraft;
   saveText: (sessionId: string, text: string) => void;
   saveAttachments: (sessionId: string, attachments: PromptAttachment[]) => void;
   appendAttachment: (sessionId: string, attachment: PromptAttachment) => PromptAttachment[];
+  saveReferences: (sessionId: string, references: PromptReference[]) => void;
   clear: (sessionId: string) => void;
   deleteMany: (sessionIds: readonly string[]) => void;
+  subscribe: (listener: () => void) => () => void;
 }
 
-const EMPTY_DRAFT: ComposerDraft = { text: "", attachments: [] };
+const EMPTY_DRAFT: ComposerDraft = { text: "", attachments: [], references: [] };
 
 function isPromptAttachment(value: unknown): value is PromptAttachment {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const record = value as Record<string, unknown>;
   return (
-    typeof record.id === "string" &&
-    typeof record.mimeType === "string" &&
-    typeof record.name === "string" &&
-    typeof record.size === "number" &&
-    Number.isFinite(record.size)
+    isObject(value) &&
+    typeof value.id === "string" &&
+    typeof value.mimeType === "string" &&
+    typeof value.name === "string" &&
+    typeof value.size === "number" &&
+    Number.isFinite(value.size)
   );
 }
 
-function readStorage(storage: DraftStorage | undefined): Map<string, ComposerDraft> {
-  const map = new Map<string, ComposerDraft>();
-  if (!storage) return map;
-  try {
-    const raw = storage.getItem(STORAGE_KEY);
-    if (!raw) return map;
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return map;
-    for (const [id, entry] of Object.entries(parsed as Record<string, unknown>)) {
-      if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
-      const record = entry as Record<string, unknown>;
-      const text = typeof record.text === "string" ? record.text : "";
-      const attachments = Array.isArray(record.attachments)
-        ? record.attachments.filter(isPromptAttachment)
-        : [];
-      if (text.length > 0 || attachments.length > 0) {
-        map.set(id, { text, attachments });
-      }
-    }
-  } catch {
-    // Ignore malformed or inaccessible storage.
+function isPromptReference(value: unknown): value is PromptReference {
+  if (!isObject(value) || typeof value.id !== "string") return false;
+  if (value.kind === "quote") {
+    return typeof value.text === "string" && typeof value.source === "string";
   }
-  return map;
+  return (
+    value.kind === "diagram" &&
+    typeof value.diagramId === "string" &&
+    typeof value.elementId === "string" &&
+    typeof value.label === "string"
+  );
 }
 
-function writeStorage(storage: DraftStorage | undefined, map: Map<string, ComposerDraft>) {
-  if (!storage) return;
-  try {
-    if (map.size === 0) {
-      storage.removeItem(STORAGE_KEY);
-      return;
-    }
-    const serialized: Record<string, ComposerDraft> = {};
-    for (const [id, draft] of map) {
-      serialized[id] = draft;
-    }
-    storage.setItem(STORAGE_KEY, JSON.stringify(serialized));
-  } catch {
-    // Ignore storage quota or private mode errors; the in-memory map still keeps drafts.
-  }
+function isEmptyDraft(draft: ComposerDraft): boolean {
+  return draft.text === "" && draft.attachments.length === 0 && draft.references.length === 0;
 }
 
-/** Create a per-session draft store backed by an in-memory map and optional browser storage. */
-export function createComposerDraftStore(storage?: DraftStorage): ComposerDraftStore {
-  let cache: Map<string, ComposerDraft> | null = null;
+function parseDraft(entry: unknown): ComposerDraft | undefined {
+  if (!isObject(entry)) return undefined;
+  const draft: ComposerDraft = {
+    text: typeof entry.text === "string" ? entry.text : "",
+    attachments: Array.isArray(entry.attachments)
+      ? entry.attachments.filter(isPromptAttachment)
+      : [],
+    references: Array.isArray(entry.references) ? entry.references.filter(isPromptReference) : [],
+  };
+  return isEmptyDraft(draft) ? undefined : draft;
+}
 
-  function entries(): Map<string, ComposerDraft> {
-    if (!cache) cache = readStorage(storage);
-    return cache;
+/** Create a per-session draft store over `storage`. */
+export function createComposerDraftStore(storage?: KeyValueStorage): ComposerDraftStore {
+  const drafts = createStoredValue(
+    storage,
+    STORAGE_KEY,
+    (raw) => parseRecord(raw, parseDraft),
+    (map) => Object.keys(map).length === 0,
+  );
+
+  function load(sessionId: string): ComposerDraft {
+    return drafts.get()[sessionId] ?? EMPTY_DRAFT;
   }
 
-  function setEntry(sessionId: string, text: string, attachments: PromptAttachment[]) {
-    const map = entries();
-    if (text.length === 0 && attachments.length === 0) {
-      if (!map.delete(sessionId)) return;
+  function update(sessionId: string, patch: Partial<ComposerDraft>) {
+    const map = drafts.get();
+    const current = map[sessionId];
+    const next = { ...(current ?? EMPTY_DRAFT), ...patch };
+    if (isEmptyDraft(next)) {
+      if (!current) return;
+      const { [sessionId]: _, ...rest } = map;
+      drafts.set(rest);
     } else {
-      map.set(sessionId, { text, attachments });
+      drafts.set({ ...map, [sessionId]: next });
     }
-    writeStorage(storage, map);
   }
 
   return {
-    load(sessionId) {
-      const found = entries().get(sessionId);
-      return found ? { text: found.text, attachments: [...found.attachments] } : EMPTY_DRAFT;
-    },
-
-    saveText(sessionId, text) {
-      const current = entries().get(sessionId);
-      setEntry(sessionId, text, current ? current.attachments : []);
-    },
-
-    saveAttachments(sessionId, attachments) {
-      const current = entries().get(sessionId);
-      setEntry(sessionId, current ? current.text : "", [...attachments]);
-    },
-
+    load,
+    saveText: (sessionId, text) => update(sessionId, { text }),
+    saveAttachments: (sessionId, attachments) =>
+      update(sessionId, { attachments: [...attachments] }),
     appendAttachment(sessionId, attachment) {
-      const current = entries().get(sessionId);
-      const next = [...(current ? current.attachments : []), attachment];
-      setEntry(sessionId, current ? current.text : "", next);
-      return next;
+      const attachments = [...load(sessionId).attachments, attachment];
+      update(sessionId, { attachments });
+      return attachments;
     },
-
-    clear(sessionId) {
-      const map = entries();
-      if (!map.delete(sessionId)) return;
-      writeStorage(storage, map);
-    },
-
+    saveReferences: (sessionId, references) => update(sessionId, { references }),
+    clear: (sessionId) => update(sessionId, EMPTY_DRAFT),
     deleteMany(sessionIds) {
-      if (sessionIds.length === 0) return;
-      const map = entries();
-      let changed = false;
-      for (const id of sessionIds) {
-        if (map.delete(id)) changed = true;
-      }
-      if (changed) writeStorage(storage, map);
+      const map = drafts.get();
+      if (!sessionIds.some((id) => id in map)) return;
+      const next = { ...map };
+      for (const id of sessionIds) delete next[id];
+      drafts.set(next);
     },
+    subscribe: drafts.subscribe,
   };
 }
 
-function browserStorage(): DraftStorage | undefined {
-  try {
-    return typeof localStorage !== "undefined" ? localStorage : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 /** Browser-wide per-session composer draft store. */
-export const composerDrafts = createComposerDraftStore(browserStorage());
+export const composerDrafts = createComposerDraftStore(browserPreferences);
+
+/** Subscribe a component to a session's draft prompt references. */
+export function useDraftReferences(sessionId: string | undefined): PromptReference[] {
+  return useSyncExternalStore(composerDrafts.subscribe, () =>
+    sessionId ? composerDrafts.load(sessionId).references : EMPTY_DRAFT.references,
+  );
+}

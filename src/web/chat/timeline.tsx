@@ -13,6 +13,8 @@ import { AppIcon, type AppIconName } from "../controls/app-icon.tsx";
 import { AssistantMessage } from "../mdx-renderer.tsx";
 import { usePromptReferences } from "../prompt-reference-context.tsx";
 import { widthFrameAttribute } from "../prose/breakout.tsx";
+import { readScrollAnchor, scrollToAnchor } from "../scroll-anchor.ts";
+import { sessionView, updateSessionView } from "../session-views.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {
@@ -47,6 +49,8 @@ const SCROLL_UP_KEYS = new Set(["ArrowUp", "PageUp", "Home"]);
 const PAGE_OVERLAP_PX = 48;
 /** How far an ArrowUp or ArrowDown step scrolls, as browsers do. */
 const LINE_STEP_PX = 40;
+/** How long after the last scroll event the timeline saves where the reader is, in ms. */
+const SAVE_DELAY_MS = 200;
 
 function isEditableTarget(target: EventTarget | null): boolean {
   return (
@@ -137,9 +141,12 @@ export const Timeline = memo(function Timeline({
 }: TimelineProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
-  const pinnedRef = useRef(true);
+  /** Where the reader left this session in this tab; restored once its turns are on the page. */
+  const [savedScroll] = useState(() => sessionView(sessionId).scroll);
+  const restoreRef = useRef(savedScroll);
+  const pinnedRef = useRef(!savedScroll);
   const prevTurnsRef = useRef<Turn[]>([]);
-  const [isPinned, setIsPinned] = useState(true);
+  const [isPinned, setIsPinned] = useState(!savedScroll);
   const [selectionQuote, setSelectionQuote] = useState<SelectionQuote | null>(null);
   const promptRefs = usePromptReferences();
   const canQuote = Boolean(promptRefs?.canAttach);
@@ -150,18 +157,43 @@ export const Timeline = memo(function Timeline({
     return next;
   }, [items, isBusy]);
 
-  // Keep viewport anchored to the latest content while pinned.
+  // Return to the saved spot once, then keep the viewport on the latest content while pinned. A
+  // saved turn that is gone, after a rewind or `/clear`, leaves the timeline at the end.
   useLayoutEffect(() => {
     const el = scrollerRef.current;
     if (
       !el ||
-      !pinnedRef.current ||
       (turns.length === 0 && permissionRequests.length === 0 && elicitationRequests.length === 0)
     ) {
       return;
     }
-    el.scrollTop = el.scrollHeight;
+    const restore = restoreRef.current;
+    if (restore) {
+      restoreRef.current = undefined;
+      if (scrollToAnchor(el, restore)) return;
+      pinnedRef.current = true;
+      setIsPinned(true);
+    }
+    if (pinnedRef.current) el.scrollTop = el.scrollHeight;
   }, [turns, permissionRequests, elicitationRequests]);
+
+  // Save where the reader is shortly after scrolling stops, and when the session closes.
+  const saveTimerRef = useRef(0);
+  const saveScroll = useCallback(() => {
+    saveTimerRef.current = 0;
+    const el = scrollerRef.current;
+    if (!el) return;
+    const scroll = pinnedRef.current ? undefined : (readScrollAnchor(el) ?? undefined);
+    updateSessionView(sessionId, { scroll });
+  }, [sessionId]);
+  useLayoutEffect(
+    () => () => {
+      if (!saveTimerRef.current) return;
+      window.clearTimeout(saveTimerRef.current);
+      saveScroll();
+    },
+    [saveScroll],
+  );
 
   const unpin = useCallback(() => {
     if (!pinnedRef.current) return;
@@ -277,7 +309,8 @@ export const Timeline = memo(function Timeline({
       pinnedRef.current = pin;
       setIsPinned(pin);
     }
-  }, []);
+    if (!saveTimerRef.current) saveTimerRef.current = window.setTimeout(saveScroll, SAVE_DELAY_MS);
+  }, [saveScroll]);
 
   const jumpToLatest = useCallback(() => {
     const el = scrollerRef.current;
@@ -414,7 +447,7 @@ export const Timeline = memo(function Timeline({
 
       <div aria-hidden="true" {...stylex.props(styles.fade)} />
 
-      <TurnRail turns={turns} scrollerRef={scrollerRef} />
+      <TurnRail sessionId={sessionId} turns={turns} scrollerRef={scrollerRef} />
 
       {canQuote && selectionQuote && (
         <button

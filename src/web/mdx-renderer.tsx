@@ -30,7 +30,7 @@ import { Columns, Panel } from "./components/alternatives.tsx";
 import { Excerpt } from "./components/excerpt.tsx";
 import { FileTree } from "./components/file-tree.tsx";
 import { formatBytes } from "./components/file-view.tsx";
-import { SourceView, wrapsByDefault } from "./components/source-view.tsx";
+import { SourceView } from "./components/source-view.tsx";
 import { AppIcon } from "./controls/app-icon.tsx";
 import { IconAction } from "./controls/icon-action.tsx";
 import { DiagramFigure, Step } from "./diagram/diagram.tsx";
@@ -52,6 +52,7 @@ import {
 } from "./style/theme.stylex.ts";
 import { jumpToAnchor } from "./timeline-jump.ts";
 import { useUiSpotlight } from "./ui-spotlight.tsx";
+import { useWrap } from "./wrap-preference.ts";
 
 interface DiagramSlotProps {
   id: string;
@@ -368,8 +369,7 @@ function FencedCodeBlock({
   ...rest
 }: FencedPreProps) {
   const [copied, setCopied] = useState(false);
-  const [wrapChoice, setWrapChoice] = useState<boolean | null>(null);
-  const wrap = wrapChoice ?? wrapsByDefault(language);
+  const [wrap, toggleWrap] = useWrap(language);
 
   const lines = useMemo<HighlightedLine[] | null>(() => {
     if (!sourceLinesJson) return null;
@@ -410,7 +410,7 @@ function FencedCodeBlock({
               icon="wrap"
               label={wrap ? "Unwrap lines" : "Wrap lines"}
               pressed={wrap}
-              onClick={() => setWrapChoice(!wrap)}
+              onClick={toggleWrap}
             />
             {rawCode && (
               <IconAction

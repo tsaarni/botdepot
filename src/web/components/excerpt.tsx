@@ -7,7 +7,8 @@ import { IconAction } from "../controls/icon-action.tsx";
 import { parseLineRange, useFileViewer } from "../file-viewer-context.tsx";
 import { focus } from "../style/focus.ts";
 import { fontSize, fontWeight, radius, sizes, space, theme } from "../style/theme.stylex.ts";
-import { SourceView, wrapsByDefault } from "./source-view.tsx";
+import { useWrap } from "../wrap-preference.ts";
+import { SourceView } from "./source-view.tsx";
 
 export interface ExcerptProps {
   path: string;
@@ -23,8 +24,7 @@ export const Excerpt = memo(function Excerpt({ path, lines, highlight, caption }
   const [view, setView] = useState<FileViewResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [wrapChoice, setWrapChoice] = useState<boolean | null>(null);
-  const wrap = wrapChoice ?? (view?.kind === "code" && wrapsByDefault(view.language));
+  const [wrap, toggleWrap] = useWrap(view?.kind === "code" ? view.language : undefined);
 
   useEffect(() => {
     if (!viewer) return;
@@ -89,7 +89,7 @@ export const Excerpt = memo(function Excerpt({ path, lines, highlight, caption }
               icon="wrap"
               label={wrap ? "Unwrap lines" : "Wrap lines"}
               pressed={wrap}
-              onClick={() => setWrapChoice(!wrap)}
+              onClick={toggleWrap}
             />
           )}
           {view?.kind === "code" && view.raw && (

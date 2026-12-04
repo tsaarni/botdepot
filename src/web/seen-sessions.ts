@@ -1,34 +1,19 @@
 /** Per-session seen timestamps and priority classification for unread/attention cues. */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect } from "react";
 import type { SessionInfo } from "../protocol/ws-ui.ts";
-
-const STORAGE_KEY = "botdepot:seen";
+import {
+  browserPreferences,
+  createStoredValue,
+  parseRecord,
+  useStoredValue,
+} from "./stored-value.ts";
 
 export type SeenMap = Record<string, number>;
 
-function loadSeen(): SeenMap {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    const out: SeenMap = {};
-    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-      if (typeof v === "number" && Number.isFinite(v)) out[k] = v;
-    }
-    return out;
-  } catch {
-    return {};
-  }
-}
-
-function persistSeen(map: SeenMap) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(map));
-  } catch {
-    // Ignore storage quota / private mode errors.
-  }
-}
+/** When the user last saw each session, shared by this browser's tabs. */
+const seenSessions = createStoredValue<SeenMap>(browserPreferences, "botdepot:seen", (raw) =>
+  parseRecord(raw, (v) => (typeof v === "number" && Number.isFinite(v) ? v : undefined)),
+);
 
 /**
  * Whether a non-active session has activity newer than the last time the user viewed it. Only a
@@ -60,24 +45,11 @@ export function formatShortRelative(ts: number, now = Date.now()): string {
 
 /** Track seen timestamps in localStorage, syncing across tabs and marking the visible session seen. */
 export function useSeenSessions(activeId: string | null, activeUpdatedAt: number | undefined) {
-  const [seenAt, setSeenAt] = useState<SeenMap>(loadSeen);
+  const seenAt = useStoredValue(seenSessions);
 
   const markSeen = useCallback((id: string, ts: number) => {
-    setSeenAt((prev) => {
-      if ((prev[id] ?? 0) >= ts) return prev;
-      const next = { ...prev, [id]: ts };
-      persistSeen(next);
-      return next;
-    });
-  }, []);
-
-  // Sync seen timestamps across multiple open BotDepot tabs.
-  useEffect(() => {
-    const onStorage = (ev: StorageEvent) => {
-      if (ev.key === STORAGE_KEY) setSeenAt(loadSeen());
-    };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    const prev = seenSessions.get();
+    if ((prev[id] ?? 0) < ts) seenSessions.set({ ...prev, [id]: ts });
   }, []);
 
   // Mark the active session seen when visible and when returning to the tab.
