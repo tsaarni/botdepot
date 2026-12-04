@@ -153,12 +153,10 @@ export function jumpToReferenceInTimeline(ref: PromptReference): void {
   const target = findTarget();
   if (!target) return;
 
-  const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const initialRange = ref.kind === "quote" ? findTextRange(target, ref.text) : null;
   scrollContainerToBox(
     scroller,
     initialRange ? initialRange.getBoundingClientRect() : target.getBoundingClientRect(),
-    smooth ? "smooth" : "auto",
   );
 
   // Re-check after one frame in case `content-visibility: auto` laid out the turn.
@@ -170,7 +168,7 @@ export function jumpToReferenceInTimeline(ref: PromptReference): void {
       const box = range ? range.getBoundingClientRect() : settled.getBoundingClientRect();
       const view = scroller.getBoundingClientRect();
       if (box.bottom < view.top || box.top > view.bottom) {
-        scrollContainerToBox(scroller, box, "auto");
+        scrollContainerToBox(scroller, box);
       }
       if (range) flashRange(range, settled);
       else flashHtmlElement(settled);
@@ -179,10 +177,10 @@ export function jumpToReferenceInTimeline(ref: PromptReference): void {
     const view = scroller.getBoundingClientRect();
     const box = settled.getBoundingClientRect();
     if (box.bottom < view.top || box.top > view.bottom) {
-      scrollContainerToBox(scroller, box, "auto");
+      scrollContainerToBox(scroller, box);
     }
     if (settled instanceof SVGElement) {
-      scrollFigureHorizontally(settled, smooth);
+      scrollFigureHorizontally(settled);
       flashElement(settled);
     } else if (settled instanceof HTMLElement) {
       flashHtmlElement(settled);

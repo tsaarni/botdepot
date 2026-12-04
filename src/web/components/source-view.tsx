@@ -64,7 +64,7 @@ export const SourceView = memo(function SourceView({
 
   useEffect(() => {
     if (!autoScrollToHighlight || highlightStart === undefined || lines.length === 0) return;
-    firstHighlightRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    firstHighlightRef.current?.scrollIntoView({ block: "center" });
   }, [autoScrollToHighlight, highlightStart, lines.length]);
 
   const hiEnd = highlightEnd ?? highlightStart;

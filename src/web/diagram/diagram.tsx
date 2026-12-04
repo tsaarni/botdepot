@@ -233,11 +233,7 @@ function revealFocused(marker: string) {
   const right = Math.max(...boxes.map((b) => b.right));
   const view = scroller.getBoundingClientRect();
   if (left >= view.left && right <= view.right) return;
-  const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  scroller.scrollBy({
-    left: (left + right) / 2 - (view.left + view.right) / 2,
-    behavior: smooth ? "smooth" : "auto",
-  });
+  scroller.scrollBy({ left: (left + right) / 2 - (view.left + view.right) / 2 });
 }
 
 const styles = stylex.create({

@@ -16,27 +16,20 @@ export function flashHtmlElement(el: HTMLElement): void {
 }
 
 /** Scroll `scroller` vertically so `box` is centered, without calling `scrollIntoView`. */
-export function scrollContainerToBox(
-  scroller: HTMLElement,
-  box: DOMRect,
-  behavior: ScrollBehavior,
-): void {
+export function scrollContainerToBox(scroller: HTMLElement, box: DOMRect): void {
   const view = scroller.getBoundingClientRect();
   const delta = box.top + box.height / 2 - (view.top + view.height / 2);
-  scroller.scrollBy({ top: delta, behavior });
+  scroller.scrollBy({ top: delta });
 }
 
 /** Scroll a wide `.figure-scroll` horizontally if `el` is outside its viewport. */
-export function scrollFigureHorizontally(el: Element, smooth: boolean): void {
+export function scrollFigureHorizontally(el: Element): void {
   const figScroller = el.closest<HTMLElement>(".figure-scroll");
   if (!figScroller || figScroller.scrollWidth <= figScroller.clientWidth) return;
   const view = figScroller.getBoundingClientRect();
   const box = el.getBoundingClientRect();
   if (box.left >= view.left && box.right <= view.right) return;
-  figScroller.scrollBy({
-    left: (box.left + box.right) / 2 - (view.left + view.right) / 2,
-    behavior: smooth ? "smooth" : "auto",
-  });
+  figScroller.scrollBy({ left: (box.left + box.right) / 2 - (view.left + view.right) / 2 });
 }
 
 /** Pick the most recent candidate before `origin` in document order, else the first after it. */
@@ -91,8 +84,7 @@ export function jumpToAnchor(linkEl: HTMLElement, rawHash: string): boolean {
   const target = findTarget();
   if (!target) return false;
 
-  const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  scrollContainerToBox(scroller, target.getBoundingClientRect(), smooth ? "smooth" : "auto");
+  scrollContainerToBox(scroller, target.getBoundingClientRect());
 
   requestAnimationFrame(() => {
     const settled = findTarget();
@@ -100,10 +92,10 @@ export function jumpToAnchor(linkEl: HTMLElement, rawHash: string): boolean {
     const view = scroller.getBoundingClientRect();
     const box = settled.getBoundingClientRect();
     if (box.bottom < view.top || box.top > view.bottom) {
-      scrollContainerToBox(scroller, box, "auto");
+      scrollContainerToBox(scroller, box);
     }
     if (settled instanceof SVGElement) {
-      scrollFigureHorizontally(settled, smooth);
+      scrollFigureHorizontally(settled);
       flashElement(settled);
     } else if (settled instanceof HTMLElement) {
       flashHtmlElement(settled);

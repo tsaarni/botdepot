@@ -45,8 +45,6 @@ const SCROLL_UP_KEYS = new Set(["ArrowUp", "PageUp", "Home"]);
 
 /** Part of the previous page that a PageUp or PageDown step keeps in view. */
 const PAGE_OVERLAP_PX = 48;
-/** Share of the remaining distance that a keyboard scroll glide covers each frame. */
-const PAGE_GLIDE_RATE = 0.2;
 /** How far an ArrowUp or ArrowDown step scrolls, as browsers do. */
 const LINE_STEP_PX = 40;
 
@@ -140,7 +138,6 @@ export const Timeline = memo(function Timeline({
   const scrollerRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
-  const jumpingRef = useRef(false);
   const prevTurnsRef = useRef<Turn[]>([]);
   const [isPinned, setIsPinned] = useState(true);
   const [selectionQuote, setSelectionQuote] = useState<SelectionQuote | null>(null);
@@ -168,7 +165,6 @@ export const Timeline = memo(function Timeline({
 
   const unpin = useCallback(() => {
     if (!pinnedRef.current) return;
-    jumpingRef.current = false;
     pinnedRef.current = false;
     setIsPinned(false);
   }, []);
@@ -190,7 +186,6 @@ export const Timeline = memo(function Timeline({
     };
     const wheel = (e: WheelEvent) => {
       note();
-      stopPaging();
       if (e.deltaY < 0 && inTimeline(e.target)) unpin();
     };
     const touchStart = (e: TouchEvent) => {
@@ -205,34 +200,10 @@ export const Timeline = memo(function Timeline({
     const press = () => {
       pressedRef.current = true;
       note();
-      stopPaging();
     };
     const release = () => {
       pressedRef.current = false;
       note();
-    };
-    // PageUp and PageDown move a target that one frame loop glides toward, so a held key's
-    // repeats extend a single motion instead of restarting a smooth scroll each time.
-    let pageTarget: number | undefined;
-    let pageFrame = 0;
-    const stopPaging = () => {
-      cancelAnimationFrame(pageFrame);
-      pageFrame = 0;
-      pageTarget = undefined;
-    };
-    const glide = () => {
-      const el = scrollerRef.current;
-      if (!el || pageTarget === undefined) return stopPaging();
-      const left = pageTarget - el.scrollTop;
-      if (Math.abs(left) < 1) {
-        el.scrollTop = pageTarget;
-        return stopPaging();
-      }
-      const before = el.scrollTop;
-      el.scrollTop += Math.sign(left) * Math.max(1, Math.abs(left) * PAGE_GLIDE_RATE);
-      // Stop at an edge the target can no longer reach, such as after the content shrank.
-      if (el.scrollTop === before) return stopPaging();
-      pageFrame = requestAnimationFrame(glide);
     };
     const page = (el: HTMLElement, e: KeyboardEvent) => {
       // Page by the part the dock leaves visible, so no line hides behind it.
@@ -242,16 +213,10 @@ export const Timeline = memo(function Timeline({
       const max = el.scrollHeight - el.clientHeight;
       const up = SCROLL_UP_KEYS.has(e.key) || (e.key === " " && e.shiftKey);
       if (up && el.scrollTop > 0) unpin();
-      // A held key's repeats lead the current position by one step; separate presses add up.
-      const from = e.repeat || pageTarget === undefined ? el.scrollTop : pageTarget;
       const step = e.key.startsWith("Arrow") ? LINE_STEP_PX : pageStep;
-      const next = e.key === "Home" ? 0 : e.key === "End" ? max : from + (up ? -step : step);
-      pageTarget = Math.min(max, Math.max(0, next));
-      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        el.scrollTop = pageTarget;
-        return stopPaging();
-      }
-      if (!pageFrame) pageFrame = requestAnimationFrame(glide);
+      const next =
+        e.key === "Home" ? 0 : e.key === "End" ? max : el.scrollTop + (up ? -step : step);
+      el.scrollTop = Math.min(max, Math.max(0, next));
     };
     const key = (e: KeyboardEvent) => {
       if (!SCROLL_KEYS.has(e.key)) return;
@@ -262,7 +227,6 @@ export const Timeline = memo(function Timeline({
         page(el, e);
         return;
       }
-      stopPaging();
       const up = SCROLL_UP_KEYS.has(e.key) || (e.key === " " && e.shiftKey);
       if (up && !isEditableTarget(e.target) && (scrollerRef.current?.scrollTop ?? 0) > 0) unpin();
     };
@@ -274,7 +238,6 @@ export const Timeline = memo(function Timeline({
     document.addEventListener("pointerdown", press, true);
     document.addEventListener("pointerup", release, true);
     return () => {
-      stopPaging();
       document.removeEventListener("wheel", wheel, { capture: true });
       document.removeEventListener("touchstart", touchStart, { capture: true });
       document.removeEventListener("touchmove", touchMove, { capture: true });
@@ -305,10 +268,6 @@ export const Timeline = memo(function Timeline({
     lastScrollTopRef.current = el.scrollTop;
     const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
     const nearBottom = distance < PIN_THRESHOLD_PX;
-    if (jumpingRef.current) {
-      if (nearBottom) jumpingRef.current = false;
-      return;
-    }
     const byReader = pressedRef.current || performance.now() < userScrollUntilRef.current;
     // At the very end it stays pinned: content that shrinks (a folded card, a smaller dock) moves
     // the scroll position up to the new end, which is not the reader leaving it. Moving up near
@@ -320,17 +279,11 @@ export const Timeline = memo(function Timeline({
     }
   }, []);
 
-  const cancelJump = useCallback(() => {
-    jumpingRef.current = false;
-  }, []);
-
   const jumpToLatest = useCallback(() => {
     const el = scrollerRef.current;
     pinnedRef.current = true;
     setIsPinned(true);
-    if (!el) return;
-    jumpingRef.current = true;
-    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    if (el) el.scrollTop = el.scrollHeight;
   }, []);
 
   // Show a floating Quote pill when the reader selects text inside the timeline.
@@ -404,13 +357,7 @@ export const Timeline = memo(function Timeline({
 
   return (
     <div data-ui-spot="timeline" {...styled("timeline-shell", styles.shell)}>
-      <div
-        ref={scrollerRef}
-        onScroll={onScroll}
-        onWheel={cancelJump}
-        onPointerDown={cancelJump}
-        {...styled("timeline-scroller", styles.scroller)}
-      >
+      <div ref={scrollerRef} onScroll={onScroll} {...styled("timeline-scroller", styles.scroller)}>
         <div {...styled("timeline-inner", styles.inner)}>
           <div
             ref={frameRef}
