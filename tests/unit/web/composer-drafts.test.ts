@@ -29,7 +29,6 @@ const sampleAttachment: PromptAttachment = {
 };
 
 const sampleQuote: PromptReference = {
-  id: "ref-1",
   kind: "quote",
   text: "quoted reply",
   source: "reply",

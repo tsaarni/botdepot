@@ -4,14 +4,15 @@ import type { PromptReference } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { figureTitle } from "../figure-title.ts";
 import { usePromptReferences } from "../prompt-reference-context.tsx";
+import { referenceKey } from "../prompt-references.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import { fontSize, radius, space, theme } from "../style/theme.stylex.ts";
 
 export interface ReferenceChipsProps {
   references: PromptReference[];
-  /** When set, each chip shows a remove button (composer mode). */
-  onRemove?: (id: string) => void;
+  /** When set, each chip shows a remove button (composer mode) that passes its `referenceKey`. */
+  onRemove?: (key: string) => void;
   /** Compact styling inside sent user message bubbles. */
   inBubble?: boolean;
 }
@@ -41,8 +42,9 @@ export function ReferenceChips({ references, onRemove, inBubble = false }: Refer
       {references.map((ref) => {
         const label = chipLabel(ref);
         const title = chipTitle(ref);
+        const key = referenceKey(ref);
         return (
-          <div key={ref.id} {...stylex.props(styles.item)}>
+          <div key={key} {...stylex.props(styles.item)}>
             <button
               type="button"
               title={title}
@@ -62,7 +64,7 @@ export function ReferenceChips({ references, onRemove, inBubble = false }: Refer
                 type="button"
                 aria-label={`Remove reference ${label}`}
                 title="Remove reference"
-                onClick={() => onRemove(ref.id)}
+                onClick={() => onRemove(key)}
                 {...stylex.props(styles.remove, focus.ring)}
               >
                 <AppIcon name="close" size={12} />

@@ -27,11 +27,8 @@ import {
 } from "./file-viewer-context.tsx";
 import { matchingAgent } from "./matching-agent.ts";
 import { promptHistory } from "./prompt-history.ts";
-import {
-  jumpToReferenceInTimeline,
-  type NewPromptReference,
-  PromptReferenceContext,
-} from "./prompt-reference-context.tsx";
+import { jumpToReferenceInTimeline, PromptReferenceContext } from "./prompt-reference-context.tsx";
+import { mergeReferences } from "./prompt-references.ts";
 import { isSessionUnread, useSeenSessions } from "./seen-sessions.ts";
 import { forgetSessionViews, updateSessionView, useSessionView } from "./session-views.ts";
 import { styled } from "./style/styled.ts";
@@ -312,20 +309,11 @@ export function App() {
   );
 
   const attachReference = useCallback(
-    (ref: NewPromptReference) => {
+    (ref: PromptReference) => {
       if (!activeId) return;
       const items = composerDrafts.load(activeId).references;
-      const duplicate =
-        ref.kind === "diagram" &&
-        items.some(
-          (item) =>
-            item.kind === "diagram" &&
-            item.diagramId === ref.diagramId &&
-            item.elementId === ref.elementId,
-        );
-      if (!duplicate) {
-        composerDrafts.saveReferences(activeId, [...items, { ...ref, id: crypto.randomUUID() }]);
-      }
+      const merged = mergeReferences(items, [ref]);
+      if (merged.length > items.length) composerDrafts.saveReferences(activeId, merged);
       dockRef.current?.expandAndFocus();
     },
     [activeId],

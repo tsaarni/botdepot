@@ -43,28 +43,24 @@ describe("formatPromptWithReferences", () => {
     const artifacts = makeDiagramArtifacts();
     const refs: PromptReference[] = [
       {
-        id: "1",
         kind: "diagram",
         diagramId: "request-flow",
         elementId: "auth-service",
         label: "Auth Service",
       },
       {
-        id: "2",
         kind: "diagram",
         diagramId: "request-flow",
         elementId: "api-gateway->auth-service",
         label: "verify, from API Gateway to Auth Service",
       },
       {
-        id: "3",
         kind: "diagram",
         diagramId: "request-flow",
         elementId: "backend-cluster",
         label: "Backend Cluster",
       },
       {
-        id: "4",
         kind: "diagram",
         diagramId: "request-flow",
         elementId: "auth-path",
@@ -87,7 +83,7 @@ describe("formatPromptWithReferences", () => {
 
   it("falls back gracefully when a diagram or element is not found", () => {
     const refs: PromptReference[] = [
-      { id: "1", kind: "diagram", diagramId: "missing", elementId: "box-1", label: "Box 1" },
+      { kind: "diagram", diagramId: "missing", elementId: "box-1", label: "Box 1" },
     ];
     assert.equal(
       formatPromptWithReferences("Check this", refs, new Map()),
@@ -97,8 +93,8 @@ describe("formatPromptWithReferences", () => {
 
   it("formats single-line and multi-line chat quotes with source labels", () => {
     const refs: PromptReference[] = [
-      { id: "1", kind: "quote", source: "reply", text: "first line\nsecond line" },
-      { id: "2", kind: "quote", source: "thought", text: "checking cache" },
+      { kind: "quote", source: "reply", text: "first line\nsecond line" },
+      { kind: "quote", source: "thought", text: "checking cache" },
     ];
     assert.equal(
       formatPromptWithReferences("Why?", refs, new Map()),
@@ -111,9 +107,7 @@ describe("formatPromptWithReferences", () => {
   });
 
   it("keeps /slash commands on the first line when references are attached", () => {
-    const refs: PromptReference[] = [
-      { id: "1", kind: "quote", source: "reply", text: "some snippet" },
-    ];
+    const refs: PromptReference[] = [{ kind: "quote", source: "reply", text: "some snippet" }];
     assert.equal(
       formatPromptWithReferences("/review", refs, new Map()),
       "/review\n\n[Quoted from earlier reply]\n> some snippet",

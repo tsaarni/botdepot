@@ -46,7 +46,7 @@ function isPromptAttachment(value: unknown): value is PromptAttachment {
 }
 
 function isPromptReference(value: unknown): value is PromptReference {
-  if (!isObject(value) || typeof value.id !== "string") return false;
+  if (!isObject(value)) return false;
   if (value.kind === "quote") {
     return typeof value.text === "string" && typeof value.source === "string";
   }

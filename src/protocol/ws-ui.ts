@@ -312,10 +312,12 @@ export interface PromptAttachment {
   size: number;
 }
 
-/** Text quoted from the chat or an element picked from a diagram, attached to a prompt. */
+/**
+ * Text quoted from the chat or an element picked from a diagram, attached to a prompt.
+ * A reference has no id: its content identifies it.
+ */
 export type PromptReference =
   | {
-      id: string;
       kind: "quote";
       /** Selected text (trimmed, capped). */
       text: string;
@@ -325,7 +327,6 @@ export type PromptReference =
       source: "reply" | "prompt" | "thought" | "tool";
     }
   | {
-      id: string;
       kind: "diagram";
       /** Artifact id, e.g. "request-flow". */
       diagramId: string;

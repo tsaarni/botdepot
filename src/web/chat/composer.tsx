@@ -49,6 +49,7 @@ import {
   type HistoryCursor,
   stepHistory,
 } from "../prompt-history.ts";
+import { mergeReferences, referenceKey } from "../prompt-references.ts";
 import {
   matchRecentFiles,
   mentionPath,
@@ -522,7 +523,7 @@ export const Composer = memo(function Composer({
       });
     }
     if (qp.references?.length) {
-      composerDrafts.saveReferences(sessionId, [...qp.references, ...references]);
+      composerDrafts.saveReferences(sessionId, mergeReferences(qp.references, references));
     }
     requestAnimationFrame(() => {
       syncTextareaHeight(inputRef.current);
@@ -663,10 +664,10 @@ export const Composer = memo(function Composer({
             <div {...styled("composer-references", styles.referenceList)}>
               <ReferenceChips
                 references={references}
-                onRemove={(id) =>
+                onRemove={(key) =>
                   composerDrafts.saveReferences(
                     sessionId,
-                    references.filter((ref) => ref.id !== id),
+                    references.filter((ref) => referenceKey(ref) !== key),
                   )
                 }
               />
