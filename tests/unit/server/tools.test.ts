@@ -1,0 +1,161 @@
+/** Unit tests for the unified server-side tool registry (`src/server/tools.ts`). */
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type { ManualRuntimeContext } from "../../../src/server/guides.ts";
+import {
+  BOTDEPOT_TOOLS,
+  describeTools,
+  executeTool,
+  formatSubmitReport,
+  isAutoApprovedToolTitle,
+  type ToolSessionTarget,
+} from "../../../src/server/tools.ts";
+
+function makeStubSession(
+  overrides: Partial<ToolSessionTarget> = {},
+): ToolSessionTarget & { calls: unknown[] } {
+  const calls: unknown[] = [];
+  return {
+    id: "sess-1",
+    calls,
+    submitSource(kind, id, source, caption) {
+      calls.push({ method: "submitSource", kind, id, source, caption });
+      return {
+        ok: true,
+        kind,
+        rev: 1,
+        diagnostics: [],
+        reference: `<Diagram id="${id}" />`,
+      };
+    },
+    async submitFile(id, filePath, caption) {
+      calls.push({ method: "submitFile", id, path: filePath, caption });
+      return {
+        ok: true,
+        kind: "image",
+        rev: 2,
+        diagnostics: [],
+        reference: `![${caption ?? id}](artifact:${id})`,
+      };
+    },
+    ...overrides,
+  };
+}
+
+describe("server tool registry", () => {
+  it("lists guides, returns guide content, appends manualContext, and flags unknown topics", async () => {
+    const listed = await executeTool("get_guide", {}, {});
+    assert.ok(listed);
+    assert.equal(listed.isError, undefined);
+    assert.match(listed.text, /- diagram — /);
+    assert.match(listed.text, /- mdx — /);
+
+    const diagram = await executeTool("get_guide", {}, { topic: "diagram" });
+    assert.ok(diagram);
+    assert.equal(diagram.isError, undefined);
+    assert.ok(diagram.text.length > 50);
+
+    const manualContext: ManualRuntimeContext = {
+      launchEnabled: true,
+      agents: ["agy"],
+      tls: false,
+      loopbackOnly: true,
+      configDir: "~/.config/botdepot",
+      stateDir: "~/.local/state/botdepot",
+    };
+    const manual = await executeTool("get_guide", { manualContext }, { topic: "manual" });
+    assert.ok(manual);
+    assert.match(manual.text, /Current BotDepot Instance/);
+    assert.match(manual.text, /plain HTTP\/WS/);
+
+    const unknown = await executeTool("get_guide", {}, { topic: "does-not-exist" });
+    assert.ok(unknown);
+    assert.equal(unknown.isError, true);
+    assert.match(unknown.text, /Unknown guide topic "does-not-exist"/);
+  });
+
+  it("formats submit_artifact_source and submit_artifact_file results and handles errors", async () => {
+    const missing = await executeTool(
+      "submit_artifact_source",
+      {},
+      { id: "flow", kind: "diagram", source: "(d) => {}" },
+    );
+    assert.ok(missing);
+    assert.equal(missing.isError, true);
+    assert.match(missing.text, /Missing or unknown BotDepot session/);
+
+    const session = makeStubSession();
+    const okSource = await executeTool(
+      "submit_artifact_source",
+      { session },
+      { id: " flow ", kind: "diagram", source: "(d) => {}", caption: "Flow" },
+    );
+    assert.ok(okSource);
+    assert.equal(okSource.isError, undefined);
+    assert.match(okSource.text, /Submitted diagram "flow" revision 1\./);
+    assert.match(okSource.text, /Reference: <Diagram id="flow" \/>/);
+
+    const okFile = await executeTool(
+      "submit_artifact_file",
+      { session },
+      { id: "shot", path: "./shot.png", caption: "Screen" },
+    );
+    assert.ok(okFile);
+    assert.equal(okFile.isError, undefined);
+    assert.match(okFile.text, /Submitted image "shot" revision 2\./);
+    assert.match(okFile.text, /Reference: !\[Screen\]\(artifact:shot\)/);
+    assert.deepEqual(session.calls[1], {
+      method: "submitFile",
+      id: "shot",
+      path: "./shot.png",
+      caption: "Screen",
+    });
+
+    const failed = formatSubmitReport("broken", {
+      ok: false,
+      rev: 3,
+      diagnostics: [{ severity: "error", code: "SYNTAX_ERROR", message: "Unexpected token" }],
+    });
+    assert.equal(failed.isError, true);
+    assert.match(failed.text, /Failed artifact "broken" revision 3\./);
+    assert.match(failed.text, /- error SYNTAX_ERROR: Unexpected token/);
+  });
+
+  it("returns undefined for unknown tools and formats Zod validation errors", async () => {
+    assert.equal(await executeTool("nope", {}, {}), undefined);
+
+    const invalid = await executeTool("submit_artifact_source", {}, { id: "", kind: "svg" });
+    assert.ok(invalid);
+    assert.equal(invalid.isError, true);
+    assert.match(invalid.text, /Invalid arguments for submit_artifact_source:/);
+    assert.match(invalid.text, /- id:/);
+    assert.match(invalid.text, /- kind:/);
+    assert.match(invalid.text, /- source:/);
+  });
+
+  it("describes tools with required, optional, description, and enum metadata", () => {
+    const descriptors = describeTools();
+    assert.equal(descriptors.length, BOTDEPOT_TOOLS.length);
+
+    const sourceTool = descriptors.find((t) => t.name === "submit_artifact_source");
+    assert.ok(sourceTool);
+    const idParam = sourceTool.params.find((p) => p.name === "id");
+    const kindParam = sourceTool.params.find((p) => p.name === "kind");
+    const captionParam = sourceTool.params.find((p) => p.name === "caption");
+    assert.equal(idParam?.required, true);
+    assert.ok(idParam?.description);
+    assert.equal(kindParam?.required, true);
+    assert.deepEqual(kindParam?.enum, ["diagram"]);
+    assert.equal(captionParam?.required, false);
+  });
+
+  it("matches auto-approved tool names in permission titles and rejects unrelated titles", () => {
+    for (const tool of BOTDEPOT_TOOLS) {
+      assert.equal(isAutoApprovedToolTitle(tool.name), tool.autoApprove);
+      assert.equal(isAutoApprovedToolTitle(`mcp_botdepot_${tool.name}`), tool.autoApprove);
+      assert.equal(isAutoApprovedToolTitle(`botdepot:${tool.name}`), tool.autoApprove);
+    }
+    assert.equal(isAutoApprovedToolTitle("run_command"), false);
+    assert.equal(isAutoApprovedToolTitle("my_get_guideline"), false);
+  });
+});

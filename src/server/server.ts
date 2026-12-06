@@ -7,11 +7,7 @@ import path from "node:path";
 import type { Duplex } from "node:stream";
 import type * as acp from "@agentclientprotocol/sdk/unstable";
 import { type WebSocket, WebSocketServer } from "ws";
-import type {
-  DirListResponse,
-  SettingsResponse,
-  SubmitArtifactRequest,
-} from "../protocol/rest-api.ts";
+import type { DirListResponse, SettingsResponse } from "../protocol/rest-api.ts";
 import type {
   AttachedResponse,
   AttachRequest,
@@ -40,7 +36,7 @@ import { AgentPreferences } from "./agent-preferences.ts";
 import { type AppConfig, defaultConfig, loadConfig } from "./config.ts";
 import { copyTitle } from "./copy-title.ts";
 import { loadSessionFileView, loadSessionRawFile } from "./files.ts";
-import { getGuide, listGuides, type ManualRuntimeContext } from "./guides.ts";
+import type { ManualRuntimeContext } from "./guides.ts";
 import { computeHighlightedDiff } from "./highlight.ts";
 import { resolveHomePath } from "./home-path.ts";
 import { HostRpcClient } from "./host-rpc.ts";
@@ -64,6 +60,7 @@ import {
   writeArtifactData,
   writeAttachment,
 } from "./store.ts";
+import { BOTDEPOT_TOOLS, describeTools, executeTool } from "./tools.ts";
 
 interface UiClientState {
   subscribedSessionId: string | null;
@@ -176,11 +173,8 @@ export class Server {
     const method = (req.method ?? "GET").toUpperCase();
 
     // Agent/MCP endpoints authenticate with the bearer token.
-    if (
-      (url.pathname === "/api/mcp" && method === "POST") ||
-      (/^\/api\/sessions\/([^/]+)\/artifacts\/([^/]+)$/.test(url.pathname) && method === "PUT")
-    ) {
-      return this.handleAgentApiRoutes(req, res, url, method);
+    if (await this.handleAgentApiRoutes(req, res, url, method)) {
+      return true;
     }
 
     // DNS-rebinding protection across unauthenticated API routes; Bearer-authenticated CLI/agent
@@ -448,39 +442,6 @@ export class Server {
       return true;
     }
 
-    // GET /api/guides
-    if (url.pathname === "/api/guides" && method === "GET") {
-      if (!authedAgent && !isAllowedOriginFor(req, listenHost)) {
-        sendJson(res, 403, { error: "Forbidden" });
-        return true;
-      }
-      sendJson(res, 200, { topics: listGuides() });
-      return true;
-    }
-
-    // GET /api/guides/:topic
-    const guideMatch = /^\/api\/guides\/([^/]+)$/.exec(url.pathname);
-    if (guideMatch && method === "GET") {
-      if (!authedAgent && !isAllowedOriginFor(req, listenHost)) {
-        sendJson(res, 403, { error: "Forbidden" });
-        return true;
-      }
-      const topic = decodeURIComponent(guideMatch[1]);
-      const rawSessionId = req.headers["x-botdepot-session"];
-      const sessionId = typeof rawSessionId === "string" ? rawSessionId.trim() : "";
-      const session = sessionId ? this.sessions.get(sessionId) : undefined;
-      const guide = getGuide(topic, this.manualContext(session));
-      if (!guide) {
-        sendJson(res, 404, {
-          error: `Unknown guide topic: ${topic}`,
-          topics: listGuides().map((g) => g.topic),
-        });
-        return true;
-      }
-      sendJson(res, 200, guide);
-      return true;
-    }
-
     sendJson(res, 404, { error: `Not found: ${method} ${url.pathname}` });
     return true;
   }
@@ -505,32 +466,44 @@ export class Server {
       return true;
     }
 
-    // PUT /api/sessions/:sessionId/artifacts/:id — source text to compile, or a file to store.
-    const artifactPut = /^\/api\/sessions\/([^/]+)\/artifacts\/([^/]+)$/.exec(url.pathname);
-    if (artifactPut && method === "PUT") {
+    // GET /api/tools — list available BotDepot tools and their parameters.
+    if (url.pathname === "/api/tools" && method === "GET") {
       if (!this.hasValidBearer(req)) {
         sendJson(res, 401, { error: "Unauthorized" });
         return true;
       }
-      const sessionId = decodeURIComponent(artifactPut[1]);
-      const id = decodeURIComponent(artifactPut[2]);
-      const session = this.sessions.get(sessionId);
-      if (!session) {
-        sendJson(res, 404, { error: `Unknown session: ${sessionId}` });
+      sendJson(res, 200, { tools: describeTools() });
+      return true;
+    }
+
+    // POST /api/tools/:name — invoke a registered BotDepot tool.
+    const toolMatch = /^\/api\/tools\/([^/]+)$/.exec(url.pathname);
+    if (toolMatch && method === "POST") {
+      if (!this.hasValidBearer(req)) {
+        sendJson(res, 401, { error: "Unauthorized" });
         return true;
       }
-      const body = parseSubmitArtifactRequest(await readJsonBody(req));
-      if (!body) {
-        sendJson(res, 400, {
-          error:
-            'Request body must be JSON with "kind" ("diagram") and "source", or with "path"; "caption" is optional.',
+      const name = decodeURIComponent(toolMatch[1]);
+      const parsedBody = await readJsonObjectBody(req);
+      if (!parsedBody.ok) {
+        sendJson(res, 400, { error: "Request body must be a JSON object." });
+        return true;
+      }
+      const rawSessionId = req.headers["x-botdepot-session"];
+      const sessionId = typeof rawSessionId === "string" ? rawSessionId.trim() : "";
+      const session = sessionId ? this.sessions.get(sessionId) : undefined;
+      const result = await executeTool(
+        name,
+        { session, manualContext: this.manualContext(session) },
+        parsedBody.value,
+      );
+      if (!result) {
+        sendJson(res, 404, {
+          error: `Unknown tool: ${name}`,
+          tools: BOTDEPOT_TOOLS.map((t) => t.name),
         });
         return true;
       }
-      const result =
-        "path" in body
-          ? await session.submitFile(id, body.path, body.caption)
-          : session.submitSource(body.kind, id, body.source, body.caption);
       sendJson(res, 200, result);
       return true;
     }
@@ -1174,26 +1147,34 @@ export function artifactDataHeaders(
   };
 }
 
-/** The submit body, or undefined when it has neither a known `kind` with `source` nor a `path`. */
-function parseSubmitArtifactRequest(body: unknown): SubmitArtifactRequest | undefined {
-  if (typeof body !== "object" || body === null) return undefined;
-  const { kind, source, path: filePath, caption } = body as Record<string, unknown>;
-  const withCaption = typeof caption === "string" ? { caption } : {};
-  if (typeof filePath === "string" && filePath.trim() && source === undefined) {
-    return { path: filePath, ...withCaption };
-  }
-  if (kind === "diagram" && typeof source === "string" && filePath === undefined) {
-    return { kind, source, ...withCaption };
-  }
-  return undefined;
-}
-
-async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+/** Read a UTF-8 request body and trim surrounding whitespace. */
+async function readBodyText(req: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
   for await (const chunk of req) {
     chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : (chunk as Buffer));
   }
-  const text = Buffer.concat(chunks).toString("utf8").trim();
+  return Buffer.concat(chunks).toString("utf8").trim();
+}
+
+/** Parse a JSON object request body (empty body becomes `{}`; invalid or non-object JSON fails). */
+async function readJsonObjectBody(
+  req: IncomingMessage,
+): Promise<{ ok: true; value: Record<string, unknown> } | { ok: false }> {
+  const text = await readBodyText(req);
+  if (!text) return { ok: true, value: {} };
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return { ok: false };
+    }
+    return { ok: true, value: parsed as Record<string, unknown> };
+  } catch {
+    return { ok: false };
+  }
+}
+
+async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+  const text = await readBodyText(req);
   if (!text) return null;
   try {
     return JSON.parse(text);

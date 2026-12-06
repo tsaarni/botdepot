@@ -1,12 +1,6 @@
 /** `/api/*` HTTP REST payloads shared by the server, browser UI, CLI, and MCP handlers. */
 import type { HostDirEntry } from "./ws-host.ts";
-import type {
-  ArtifactDiagnostic,
-  ArtifactKind,
-  CompiledBlock,
-  SourceArtifactKind,
-  UiSettings,
-} from "./ws-ui.ts";
+import type { CompiledBlock, UiSettings } from "./ws-ui.ts";
 
 export interface HighlightToken {
   content: string;
@@ -98,22 +92,29 @@ export type FileViewResponse =
       rawUrl: string;
     };
 
-/**
- * `PUT /api/sessions/<sessionId>/artifacts/<id>` body: source text to compile as `kind`, or a file
- * path on the session's host whose kind the server detects.
- */
-export type SubmitArtifactRequest =
-  | { kind: SourceArtifactKind; source: string; caption?: string }
-  | { path: string; caption?: string };
+export interface ToolParamDescriptor {
+  name: string;
+  required: boolean;
+  description?: string;
+  enum?: string[];
+}
 
-export interface SubmitArtifactResult {
-  ok: boolean;
-  /** The artifact's kind after this submit; absent when a file could not be read. */
-  kind?: ArtifactKind;
-  rev: number;
-  diagnostics: ArtifactDiagnostic[];
-  /** The Markdown that shows the artifact in a reply. */
-  reference?: string;
+export interface ToolDescriptor {
+  name: string;
+  title: string;
+  description: string;
+  params: ToolParamDescriptor[];
+}
+
+/** `GET /api/tools` */
+export interface ToolListResponse {
+  tools: ToolDescriptor[];
+}
+
+/** `POST /api/tools/:name` */
+export interface ToolCallResponse {
+  text: string;
+  isError?: boolean;
 }
 
 /** `GET /api/dirs?path=<dir>`: the subdirectories of a server-host directory, for launch completion. */

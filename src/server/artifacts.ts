@@ -3,7 +3,12 @@ import type { DiagramBuilder } from "../diagram/builder.ts";
 import type { CompiledDiagram } from "../diagram/drawing.ts";
 import { compileFigure, drawFailed, type FigureStep } from "../diagram/figure.ts";
 import { diagnosticCodes } from "../document/diagnostic.ts";
-import type { ArtifactDiagnostic, ArtifactEntry, SourceArtifactKind } from "../protocol/ws-ui.ts";
+import type {
+  ArtifactDiagnostic,
+  ArtifactEntry,
+  ArtifactKind,
+  SourceArtifactKind,
+} from "../protocol/ws-ui.ts";
 import { authorFunction, timedOut } from "./author-function.ts";
 import { fontMeasure } from "./font-measure.ts";
 import { lucideIcons } from "./lucide-icons.ts";
@@ -12,6 +17,16 @@ export interface CompileArtifactResult {
   ok: boolean;
   compiled?: unknown;
   diagnostics: ArtifactDiagnostic[];
+}
+
+export interface SubmitArtifactResult {
+  ok: boolean;
+  /** The artifact's kind after this submit; absent when a file could not be read. */
+  kind?: ArtifactKind;
+  rev: number;
+  diagnostics: ArtifactDiagnostic[];
+  /** The Markdown that shows the artifact in a reply. */
+  reference?: string;
 }
 
 export interface CompileDiagramOptions {

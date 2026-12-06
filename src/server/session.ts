@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type * as acp from "@agentclientprotocol/sdk/unstable";
 import type { WebSocket } from "ws";
-import type { SubmitArtifactResult } from "../protocol/rest-api.ts";
 import type { ClientOs } from "../protocol/ws-agent.ts";
 import type {
   AgentFeatures,
@@ -48,7 +47,7 @@ import {
 } from "./agent-adapter.ts";
 import type { AgentPreferences } from "./agent-preferences.ts";
 import type { AgentTransport } from "./agent-transport.ts";
-import { artifactReference, compileArtifact } from "./artifacts.ts";
+import { artifactReference, compileArtifact, type SubmitArtifactResult } from "./artifacts.ts";
 import { type AppConfig, defaultConfig } from "./config.ts";
 import { detectFile } from "./file-kind.ts";
 import type { HostRpcClient, SessionFileProvider } from "./host-rpc.ts";
@@ -69,6 +68,7 @@ import {
   writeArtifactData,
 } from "./store.ts";
 import { toolCallTarget } from "./tool-call-target.ts";
+import { isAutoApprovedToolTitle } from "./tools.ts";
 
 /** Largest file an agent may submit as an artifact. */
 const MAX_ARTIFACT_FILE_BYTES = 10 * 1024 * 1024;
@@ -1916,9 +1916,7 @@ function isOwnMcpToolCall(req: AgentPermissionPrompt): boolean {
   if (req.kind === "execute" || req.kind === "edit" || req.kind === "delete") {
     return false;
   }
-  return /(?:^|[\s_:./-])(submit_artifact_source|submit_artifact_file|get_guide)(?:$|[\s_:./-])/i.test(
-    req.title,
-  );
+  return isAutoApprovedToolTitle(req.title);
 }
 
 /** Whether a prompt invokes the slash command `name`, with or without arguments. */

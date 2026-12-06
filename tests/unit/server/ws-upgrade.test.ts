@@ -138,19 +138,19 @@ describe("Server.handleUpgrade auth", () => {
       const unauthRemote = makeRes();
       await server.handleApi(
         {
-          url: "/api/guides",
+          url: "/api/settings",
           method: "GET",
-          headers: { host: "192.168.1.10:5173" },
-        } as IncomingMessage,
+          headers: { host: "192.168.1.10:5173", "x-botdepot-ui": "1" },
+        } as unknown as IncomingMessage,
         unauthRemote.res,
       );
       assert.equal(unauthRemote.statusCode, 403);
 
-      // Valid Bearer token succeeds even with a remote Host header.
+      // Valid Bearer token succeeds on /api/tools even with a remote Host header.
       const authRemote = makeRes();
       await server.handleApi(
         {
-          url: "/api/guides",
+          url: "/api/tools",
           method: "GET",
           headers: { host: "192.168.1.10:5173", authorization: "Bearer secret-token" },
         } as IncomingMessage,
@@ -164,13 +164,14 @@ describe("Server.handleUpgrade auth", () => {
       const sameOrigin = makeRes();
       await server.handleApi(
         {
-          url: "/api/guides",
+          url: "/api/settings",
           method: "GET",
           headers: {
             host: "192.168.1.10:5173",
             origin: "https://192.168.1.10:5173",
+            "x-botdepot-ui": "1",
           },
-        } as IncomingMessage,
+        } as unknown as IncomingMessage,
         sameOrigin.res,
       );
       assert.equal(sameOrigin.statusCode, 200);
@@ -179,9 +180,13 @@ describe("Server.handleUpgrade auth", () => {
       const http2 = makeRes();
       await server.handleApi(
         {
-          url: "/api/guides",
+          url: "/api/settings",
           method: "GET",
-          headers: { ":authority": "192.168.1.10:5173", origin: "https://192.168.1.10:5173" },
+          headers: {
+            ":authority": "192.168.1.10:5173",
+            origin: "https://192.168.1.10:5173",
+            "x-botdepot-ui": "1",
+          },
         } as unknown as IncomingMessage,
         http2.res,
       );
@@ -191,10 +196,14 @@ describe("Server.handleUpgrade auth", () => {
       const byName = makeRes();
       await server.handleApi(
         {
-          url: "/api/guides",
+          url: "/api/settings",
           method: "GET",
-          headers: { host: "mymac.local:5173", origin: "https://mymac.local:5173" },
-        } as IncomingMessage,
+          headers: {
+            host: "mymac.local:5173",
+            origin: "https://mymac.local:5173",
+            "x-botdepot-ui": "1",
+          },
+        } as unknown as IncomingMessage,
         byName.res,
       );
       assert.equal(byName.statusCode, 200);
@@ -202,13 +211,14 @@ describe("Server.handleUpgrade auth", () => {
       const crossOrigin = makeRes();
       await server.handleApi(
         {
-          url: "/api/guides",
+          url: "/api/settings",
           method: "GET",
           headers: {
             host: "192.168.1.10:5173",
             origin: "https://evil.example:5173",
+            "x-botdepot-ui": "1",
           },
-        } as IncomingMessage,
+        } as unknown as IncomingMessage,
         crossOrigin.res,
       );
       assert.equal(crossOrigin.statusCode, 403);

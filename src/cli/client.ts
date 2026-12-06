@@ -4,7 +4,7 @@ import {
   connectionFromServerConfig,
   parseConnection,
 } from "../protocol/connect.ts";
-import type { SubmitArtifactRequest } from "../protocol/rest-api.ts";
+import type { ToolCallResponse, ToolListResponse } from "../protocol/rest-api.ts";
 import { discoverServerConfig } from "../shared/paths.ts";
 import { pinnedHttpsRequest } from "./tls-client.ts";
 
@@ -96,18 +96,18 @@ export class ServerClient {
     return data as T;
   }
 
-  async submitArtifact<T = unknown>(id: string, request: SubmitArtifactRequest): Promise<T> {
-    if (!this.sessionId) {
-      throw new Error("Missing session ID (pass --session <id> or set BOTDEPOT_SESSION_ID).");
-    }
-    const pathname = `/api/sessions/${encodeURIComponent(this.sessionId)}/artifacts/${encodeURIComponent(id)}`;
-    return this.request<T>("PUT", pathname, request);
+  async listTools(): Promise<ToolListResponse> {
+    return this.request<ToolListResponse>("GET", "/api/tools");
   }
 
-  async getGuide<T = unknown>(topic?: string): Promise<T> {
-    const pathname = topic ? `/api/guides/${encodeURIComponent(topic)}` : "/api/guides";
+  async callTool(name: string, input: Record<string, unknown>): Promise<ToolCallResponse> {
     const headers = this.sessionId ? { "x-botdepot-session": this.sessionId } : undefined;
-    return this.request<T>("GET", pathname, undefined, headers);
+    return this.request<ToolCallResponse>(
+      "POST",
+      `/api/tools/${encodeURIComponent(name)}`,
+      input,
+      headers,
+    );
   }
 
   /** Forward one JSON-RPC message to `POST /api/mcp`; returns raw response text (empty for 202 notifications). */
