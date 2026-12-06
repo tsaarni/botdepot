@@ -14,7 +14,7 @@ import type {
   HostStatResult,
 } from "../protocol/ws-host.ts";
 
-export const DEFAULT_MAX_READ_BYTES = 10 * 1024 * 1024; // 10 MiB
+export const DEFAULT_MAX_READ_BYTES = 10 * 1024 * 1024;
 
 /** Expand `file://`, `~/`, and relative paths against `cwd` and `home` (this host's by default). */
 export function resolveHostPath(

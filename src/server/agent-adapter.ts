@@ -244,16 +244,12 @@ function transportToAcpStream(transport: AgentTransport): acp.Stream {
         onData: (text) => {
           try {
             controller?.enqueue(encoder.encode(text));
-          } catch {
-            // Stream already closed.
-          }
+          } catch {}
         },
         onClosed: () => {
           try {
             controller?.close();
-          } catch {
-            // Already closed.
-          }
+          } catch {}
         },
       });
     },
@@ -743,9 +739,7 @@ class AcpV1Adapter implements AgentAdapter {
       await this.conn.agent.notify(acp.methods.agent.session.cancel, {
         sessionId: this.currentAcpSessionId,
       });
-    } catch {
-      // Ignore cancel errors if already closing.
-    }
+    } catch {}
   }
 
   async setConfigOption(configId: string, value: string): Promise<void> {
@@ -770,9 +764,7 @@ class AcpV1Adapter implements AgentAdapter {
           });
           this.callbacks.onEvent({ type: "current_mode", modeId: value });
           return;
-        } catch {
-          // Fall through to report error.
-        }
+        } catch {}
       }
       this.callbacks.onError(
         `Failed to update ${configId}: ${err instanceof Error ? err.message : String(err)}`,

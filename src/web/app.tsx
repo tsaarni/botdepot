@@ -76,7 +76,6 @@ export function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const dockRef = useRef<DockHandle>(null);
 
-  // Sync with browser Back/Forward navigation.
   useEffect(() => {
     const onPopState = () => {
       setSelectedId(sessionIdFromLocation());
@@ -87,7 +86,6 @@ export function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
-  // Toggle sessions drawer with Cmd+B (macOS) / Ctrl+B (other platforms).
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
       if (ev.defaultPrevented || ev.altKey || ev.shiftKey) return;
@@ -103,7 +101,6 @@ export function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  // Close sessions drawer on Escape and return focus to its toggle button.
   useEffect(() => {
     if (!drawerOpen) return;
     const onKeyDown = (ev: KeyboardEvent) => {
@@ -236,7 +233,6 @@ export function App() {
   const badgeCount = attention.permissionCount + attention.unreadCount;
   const activeTitle = active?.title;
 
-  // Reflect active session and background unread/permission count in the browser tab title.
   useEffect(() => {
     const base = activeTitle ? `${activeTitle} · BotDepot` : "BotDepot";
     document.title = badgeCount > 0 ? `(${badgeCount}) ${base}` : base;

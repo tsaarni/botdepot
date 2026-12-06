@@ -319,7 +319,6 @@ export const Timeline = memo(function Timeline({
     if (el) el.scrollTop = el.scrollHeight;
   }, []);
 
-  // Show a floating Quote pill when the reader selects text inside the timeline.
   useEffect(() => {
     if (!canQuote) return;
     const readSelection = () => {

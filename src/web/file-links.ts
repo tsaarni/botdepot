@@ -16,7 +16,6 @@ export function parseFileLinkHref(href: string | undefined): FileTarget | null {
   const trimmed = href.trim();
   if (!trimmed || trimmed.startsWith("#")) return null;
 
-  // Reject non-file URI schemes (`http:`, `https:`, `mailto:`, `javascript:`, `data:`, etc.).
   const schemeMatch = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(trimmed);
   if (schemeMatch && schemeMatch[1].toLowerCase() !== "file") {
     return null;

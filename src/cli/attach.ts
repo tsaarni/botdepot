@@ -82,9 +82,7 @@ export function getUniqueHostId(clientOs: ClientOs = detectClientOs()): string {
       });
       const uuid = parseMacOsPlatformUuid(output);
       if (uuid) return uuid;
-    } catch {
-      // Fall through to persisted fallback ID.
-    }
+    } catch {}
   }
 
   try {
@@ -584,7 +582,6 @@ export async function runAttach(argv: string[]): Promise<void> {
 
   wireAgentSocket(agentWs);
 
-  // Signal server that stdio pipes are wired and ready for ACP traffic.
   const ready: ReadyNotification = { type: "ready" };
   agentWs.send(JSON.stringify(ready));
 }

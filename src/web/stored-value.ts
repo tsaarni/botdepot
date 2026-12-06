@@ -42,7 +42,6 @@ export function createStoredValue<T>(
     for (const listener of listeners) listener();
   }
 
-  // Another tab changed a `localStorage` value: read it again.
   function onStorage(event: StorageEvent) {
     if (event.key !== key && event.key !== null) return;
     cache = null;

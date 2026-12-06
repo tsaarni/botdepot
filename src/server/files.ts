@@ -6,7 +6,7 @@ import { detectLanguage, highlightCodeLines } from "./highlight.ts";
 import type { SessionFileProvider } from "./host-rpc.ts";
 import { compilePlainMarkdownBlocks } from "./mdx.ts";
 
-const MAX_TEXT_READ_BYTES = 1024 * 1024; // 1 MiB for code/text preview
+const MAX_TEXT_READ_BYTES = 1024 * 1024;
 
 const IMAGE_MIME: Record<string, string> = {
   ".png": "image/png",

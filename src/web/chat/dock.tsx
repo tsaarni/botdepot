@@ -215,7 +215,6 @@ export function Dock({ sessionId, dockRef, children }: DockProps) {
     };
   }, []);
 
-  // Expanding or minimizing changes what the dock covers immediately on commit.
   useLayoutEffect(() => {
     measureCoverRef.current(expanded);
   }, [expanded]);
@@ -255,8 +254,6 @@ export function Dock({ sessionId, dockRef, children }: DockProps) {
       }
       const prompt = rootRef.current?.querySelector<HTMLTextAreaElement>("textarea:not(:disabled)");
       if (!prompt) return;
-      // Typing on the page writes in the prompt; with focus back on the page, Backspace edits
-      // the waiting draft and Enter sends it.
       if (e.key.length === 1 && e.key !== " ") {
         prompt.focus();
         return;

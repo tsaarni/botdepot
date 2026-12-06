@@ -172,7 +172,6 @@ export class Server {
 
     const method = (req.method ?? "GET").toUpperCase();
 
-    // Agent/MCP endpoints authenticate with the bearer token.
     if (await this.handleAgentApiRoutes(req, res, url, method)) {
       return true;
     }
@@ -185,7 +184,6 @@ export class Server {
       return true;
     }
 
-    // POST /api/sessions/:sessionId/attachments
     const attachUploadMatch = /^\/api\/sessions\/([^/]+)\/attachments$/.exec(url.pathname);
     if (attachUploadMatch && method === "POST") {
       if (!authedAgent && !isAllowedUiJsonRequest(req, listenHost)) {
@@ -230,7 +228,6 @@ export class Server {
       return true;
     }
 
-    // GET /api/sessions/:sessionId/attachments/:attachmentId
     const attachGetMatch = /^\/api\/sessions\/([^/]+)\/attachments\/([^/]+)$/.exec(url.pathname);
     if (attachGetMatch && method === "GET") {
       if (!authedAgent && !isAllowedRawBrowserRequest(req, listenHost)) {
@@ -335,7 +332,6 @@ export class Server {
       return true;
     }
 
-    // POST /api/sessions/:sessionId/diff — highlight unified diff hunks for ToolCard & Files Changed.
     const diffMatch = /^\/api\/sessions\/([^/]+)\/diff$/.exec(url.pathname);
     if (diffMatch && method === "POST") {
       if (!authedAgent && !isAllowedUiJsonRequest(req, listenHost)) {
@@ -365,7 +361,6 @@ export class Server {
       return true;
     }
 
-    // GET /api/sessions/:sessionId/artifacts
     const artifactList = /^\/api\/sessions\/([^/]+)\/artifacts$/.exec(url.pathname);
     if (artifactList && method === "GET") {
       if (!authedAgent && !isAllowedOriginFor(req, listenHost)) {
@@ -382,7 +377,6 @@ export class Server {
       return true;
     }
 
-    // GET /api/sessions/:sessionId/artifacts/:id/data — a file artifact's stored copy.
     const artifactData = /^\/api\/sessions\/([^/]+)\/artifacts\/([^/]+)\/data$/.exec(url.pathname);
     if (artifactData && method === "GET") {
       if (!authedAgent && !isAllowedRawBrowserRequest(req, listenHost)) {
@@ -405,7 +399,6 @@ export class Server {
       return true;
     }
 
-    // GET /api/dirs?path=... — subdirectories for the launch form's directory completion.
     if (url.pathname === "/api/dirs" && method === "GET") {
       if (!this.config.launch.enabled || !isAllowedUiJsonRequest(req, listenHost)) {
         sendJson(res, 403, { error: "Forbidden" });
@@ -421,7 +414,6 @@ export class Server {
       return true;
     }
 
-    // GET /api/settings, PUT /api/settings — the settings page's view of config.yaml.
     if (url.pathname === "/api/settings" && (method === "GET" || method === "PUT")) {
       if (!isAllowedUiJsonRequest(req, listenHost)) {
         sendJson(res, 403, { error: "Forbidden" });
@@ -452,7 +444,6 @@ export class Server {
     url: URL,
     method: string,
   ): Promise<boolean> {
-    // POST /api/mcp — Streamable HTTP MCP endpoint + target of the thin `botdepot mcp` stdio bridge.
     if (url.pathname === "/api/mcp" && method === "POST") {
       if (!this.hasValidBearer(req)) {
         sendJson(res, 401, { error: "Unauthorized" });
@@ -466,7 +457,6 @@ export class Server {
       return true;
     }
 
-    // GET /api/tools — list available BotDepot tools and their parameters.
     if (url.pathname === "/api/tools" && method === "GET") {
       if (!this.hasValidBearer(req)) {
         sendJson(res, 401, { error: "Unauthorized" });
@@ -476,7 +466,6 @@ export class Server {
       return true;
     }
 
-    // POST /api/tools/:name — invoke a registered BotDepot tool.
     const toolMatch = /^\/api\/tools\/([^/]+)$/.exec(url.pathname);
     if (toolMatch && method === "POST") {
       if (!this.hasValidBearer(req)) {

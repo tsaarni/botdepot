@@ -7,7 +7,6 @@ import {
   type ComponentProps,
   createContext,
   createElement,
-  type ErrorInfo,
   isValidElement,
   memo,
   type ReactNode,
@@ -622,10 +621,6 @@ class BlockErrorBoundary extends Component<
 
   static getDerivedStateFromError(): { hasError: boolean } {
     return { hasError: true };
-  }
-
-  componentDidCatch(_err: Error, _info: ErrorInfo): void {
-    // Fallback renders the raw Markdown block cleanly.
   }
 
   render(): ReactNode {

@@ -120,7 +120,6 @@ export const Sidebar = memo(function Sidebar({
   /** Keeps the card while the pointer is on it. */
   const holdCard = () => window.clearTimeout(cardTimer.current);
 
-  // Move focus to the active (or first) session when the drawer opens for instant ↑/↓ + Enter switching.
   useEffect(() => {
     const nav = navRef.current;
     if (!nav) return;

@@ -142,7 +142,6 @@ export const TurnRail = memo(function TurnRail({ sessionId, turns, scrollerRef }
     settle(2);
   }
 
-  // Track which turns are on screen, for the band and the keyboard steps.
   useEffect(() => {
     const scroller = scrollerRef.current;
     if (!scroller || !stopIdsKey) return;
@@ -187,7 +186,6 @@ export const TurnRail = memo(function TurnRail({ sessionId, turns, scrollerRef }
     return () => scroller.removeEventListener("scroll", onScroll);
   }, [scrollerRef, clearOrigin]);
 
-  // A click outside or Escape closes the list of prompts.
   useEffect(() => {
     if (!listOpen) return;
     function onPointerDown(e: globalThis.PointerEvent) {
@@ -207,7 +205,6 @@ export const TurnRail = memo(function TurnRail({ sessionId, turns, scrollerRef }
     };
   }, [listOpen]);
 
-  // Alt+Up and Alt+Down step between prompts.
   useEffect(() => {
     function onKeyDown(e: globalThis.KeyboardEvent) {
       if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;

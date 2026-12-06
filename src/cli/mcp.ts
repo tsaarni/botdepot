@@ -34,10 +34,8 @@ export async function runMcpBridge(argv: string[]): Promise<void> {
       try {
         const parsed = JSON.parse(line) as { id?: string | number | null };
         if (parsed && parsed.id !== undefined) id = parsed.id;
-        else continue; // Notification — do not emit an error response.
-      } catch {
-        // Parse error — respond with id: null.
-      }
+        else continue; // JSON-RPC notifications get no response.
+      } catch {}
       const message = err instanceof Error ? err.message : String(err);
       process.stdout.write(
         `${JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32603, message } })}\n`,

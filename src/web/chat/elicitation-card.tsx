@@ -458,7 +458,6 @@ function ElicitationField({
 
   if (prop.type !== "array") return null;
 
-  // Multi-select array property
   const choices = multiSelectOptions(prop);
   const selected = Array.isArray(value) ? value : [];
   const selectedSet = new Set(selected);

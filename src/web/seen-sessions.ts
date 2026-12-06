@@ -52,7 +52,6 @@ export function useSeenSessions(activeId: string | null, activeUpdatedAt: number
     if ((prev[id] ?? 0) < ts) seenSessions.set({ ...prev, [id]: ts });
   }, []);
 
-  // Mark the active session seen when visible and when returning to the tab.
   useEffect(() => {
     if (!activeId || activeUpdatedAt === undefined) return;
     const sync = () => {

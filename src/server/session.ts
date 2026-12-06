@@ -1358,7 +1358,6 @@ export class Session {
       return;
     }
 
-    // Turn ended (`idle`): clear stale permissions, settle undelivered steers, flush logs/MDX, and drain next queued prompt.
     this.turnActive = false;
     this.dropPendingSteers();
     this.clearPermissionRequests();
