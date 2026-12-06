@@ -17,7 +17,9 @@ import type {
   PromptAttachment,
   PromptReference,
   QueuedPrompt,
+  SessionInfo,
   SessionStatus,
+  TeamMember,
 } from "../../protocol/ws-ui.ts";
 import {
   attachmentUrl,
@@ -26,7 +28,13 @@ import {
   uploadAttachment,
 } from "../attachments.ts";
 import { type Candidate, completionAction, menuKey } from "../completion.ts";
-import { type CompletionTrigger, findTrigger, triggerKey } from "../completion-trigger.ts";
+import {
+  type CompletionTrigger,
+  findTrigger,
+  isLeadingMention,
+  leadingMentionHandles,
+  triggerKey,
+} from "../completion-trigger.ts";
 import { composerDrafts, useDraftReferences } from "../composer-drafts.ts";
 import { placeConfigOptions } from "../config-placement.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
@@ -95,6 +103,10 @@ export interface ComposerProps {
   configDefaults?: Record<string, string>;
   /** Slash commands offered in the completion menu while the draft is a single `/word`. */
   commands: AvailableCommand[];
+  /** Guests currently invited into this session. */
+  guests?: TeamMember[];
+  /** Stable getter for all known sessions, read only while `/invite ` completion is active. */
+  getSessions?: () => SessionInfo[];
   queuedPrompts: QueuedPrompt[];
   /** The session's sent prompts, oldest first, recalled with ↑/↓. */
   history: string[];
@@ -135,8 +147,11 @@ export interface ComposerProps {
 
 const MAX_TEXTAREA_HEIGHT = 200;
 
-/** A row of the mention menu: a recent file or an entry of the listed directory. */
-type MentionRow = { kind: "recent"; file: RecentFile } | { kind: "entry"; entry: PathEntry };
+/** A row of the mention menu: a linked guest, a recent file, or an entry of the listed directory. */
+type MentionRow =
+  | { kind: "guest"; guest: TeamMember }
+  | { kind: "recent"; file: RecentFile }
+  | { kind: "entry"; entry: PathEntry };
 
 /** How many workspace entries the mention menu lists; the rest show as "N more". */
 const MENTION_LIMIT = 50;
@@ -163,6 +178,8 @@ export const Composer = memo(function Composer({
   configOptions,
   configDefaults,
   commands,
+  guests,
+  getSessions,
   queuedPrompts,
   history,
   continueCommand,
@@ -213,13 +230,53 @@ export const Composer = memo(function Composer({
   const isBusy = status === "running" || waitingForUser;
   const canAttach = !isEnded && acceptedAttachmentTypes.length > 0;
   const offerSteer = canSteer && isBusy;
-  const hasContent = Boolean(draft.trim()) || attachments.length > 0;
+  const hasContent = Boolean(draft.trim()) || attachments.length > 0 || references.length > 0;
   const canSubmit = !isEnded && status !== "connecting" && uploadingCount === 0 && hasContent;
   const { model, modelSettings, mode, sessionSettings } = placeConfigOptions(configOptions);
   const inputHint = pendingInputHint(commands, draft);
 
+  const linkedGuests = guests ?? [];
+  const linkedHandleSet = new Set(linkedGuests.map((g) => g.name));
+  const linkedGuestIds = new Set(linkedGuests.map((g) => g.sessionId));
+  const guestsByHandle = new Map(linkedGuests.map((g) => [g.name, g]));
+  const routedHandles = leadingMentionHandles(draft, linkedHandleSet);
+  const routeHint =
+    routedHandles.length > 0 ? (
+      <>
+        <span>To</span>
+        {routedHandles.map((h) => {
+          const agentName = guestsByHandle.get(h)?.agentName;
+          return (
+            <span key={h}>
+              <span {...stylex.props(styles.routeHandle)}>@{h}</span>
+              {agentName && ` · ${agentName}`}
+            </span>
+          );
+        })}
+      </>
+    ) : null;
+
   const trigger = isEnded ? null : findTrigger(draft, caret);
   const commandMatches = trigger?.kind === "command" ? matchCommands(commands, trigger.query) : [];
+  const inviteMatches =
+    trigger?.kind === "command_arg" && trigger.command === "invite"
+      ? (getSessions?.() ?? []).filter((s) => {
+          if (s.id === sessionId || s.status === "ended" || s.status === "error") return false;
+          if (linkedGuestIds.has(s.id)) return false;
+          const query = trigger.query.replace(/^@/, "");
+          if (!query) return true;
+          const haystack = `${s.name} ${s.title} ${s.agentName ?? ""} ${s.displayCwd}`;
+          return fuzzyMatch(haystack, query) !== null;
+        })
+      : [];
+  const uninviteMatches =
+    trigger?.kind === "command_arg" && trigger.command === "uninvite"
+      ? linkedGuests.filter((g) => {
+          const q = trigger.query.replace(/^@/, "");
+          if (q === g.name) return false;
+          return !q || fuzzyMatch(g.name, q) !== null;
+        })
+      : [];
   const mentionListDir = trigger?.kind === "mention" ? mentionDir(trigger.query) : undefined;
   const entries = useWorkspaceEntries(sessionId, mentionListDir);
   const mention =
@@ -228,6 +285,10 @@ export const Composer = memo(function Composer({
       : null;
   const recent = useRecentFiles(hostname);
   const mentionQuery = trigger?.kind === "mention" ? trigger.query : "";
+  const guestMatches =
+    trigger?.kind === "mention" && isLeadingMention(draft, trigger.start, linkedHandleSet)
+      ? linkedGuests.filter((g) => !mentionQuery || fuzzyMatch(g.name, mentionQuery) !== null)
+      : [];
   const recentShown =
     trigger?.kind === "mention"
       ? matchRecentFiles(recent, displayCwd, mentionQuery).slice(0, RECENT_LIMIT)
@@ -237,36 +298,62 @@ export const Composer = memo(function Composer({
   const entriesShown = entriesListed.filter(
     (entry) => !recentTexts.has(`${mention?.parent ?? ""}${entryText(entry)}`),
   );
-  /** The mention rows in menu order: recent files, then the listed directory's entries. */
+  /** The mention rows in menu order: linked guests (when leading), recent files, then directory entries. */
   const mentionRows: MentionRow[] = [
+    ...guestMatches.map((guest) => ({ kind: "guest" as const, guest })),
     ...recentShown.map((file) => ({ kind: "recent" as const, file })),
     ...entriesShown.map((entry) => ({ kind: "entry" as const, entry })),
   ];
-  const candidates: Candidate[] = mention
-    ? mentionRows.map((row) =>
-        row.kind === "recent"
-          ? {
-              key: `recent:${row.file.path}`,
-              label: mentionText(displayCwd, row.file.path),
-              matched: fuzzyMatch(mentionText(displayCwd, row.file.path), mentionQuery)?.positions,
-              icon: "clock",
-              group: "Recent",
-            }
-          : {
-              key: row.entry.name,
-              label: entryText(row.entry),
-              matched: fuzzyMatch(row.entry.name, mention.partial)?.positions,
-              icon: row.entry.isDir ? "folder" : "file",
-              group: recentShown.length > 0 ? "Files" : undefined,
-            },
-      )
-    : commandMatches.map((command) => ({
-        key: command.name,
-        label: `/${command.name}`,
-        hint: command.inputHint,
-        detail: command.description,
-        tag: command.builtin ? "BotDepot" : undefined,
-      }));
+  const hasGroupedMentions = guestMatches.length > 0 || recentShown.length > 0;
+  const candidates: Candidate[] =
+    trigger?.kind === "command_arg"
+      ? trigger.command === "invite"
+        ? inviteMatches.map((s) => ({
+            key: s.id,
+            label: `@${s.name}`,
+            detail: [s.agentName, s.displayCwd].filter(Boolean).join(" · "),
+            icon: "bot" as const,
+          }))
+        : uninviteMatches.map((g) => ({
+            key: g.sessionId,
+            label: `@${g.name}`,
+            detail: g.agentName ?? "",
+            icon: "bot" as const,
+          }))
+      : trigger?.kind === "mention"
+        ? mentionRows.map((row) =>
+            row.kind === "guest"
+              ? {
+                  key: `guest:${row.guest.sessionId}`,
+                  label: `@${row.guest.name}`,
+                  detail: row.guest.agentName ?? "",
+                  icon: "bot" as const,
+                  group: "Guests",
+                }
+              : row.kind === "recent"
+                ? {
+                    key: `recent:${row.file.path}`,
+                    label: mentionText(displayCwd, row.file.path),
+                    matched: fuzzyMatch(mentionText(displayCwd, row.file.path), mentionQuery)
+                      ?.positions,
+                    icon: "clock" as const,
+                    group: "Recent",
+                  }
+                : {
+                    key: row.entry.name,
+                    label: entryText(row.entry),
+                    matched: fuzzyMatch(row.entry.name, mention?.partial ?? "")?.positions,
+                    icon: row.entry.isDir ? ("folder" as const) : ("file" as const),
+                    group: hasGroupedMentions ? "Files" : undefined,
+                  },
+          )
+        : commandMatches.map((command) => ({
+            key: command.name,
+            label: `/${command.name}`,
+            hint: command.inputHint,
+            detail: command.description,
+            tag: command.builtin ? "BotDepot" : undefined,
+          }));
   // A mention starts with no row active, so Tab completes the common prefix as a shell does.
   const menu = useCompletionMenu(
     triggerKey(trigger),
@@ -341,7 +428,7 @@ export const Composer = memo(function Composer({
   function submit(steer: boolean) {
     if (!canSubmit) return;
     const text = draft.trim();
-    if (!text && attachments.length === 0) return;
+    if (!text && attachments.length === 0 && references.length === 0) return;
     send(
       text,
       steer,
@@ -470,13 +557,32 @@ export const Composer = memo(function Composer({
   /** Complete the mention row at `index`, or with Tab's rule when there is none. */
   function completeMentionRow(t: CompletionTrigger, index: number | undefined) {
     const row = index === undefined ? undefined : mentionRows[index];
-    if (row?.kind === "recent") completeRecent(t, row.file);
-    else completeMention(t, row?.entry);
+    if (row?.kind === "guest") {
+      replaceDraft(t.start + 1, t.end, `${row.guest.name} `);
+    } else if (row?.kind === "recent") {
+      completeRecent(t, row.file);
+    } else {
+      completeMention(t, row?.entry);
+    }
+  }
+
+  function completeCommandArg(
+    t: Extract<CompletionTrigger, { kind: "command_arg" }>,
+    index: number,
+  ) {
+    if (t.command === "invite") {
+      const target = inviteMatches[index];
+      if (target) replaceDraft(t.start, t.end, `@${target.name} `);
+      return;
+    }
+    const target = uninviteMatches[index];
+    if (target) replaceDraft(t.start, t.end, `@${target.name} `);
   }
 
   function pick(index: number) {
     if (!trigger) return;
     if (trigger.kind === "mention") completeMentionRow(trigger, index);
+    else if (trigger.kind === "command_arg") completeCommandArg(trigger, index);
     else pickCommand(commandMatches[index]);
   }
 
@@ -494,6 +600,8 @@ export const Composer = memo(function Composer({
       case "complete":
         if (trigger.kind === "mention") {
           completeMentionRow(trigger, chosen);
+        } else if (trigger.kind === "command_arg") {
+          completeCommandArg(trigger, chosen ?? 0);
         } else {
           completeCommandAt(commandMatches[chosen ?? 0]);
         }
@@ -555,7 +663,7 @@ export const Composer = memo(function Composer({
       }
       if (!e.shiftKey) {
         e.preventDefault();
-        submit(offerSteer && (e.metaKey || e.ctrlKey));
+        submit(offerSteer && routedHandles.length === 0 && (e.metaKey || e.ctrlKey));
         return;
       }
     }
@@ -568,7 +676,16 @@ export const Composer = memo(function Composer({
     onHistoryKeyDown(e);
   }
 
-  const menuLabel = trigger?.kind === "mention" ? "Files" : "Commands";
+  const menuLabel =
+    trigger?.kind === "mention"
+      ? guestMatches.length > 0
+        ? "Guests & Files"
+        : "Files"
+      : trigger?.kind === "command_arg"
+        ? trigger.command === "invite"
+          ? "Invite session"
+          : "Uninvite guest"
+        : "Commands";
   const minimizeButton =
     !compact && onMinimize ? (
       <IconAction
@@ -818,8 +935,13 @@ export const Composer = memo(function Composer({
                 )}
 
                 <div {...stylex.props(styles.actions)}>
-                  {!compact && inputHint && <span {...stylex.props(styles.hint)}>{inputHint}</span>}
-                  {!compact && offerSteer && hasContent && (
+                  {!compact && routeHint && (
+                    <span {...styled("composer-route-hint", styles.hint)}>{routeHint}</span>
+                  )}
+                  {!compact && !routeHint && inputHint && (
+                    <span {...stylex.props(styles.hint)}>{inputHint}</span>
+                  )}
+                  {!compact && offerSteer && hasContent && routedHandles.length === 0 && (
                     <Button
                       variant="ghost"
                       size="small"
@@ -1233,6 +1355,11 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space.xs,
     minWidth: 0,
+  },
+  /** A routed guest's handle in the footer hint: the one emphasized word. */
+  routeHandle: {
+    color: theme.textBody,
+    fontWeight: fontWeight.medium,
   },
   hint: {
     display: { default: "inline-flex", [when.noHover]: "none" },

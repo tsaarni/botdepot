@@ -158,4 +158,33 @@ describe("server tool registry", () => {
     assert.equal(isAutoApprovedToolTitle("run_command"), false);
     assert.equal(isAutoApprovedToolTitle("my_get_guideline"), false);
   });
+
+  it("registers send_message with autoApprove=true and delegates to ctx.sendMessage", async () => {
+    const tool = BOTDEPOT_TOOLS.find((t) => t.name === "send_message");
+    assert.ok(tool);
+    assert.equal(tool.autoApprove, true);
+    assert.equal(isAutoApprovedToolTitle("send_message"), true);
+
+    const noSession = await executeTool("send_message", {}, { to: "user", message: "hi" });
+    assert.equal(noSession?.isError, true);
+
+    const session = makeStubSession();
+    const noHandler = await executeTool("send_message", { session }, { to: "user", message: "hi" });
+    assert.equal(noHandler?.isError, true);
+
+    const calls: unknown[] = [];
+    const ok = await executeTool(
+      "send_message",
+      {
+        session,
+        sendMessage(input) {
+          calls.push(input);
+          return { text: `Sent to ${input.to}.` };
+        },
+      },
+      { to: "@reviewer", message: "Please review" },
+    );
+    assert.deepEqual(ok, { text: "Sent to @reviewer." });
+    assert.deepEqual(calls, [{ to: "@reviewer", message: "Please review" }]);
+  });
 });

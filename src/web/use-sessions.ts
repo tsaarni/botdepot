@@ -128,13 +128,19 @@ export function useSessions(selectedSessionId: string | null) {
               return [msg.session, ...rest].sort((a, b) => b.updatedAt - a.updatedAt);
             });
             setSession((prev) =>
-              prev && prev.id === msg.session.id ? { ...prev, ...msg.session } : prev,
+              prev && prev.id === msg.session.id
+                ? { ...prev, ...msg.session, guests: msg.session.guests }
+                : prev,
             );
             break;
           case "session.data":
             if (selectedRef.current !== msg.session.id) break;
             pendingDeltas.clear();
-            artifactStore.hydrate(msg.session.artifacts ?? []);
+            artifactStore.hydrate(
+              msg.session.id,
+              msg.session.artifacts ?? [],
+              msg.session.guestArtifacts,
+            );
             setNotFoundId(null);
             setSession(msg.session);
             break;
@@ -209,9 +215,7 @@ export function useSessions(selectedSessionId: string | null) {
             });
             break;
           case "artifact.upsert":
-            if (selectedRef.current === msg.sessionId) {
-              artifactStore.upsert(msg.artifact);
-            }
+            artifactStore.upsert(msg.sessionId, msg.artifact);
             break;
         }
       });

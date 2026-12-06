@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getGuide, listGuides } from "../../../src/server/guides.ts";
-import { agentInstructions, renderTemplate } from "../../../src/server/prompts.ts";
+import { agentInstructions, groupChatIntro, renderTemplate } from "../../../src/server/prompts.ts";
 
 test("a template keeps the blocks whose flag is set and rejects stray or unknown markers", () => {
   const template = "a\n{{#x}}\nb\n{{/x}}\n{{#y}}\nc\n{{/y}}\nd";
@@ -43,4 +43,23 @@ test("the instructions name MCP tools or botdepot commands, and the guides name 
     assert.ok(guide);
     assert.doesNotMatch(`${summary}\n${guide.content}`, /submit_artifact|get_guide|botdepot tool/);
   }
+});
+
+test("groupChatIntro renders linked agents for mcp and cli channels", () => {
+  const linked = "@reviewer (Antigravity, session c3f901a4)";
+  const mcp = groupChatIntro("mcp", linked);
+  const cli = groupChatIntro("cli", linked);
+
+  assert.ok(mcp.includes(linked));
+  assert.ok(cli.includes(linked));
+  assert.match(mcp, /using `send_message`/);
+  assert.doesNotMatch(mcp, /botdepot tool/);
+  assert.doesNotMatch(mcp, /from_session/);
+  assert.match(cli, /botdepot tool send_message/);
+  assert.match(cli, /--session_id/);
+  assert.doesNotMatch(cli, /--session-id/);
+  assert.doesNotMatch(cli, /from_session/);
+  assert.doesNotMatch(cli, /using `send_message`/);
+  assert.doesNotMatch(mcp, /\{\{/);
+  assert.doesNotMatch(cli, /\{\{/);
 });

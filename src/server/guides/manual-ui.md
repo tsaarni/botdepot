@@ -14,7 +14,7 @@ The [top bar](#ui:top-bar) stays single-line across every view (left to right):
 - **[Sessions button](#ui:sessions-toggle)** (`<Icon name="panel-left" />`) — toggles the sessions drawer (`⌘B` / `Ctrl+B`). When closed, a corner dot signals background sessions needing attention (priority: warning for permission/input, red for error, accent for unread reply).
 - **[BotDepot button](#ui:brand-button)** — returns to the Start screen (`/`).
 - **Offline badge** (`<Icon name="wifi-off" tone="error" />`) — appears beside the logo only while reconnecting to the server.
-- **[Session title](#ui:session-title), agent name, and directory** — shown in the center when viewing a session. Click the title to rename it inline (`Enter` saves, `Esc` cancels). Paths under the host's home directory display as `~/…`; hover for the full path.
+- **[Session title](#ui:session-title), agent name, and directory** — shown in the center when viewing a session. Click the title to rename it inline (`Enter` saves, `Esc` cancels). Every session has a unique name, its title in `@name` form ("Attach reconnect" is `@attach-reconnect`); a new session whose title is taken gets a number. While a session is in a team chat its name stays fixed: the title shows a lock, and renaming works again once it leaves the team. Paths under the host's home directory display as `~/…`; hover for the full path. A session in a team chat shows a [team chat pill](#ui:team-chat): `with @name` for the guests it invited and `guest of @name` for the chats it joined, each with a status icon while that agent works, waits, reconnects, or has ended. Click a name to open that session. When a linked agent ends, comes back, or is deleted, a notice in the timeline says so, and prompts or messages to an agent that is not running are refused with the reason.
 - **[Attention pill](#ui:attention-pill)** (`<Icon name="shield-question" tone="warning" />`) — appears on the right whenever another session is waiting for permission or user input (`N needs permission`); clicking jumps straight to the first waiting session.
 - **[Cost chip](#ui:cost-chip)** (`<Icon name="coins" />`) — shows the session's cost so far in the agent's unit (such as USD or credits) when reported.
 - **[Context gauge](#ui:context-gauge)** (`<Icon name="gauge" />`) — small fill bar and percentage of the context window used; turns warning-colored at ≥80%. Hover for token counts (`used` of `size`).
@@ -26,7 +26,7 @@ The [top bar](#ui:top-bar) stays single-line across every view (left to right):
 
 Open the [Sessions drawer](#ui:sessions-drawer) with the top-left button or `⌘B` / `Ctrl+B` (`Esc` closes it).
 
-- Sessions can be grouped by **recent activity** (day buckets) or **directory** (alphabetical, foldable), with per-session switch, copy/fork (when supported), terminate, delete, and bulk clear-ended actions.
+- Sessions can be grouped by **recent activity** (day buckets) or **directory** (alphabetical, foldable), with per-session switch, copy/fork (when supported), terminate, delete, and bulk clear-ended actions. Sessions in a team chat show `with @name` or `guest of @name` in the accent color, with a team icon, in their metadata line; clicking any guest session opens its private 1-on-1 timeline.
 - **Status icons** (use `<Icon ... />` inline when explaining them so the user sees the real icons and colors):
   - **Running** — `<Icon name="loader-circle" tone="accent" spin />` (agent is working on a turn).
   - **Idle** — `<Icon name="circle-check" tone="success" />` (ready); turns `<Icon name="circle-check" tone="accent" />` when there is an **unread** finished reply until you open the session.
@@ -55,9 +55,9 @@ Click the [BotDepot button](#ui:brand-button) to open the Start screen (`/`):
 
 The [timeline](#ui:timeline) renders turns in order:
 
-- **User prompts** appear as neutral raised bubbles aligned to the right edge of the frame. Hovering a prompt or reply reveals its timestamp and Copy button (and Rewind on replies when supported by the agent).
-- **Assistant replies** stream as Markdown + MDX, supporting syntax-highlighted code blocks, diffs, `<Diagram>` with interactive `<Step>` walkthroughs, artifacts (images, videos, audio, and files the agent submitted), `<Excerpt>` inline file snippets, `<FileTree>`, `<Columns>`, and GitHub alerts.
-- **Quoting** — select text in the timeline or click a diagram element to quote it as a reference chip in the prompt.
+- **User prompts** appear as neutral raised bubbles aligned to the right edge of the frame. Hovering a prompt or reply reveals its timestamp and Copy button (plus whole-reply **Quote** when guests are linked, and Rewind on host replies when supported by the agent). Prompts forwarded into a guest session show a muted `From you in <session>` link at the top of the bubble. A message from another session's agent that wakes this one also appears as a bubble, headed `From @name`, and the agent's work on it follows below.
+- **Assistant replies** stream as Markdown + MDX, supporting syntax-highlighted code blocks, diffs, `<Diagram>` with interactive `<Step>` walkthroughs, artifacts (images, videos, audio, and files the agent submitted), `<Excerpt>` inline file snippets, `<FileTree>`, `<Columns>`, and GitHub alerts. When a session has linked guests (or messages from another session), a guest's message to you shows a quiet sender line (`@reviewer · Antigravity › you`); click the name to open its session. Messages an agent sends to another session stay visible in its own timeline, in an outlined box headed `Sent to …`; any text after it is the agent's own note in that session.
+- **Quoting** — select text in the timeline, click a diagram element, or click **Quote** below a reply (when guests are linked) to attach it as a reference chip in the prompt.
 - **Wrap** (`<Icon name="text-wrap" />`) on a code block or excerpt wraps or unwraps long lines. The choice applies to every block of its kind, prose (Markdown, plain text) or code, and the browser keeps it.
 - **Where you were** — each browser tab keeps your place in every session: switching back from the [Sessions drawer](#ui:sessions-drawer) or reloading returns to the same spot, with the Dock, the Turn Rail's Return button, and the open file as you left them. A new tab opens each session at its latest content. Drafts, with their quotes, are kept by the browser.
 - **Permissions & elicitations** — appear inline as interactive cards when an agent requests tool approval or structured input. When an agent offers an "always" approval option, a scope selector lets you remember it for **this session**, **this workspace**, or **every workspace**.
@@ -77,12 +77,13 @@ The [Dock](#ui:dock) lies over the bottom of the timeline behind a compact singl
 - **Compact mode** — start typing anywhere outside a text field to focus the prompt and send without expanding the Dock. While a draft waits and focus is on the page, `Backspace` and `Delete` edit it and `Enter` sends it.
 - **Expanded mode** — click the [Composer](#ui:composer), press `⌘J` / `Ctrl+J`, or attach a reference to expand the full Dock. Click the chevron in the Composer's top-right corner or press `⌘J` / `Ctrl+J` to minimize it again (`Esc` only leaves the prompt); a click elsewhere on the page leaves it open (your draft stays in the compact bar when it minimizes).
 - **Composer features:**
-  - **`@` mentions** — `@` opens file path completion; the path is sent as plain text, not attached.
+  - **`@` mentions** — `@` opens completion; the path is sent as plain text, not attached.
+    - At the start of a prompt (or after another leading `@name`), linked guests appear in a **Guests** section above workspace files, and a quiet route hint (`To @name · Agent`) appears in the composer footer. Prompts starting with `@name` go straight to that guest without waiting on the host agent.
     - Lists the session's directory; type `dir/` to go deeper, or start with `/`, `~/`, or `../` to leave it.
     - Matches names by prefix first, then anywhere, then by letters in order (`yap` finds `yet-another-app`).
     - **Recent** shows paths you picked from this menu and sent before, from any directory on the same host (stored in this browser).
     - `Tab` completes the selected row or the shared prefix; `Enter` inserts the selected or first row.
-  - Type `/` at the start of a prompt for slash commands (including `/compact` when the agent supports it).
+  - Type `/` at the start of a prompt for slash commands: `/invite @name` links another live session as a guest under its own name (with session completion after `/invite `), `/uninvite @name` removes a guest, `/clear` starts a new conversation, and `/compact` summarizes when the agent supports it.
   - Drag-and-drop or paste files/images when the agent accepts attachments.
   - **Model, Mode, and Session settings pickers:**
     - **[Model picker](#ui:model-picker)** (`<Icon name="sparkles" />`) shows the active model (and any model-tuning settings like effort, speed, or thinking) in a searchable, grouped list; if tuning settings appear below the list, selecting a model keeps the menu open so you can adjust them next.

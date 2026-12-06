@@ -1,5 +1,5 @@
 /** Pure view-layer grouping of flat ACP timeline items into conversational turns with foldable steps. */
-import type { TimelineItem, ToolCallState } from "../protocol/ws-ui.ts";
+import type { AgentMessageFrom, TimelineItem, ToolCallState } from "../protocol/ws-ui.ts";
 
 export interface TurnStats {
   toolCount: number;
@@ -11,9 +11,15 @@ export interface TurnStats {
   activeLabel?: string;
 }
 
+type AgentMessageItem = Extract<TimelineItem, { kind: "agent_message" }>;
+
 export interface Turn {
   id: string;
   userMessage?: Extract<TimelineItem, { kind: "user_message" }>;
+  /** A message from another session's agent that woke this session's agent and opens the turn. */
+  incoming?: AgentMessageItem;
+  /** Messages this session's agent sent to another session during the turn, shown outside the fold. */
+  sent: AgentMessageItem[];
   /** Thoughts, tool calls, and intermediate narration before the final reply. */
   steps: TimelineItem[];
   /** The trailing assistant reply after the last tool call, shown prominently outside the fold. */
@@ -206,7 +212,9 @@ export function stabilizeTurns(prev: Turn[], next: Turn[]): Turn[] {
       old &&
       old.isActive === turn.isActive &&
       old.userMessage === turn.userMessage &&
+      old.incoming === turn.incoming &&
       old.finalMessage === turn.finalMessage &&
+      sameItems(old.sent, turn.sent) &&
       sameItems(old.steps, turn.steps) &&
       sameItems(old.notices, turn.notices)
     ) {
@@ -334,41 +342,119 @@ function itemEndTs(item: TimelineItem | undefined): number | undefined {
   return item.timestamp;
 }
 
+/** True when the timeline contains any `agent_message` sent by a session other than `sessionId`. */
+export function hasForeignAgentMessage(items: TimelineItem[], sessionId: string): boolean {
+  return items.some(
+    (item) =>
+      item.kind === "agent_message" && ["note", "wake"].includes(agentMessageRole(item, sessionId)),
+  );
+}
+
+/** Author label used when quoting an `agent_message` for cross-agent sharing. */
+export function quoteAuthorLabel(from: AgentMessageFrom | undefined, fallback = "Agent"): string {
+  if (!from) return fallback;
+  if (from.to && from.agentName) return `${from.name} (${from.agentName})`;
+  return from.name;
+}
+
+/**
+ * How an `agent_message` relates to the session showing it:
+ * - `own`: this session's agent replying in its turn.
+ * - `sent`: this session's agent messaging another session (`send_message`).
+ * - `wake`: another session's agent messaging this session's agent, which starts a turn.
+ * - `note`: another session's agent writing to the user here, without waking this agent.
+ */
+export type AgentMessageRole = "own" | "sent" | "wake" | "note";
+
+export function agentMessageRole(item: AgentMessageItem, sessionId: string): AgentMessageRole {
+  const from = item.from;
+  // Without a recipient it is a reply in its own turn, also when copied from another session.
+  if (!from?.to) return "own";
+  if (from.sessionId === sessionId) return "sent";
+  return from.to === "you" ? "note" : "wake";
+}
+
 /**
  * Group a flat `TimelineItem[]` stream into turns.
- * - Each `user_message` begins a new turn.
- * - `notice` items stay visible outside the fold.
+ * - Whatever wakes this session's agent opens a turn: a `user_message` or a `wake` message.
+ * - A `note` from a guest stays visible as its own `finalMessage`, under the `@guest` prompt it
+ *   answers when nothing else came in between.
+ * - The agent's items after a `@guest` prompt or a `note` go back to its open turn, since those
+ *   never woke it.
+ * - `sent` messages and `notice` items stay visible outside the fold.
  * - The trailing `agent_message` (if nothing follows it) is the turn's `finalMessage`, except while
  *   a multi-step turn is still active, when it stays in `steps` until the turn finishes so
  *   intermediate narration does not bounce between `finalMessage` and `steps`.
  * - Everything else (thoughts, tool calls, and intermediate narration) goes into `steps`.
  */
-export function groupTimelineIntoTurns(items: TimelineItem[], isSessionBusy: boolean): Turn[] {
-  const rawTurns: Array<{
+export function groupTimelineIntoTurns(
+  items: TimelineItem[],
+  isSessionBusy: boolean,
+  sessionId: string,
+): Turn[] {
+  interface RawTurn {
     id: string;
     userMessage?: Extract<TimelineItem, { kind: "user_message" }>;
+    incoming?: AgentMessageItem;
+    /** Holds only another agent's `note` or answers a `@guest` prompt: never this agent's turn. */
+    guestOnly: boolean;
     rest: TimelineItem[];
-  }> = [];
+  }
+  const rawTurns: RawTurn[] = [];
+  const isOpen = (t: RawTurn) => {
+    const last = t.rest.findLast((r) => r.kind !== "notice");
+    return !(last?.kind === "agent_message" && last.completedAt !== undefined);
+  };
 
   for (const item of items) {
+    const role = item.kind === "agent_message" ? agentMessageRole(item, sessionId) : undefined;
     if (item.kind === "user_message") {
-      rawTurns.push({ id: item.id, userMessage: item, rest: [] });
-    } else {
-      if (rawTurns.length === 0) {
-        rawTurns.push({ id: `orphan-${item.id}`, rest: [] });
+      rawTurns.push({
+        id: item.id,
+        userMessage: item,
+        guestOnly: Boolean(item.toGuests?.length),
+        rest: [],
+      });
+    } else if (item.kind === "agent_message" && role === "wake") {
+      rawTurns.push({ id: item.id, incoming: item, guestOnly: false, rest: [] });
+    } else if (item.kind === "agent_message" && role === "note") {
+      const current = rawTurns.at(-1);
+      if (
+        current?.userMessage?.toGuests?.length &&
+        !current.rest.some((r) => r.kind !== "notice")
+      ) {
+        current.rest.push(item);
+      } else {
+        rawTurns.push({ id: `guest-${item.id}`, guestOnly: true, rest: [item] });
       }
+    } else {
+      const current = rawTurns.at(-1);
+      if (current?.guestOnly && item.kind !== "notice") {
+        // A `@guest` prompt or a guest note can land while this agent's turn still runs.
+        const open = rawTurns.findLast((t) => !t.guestOnly && isOpen(t));
+        if (open) open.rest.push(item);
+        else rawTurns.push({ id: `orphan-${item.id}`, guestOnly: false, rest: [item] });
+        continue;
+      }
+      if (!current) rawTurns.push({ id: `orphan-${item.id}`, guestOnly: false, rest: [] });
       rawTurns[rawTurns.length - 1].rest.push(item);
     }
   }
 
+  let activeTurnIdx = -1;
+  if (isSessionBusy) activeTurnIdx = rawTurns.findLastIndex((t) => !t.guestOnly);
+
   return rawTurns.map((raw, idx) => {
-    const isActive = isSessionBusy && idx === rawTurns.length - 1;
+    const isActive = idx === activeTurnIdx;
     const notices: Extract<TimelineItem, { kind: "notice" }>[] = [];
     const nonNotices: TimelineItem[] = [];
 
+    const sent: AgentMessageItem[] = [];
     for (const item of raw.rest) {
       if (item.kind === "notice") notices.push(item);
-      else nonNotices.push(item);
+      else if (item.kind === "agent_message" && agentMessageRole(item, sessionId) === "sent") {
+        sent.push(item);
+      } else nonNotices.push(item);
     }
 
     let finalMessage: Extract<TimelineItem, { kind: "agent_message" }> | undefined;
@@ -408,12 +494,18 @@ export function groupTimelineIntoTurns(items: TimelineItem[], isSessionBusy: boo
       }
     }
 
-    const startTs = raw.userMessage?.timestamp ?? steps[0]?.timestamp ?? finalMessage?.timestamp;
+    const startTs =
+      raw.userMessage?.timestamp ??
+      raw.incoming?.timestamp ??
+      steps[0]?.timestamp ??
+      finalMessage?.timestamp;
     const endTs = itemEndTs(finalMessage ?? steps[steps.length - 1]);
 
     return {
       id: raw.id,
       userMessage: raw.userMessage,
+      ...(raw.incoming ? { incoming: raw.incoming } : {}),
+      sent,
       steps,
       finalMessage,
       notices,

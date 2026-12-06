@@ -1,15 +1,32 @@
 /** Scrollable conversation timeline: one left edge in a centered frame, text at 600px, wide blocks snapped wider. */
 import * as stylex from "@stylexjs/stylex";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type {
+  AgentMessageFrom,
   ElicitationRequest,
   ElicitationResponse,
   PermissionRequest,
   PermissionScope,
+  TeamMember,
   TimelineItem,
 } from "../../protocol/ws-ui.ts";
 import { attachmentUrl } from "../attachments.ts";
 import { AppIcon, type AppIconName } from "../controls/app-icon.tsx";
+import {
+  FileViewerContext,
+  fetchSessionDiff,
+  fetchSessionFile,
+  useFileViewer,
+} from "../file-viewer-context.tsx";
 import { AssistantMessage } from "../mdx-renderer.tsx";
 import { usePromptReferences } from "../prompt-reference-context.tsx";
 import { widthFrameAttribute } from "../prose/breakout.tsx";
@@ -29,7 +46,15 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
-import { groupTimelineIntoTurns, stabilizeTurns, type Turn, turnDurationMs } from "../turns.ts";
+import {
+  agentMessageRole,
+  groupTimelineIntoTurns,
+  hasForeignAgentMessage,
+  quoteAuthorLabel,
+  stabilizeTurns,
+  type Turn,
+  turnDurationMs,
+} from "../turns.ts";
 import { ElicitationCard } from "./elicitation-card.tsx";
 import { MessageMeta, messageMetaHost } from "./message-meta.tsx";
 import { PermissionCard } from "./permission-card.tsx";
@@ -87,6 +112,8 @@ interface SelectionQuote {
   text: string;
   itemId?: string;
   source: QuoteSource;
+  author?: string;
+  fromSessionId?: string;
   top: number;
   left: number;
 }
@@ -111,6 +138,7 @@ function parseQuoteSource(raw: string | undefined): QuoteSource {
 export interface TimelineProps {
   sessionId: string;
   items: TimelineItem[];
+  guests?: TeamMember[];
   isBusy: boolean;
   permissionRequests: PermissionRequest[];
   onRespondPermission: (
@@ -130,6 +158,7 @@ export interface TimelineProps {
 export const Timeline = memo(function Timeline({
   sessionId,
   items,
+  guests,
   isBusy,
   permissionRequests,
   onRespondPermission,
@@ -139,6 +168,15 @@ export const Timeline = memo(function Timeline({
   copiedFrom,
   onOpenSession,
 }: TimelineProps) {
+  const hasGuests = (guests?.length ?? 0) > 0;
+  const guestSessionIds = useMemo(
+    () => new Map(guests?.map((g) => [g.name, g.sessionId])),
+    [guests],
+  );
+  const showSenderHeaders = useMemo(
+    () => hasGuests || hasForeignAgentMessage(items, sessionId),
+    [hasGuests, items, sessionId],
+  );
   const scrollerRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   /** Where the reader left this session in this tab; restored once its turns are on the page. */
@@ -152,10 +190,37 @@ export const Timeline = memo(function Timeline({
   const canQuote = Boolean(promptRefs?.canAttach);
 
   const turns = useMemo(() => {
-    const next = stabilizeTurns(prevTurnsRef.current, groupTimelineIntoTurns(items, isBusy));
+    const next = stabilizeTurns(
+      prevTurnsRef.current,
+      groupTimelineIntoTurns(items, isBusy, sessionId),
+    );
     prevTurnsRef.current = next;
     return next;
-  }, [items, isBusy]);
+  }, [items, isBusy, sessionId]);
+
+  // Precompute in O(n): the next host prompt for Rewind (skipping guest/orphan turns)
+  // and whether any later turn contains a guest message.
+  const { nextRewindPrompts, hasLaterGuest } = useMemo(() => {
+    const nextRewindPrompts: Array<Turn["userMessage"] | undefined> = new Array(turns.length);
+    const hasLaterGuest: boolean[] = new Array(turns.length);
+    let nextHostPrompt: Turn["userMessage"] | undefined;
+    let seenGuest = false;
+    for (let i = turns.length - 1; i >= 0; i--) {
+      nextRewindPrompts[i] = nextHostPrompt;
+      hasLaterGuest[i] = seenGuest;
+      const t = turns[i];
+      if (t.userMessage && !t.userMessage.toGuests?.length) {
+        nextHostPrompt = t.userMessage;
+      }
+      if (
+        t.incoming ||
+        (t.finalMessage && agentMessageRole(t.finalMessage, sessionId) === "note")
+      ) {
+        seenGuest = true;
+      }
+    }
+    return { nextRewindPrompts, hasLaterGuest };
+  }, [turns, sessionId]);
 
   // Return to the saved spot once, then keep the viewport on the latest content while pinned. A
   // saved turn that is gone, after a rewind or `/clear`, leaves the timeline at the end.
@@ -361,6 +426,8 @@ export const Timeline = memo(function Timeline({
         text,
         itemId: itemEl?.dataset.itemId,
         source: parseQuoteSource(sourceEl?.dataset.quoteSource),
+        author: itemEl?.dataset.fromAuthor,
+        fromSessionId: itemEl?.dataset.fromSessionId,
         top,
         left,
       });
@@ -382,10 +449,14 @@ export const Timeline = memo(function Timeline({
       text: selectionQuote.text,
       source: selectionQuote.source,
       ...(selectionQuote.itemId ? { itemId: selectionQuote.itemId } : {}),
+      ...(showSenderHeaders && selectionQuote.author ? { author: selectionQuote.author } : {}),
+      ...(showSenderHeaders && selectionQuote.fromSessionId
+        ? { fromSessionId: selectionQuote.fromSessionId }
+        : {}),
     });
     window.getSelection()?.removeAllRanges();
     setSelectionQuote(null);
-  }, [selectionQuote, promptRefs]);
+  }, [selectionQuote, promptRefs, showSenderHeaders]);
 
   return (
     <div data-ui-spot="timeline" {...styled("timeline-shell", styles.shell)}>
@@ -409,17 +480,26 @@ export const Timeline = memo(function Timeline({
                 </button>
               </p>
             )}
-            {turns.map((turn, idx) => (
-              <TurnView
-                key={turn.id}
-                sessionId={sessionId}
-                turn={turn}
-                isFirst={idx === 0}
-                nextPrompt={turns[idx + 1]?.userMessage}
-                isBusy={isBusy}
-                onRewind={onRewind}
-              />
-            ))}
+            {turns.map((turn, idx) => {
+              const nextPrompt = nextRewindPrompts[idx];
+              const rewindHasGuestMessages = Boolean(nextPrompt?.rewindable && hasLaterGuest[idx]);
+              return (
+                <TurnView
+                  key={turn.id}
+                  sessionId={sessionId}
+                  turn={turn}
+                  isFirst={idx === 0}
+                  nextPrompt={nextPrompt}
+                  rewindHasGuestMessages={rewindHasGuestMessages}
+                  isBusy={isBusy}
+                  hasGuests={hasGuests}
+                  guestSessionIds={guestSessionIds}
+                  showSenderHeaders={showSenderHeaders}
+                  onRewind={onRewind}
+                  onOpenSession={onOpenSession}
+                />
+              );
+            })}
 
             {permissionRequests.map((req, idx) => (
               <PermissionCard
@@ -505,24 +585,234 @@ const steerMarks: Record<
   },
 };
 
+/** Scope file links, `<Excerpt>`, `<Diagram>`, and `artifact:<id>` inside a guest message to the guest's session. */
+function ScopedFileViewer({ sessionId, children }: { sessionId: string; children: ReactNode }) {
+  const parent = useFileViewer();
+  const value = useMemo(() => {
+    if (!parent) return null;
+    return {
+      sessionId,
+      openFile: (target: Parameters<typeof parent.openFile>[0]) =>
+        parent.openFile({ ...target, sessionId }),
+      fetchFile: (
+        filePath: string,
+        range?: { startLine?: number; endLine?: number },
+        signal?: AbortSignal,
+      ) => fetchSessionFile(sessionId, filePath, range, signal),
+      fetchDiff: (
+        req: { path: string; oldText?: string | null; newText: string },
+        signal?: AbortSignal,
+      ) => fetchSessionDiff(sessionId, req, signal),
+    };
+  }, [parent, sessionId]);
+  return <FileViewerContext value={value}>{children}</FileViewerContext>;
+}
+
+/**
+ * Quiet sender line above replies in group chats: the sender, its agent, and the recipient.
+ * `onOpen` makes a guest's name a link to its own session.
+ */
+function SenderHeader({ from, onOpen }: { from: AgentMessageFrom; onOpen?: () => void }) {
+  return (
+    <div data-no-quote="" {...styled("sender-header", styles.senderHeader)}>
+      {onOpen ? (
+        <button
+          type="button"
+          onClick={onOpen}
+          title="Open this agent's session"
+          {...stylex.props(styles.senderName, styles.senderLink, focus.ring)}
+        >
+          {from.name}
+        </button>
+      ) : (
+        <span {...stylex.props(styles.senderName)}>{from.name}</span>
+      )}
+      {onOpen && from.agentName && (
+        <>
+          <span aria-hidden="true" {...stylex.props(styles.senderSep)}>
+            ·
+          </span>
+          <span>{from.agentName}</span>
+        </>
+      )}
+      {from.to && (
+        <span {...stylex.props(styles.senderTo)}>
+          <AppIcon name="next" size={12} />
+          <span>{from.to}</span>
+        </span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Style leading `@<guest>` mentions inside a user bubble addressed to linked guests. A mention of
+ * a guest still linked opens its session; one since uninvited stays plain.
+ */
+function renderPromptText(
+  text: string,
+  toGuests: string[] | undefined,
+  guestSessionIds: Map<string, string>,
+  onOpenSession: (sessionId: string) => void,
+): ReactNode {
+  if (!toGuests?.length) return text;
+  const known = new Set(toGuests);
+  const parts: ReactNode[] = [];
+  let pos = 0;
+  let matchedAny = false;
+  while (pos < text.length) {
+    const wsMatch = /^\s+/.exec(text.slice(pos));
+    if (wsMatch) {
+      parts.push(wsMatch[0]);
+      pos += wsMatch[0].length;
+    }
+    if (text[pos] !== "@") break;
+    const end = text.slice(pos).search(/\s/);
+    const tokenEnd = end < 0 ? text.length : pos + end;
+    const candidate = text.slice(pos + 1, tokenEnd);
+    if (!known.has(candidate)) break;
+    matchedAny = true;
+    const guestId = guestSessionIds.get(candidate);
+    parts.push(
+      guestId ? (
+        <button
+          key={`${pos}-${candidate}`}
+          type="button"
+          onClick={() => onOpenSession(guestId)}
+          title={`Open @${candidate}'s session`}
+          {...stylex.props(styles.guestMention, styles.guestMentionLink, focus.ring)}
+        >
+          @{candidate}
+        </button>
+      ) : (
+        <span key={`${pos}-${candidate}`} {...stylex.props(styles.guestMention)}>
+          @{candidate}
+        </span>
+      ),
+    );
+    pos = tokenEnd;
+  }
+  if (!matchedAny) return text;
+  if (pos < text.length) parts.push(text.slice(pos));
+  return parts;
+}
+
+/**
+ * A message from another session's agent that woke this one: drawn as a prompt, since it is one,
+ * with the sender on top. Agents write Markdown here, but like a typed prompt it shows as text.
+ */
+function IncomingMessage({
+  item,
+  canQuote,
+  onOpenSession,
+}: {
+  item: Extract<TimelineItem, { kind: "agent_message" }>;
+  canQuote: boolean;
+  onOpenSession: (sessionId: string) => void;
+}) {
+  const promptRefs = usePromptReferences();
+  const from = item.from;
+  const author = quoteAuthorLabel(from);
+  const quote = useCallback(() => {
+    promptRefs?.attachReference({
+      kind: "quote",
+      text: item.text,
+      itemId: item.id,
+      source: "reply",
+      author,
+      ...(from ? { fromSessionId: from.sessionId } : {}),
+      wholeReply: true,
+    });
+  }, [promptRefs, item, author, from]);
+  return (
+    <article
+      aria-label={`Message from ${from?.name ?? "another agent"}`}
+      data-item-id={item.id}
+      data-quote-source="reply"
+      data-from-author={author}
+      data-from-session-id={from?.sessionId}
+      {...styled("incoming-message", messageMetaHost, styles.userMessage)}
+    >
+      <div {...stylex.props(styles.userRow)}>
+        <div {...stylex.props(styles.userBubble, styles.incomingBubble)}>
+          {from && (
+            <div data-no-quote="" {...styled("from-session", styles.fromSession)}>
+              <AppIcon name="bot" size={12} />
+              <span>From</span>
+              <button
+                type="button"
+                onClick={() => onOpenSession(from.sessionId)}
+                title="Open this agent's session"
+                {...stylex.props(styles.copiedFromLink, focus.ring)}
+              >
+                {from.name}
+              </button>
+              {from.agentName && <span>· {from.agentName}</span>}
+            </div>
+          )}
+          <div>{item.text}</div>
+        </div>
+      </div>
+      <MessageMeta
+        ts={item.timestamp}
+        text={item.text}
+        align="end"
+        onQuote={canQuote ? quote : undefined}
+      />
+    </article>
+  );
+}
+
 const TurnView = memo(function TurnView({
   sessionId,
   turn,
   isFirst,
   nextPrompt,
+  rewindHasGuestMessages,
   isBusy,
+  hasGuests,
+  guestSessionIds,
+  showSenderHeaders,
   onRewind,
+  onOpenSession,
 }: {
   sessionId: string;
   turn: Turn;
   isFirst: boolean;
   /** The prompt that starts the next turn; when the agent can fork before it, this reply offers Rewind. */
   nextPrompt: Turn["userMessage"];
+  rewindHasGuestMessages: boolean;
   isBusy: boolean;
+  hasGuests: boolean;
+  /** Session ids of the linked guests by name, so `@name` in a prompt opens that guest. */
+  guestSessionIds: Map<string, string>;
+  showSenderHeaders: boolean;
   onRewind: (itemId: string) => void;
+  onOpenSession: (sessionId: string) => void;
 }) {
+  const promptRefs = usePromptReferences();
   const showSteps = turn.steps.length > 0 || turn.isActive;
   const prompt = turn.userMessage;
+  const finalMsg = turn.finalMessage;
+  const isForeignReply = Boolean(finalMsg && agentMessageRole(finalMsg, sessionId) === "note");
+  const replyAuthor = finalMsg ? quoteAuthorLabel(finalMsg.from) : undefined;
+  const replyFromSessionId = finalMsg?.from?.sessionId ?? sessionId;
+  const handleQuoteReply = useCallback(() => {
+    if (!finalMsg || !promptRefs?.canAttach) return;
+    promptRefs.attachReference({
+      kind: "quote",
+      text: finalMsg.text,
+      itemId: finalMsg.id,
+      source: "reply",
+      author: quoteAuthorLabel(finalMsg.from),
+      fromSessionId: finalMsg.from?.sessionId ?? sessionId,
+      wholeReply: true,
+    });
+  }, [finalMsg, promptRefs, sessionId]);
+  const senderSessionId = finalMsg?.from?.sessionId;
+  const openSender = useCallback(() => {
+    if (senderSessionId) onOpenSession(senderSessionId);
+  }, [onOpenSession, senderSessionId]);
 
   return (
     <section
@@ -558,6 +848,21 @@ const TurnView = memo(function TurnView({
                 prompt.steered === "dropped" && styles.userBubbleDropped,
               )}
             >
+              {prompt.fromSession && (
+                <div data-no-quote="" {...styled("from-session", styles.fromSession)}>
+                  <span>From you in</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (prompt.fromSession) onOpenSession(prompt.fromSession.sessionId);
+                    }}
+                    title="Open the session this prompt came from"
+                    {...stylex.props(styles.copiedFromLink, focus.ring)}
+                  >
+                    {prompt.fromSession.title}
+                  </button>
+                </div>
+              )}
               {prompt.references && prompt.references.length > 0 && (
                 <ReferenceChips references={prompt.references} inBubble />
               )}
@@ -595,7 +900,11 @@ const TurnView = memo(function TurnView({
                   )}
                 </div>
               )}
-              {prompt.text}
+              {prompt.text && (
+                <div>
+                  {renderPromptText(prompt.text, prompt.toGuests, guestSessionIds, onOpenSession)}
+                </div>
+              )}
             </div>
           </div>
           {prompt.steerNote && (
@@ -607,32 +916,80 @@ const TurnView = memo(function TurnView({
         </article>
       )}
 
+      {turn.incoming && (
+        <IncomingMessage
+          item={turn.incoming}
+          canQuote={hasGuests && Boolean(promptRefs?.canAttach)}
+          onOpenSession={onOpenSession}
+        />
+      )}
+
       {showSteps && (
         <div {...styled("agent-steps", styles.agentSteps)}>
           <TurnSteps turn={turn} />
         </div>
       )}
 
-      {turn.finalMessage && (
+      {turn.sent.map((message) => (
         <div
-          data-item-id={turn.finalMessage.id}
+          key={message.id}
+          data-item-id={message.id}
           data-quote-source="reply"
+          {...styled("sent-message", messageMetaHost, styles.agentReply)}
+        >
+          <div {...stylex.props(styles.sentBubble)}>
+            <div data-no-quote="" {...styled("sender-header", styles.senderHeader)}>
+              <span>Sent to</span>
+              <span {...stylex.props(styles.senderName)}>{message.from?.to}</span>
+            </div>
+            <AssistantMessage text={message.text} blocks={message.blocks} isStreaming={false} />
+          </div>
+          <MessageMeta ts={message.timestamp} text={message.text} align="start" />
+        </div>
+      ))}
+
+      {finalMsg && (
+        <div
+          data-item-id={finalMsg.id}
+          data-quote-source="reply"
+          data-from-author={replyAuthor}
+          data-from-session-id={replyFromSessionId}
           {...styled("agent-reply", messageMetaHost, styles.agentReply)}
         >
-          <AssistantMessage
-            text={turn.finalMessage.text}
-            blocks={turn.finalMessage.blocks}
-            isStreaming={turn.isActive}
-          />
+          {showSenderHeaders &&
+            finalMsg.from &&
+            (isForeignReply || (!prompt && !turn.incoming)) && (
+              <SenderHeader from={finalMsg.from} onOpen={isForeignReply ? openSender : undefined} />
+            )}
+          {isForeignReply && finalMsg.from ? (
+            <ScopedFileViewer sessionId={finalMsg.from.sessionId}>
+              <AssistantMessage
+                text={finalMsg.text}
+                blocks={finalMsg.blocks}
+                isStreaming={turn.isActive}
+              />
+            </ScopedFileViewer>
+          ) : (
+            <AssistantMessage
+              text={finalMsg.text}
+              blocks={finalMsg.blocks}
+              isStreaming={turn.isActive}
+            />
+          )}
           {!turn.isActive && (
             <MessageMeta
-              ts={turn.finalMessage.timestamp}
-              text={turn.finalMessage.text}
+              ts={finalMsg.timestamp}
+              text={finalMsg.text}
               align="start"
-              durationMs={turnDurationMs(turn)}
+              durationMs={isForeignReply ? undefined : turnDurationMs(turn)}
+              onQuote={hasGuests && promptRefs?.canAttach ? handleQuoteReply : undefined}
               rewind={
-                nextPrompt?.rewindable
-                  ? { disabled: isBusy, onRewind: () => onRewind(nextPrompt.id) }
+                !isForeignReply && nextPrompt?.rewindable
+                  ? {
+                      disabled: isBusy,
+                      hasGuestMessages: rewindHasGuestMessages,
+                      onRewind: () => onRewind(nextPrompt.id),
+                    }
                   : undefined
               }
             />
@@ -773,6 +1130,73 @@ const styles = stylex.create({
     flexDirection: "column",
     minWidth: 0,
   },
+  /** Quiet sender header shown above host and guest replies when guests are present. */
+  senderHeader: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.xs,
+    minWidth: 0,
+    marginBottom: space.sm,
+    color: theme.textMuted,
+    fontSize: fontSize.xs,
+    lineHeight: lineHeight.normal,
+    whiteSpace: "nowrap",
+  },
+  /** The sender's name: the one emphasized word in the line. */
+  senderName: {
+    color: theme.textBody,
+    fontWeight: fontWeight.medium,
+  },
+  /** A guest's name opens its session; color-only hover, like the other inline links. */
+  senderLink: {
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: radius.sm,
+    backgroundColor: "transparent",
+    fontFamily: "inherit",
+    fontSize: "inherit",
+    lineHeight: "inherit",
+    color: { default: theme.textBody, ":hover": theme.accentStrong },
+    cursor: "pointer",
+  },
+  senderSep: {
+    color: theme.borderStrong,
+  },
+  senderTo: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.xxs,
+  },
+  /** Muted origin line shown inside prompts forwarded into a guest session. */
+  fromSession: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.xs,
+    marginBottom: space.xs,
+    color: theme.textMuted,
+    fontSize: fontSize.xs,
+    lineHeight: lineHeight.normal,
+  },
+  /** Leading `@guest` mention: accent text on a soft tint, sized with the prompt text. */
+  /** A linked guest's mention opens its session; the tint deepens on hover. */
+  guestMentionLink: {
+    paddingBlock: 0,
+    borderWidth: 0,
+    fontFamily: "inherit",
+    fontSize: "inherit",
+    lineHeight: "inherit",
+    backgroundColor: { default: theme.accentSurface, ":hover": theme.accentBorder },
+    cursor: "pointer",
+    transitionProperty: "background-color",
+    transitionDuration: duration.fast,
+  },
+  guestMention: {
+    paddingInline: space.xxs,
+    borderRadius: radius.sm,
+    backgroundColor: theme.accentSurface,
+    color: theme.accentStrong,
+    fontWeight: fontWeight.medium,
+  },
   /** Marks a message sent into a running turn; text and icon, not color, carry it. */
   steeredMark: {
     display: "inline-flex",
@@ -813,6 +1237,29 @@ const styles = stylex.create({
     lineHeight: lineHeight.normal,
     whiteSpace: "pre-wrap",
     overflowWrap: "break-word",
+  },
+  /** Another agent's message: the prompt's shape, outlined in the accent instead of filled. */
+  incomingBubble: {
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: theme.accentBorder,
+    backgroundColor: theme.surface,
+  },
+  /**
+   * A message this agent sent to another session: outlined like an incoming one, on the reply side,
+   * so it reads apart from the agent's own closing note below it.
+   */
+  sentBubble: {
+    alignSelf: "flex-start",
+    maxWidth: sizes.textWidth,
+    paddingBlock: space.sm,
+    paddingInline: space.md,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: theme.accentBorder,
+    borderRadius: radius.lg,
+    borderEndStartRadius: radius.sm,
+    backgroundColor: theme.surface,
   },
   userBubbleDropped: {
     color: theme.textMuted,

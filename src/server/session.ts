@@ -50,13 +50,15 @@ import type { AgentTransport } from "./agent-transport.ts";
 import { artifactReference, compileArtifact, type SubmitArtifactResult } from "./artifacts.ts";
 import { type AppConfig, defaultConfig } from "./config.ts";
 import { detectFile } from "./file-kind.ts";
+import { type GuestSessionRef, type Guests, parseLeadingMentions } from "./guests.ts";
 import type { HostRpcClient, SessionFileProvider } from "./host-rpc.ts";
 import { LocalFileProvider } from "./local-file-provider.ts";
 import { compileMarkdownBlocks } from "./mdx.ts";
 import { ProcessAgentTransport, type ProcessExit, type ProcessSpec } from "./process-transport.ts";
-import { formatPromptWithReferences } from "./prompt-references.ts";
-import { agentInstructions } from "./prompts.ts";
+import { formatAgentMessage, formatPromptWithReferences } from "./prompt-references.ts";
+import { agentInstructions, groupChatIntro } from "./prompts.ts";
 import { ResumableAgentTransport } from "./resumable-ws.ts";
+import { sessionName } from "./session-name.ts";
 import {
   type ArchivedSession,
   appendSessionLog,
@@ -115,6 +117,22 @@ const COMPACT_COMMAND: AvailableCommand = {
   builtin: true,
 };
 
+/** `/invite`, always owned by BotDepot. */
+const INVITE_COMMAND: AvailableCommand = {
+  name: "invite",
+  description: "Invite another session into this chat as a @guest",
+  inputHint: "<session>",
+  builtin: true,
+};
+
+/** `/uninvite`, always owned by BotDepot. */
+const UNINVITE_COMMAND: AvailableCommand = {
+  name: "uninvite",
+  description: "Remove a linked @guest from this chat",
+  inputHint: "<@name>",
+  builtin: true,
+};
+
 interface PendingPermissionRequest {
   request: PermissionRequest;
   resolve: (decision: PermissionDecision) => void;
@@ -144,6 +162,8 @@ export interface SessionInit {
   agentPreferences?: AgentPreferences;
   emit: (msg: ServerToUiMessage) => void;
   getMcpServers?: (sessionId: string, supportsHttp: boolean) => acp.McpServer[];
+  /** Cross-session guest coordinator shared across sessions on the server. */
+  guests?: Guests;
   /**
    * An ended session with the same id to continue: its timeline, artifacts, title, ACP session
    * id, and config values carry over, and `attachAndStart` reopens the agent's session.
@@ -237,6 +257,13 @@ export class Session {
   /** Set once the session is deleted; it then neither emits nor persists. */
   private disposed = false;
   private getMcpServers?: (sessionId: string, supportsHttp: boolean) => acp.McpServer[];
+  private readonly guests?: Guests;
+  /** Whether the one-time group-chat intro has been prepended in the current ACP conversation. */
+  private groupChatIntroSent = false;
+  /** Guest `agent_message` items buffered while this host session is running a turn. */
+  private pendingGuestReplies: Array<Extract<TimelineItem, { kind: "agent_message" }>> = [];
+  /** Incoming cross-session prompts buffered while this session is running a turn. */
+  private pendingIncomingPrompts: Array<() => Promise<void>> = [];
 
   constructor(init: SessionInit) {
     this.id = init.id;
@@ -258,7 +285,12 @@ export class Session {
     this.updatedAt = this.createdAt;
     this.emit = init.emit;
     this.getMcpServers = init.getMcpServers;
+    this.guests = init.guests;
     const prev = init.continueFrom;
+    // A continued session keeps its name unless `--title` gives it a new one.
+    if (this.guests && (!prev || explicitTitle)) {
+      this.title = this.guests.uniqueTitle(this.id, this.title);
+    }
     if (prev) {
       this.items = prev.items;
       this.artifacts = prev.artifacts;
@@ -279,7 +311,11 @@ export class Session {
     }
   }
 
-  static fromArchived(archived: ArchivedSession, emit: (msg: ServerToUiMessage) => void): Session {
+  static fromArchived(
+    archived: ArchivedSession,
+    emit: (msg: ServerToUiMessage) => void,
+    guests?: Guests,
+  ): Session {
     const { data } = archived;
     const s = new Session({
       id: data.id,
@@ -294,6 +330,7 @@ export class Session {
       hostArgs: data.hostArgs,
       createdAt: data.createdAt,
       emit,
+      guests,
     });
     s.title = data.title;
     s.titleByUser = archived.titleByUser;
@@ -318,9 +355,12 @@ export class Session {
   }
 
   info(): SessionInfo {
+    const guests = this.guests?.listGuests(this.id);
+    const hosts = this.guests?.listHosts(this.id);
     return {
       id: this.id,
       title: this.title,
+      name: sessionName(this.title),
       cwd: this.cwd,
       command: this.command,
       args: this.args,
@@ -338,7 +378,35 @@ export class Session {
       createdAt: this.createdAt,
       updatedAt: this.updatedAt,
       summary: this.summary(),
+      ...(guests?.length ? { guests } : {}),
+      ...(hosts?.length ? { hosts } : {}),
     };
+  }
+
+  /** Lightweight view for `Guests` without calling `info()` (avoids recursive guest lookups). */
+  guestRef(): GuestSessionRef {
+    return {
+      id: this.id,
+      title: this.title,
+      agentName: this.agentName,
+      status: this.status,
+      artifacts: this.artifacts,
+    };
+  }
+
+  /** Append a record initiated by `Guests` (e.g. `guest_invite` / `guest_uninvite`) to this session's log. */
+  appendExternalLog(record: SessionLogRecord): void {
+    this.logRecord(record);
+  }
+
+  /** Broadcast updated `SessionInfo` after guest links change. */
+  notifyInfoChanged(): void {
+    this.emitInfo();
+  }
+
+  /** Push a notice initiated by `Guests` (e.g. when addressing an ended guest). */
+  pushExternalNotice(severity: NoticeSeverity, message: string): void {
+    this.pushNotice(severity, message);
   }
 
   /** Prompt and tool call counts, the latest prompt, the model, and context usage. */
@@ -417,18 +485,30 @@ export class Session {
     };
   }
 
-  /** The agent's slash commands, plus BotDepot's own while an agent is attached. */
+  /** The agent's slash commands, plus BotDepot's own (`/invite` and `/uninvite` always take precedence). */
   listCommands(): AvailableCommand[] {
-    return [...this.availableCommands, ...this.builtinCommands()];
+    const ownedNames = this.guests ? new Set(["invite", "uninvite"]) : null;
+    const agentCommands = ownedNames
+      ? this.availableCommands.filter((c) => !ownedNames.has(c.name))
+      : this.availableCommands;
+    return [...agentCommands, ...this.builtinCommands()];
   }
 
-  /** BotDepot's commands the attached agent can run and does not offer itself. */
+  /** BotDepot's commands the session offers: `/invite` and `/uninvite` when group chat is active, plus `/clear` and `/compact`. */
   private builtinCommands(): AvailableCommand[] {
-    if (!this.adapter) return [];
-    const builtins = this.adapter.features.canCompact
-      ? [CLEAR_COMMAND, COMPACT_COMMAND]
-      : [CLEAR_COMMAND];
-    return builtins.filter((c) => !this.agentHasCommand(c.name));
+    const builtins: AvailableCommand[] = [];
+    if (this.adapter) {
+      const adapterBuiltins = this.adapter.features.canCompact
+        ? [CLEAR_COMMAND, COMPACT_COMMAND]
+        : [CLEAR_COMMAND];
+      for (const cmd of adapterBuiltins) {
+        if (!this.agentHasCommand(cmd.name)) builtins.push(cmd);
+      }
+    }
+    if (this.guests) {
+      builtins.push(INVITE_COMMAND, UNINVITE_COMMAND);
+    }
+    return builtins;
   }
 
   private agentHasCommand(name: string): boolean {
@@ -664,7 +744,7 @@ export class Session {
           getMcpServers: getMcpServers
             ? (supportsHttp) => getMcpServers(this.id, supportsHttp)
             : undefined,
-          restoreSessionId: this.acpSessionId,
+          restoreSessionId: this.restoreTarget(),
           forkFrom: this.acpSessionId ? undefined : this.forkSource?.point,
         },
         {
@@ -695,6 +775,22 @@ export class Session {
       }
       this.setStatus("error");
     }
+  }
+
+  /**
+   * The ACP session to reopen when this session continues, or `undefined` to start a new one.
+   * Only a conversation where the agent thought, used a tool, or wrote is reopened: agents such as
+   * Claude Code save a conversation only after its first prompt, and one without agent output holds
+   * nothing to lose. A host that only ever addressed its guests is such a session.
+   */
+  restoreTarget(): string | undefined {
+    const agentWrote = this.items.some(
+      (i) =>
+        i.kind === "agent_thought" ||
+        i.kind === "tool_call" ||
+        (i.kind === "agent_message" && (!i.from || i.from.sessionId === this.id)),
+    );
+    return agentWrote ? this.acpSessionId : undefined;
   }
 
   /**
@@ -802,14 +898,48 @@ export class Session {
     attachments?: PromptAttachment[],
     references?: PromptReference[],
   ): Promise<void> {
+    const trimmed = text.trim();
+    const { refs, resolved } = this.resolveAttachments(attachments);
+    const promptRefs = references?.length ? references : undefined;
+    if (!trimmed && !refs && !promptRefs) return;
+
+    // Group-chat commands and leading `@<guest>` prompts run immediately without waiting on the host turn.
+    if (this.guests) {
+      if (!refs && isCommand(trimmed, "invite")) {
+        this.handleInviteCommand(trimmed);
+        return;
+      }
+      if (!refs && isCommand(trimmed, "uninvite")) {
+        this.handleUninviteCommand(trimmed);
+        return;
+      }
+      const { names, rest } = parseLeadingMentions(trimmed, this.guests.linkedNames(this.id));
+      if (names.length > 0) {
+        if (!rest && !refs && !promptRefs) {
+          this.pushNotice(
+            "error",
+            `Add a message or attach a quote after ${names.map((n) => `@${n}`).join(" ")}.`,
+          );
+          return;
+        }
+        const { dispatched } = this.guests.dispatchUserToGuest(
+          this.id,
+          names,
+          rest,
+          refs,
+          promptRefs,
+        );
+        if (dispatched > 0) {
+          this.recordUserMessage(trimmed, undefined, refs, promptRefs, undefined, names);
+        }
+        return;
+      }
+    }
+
     if (!this.adapter) {
       this.pushNotice("error", "Session is not connected to an active ACP agent.");
       return;
     }
-    const trimmed = text.trim();
-    const { refs, resolved } = this.resolveAttachments(attachments);
-    const promptRefs = references?.length ? references : undefined;
-    if (!trimmed && !refs) return;
 
     if (this.turnActive || this.hasPendingInteraction()) {
       this.queuedPrompts = [
@@ -837,6 +967,7 @@ export class Session {
       }
     }
 
+    this.guests?.resetHops(this.id);
     this.turnActive = true;
     this.activeAssistantId = undefined;
     this.activeThoughtId = undefined;
@@ -847,8 +978,167 @@ export class Session {
 
     // Do not assume `await adapter.sendPrompt()` means turn completion (ACP v2 resolves on acceptance).
     // Turn completion and queue draining are driven solely by `handleTurnState("idle")`.
-    const promptText = formatPromptWithReferences(trimmed, promptRefs, this.artifacts);
+    const lookupForeign = this.guests
+      ? (sid: string, diagramId: string) => this.guests?.getArtifact(sid, diagramId)
+      : undefined;
+    let promptText = formatPromptWithReferences(trimmed, promptRefs, this.artifacts, lookupForeign);
+    const hasLinkedGuests = (this.guests?.linkedNames(this.id).length ?? 0) > 0;
+    const hasForeignRef = promptRefs?.some(
+      (ref) => Boolean(ref.fromSessionId) && ref.fromSessionId !== this.id,
+    );
+    if (hasLinkedGuests || hasForeignRef) {
+      promptText = this.prependGroupChatIntroIfNeeded(promptText);
+    }
     await this.adapter.sendPrompt(promptText, resolved);
+  }
+
+  /**
+   * Show a message this session's agent sent to another session. It lands right away, inside the
+   * agent's running turn, after the tool call that sent it.
+   */
+  recordSentMessage(item: Extract<TimelineItem, { kind: "agent_message" }>): void {
+    this.appendGuestMessage(item);
+  }
+
+  /** Receive a guest `agent_message` for this host timeline; buffers until `idle` if a turn is active. */
+  receiveGuestMessage(item: Extract<TimelineItem, { kind: "agent_message" }>): void {
+    if (this.turnActive) {
+      this.pendingGuestReplies.push(item);
+      return;
+    }
+    this.appendGuestMessage(item);
+  }
+
+  /** Receive a direct cross-agent `send_message` wake; runs immediately if idle, else buffers until idle. */
+  async receiveAgentPrompt(
+    from: { name: string; sessionId: string },
+    message: string,
+    recordInTimeline = false,
+  ): Promise<void> {
+    const run = async () => {
+      if (!this.adapter || this.status === "ended" || this.status === "error") return;
+      if (recordInTimeline) {
+        const now = Date.now();
+        this.appendGuestMessage({
+          kind: "agent_message",
+          id: randomUUID(),
+          text: message,
+          timestamp: now,
+          completedAt: now,
+          from: {
+            sessionId: from.sessionId,
+            name: from.name,
+            to: this.agentName ?? "you",
+          },
+        });
+      }
+      this.turnActive = true;
+      this.activeAssistantId = undefined;
+      this.activeThoughtId = undefined;
+      this.forkedAt = undefined;
+      this.setStatus("running");
+      const wrapped = formatAgentMessage(from.name, from.sessionId, message);
+      const promptText = this.prependGroupChatIntroIfNeeded(wrapped);
+      await this.adapter.sendPrompt(promptText);
+    };
+    if (this.turnActive || this.hasPendingInteraction()) {
+      this.pendingIncomingPrompts.push(run);
+      return;
+    }
+    await run();
+  }
+
+  /** Receive a user `@<guest>` prompt forwarded from a host session. */
+  async receiveUserPromptFromSession(
+    fromSession: { sessionId: string; title: string },
+    displayText: string,
+    promptText: string,
+    attachments?: PromptAttachment[],
+    references?: PromptReference[],
+  ): Promise<void> {
+    const run = async () => {
+      if (!this.adapter || this.status === "ended" || this.status === "error") return;
+      const { refs, resolved } = this.resolveAttachments(attachments);
+      const promptRefs = references?.length ? references : undefined;
+      this.turnActive = true;
+      this.activeAssistantId = undefined;
+      this.activeThoughtId = undefined;
+      this.recordUserMessage(
+        displayText,
+        undefined,
+        refs,
+        promptRefs,
+        undefined,
+        undefined,
+        fromSession,
+      );
+      if (this.forkedAt) this.recordRewindPoint(this.forkedAt);
+      this.forkedAt = undefined;
+      this.setStatus("running");
+      const fullPrompt = this.prependGroupChatIntroIfNeeded(promptText);
+      await this.adapter.sendPrompt(fullPrompt, resolved);
+    };
+    if (this.turnActive || this.hasPendingInteraction()) {
+      this.pendingIncomingPrompts.push(run);
+      return;
+    }
+    await run();
+  }
+
+  private handleInviteCommand(trimmed: string): void {
+    if (!this.guests) return;
+    const arg = trimmed.slice("/invite".length).trim().split(/\s+/)[0] ?? "";
+    if (!arg) {
+      this.pushNotice("error", "Usage: /invite <session>");
+      return;
+    }
+    const res = this.guests.invite(this.id, arg);
+    if (!res.ok) {
+      this.pushNotice("error", res.error);
+      return;
+    }
+    this.groupChatIntroSent = false;
+    const guest = `@${sessionName(res.guest.title)}`;
+    const agent = res.guest.agentName ? ` (${res.guest.agentName})` : "";
+    this.pushNotice(
+      "info",
+      `Invited ${guest}${agent}. Plain messages go to this session's agent; start with ${guest} to ask the guest. Names stay fixed while in a team chat.`,
+    );
+  }
+
+  private handleUninviteCommand(trimmed: string): void {
+    if (!this.guests) return;
+    const arg = trimmed.slice("/uninvite".length).trim().split(/\s+/)[0] ?? "";
+    if (!arg) {
+      this.pushNotice("error", "Usage: /uninvite <@name>");
+      return;
+    }
+    const res = this.guests.uninvite(this.id, arg);
+    if (!res.ok) {
+      this.pushNotice("error", res.error);
+      return;
+    }
+    this.pushNotice("info", `Removed @${this.guests.nameOf(res.guestSessionId)} from this chat.`);
+  }
+
+  private appendGuestMessage(item: Extract<TimelineItem, { kind: "agent_message" }>): void {
+    this.pushItem(item);
+    this.logRecord({
+      type: "agent_message",
+      id: item.id,
+      text: item.text,
+      ts: item.timestamp,
+      ...(item.completedAt !== undefined ? { completedAt: item.completedAt } : {}),
+      ...(item.from ? { from: item.from } : {}),
+    });
+    void this.scheduleMdxCompile(item.id, false);
+  }
+
+  private prependGroupChatIntroIfNeeded(promptText: string): string {
+    if (this.groupChatIntroSent || !this.guests) return promptText;
+    this.groupChatIntroSent = true;
+    const intro = groupChatIntro(this.config.tools, this.guests.linkedSummaryFor(this.id));
+    return promptText ? `${intro}\n\n${promptText}` : intro;
   }
 
   private hasPendingInteraction(): boolean {
@@ -878,14 +1168,26 @@ export class Session {
     const adapter = this.adapter;
     const { refs, resolved } = this.resolveAttachments(attachments);
     const promptRefs = references?.length ? references : undefined;
-    if (!trimmed && !refs) return;
-    if (!adapter || !this.canSteerNow() || trimmed.startsWith("/")) {
+    if (!trimmed && !refs && !promptRefs) return;
+    const hasLeadingGuest =
+      this.guests !== undefined &&
+      parseLeadingMentions(trimmed, this.guests.linkedNames(this.id)).names.length > 0;
+    if (!adapter || !this.canSteerNow() || trimmed.startsWith("/") || hasLeadingGuest) {
       await this.sendPrompt(trimmed, refs, promptRefs);
       return;
     }
+    this.guests?.resetHops(this.id);
     const itemId = randomUUID();
     let outcome: SteerOutcome;
-    const promptText = formatPromptWithReferences(trimmed, promptRefs, this.artifacts);
+    const lookupForeign = this.guests
+      ? (sid: string, diagramId: string) => this.guests?.getArtifact(sid, diagramId)
+      : undefined;
+    const promptText = formatPromptWithReferences(
+      trimmed,
+      promptRefs,
+      this.artifacts,
+      lookupForeign,
+    );
     this.inflightSteers.push(itemId);
     try {
       outcome = await adapter.steer(promptText, resolved, itemId);
@@ -939,11 +1241,15 @@ export class Session {
     attachments?: PromptAttachment[],
     references?: PromptReference[],
     id = randomUUID(),
+    toGuests?: string[],
+    fromSession?: { sessionId: string; title: string },
   ): void {
     const flags = {
       ...(steered ? { steered } : {}),
       ...(attachments?.length ? { attachments } : {}),
       ...(references?.length ? { references } : {}),
+      ...(toGuests?.length ? { toGuests } : {}),
+      ...(fromSession ? { fromSession } : {}),
     };
     const item: TimelineItem = {
       kind: "user_message",
@@ -989,6 +1295,8 @@ export class Session {
       ts: item.timestamp,
       ...(item.steered ? { steered: item.steered } : {}),
       ...(item.steerNote ? { steerNote: item.steerNote } : {}),
+      ...(item.toGuests?.length ? { toGuests: item.toGuests } : {}),
+      ...(item.fromSession ? { fromSession: item.fromSession } : {}),
     });
   }
 
@@ -1018,6 +1326,7 @@ export class Session {
     this.setStatus("running");
     try {
       await adapter.compact();
+      this.groupChatIntroSent = false;
       this.pushNotice("info", "Compacted the conversation. The agent now sees a summary of it.");
     } catch (err) {
       this.pushNotice(
@@ -1053,6 +1362,7 @@ export class Session {
     this.items = [];
     this.rewindPoints.clear();
     this.forkedAt = undefined;
+    this.groupChatIntroSent = false;
     this.toolCalls.clear();
     this.plans.clear();
     this.usage = undefined;
@@ -1102,6 +1412,7 @@ export class Session {
     }
     this.items = this.items.slice(0, index);
     this.forkedAt = point;
+    this.groupChatIntroSent = false;
     this.plans.clear();
     this.usage = undefined;
     this.usageDirty = false;
@@ -1188,23 +1499,32 @@ export class Session {
             id: item.id,
             text: item.text,
             ...(item.attachments?.length ? { attachments: item.attachments } : {}),
+            ...(item.references?.length ? { references: item.references } : {}),
             ts: item.timestamp,
             ...(item.steered ? { steered: item.steered } : {}),
             ...(item.steerNote ? { steerNote: item.steerNote } : {}),
+            ...(item.toGuests?.length ? { toGuests: item.toGuests } : {}),
+            ...(item.fromSession ? { fromSession: item.fromSession } : {}),
           });
           const rewind = this.rewindPoints.get(item.id);
           if (rewind) records.push({ type: "rewind_point", itemId: item.id, point: rewind, ts });
           break;
         }
-        case "agent_message":
+        case "agent_message": {
+          const from =
+            item.from && item.from.sessionId === this.id
+              ? { ...item.from, sessionId: copyId }
+              : item.from;
           records.push({
             type: "agent_message",
             id: item.id,
             text: item.text,
             ts: item.timestamp,
             ...(item.completedAt !== undefined ? { completedAt: item.completedAt } : {}),
+            ...(from ? { from } : {}),
           });
           break;
+        }
         case "agent_thought":
           records.push({ type: item.kind, id: item.id, text: item.text, ts: item.timestamp });
           break;
@@ -1238,10 +1558,30 @@ export class Session {
     return { records, artifacts: [...this.artifacts.values()] };
   }
 
-  /** Name the session; from then on the agent's titles no longer replace the name. */
+  /**
+   * Name the session; from then on the agent's titles no longer replace the name. Refused, with a
+   * notice, while the session is in a team chat or when another session has the same name.
+   */
   rename(title: string): void {
     const name = title.trim();
     if (!name || (name === this.title && this.titleByUser)) return;
+    if (this.guests?.inTeam(this.id)) {
+      this.pushNotice(
+        "error",
+        `This session is @${sessionName(this.title)} in a team chat, so its name stays fixed. Remove it from the team to rename it.`,
+      );
+      this.emitInfo();
+      return;
+    }
+    const taken = this.guests?.nameTakenBy(this.id, name);
+    if (taken) {
+      this.pushNotice(
+        "error",
+        `Session "${taken.title}" already has the name @${sessionName(name)}. Pick another name.`,
+      );
+      this.emitInfo();
+      return;
+    }
     this.title = name;
     this.titleByUser = true;
     this.updatedAt = Date.now();
@@ -1363,6 +1703,15 @@ export class Session {
     this.clearPermissionRequests();
     this.clearElicitationRequests();
     await this.flushActiveBlocks();
+    for (const reply of this.pendingGuestReplies.splice(0)) {
+      this.appendGuestMessage(reply);
+    }
+
+    const nextIncoming = this.pendingIncomingPrompts.shift();
+    if (nextIncoming && this.status !== "ended" && this.status !== "error" && this.adapter) {
+      void nextIncoming();
+      return;
+    }
 
     const nextPrompt = this.queuedPrompts[0];
     if (nextPrompt && this.status !== "ended" && this.status !== "error" && this.adapter) {
@@ -1595,8 +1944,8 @@ export class Session {
         return;
       }
       case "session_info": {
-        if (!this.titleByUser) {
-          this.title = event.title;
+        if (!this.titleByUser && !this.guests?.inTeam(this.id)) {
+          this.title = this.guests?.uniqueTitle(this.id, event.title) ?? event.title;
           this.logRecord({ type: "session_info", title: this.title, ts: this.updatedAt });
           this.emitInfo();
         }
@@ -1652,6 +2001,10 @@ export class Session {
       this.emitPatch({ plans: [] });
     }
     void this.flushActiveBlocks();
+    for (const reply of this.pendingGuestReplies.splice(0)) {
+      this.appendGuestMessage(reply);
+    }
+    this.pendingIncomingPrompts.length = 0;
     if (this.status !== "ended") {
       this.setStatus("ended");
     } else {
@@ -1673,6 +2026,7 @@ export class Session {
         text: completed.text,
         ts: completed.timestamp,
         completedAt: completed.completedAt,
+        ...(completed.from ? { from: completed.from } : {}),
       });
     }
     return this.scheduleMdxCompile(id, false);
@@ -1746,10 +2100,23 @@ export class Session {
     }
 
     const id = randomUUID();
-    if (kind === "agent_message") this.activeAssistantId = id;
-    else this.activeThoughtId = id;
-
-    this.pushItem({ kind, id, text: delta, timestamp: Date.now() });
+    if (kind === "agent_message") {
+      this.activeAssistantId = id;
+      this.pushItem({
+        kind: "agent_message",
+        id,
+        text: delta,
+        timestamp: Date.now(),
+        from: {
+          sessionId: this.id,
+          name: `@${sessionName(this.title)}`,
+          ...(this.agentName ? { agentName: this.agentName } : {}),
+        },
+      });
+    } else {
+      this.activeThoughtId = id;
+      this.pushItem({ kind: "agent_thought", id, text: delta, timestamp: Date.now() });
+    }
     return id;
   }
 
@@ -1768,6 +2135,7 @@ export class Session {
     }
     this.rewindPoints.clear();
     this.forkedAt = undefined;
+    this.groupChatIntroSent = false;
   }
 
   /** Attach a rewind point to the prompt just sent, unless the agent has answered it already. */
@@ -1860,6 +2228,7 @@ export class Session {
     this.status = status;
     this.updatedAt = Date.now();
     this.emitInfo();
+    if (!this.disposed) this.guests?.noteStatus(this.id, status);
   }
 
   private ensureSessionHeader(): void {

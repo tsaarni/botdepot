@@ -19,6 +19,7 @@ export const UI_SPOTS = {
   "brand-button": { label: "BotDepot home button" },
   "session-title": { label: "Session title" },
   "attention-pill": { label: "Attention pill", fallback: "sessions-toggle" },
+  "team-chat": { label: "Team chat pill", fallback: "top-bar" },
   "cost-chip": { label: "Cost indicator", fallback: "top-bar" },
   "context-gauge": { label: "Context window gauge", fallback: "top-bar" },
   "steps-toggle": { label: "Tool steps toggle" },

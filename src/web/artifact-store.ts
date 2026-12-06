@@ -1,46 +1,73 @@
-/** Per-id external React store for session artifacts, so an update only re-renders the components that show it. */
+/** Per-(sessionId, id) external React store for session artifacts, so an update only re-renders the components that show it. */
 import { useSyncExternalStore } from "react";
 import type { ArtifactEntry } from "../protocol/ws-ui.ts";
+import { useFileViewer } from "./file-viewer-context.tsx";
+
+function artifactKey(sessionId: string, id: string): string {
+  return `${sessionId}\0${id}`;
+}
 
 class ArtifactStore {
   private entries = new Map<string, ArtifactEntry>();
   private listeners = new Map<string, Set<() => void>>();
 
-  hydrate(artifacts: ArtifactEntry[]): void {
+  hydrate(
+    sessionId: string,
+    artifacts: ArtifactEntry[],
+    guestArtifacts?: Record<string, ArtifactEntry[]>,
+  ): void {
     const affected = new Set<string>(this.entries.keys());
     this.entries.clear();
     for (const art of artifacts) {
-      this.entries.set(art.id, art);
-      affected.add(art.id);
+      const k = artifactKey(sessionId, art.id);
+      this.entries.set(k, art);
+      affected.add(k);
+    }
+    if (guestArtifacts) {
+      for (const [guestId, list] of Object.entries(guestArtifacts)) {
+        for (const art of list) {
+          const k = artifactKey(guestId, art.id);
+          this.entries.set(k, art);
+          affected.add(k);
+        }
+      }
     }
     for (const k of affected) {
       this.notify(k);
     }
   }
 
-  upsert(artifact: ArtifactEntry): void {
-    this.entries.set(artifact.id, artifact);
-    this.notify(artifact.id);
+  upsert(sessionId: string, artifact: ArtifactEntry): void {
+    const k = artifactKey(sessionId, artifact.id);
+    this.entries.set(k, artifact);
+    this.notify(k);
   }
 
   clear(): void {
-    this.hydrate([]);
+    const affected = new Set<string>(this.entries.keys());
+    this.entries.clear();
+    for (const k of affected) {
+      this.notify(k);
+    }
   }
 
-  get(id: string): ArtifactEntry | undefined {
-    return this.entries.get(id);
+  get(sessionId: string | undefined, id: string): ArtifactEntry | undefined {
+    if (!sessionId) return undefined;
+    return this.entries.get(artifactKey(sessionId, id));
   }
 
-  subscribe(id: string, listener: () => void): () => void {
-    let set = this.listeners.get(id);
+  subscribe(sessionId: string | undefined, id: string, listener: () => void): () => void {
+    if (!sessionId) return () => {};
+    const k = artifactKey(sessionId, id);
+    let set = this.listeners.get(k);
     if (!set) {
       set = new Set();
-      this.listeners.set(id, set);
+      this.listeners.set(k, set);
     }
     set.add(listener);
     return () => {
       set.delete(listener);
-      if (set.size === 0) this.listeners.delete(id);
+      if (set.size === 0) this.listeners.delete(k);
     };
   }
 
@@ -56,8 +83,9 @@ class ArtifactStore {
 export const artifactStore = new ArtifactStore();
 
 export function useArtifact(id: string): ArtifactEntry | undefined {
+  const sessionId = useFileViewer()?.sessionId;
   return useSyncExternalStore(
-    (onStoreChange) => artifactStore.subscribe(id, onStoreChange),
-    () => artifactStore.get(id),
+    (onStoreChange) => artifactStore.subscribe(sessionId, id, onStoreChange),
+    () => artifactStore.get(sessionId, id),
   );
 }

@@ -243,7 +243,12 @@ export const FileDrawer = memo(function FileDrawer({
             highlightStart={target.startLine}
             highlightEnd={target.endLine}
             mode={mode}
-            onOpenFile={onOpenFile}
+            onOpenFile={(next) =>
+              onOpenFile({
+                ...next,
+                ...(target.sessionId && !next.sessionId ? { sessionId: target.sessionId } : {}),
+              })
+            }
           />
         )}
       </div>

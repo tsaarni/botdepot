@@ -33,11 +33,12 @@ function markOf(turn: Turn): RailMark | undefined {
 /** One stop per turn, labelled by its prompt. */
 export function railStops(turns: Turn[]): RailStop[] {
   return turns.map((turn, index) => {
-    const prompt = turn.userMessage?.text.trim().split("\n")[0];
+    const opener = turn.userMessage ?? turn.incoming;
+    const prompt = opener?.text.trim().split("\n")[0];
     return {
       turnId: turn.id,
       label: prompt || (index === 0 ? "Session start" : "Agent message"),
-      timestamp: turn.userMessage?.timestamp,
+      timestamp: opener?.timestamp,
       mark: markOf(turn),
     };
   });

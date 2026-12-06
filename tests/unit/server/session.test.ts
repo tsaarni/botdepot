@@ -789,6 +789,31 @@ describe("Session continue", () => {
   );
 });
 
+describe("Session restore target", () => {
+  it(
+    "reopens the agent's conversation on continue only once the agent has produced output",
+    withStateDir(async () => {
+      const session = new Session({
+        id: "r1",
+        cwd: "/tmp",
+        command: "agy",
+        args: [],
+        emit: () => {},
+      });
+      const { adapter } = countingAdapter();
+      await session.startAdapter(adapter);
+      // No prompt yet, or a prompt the agent never answered: nothing to reopen.
+      assert.equal(session.restoreTarget(), undefined);
+      await session.sendPrompt("hello");
+      assert.equal(session.restoreTarget(), undefined);
+
+      agentSide(session).handleAgentEvent({ type: "agent_message_delta", text: "hi" });
+      await agentSide(session).handleTurnState("idle");
+      assert.equal(session.restoreTarget(), "agent-1");
+    }),
+  );
+});
+
 describe("Session agent preferences", () => {
   const options = (model: string, effort: string): ConfigOption[] => [
     {

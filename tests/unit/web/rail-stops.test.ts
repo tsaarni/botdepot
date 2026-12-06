@@ -39,7 +39,7 @@ describe("railStops", () => {
       { kind: "agent_message", id: "m2", text: "failed", timestamp: 2001 },
       { kind: "user_message", id: "u3", text: "again", timestamp: 3000 },
     ];
-    const stops = railStops(groupTimelineIntoTurns(items, true));
+    const stops = railStops(groupTimelineIntoTurns(items, true, "s1"));
     assert.deepEqual(
       stops.map((s) => [s.label, s.mark]),
       [

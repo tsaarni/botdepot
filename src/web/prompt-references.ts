@@ -5,7 +5,7 @@ import type { PromptReference } from "../protocol/ws-ui.ts";
 export function referenceKey(ref: PromptReference): string {
   return ref.kind === "quote"
     ? `quote:${ref.itemId ?? ""}:${ref.text}`
-    : `diagram:${ref.diagramId}:${ref.elementId}`;
+    : `diagram:${ref.fromSessionId ?? ""}:${ref.diagramId}:${ref.elementId}`;
 }
 
 /** `first` followed by the references of `second` that `first` does not already hold. */

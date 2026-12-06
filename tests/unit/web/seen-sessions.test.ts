@@ -8,6 +8,7 @@ function session(status: SessionStatus, updatedAt = 2): SessionInfo {
   return {
     id: "s1",
     title: "Session",
+    name: "session",
     cwd: "/work",
     displayCwd: "/work",
     command: "agent",

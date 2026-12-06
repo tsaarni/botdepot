@@ -21,6 +21,12 @@ export interface ToolContext {
   session?: ToolSessionTarget;
   /** Live runtime context appended to the `manual` guide. */
   manualContext?: ManualRuntimeContext;
+  /** Cross-session messaging handler backed by `Guests`. */
+  sendMessage?: (input: {
+    to: string;
+    message: string;
+    session_id?: string;
+  }) => Promise<ToolResult> | ToolResult;
 }
 
 export interface ToolResult {
@@ -157,6 +163,34 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
       const trimmedId = id.trim();
       const result = await ctx.session.submitFile(trimmedId, path, caption);
       return formatSubmitReport(trimmedId, result);
+    },
+  }),
+
+  defineTool({
+    name: "send_message",
+    title: "Send Message",
+    description:
+      "Send a message to a linked session or reply to the user in a host chat. Use to='user' to post for the user without waking the host agent, or to='@name' to message and wake a linked agent.",
+    autoApprove: true,
+    inputSchema: {
+      to: z
+        .string()
+        .min(1)
+        .describe("Recipient: 'user', or a linked agent's '@name' (its session id also works)."),
+      message: z.string().min(1).describe("Markdown or MDX message body."),
+      session_id: z
+        .string()
+        .optional()
+        .describe(
+          "When to='user' and this session is a guest in several chats: the '@name' of the chat to post in.",
+        ),
+    },
+    execute(ctx, input) {
+      if (!ctx.session) return NO_SESSION_RESULT;
+      if (!ctx.sendMessage) {
+        return { isError: true, text: "Group messaging is not available for this session." };
+      }
+      return ctx.sendMessage(input);
     },
   }),
 ];

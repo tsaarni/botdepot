@@ -1,7 +1,12 @@
 /** Unit tests for finding the composer's completion trigger at the caret. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { findTrigger, triggerKey } from "../../../src/web/completion-trigger.ts";
+import {
+  findTrigger,
+  isLeadingMention,
+  leadingMentionHandles,
+  triggerKey,
+} from "../../../src/web/completion-trigger.ts";
 
 describe("findTrigger", () => {
   it("finds a command only while the whole draft is /word and the caret is at its end", () => {
@@ -34,6 +39,46 @@ describe("findTrigger", () => {
     assert.equal(findTrigger("me@host", 7), null);
     assert.equal(findTrigger("@src more", 2), null);
     assert.equal(findTrigger("@src more", 9), null);
+  });
+
+  it("finds command_arg triggers for /invite and /uninvite", () => {
+    assert.deepEqual(findTrigger("/invite ", 8), {
+      kind: "command_arg",
+      command: "invite",
+      start: 8,
+      end: 8,
+      query: "",
+    });
+    assert.deepEqual(findTrigger("/invite rev", 11), {
+      kind: "command_arg",
+      command: "invite",
+      start: 8,
+      end: 11,
+      query: "rev",
+    });
+    assert.deepEqual(findTrigger("/uninvite @r", 12), {
+      kind: "command_arg",
+      command: "uninvite",
+      start: 10,
+      end: 12,
+      query: "@r",
+    });
+    assert.equal(findTrigger("/invite c3f901a4 reviewer", 25), null);
+  });
+});
+
+describe("leading mention helpers", () => {
+  it("recognizes leading mentions at position 0 or after another linked guest", () => {
+    const linked = new Set(["reviewer", "frontend"]);
+    assert.equal(isLeadingMention("@r", 0, linked), true);
+    assert.equal(isLeadingMention("@reviewer @f", 10, linked), true);
+    assert.equal(isLeadingMention("Check @r", 6, linked), false);
+    assert.equal(isLeadingMention("@other @r", 7, linked), false);
+    assert.deepEqual(leadingMentionHandles("@reviewer @frontend Check", linked), [
+      "reviewer",
+      "frontend",
+    ]);
+    assert.deepEqual(leadingMentionHandles("Check @reviewer", linked), []);
   });
 });
 

@@ -142,6 +142,9 @@ export function App() {
   } = useSessions(selectedId);
 
   const activeItems = active?.items;
+  const sessionsRef = useRef(sessions);
+  sessionsRef.current = sessions;
+  const getSessions = useCallback(() => sessionsRef.current, []);
   const historyRef = useRef<string[]>([]);
   const history = useMemo(() => {
     historyRef.current = promptHistory(activeItems ?? [], historyRef.current);
@@ -518,6 +521,7 @@ export function App() {
                     key={`timeline-${active.id}`}
                     sessionId={active.id}
                     items={active.items}
+                    guests={active.guests}
                     isBusy={isBusy}
                     permissionRequests={active.permissionRequests}
                     onRespondPermission={handleRespondPermission}
@@ -538,6 +542,8 @@ export function App() {
                           configOptions={active.configOptions}
                           configDefaults={active.configDefaults}
                           commands={active.availableCommands}
+                          guests={active.guests}
+                          getSessions={getSessions}
                           continueCommand={continueCommand(active)}
                           displayCwd={active.displayCwd}
                           hostname={active.hostname}
@@ -570,7 +576,7 @@ export function App() {
 
         {active && openFileTarget && (
           <FileDrawer
-            sessionId={active.id}
+            sessionId={openFileTarget.sessionId ?? active.id}
             target={openFileTarget}
             onOpenFile={openFile}
             onClose={closeFile}

@@ -69,3 +69,11 @@ export function checkInstructionsTemplate(template: string): void {
   agentInstructions("mcp", template);
   agentInstructions("cli", template);
 }
+
+/** One-time group-chat introduction listing the agents linked to a session. */
+export function groupChatIntro(tools: ToolChannel, linkedAgents: string): string {
+  return renderTemplate(promptTemplate("group-chat"), instructionsFlags(tools)).replaceAll(
+    "{{linked_agents}}",
+    () => linkedAgents,
+  );
+}

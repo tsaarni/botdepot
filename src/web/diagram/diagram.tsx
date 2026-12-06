@@ -24,6 +24,7 @@ import type { ArtifactDiagnostic } from "../../protocol/ws-ui.ts";
 import { Diagnostics } from "../components/figure-diagnostics.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { figureTitle } from "../figure-title.ts";
+import { useFileViewer } from "../file-viewer-context.tsx";
 import { usePromptReferences } from "../prompt-reference-context.tsx";
 import { styled } from "../style/styled.ts";
 import {
@@ -82,6 +83,7 @@ export function DiagramFigure({
 }: DiagramFigureProps) {
   const marker = useId();
   const promptRefs = usePromptReferences();
+  const viewer = useFileViewer();
   const steps = collectSteps(children).map((step) => ({
     ...step,
     ...stepFocus(step.focus, drawing),
@@ -135,6 +137,7 @@ export function DiagramFigure({
       elementId,
       label: elLabel,
       ...(itemId ? { itemId } : {}),
+      ...(viewer?.sessionId ? { fromSessionId: viewer.sessionId } : {}),
     });
   };
   const go = (step: number | undefined) =>

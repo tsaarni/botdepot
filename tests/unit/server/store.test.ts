@@ -1,0 +1,124 @@
+/** Unit tests for session-log replay, including guest links and cross-session metadata. */
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, it } from "node:test";
+import { replaySessionLog, type SessionLogRecord } from "../../../src/server/store.ts";
+
+function toJsonl(records: SessionLogRecord[]): string {
+  return records.map((r) => JSON.stringify(r)).join("\n");
+}
+
+const BASE_SESSION: SessionLogRecord = {
+  type: "session",
+  id: "8a1bbb12",
+  cwd: "/tmp/project",
+  command: "claude",
+  args: [],
+  ts: 1000,
+};
+
+describe("replaySessionLog group chat records", () => {
+  let tmp = "";
+  let prevState: string | undefined;
+
+  beforeEach(() => {
+    tmp = mkdtempSync(path.join(os.tmpdir(), "botdepot-store-"));
+    prevState = process.env.XDG_STATE_HOME;
+    process.env.XDG_STATE_HOME = tmp;
+  });
+
+  afterEach(() => {
+    if (prevState === undefined) delete process.env.XDG_STATE_HOME;
+    else process.env.XDG_STATE_HOME = prevState;
+    rmSync(tmp, { recursive: true, force: true });
+  });
+  it("round-trips guest_invite, guest_uninvite, from, toGuests, and fromSession", () => {
+    const raw = toJsonl([
+      BASE_SESSION,
+      { type: "guest_invite", guestSessionId: "c3f901a4", ts: 1100 },
+      { type: "guest_invite", guestSessionId: "deadbeef", ts: 1200 },
+      {
+        type: "user_message",
+        id: "u1",
+        text: "@reviewer Check edge cases",
+        toGuests: ["reviewer"],
+        ts: 1300,
+      },
+      {
+        type: "user_message",
+        id: "u2",
+        text: "Forwarded prompt",
+        fromSession: { sessionId: "11223344", title: "Host session" },
+        ts: 1350,
+      },
+      {
+        type: "agent_message",
+        id: "a1",
+        text: "Looks good",
+        completedAt: 1450,
+        from: {
+          sessionId: "c3f901a4",
+          name: "@reviewer",
+          agentName: "Antigravity",
+          to: "you",
+        },
+        ts: 1400,
+      },
+      { type: "guest_uninvite", guestSessionId: "deadbeef", ts: 1500 },
+    ]);
+
+    const replayed = replaySessionLog(raw);
+    assert.ok(replayed);
+    assert.deepEqual([...replayed.guests], ["c3f901a4"]);
+
+    assert.equal(replayed.data.items.length, 3);
+    const [u1, u2, a1] = replayed.data.items;
+    assert.equal(u1?.kind, "user_message");
+    assert.deepEqual(u1.toGuests, ["reviewer"]);
+    assert.equal(u2?.kind, "user_message");
+    assert.deepEqual(u2.fromSession, { sessionId: "11223344", title: "Host session" });
+    assert.equal(a1?.kind, "agent_message");
+    assert.deepEqual(a1.from, {
+      sessionId: "c3f901a4",
+      name: "@reviewer",
+      agentName: "Antigravity",
+      to: "you",
+    });
+  });
+
+  it("keeps linked guests across /clear and rewind", () => {
+    const raw = toJsonl([
+      BASE_SESSION,
+      { type: "guest_invite", guestSessionId: "c3f901a4", ts: 1100 },
+      { type: "user_message", id: "u1", text: "First", ts: 1200 },
+      {
+        type: "agent_message",
+        id: "a1",
+        text: "Reply 1",
+        from: { sessionId: "8a1bbb12", name: "Claude Code" },
+        ts: 1300,
+      },
+      { type: "clear", ts: 1400 },
+      { type: "user_message", id: "u2", text: "After clear", ts: 1500 },
+      { type: "user_message", id: "u3", text: "Rewind target", ts: 1600 },
+      {
+        type: "agent_message",
+        id: "a2",
+        text: "Guest reply after rewind point",
+        from: { sessionId: "c3f901a4", name: "@reviewer", agentName: "Antigravity", to: "you" },
+        ts: 1700,
+      },
+      { type: "rewind", itemId: "u3", ts: 1800 },
+    ]);
+
+    const replayed = replaySessionLog(raw);
+    assert.ok(replayed);
+    assert.deepEqual([...replayed.guests], ["c3f901a4"]);
+    assert.deepEqual(
+      replayed.data.items.map((item) => item.id),
+      ["u2"],
+    );
+  });
+});

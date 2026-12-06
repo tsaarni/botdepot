@@ -1,5 +1,6 @@
 /** End-to-end browser tests of core session flows against the mock agent: replies, permissions, steering, slash commands, pickers, continuing, the drawer, elicitation, and attachments. */
 import type { ChildProcess } from "node:child_process";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { attachMockAgent } from "../mock-agent/presets.ts";
@@ -279,6 +280,8 @@ test("slash commands complete from a popup and /clear starts a new conversation"
       /\/error/,
       /\/crash/,
       /\/clear.*BotDepot/,
+      /\/invite.*BotDepot/,
+      /\/uninvite.*BotDepot/,
     ]);
     await expect(prompt).toHaveAttribute("aria-expanded", "true");
 
@@ -599,5 +602,129 @@ test("renders ACP elicitation form and URL cards and sends responses", async ({ 
     await expect(page.locator(".agent-reply").last()).toContainText('{"action":"accept"}');
   } finally {
     if (!child.killed) child.kill("SIGTERM");
+  }
+});
+
+test("group chat: /invite, @guest routing, Quote chips, send_message, and /uninvite", async ({
+  page,
+}) => {
+  const coder = await attach(["--title", "Coder"]);
+  const reviewer = await attach(
+    ["--title", "Reviewer"],
+    ["--set", 'agentInfo.name="mock-reviewer"', "--set", 'agentInfo.title="Reviewer Agent"'],
+  );
+  const coderId = coder.url.split("/s/")[1];
+  const reviewerId = reviewer.url.split("/s/")[1];
+  const serverCfg = JSON.parse(readFileSync(path.join(testConfigDir, "server.json"), "utf8")) as {
+    url: string;
+    token: string;
+  };
+
+  async function callSendMessage(
+    fromSessionId: string,
+    payload: { to: string; message: string; session_id?: string },
+  ) {
+    const res = await fetch(`${serverCfg.url}/api/tools/send_message`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${serverCfg.token}`,
+        "Content-Type": "application/json",
+        "X-Botdepot-Session": fromSessionId,
+      },
+      body: JSON.stringify(payload),
+    });
+    expect(res.ok).toBe(true);
+    return (await res.json()) as { text: string; isError?: boolean };
+  }
+
+  try {
+    await page.goto(coder.url);
+    await expect(page.getByText("Mock Agent").first()).toBeVisible();
+
+    // Invite Reviewer via /invite completion popup.
+    const composer = page.getByPlaceholder(/Message the agent/i);
+    await composer.click();
+    await composer.fill("/invite ");
+    await expect(page.getByRole("option", { name: /Reviewer/ })).toBeVisible();
+    await composer.press("Enter");
+    // The popup offers the session by its name, which is its title in @ form.
+    await expect(composer).toHaveValue("/invite @reviewer ");
+    await composer.press("Enter");
+    await expect(page.getByText(/Invited @reviewer \(Reviewer Agent\)/)).toBeVisible();
+    // In a team chat the name stays fixed: the title shows a lock instead of renaming.
+    await expect(page.getByRole("button", { name: "Coder" })).toHaveCount(0);
+    await expect(page.locator(".session-title")).toHaveAttribute("title", /@coder in a team chat/);
+    await expect(page.locator(".header-guests")).toContainText(/with\s*@reviewer/);
+
+    // Plain prompt goes only to Coder.
+    await composer.fill("Hello coder");
+    await composer.press("Enter");
+    await expect(page.locator(".agent-reply").last()).toContainText("Hello coder");
+    // The session's own replies carry no sender line.
+    await expect(page.locator(".agent-reply").last().locator(".sender-header")).toHaveCount(0);
+
+    // Click Quote on Coder's reply, then address @reviewer.
+    const coderReply = page.locator(".agent-reply").last();
+    await coderReply.hover();
+    await coderReply.getByRole("button", { name: "Quote" }).click();
+    await expect(page.locator(".composer-references")).toContainText("@coder's reply");
+    await composer.fill("@reviewer Check edge cases");
+    await expect(page.locator(".composer-route-hint")).toContainText(
+      /To\s*@reviewer · Reviewer Agent/,
+    );
+    await composer.press("Enter");
+
+    // Reviewer replies to user via send_message(to="user") without waking Coder.
+    const toUser = await callSendMessage(reviewerId, {
+      to: "user",
+      message: "Found two edge cases.",
+    });
+    expect(toUser.isError).toBeUndefined();
+    await expect(page.locator(".sender-header").last()).toContainText(
+      /@reviewer\s*·\s*Reviewer Agent\s*you/,
+    );
+    await expect(page.locator(".agent-reply").last()).toContainText("Found two edge cases.");
+
+    // Open Reviewer's own session: sees forwarded prompt with From session, and private chat stays isolated.
+    // The @reviewer mention in the sent prompt opens the guest's own session.
+    await page.locator(".user-message").getByRole("button", { name: "@reviewer" }).last().click();
+    await expect(page).toHaveURL(reviewer.url);
+    await expect(page.locator(".header-guests")).toContainText(/guest of\s*@coder/);
+    await expect(page.locator(".from-session")).toContainText(/From you in\s*Coder/);
+    await expect(page.locator(".agent-reply").first()).toContainText("Check edge cases");
+    await composer.fill("Private side question");
+    await composer.press("Enter");
+    await expect(page.locator(".agent-reply").last()).toContainText("Private side question");
+
+    // Back in Coder: private side chat is absent; Quote @reviewer's reply back to Coder.
+    await page.goto(coder.url);
+    await expect(page.locator(".timeline-frame")).not.toContainText("Private side question");
+    const guestReply = page.locator(".agent-reply").last();
+    await guestReply.hover();
+    await guestReply.getByRole("button", { name: "Quote" }).click();
+    await expect(page.locator(".composer-references")).toContainText("@reviewer's reply");
+    await composer.fill("Fix both issues");
+    await composer.press("Enter");
+    await expect(page.locator(".agent-reply").last()).toContainText("Fix both issues");
+
+    // Direct agent-to-agent send_message wakes Coder and records the guest message.
+    const toCoder = await callSendMessage(reviewerId, {
+      to: coderId,
+      message: "Direct ping to coder",
+    });
+    expect(toCoder.isError).toBeUndefined();
+    // A message that wakes Coder opens its turn as a prompt-like bubble from @reviewer.
+    await expect(page.locator(".incoming-message").last()).toContainText(/From\s*@reviewer/);
+    await expect(page.locator(".incoming-message").last()).toContainText("Direct ping to coder");
+    await expect(page.locator(".agent-reply").last()).toContainText("Direct ping to coder");
+
+    // Uninvite removes the guest indicator.
+    await composer.fill("/uninvite @reviewer");
+    await composer.press("Enter");
+    await expect(page.getByText("Removed @reviewer from this chat.")).toBeVisible();
+    await expect(page.locator(".header-guests")).toHaveCount(0);
+  } finally {
+    if (!coder.child.killed) coder.child.kill("SIGTERM");
+    if (!reviewer.child.killed) reviewer.child.kill("SIGTERM");
   }
 });

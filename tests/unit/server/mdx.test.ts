@@ -193,3 +193,31 @@ test("Math compiles to MathML inline and as a display block, and prices stay tex
     assert.doesNotMatch(html, /<pre/);
   }
 });
+
+test("shows quoted <message> envelope tags as text and loses no line after them", async () => {
+  // An agent echoing a guest prompt: the user's text sits inside BotDepot's own envelope.
+  const reply = [
+    'You said: **<message from="user" session="a0000001" role="user">',
+    "Check edge cases",
+    "<\\/message> and </message>**",
+    "",
+    "Inline `<message>` stays code.",
+  ].join("\n");
+  const html = (
+    await Promise.all(
+      splitMarkdownBlocks(reply).map(async (source, i) => {
+        const block = await compileBlock(source, i);
+        const { default: Content } = runSync(block.code, {
+          ...jsxRuntime,
+          baseUrl: import.meta.url,
+        });
+        return renderToStaticMarkup(createElement(Content));
+      }),
+    )
+  ).join("");
+  assert.match(html, /&lt;message from=&quot;user&quot; session=&quot;a0000001&quot;/);
+  assert.match(html, /Check edge cases/);
+  assert.match(html, /&lt;\\\/message&gt; and &lt;\/message&gt;/);
+  assert.match(html, /<code>&lt;message&gt;<\/code>/);
+  assert.doesNotMatch(html, /<message/);
+});

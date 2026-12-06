@@ -25,7 +25,9 @@ export interface MessageMetaProps {
   /** For a finished reply: how long the turn took, from the prompt to the end of the reply. */
   durationMs?: number;
   /** Shown for a reply the conversation can rewind to; disabled while a turn runs. */
-  rewind?: { disabled: boolean; onRewind: () => void };
+  rewind?: { disabled: boolean; hasGuestMessages?: boolean; onRewind: () => void };
+  /** Shown on replies when the session has linked guests to attach the whole reply as a chip. */
+  onQuote?: () => void;
 }
 
 /** Put on the message's container, so hovering anywhere over the message shows its row. */
@@ -37,6 +39,7 @@ export const MessageMeta = memo(function MessageMeta({
   align,
   durationMs,
   rewind,
+  onQuote,
 }: MessageMetaProps) {
   const [now, setNow] = useState(() => Date.now());
   const [copied, setCopied] = useState(false);
@@ -85,6 +88,7 @@ export const MessageMeta = memo(function MessageMeta({
         label={copied ? "Copied" : "Copy"}
         onClick={copy}
       />
+      {onQuote && <IconAction icon="quote" label="Quote" onClick={onQuote} />}
       {rewind && (
         <IconAction
           icon="rewind"
@@ -99,7 +103,9 @@ export const MessageMeta = memo(function MessageMeta({
                     key: "rewind",
                     anchor: ev.currentTarget,
                     title: "Rewind to this reply?",
-                    body: "Keeps this reply and drops every prompt and reply after it.",
+                    body: rewind.hasGuestMessages
+                      ? "Keeps this reply and drops every prompt and reply after it (including guest messages in this timeline; guest sessions stay untouched)."
+                      : "Keeps this reply and drops every prompt and reply after it.",
                     confirmLabel: "Rewind",
                     onConfirm: rewind.onRewind,
                   },

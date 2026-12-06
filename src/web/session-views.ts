@@ -43,7 +43,13 @@ function parseRailReturn(raw: unknown): RailReturn | undefined {
 function parseFileTarget(raw: unknown): FileTarget | undefined {
   if (!isObject(raw) || typeof raw.path !== "string") return undefined;
   const line = (v: unknown) => (typeof v === "number" ? v : undefined);
-  return { path: raw.path, startLine: line(raw.startLine), endLine: line(raw.endLine) };
+  const sessionId = typeof raw.sessionId === "string" ? raw.sessionId : undefined;
+  return {
+    path: raw.path,
+    startLine: line(raw.startLine),
+    endLine: line(raw.endLine),
+    ...(sessionId ? { sessionId } : {}),
+  };
 }
 
 function parseView(raw: unknown): SessionView | undefined {

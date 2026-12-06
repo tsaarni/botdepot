@@ -26,10 +26,46 @@ describe("groupTimelineIntoTurns", () => {
       { kind: "user_message", id: "u1", text: "hi", timestamp: 1000 },
       { kind: "agent_message", id: "m1", text: "hello", timestamp: 2000 },
     ];
-    const turns = groupTimelineIntoTurns(items, false);
+    const turns = groupTimelineIntoTurns(items, false, "s1");
     assert.equal(turns.length, 1);
     assert.equal(turns[0]?.steps.length, 0);
     assert.equal(turns[0]?.finalMessage?.id, "m1");
+  });
+
+  it("keeps a running host turn intact when a @guest prompt arrives mid-turn", () => {
+    const items: TimelineItem[] = [
+      { kind: "user_message", id: "u1", text: "Fix bug", timestamp: 1000 },
+      { kind: "agent_thought", id: "th1", text: "Checking...", timestamp: 1100 },
+      {
+        kind: "user_message",
+        id: "u2",
+        text: "@reviewer Check edge cases",
+        toGuests: ["reviewer"],
+        timestamp: 1200,
+      },
+      {
+        kind: "agent_message",
+        id: "m1",
+        text: "Fixed the bug.",
+        timestamp: 1300,
+        completedAt: 1400,
+        from: { sessionId: "host", name: "Claude Code" },
+      },
+      {
+        kind: "agent_message",
+        id: "g1",
+        text: "Looks good.",
+        timestamp: 1500,
+        completedAt: 1500,
+        from: { sessionId: "rev", name: "@reviewer", agentName: "Antigravity", to: "you" },
+      },
+    ];
+    const turns = groupTimelineIntoTurns(items, false, "host");
+    assert.equal(turns.length, 2);
+    assert.equal(turns[0]?.userMessage?.id, "u1");
+    assert.equal(turns[0]?.finalMessage?.id, "m1");
+    assert.equal(turns[1]?.userMessage?.id, "u2");
+    assert.equal(turns[1]?.finalMessage?.id, "g1");
   });
 
   it("folds thoughts, intermediate messages, and retried tool calls into steps", () => {
@@ -63,7 +99,7 @@ describe("groupTimelineIntoTurns", () => {
       { kind: "agent_message", id: "m2", text: "Done!", timestamp: 20_000 },
     ];
 
-    const turns = groupTimelineIntoTurns(items, false);
+    const turns = groupTimelineIntoTurns(items, false, "s1");
     assert.equal(turns.length, 1);
     assert.equal(turns[0]?.steps.length, 5);
     assert.equal(turns[0]?.finalMessage?.id, "m2");
@@ -78,7 +114,7 @@ describe("groupTimelineIntoTurns", () => {
       { kind: "agent_thought", id: "t1", text: "Checking...", timestamp: 1100 },
       { kind: "agent_message", id: "m1", text: "Reading the file.", timestamp: 1200 },
     ];
-    const active = groupTimelineIntoTurns(items, true);
+    const active = groupTimelineIntoTurns(items, true, "s1");
     assert.equal(active[0]?.finalMessage, undefined);
     assert.deepEqual(
       active[0]?.steps.map((s) => s.id),
@@ -86,7 +122,7 @@ describe("groupTimelineIntoTurns", () => {
     );
     assert.equal(active[0]?.stats.activeLabel, "Writing response…");
 
-    const settled = groupTimelineIntoTurns(items, false);
+    const settled = groupTimelineIntoTurns(items, false, "s1");
     assert.equal(settled[0]?.finalMessage?.id, "m1");
     assert.deepEqual(
       settled[0]?.steps.map((s) => s.id),
@@ -111,14 +147,18 @@ describe("groupTimelineIntoTurns", () => {
       },
       { kind: "agent_message", id: "m1", text: "done", timestamp: 6000, completedAt: 9000 },
     ];
-    assert.equal(turnDurationMs(groupTimelineIntoTurns(items, false)[0] as Turn), 8000);
-    assert.equal(turnDurationMs(groupTimelineIntoTurns(items, true)[0] as Turn), undefined);
+    assert.equal(turnDurationMs(groupTimelineIntoTurns(items, false, "s1")[0] as Turn), 8000);
+    assert.equal(turnDurationMs(groupTimelineIntoTurns(items, true, "s1")[0] as Turn), undefined);
 
     const { completedAt: _, ...streaming } = items[2] as Extract<
       TimelineItem,
       { kind: "agent_message" }
     >;
-    const older = groupTimelineIntoTurns([items[0], items[1], streaming] as TimelineItem[], false);
+    const older = groupTimelineIntoTurns(
+      [items[0], items[1], streaming] as TimelineItem[],
+      false,
+      "s1",
+    );
     assert.equal(turnDurationMs(older[0] as Turn), 5000);
   });
 
@@ -315,14 +355,17 @@ describe("stabilizeTurns", () => {
       { kind: "user_message", id: "u1", text: "first", timestamp: 1000 },
       { kind: "agent_message", id: "m1", text: "reply 1", timestamp: 2000 },
     ];
-    const firstPass = groupTimelineIntoTurns(settledItems, false);
+    const firstPass = groupTimelineIntoTurns(settledItems, false, "s1");
 
     const streamingItems: TimelineItem[] = [
       ...settledItems,
       { kind: "user_message", id: "u2", text: "second", timestamp: 3000 },
       { kind: "agent_message", id: "m2", text: "partial...", timestamp: 4000 },
     ];
-    const secondPass = stabilizeTurns(firstPass, groupTimelineIntoTurns(streamingItems, true));
+    const secondPass = stabilizeTurns(
+      firstPass,
+      groupTimelineIntoTurns(streamingItems, true, "s1"),
+    );
 
     assert.equal(secondPass.length, 2);
     assert.equal(secondPass[0], firstPass[0]);
@@ -356,5 +399,75 @@ describe("messageTimeLabel", () => {
     assert.doesNotMatch(messageTimeLabel(yesterday, now), /2026/);
     const lastYear = new Date(2025, 0, 2, 9, 5).getTime();
     assert.match(messageTimeLabel(lastYear, now), /2025/);
+  });
+});
+
+describe("groupTimelineIntoTurns in group chats", () => {
+  const tool = (id: string, ts: number): TimelineItem => ({
+    kind: "tool_call",
+    id,
+    timestamp: ts,
+    toolCall: { toolCallId: id, title: "send_message", status: "completed" } as ToolCallState,
+  });
+
+  it("opens a turn for each message that wakes the agent and keeps sent messages visible", () => {
+    // A guest's own view: a forwarded user prompt, then a host agent's message.
+    const items: TimelineItem[] = [
+      {
+        kind: "user_message",
+        id: "u1",
+        text: "hi",
+        timestamp: 1,
+        fromSession: { sessionId: "host", title: "Coder" },
+      },
+      tool("t1", 2),
+      {
+        kind: "agent_message",
+        id: "s1",
+        text: "Hello!",
+        timestamp: 3,
+        completedAt: 3,
+        from: { sessionId: "guest", name: "Antigravity", to: "you in Coder" },
+      },
+      {
+        kind: "agent_message",
+        id: "a1",
+        text: "I replied.",
+        timestamp: 4,
+        completedAt: 4,
+        from: { sessionId: "guest", name: "Antigravity" },
+      },
+      {
+        kind: "agent_message",
+        id: "w1",
+        text: "What time is it?",
+        timestamp: 5,
+        completedAt: 5,
+        from: { sessionId: "host", name: "Claude Code", to: "Antigravity" },
+      },
+      tool("t2", 6),
+      {
+        kind: "agent_message",
+        id: "a2",
+        text: "Sent the time.",
+        timestamp: 7,
+        completedAt: 7,
+        from: { sessionId: "guest", name: "Antigravity" },
+      },
+    ];
+    const turns = groupTimelineIntoTurns(items, false, "guest");
+    assert.deepEqual(
+      turns.map((t) => ({
+        prompt: t.userMessage?.id,
+        incoming: t.incoming?.id,
+        sent: t.sent.map((m) => m.id),
+        steps: t.steps.map((s) => s.id),
+        final: t.finalMessage?.id,
+      })),
+      [
+        { prompt: "u1", incoming: undefined, sent: ["s1"], steps: ["t1"], final: "a1" },
+        { prompt: undefined, incoming: "w1", sent: [], steps: ["t2"], final: "a2" },
+      ],
+    );
   });
 });

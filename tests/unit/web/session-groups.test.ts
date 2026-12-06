@@ -19,6 +19,7 @@ function session(
   return {
     id,
     title: id,
+    name: id,
     cwd,
     displayCwd: cwd,
     command: "agent",

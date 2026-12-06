@@ -18,11 +18,21 @@ const SOURCE_LABELS: Record<Extract<PromptReference, { kind: "quote" }>["source"
   tool: "tool output",
 };
 
+/** Optional lookup for artifacts belonging to another session (e.g. a guest's diagram). */
+export type ForeignArtifactLookup = (
+  sessionId: string,
+  diagramId: string,
+) => ArtifactEntry | undefined;
+
 function formatDiagramReference(
   ref: Extract<PromptReference, { kind: "diagram" }>,
   artifacts: Map<string, ArtifactEntry>,
+  lookupForeign?: ForeignArtifactLookup,
 ): string {
-  const entry = artifacts.get(ref.diagramId);
+  const entry =
+    (ref.fromSessionId && lookupForeign
+      ? lookupForeign(ref.fromSessionId, ref.diagramId)
+      : undefined) ?? artifacts.get(ref.diagramId);
   const revPart = entry ? ` (rev ${entry.rev})` : "";
   if (entry && isCompiledDiagram(entry.compiled)) {
     const diagram = entry.compiled;
@@ -56,7 +66,35 @@ function formatDiagramReference(
   return `[Referenced diagram: id="${ref.diagramId}"${revPart}, element id="${ref.elementId}" label="${ref.label}"]`;
 }
 
+/** Escape double quotes for an XML-style attribute value. */
+export function escapeXmlAttr(value: string): string {
+  return value.replaceAll('"', "&quot;");
+}
+
+/** Escape literal closing tags inside a message body so they cannot end the wrapper early. */
+export function escapeClosingTag(body: string, tag: string): string {
+  return body.replace(new RegExp(`</${tag}>`, "gi"), (match) => `<\\/${match.slice(2)}`);
+}
+
+/** Wrap a cross-session message in `<message from="..." session="..." role="agent|user">`. */
+export function formatMessage(
+  from: string,
+  sessionId: string,
+  role: "agent" | "user",
+  body: string,
+): string {
+  return `<message from="${escapeXmlAttr(from)}" session="${escapeXmlAttr(sessionId)}" role="${role}">\n${escapeClosingTag(body, "message")}\n</message>`;
+}
+
+/** Wrap a message from another agent in `<message from="..." session="..." role="agent">`. */
+export function formatAgentMessage(from: string, sessionId: string, body: string): string {
+  return formatMessage(from, sessionId, "agent", body);
+}
+
 function formatQuoteReference(ref: Extract<PromptReference, { kind: "quote" }>): string {
+  if (ref.author && ref.fromSessionId) {
+    return formatAgentMessage(ref.author, ref.fromSessionId, ref.text);
+  }
   const quoted = ref.text
     .split("\n")
     .map((line) => `> ${line}`)
@@ -73,10 +111,13 @@ export function formatPromptWithReferences(
   text: string,
   references: PromptReference[] | undefined,
   artifacts: Map<string, ArtifactEntry>,
+  lookupForeign?: ForeignArtifactLookup,
 ): string {
   if (!references?.length) return text;
   const blocks = references.map((ref) =>
-    ref.kind === "diagram" ? formatDiagramReference(ref, artifacts) : formatQuoteReference(ref),
+    ref.kind === "diagram"
+      ? formatDiagramReference(ref, artifacts, lookupForeign)
+      : formatQuoteReference(ref),
   );
   const header = blocks.join("\n\n");
   if (!text) return header;
@@ -88,4 +129,21 @@ export function formatPromptWithReferences(
     return rest ? `${firstLine}\n\n${header}\n\n${rest}` : `${firstLine}\n\n${header}`;
   }
   return `${header}\n\n${text}`;
+}
+
+/**
+ * Format a user prompt forwarded from a host session into a guest session.
+ * Attached references appear first, followed by the user's message wrapped in
+ * `<message from="user" session="<hostSessionId>" role="user">`.
+ */
+export function formatGuestUserPrompt(
+  hostSessionId: string,
+  text: string,
+  references: PromptReference[] | undefined,
+  artifacts: Map<string, ArtifactEntry>,
+  lookupForeign?: ForeignArtifactLookup,
+): string {
+  const refHeader = formatPromptWithReferences("", references, artifacts, lookupForeign);
+  const userBlock = formatMessage("user", hostSessionId, "user", text);
+  return refHeader ? `${refHeader}\n\n${userBlock}` : userBlock;
 }

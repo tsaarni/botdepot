@@ -34,12 +34,18 @@ test("terminating a launched agent from the drawer keeps the session to launch a
   const dir = page.getByRole("combobox", { name: "Project directory" });
   await dir.fill(`${repoDir}/scripts/`);
   await dir.press("Enter");
-  await expect(page.getByPlaceholder(/Message the agent/i)).toBeVisible();
+  const composer = page.getByPlaceholder(/Message the agent/i);
+  await expect(composer).toBeVisible();
+  // Only a conversation the agent answered is reopened on continue. The mock agent names the
+  // session after its first prompt.
+  await composer.fill("Remember this");
+  await composer.press("Enter");
+  await expect(page.locator(".agent-reply").last()).toContainText("Remember this");
 
   await page.getByRole("button", { name: "Open sessions" }).click();
-  const row = page.locator(".session-row", { hasText: "scripts" });
+  const row = page.locator(".session-row", { hasText: "Remember this" });
   await row.hover();
-  await row.getByRole("button", { name: "Terminate agent of scripts" }).click();
+  await row.getByRole("button", { name: "Terminate agent of Remember this" }).click();
   // Terminating asks in a popover anchored to the button.
   await page.getByRole("alertdialog").getByRole("button", { name: "Terminate" }).click();
   await expect(page.getByText("The agent was terminated.")).toBeVisible();
@@ -52,14 +58,16 @@ test("terminating a launched agent from the drawer keeps the session to launch a
 
   // From the start screen, terminating and restarting a launchable session stays on the start screen.
   await page.goto("/");
-  const recentItem = page.locator(".recent-session-item", { hasText: "scripts" }).first();
-  await recentItem.getByRole("button", { name: "Terminate agent of scripts" }).click();
+  const recentItem = page.locator(".recent-session-item", { hasText: "Remember this" }).first();
+  await recentItem.getByRole("button", { name: "Terminate agent of Remember this" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Terminate" }).click();
-  const restartBtn = recentItem.getByRole("button", { name: "Continue scripts with Mock agent" });
+  const restartBtn = recentItem.getByRole("button", {
+    name: "Continue Remember this with Mock agent",
+  });
   await expect(restartBtn).toBeEnabled();
   await restartBtn.click();
   await expect(
-    recentItem.getByRole("button", { name: "Terminate agent of scripts" }),
+    recentItem.getByRole("button", { name: "Terminate agent of Remember this" }),
   ).toBeVisible();
   expect(new URL(page.url()).pathname).toBe("/");
 });

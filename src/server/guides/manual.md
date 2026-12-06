@@ -5,7 +5,7 @@ summary: Overview of BotDepot features, sub-guides (UI, shortcuts, settings), an
 
 # BotDepot User Manual
 
-BotDepot is a local web UI for ACP-compatible CLI coding agents with streaming Markdown/MDX replies, interactive diagrams, a side-by-side file viewer, and session management.
+BotDepot is a local web UI for ACP-compatible CLI coding agents with streaming Markdown/MDX replies, interactive diagrams, a side-by-side file viewer, multi-agent group chat via invited guests, and session management.
 
 ## Manual Sub-Guides
 

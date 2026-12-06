@@ -39,6 +39,7 @@ import StepsFolded from "~icons/lucide/list-chevrons-up-down";
 import Queue from "~icons/lucide/list-plus";
 import StepsTree from "~icons/lucide/list-tree";
 import Running from "~icons/lucide/loader-circle";
+import Locked from "~icons/lucide/lock";
 import Maximize from "~icons/lucide/maximize-2";
 import Quote from "~icons/lucide/message-square-quote";
 import Important from "~icons/lucide/message-square-warning";
@@ -71,6 +72,7 @@ import Light from "~icons/lucide/sun";
 import Trash from "~icons/lucide/trash-2";
 import Warning from "~icons/lucide/triangle-alert";
 import Return from "~icons/lucide/undo-2";
+import Team from "~icons/lucide/users";
 import Offline from "~icons/lucide/wifi-off";
 import Wrap from "~icons/lucide/wrap-text";
 import Tool from "~icons/lucide/wrench";
@@ -110,6 +112,7 @@ const appIcons = {
   input: Input,
   launch: Launch,
   light: Light,
+  locked: Locked,
   maximize: Maximize,
   minimize: Minimize,
   mode: Mode,
@@ -145,6 +148,7 @@ const appIcons = {
   shapes: Shapes,
   stop: Stop,
   system: System,
+  team: Team,
   terminal: Terminal,
   think: Think,
   tip: Tip,

@@ -319,12 +319,18 @@ export interface PromptAttachment {
 export type PromptReference =
   | {
       kind: "quote";
-      /** Selected text (trimmed, capped). */
+      /** Selected text (trimmed, capped), or full reply text when `wholeReply` is set. */
       text: string;
       /** Timeline item the selection came from, for click-to-jump. */
       itemId?: string;
       /** Where the quote came from. */
       source: "reply" | "prompt" | "thought" | "tool";
+      /** Sender label when quoting an agent reply for cross-agent sharing. */
+      author?: string;
+      /** Session id of the quoted message's sender. */
+      fromSessionId?: string;
+      /** True when the chip represents an entire agent reply. */
+      wholeReply?: boolean;
     }
   | {
       kind: "diagram";
@@ -336,10 +342,32 @@ export type PromptReference =
       label: string;
       /** Timeline item containing the diagram, for click-to-jump. */
       itemId?: string;
+      /** Session id owning the diagram when picked from a guest message. */
+      fromSessionId?: string;
     };
 
 /** Delivery state of a message steered into a running turn. */
 export type SteerStatus = "pending" | "delivered" | "dropped";
+
+/** A session linked to another in a team chat, as that other session shows it. */
+export interface TeamMember {
+  sessionId: string;
+  /** The session's `@name` without the `@` (see `SessionInfo.name`). */
+  name: string;
+  title: string;
+  agentName?: string;
+  status: SessionStatus;
+}
+
+/** Sender metadata recorded on every new `agent_message` (host and guest alike). */
+export interface AgentMessageFrom {
+  sessionId: string;
+  /** The sending session's `@name`, with the `@`. */
+  name: string;
+  agentName?: string;
+  /** Recipient on messages between sessions: `"you"` (the user) or the receiving session's `@name`. */
+  to?: string;
+}
 
 export type TimelineItem =
   | {
@@ -355,6 +383,10 @@ export type TimelineItem =
       steerNote?: string;
       /** The agent reported a fork point before this prompt (ACP `cursor_update` or extension), so the reply before it offers Rewind. */
       rewindable?: true;
+      /** Names of the linked guests addressed by leading `@name` mentions. */
+      toGuests?: string[];
+      /** Set on prompts arriving in a guest session from a host session. */
+      fromSession?: { sessionId: string; title: string };
     }
   | { kind: "agent_thought"; id: string; text: string; timestamp: number }
   | {
@@ -365,6 +397,8 @@ export type TimelineItem =
       timestamp: number;
       /** When the message stopped streaming: the next step began or the turn ended. */
       completedAt?: number;
+      /** Sender metadata populated on every new `agent_message`; absent only in older logs. */
+      from?: AgentMessageFrom;
     }
   | { kind: "tool_call"; id: string; toolCall: ToolCallState; timestamp: number }
   | {
@@ -428,6 +462,15 @@ export interface SessionInfo {
   updatedAt: number;
   /** Sent by the server with each session update; absent on archived session data. */
   summary?: SessionSummary;
+  /**
+   * The session's name in team chats, `@` + this: its title in lowercase with other characters as
+   * `-`. Unique across sessions; fixed while the session is in a team chat.
+   */
+  name: string;
+  /** Sessions invited into this session as guests. */
+  guests?: TeamMember[];
+  /** Sessions that invited this session as a guest. */
+  hosts?: TeamMember[];
 }
 
 export interface QueuedPrompt {
@@ -452,6 +495,8 @@ export interface SessionLiveState {
 export interface SessionData extends SessionInfo, SessionLiveState {
   items: TimelineItem[];
   artifacts: ArtifactEntry[];
+  /** Artifacts from guest sessions referenced by this session or its timeline, keyed by guest session id. */
+  guestArtifacts?: Record<string, ArtifactEntry[]>;
 }
 
 /** Light or dark web UI (`config.yaml` `ui.colorScheme`); `system` follows the browser's preference. */

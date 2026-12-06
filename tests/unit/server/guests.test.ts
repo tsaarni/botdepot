@@ -1,0 +1,355 @@
+/** Unit tests for `Guests`: session names, invites, mention parsing, message routing, and hop limits. */
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type {
+  PromptAttachment,
+  PromptReference,
+  TimelineItem,
+} from "../../../src/protocol/ws-ui.ts";
+import {
+  type GuestHostCallbacks,
+  type GuestSessionRef,
+  Guests,
+  parseLeadingMentions,
+} from "../../../src/server/guests.ts";
+import { sessionName } from "../../../src/server/session-name.ts";
+import type { SessionLogRecord } from "../../../src/server/store.ts";
+
+interface Harness {
+  guests: Guests;
+  sessions: Map<string, GuestSessionRef>;
+  logs: Array<{ sessionId: string; record: SessionLogRecord }>;
+  linksChanged: string[];
+  delivered: Array<{ hostId: string; item: Extract<TimelineItem, { kind: "agent_message" }> }>;
+  sent: Array<{ senderId: string; item: Extract<TimelineItem, { kind: "agent_message" }> }>;
+  woken: Array<{
+    targetId: string;
+    from: { name: string; sessionId: string };
+    message: string;
+    recordInTimeline?: boolean;
+  }>;
+  notices: Array<{ sessionId: string; severity: string; message: string }>;
+  emittedArtifacts: Array<{ sessionId: string; artifactId: string }>;
+  dispatched: Array<{
+    guestId: string;
+    fromSession: { sessionId: string; title: string };
+    displayText: string;
+    promptText: string;
+    attachments?: PromptAttachment[];
+    references?: PromptReference[];
+  }>;
+  copiedAttachments: Array<{ from: string; to: string; id: string }>;
+}
+
+function makeHarness(maxHops = 3): Harness {
+  const sessions = new Map<string, GuestSessionRef>([
+    [
+      "8a1bbb12",
+      {
+        id: "8a1bbb12",
+        title: "Coder",
+        agentName: "Claude Code",
+        status: "idle",
+        artifacts: new Map(),
+      },
+    ],
+    [
+      "c3f901a4",
+      {
+        id: "c3f901a4",
+        title: "Reviewer",
+        agentName: "Antigravity",
+        status: "idle",
+        artifacts: new Map(),
+      },
+    ],
+    [
+      "deadbeef",
+      {
+        id: "deadbeef",
+        title: "Frontend",
+        agentName: "Kiro",
+        status: "idle",
+        artifacts: new Map(),
+      },
+    ],
+  ]);
+  const logs: Harness["logs"] = [];
+  const linksChanged: string[] = [];
+  const delivered: Harness["delivered"] = [];
+  const sent: Harness["sent"] = [];
+  const woken: Harness["woken"] = [];
+  const notices: Harness["notices"] = [];
+  const emittedArtifacts: Harness["emittedArtifacts"] = [];
+  const dispatched: Harness["dispatched"] = [];
+  const copiedAttachments: Harness["copiedAttachments"] = [];
+
+  const callbacks: GuestHostCallbacks = {
+    getSession: (id) => sessions.get(id),
+    listSessions: () => sessions.values(),
+    appendLog: (sessionId, record) => logs.push({ sessionId, record }),
+    onLinksChanged: (hostSessionId) => linksChanged.push(hostSessionId),
+    deliverGuestMessage: (hostId, item) => delivered.push({ hostId, item }),
+    recordSentMessage: (senderId, item) => sent.push({ senderId, item }),
+    wakeAgent: (targetId, from, message, recordInTimeline) =>
+      woken.push({ targetId, from, message, recordInTimeline }),
+    dispatchUserPromptToGuest: (
+      guestId,
+      fromSession,
+      displayText,
+      promptText,
+      attachments,
+      references,
+    ) =>
+      dispatched.push({ guestId, fromSession, displayText, promptText, attachments, references }),
+    pushNotice: (sessionId, severity, message) => notices.push({ sessionId, severity, message }),
+    emitArtifact: (sessionId, artifact) =>
+      emittedArtifacts.push({ sessionId, artifactId: artifact.id }),
+    copyAttachment: (from, to, id) => copiedAttachments.push({ from, to, id }),
+  };
+
+  return {
+    guests: new Guests(callbacks, { maxHops }),
+    sessions,
+    logs,
+    linksChanged,
+    delivered,
+    sent,
+    woken,
+    notices,
+    emittedArtifacts,
+    dispatched,
+    copiedAttachments,
+  };
+}
+
+describe("session names and mentions", () => {
+  it("makes a name from the title", () => {
+    assert.equal(sessionName("Attach reconnect"), "attach-reconnect");
+    assert.equal(sessionName("  API Reviewer!  "), "api-reviewer");
+    assert.equal(sessionName("Café über"), "cafe-uber");
+    assert.equal(sessionName("!!!"), "session");
+  });
+
+  it("numbers a title whose name another session has, and never yields a reserved name", () => {
+    const h = makeHarness();
+    assert.equal(h.guests.uniqueTitle("new00001", "Fresh"), "Fresh");
+    assert.equal(h.guests.uniqueTitle("new00001", "reviewer"), "reviewer 2");
+    assert.equal(h.guests.uniqueTitle("c3f901a4", "Reviewer"), "Reviewer");
+    assert.equal(h.guests.uniqueTitle("new00001", "User"), "User 2");
+    h.sessions.set("aaaa0002", {
+      id: "aaaa0002",
+      title: "Reviewer 2",
+      status: "idle",
+      artifacts: new Map(),
+    });
+    assert.equal(h.guests.uniqueTitle("new00001", "Reviewer"), "Reviewer 3");
+    assert.equal(h.guests.nameTakenBy("new00001", "REVIEWER")?.id, "c3f901a4");
+    assert.equal(h.guests.nameTakenBy("c3f901a4", "Reviewer"), undefined);
+  });
+
+  it("parses one or more leading linked mentions and ignores non-leading or unknown ones", () => {
+    const linked = new Set(["reviewer", "frontend"]);
+    assert.deepEqual(parseLeadingMentions("@reviewer Check this", linked), {
+      names: ["reviewer"],
+      rest: "Check this",
+    });
+    assert.deepEqual(parseLeadingMentions("@reviewer @frontend @reviewer Compare", linked), {
+      names: ["reviewer", "frontend"],
+      rest: "Compare",
+    });
+    assert.deepEqual(parseLeadingMentions("@src/app.ts Explain", linked), {
+      names: [],
+      rest: "@src/app.ts Explain",
+    });
+    assert.deepEqual(parseLeadingMentions("Ask @reviewer later", linked), {
+      names: [],
+      rest: "Ask @reviewer later",
+    });
+  });
+});
+
+describe("Guests coordinator", () => {
+  it("invites by id or @name, locks names while in a team, and hydrates skipping deleted sessions", () => {
+    const h = makeHarness();
+    assert.equal(h.guests.invite("8a1bbb12", "8a1bbb12").ok, false);
+    assert.equal(h.guests.invite("8a1bbb12", "11111111").ok, false);
+    assert.equal(h.guests.inTeam("8a1bbb12"), false);
+
+    assert.equal(h.guests.invite("8a1bbb12", "@reviewer").ok, true);
+    assert.equal(h.guests.invite("8a1bbb12", "c3f901a4").ok, false);
+    assert.equal(h.guests.canMessage("8a1bbb12", "c3f901a4"), true);
+    assert.equal(h.guests.canMessage("c3f901a4", "8a1bbb12"), true);
+    assert.equal(h.guests.canMessage("8a1bbb12", "deadbeef"), false);
+    assert.deepEqual(h.logs[0]?.record, {
+      type: "guest_invite",
+      guestSessionId: "c3f901a4",
+      ts: h.logs[0]?.record.ts,
+    });
+    // Both sides refresh: the host lists its guest, the guest lists its host.
+    assert.deepEqual(h.linksChanged, ["8a1bbb12", "c3f901a4"]);
+    assert.equal(h.guests.inTeam("8a1bbb12"), true);
+    assert.equal(h.guests.inTeam("c3f901a4"), true);
+    assert.deepEqual(
+      h.guests.listHosts("c3f901a4").map((m) => m.name),
+      ["coder"],
+    );
+    assert.match(h.notices.at(-1)?.message ?? "", /@coder invited this session .* as @reviewer/);
+
+    assert.equal(h.guests.uninvite("8a1bbb12", "@reviewer").ok, true);
+    assert.equal(h.guests.canMessage("8a1bbb12", "c3f901a4"), false);
+    assert.equal(h.guests.inTeam("c3f901a4"), false);
+    assert.equal(h.logs[1]?.record.type, "guest_uninvite");
+
+    const h2 = makeHarness();
+    h2.guests.hydrate([
+      { id: "8a1bbb12", guests: new Set(["c3f901a4", "99999999"]) },
+      { id: "c3f901a4", guests: new Set() },
+    ]);
+    assert.deepEqual(
+      h2.guests.listGuests("8a1bbb12").map((g) => g.name),
+      ["reviewer"],
+    );
+  });
+
+  it("writes guest_uninvite to host logs when a guest session is deleted", () => {
+    const h = makeHarness();
+    h.guests.invite("8a1bbb12", "c3f901a4");
+    h.logs.length = 0;
+
+    h.guests.removeSession("c3f901a4");
+    assert.equal(h.guests.listGuests("8a1bbb12").length, 0);
+    assert.equal(h.guests.inTeam("8a1bbb12"), false);
+    assert.deepEqual(
+      h.logs.map((l) => [l.sessionId, l.record.type]),
+      [["8a1bbb12", "guest_uninvite"]],
+    );
+  });
+
+  it("routes send_message to='user' without waking the host, by @name when the guest has several hosts", () => {
+    const h = makeHarness(2);
+    h.guests.invite("8a1bbb12", "c3f901a4");
+
+    assert.equal(
+      h.guests.sendAgentMessage("c3f901a4", { to: "user", message: "Looks good." }).isError,
+      undefined,
+    );
+    assert.equal(h.woken.length, 0);
+    assert.equal(h.delivered[0]?.hostId, "8a1bbb12");
+    assert.deepEqual(h.delivered[0]?.item.from, {
+      sessionId: "c3f901a4",
+      name: "@reviewer",
+      agentName: "Antigravity",
+      to: "you",
+    });
+    // The sender's own timeline shows what it sent and where.
+    assert.deepEqual(h.sent[0]?.item.from, {
+      sessionId: "c3f901a4",
+      name: "@reviewer",
+      to: "you in @coder",
+    });
+
+    h.guests.invite("deadbeef", "c3f901a4");
+    const ambiguous = h.guests.sendAgentMessage("c3f901a4", { to: "user", message: "Which?" });
+    assert.equal(ambiguous.isError, true);
+    assert.match(ambiguous.text, /@coder, @frontend.*session_id/);
+
+    const picked = h.guests.sendAgentMessage("c3f901a4", {
+      to: "user",
+      session_id: "@frontend",
+      message: "For frontend.",
+    });
+    assert.equal(picked.isError, undefined);
+    assert.equal(h.delivered[1]?.hostId, "deadbeef");
+  });
+
+  it("addresses linked agents by @name both ways and enforces hop limits until a user prompt", () => {
+    const h = makeHarness(2);
+    h.guests.invite("8a1bbb12", "c3f901a4");
+
+    // Host to guest: wakes the guest, nothing extra in the host timeline.
+    assert.equal(
+      h.guests.sendAgentMessage("8a1bbb12", { to: "@reviewer", message: "Review diff" }).isError,
+      undefined,
+    );
+    assert.equal(h.delivered.length, 0);
+    assert.deepEqual(h.woken[0], {
+      targetId: "c3f901a4",
+      from: { name: "@coder", sessionId: "8a1bbb12" },
+      message: "Review diff",
+      recordInTimeline: true,
+    });
+
+    // Guest to host, by the host's name: shows in the host timeline and wakes the host.
+    assert.equal(
+      h.guests.sendAgentMessage("c3f901a4", { to: "coder", message: "Found 1 bug" }).isError,
+      undefined,
+    );
+    assert.equal(h.delivered[0]?.item.from?.to, "@coder");
+    assert.equal(h.woken[1]?.targetId, "8a1bbb12");
+
+    const blocked = h.guests.sendAgentMessage("8a1bbb12", { to: "@reviewer", message: "Again" });
+    assert.equal(blocked.isError, true);
+    assert.match(blocked.text, /limit/);
+
+    h.guests.resetHops("c3f901a4");
+    assert.equal(
+      h.guests.sendAgentMessage("8a1bbb12", { to: "@reviewer", message: "After reset" }).isError,
+      undefined,
+    );
+
+    const unknown = h.guests.sendAgentMessage("8a1bbb12", { to: "@frontend", message: "Hi" });
+    assert.equal(unknown.isError, true);
+    assert.equal(unknown.text, "No linked agent @frontend. Linked: @reviewer.");
+  });
+
+  it('copies attachments and wraps forwarded guest prompts in <message role="user">', () => {
+    const h = makeHarness();
+    h.guests.invite("8a1bbb12", "c3f901a4");
+
+    const attachments: PromptAttachment[] = [
+      { id: "1111-2222.png", mimeType: "image/png", name: "shot.png", size: 4 },
+    ];
+    h.guests.dispatchUserToGuest("8a1bbb12", ["reviewer"], "Check this", attachments, undefined);
+
+    assert.deepEqual(h.copiedAttachments, [
+      { from: "8a1bbb12", to: "c3f901a4", id: "1111-2222.png" },
+    ]);
+    assert.equal(h.dispatched[0]?.guestId, "c3f901a4");
+    assert.equal(h.dispatched[0]?.displayText, "Check this");
+    assert.equal(
+      h.dispatched[0]?.promptText,
+      '<message from="user" session="8a1bbb12" role="user">\nCheck this\n</message>',
+    );
+  });
+
+  it("emits pre-existing guest artifacts on invite and reports ended guests on dispatch", () => {
+    const h = makeHarness();
+    const reviewer = h.sessions.get("c3f901a4");
+    assert.ok(reviewer);
+    reviewer.artifacts.set("arch", {
+      kind: "diagram",
+      id: "arch",
+      rev: 1,
+      diagnostics: [],
+      updatedAt: 100,
+    });
+
+    assert.equal(h.guests.invite("8a1bbb12", "c3f901a4").ok, true);
+    assert.deepEqual(h.emittedArtifacts, [{ sessionId: "c3f901a4", artifactId: "arch" }]);
+
+    reviewer.status = "ended";
+    const res = h.guests.dispatchUserToGuest(
+      "8a1bbb12",
+      ["reviewer"],
+      "Ping",
+      undefined,
+      undefined,
+    );
+    assert.equal(res.dispatched, 0);
+    const hostNotices = h.notices.filter((n) => n.sessionId === "8a1bbb12");
+    assert.equal(hostNotices.length, 1);
+    assert.equal(hostNotices[0]?.severity, "error");
+    assert.match(hostNotices[0]?.message ?? "", /@reviewer has ended/);
+  });
+});

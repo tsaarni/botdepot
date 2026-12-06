@@ -1,7 +1,7 @@
 /** Slim single-line top bar: sessions drawer toggle with signal dot, session metadata, and controls. */
 import * as stylex from "@stylexjs/stylex";
 import { type KeyboardEvent, memo, useCallback, useLayoutEffect, useRef, useState } from "react";
-import type { SessionData, UsageInfo } from "../../protocol/ws-ui.ts";
+import type { SessionData, TeamMember, UsageInfo } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { ConfirmPopover, type ConfirmRequest } from "../controls/confirm-popover.tsx";
@@ -22,6 +22,7 @@ import {
   when,
 } from "../style/theme.stylex.ts";
 import { LogoMark } from "./logo-mark.tsx";
+import { formatStatus, SessionStatusIcon } from "./session-status-icon.tsx";
 import { StepsButton } from "./steps-button.tsx";
 
 const IS_MAC = typeof navigator !== "undefined" && /mac/i.test(navigator.platform);
@@ -47,7 +48,17 @@ export interface SessionHeaderProps {
   session:
     | Pick<
         SessionData,
-        "id" | "status" | "title" | "agentName" | "command" | "cwd" | "displayCwd" | "usage"
+        | "id"
+        | "status"
+        | "title"
+        | "agentName"
+        | "command"
+        | "cwd"
+        | "displayCwd"
+        | "usage"
+        | "guests"
+        | "hosts"
+        | "name"
       >
     | null
     | undefined;
@@ -73,7 +84,19 @@ function menuTooltip(
 }
 
 /** The session's name; a click turns it into a field. Enter or leaving it saves, Escape cancels. */
-function SessionTitle({ title, onRename }: { title: string; onRename: (title: string) => void }) {
+/**
+ * The session's title, renamed in place on click. `lockedName` is the session's `@name` while it is
+ * in a team chat: the title then cannot change, and a lock icon and tooltip say why.
+ */
+function SessionTitle({
+  title,
+  lockedName,
+  onRename,
+}: {
+  title: string;
+  lockedName?: string;
+  onRename: (title: string) => void;
+}) {
   const [draft, setDraft] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const editing = draft !== null;
@@ -111,6 +134,20 @@ function SessionTitle({ title, onRename }: { title: string; onRename: (title: st
         onBlur={save}
         {...styled("session-title-input", styles.titleInput)}
       />
+    );
+  }
+  if (lockedName) {
+    return (
+      <h1 {...stylex.props(styles.title)}>
+        <span
+          data-ui-spot="session-title"
+          title={`This session is @${lockedName} in a team chat, so its name stays fixed. Remove it from the team to rename it.`}
+          {...styled("session-title", styles.titleLocked)}
+        >
+          {title}
+          <AppIcon name="locked" size={12} />
+        </span>
+      </h1>
     );
   }
   return (
@@ -209,7 +246,13 @@ export const SessionHeader = memo(function SessionHeader({
       <div {...stylex.props(styles.middle)}>
         {session && (
           <>
-            <SessionTitle title={session.title} onRename={onRename} />
+            <SessionTitle
+              title={session.title}
+              lockedName={
+                session.guests?.length || session.hosts?.length ? session.name : undefined
+              }
+              onRename={onRename}
+            />
             <span aria-hidden="true" {...stylex.props(styles.sep, styles.wideOnly)}>
               ·
             </span>
@@ -222,6 +265,18 @@ export const SessionHeader = memo(function SessionHeader({
             <span title={session.cwd} {...stylex.props(styles.metaCwd)}>
               {session.displayCwd}
             </span>
+            {Boolean(session.guests?.length || session.hosts?.length) && (
+              <>
+                <span aria-hidden="true" {...stylex.props(styles.sep, styles.wideOnly)}>
+                  ·
+                </span>
+                <TeamPill
+                  guests={session.guests ?? []}
+                  hosts={session.hosts ?? []}
+                  onOpen={onJumpToSession}
+                />
+              </>
+            )}
           </>
         )}
       </div>
@@ -335,6 +390,43 @@ function HeaderConfirmButton({
       </Button>
       {confirm && <ConfirmPopover request={confirm} onClose={closeConfirm} />}
     </>
+  );
+}
+
+/**
+ * The session's team chat at a glance: the guests it invited (`with @reviewer`) and the chats it
+ * is a guest in (`guest in Coder`). Each name opens that session; a status icon shows while that
+ * agent is not idle, so an ended or stuck member stands out.
+ */
+function TeamPill({
+  guests,
+  hosts,
+  onOpen,
+}: {
+  guests: TeamMember[];
+  hosts: TeamMember[];
+  onOpen: (sessionId: string) => void;
+}) {
+  const member = (m: TeamMember) => (
+    <button
+      key={m.sessionId}
+      type="button"
+      onClick={() => onOpen(m.sessionId)}
+      title={`@${m.name} · ${[m.agentName, formatStatus(m.status)].filter(Boolean).join(" · ")}. Open its session.`}
+      {...stylex.props(styles.teamMember, focus.ring)}
+    >
+      {m.status !== "idle" && <SessionStatusIcon status={m.status} size={12} decorative />}
+      {`@${m.name}`}
+    </button>
+  );
+  return (
+    <span data-ui-spot="team-chat" {...styled("header-guests", styles.team)}>
+      <AppIcon name="team" size={12} />
+      {guests.length > 0 && <span>with</span>}
+      {guests.map(member)}
+      {hosts.length > 0 && <span>{guests.length > 0 ? "· guest of" : "guest of"}</span>}
+      {hosts.map(member)}
+    </span>
   );
 }
 
@@ -477,6 +569,18 @@ const styles = stylex.create({
     minWidth: 0,
   },
   /** Reads as the title; only its color changes on hover. */
+  /** A title fixed by a team chat: plain text with a lock, no rename affordance. */
+  titleLocked: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.xs,
+    maxWidth: "100%",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    color: theme.text,
+    cursor: "default",
+  },
   titleButton: {
     display: "block",
     maxWidth: "100%",
@@ -518,6 +622,39 @@ const styles = stylex.create({
     color: theme.borderStrong,
     fontSize: fontSize.xs,
     flexShrink: 0,
+  },
+  /** A quiet accent pill, so a team chat is noticeable without competing with the title. */
+  team: {
+    display: { default: "inline-flex", [when.smallScreen]: "none" },
+    alignItems: "center",
+    gap: space.xs,
+    flexShrink: 0,
+    paddingBlock: space.xxs,
+    paddingInline: space.sm,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: theme.accentBorder,
+    backgroundColor: theme.accentSurface,
+    color: theme.textBody,
+    fontSize: fontSize.xs,
+    lineHeight: lineHeight.snug,
+    whiteSpace: "nowrap",
+  },
+  /** A team member: opens its session; color-only hover. */
+  teamMember: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.xxs,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: radius.sm,
+    backgroundColor: "transparent",
+    fontFamily: "inherit",
+    fontSize: "inherit",
+    fontWeight: fontWeight.medium,
+    color: { default: theme.accentStrong, ":hover": theme.text },
+    cursor: "pointer",
   },
   metaAgent: {
     color: theme.textMuted,

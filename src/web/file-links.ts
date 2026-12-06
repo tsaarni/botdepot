@@ -4,6 +4,8 @@ export interface FileTarget {
   path: string;
   startLine?: number;
   endLine?: number;
+  /** Session whose host/cwd owns this file (set when opening a file from a guest message). */
+  sessionId?: string;
 }
 
 /**

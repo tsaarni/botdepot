@@ -21,6 +21,10 @@ function chipLabel(ref: PromptReference): string {
   if (ref.kind === "diagram") {
     return `${figureTitle(ref.diagramId)} › ${ref.label}`;
   }
+  if (ref.wholeReply && ref.author) {
+    // The author carries the agent in parentheses for the prompt; the chip needs only the sender.
+    return `${ref.author.replace(/ \(.*\)$/, "")}'s reply`;
+  }
   const singleLine = ref.text.replace(/\s+/g, " ").trim();
   const preview = singleLine.length > 48 ? `${singleLine.slice(0, 48)}…` : singleLine;
   return `“${preview}”`;

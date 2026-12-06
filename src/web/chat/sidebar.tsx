@@ -94,6 +94,14 @@ function deleteGroupPrompt(
   };
 }
 
+/** `with @reviewer` for a host, `guest of @coder` for a guest, both joined for a session that is both. */
+function teamLabel(s: SessionInfo): string {
+  const parts: string[] = [];
+  if (s.guests?.length) parts.push(`with ${s.guests.map((g) => `@${g.name}`).join(", ")}`);
+  if (s.hosts?.length) parts.push(`guest of ${s.hosts.map((h) => `@${h.name}`).join(", ")}`);
+  return parts.join(" · ");
+}
+
 export const Sidebar = memo(function Sidebar({
   sessions,
   selectedId,
@@ -256,10 +264,23 @@ export const Sidebar = memo(function Sidebar({
             >
               {s.title}
             </span>
-            {sort === "recent" && (
-              <span {...stylex.props(styles.meta)}>
-                {splitDirectory(s.displayCwd).name}
-                {remoteHost(s, homeHost) ? ` · ${s.hostname}` : ""}
+            {(sort === "recent" || teamLabel(s)) && (
+              <span {...stylex.props(styles.meta, Boolean(teamLabel(s)) && styles.metaTeam)}>
+                {sort === "recent" && (
+                  <span {...stylex.props(styles.metaPlace)}>
+                    {splitDirectory(s.displayCwd).name}
+                    {remoteHost(s, homeHost) ? ` · ${s.hostname}` : ""}
+                  </span>
+                )}
+                {sort === "recent" && teamLabel(s) && (
+                  <span {...stylex.props(styles.metaSep)}>{" · "}</span>
+                )}
+                {teamLabel(s) && (
+                  <span title={teamLabel(s)} {...stylex.props(styles.team)}>
+                    <AppIcon name="team" size={12} />
+                    <span {...stylex.props(styles.teamText)}>{teamLabel(s)}</span>
+                  </span>
+                )}
               </span>
             )}
           </span>
@@ -743,6 +764,39 @@ const styles = stylex.create({
   titleStrong: {
     color: theme.text,
     fontWeight: fontWeight.semibold,
+  },
+  /**
+   * A metadata line with a team chat: a row where the directory gives way first (when the row's
+   * actions appear on hover), so the team label stays readable.
+   */
+  metaTeam: {
+    display: "flex",
+    alignItems: "center",
+    minWidth: 0,
+  },
+  metaPlace: {
+    flexShrink: 1000,
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "pre",
+  },
+  metaSep: {
+    flexShrink: 0,
+    whiteSpace: "pre",
+  },
+  /** A session's team chat in its metadata line, in the accent so linked sessions stand out. */
+  team: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.xxs,
+    minWidth: 0,
+    color: theme.accentStrong,
+  },
+  teamText: {
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
   },
   meta: {
     overflow: "hidden",

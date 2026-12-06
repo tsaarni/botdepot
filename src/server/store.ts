@@ -13,6 +13,7 @@ import type { ServerConfig } from "../protocol/server-config.ts";
 import type { ClientOs } from "../protocol/ws-agent.ts";
 import type {
   AgentFeatures,
+  AgentMessageFrom,
   ArtifactEntry,
   NoticeSeverity,
   PromptAttachment,
@@ -25,6 +26,7 @@ import type {
 } from "../protocol/ws-ui.ts";
 import { configDir, serverConfigPath, sessionsDir } from "../shared/paths.ts";
 import type { ForkPoint, RewindPoint } from "./agent-adapter.ts";
+import { sessionName } from "./session-name.ts";
 
 export { configDir, serverConfigPath, sessionsDir };
 
@@ -61,9 +63,18 @@ export type SessionLogRecord =
       ts: number;
       steered?: SteerStatus | true;
       steerNote?: string;
+      toGuests?: string[];
+      fromSession?: { sessionId: string; title: string };
     }
   | { type: "agent_thought"; id: string; text: string; ts: number }
-  | { type: "agent_message"; id: string; text: string; ts: number; completedAt?: number }
+  | {
+      type: "agent_message";
+      id: string;
+      text: string;
+      ts: number;
+      completedAt?: number;
+      from?: AgentMessageFrom;
+    }
   | { type: "tool_call"; id: string; toolCall: ToolCallState; ts: number }
   | { type: "notice"; id: string; severity: NoticeSeverity; message: string; ts: number }
   /** `/clear`: replay drops every earlier timeline item and the usage. */
@@ -79,7 +90,11 @@ export type SessionLogRecord =
   /** The ACP session id, written when it starts and after `/clear`. */
   | { type: "acp_session"; acpSessionId: string; ts: number }
   /** Current config option values, written when they change, to restore them on continue. */
-  | { type: "config"; values: Record<string, string>; ts: number };
+  | { type: "config"; values: Record<string, string>; ts: number }
+  /** A guest session linked into this session. */
+  | { type: "guest_invite"; guestSessionId: string; ts: number }
+  /** A guest link removed from this session. */
+  | { type: "guest_uninvite"; guestSessionId: string; ts: number };
 
 /**
  * Where a copied session's first agent forks from: `point` as known at copy time, refined on attach
@@ -107,6 +122,8 @@ export interface ArchivedSession {
   forkSource?: ForkSource;
   /** Where the agent can rewind to, by the id of the prompt it comes just before. */
   rewindPoints: Map<string, RewindPoint>;
+  /** Ids of the guest sessions invited into this session. */
+  guests: Set<string>;
 }
 
 export function writeServerConfig(config: ServerConfig): string {
@@ -261,6 +278,7 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
   let acpSessionId: string | undefined;
   let configValues: Record<string, string> = {};
   const rewindPoints = new Map<string, RewindPoint>();
+  const guests = new Set<string>();
   let header: Extract<SessionLogRecord, { type: "session" }> | null = null;
   let title: string | undefined;
   let titleByUser = false;
@@ -309,6 +327,8 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
           timestamp: prev?.timestamp ?? rec.ts,
           ...(steered ? { steered } : {}),
           ...(rec.steerNote ? { steerNote: rec.steerNote } : {}),
+          ...(rec.toGuests?.length ? { toGuests: rec.toGuests } : {}),
+          ...(rec.fromSession ? { fromSession: rec.fromSession } : {}),
         });
         break;
       }
@@ -327,6 +347,7 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
           text: rec.text,
           timestamp: rec.ts,
           ...(rec.completedAt !== undefined ? { completedAt: rec.completedAt } : {}),
+          ...(rec.from ? { from: rec.from } : {}),
         });
         break;
       case "tool_call":
@@ -380,6 +401,12 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
       case "config":
         configValues = rec.values;
         break;
+      case "guest_invite":
+        guests.add(rec.guestSessionId);
+        break;
+      case "guest_uninvite":
+        guests.delete(rec.guestSessionId);
+        break;
       case "notice":
         itemsById.set(rec.id, {
           kind: "notice",
@@ -401,9 +428,11 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
     }
   }
 
+  const sessionTitle = title ?? header.title ?? (path.basename(header.cwd) || header.cwd);
   const data: SessionData = {
     id: header.id,
-    title: title ?? header.title ?? (path.basename(header.cwd) || header.cwd),
+    title: sessionTitle,
+    name: sessionName(sessionTitle),
     cwd: header.cwd,
     command: header.command,
     args: header.args,
@@ -438,6 +467,7 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
     copiedFrom: header.copiedFrom,
     forkSource,
     rewindPoints,
+    guests,
   };
 }
 

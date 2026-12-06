@@ -17,11 +17,13 @@ import type {
   ResumeRequest,
 } from "../protocol/ws-agent.ts";
 import type {
+  ArtifactEntry,
   ArtifactFile,
   ArtifactKind,
   ConnectInfo,
   LaunchAgent,
   ServerToUiMessage,
+  SessionInfo,
   UiToServerMessage,
 } from "../protocol/ws-ui.ts";
 import { HostFsError, tildePath } from "../shared/host-fs.ts";
@@ -36,6 +38,8 @@ import { AgentPreferences } from "./agent-preferences.ts";
 import { type AppConfig, defaultConfig, loadConfig } from "./config.ts";
 import { copyTitle } from "./copy-title.ts";
 import { loadSessionFileView, loadSessionRawFile } from "./files.ts";
+import { sessionGuestCallbacks } from "./guest-callbacks.ts";
+import { Guests } from "./guests.ts";
 import type { ManualRuntimeContext } from "./guides.ts";
 import { computeHighlightedDiff } from "./highlight.ts";
 import { resolveHomePath } from "./home-path.ts";
@@ -55,12 +59,13 @@ import {
   readArtifactData,
   readAttachment,
   replaySessionLog,
+  sessionDir,
   sessionLogPath,
   writeArtifact,
   writeArtifactData,
   writeAttachment,
 } from "./store.ts";
-import { BOTDEPOT_TOOLS, describeTools, executeTool } from "./tools.ts";
+import { BOTDEPOT_TOOLS, describeTools, executeTool, type ToolContext } from "./tools.ts";
 
 interface UiClientState {
   subscribedSessionId: string | null;
@@ -91,6 +96,7 @@ export class Server {
   private baseUrl = "https://127.0.0.1:5173";
   private listenHost = "127.0.0.1";
   private readonly sessions = new Map<string, Session>();
+  private readonly guests: Guests;
   private readonly agentPreferences = new AgentPreferences();
   private readonly uiClients = new Map<WebSocket, UiClientState>();
   private readonly agentWss = new WebSocketServer({ noServer: true });
@@ -102,11 +108,19 @@ export class Server {
     this.startConfig = config;
     this.config = config;
     this.launchAgents = resolveAgentCommands(config.agents);
+    this.guests = new Guests(
+      sessionGuestCallbacks(this.sessions, (sessionId, artifact) =>
+        this.broadcast({ type: "artifact.upsert", sessionId, artifact }),
+      ),
+    );
 
-    for (const data of loadArchivedSessions()) {
-      const session = Session.fromArchived(data, (msg) => this.broadcast(msg));
+    const archived = loadArchivedSessions();
+    for (const data of archived) {
+      const session = Session.fromArchived(data, (msg) => this.broadcast(msg), this.guests);
       this.sessions.set(session.id, session);
     }
+    assertUniqueNames([...this.sessions.values()].map((s) => s.info()));
+    this.guests.hydrate(archived.map((a) => ({ id: a.data.id, guests: a.guests })));
 
     this.agentWss.on("connection", (ws, req) => this.handleAgentConnection(ws, req));
     this.hostWss.on("connection", (ws, req) => this.handleHostConnection(ws, req));
@@ -453,7 +467,7 @@ export class Server {
       const rawSessionId = req.headers["x-botdepot-session"];
       const sessionId = typeof rawSessionId === "string" ? rawSessionId.trim() : "";
       const session = sessionId ? this.sessions.get(sessionId) : undefined;
-      await handleMcpHttpRequest(session, req, res, body, this.manualContext(session));
+      await handleMcpHttpRequest(this.buildToolContext(session), req, res, body);
       return true;
     }
 
@@ -481,11 +495,7 @@ export class Server {
       const rawSessionId = req.headers["x-botdepot-session"];
       const sessionId = typeof rawSessionId === "string" ? rawSessionId.trim() : "";
       const session = sessionId ? this.sessions.get(sessionId) : undefined;
-      const result = await executeTool(
-        name,
-        { session, manualContext: this.manualContext(session) },
-        parsedBody.value,
-      );
+      const result = await executeTool(name, this.buildToolContext(session), parsedBody.value);
       if (!result) {
         sendJson(res, 404, {
           error: `Unknown tool: ${name}`,
@@ -690,6 +700,7 @@ export class Server {
       agentPreferences: this.agentPreferences,
       emit: (m) => this.broadcast(m),
       getMcpServers: (id) => this.buildMcpServers(id),
+      guests: this.guests,
       continueFrom,
     });
     const source =
@@ -704,6 +715,19 @@ export class Server {
       env: { ...resolveLaunchEnv(agent, cwd), BOTDEPOT_SESSION_ID: sessionId },
     });
     return sessionId;
+  }
+
+  /** Build the tool execution context shared by `/api/mcp` and `/api/tools/:name`. */
+  private buildToolContext(session?: Session): ToolContext {
+    return {
+      session,
+      manualContext: this.manualContext(session),
+      ...(session
+        ? {
+            sendMessage: (input) => this.guests.sendAgentMessage(session.id, input),
+          }
+        : {}),
+    };
   }
 
   /** Build non-secret server and session facts appended to the `manual` guide. */
@@ -799,6 +823,7 @@ export class Server {
         agentPreferences: this.agentPreferences,
         emit: (msg) => this.broadcast(msg),
         getMcpServers: (id) => this.buildMcpServers(id, hello.hostCommand, hello.hostArgs),
+        guests: this.guests,
         continueFrom: previous,
       });
       const source = previous && this.sessions.get(previous.info().copiedFrom?.sessionId ?? "");
@@ -844,7 +869,8 @@ export class Server {
     if (!source || !info?.features?.canFork || info.awaitingAgent) return;
     const copyId = randomBytes(4).toString("hex");
     const titles = new Set([...this.sessions.values()].map((s) => s.info().title));
-    const copy = source.copyLog(copyId, copyTitle(source.info().title, titles));
+    const title = this.guests.uniqueTitle(copyId, copyTitle(source.info().title, titles));
+    const copy = source.copyLog(copyId, title);
     for (const record of copy.records) {
       appendSessionLog(copyId, record);
       if (record.type === "user_message" && record.attachments) {
@@ -858,7 +884,7 @@ export class Server {
     }
     const archived = replaySessionLog(readFileSync(sessionLogPath(copyId), "utf8"));
     if (!archived) return;
-    const session = Session.fromArchived(archived, (msg) => this.broadcast(msg));
+    const session = Session.fromArchived(archived, (msg) => this.broadcast(msg), this.guests);
     this.sessions.set(copyId, session);
     this.broadcast({ type: "session.info", session: session.info() });
   }
@@ -920,7 +946,12 @@ export class Server {
             }
             void session.ensureCompiledBlocks().then(() => {
               if (state.subscribedSessionId === session.id) {
-                this.send(ws, { type: "session.data", session: session.data() });
+                const data = session.data();
+                const guestArtifacts = this.collectGuestArtifacts(session.id, data.items);
+                this.send(ws, {
+                  type: "session.data",
+                  session: guestArtifacts ? { ...data, guestArtifacts } : data,
+                });
               }
             });
           }
@@ -1024,6 +1055,7 @@ export class Server {
       const session = this.sessions.get(sessionId);
       if (!session) continue;
       changed = true;
+      this.guests.removeSession(sessionId);
       this.sessions.delete(sessionId);
       session.dispose();
       try {
@@ -1046,6 +1078,7 @@ export class Server {
     for (const [id, session] of this.sessions) {
       const status = session.info().status;
       if (status !== "ended" && status !== "error") continue;
+      this.guests.removeSession(id);
       this.sessions.delete(id);
       session.dispose();
       try {
@@ -1071,13 +1104,59 @@ export class Server {
       .sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
-  private broadcast(msg: ServerToUiMessage): void {
+  private collectGuestArtifacts(
+    hostSessionId: string,
+    items: ReturnType<Session["data"]>["items"],
+  ): Record<string, ArtifactEntry[]> | undefined {
+    const foreignIds = new Set<string>(this.guests.guestIdsOf(hostSessionId));
+    for (const item of items) {
+      if (item.kind === "agent_message" && item.from && item.from.sessionId !== hostSessionId) {
+        foreignIds.add(item.from.sessionId);
+      }
+    }
+    const result: Record<string, ArtifactEntry[]> = {};
+    let count = 0;
+    for (const sid of foreignIds) {
+      const s = this.sessions.get(sid);
+      if (!s) continue;
+      const list = s.listArtifacts();
+      if (list.length > 0) {
+        result[sid] = list;
+        count++;
+      }
+    }
+    return count > 0 ? result : undefined;
+  }
+
+  private broadcast(msg: ServerToUiMessage, skipGuestHostSync = false): void {
     const payload = JSON.stringify(msg);
     const targetSessionId = "sessionId" in msg ? msg.sessionId : null;
+    const artifactHosts =
+      msg.type === "artifact.upsert" ? new Set(this.guests.hostsOf(msg.sessionId)) : null;
+
     for (const [ws, state] of this.uiClients) {
       if (ws.readyState !== ws.OPEN) continue;
-      if (targetSessionId && state.subscribedSessionId !== targetSessionId) continue;
+      if (
+        targetSessionId &&
+        state.subscribedSessionId !== targetSessionId &&
+        !(
+          artifactHosts &&
+          state.subscribedSessionId &&
+          artifactHosts.has(state.subscribedSessionId)
+        )
+      ) {
+        continue;
+      }
       ws.send(payload);
+    }
+
+    // Linked sessions show each other's title and status, so refresh them along with this one.
+    if (msg.type === "session.info" && !skipGuestHostSync) {
+      const id = msg.session.id;
+      for (const linkedId of new Set([...this.guests.hostsOf(id), ...this.guests.guestIdsOf(id)])) {
+        const linked = this.sessions.get(linkedId);
+        if (linked) this.broadcast({ type: "session.info", session: linked.info() }, true);
+      }
     }
   }
 
@@ -1284,4 +1363,21 @@ function isAllowedRawBrowserRequest(req: IncomingMessage, listenHost: string): b
     isAllowedOriginFor(req, listenHost) &&
     isAllowedSecFetchSite(req, true)
   );
+}
+
+/**
+ * Throws when two saved sessions share a name. BotDepot never creates such sessions, so their data
+ * is invalid; the message says which session directory to delete.
+ */
+function assertUniqueNames(sessions: SessionInfo[]): void {
+  const byName = new Map<string, SessionInfo>();
+  for (const session of sessions) {
+    const other = byName.get(session.name);
+    if (other) {
+      throw new Error(
+        `Sessions "${other.title}" (${other.id}) and "${session.title}" (${session.id}) are both named @${session.name}, but session names must be unique. Delete one of them, for example: rm -rf ${sessionDir(session.id)}`,
+      );
+    }
+    byName.set(session.name, session);
+  }
 }
