@@ -56,7 +56,7 @@ Replies render as GitHub Flavored Markdown plus the MDX components below. Keep g
 
 ## Links
 
-- File links such as `[timeline.tsx](src/web/chat/timeline.tsx#L38-L55)` or `[DESIGN.md](file:///abs/path/DESIGN.md)` open the file viewer at that line.
+- File links such as `[timeline.tsx](src/web/chat/timeline.tsx#L38-L55)` or `[README.md](file:///abs/path/README.md)` open the file viewer at that line.
 - `[Auth flow](#auth-flow)` jumps to an earlier heading by its lowercase dash-separated slug; with duplicates, the most recent one above wins.
 - `[Request flow](#request-flow)` jumps to a submitted diagram, and `[Auth Service](#request-flow--auth-service)` to an element in it, with a brief highlight.
 - `[the Dock](#ui:dock)` outlines a UI landmark on hover and flashes it on click; guide `manual` lists the spot IDs.

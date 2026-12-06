@@ -17,7 +17,7 @@ export interface AgentCommand {
 
 type BuiltinAgent = Omit<AgentCommand, "id">;
 
-/** Defaults for the agents listed in docs/DESIGN.md "Agent compatibility", by `agents.<id>` key. */
+/** Defaults for the built-in agents, by `agents.<id>` key. */
 export const builtinAgents: Record<string, BuiltinAgent> = {
   claude: {
     name: "Claude Code",

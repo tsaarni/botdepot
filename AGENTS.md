@@ -6,17 +6,16 @@ Rules for agents working on this project.
 
 | Question | Read |
 |---|---|
-| Why is it built this way and what is planned next? | [DESIGN.md](docs/DESIGN.md) |
 | How do I build, typecheck, and run it? | [package.json](package.json) |
 | What diagram, MDX, and user-manual guides do connected agents read? | `src/server/guides/<topic>.md` (loaded by [src/server/guides.ts](src/server/guides.ts)) |
 | What prompts does BotDepot send to agents? | `src/server/prompts/<name>.md` (rendered by [src/server/prompts.ts](src/server/prompts.ts)) |
 | What does each target agent support over ACP (sessions, commands, steering, extensions)? | `docs/acp-capabilities-<agent>.md` (agy, Kiro, Claude Code, Pi) |
 
-Follow `docs/DESIGN.md` when changing the server, ACP adapter, CLI, or web app. When a change settles a design question, update `docs/DESIGN.md` in the same change. When a change affects what connected agents write or submit, update the guide in `src/server/guides/` and the agent instructions in `src/server/prompts/instructions.md` too. When a change adds or alters user-facing UI features, shortcuts, or settings that users are likely to ask about, update the matching `manual*.md` guide (and `src/shared/ui-spots.ts` if landmarks change)—skip minor visual or internal tweaks. Guides describe operations (submit a diagram, read a guide) without naming MCP tools or the `botdepot` commands agents run; only the instructions name them, for the configured `tools` channel. The `manual*.md` guides may name commands users run themselves, such as `botdepot attach`.
+When a change affects what connected agents write or submit, update the guide in `src/server/guides/` and the agent instructions in `src/server/prompts/instructions.md` too. When a change adds or alters user-facing UI features, shortcuts, or settings that users are likely to ask about, update the matching `manual*.md` guide (and `src/shared/ui-spots.ts` if landmarks change)—skip minor visual or internal tweaks. Guides describe operations (submit a diagram, read a guide) without naming MCP tools or the `botdepot` commands agents run; only the instructions name them, for the configured `tools` channel. The `manual*.md` guides may name commands users run themselves, such as `botdepot attach`.
 
 ## Engineering
 
-- **No backwards compatibility.** Change any internal API, message shape, or component boundary when a better design appears; update every caller and `docs/DESIGN.md` in the same change.
+- **No backwards compatibility.** Change any internal API, message shape, or component boundary when a better design appears; update every caller in the same change.
 - **One way to do each thing.** Prefer a single clear path over options and aliases.
 - **Weigh each test's cost before adding it.** Every test runs after every task, so its time is paid again and again. Add a test only when it guards behavior likely to break again and costly to miss. Corner cases and one-off fixes do not earn one by default. Prefer a fast unit test on pure logic. Add a browser test only for a core end-to-end flow that no unit test can cover. Extend an existing flow instead of starting a new session, and never wait on slow streaming or a fixed time. Keep the whole browser suite well under 30 seconds.
 - **Verify before work is done.** `pnpm verify` (`biome check . && tsc --noEmit`), `pnpm test` (`pnpm test:unit && pnpm test:browser`), and `pnpm build` must pass. Use `pnpm format` to auto-format with Biome.

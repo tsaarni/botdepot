@@ -88,12 +88,12 @@ test("streams mock replies, folds work trace, and handles permissions", async ({
     await expect(page.getByText("+1", { exact: true })).toBeVisible();
     await expect(page.getByText("-1", { exact: true })).toBeVisible();
 
-    // Click the prose link to DESIGN.md to open the right-side FileDrawer.
-    await page.getByRole("link", { name: "DESIGN.md" }).click();
-    const drawer = page.getByRole("complementary", { name: /File viewer: docs\/DESIGN\.md/i });
+    // Click the prose link to AGENTS.md to open the right-side FileDrawer.
+    await page.getByRole("link", { name: "AGENTS.md" }).click();
+    const drawer = page.getByRole("complementary", { name: /File viewer: AGENTS\.md/i });
     await expect(drawer).toBeVisible();
     await drawer.getByRole("button", { name: "Preview" }).click();
-    await expect(drawer.getByRole("heading", { name: "BotDepot Design" })).toBeVisible();
+    await expect(drawer.getByRole("heading", { name: "AGENTS.md" })).toBeVisible();
 
     // Expand to full view, verify Escape restores split view, then close.
     await drawer.getByRole("button", { name: "Expand file viewer" }).click();

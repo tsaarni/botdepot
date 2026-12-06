@@ -298,7 +298,7 @@ export function planTurn(text: string, turn: number, speed: MockSpeed): MockStep
           type: "message",
           text:
             "### File & Diff Demo\n\n" +
-            "See [DESIGN.md](docs/DESIGN.md#L1-L5) for architecture notes.\n\n" +
+            "See [AGENTS.md](AGENTS.md#L1-L5) for project rules.\n\n" +
             '<Excerpt path="package.json" lines="1-5" highlight="2" caption="Package header" />\n',
         },
       ];
@@ -352,7 +352,7 @@ function echo(prompt: string, turn: number, speed: MockSpeed): MockStep[] {
         title: "Inspect workspace",
         kind: "read",
         status: "completed",
-        rawInput: { path: "docs/DESIGN.md" },
+        rawInput: { path: "AGENTS.md" },
         rawOutput: { lines: 260, status: "ok" },
       },
     },
@@ -397,11 +397,11 @@ function toolCall(i: number, n: number): MockToolCall {
       };
     case 2:
       return {
-        title: "Read docs/DESIGN.md",
+        title: "Read AGENTS.md",
         kind: "read",
         status: "completed",
-        rawInput: { path: "docs/DESIGN.md" },
-        locations: [{ path: "docs/DESIGN.md", line: 1 }],
+        rawInput: { path: "AGENTS.md" },
+        locations: [{ path: "AGENTS.md", line: 1 }],
       };
     case 3:
       return {
