@@ -794,6 +794,7 @@ describe("Session continue", () => {
       assert.deepEqual(set, ["model=pro"]);
       const items = session.data().items;
       assert.equal(items[0].kind, "user_message");
+      assert.deepEqual(session.data().promptHistory, ["before restart"]);
       const last = items[items.length - 1];
       assert.equal(
         last.kind === "notice" && last.message,

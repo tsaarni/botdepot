@@ -28,7 +28,6 @@ import {
   fetchSessionFile,
 } from "./file-viewer-context.tsx";
 import { matchingAgent } from "./matching-agent.ts";
-import { promptHistory } from "./prompt-history.ts";
 import { jumpToReferenceInTimeline, PromptReferenceContext } from "./prompt-reference-context.tsx";
 import { mergeReferences } from "./prompt-references.ts";
 import { isSessionUnread, useSeenSessions } from "./seen-sessions.ts";
@@ -143,15 +142,9 @@ export function App() {
     terminateSession,
   } = useSessions(selectedId);
 
-  const activeItems = active?.items;
   const sessionsRef = useRef(sessions);
   sessionsRef.current = sessions;
   const getSessions = useCallback(() => sessionsRef.current, []);
-  const historyRef = useRef<string[]>([]);
-  const history = useMemo(() => {
-    historyRef.current = promptHistory(activeItems ?? [], historyRef.current);
-    return historyRef.current;
-  }, [activeItems]);
 
   const activeInfo = sessions.find((s) => s.id === effectiveSessionId);
   const activeLaunchAgent = activeInfo ? matchingAgent(launchAgents, activeInfo) : undefined;
@@ -568,7 +561,7 @@ export function App() {
                             displayCwd={active.displayCwd}
                             hostname={active.hostname}
                             queuedPrompts={active.queuedPrompts}
-                            history={history}
+                            history={active.promptHistory}
                             canSteer={active.features?.canSteer ?? false}
                             acceptedAttachmentTypes={
                               active.features?.acceptedAttachmentTypes ?? EMPTY_TYPES

@@ -26,6 +26,7 @@ import type {
 } from "../protocol/ws-ui.ts";
 import { configDir, serverConfigPath, sessionsDir } from "../shared/paths.ts";
 import type { ForkPoint, RewindPoint } from "./agent-adapter.ts";
+import { PROMPT_HISTORY_LIMIT, withPrompt } from "./prompt-history.ts";
 import { sessionName } from "./session-name.ts";
 
 export { configDir, serverConfigPath, sessionsDir };
@@ -286,6 +287,9 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
   let usage: UsageInfo | undefined;
   let updatedAt = 0;
   const itemsById = new Map<string, TimelineItem>();
+  // Prompts before a `clear` or `rewind` stay in the history; a prompt's later records update it.
+  const promptIds = new Set<string>();
+  let promptHistory: string[] = [];
 
   for (const line of raw.split("\n")) {
     const trimmed = line.trim();
@@ -316,6 +320,10 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
         usage = rec.usage;
         break;
       case "user_message": {
+        if (!promptIds.has(rec.id) && !rec.fromSession) {
+          promptIds.add(rec.id);
+          promptHistory = withPrompt(promptHistory, rec.text);
+        }
         const prev = itemsById.get(rec.id);
         const steered: SteerStatus | undefined = rec.steered === true ? "delivered" : rec.steered;
         itemsById.set(rec.id, {
@@ -456,6 +464,7 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
     permissionRequests: [],
     elicitationRequests: [],
     plans: [],
+    promptHistory: promptHistory.slice(-PROMPT_HISTORY_LIMIT),
     usage,
   };
   return {

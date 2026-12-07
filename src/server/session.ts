@@ -61,6 +61,7 @@ import { compileMarkdownBlocks } from "./mdx.ts";
 import { diagramPictureFile } from "./picture.ts";
 import { type PictureFile, pictureFormatOf } from "./picture-file.ts";
 import { ProcessAgentTransport, type ProcessExit, type ProcessSpec } from "./process-transport.ts";
+import { withPrompt } from "./prompt-history.ts";
 import { formatAgentMessage, formatPromptWithReferences } from "./prompt-references.ts";
 import { agentInstructions, groupChatIntro } from "./prompts.ts";
 import { ResumableAgentTransport } from "./resumable-ws.ts";
@@ -258,6 +259,7 @@ export class Session {
   private readonly config: AppConfig;
   private readonly agentPreferences?: AgentPreferences;
   private toolCalls = new Map<string, ToolCallState>();
+  private promptHistory: string[] = [];
   private dirtyToolCalls = new Set<string>();
   private artifacts = new Map<string, ArtifactEntry>();
   private blockCache = new Map<string, CompiledBlock>();
@@ -304,6 +306,7 @@ export class Session {
     }
     if (prev) {
       this.items = prev.items;
+      this.promptHistory = prev.promptHistory;
       this.artifacts = prev.artifacts;
       this.usage = prev.usage;
       this.acpSessionId = prev.acpSessionId;
@@ -353,6 +356,7 @@ export class Session {
     s.configOptions = data.configOptions;
     s.availableCommands = data.availableCommands;
     s.usage = data.usage;
+    s.promptHistory = data.promptHistory;
     s.acpSessionId = archived.acpSessionId;
     s.configValues = archived.configValues;
     s.rewindPoints = archived.rewindPoints;
@@ -493,6 +497,7 @@ export class Session {
       permissionRequests: this.listPermissionRequests(),
       elicitationRequests: this.listElicitationRequests(),
       plans: this.listPlans(),
+      promptHistory: this.promptHistory,
     };
   }
 
@@ -2266,6 +2271,13 @@ export class Session {
       this.items.push(item);
     }
     this.updatedAt = Date.now();
+    if (item.kind === "user_message" && !item.fromSession) {
+      const history = withPrompt(this.promptHistory, item.text);
+      if (history !== this.promptHistory) {
+        this.promptHistory = history;
+        this.emitPatch({ promptHistory: history });
+      }
+    }
     this.emit({
       type: "timeline.upsert",
       sessionId: this.id,

@@ -122,3 +122,29 @@ describe("replaySessionLog group chat records", () => {
     );
   });
 });
+
+describe("replaySessionLog prompt history", () => {
+  it("keeps prompts across /clear and rewind, once each, without other sessions' prompts", () => {
+    const raw = toJsonl([
+      BASE_SESSION,
+      { type: "user_message", id: "u1", text: "First", ts: 1100 },
+      { type: "clear", ts: 1200 },
+      { type: "user_message", id: "u2", text: "Steered", ts: 1300 },
+      { type: "user_message", id: "u2", text: "Steered", steered: "delivered", ts: 1310 },
+      {
+        type: "user_message",
+        id: "u3",
+        text: "From the host",
+        fromSession: { sessionId: "c3f901a4", title: "Host" },
+        ts: 1400,
+      },
+      { type: "user_message", id: "u4", text: "Steered", ts: 1500 },
+      { type: "user_message", id: "u6", text: "", ts: 1550 },
+      { type: "user_message", id: "u5", text: "Rewound", ts: 1600 },
+      { type: "rewind", itemId: "u5", ts: 1700 },
+    ]);
+    const replayed = replaySessionLog(raw);
+    assert.ok(replayed);
+    assert.deepEqual(replayed.data.promptHistory, ["First", "Steered", "Rewound"]);
+  });
+});

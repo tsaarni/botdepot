@@ -495,6 +495,8 @@ export interface SessionLiveState {
   permissionRequests: PermissionRequest[];
   elicitationRequests: ElicitationRequest[];
   plans: Plan[];
+  /** The prompts sent in this session, oldest first, kept across `/clear` and rewind for ↑ recall. */
+  promptHistory: string[];
 }
 
 export interface SessionData extends SessionInfo, SessionLiveState {
