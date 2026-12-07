@@ -12,7 +12,7 @@ import type {
   TeamMember,
   TimelineItem,
 } from "../protocol/ws-ui.ts";
-import { formatGuestUserPrompt } from "./prompt-references.ts";
+import { formatGuestUserPrompt, formatMessage } from "./prompt-references.ts";
 import { sessionName } from "./session-name.ts";
 import { copyAttachment as defaultCopyAttachment, type SessionLogRecord } from "./store.ts";
 import type { ToolResult } from "./tools.ts";
@@ -39,9 +39,19 @@ export interface GuestHostCallbacks {
   listSessions(): Iterable<GuestSessionRef>;
   appendLog(sessionId: string, record: SessionLogRecord): void;
   onLinksChanged(sessionId: string): void;
+  /** Show a guest's message that wakes the host agent in the host timeline. */
   deliverGuestMessage(
     hostSessionId: string,
     item: Extract<TimelineItem, { kind: "agent_message" }>,
+  ): void;
+  /**
+   * Show a guest's note to the user in the host timeline without waking the host agent, and keep
+   * `context` (the note as a `<message ... to="user">`) for the host agent's next prompt.
+   */
+  deliverGuestNote(
+    hostSessionId: string,
+    item: Extract<TimelineItem, { kind: "agent_message" }>,
+    context: string,
   ): void;
   /** Show a message the sender's agent sent in the sender's own timeline. */
   recordSentMessage(
@@ -50,7 +60,7 @@ export interface GuestHostCallbacks {
   ): void;
   wakeAgent(
     targetSessionId: string,
-    from: { name: string; sessionId: string },
+    from: { name: string; sessionId: string; agentName?: string },
     message: string,
     recordInTimeline?: boolean,
   ): void;
@@ -446,14 +456,19 @@ export class Guests {
     if (!host) return { isError: true, text: `Session "${hostId}" is no longer available.` };
 
     const now = Date.now();
-    this.callbacks.deliverGuestMessage(hostId, {
-      kind: "agent_message",
-      id: randomUUID(),
-      text: message,
-      timestamp: now,
-      completedAt: now,
-      from: this.from(caller, "you"),
-    });
+    const sender = `@${sessionName(caller.title)}`;
+    this.callbacks.deliverGuestNote(
+      hostId,
+      {
+        kind: "agent_message",
+        id: randomUUID(),
+        text: message,
+        timestamp: now,
+        completedAt: now,
+        from: this.from(caller, "you"),
+      },
+      formatMessage(sender, caller.id, "agent", message, "user"),
+    );
     this.recordSent(caller, `you in @${sessionName(host.title)}`, message);
     return { text: `Sent message to the user in @${sessionName(host.title)}.` };
   }
@@ -482,7 +497,11 @@ export class Guests {
     if (!policy.ok) return { isError: true, text: policy.error };
     this.hopsByHost.set(hostId, (this.hopsByHost.get(hostId) ?? 0) + 1);
 
-    const sender = { name: `@${sessionName(caller.title)}`, sessionId: caller.id };
+    const sender = {
+      name: `@${sessionName(caller.title)}`,
+      sessionId: caller.id,
+      ...(caller.agentName ? { agentName: caller.agentName } : {}),
+    };
     if (toHost) {
       // The host timeline shows the guest's message, which opens the host agent's turn.
       const now = Date.now();
@@ -519,7 +538,7 @@ export class Guests {
       text: message,
       timestamp: now,
       completedAt: now,
-      from: { sessionId: caller.id, name: `@${sessionName(caller.title)}`, to },
+      from: this.from(caller, to),
     });
   }
 

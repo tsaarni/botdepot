@@ -353,3 +353,40 @@ describe("group chat lifecycle", () => {
     });
   }
 });
+
+describe("team context", () => {
+  it("gives the host agent the @guest exchange it was not sent, on its next prompt", () =>
+    withStateDir(async () => {
+      const t = await team();
+      const host = t.session(HOST) as Session;
+      const idle = () => internals(host).handleTurnState("idle");
+
+      await host.sendPrompt("@reviewer Check the backoff.");
+      assert.equal(t.prompts(HOST).length, 0);
+      assert.equal(t.prompts(GUEST).length, 1);
+      t.guests.sendAgentMessage(GUEST, { to: "user", message: "Backoff never resets." });
+      assert.equal(t.prompts(HOST).length, 0);
+
+      // A slash command must reach the agent as typed.
+      await host.sendPrompt("/usage");
+      assert.equal(t.prompts(HOST).at(-1), "/usage");
+      await idle();
+
+      await host.sendPrompt("Fix what @reviewer found.");
+      const prompt = t.prompts(HOST).at(-1) ?? "";
+      const order = [
+        "You are in a team chat",
+        `<message from="user" session="${HOST}" role="user" to="@reviewer">\nCheck the backoff.\n</message>`,
+        `<message from="@reviewer" session="${GUEST}" role="agent" to="user">\nBackoff never resets.\n</message>`,
+        "Fix what @reviewer found.",
+      ].map((part) => prompt.indexOf(part));
+      assert.ok(
+        order.every((pos, i) => pos >= 0 && (i === 0 || pos > order[i - 1])),
+        prompt,
+      );
+      await idle();
+
+      await host.sendPrompt("Thanks.");
+      assert.equal(t.prompts(HOST).at(-1), "Thanks.");
+    }));
+});

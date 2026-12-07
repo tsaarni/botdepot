@@ -674,9 +674,7 @@ test("group chat: /invite, @guest routing, Quote chips, send_message, and /uninv
       message: "Found two edge cases.",
     });
     expect(toUser.isError).toBeUndefined();
-    await expect(page.locator(".sender-header").last()).toContainText(
-      /@reviewer\s*·\s*Reviewer Agent\s*you/,
-    );
+    await expect(page.locator(".sender-header").last()).toContainText(/@reviewer\s*you/);
     await expect(page.locator(".agent-reply").last()).toContainText("Found two edge cases.");
 
     // Open Reviewer's own session: sees forwarded prompt with From session, and private chat stays isolated.
@@ -707,8 +705,8 @@ test("group chat: /invite, @guest routing, Quote chips, send_message, and /uninv
       message: "Direct ping to coder",
     });
     expect(toCoder.isError).toBeUndefined();
-    // A message that wakes Coder opens its turn as a prompt-like bubble from @reviewer.
-    await expect(page.locator(".incoming-message").last()).toContainText(/From\s*@reviewer/);
+    // A message that wakes Coder opens its turn, headed by who sent it to whom.
+    await expect(page.locator(".incoming-message").last()).toContainText(/@reviewer.*@coder/);
     await expect(page.locator(".incoming-message").last()).toContainText("Direct ping to coder");
     await expect(page.locator(".agent-reply").last()).toContainText("Direct ping to coder");
 

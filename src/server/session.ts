@@ -62,7 +62,11 @@ import { diagramPictureFile } from "./picture.ts";
 import { type PictureFile, pictureFormatOf } from "./picture-file.ts";
 import { ProcessAgentTransport, type ProcessExit, type ProcessSpec } from "./process-transport.ts";
 import { withPrompt } from "./prompt-history.ts";
-import { formatAgentMessage, formatPromptWithReferences } from "./prompt-references.ts";
+import {
+  formatAgentMessage,
+  formatMessage,
+  formatPromptWithReferences,
+} from "./prompt-references.ts";
 import { agentInstructions, groupChatIntro } from "./prompts.ts";
 import { ResumableAgentTransport } from "./resumable-ws.ts";
 import { sessionName } from "./session-name.ts";
@@ -76,6 +80,7 @@ import {
   writeArtifact,
   writeArtifactData,
 } from "./store.ts";
+import { TeamContext } from "./team-context.ts";
 import type { PictureTheme } from "./theme-values.ts";
 import { toolCallTarget } from "./tool-call-target.ts";
 import { isAutoApprovedToolTitle } from "./tools.ts";
@@ -277,6 +282,8 @@ export class Session {
   private pendingGuestReplies: Array<Extract<TimelineItem, { kind: "agent_message" }>> = [];
   /** Incoming cross-session prompts buffered while this session is running a turn. */
   private pendingIncomingPrompts: Array<() => Promise<void>> = [];
+  /** Team chat messages this agent was not sent (`@guest` prompts, guest notes), for its next prompt. */
+  private teamContext = new TeamContext();
 
   constructor(init: SessionInit) {
     this.id = init.id;
@@ -314,6 +321,7 @@ export class Session {
       this.rewindPoints = prev.rewindPoints;
       this.copiedFrom = prev.copiedFrom;
       this.forkSource = prev.forkSource;
+      this.teamContext = prev.teamContext;
       this.sessionHeaderWritten = true;
       if (explicitTitle) {
         // The header holds the first name; a new `--title` on continue is logged like a rename.
@@ -1027,6 +1035,20 @@ export class Session {
         );
         if (dispatched > 0) {
           this.recordUserMessage(trimmed, undefined, refs, promptRefs, undefined, names);
+          const quotes = promptRefs?.length ?? 0;
+          const body =
+            quotes > 0
+              ? `${rest}\n(with ${quotes} attached quote${quotes === 1 ? "" : "s"})`
+              : rest;
+          this.teamContext.add(
+            formatMessage(
+              "user",
+              this.id,
+              "user",
+              body.trim(),
+              names.map((n) => `@${n}`).join(" "),
+            ),
+          );
         }
         return;
       }
@@ -1082,8 +1104,11 @@ export class Session {
     const hasForeignRef = promptRefs?.some(
       (ref) => Boolean(ref.fromSessionId) && ref.fromSessionId !== this.id,
     );
-    if (hasLinkedGuests || hasForeignRef) {
-      promptText = this.prependGroupChatIntroIfNeeded(promptText);
+    // A slash command must stay first in the prompt for the agent to run it.
+    if (!trimmed.startsWith("/")) {
+      const prefixed = this.prefixTeamChat(promptText, Boolean(hasLinkedGuests || hasForeignRef));
+      prefixed.commit();
+      promptText = prefixed.text;
     }
     await this.adapter.sendPrompt(promptText, resolved);
   }
@@ -1094,6 +1119,15 @@ export class Session {
    */
   recordSentMessage(item: Extract<TimelineItem, { kind: "agent_message" }>): void {
     this.appendGuestMessage(item);
+  }
+
+  /**
+   * Receive a guest's note to the user: shown like `receiveGuestMessage`, and `context` waits for
+   * this agent's next prompt so it knows what the guest told the user.
+   */
+  receiveGuestNote(item: Extract<TimelineItem, { kind: "agent_message" }>, context: string): void {
+    this.teamContext.add(context);
+    this.receiveGuestMessage(item);
   }
 
   /** Receive a guest `agent_message` for this host timeline; buffers until `idle` if a turn is active. */
@@ -1107,7 +1141,7 @@ export class Session {
 
   /** Receive a direct cross-agent `send_message` wake; runs immediately if idle, else buffers until idle. */
   async receiveAgentPrompt(
-    from: { name: string; sessionId: string },
+    from: { name: string; sessionId: string; agentName?: string },
     message: string,
     recordInTimeline = false,
   ): Promise<void> {
@@ -1124,7 +1158,8 @@ export class Session {
           from: {
             sessionId: from.sessionId,
             name: from.name,
-            to: this.agentName ?? "you",
+            ...(from.agentName ? { agentName: from.agentName } : {}),
+            to: `@${sessionName(this.title)}`,
           },
         });
       }
@@ -1133,9 +1168,12 @@ export class Session {
       this.activeThoughtId = undefined;
       this.forkedAt = undefined;
       this.setStatus("running");
-      const wrapped = formatAgentMessage(from.name, from.sessionId, message);
-      const promptText = this.prependGroupChatIntroIfNeeded(wrapped);
-      await this.adapter.sendPrompt(promptText);
+      const prefixed = this.prefixTeamChat(
+        formatAgentMessage(from.name, from.sessionId, message),
+        true,
+      );
+      prefixed.commit();
+      await this.adapter.sendPrompt(prefixed.text);
     };
     if (this.turnActive || this.hasPendingInteraction()) {
       this.pendingIncomingPrompts.push(run);
@@ -1171,8 +1209,9 @@ export class Session {
       if (this.forkedAt) this.recordRewindPoint(this.forkedAt);
       this.forkedAt = undefined;
       this.setStatus("running");
-      const fullPrompt = this.prependGroupChatIntroIfNeeded(promptText);
-      await this.adapter.sendPrompt(fullPrompt, resolved);
+      const prefixed = this.prefixTeamChat(promptText, true);
+      prefixed.commit();
+      await this.adapter.sendPrompt(prefixed.text, resolved);
     };
     if (this.turnActive || this.hasPendingInteraction()) {
       this.pendingIncomingPrompts.push(run);
@@ -1230,11 +1269,28 @@ export class Session {
     void this.scheduleMdxCompile(item.id, false);
   }
 
-  private prependGroupChatIntroIfNeeded(promptText: string): string {
-    if (this.groupChatIntroSent || !this.guests) return promptText;
-    this.groupChatIntroSent = true;
-    const intro = groupChatIntro(this.config.tools, this.guests.linkedSummaryFor(this.id));
-    return promptText ? `${intro}\n\n${promptText}` : intro;
+  /**
+   * `promptText` after the one-time team chat intro (when `withIntro` or team context waits and it
+   * was not sent yet) and the pending team context. Nothing changes until `commit()`, so a prompt
+   * the agent does not take keeps both for the next one.
+   */
+  private prefixTeamChat(
+    promptText: string,
+    withIntro: boolean,
+  ): { text: string; commit: () => void } {
+    const context = this.teamContext.take();
+    const intro =
+      this.guests && !this.groupChatIntroSent && (withIntro || context)
+        ? groupChatIntro(this.config.tools, this.guests.linkedSummaryFor(this.id))
+        : undefined;
+    const text = [intro, context?.text, promptText].filter(Boolean).join("\n\n");
+    return {
+      text,
+      commit: () => {
+        if (intro) this.groupChatIntroSent = true;
+        context?.commit();
+      },
+    };
   }
 
   private hasPendingInteraction(): boolean {
@@ -1278,15 +1334,13 @@ export class Session {
     const lookupForeign = this.guests
       ? (sid: string, diagramId: string) => this.guests?.getArtifact(sid, diagramId)
       : undefined;
-    const promptText = formatPromptWithReferences(
-      trimmed,
-      promptRefs,
-      this.artifacts,
-      lookupForeign,
+    const prefixed = this.prefixTeamChat(
+      formatPromptWithReferences(trimmed, promptRefs, this.artifacts, lookupForeign),
+      false,
     );
     this.inflightSteers.push(itemId);
     try {
-      outcome = await adapter.steer(promptText, resolved, itemId);
+      outcome = await adapter.steer(prefixed.text, resolved, itemId);
     } catch (err) {
       this.settleInflightSteer(itemId);
       this.pushNotice(
@@ -1310,6 +1364,7 @@ export class Session {
       await this.sendPrompt(trimmed, refs, promptRefs);
       return;
     }
+    prefixed.commit();
     let steered: SteerStatus = outcome;
     if (steered === "pending") {
       if (early) steered = early;
@@ -1459,6 +1514,7 @@ export class Session {
     this.rewindPoints.clear();
     this.forkedAt = undefined;
     this.groupChatIntroSent = false;
+    this.teamContext.clear();
     this.toolCalls.clear();
     this.plans.clear();
     this.usage = undefined;
@@ -1509,6 +1565,7 @@ export class Session {
     this.items = this.items.slice(0, index);
     this.forkedAt = point;
     this.groupChatIntroSent = false;
+    this.teamContext.clear();
     this.plans.clear();
     this.usage = undefined;
     this.usageDirty = false;

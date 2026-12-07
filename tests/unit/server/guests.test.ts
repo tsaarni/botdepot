@@ -21,10 +21,15 @@ interface Harness {
   logs: Array<{ sessionId: string; record: SessionLogRecord }>;
   linksChanged: string[];
   delivered: Array<{ hostId: string; item: Extract<TimelineItem, { kind: "agent_message" }> }>;
+  notes: Array<{
+    hostId: string;
+    item: Extract<TimelineItem, { kind: "agent_message" }>;
+    context: string;
+  }>;
   sent: Array<{ senderId: string; item: Extract<TimelineItem, { kind: "agent_message" }> }>;
   woken: Array<{
     targetId: string;
-    from: { name: string; sessionId: string };
+    from: { name: string; sessionId: string; agentName?: string };
     message: string;
     recordInTimeline?: boolean;
   }>;
@@ -77,6 +82,7 @@ function makeHarness(maxHops = 3): Harness {
   const logs: Harness["logs"] = [];
   const linksChanged: string[] = [];
   const delivered: Harness["delivered"] = [];
+  const notes: Harness["notes"] = [];
   const sent: Harness["sent"] = [];
   const woken: Harness["woken"] = [];
   const notices: Harness["notices"] = [];
@@ -90,6 +96,7 @@ function makeHarness(maxHops = 3): Harness {
     appendLog: (sessionId, record) => logs.push({ sessionId, record }),
     onLinksChanged: (hostSessionId) => linksChanged.push(hostSessionId),
     deliverGuestMessage: (hostId, item) => delivered.push({ hostId, item }),
+    deliverGuestNote: (hostId, item, context) => notes.push({ hostId, item, context }),
     recordSentMessage: (senderId, item) => sent.push({ senderId, item }),
     wakeAgent: (targetId, from, message, recordInTimeline) =>
       woken.push({ targetId, from, message, recordInTimeline }),
@@ -114,6 +121,7 @@ function makeHarness(maxHops = 3): Harness {
     logs,
     linksChanged,
     delivered,
+    notes,
     sent,
     woken,
     notices,
@@ -235,17 +243,24 @@ describe("Guests coordinator", () => {
       undefined,
     );
     assert.equal(h.woken.length, 0);
-    assert.equal(h.delivered[0]?.hostId, "8a1bbb12");
-    assert.deepEqual(h.delivered[0]?.item.from, {
+    assert.equal(h.delivered.length, 0);
+    assert.equal(h.notes[0]?.hostId, "8a1bbb12");
+    assert.deepEqual(h.notes[0]?.item.from, {
       sessionId: "c3f901a4",
       name: "@reviewer",
       agentName: "Antigravity",
       to: "you",
     });
+    // The host agent later reads the note as team chat traffic sent to the user.
+    assert.equal(
+      h.notes[0]?.context,
+      '<message from="@reviewer" session="c3f901a4" role="agent" to="user">\nLooks good.\n</message>',
+    );
     // The sender's own timeline shows what it sent and where.
     assert.deepEqual(h.sent[0]?.item.from, {
       sessionId: "c3f901a4",
       name: "@reviewer",
+      agentName: "Antigravity",
       to: "you in @coder",
     });
 
@@ -260,7 +275,7 @@ describe("Guests coordinator", () => {
       message: "For frontend.",
     });
     assert.equal(picked.isError, undefined);
-    assert.equal(h.delivered[1]?.hostId, "deadbeef");
+    assert.equal(h.notes[1]?.hostId, "deadbeef");
   });
 
   it("addresses linked agents by @name both ways and enforces hop limits until a user prompt", () => {
@@ -275,7 +290,7 @@ describe("Guests coordinator", () => {
     assert.equal(h.delivered.length, 0);
     assert.deepEqual(h.woken[0], {
       targetId: "c3f901a4",
-      from: { name: "@coder", sessionId: "8a1bbb12" },
+      from: { name: "@coder", sessionId: "8a1bbb12", agentName: "Claude Code" },
       message: "Review diff",
       recordInTimeline: true,
     });

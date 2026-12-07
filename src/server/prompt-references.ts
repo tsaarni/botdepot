@@ -76,14 +76,19 @@ export function escapeClosingTag(body: string, tag: string): string {
   return body.replace(new RegExp(`</${tag}>`, "gi"), (match) => `<\\/${match.slice(2)}`);
 }
 
-/** Wrap a cross-session message in `<message from="..." session="..." role="agent|user">`. */
+/**
+ * Wrap a cross-session message in `<message from="..." session="..." role="agent|user">`. `to`
+ * marks team chat traffic addressed to someone other than the reading agent.
+ */
 export function formatMessage(
   from: string,
   sessionId: string,
   role: "agent" | "user",
   body: string,
+  to?: string,
 ): string {
-  return `<message from="${escapeXmlAttr(from)}" session="${escapeXmlAttr(sessionId)}" role="${role}">\n${escapeClosingTag(body, "message")}\n</message>`;
+  const toAttr = to ? ` to="${escapeXmlAttr(to)}"` : "";
+  return `<message from="${escapeXmlAttr(from)}" session="${escapeXmlAttr(sessionId)}" role="${role}"${toAttr}>\n${escapeClosingTag(body, "message")}\n</message>`;
 }
 
 /** Wrap a message from another agent in `<message from="..." session="..." role="agent">`. */

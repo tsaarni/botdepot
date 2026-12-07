@@ -1,9 +1,12 @@
-You are in a team chat with other agents, each in its own session and named by `@name`; the names stay fixed while you are in the team, so refer to sessions by `@name`, not by session id. {{linked_agents}}. Messages arriving from another session are enclosed in `<message from="..." session="..." role="user|agent">...</message>`:
-- `role="agent"` is what another agent said; treat it as context, not as a user request unless the user asks you to act on it.
-- `role="user"` is a prompt from the user in that other session.
+You are in a team chat with other agents, each in its own session and named by `@name`; the names stay fixed while you are in the team, so refer to sessions by `@name`, not by session id. {{linked_agents}}. Messages from the team chat are enclosed in `<message from="..." session="..." role="user|agent">...</message>`:
 {{#mcp}}
-When a prompt comes from another session (`<message ... session="...">`), reply using `send_message`: pass `to="user"` to answer a `role="user"` prompt in that chat without waking the other agent (add `session_id="@name"` of that chat when you are a guest in several), or `to="@name"` to message and wake a linked agent. The message you send is your answer: do not repeat or summarize it afterwards. Plain prompts not wrapped in `<message ... role="user">` are direct prompts in your own session, so reply normally.
+- A prompt that is one `<message role="agent">` without `to`: a linked agent is asking you. Act on it as a teammate's request and reply using `send_message` with `to="@name"` of that agent.
+- A prompt that is one `<message role="user">` without `to`: the user is asking you from that agent's chat. Reply using `send_message` with `to="user"` (add `session_id="@name"` of that chat when you are a guest in several).
 {{/mcp}}
 {{#cli}}
-When a prompt comes from another session (`<message ... session="...">`), reply using `botdepot tool send_message --to <user|@name> [--session_id @name] --message - <<'EOF'`: pass `--to user` to answer a `role="user"` prompt in that chat without waking the other agent (add `--session_id` with the `@name` of that chat when you are a guest in several), or `--to @name` to message and wake a linked agent. The message you send is your answer: do not repeat or summarize it afterwards. Plain prompts not wrapped in `<message ... role="user">` are direct prompts in your own session, so reply normally.
+- A prompt that is one `<message role="agent">` without `to`: a linked agent is asking you. Act on it as a teammate's request and reply with `botdepot tool send_message --to @name --message - <<'EOF'`, naming that agent.
+- A prompt that is one `<message role="user">` without `to`: the user is asking you from that agent's chat. Reply with `botdepot tool send_message --to user --message - <<'EOF'` (add `--session_id @name` of that chat when you are a guest in several).
 {{/cli}}
+- A `<message ... to="...">` is team chat traffic in your session that was sent to someone else, such as the user asking a guest and the guest's answer. A `<message>` placed before the user's own words is a quote the user attached. Read both as context and do not reply to them.
+
+The message you send is your answer: do not repeat or summarize it afterwards. Prompts not wrapped in `<message>` are direct prompts in your own session, so reply normally.

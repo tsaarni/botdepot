@@ -579,21 +579,15 @@ function SenderHeader({ from, onOpen }: { from: AgentMessageFrom; onOpen?: () =>
         <button
           type="button"
           onClick={onOpen}
-          title="Open this agent's session"
+          title={`${from.agentName ? `${from.agentName} · ` : ""}Open this agent's session`}
           {...stylex.props(styles.senderName, styles.senderLink, focus.ring)}
         >
           {from.name}
         </button>
       ) : (
-        <span {...stylex.props(styles.senderName)}>{from.name}</span>
-      )}
-      {onOpen && from.agentName && (
-        <>
-          <span aria-hidden="true" {...stylex.props(styles.senderSep)}>
-            ·
-          </span>
-          <span>{from.agentName}</span>
-        </>
+        <span title={from.agentName} {...stylex.props(styles.senderName)}>
+          {from.name}
+        </span>
       )}
       {from.to && (
         <span {...stylex.props(styles.senderTo)}>
@@ -658,9 +652,47 @@ function renderPromptText(
 }
 
 /**
- * A message from another session's agent that woke this one: drawn as a prompt, since it is one,
- * with the sender on top. Agents write Markdown here, but like a typed prompt it shows as text.
+ * A message between this session's agent and another session's agent, drawn the same way in both
+ * timelines: an outlined box on the reply side with a sender line (`@from · Agent › @to`) and the
+ * rendered Markdown, scoped to the sender's session for files and diagrams. `onOpenSender` links
+ * the sender's name; `onQuote` offers whole-message Quote.
  */
+function PeerMessage({
+  item,
+  className,
+  onOpenSender,
+  onQuote,
+}: {
+  item: Extract<TimelineItem, { kind: "agent_message" }>;
+  className: string;
+  onOpenSender?: () => void;
+  onQuote?: () => void;
+}) {
+  const from = item.from;
+  const body = <AssistantMessage text={item.text} blocks={item.blocks} isStreaming={false} />;
+  return (
+    <article
+      aria-label={from ? `Message from ${from.name}` : "Message"}
+      data-item-id={item.id}
+      data-quote-source="reply"
+      data-from-author={quoteAuthorLabel(from)}
+      data-from-session-id={from?.sessionId}
+      {...styled(className, messageMetaHost, styles.agentReply)}
+    >
+      <div {...stylex.props(styles.peerBubble)}>
+        {from && <SenderHeader from={from} onOpen={onOpenSender} />}
+        {from && onOpenSender ? (
+          <ScopedFileViewer sessionId={from.sessionId}>{body}</ScopedFileViewer>
+        ) : (
+          body
+        )}
+      </div>
+      <MessageMeta ts={item.timestamp} text={item.text} align="start" onQuote={onQuote} />
+    </article>
+  );
+}
+
+/** Another session's agent messaging this one, which starts this agent's turn. */
 function IncomingMessage({
   item,
   canQuote,
@@ -672,54 +704,27 @@ function IncomingMessage({
 }) {
   const promptRefs = usePromptReferences();
   const from = item.from;
-  const author = quoteAuthorLabel(from);
   const quote = useCallback(() => {
     promptRefs?.attachReference({
       kind: "quote",
       text: item.text,
       itemId: item.id,
       source: "reply",
-      author,
+      author: quoteAuthorLabel(from),
       ...(from ? { fromSessionId: from.sessionId } : {}),
       wholeReply: true,
     });
-  }, [promptRefs, item, author, from]);
+  }, [promptRefs, item, from]);
+  const openSender = useCallback(() => {
+    if (from) onOpenSession(from.sessionId);
+  }, [onOpenSession, from]);
   return (
-    <article
-      aria-label={`Message from ${from?.name ?? "another agent"}`}
-      data-item-id={item.id}
-      data-quote-source="reply"
-      data-from-author={author}
-      data-from-session-id={from?.sessionId}
-      {...styled("incoming-message", messageMetaHost, styles.userMessage)}
-    >
-      <div {...stylex.props(styles.userRow)}>
-        <div {...stylex.props(styles.userBubble, styles.incomingBubble)}>
-          {from && (
-            <div data-no-quote="" {...styled("from-session", styles.fromSession)}>
-              <AppIcon name="bot" size={12} />
-              <span>From</span>
-              <button
-                type="button"
-                onClick={() => onOpenSession(from.sessionId)}
-                title="Open this agent's session"
-                {...stylex.props(styles.copiedFromLink, focus.ring)}
-              >
-                {from.name}
-              </button>
-              {from.agentName && <span>· {from.agentName}</span>}
-            </div>
-          )}
-          <div>{item.text}</div>
-        </div>
-      </div>
-      <MessageMeta
-        ts={item.timestamp}
-        text={item.text}
-        align="end"
-        onQuote={canQuote ? quote : undefined}
-      />
-    </article>
+    <PeerMessage
+      item={item}
+      className="incoming-message"
+      onOpenSender={openSender}
+      onQuote={canQuote ? quote : undefined}
+    />
   );
 }
 
@@ -891,21 +896,7 @@ const TurnView = memo(function TurnView({
       )}
 
       {turn.sent.map((message) => (
-        <div
-          key={message.id}
-          data-item-id={message.id}
-          data-quote-source="reply"
-          {...styled("sent-message", messageMetaHost, styles.agentReply)}
-        >
-          <div {...stylex.props(styles.sentBubble)}>
-            <div data-no-quote="" {...styled("sender-header", styles.senderHeader)}>
-              <span>Sent to</span>
-              <span {...stylex.props(styles.senderName)}>{message.from?.to}</span>
-            </div>
-            <AssistantMessage text={message.text} blocks={message.blocks} isStreaming={false} />
-          </div>
-          <MessageMeta ts={message.timestamp} text={message.text} align="start" />
-        </div>
+        <PeerMessage key={message.id} item={message} className="sent-message" />
       ))}
 
       {finalMsg && (
@@ -1119,9 +1110,6 @@ const styles = stylex.create({
     color: { default: theme.textBody, ":hover": theme.accentStrong },
     cursor: "pointer",
   },
-  senderSep: {
-    color: theme.borderStrong,
-  },
   senderTo: {
     display: "inline-flex",
     alignItems: "center",
@@ -1198,18 +1186,8 @@ const styles = stylex.create({
     whiteSpace: "pre-wrap",
     overflowWrap: "break-word",
   },
-  /** Another agent's message: the prompt's shape, outlined in the accent instead of filled. */
-  incomingBubble: {
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: theme.accentBorder,
-    backgroundColor: theme.surface,
-  },
-  /**
-   * A message this agent sent to another session: outlined like an incoming one, on the reply side,
-   * so it reads apart from the agent's own closing note below it.
-   */
-  sentBubble: {
+  /** A message between two sessions' agents, outlined on the reply side in both timelines. */
+  peerBubble: {
     alignSelf: "flex-start",
     maxWidth: sizes.textWidth,
     paddingBlock: space.sm,

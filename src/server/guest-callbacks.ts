@@ -21,6 +21,8 @@ export function sessionGuestCallbacks(
       sessions.get(senderSessionId)?.recordSentMessage(item),
     deliverGuestMessage: (hostSessionId, item) =>
       sessions.get(hostSessionId)?.receiveGuestMessage(item),
+    deliverGuestNote: (hostSessionId, item, context) =>
+      sessions.get(hostSessionId)?.receiveGuestNote(item, context),
     wakeAgent: (targetSessionId, from, message, recordInTimeline) => {
       void sessions.get(targetSessionId)?.receiveAgentPrompt(from, message, recordInTimeline);
     },
