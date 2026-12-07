@@ -21,7 +21,6 @@ export interface ModelPickerProps {
   settings: ConfigOption[];
   /** Saved default values for the active agent, by config option id. */
   configDefaults?: Record<string, string>;
-  disabled?: boolean;
   onSetConfig: (configId: string, value: string) => void;
   onSetDefault?: (configId: string, value: string | null) => void;
 }
@@ -30,7 +29,6 @@ export const ModelPicker = memo(function ModelPicker({
   model,
   settings,
   configDefaults,
-  disabled = false,
   onSetConfig,
   onSetDefault,
 }: ModelPickerProps) {
@@ -69,11 +67,10 @@ export const ModelPicker = memo(function ModelPicker({
         detail={detail}
         ariaLabel={ariaLabel}
         open={open}
-        disabled={disabled}
         buttonRef={triggerRef}
         onClick={() => (open ? close(false) : setOpen(true))}
       />
-      {open && !disabled && (
+      {open && (
         <PickerPopover name="model-menu" label={model.name} placement="above-start">
           <OptionList
             option={model}

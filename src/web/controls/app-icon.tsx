@@ -34,6 +34,7 @@ import Grip from "~icons/lucide/grip-vertical";
 import Note from "~icons/lucide/info";
 import Tip from "~icons/lucide/lightbulb";
 import Prompts from "~icons/lucide/list";
+import Plan from "~icons/lucide/list-checks";
 import StepsShown from "~icons/lucide/list-chevrons-down-up";
 import StepsFolded from "~icons/lucide/list-chevrons-up-down";
 import Queue from "~icons/lucide/list-plus";
@@ -126,6 +127,7 @@ const appIcons = {
   pending: Pending,
   permission: Permission,
   pin: Pin,
+  plan: Plan,
   preferences: Preferences,
   plug: Plug,
   previous: Previous,

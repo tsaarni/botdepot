@@ -14,6 +14,7 @@ import type {
   PermissionScope,
   Plan,
   ToolCallContentItem,
+  ToolCallLocation,
   ToolCallState,
   UsageInfo,
 } from "../protocol/ws-ui.ts";
@@ -90,6 +91,11 @@ export interface AgentPermissionPrompt {
   options: PermissionOption[];
   /** Where an "always" answer can be remembered, when the agent lets the user choose. */
   scopes?: PermissionScope[];
+  /** The tool call the request is for, which may also appear in the timeline. */
+  toolCallId?: string;
+  /** The request's own diff or output preview, when the agent sends one. */
+  content?: ToolCallContentItem[];
+  locations?: ToolCallLocation[];
 }
 
 export type PermissionDecision =
@@ -324,6 +330,18 @@ export async function connectAcpAgent(
         kind: params.toolCall?.kind ?? undefined,
         rawInput: params.toolCall?.rawInput,
         ...commandField(params.toolCall?.rawInput),
+        ...(params.toolCall?.toolCallId ? { toolCallId: params.toolCall.toolCallId } : {}),
+        ...(params.toolCall?.content
+          ? { content: normalizeToolCallContent(params.toolCall.content) }
+          : {}),
+        ...(params.toolCall?.locations
+          ? {
+              locations: params.toolCall.locations.map((l) => ({
+                path: l.path,
+                line: l.line ?? undefined,
+              })),
+            }
+          : {}),
         options: (params.options ?? []).map((o) => ({
           optionId: o.optionId,
           name: o.name,

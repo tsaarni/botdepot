@@ -10,15 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type {
-  AgentMessageFrom,
-  ElicitationRequest,
-  ElicitationResponse,
-  PermissionRequest,
-  PermissionScope,
-  TeamMember,
-  TimelineItem,
-} from "../../protocol/ws-ui.ts";
+import type { AgentMessageFrom, TeamMember, TimelineItem } from "../../protocol/ws-ui.ts";
 import { attachmentUrl } from "../attachments.ts";
 import { AppIcon, type AppIconName } from "../controls/app-icon.tsx";
 import {
@@ -55,9 +47,7 @@ import {
   type Turn,
   turnDurationMs,
 } from "../turns.ts";
-import { ElicitationCard } from "./elicitation-card.tsx";
 import { MessageMeta, messageMetaHost } from "./message-meta.tsx";
-import { PermissionCard } from "./permission-card.tsx";
 import { ReferenceChips } from "./reference-chips.tsx";
 import { TurnRail } from "./turn-rail.tsx";
 import { TurnSteps } from "./turn-steps.tsx";
@@ -95,6 +85,13 @@ function timelineTakesKey(e: KeyboardEvent): boolean {
   if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return false;
   if (e.shiftKey && e.key !== " ") return false;
   if (document.querySelector('[role="dialog"], [role="menu"], [role="listbox"], .sessions-nav')) {
+    return false;
+  }
+  // A waiting choice question moves its highlight with the arrow keys (`request-keys.ts`).
+  if (
+    (e.key === "ArrowUp" || e.key === "ArrowDown") &&
+    document.querySelector('[data-request-card] [role="radiogroup"]')
+  ) {
     return false;
   }
   const target = e.target;
@@ -140,14 +137,6 @@ export interface TimelineProps {
   items: TimelineItem[];
   guests?: TeamMember[];
   isBusy: boolean;
-  permissionRequests: PermissionRequest[];
-  onRespondPermission: (
-    requestId: string,
-    optionId: string | null,
-    scope?: PermissionScope,
-  ) => void;
-  elicitationRequests: ElicitationRequest[];
-  onRespondElicitation: (requestId: string, response: ElicitationResponse) => void;
   /** Rewind to the reply before the prompt `itemId`, dropping that prompt and what follows. */
   onRewind: (itemId: string) => void;
   /** The session this one is a copy of; its name opens it. */
@@ -160,10 +149,6 @@ export const Timeline = memo(function Timeline({
   items,
   guests,
   isBusy,
-  permissionRequests,
-  onRespondPermission,
-  elicitationRequests,
-  onRespondElicitation,
   onRewind,
   copiedFrom,
   onOpenSession,
@@ -226,12 +211,7 @@ export const Timeline = memo(function Timeline({
   // saved turn that is gone, after a rewind or `/clear`, leaves the timeline at the end.
   useLayoutEffect(() => {
     const el = scrollerRef.current;
-    if (
-      !el ||
-      (turns.length === 0 && permissionRequests.length === 0 && elicitationRequests.length === 0)
-    ) {
-      return;
-    }
+    if (!el || turns.length === 0) return;
     const restore = restoreRef.current;
     if (restore) {
       restoreRef.current = undefined;
@@ -240,7 +220,7 @@ export const Timeline = memo(function Timeline({
       setIsPinned(true);
     }
     if (pinnedRef.current) el.scrollTop = el.scrollHeight;
-  }, [turns, permissionRequests, elicitationRequests]);
+  }, [turns]);
 
   // Save where the reader is shortly after scrolling stops, and when the session closes.
   const saveTimerRef = useRef(0);
@@ -500,26 +480,6 @@ export const Timeline = memo(function Timeline({
                 />
               );
             })}
-
-            {permissionRequests.map((req, idx) => (
-              <PermissionCard
-                key={req.requestId}
-                request={req}
-                index={idx}
-                count={permissionRequests.length}
-                onRespond={onRespondPermission}
-              />
-            ))}
-
-            {elicitationRequests.map((req, idx) => (
-              <ElicitationCard
-                key={req.requestId}
-                request={req}
-                index={idx}
-                count={elicitationRequests.length}
-                onRespond={onRespondElicitation}
-              />
-            ))}
           </div>
         </div>
       </div>

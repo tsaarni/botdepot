@@ -72,9 +72,10 @@ test("streams mock replies, folds work trace, and handles permissions", async ({
     await composer.fill("/permission");
     await composer.press("Enter");
     await composer.press("Enter");
-    await expect(page.getByRole("alert")).toContainText("Run mock command: echo hello");
-    await page.getByRole("button", { name: "Allow once" }).click();
-    await expect(page.getByRole("alert")).toBeHidden();
+    const permission = page.getByRole("region", { name: "Run a command?" });
+    await expect(permission).toContainText("echo hello");
+    await permission.getByRole("button", { name: "Allow once" }).click();
+    await expect(permission).toBeHidden();
     await expect(page.getByText(/Permission outcome/)).toBeVisible();
 
     // Trigger file excerpt, prose file link, and rich diff tool_call card.
@@ -408,18 +409,12 @@ test("an ended session continues with the agent's earlier conversation and model
     await prompt.press("Enter");
     await expect(page.getByText("Turn 1 of this conversation.")).toBeVisible();
 
-    // Stopping the agent ends the session; the dock, still open from the send, shows the command
-    // that continues it, and the hint offers it once Minimize closes the dock.
+    // Stopping the agent ends the session; an attached agent cannot be launched from here, so the
+    // card in the composer's place shows the command that continues it.
     first.child.kill("SIGTERM");
     const sessionId = new URL(first.url).pathname.split("/").pop() ?? "";
-    await expect(page.locator(".continue-session")).toBeVisible();
-    await page.getByRole("button", { name: /^Minimize/ }).click();
-    await expect(page.locator(".dock-hint")).toContainText("open to continue it");
-    await page.locator(".dock-hint").getByText("open to continue it").click();
-    await expect(page.locator(".continue-session")).toBeVisible();
-    await expect(page.locator(".continue-session")).toContainText(
-      `&& botdepot attach --continue ${sessionId} --`,
-    );
+    const card = page.getByRole("region", { name: "Session ended" });
+    await expect(card).toContainText(`&& botdepot attach --continue ${sessionId} --`);
 
     // Continuing by id reopens the ACP session in the same BotDepot session and reapplies the model.
     const continued = await attach(["--continue", sessionId], agentArgs);
@@ -560,22 +555,21 @@ test("renders ACP elicitation form and URL cards and sends responses", async ({ 
     await composer.fill("/elicit");
     await composer.press("Enter");
 
-    const form = page.getByRole("form", { name: "Deployment options" });
+    const form = page.getByRole("region", { name: "Choose how to configure the deployment." });
     await expect(form).toBeVisible();
-    await expect(form).toContainText("Choose how to configure the deployment.");
 
-    // Submitting without required fields shows validation errors and focuses the first invalid field.
-    await form.getByRole("button", { name: "Submit" }).click();
+    // Answering without required fields shows validation errors and focuses the first invalid field.
+    await form.getByRole("button", { name: "Answer" }).click();
     await expect(form.getByText("Required").first()).toBeVisible();
     await expect(form.getByLabel(/Service name/)).toBeFocused();
 
     // Fill text, single-select radio, multi-select checkbox, integer, and boolean fields.
     await form.getByLabel(/Service name/).fill("billing");
-    await form.getByLabel(/EU North/).check();
+    await form.getByLabel("Region").selectOption("eu-north");
     await form.getByLabel("Tracing").check();
     await form.getByLabel(/Replicas/).fill("4");
     await form.getByLabel(/Dry run/).check();
-    await form.getByRole("button", { name: "Submit" }).click();
+    await form.getByRole("button", { name: "Answer" }).click();
 
     await expect(form).toBeHidden();
     await expect(page.locator(".agent-reply").last()).toContainText(
@@ -593,7 +587,7 @@ test("renders ACP elicitation form and URL cards and sends responses", async ({ 
     // Trigger a URL elicitation, verify the safe link, and accept it.
     await composer.fill("/elicit-url");
     await composer.press("Enter");
-    const urlCard = page.getByRole("region", { name: "Input requested" });
+    const urlCard = page.getByRole("region", { name: "Open the verification page to continue." });
     await expect(urlCard).toBeVisible();
     const link = urlCard.getByRole("link", { name: "https://example.com/verify" });
     await expect(link).toHaveAttribute("href", "https://example.com/verify");

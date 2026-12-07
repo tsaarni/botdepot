@@ -26,7 +26,6 @@ export interface PickerTriggerProps {
   /** Names the option and its values, for screen readers and the tooltip. */
   ariaLabel: string;
   open: boolean;
-  disabled: boolean;
   /** Show only the icon on a small screen. */
   iconOnlyWhenSmall?: boolean;
   buttonRef: RefObject<HTMLButtonElement | null>;
@@ -40,7 +39,6 @@ export function PickerTrigger({
   detail,
   ariaLabel,
   open,
-  disabled,
   iconOnlyWhenSmall = false,
   buttonRef,
   onClick,
@@ -49,7 +47,6 @@ export function PickerTrigger({
     <button
       ref={buttonRef}
       type="button"
-      disabled={disabled}
       aria-haspopup="dialog"
       aria-expanded={open}
       aria-label={ariaLabel}
@@ -87,8 +84,7 @@ const styles = stylex.create({
     fontFamily: theme.sans,
     fontSize: fontSize.xs,
     lineHeight: lineHeight.tight,
-    cursor: { default: "pointer", ":disabled": "default" },
-    opacity: { default: 1, ":disabled": 0.45 },
+    cursor: "pointer",
     transitionProperty: "background-color, color",
     transitionDuration: duration.fast,
   },

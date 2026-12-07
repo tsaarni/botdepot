@@ -38,12 +38,14 @@ export function coverChanged(
 ): { state: DockRoom; shift: number } {
   if (cover > state.cover) {
     const seenBottom = Math.min(view.contentBottom, view.viewBottom - state.cover);
+    // Only an open dock lifts; the first measure is the rest state and never scrolls, or it would
+    // move a timeline that has just restored the reader's place.
+    if (change === "back") return { state: { cover, lift: 0 }, shift: 0 };
     const shift = Math.max(0, seenBottom - (view.viewBottom - cover));
-    // Only an open dock lifts; the closed hint growing (its first measure) is the rest state.
-    const lift = change === "open" ? state.lift + shift : 0;
-    return { state: { cover, lift }, shift };
+    return { state: { cover, lift: state.lift + shift }, shift };
   }
-  const giveBack = change === "back" ? state.lift : Math.min(state.lift, state.cover - cover);
+  // Give back no more than the dock shrank: a request card can keep a closed dock tall.
+  const giveBack = Math.min(state.lift, state.cover - cover);
   return { state: { cover, lift: state.lift - giveBack }, shift: giveBack === 0 ? 0 : -giveBack };
 }
 

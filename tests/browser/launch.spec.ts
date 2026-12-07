@@ -51,9 +51,9 @@ test("terminating a launched agent from the drawer keeps the session to launch a
   await expect(page.getByText("The agent was terminated.")).toBeVisible();
 
   await page.keyboard.press("Escape");
-  await page.locator(".dock-hint").getByText("open to continue it").click();
-  await expect(page.getByRole("heading", { name: "Session ended" })).toBeVisible();
-  await page.locator(".continue-session").getByRole("button", { name: "Launch" }).click();
+  const card = page.getByRole("region", { name: "Session ended" });
+  await expect(card).toBeVisible();
+  await card.getByRole("button", { name: /^Launch / }).click();
   await expect(page.getByText("Continued the agent's earlier conversation.")).toBeVisible();
 
   // From the start screen, terminating and restarting a launchable session stays on the start screen.

@@ -29,8 +29,6 @@ export interface SessionSettingsProps {
   options: ConfigOption[];
   /** Saved default values for the active agent, by config option id. */
   configDefaults?: Record<string, string>;
-  /** The session has ended. */
-  disabled: boolean;
   onSetConfig: (configId: string, value: string) => void;
   onSetDefault?: (configId: string, value: string | null) => void;
 }
@@ -38,7 +36,6 @@ export interface SessionSettingsProps {
 export const SessionSettings = memo(function SessionSettings({
   options,
   configDefaults,
-  disabled,
   onSetConfig,
   onSetDefault,
 }: SessionSettingsProps) {
@@ -56,9 +53,9 @@ export const SessionSettings = memo(function SessionSettings({
   usePopoverDismiss(open, rootRef, close);
 
   useEffect(() => {
-    if (!open || disabled) return;
+    if (!open) return;
     rowsRef.current?.querySelector<HTMLElement>('[tabindex="0"], button:not(:disabled)')?.focus();
-  }, [open, disabled]);
+  }, [open]);
 
   const hasDescriptions = options.some((o) => o.options.some((c) => c.description));
 
@@ -71,13 +68,12 @@ export const SessionSettings = memo(function SessionSettings({
         aria-label="Session settings"
         aria-haspopup="dialog"
         aria-expanded={open}
-        disabled={disabled}
         title={`Session settings: ${describeSettings(options)}`}
         onClick={() => (open ? close(false) : setOpen(true))}
       >
         <AppIcon name="settings" />
       </Button>
-      {open && !disabled && (
+      {open && (
         <PickerPopover
           name="session-settings-menu"
           label="Session settings"

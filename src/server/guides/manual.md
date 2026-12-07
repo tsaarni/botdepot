@@ -12,7 +12,7 @@ BotDepot is a local web UI for ACP-compatible CLI coding agents with streaming M
 Read the matching sub-guide before answering detailed questions:
 
 - `manual-ui` — Top bar, sessions drawer, start screen, conversation timeline, turn rail, dock, composer, plan bar, and file viewer.
-- `manual-shortcuts` — All keyboard shortcuts (global navigation, composer, readline editing, permission cards, settings).
+- `manual-shortcuts` — All keyboard shortcuts (global navigation, composer, readline editing, agent requests, settings).
 - `manual-settings` — Settings page, `config.yaml`, config and state file locations, launching vs. attaching local or remote agents, TLS/auth, and security boundaries.
 
 For conceptual questions (architecture, session lifecycle, or how remote attach authenticates), you can also draw a diagram (read guide `diagram`).
@@ -47,6 +47,7 @@ Available UI spot IDs:
 | `#ui:mode-picker` | The Mode selector (expands the Dock on click) |
 | `#ui:session-settings` | The Session settings button in the composer (expands the Dock on click) |
 | `#ui:plan-bar` | The agent task plan bar inside the expanded Dock |
+| `#ui:request-card` | The agent's waiting permission request or question in the Dock (outlines the Dock when none waits) |
 | `#ui:file-viewer` | The side-by-side File Viewer drawer (outlines the right-side pane where it opens if closed) |
 
 Use only spot IDs from this table. For views that are not currently on screen (like the Settings page or Start screen), link to their entry control (`#ui:settings-button` or `#ui:brand-button`) instead of claiming to open them directly.

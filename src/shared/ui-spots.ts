@@ -34,6 +34,7 @@ export const UI_SPOTS = {
   "mode-picker": { label: "Mode picker", fallback: "dock", keepsDock: true },
   "session-settings": { label: "Session settings button", fallback: "dock", keepsDock: true },
   "plan-bar": { label: "Plan bar", fallback: "dock", keepsDock: true },
+  "request-card": { label: "Request card", fallback: "dock" },
   "file-viewer": { label: "File viewer" },
 } as const satisfies Record<string, { label: string; fallback?: string; keepsDock?: boolean }>;
 

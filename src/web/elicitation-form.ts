@@ -60,6 +60,23 @@ export function singleSelectOptions(
   return undefined;
 }
 
+/**
+ * The field key and choices when the schema asks a single question with one answer from a list,
+ * which the card shows as numbered rows that answer on a click; otherwise `undefined`.
+ */
+export function singleChoice(
+  schema: ElicitationSchema,
+): { key: string; choices: SelectChoice[]; initial: string } | undefined {
+  const entries = Object.entries(schema.properties);
+  if (entries.length !== 1) return undefined;
+  const [key, prop] = entries[0];
+  if (prop.type !== "string") return undefined;
+  const choices = singleSelectOptions(prop);
+  if (!choices) return undefined;
+  const initial = choices.some((c) => c.value === prop.default) ? prop.default : undefined;
+  return { key, choices, initial: initial ?? choices[0].value };
+}
+
 /** Multi-select options for an array property. */
 export function multiSelectOptions(
   prop: Extract<ElicitationPropertySchema, { type: "array" }>,

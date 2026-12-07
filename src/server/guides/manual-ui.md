@@ -60,7 +60,7 @@ The [timeline](#ui:timeline) renders turns in order:
 - **Quoting** — select text in the timeline, click a diagram element, or click **Quote** below a reply (when guests are linked) to attach it as a reference chip in the prompt.
 - **Wrap** (`<Icon name="text-wrap" />`) on a code block or excerpt wraps or unwraps long lines. The choice applies to every block of its kind, prose (Markdown, plain text) or code, and the browser keeps it.
 - **Where you were** — each browser tab keeps your place in every session: switching back from the [Sessions drawer](#ui:sessions-drawer) or reloading returns to the same spot, with the Dock, the Turn Rail's Return button, and the open file as you left them. A new tab opens each session at its latest content. Drafts, with their quotes, are kept by the browser.
-- **Permissions & elicitations** — appear inline as interactive cards when an agent requests tool approval or structured input. When an agent offers an "always" approval option, a scope selector lets you remember it for **this session**, **this workspace**, or **every workspace**.
+- **Permissions & questions** — when an agent asks for tool approval or for input, a [request card](#ui:request-card) appears in the Dock directly above the composer, whether the Dock is expanded or compact. One request shows at a time, permissions first; when more wait, a `1 of 3` pager steps through them. A permission is phrased as a question ("Run a command?", "Edit `app.ts`?") with the command or the diff it would apply, and the agent's raw input under **Details**. **Allow once** is the primary answer and the reject answer sits on the right. When an "always" answer can be remembered in more than one place, its arrow opens a menu to remember it for **this session**, **this workspace**, or **all workspaces**. A question with one list of choices shows numbered rows that answer on a click; other questions show a compact form answered with **Answer**. **Decline** refuses the question and **Skip** cancels it. Typing in the composer still works while a request waits.
 
 ## Turn Rail
 
@@ -91,8 +91,8 @@ The [Dock](#ui:dock) lies over the bottom of the timeline behind a compact singl
     - **[Session settings](#ui:session-settings)** (`<Icon name="sliders-horizontal" />`) opens a popover for any other agent-specific options (such as autopilot or auto-approve).
     - Hovering or arrowing through choices shows descriptions in the footer. Picking a choice applies to the current session; clicking its pin icon (`<Icon name="pin" />`) saves (or clears) it as the default for new sessions with that agent.
   - While the agent is running, sending queues a follow-up prompt; use `⌘+Enter` / `Ctrl+Enter` to steer immediately when the agent supports steering.
-- **Ended sessions** — when an agent exits and supports restore, the expanded [Dock](#ui:dock) shows a **Continue** button (for launched agents) or a copyable `botdepot attach --continue <id>` command to resume the same conversation.
-- **[Plan bar](#ui:plan-bar)** — appears above the composer inside the expanded Dock whenever the agent publishes a task plan, showing progress and expandable steps.
+- **Ended sessions** — when an agent ends or fails, a one-line card takes the composer's place in the [Dock](#ui:dock), whether it is expanded or compact: **Session ended**, **Session failed**, or **No agent yet** for a copy, with the agent and directory. When this browser may launch the agent, **Launch** (or **Try again**) starts it on the server host to continue the same conversation; its arrow menu also offers **Copy terminal command**, which copies the `botdepot attach --continue <id>` command and shows it. Otherwise the card shows that command to run on the session's host.
+- **[Plan bar](#ui:plan-bar)** — appears above the composer inside the expanded Dock whenever the agent publishes a task plan, showing the current step, progress, and a toggle that shows all steps.
 
 ## File Viewer
 

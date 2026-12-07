@@ -44,7 +44,7 @@ test("every UI_SPOTS entry has a matching data-ui-spot attribute in src/web/", (
         walk(full);
       } else if (entry.name.endsWith(".tsx")) {
         const text = readFileSync(full, "utf8");
-        for (const match of text.matchAll(/\bdata-ui-spot="([a-z0-9-]+)"/g)) {
+        for (const match of text.matchAll(/\b(?:data-ui-spot|uiSpot)="([a-z0-9-]+)"/g)) {
           tagged.add(match[1]);
         }
       }

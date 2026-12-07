@@ -1,162 +1,152 @@
-/** The card that asks the user to answer an agent's permission request. */
+/** The Dock card that asks the user to answer an agent's permission request. */
 import * as stylex from "@stylexjs/stylex";
-import { memo, useEffect, useId, useState } from "react";
+import { memo, type ReactNode, useCallback } from "react";
 import type { PermissionOption, PermissionRequest, PermissionScope } from "../../protocol/ws-ui.ts";
-import { AppIcon } from "../controls/app-icon.tsx";
+import { DiffView } from "../components/diff-view.tsx";
 import { Button } from "../controls/button.tsx";
 import { Disclosure } from "../controls/disclosure.tsx";
-import { Radio } from "../controls/radio.tsx";
-import { Breakout } from "../prose/breakout.tsx";
-import { styled } from "../style/styled.ts";
-import { fontSize, fontWeight, lineHeight, radius, space, theme } from "../style/theme.stylex.ts";
+import { Keycap } from "../controls/keycap.tsx";
+import { SplitButton } from "../controls/split-button.tsx";
+import { permissionSummary } from "../permission-summary.ts";
+import { fontSize, lineHeight, radius, sizes, space, theme } from "../style/theme.stylex.ts";
+import { useRequestKeys } from "../use-request-keys.ts";
+import { DockCard } from "./dock-card.tsx";
 
 export interface PermissionCardProps {
   request: PermissionRequest;
-  /** Position among the open requests, shown when there is more than one. */
-  index: number;
-  count: number;
+  agentName?: string;
+  /** The pager shown when more requests wait. */
+  pager?: ReactNode;
   /** `scope` is set for an "always" answer when the request offers scopes. */
   onRespond: (requestId: string, optionId: string | null, scope?: PermissionScope) => void;
 }
 
-/** How the scope picker names each place an "always" answer is remembered. */
+/** How the scope menu names each place an "always" answer is remembered. */
 const SCOPE_LABELS: Record<PermissionScope, string> = {
   session: "This session",
   workspace: "This workspace",
   user: "All workspaces",
 };
 
-/** One permission request: what the agent wants to do, and one button per answer. */
+/**
+ * One permission request phrased as a question, with what it would run or change as evidence.
+ * Allow once is the primary action (Enter), reject sits apart on the right (Escape).
+ */
 export const PermissionCard = memo(function PermissionCard({
   request,
-  index,
-  count,
+  agentName,
+  pager,
   onRespond,
 }: PermissionCardProps) {
-  const command = request.command;
+  const { title, subject, context } = permissionSummary(request, agentName);
   const primary = primaryOption(request.options);
   const reject = rejectOption(request.options);
-  const scopes = request.options.some(isAlways) ? (request.scopes ?? []) : [];
-  const [scope, setScope] = useState<PermissionScope | undefined>(scopes[0]);
-  const scopeName = useId();
+  const others = request.options.filter((o) => o !== primary && o !== reject);
+  const scopes = request.scopes ?? [];
+  const diffs = (request.toolCall?.content ?? []).flatMap((c) => (c.type === "diff" ? [c] : []));
 
-  // Enter approves the primary option and Escape rejects/cancels the first open permission card
-  // when focus is not inside an interactive control or overlay.
-  useEffect(() => {
-    if (index !== 0) return;
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
-      if (e.key !== "Enter" && e.key !== "Escape") return;
-      if (
-        e.target instanceof Element &&
-        e.target.closest("button, a, input, textarea, select, [contenteditable]")
-      ) {
-        return;
-      }
-      if (
-        document.querySelector(
-          '.file-drawer[data-expanded="true"], .sessions-nav, [role="dialog"], [role="menu"], [role="listbox"]',
-        )
-      ) {
-        return;
-      }
-      if (e.key === "Enter" && primary) {
-        e.preventDefault();
-        onRespond(request.requestId, primary.optionId, isAlways(primary) ? scope : undefined);
-      } else if (e.key === "Escape") {
-        e.preventDefault();
-        onRespond(request.requestId, reject?.optionId ?? null);
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [index, primary, reject, request.requestId, scope, onRespond]);
+  const answer = useCallback(
+    (opt: PermissionOption | null, scope?: PermissionScope) =>
+      onRespond(
+        request.requestId,
+        opt?.optionId ?? null,
+        opt && isAlways(opt) ? (scope ?? scopes[0]) : undefined,
+      ),
+    [onRespond, request.requestId, scopes],
+  );
+
+  useRequestKeys("permission", (action) => {
+    if (action.type === "accept" && primary) answer(primary);
+    else if (action.type === "dismiss") answer(reject ?? null);
+  });
 
   return (
-    <Breakout className="permission-breakout">
-      <div role="alert" {...styled("permission-card", styles.card)}>
-        <div {...stylex.props(styles.head)}>
-          <span aria-hidden="true" {...stylex.props(styles.icon)}>
-            <AppIcon name="permission" size={16} />
-          </span>
-          <div {...stylex.props(styles.headText)}>
-            <div {...stylex.props(styles.title)}>
-              Permission requested{count > 1 ? ` (${index + 1} of ${count})` : ""}: {request.title}
-            </div>
-          </div>
-        </div>
-
-        {command && (
-          <div {...stylex.props(styles.command)}>
-            <span aria-hidden="true" {...stylex.props(styles.prompt)}>
-              $
-            </span>
-            <code {...stylex.props(styles.commandText)}>{command}</code>
-          </div>
-        )}
-
-        {request.rawInput !== undefined &&
-          (command ? (
-            <Disclosure variant="inline" summary={<span>Raw payload</span>}>
-              <pre {...stylex.props(styles.code)}>{formatPayload(request.rawInput)}</pre>
-            </Disclosure>
-          ) : (
-            <pre {...stylex.props(styles.code)}>{formatPayload(request.rawInput)}</pre>
-          ))}
-
-        {scopes.length > 1 && (
-          <fieldset {...stylex.props(styles.scopes)}>
-            <legend {...stylex.props(styles.scopesLegend)}>Remember “always” for</legend>
-            {scopes.map((s) => {
-              const id = `${scopeName}-${s}`;
-              return (
-                <label key={s} htmlFor={id} {...stylex.props(styles.scope)}>
-                  <Radio
-                    id={id}
-                    name={scopeName}
-                    value={s}
-                    checked={scope === s}
-                    onChange={() => setScope(s)}
-                  />
-                  {SCOPE_LABELS[s]}
-                </label>
-              );
-            })}
-          </fieldset>
-        )}
-
-        <div {...stylex.props(styles.actions)}>
-          {request.options.map((opt) => (
-            <Button
-              key={opt.optionId}
-              size="small"
-              variant={
-                opt === primary ? "primary" : opt.kind?.startsWith("reject") ? "ghost" : "default"
-              }
-              title={
-                index === 0 && opt === primary
-                  ? `${opt.name} (Enter)`
-                  : index === 0 && opt === reject
-                    ? `${opt.name} (Esc)`
-                    : undefined
-              }
-              onClick={() =>
-                onRespond(request.requestId, opt.optionId, isAlways(opt) ? scope : undefined)
-              }
-            >
-              {opt.name}
-            </Button>
-          ))}
-          {request.options.length === 0 && (
-            <Button size="small" onClick={() => onRespond(request.requestId, null)}>
-              Cancel
+    <DockCard
+      name="permission-card"
+      uiSpot="request-card"
+      request
+      tone="warning"
+      icon="permission"
+      title={subject ? <TitleWithSubject title={title} subject={subject} /> : title}
+      context={context}
+      aside={pager}
+      actions={
+        <>
+          {primary && (
+            <Button size="small" variant="primary" onClick={() => answer(primary)}>
+              {primary.name}
+              <Keycap>⏎</Keycap>
             </Button>
           )}
+          {others.map((opt) =>
+            isAlways(opt) && scopes.length > 1 ? (
+              <SplitButton
+                key={opt.optionId}
+                onClick={() => answer(opt, scopes[0])}
+                menuLabel={`${opt.name}: choose where to remember it`}
+                items={scopes.map((s) => ({
+                  id: s,
+                  label: SCOPE_LABELS[s],
+                  onSelect: () => answer(opt, s),
+                }))}
+              >
+                {opt.name}
+              </SplitButton>
+            ) : (
+              <Button key={opt.optionId} size="small" onClick={() => answer(opt)}>
+                {opt.name}
+              </Button>
+            ),
+          )}
+          <span {...stylex.props(styles.spacer)} />
+          <Button size="small" variant="ghost" onClick={() => answer(reject ?? null)}>
+            {reject?.name ?? "Cancel"}
+            <Keycap>esc</Keycap>
+          </Button>
+        </>
+      }
+    >
+      {request.command ? (
+        <div {...stylex.props(styles.command)}>
+          <span aria-hidden="true" {...stylex.props(styles.prompt)}>
+            $
+          </span>
+          <code {...stylex.props(styles.commandText)}>{request.command}</code>
         </div>
-      </div>
-    </Breakout>
+      ) : (
+        diffs.length > 0 && (
+          <div {...stylex.props(styles.evidence)}>
+            {diffs.map((d, i) => (
+              <DiffView
+                // biome-ignore lint/suspicious/noArrayIndexKey: one call may hold several diffs of a path.
+                key={`${d.path}:${i}`}
+                path={d.path}
+                oldText={d.oldText}
+                newText={d.newText}
+              />
+            ))}
+          </div>
+        )
+      )}
+      {request.rawInput !== undefined && (
+        <Disclosure variant="inline" summary={<span>Details</span>}>
+          <pre {...stylex.props(styles.code)}>{formatPayload(request.rawInput)}</pre>
+        </Disclosure>
+      )}
+    </DockCard>
   );
 });
+
+function TitleWithSubject({ title, subject }: { title: string; subject: string }) {
+  const at = title.lastIndexOf(subject);
+  return (
+    <>
+      {title.slice(0, at)}
+      <code {...stylex.props(styles.subject)}>{subject}</code>
+      {title.slice(at + subject.length)}
+    </>
+  );
+}
 
 /** An answer the agent remembers for later requests. */
 function isAlways(opt: PermissionOption): boolean {
@@ -171,7 +161,7 @@ function primaryOption(options: PermissionOption[]): PermissionOption | undefine
   );
 }
 
-/** The option triggered by Escape: reject once, else the first rejecting option. */
+/** The option Escape answers: reject once, else the first rejecting option. */
 function rejectOption(options: PermissionOption[]): PermissionOption | undefined {
   return (
     options.find((opt) => opt.kind === "reject_once") ??
@@ -184,54 +174,19 @@ function formatPayload(value: unknown): string {
 }
 
 const styles = stylex.create({
-  card: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space.md,
-    paddingBlock: space.md,
-    paddingInline: space.lg,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: theme.warningBorder,
-    borderInlineStartWidth: 3,
-    borderInlineStartColor: theme.warning,
-    borderRadius: radius.lg,
-    backgroundColor: theme.surface,
-    boxShadow: theme.shadowRaised,
-  },
-  head: {
-    display: "flex",
-    alignItems: "center",
-    gap: space.sm,
-  },
-  icon: {
-    display: "inline-grid",
-    placeItems: "center",
-    flexShrink: 0,
-    width: space.xl2,
-    height: space.xl2,
-    borderRadius: radius.md,
-    backgroundColor: theme.warningSurface,
-    color: theme.warning,
-  },
-  headText: {
-    minWidth: 0,
-    /** The title wraps; it does not set the card's width. */
-    contain: "inline-size",
-    flex: 1,
-  },
-  title: {
-    color: theme.text,
-    fontSize: fontSize.sm,
-    fontWeight: fontWeight.semibold,
-    lineHeight: lineHeight.snug,
+  subject: {
+    paddingInline: space.xs,
+    borderRadius: radius.sm,
+    backgroundColor: theme.surfaceRaised,
+    fontFamily: theme.mono,
+    fontSize: fontSize.xs,
   },
   command: {
     display: "flex",
     alignItems: "baseline",
-    gap: space.xs,
-    paddingBlock: space.xs,
-    paddingInline: space.sm,
+    gap: space.sm,
+    paddingBlock: space.sm,
+    paddingInline: space.md,
     borderWidth: 1,
     borderStyle: "solid",
     borderColor: theme.border,
@@ -239,9 +194,12 @@ const styles = stylex.create({
     backgroundColor: theme.canvas,
     fontFamily: theme.mono,
     fontSize: fontSize.xs,
+    lineHeight: lineHeight.normal,
+    maxHeight: sizes.listMaxHeight,
+    overflowY: "auto",
   },
   prompt: {
-    color: theme.accent,
+    color: theme.textMuted,
     userSelect: "none",
     flexShrink: 0,
   },
@@ -250,8 +208,17 @@ const styles = stylex.create({
     whiteSpace: "pre-wrap",
     wordBreak: "break-word",
   },
+  evidence: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space.sm,
+    maxHeight: sizes.listMaxHeight,
+    overflowY: "auto",
+  },
   code: {
     margin: 0,
+    maxHeight: sizes.listMaxHeight,
+    overflow: "auto",
     paddingBlock: space.sm,
     paddingInline: space.md,
     borderWidth: 1,
@@ -263,35 +230,8 @@ const styles = stylex.create({
     fontFamily: theme.mono,
     fontSize: fontSize.xs,
     lineHeight: lineHeight.normal,
-    overflowX: "auto",
   },
-  scopes: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    columnGap: space.md,
-    rowGap: space.xs,
-    margin: 0,
-    padding: 0,
-    borderWidth: 0,
-    color: theme.textBody,
-    fontSize: fontSize.xs,
-  },
-  scopesLegend: {
-    float: "left",
-    padding: 0,
-    marginInlineEnd: space.xs,
-    color: theme.textMuted,
-  },
-  scope: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: space.xs,
-    cursor: "pointer",
-  },
-  actions: {
-    display: "flex",
-    flexWrap: "wrap",
-    gap: space.sm,
+  spacer: {
+    flex: 1,
   },
 });

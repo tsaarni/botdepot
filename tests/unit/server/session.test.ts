@@ -694,6 +694,43 @@ describe("Session agent extension data", () => {
       assert.deepEqual(await second, { outcome: "selected", optionId: "always" });
     }),
   );
+
+  it(
+    "gives an open permission request the diff and target of a later tool call",
+    withStateDir(async () => {
+      const patches: unknown[] = [];
+      const session = new Session({
+        id: "p2",
+        cwd: "/work",
+        command: "x",
+        args: [],
+        emit: (msg) => patches.push(msg),
+      });
+      await session.startAdapter(countingAdapter().adapter);
+      const internals = session as unknown as {
+        handlePermissionRequest(r: unknown): Promise<unknown>;
+        handleAgentEvent(e: unknown): void;
+      };
+      void internals.handlePermissionRequest.call(session, {
+        title: "Edit file",
+        kind: "edit",
+        toolCallId: "c1",
+        options: [{ optionId: "ok", name: "Allow", kind: "allow_once" }],
+      });
+      assert.equal(session.listPermissionRequests()[0].toolCall, undefined);
+
+      patches.length = 0;
+      const diff = { type: "diff", path: "/work/src/a.ts", oldText: "a", newText: "b" };
+      internals.handleAgentEvent.call(session, {
+        type: "tool_call",
+        toolCall: { toolCallId: "c1", title: "Edit", status: "pending", content: [diff] },
+      });
+      const [req] = session.listPermissionRequests();
+      assert.deepEqual(req.toolCall?.content, [diff]);
+      assert.equal(req.toolCall?.target?.displayPath, "src/a.ts");
+      assert.ok(patches.some((m) => JSON.stringify(m).includes('"permissionRequests"')));
+    }),
+  );
 });
 
 describe("Session continue", () => {

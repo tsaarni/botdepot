@@ -9,9 +9,11 @@ import type {
 } from "../protocol/ws-ui.ts";
 import { UI_SPOTS, type UiSpotId } from "../shared/ui-spots.ts";
 import { Composer } from "./chat/composer.tsx";
+import { ContinueCard } from "./chat/continue-card.tsx";
 import { Dock, type DockHandle } from "./chat/dock.tsx";
 import { FileDrawer } from "./chat/file-drawer.tsx";
 import { PlanBar } from "./chat/plan-bar.tsx";
+import { RequestCard } from "./chat/request-card.tsx";
 import { SessionHeader } from "./chat/session-header.tsx";
 import { SettingsPage } from "./chat/settings-page.tsx";
 import { Sidebar } from "./chat/sidebar.tsx";
@@ -153,6 +155,11 @@ export function App() {
 
   const activeInfo = sessions.find((s) => s.id === effectiveSessionId);
   const activeLaunchAgent = activeInfo ? matchingAgent(launchAgents, activeInfo) : undefined;
+  /** The terminal command that continues an ended or failed session; its card replaces the composer. */
+  const resumeCommand =
+    active && (active.status === "ended" || active.status === "error")
+      ? continueCommand(active)
+      : undefined;
   const handleLaunchAgent = useCallback(
     () => (effectiveSessionId ? continueSession(effectiveSessionId) : Promise.resolve()),
     [continueSession, effectiveSessionId],
@@ -523,10 +530,6 @@ export function App() {
                     items={active.items}
                     guests={active.guests}
                     isBusy={isBusy}
-                    permissionRequests={active.permissionRequests}
-                    onRespondPermission={handleRespondPermission}
-                    elicitationRequests={active.elicitationRequests}
-                    onRespondElicitation={handleRespondElicitation}
                     onRewind={handleRewind}
                     copiedFrom={active.copiedFrom}
                     onOpenSession={selectSession}
@@ -535,36 +538,52 @@ export function App() {
                     {({ expanded, expand, minimize }) => (
                       <>
                         {expanded && <PlanBar plans={active.plans} />}
-                        <Composer
-                          sessionId={active.id}
-                          status={active.status}
-                          awaitingAgent={Boolean(active.awaitingAgent)}
-                          configOptions={active.configOptions}
-                          configDefaults={active.configDefaults}
-                          commands={active.availableCommands}
-                          guests={active.guests}
-                          getSessions={getSessions}
-                          continueCommand={continueCommand(active)}
-                          displayCwd={active.displayCwd}
-                          hostname={active.hostname}
-                          launchAgentName={activeLaunchAgent?.name}
-                          onLaunchAgent={activeLaunchAgent ? handleLaunchAgent : undefined}
-                          queuedPrompts={active.queuedPrompts}
-                          history={history}
-                          canSteer={active.features?.canSteer ?? false}
-                          acceptedAttachmentTypes={
-                            active.features?.acceptedAttachmentTypes ?? EMPTY_TYPES
-                          }
-                          compact={!expanded}
-                          onExpand={expand}
-                          onMinimize={minimize}
-                          onSend={handleSend}
-                          onSteerQueued={handleSteerQueued}
-                          onDequeue={handleDequeue}
-                          onCancel={handleCancel}
-                          onSetConfig={handleSetConfig}
-                          onSetDefault={handleSetConfigDefault}
+                        <RequestCard
+                          permissionRequests={active.permissionRequests}
+                          elicitationRequests={active.elicitationRequests}
+                          agentName={active.agentName}
+                          onRespondPermission={handleRespondPermission}
+                          onRespondElicitation={handleRespondElicitation}
                         />
+                        {resumeCommand ? (
+                          <ContinueCard
+                            failed={active.status === "error"}
+                            awaitingAgent={Boolean(active.awaitingAgent)}
+                            command={resumeCommand}
+                            agentName={active.agentName}
+                            displayCwd={active.displayCwd}
+                            cwd={active.cwd}
+                            launchAgentName={activeLaunchAgent?.name}
+                            onLaunch={activeLaunchAgent ? handleLaunchAgent : undefined}
+                          />
+                        ) : (
+                          <Composer
+                            sessionId={active.id}
+                            status={active.status}
+                            configOptions={active.configOptions}
+                            configDefaults={active.configDefaults}
+                            commands={active.availableCommands}
+                            guests={active.guests}
+                            getSessions={getSessions}
+                            displayCwd={active.displayCwd}
+                            hostname={active.hostname}
+                            queuedPrompts={active.queuedPrompts}
+                            history={history}
+                            canSteer={active.features?.canSteer ?? false}
+                            acceptedAttachmentTypes={
+                              active.features?.acceptedAttachmentTypes ?? EMPTY_TYPES
+                            }
+                            compact={!expanded}
+                            onExpand={expand}
+                            onMinimize={minimize}
+                            onSend={handleSend}
+                            onSteerQueued={handleSteerQueued}
+                            onDequeue={handleDequeue}
+                            onCancel={handleCancel}
+                            onSetConfig={handleSetConfig}
+                            onSetDefault={handleSetConfigDefault}
+                          />
+                        )}
                       </>
                     )}
                   </Dock>

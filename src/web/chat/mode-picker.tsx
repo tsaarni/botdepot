@@ -14,7 +14,6 @@ export interface ModePickerProps {
   option: ConfigOption;
   /** Saved default value for this option on the active agent, if any. */
   defaultValue?: string;
-  disabled?: boolean;
   onSetConfig: (configId: string, value: string) => void;
   onSetDefault?: (configId: string, value: string | null) => void;
 }
@@ -22,7 +21,6 @@ export interface ModePickerProps {
 export const ModePicker = memo(function ModePicker({
   option,
   defaultValue,
-  disabled = false,
   onSetConfig,
   onSetDefault,
 }: ModePickerProps) {
@@ -52,12 +50,11 @@ export const ModePicker = memo(function ModePicker({
         label={label}
         ariaLabel={`${option.name}: ${label}`}
         open={open}
-        disabled={disabled}
         iconOnlyWhenSmall
         buttonRef={triggerRef}
         onClick={() => (open ? close(false) : setOpen(true))}
       />
-      {open && !disabled && (
+      {open && (
         <PickerPopover name="mode-menu" label={option.name} placement="above-start">
           <OptionList
             option={option}

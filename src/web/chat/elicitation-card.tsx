@@ -1,6 +1,9 @@
-/** The card that asks the user to answer an agent's ACP elicitation request (form or URL). */
+/**
+ * The Dock card that asks the user to answer an agent's question (ACP elicitation): numbered rows
+ * for a single choice, compact label and control rows for a form, or a link to open.
+ */
 import * as stylex from "@stylexjs/stylex";
-import { type FormEvent, memo, useId, useRef, useState } from "react";
+import { type FormEvent, memo, type ReactNode, useId, useRef, useState } from "react";
 import type {
   ElicitationPropertySchema,
   ElicitationRequest,
@@ -9,138 +12,269 @@ import type {
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { Checkbox } from "../controls/checkbox.tsx";
-import { Radio } from "../controls/radio.tsx";
+import { Keycap } from "../controls/keycap.tsx";
+import { Segmented } from "../controls/segmented.tsx";
 import { Toggle } from "../controls/toggle.tsx";
 import {
   type FormFieldValue,
   initialFormValues,
   isSafeUrl,
   multiSelectOptions,
+  type SelectChoice,
+  singleChoice,
   singleSelectOptions,
   stringInputType,
   validateAndBuildContent,
 } from "../elicitation-form.ts";
-import { Breakout } from "../prose/breakout.tsx";
 import { focus } from "../style/focus.ts";
-import { styled } from "../style/styled.ts";
 import {
   duration,
   fontSize,
-  fontWeight,
   lineHeight,
   radius,
   sizes,
   space,
   theme,
+  when,
 } from "../style/theme.stylex.ts";
+import { useRequestKeys } from "../use-request-keys.ts";
+import { DockCard } from "./dock-card.tsx";
 
 export interface ElicitationCardProps {
   request: ElicitationRequest;
-  /** Position among the open elicitation requests, shown when there is more than one. */
-  index: number;
-  count: number;
+  agentName?: string;
+  /** The pager shown when more requests wait. */
+  pager?: ReactNode;
   onRespond: (requestId: string, response: ElicitationResponse) => void;
 }
 
-/** One elicitation request: either a structured schema form or a URL to open. */
+type Respond = (response: ElicitationResponse) => void;
+
+/** A choice that fits a segmented control in a form row. */
+const SEGMENT_LABEL_MAX = 16;
+
+/** One question: a single choice, a form, or a URL to open. Escape and Skip cancel. */
 export const ElicitationCard = memo(function ElicitationCard({
   request,
-  index,
-  count,
+  agentName,
+  pager,
   onRespond,
 }: ElicitationCardProps) {
+  const respond: Respond = (response) => onRespond(request.requestId, response);
+  const context = `${agentName ?? "The agent"} asks`;
   if (request.mode === "url") {
+    return <UrlQuestion request={request} context={context} pager={pager} respond={respond} />;
+  }
+  const title = request.message || request.schema.title || "Input requested";
+  const choice = singleChoice(request.schema);
+  if (choice) {
     return (
-      <UrlElicitationCard request={request} index={index} count={count} onRespond={onRespond} />
+      <ChoiceQuestion
+        title={title}
+        context={context}
+        pager={pager}
+        fieldKey={choice.key}
+        choices={choice.choices}
+        initial={choice.initial}
+        respond={respond}
+      />
     );
   }
   return (
-    <FormElicitationCard request={request} index={index} count={count} onRespond={onRespond} />
+    <FormQuestion
+      request={request}
+      title={title}
+      context={context}
+      pager={pager}
+      respond={respond}
+    />
   );
 });
 
-function UrlElicitationCard({
-  request,
-  index,
-  count,
-  onRespond,
-}: {
-  request: Extract<ElicitationRequest, { mode: "url" }>;
-  index: number;
-  count: number;
-  onRespond: (requestId: string, response: ElicitationResponse) => void;
-}) {
-  const safe = isSafeUrl(request.url);
+interface QuestionShell {
+  context: string;
+  pager?: ReactNode;
+  respond: Respond;
+}
+
+function SkipButton({ respond }: { respond: Respond }) {
   return (
-    <Breakout className="elicitation-breakout">
-      <section aria-label="Input requested" {...styled("elicitation-card", styles.card)}>
-        <div {...stylex.props(styles.head)}>
-          <span aria-hidden="true" {...stylex.props(styles.icon)}>
-            <AppIcon name="external" size={16} />
-          </span>
-          <div {...stylex.props(styles.headText)}>
-            <div {...stylex.props(styles.title)}>
-              Action required{count > 1 ? ` (${index + 1} of ${count})` : ""}
-            </div>
-          </div>
-        </div>
-
-        <p {...stylex.props(styles.message)}>{request.message}</p>
-
-        {safe ? (
-          <a
-            href={request.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            {...stylex.props(styles.urlLink)}
-          >
-            <span {...stylex.props(styles.urlText)}>{request.url}</span>
-            <AppIcon name="external" size={14} />
-          </a>
-        ) : (
-          <div {...stylex.props(styles.urlUnsafe)}>
-            <code {...stylex.props(styles.urlText)}>{request.url}</code>
-            <span {...stylex.props(styles.fieldError)}>
-              Only http and https links can be opened.
-            </span>
-          </div>
-        )}
-
-        <div {...stylex.props(styles.actions)}>
-          <Button
-            size="small"
-            variant="primary"
-            onClick={() => onRespond(request.requestId, { action: "accept" })}
-          >
-            Continue
-          </Button>
-          <Button size="small" onClick={() => onRespond(request.requestId, { action: "decline" })}>
-            Decline
-          </Button>
-          <Button
-            size="small"
-            variant="ghost"
-            onClick={() => onRespond(request.requestId, { action: "cancel" })}
-          >
-            Cancel
-          </Button>
-        </div>
-      </section>
-    </Breakout>
+    <Button size="small" variant="ghost" onClick={() => respond({ action: "cancel" })}>
+      Skip
+      <Keycap>esc</Keycap>
+    </Button>
   );
 }
 
-function FormElicitationCard({
-  request,
-  index,
-  count,
-  onRespond,
-}: {
-  request: Extract<ElicitationRequest, { mode: "form" }>;
-  index: number;
-  count: number;
-  onRespond: (requestId: string, response: ElicitationResponse) => void;
+function DeclineButton({ respond }: { respond: Respond }) {
+  return (
+    <Button size="small" variant="ghost" onClick={() => respond({ action: "decline" })}>
+      Decline
+    </Button>
+  );
+}
+
+/** Numbered rows answered by a click, a number key, or Enter on the highlighted row. */
+function ChoiceQuestion({
+  title,
+  context,
+  pager,
+  fieldKey,
+  choices,
+  initial,
+  respond,
+}: QuestionShell & {
+  title: string;
+  fieldKey: string;
+  choices: SelectChoice[];
+  initial: string;
 }) {
+  const [highlight, setHighlight] = useState(() =>
+    Math.max(
+      0,
+      choices.findIndex((c) => c.value === initial),
+    ),
+  );
+  const listRef = useRef<HTMLDivElement>(null);
+
+  function pick(index: number) {
+    const c = choices[index];
+    if (c) respond({ action: "accept", content: { [fieldKey]: c.value } });
+  }
+
+  function move(delta: 1 | -1) {
+    const next = (highlight + delta + choices.length) % choices.length;
+    setHighlight(next);
+    const rows = listRef.current?.querySelectorAll<HTMLElement>('[role="radio"]');
+    const row = rows?.[next];
+    if (!row) return;
+    // Move focus with the highlight only when it is already in the list.
+    if (listRef.current?.contains(document.activeElement)) row.focus();
+    else row.scrollIntoView({ block: "nearest" });
+  }
+
+  useRequestKeys("choice", (action) => {
+    if (action.type === "accept") pick(highlight);
+    else if (action.type === "pick") pick(action.index);
+    else if (action.type === "move") move(action.delta);
+    else if (action.type === "dismiss") respond({ action: "cancel" });
+  });
+
+  return (
+    <DockCard
+      name="elicitation-card"
+      uiSpot="request-card"
+      request
+      tone="accent"
+      icon="input"
+      title={title}
+      context={context}
+      aside={pager}
+      actions={
+        <>
+          <span aria-hidden="true" {...stylex.props(styles.hint)}>
+            ↑↓ to move · ⏎ to answer
+          </span>
+          <span {...stylex.props(styles.spacer)} />
+          <DeclineButton respond={respond} />
+          <SkipButton respond={respond} />
+        </>
+      }
+    >
+      <div ref={listRef} role="radiogroup" aria-label={title} {...stylex.props(styles.choices)}>
+        {choices.map((c, i) => (
+          // biome-ignore lint/a11y/useSemanticElements: a row that answers on click, with a roving tabindex.
+          <div
+            key={c.value}
+            role="radio"
+            aria-checked={i === highlight}
+            tabIndex={i === highlight ? 0 : -1}
+            onClick={() => pick(i)}
+            onKeyDown={(e) => {
+              if (e.key === " ") {
+                e.preventDefault();
+                pick(i);
+              }
+            }}
+            onFocus={() => setHighlight(i)}
+            {...stylex.props(styles.choice, i === highlight && styles.choiceOn, focus.ring)}
+          >
+            <span {...stylex.props(styles.choiceKey, i === highlight && styles.choiceKeyOn)}>
+              {i < 9 ? <Keycap>{String(i + 1)}</Keycap> : null}
+            </span>
+            <span {...stylex.props(styles.choiceLabel)}>{c.label}</span>
+            {c.description && <span {...stylex.props(styles.choiceDesc)}>{c.description}</span>}
+            {i === highlight && (
+              <span aria-hidden="true" {...stylex.props(styles.choiceGo)}>
+                <AppIcon name="next" />
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
+    </DockCard>
+  );
+}
+
+function UrlQuestion({
+  request,
+  context,
+  pager,
+  respond,
+}: QuestionShell & { request: Extract<ElicitationRequest, { mode: "url" }> }) {
+  const safe = isSafeUrl(request.url);
+  useRequestKeys("url", (action) => {
+    if (action.type === "dismiss") respond({ action: "cancel" });
+  });
+  return (
+    <DockCard
+      name="elicitation-card"
+      uiSpot="request-card"
+      request
+      tone="accent"
+      icon="external"
+      title={request.message || "Open a link to continue"}
+      context={context}
+      aside={pager}
+      actions={
+        <>
+          <Button size="small" variant="primary" onClick={() => respond({ action: "accept" })}>
+            Continue
+          </Button>
+          <DeclineButton respond={respond} />
+          <span {...stylex.props(styles.spacer)} />
+          <SkipButton respond={respond} />
+        </>
+      }
+    >
+      {safe ? (
+        <a
+          href={request.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          {...stylex.props(styles.link, focus.ring)}
+        >
+          <span {...stylex.props(styles.linkText)}>{request.url}</span>
+          <AppIcon name="external" />
+        </a>
+      ) : (
+        <div {...stylex.props(styles.unsafe)}>
+          <code {...stylex.props(styles.linkText)}>{request.url}</code>
+          <span {...stylex.props(styles.error)}>Only http and https links can be opened.</span>
+        </div>
+      )}
+    </DockCard>
+  );
+}
+
+/** Compact label and control rows, answered with the Answer button or Cmd/Ctrl+Enter. */
+function FormQuestion({
+  request,
+  title,
+  context,
+  pager,
+  respond,
+}: QuestionShell & { request: Extract<ElicitationRequest, { mode: "form" }>; title: string }) {
   const [values, setValues] = useState<Record<string, FormFieldValue>>(() =>
     initialFormValues(request.schema),
   );
@@ -149,6 +283,10 @@ function FormElicitationCard({
   const formId = useId();
   const required = new Set(request.schema.required ?? []);
   const entries = Object.entries(request.schema.properties);
+  const description =
+    request.schema.description && request.schema.description !== request.message
+      ? request.schema.description
+      : undefined;
 
   function updateField(key: string, value: FormFieldValue) {
     setValues((prev) => ({ ...prev, [key]: value }));
@@ -160,89 +298,84 @@ function FormElicitationCard({
     });
   }
 
-  function handleSubmit(e: FormEvent) {
-    e.preventDefault();
+  function submit() {
     const result = validateAndBuildContent(request.schema, values);
     if (!result.ok) {
       setErrors(result.errors);
       const firstInvalid = entries.find(([key]) => key in result.errors)?.[0];
-      if (firstInvalid && formRef.current) {
-        const field = formRef.current.querySelector<HTMLElement>(
-          `[data-field="${CSS.escape(firstInvalid)}"]`,
-        );
-        field?.querySelector<HTMLElement>("input, select, button")?.focus();
+      if (firstInvalid) {
+        formRef.current
+          ?.querySelector<HTMLElement>(`[data-field="${CSS.escape(firstInvalid)}"]`)
+          ?.querySelector<HTMLElement>("input, select, button")
+          ?.focus();
       }
       return;
     }
-    onRespond(request.requestId, { action: "accept", content: result.content });
+    respond({ action: "accept", content: result.content });
   }
 
-  const heading = request.schema.title || "Input requested";
+  function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    submit();
+  }
+
+  useRequestKeys("form", (action) => {
+    if (action.type === "submit") submit();
+    else if (action.type === "dismiss") respond({ action: "cancel" });
+  });
 
   return (
-    <Breakout className="elicitation-breakout">
+    <DockCard
+      name="elicitation-card"
+      uiSpot="request-card"
+      request
+      tone="accent"
+      icon="input"
+      title={title}
+      context={context}
+      aside={pager}
+      actions={
+        <>
+          <Button type="submit" form={formId} size="small" variant="primary">
+            Answer
+            <Keycap>{MOD_ENTER}</Keycap>
+          </Button>
+          <DeclineButton respond={respond} />
+          <span {...stylex.props(styles.spacer)} />
+          <SkipButton respond={respond} />
+        </>
+      }
+    >
+      {description && <p {...stylex.props(styles.description)}>{description}</p>}
       <form
+        id={formId}
         ref={formRef}
         noValidate
-        onSubmit={handleSubmit}
-        aria-label={heading}
-        {...styled("elicitation-card", styles.card)}
+        onSubmit={onSubmit}
+        aria-label={title}
+        {...stylex.props(styles.rows)}
       >
-        <div {...stylex.props(styles.head)}>
-          <span aria-hidden="true" {...stylex.props(styles.icon)}>
-            <AppIcon name="input" size={16} />
-          </span>
-          <div {...stylex.props(styles.headText)}>
-            <div {...stylex.props(styles.title)}>
-              {heading}
-              {count > 1 ? ` (${index + 1} of ${count})` : ""}
-            </div>
-          </div>
-        </div>
-
-        {request.message && <p {...stylex.props(styles.message)}>{request.message}</p>}
-        {request.schema.description && request.schema.description !== request.message && (
-          <p {...stylex.props(styles.description)}>{request.schema.description}</p>
-        )}
-
-        {entries.length > 0 && (
-          <div {...stylex.props(styles.fields)}>
-            {entries.map(([key, prop]) => (
-              <ElicitationField
-                key={key}
-                fieldKey={key}
-                inputId={`${formId}-${key}`}
-                prop={prop}
-                required={required.has(key)}
-                value={values[key]}
-                error={errors[key]}
-                onChange={(val) => updateField(key, val)}
-              />
-            ))}
-          </div>
-        )}
-
-        <div {...stylex.props(styles.actions)}>
-          <Button type="submit" size="small" variant="primary">
-            Submit
-          </Button>
-          <Button size="small" onClick={() => onRespond(request.requestId, { action: "decline" })}>
-            Decline
-          </Button>
-          <Button
-            size="small"
-            variant="ghost"
-            onClick={() => onRespond(request.requestId, { action: "cancel" })}
-          >
-            Cancel
-          </Button>
-        </div>
+        {entries.map(([key, prop]) => (
+          <FormRow
+            key={key}
+            fieldKey={key}
+            inputId={`${formId}-${key}`}
+            prop={prop}
+            required={required.has(key)}
+            value={values[key]}
+            error={errors[key]}
+            onChange={(val) => updateField(key, val)}
+          />
+        ))}
       </form>
-    </Breakout>
+    </DockCard>
   );
 }
 
-interface ElicitationFieldProps {
+const MOD_ENTER =
+  typeof navigator !== "undefined" && /mac/i.test(navigator.platform) ? "⌘⏎" : "Ctrl⏎";
+
+interface FormRowProps {
   fieldKey: string;
   inputId: string;
   prop: ElicitationPropertySchema;
@@ -252,189 +385,93 @@ interface ElicitationFieldProps {
   onChange: (value: FormFieldValue) => void;
 }
 
-function ElicitationField({
-  fieldKey,
-  inputId,
-  prop,
-  required,
-  value,
-  error,
-  onChange,
-}: ElicitationFieldProps) {
-  const label = prop.title || fieldKey;
+/** One field as a label and its control, with the description and any error under the control. */
+function FormRow({ fieldKey, inputId, prop, required, value, error, onChange }: FormRowProps) {
+  const labelId = `${inputId}-label`;
   const descId = prop.description ? `${inputId}-desc` : undefined;
   const errId = error ? `${inputId}-err` : undefined;
   const describedBy = [descId, errId].filter(Boolean).join(" ") || undefined;
+  const isGroup = prop.type === "array" || segmentChoices(prop) !== undefined;
 
-  if (prop.type === "boolean") {
-    const labelId = `${inputId}-label`;
-    return (
-      <div data-field={fieldKey} {...stylex.props(styles.field)}>
-        <div {...stylex.props(styles.toggleRow)}>
-          <label id={labelId} htmlFor={inputId} {...stylex.props(styles.choiceBody)}>
-            <span {...stylex.props(styles.labelText)}>
-              {label}
-              {required && <span {...stylex.props(styles.required)}> *</span>}
-            </span>
-            {prop.description && (
-              <span id={descId} {...stylex.props(styles.fieldDesc)}>
-                {prop.description}
-              </span>
-            )}
-          </label>
-          <Toggle
-            id={inputId}
-            checked={Boolean(value)}
-            labelledBy={labelId}
-            describedBy={describedBy}
-            onChange={(next) => onChange(next)}
-          />
-        </div>
-        {error && (
-          <div id={errId} role="alert" {...stylex.props(styles.fieldError)}>
-            {error}
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  if (prop.type === "string") {
-    const choices = singleSelectOptions(prop);
-    if (choices) {
-      const current = typeof value === "string" ? value : "";
-      const useSelect = choices.length > 6 && !choices.some((c) => c.description);
-      if (useSelect) {
-        return (
-          <div data-field={fieldKey} {...stylex.props(styles.field)}>
-            <label htmlFor={inputId} {...stylex.props(styles.label)}>
-              {label}
-              {required && <span {...stylex.props(styles.required)}> *</span>}
-            </label>
-            {prop.description && (
-              <div id={descId} {...stylex.props(styles.fieldDesc)}>
-                {prop.description}
-              </div>
-            )}
-            <select
-              id={inputId}
-              value={current}
-              onChange={(e) => onChange(e.target.value)}
-              aria-invalid={Boolean(error)}
-              aria-describedby={describedBy}
-              {...stylex.props(styles.input, Boolean(error) && styles.inputError, focus.ring)}
-            >
-              <option value="">Select an option…</option>
-              {choices.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-            {error && (
-              <div id={errId} role="alert" {...stylex.props(styles.fieldError)}>
-                {error}
-              </div>
-            )}
-          </div>
-        );
-      }
-
-      return (
-        <fieldset
-          data-field={fieldKey}
-          aria-describedby={describedBy}
-          {...stylex.props(styles.fieldset)}
-        >
-          <legend {...stylex.props(styles.label)}>
-            {label}
-            {required && <span {...stylex.props(styles.required)}> *</span>}
-          </legend>
-          {prop.description && (
-            <div id={descId} {...stylex.props(styles.fieldDesc)}>
-              {prop.description}
-            </div>
-          )}
-          <div {...stylex.props(styles.choiceList)}>
-            {choices.map((c) => {
-              const checked = current === c.value;
-              const optId = `${inputId}-${c.value}`;
-              return (
-                <label
-                  key={c.value}
-                  htmlFor={optId}
-                  {...stylex.props(styles.choiceOption, checked && styles.choiceSelected)}
-                >
-                  <Radio
-                    id={optId}
-                    name={inputId}
-                    value={c.value}
-                    checked={checked}
-                    onChange={() => onChange(c.value)}
-                  />
-                  <span {...stylex.props(styles.choiceBody)}>
-                    <span {...stylex.props(styles.choiceTitle)}>{c.label}</span>
-                    {c.description && (
-                      <span {...stylex.props(styles.choiceDesc)}>{c.description}</span>
-                    )}
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-          {error && (
-            <div id={errId} role="alert" {...stylex.props(styles.fieldError)}>
-              {error}
-            </div>
-          )}
-        </fieldset>
-      );
-    }
-
-    return (
-      <div data-field={fieldKey} {...stylex.props(styles.field)}>
-        <label htmlFor={inputId} {...stylex.props(styles.label)}>
-          {label}
+  return (
+    <div data-field={fieldKey} {...stylex.props(styles.row)}>
+      {isGroup ? (
+        <span id={labelId} {...stylex.props(styles.label)}>
+          {prop.title || fieldKey}
+          {required && <span {...stylex.props(styles.required)}> *</span>}
+        </span>
+      ) : (
+        <label id={labelId} htmlFor={inputId} {...stylex.props(styles.label)}>
+          {prop.title || fieldKey}
           {required && <span {...stylex.props(styles.required)}> *</span>}
         </label>
-        {prop.description && (
-          <div id={descId} {...stylex.props(styles.fieldDesc)}>
-            {prop.description}
-          </div>
-        )}
-        <input
-          id={inputId}
-          type={stringInputType(prop.format)}
-          value={typeof value === "string" ? value : ""}
-          minLength={prop.minLength}
-          maxLength={prop.maxLength}
-          pattern={prop.pattern}
-          onChange={(e) => onChange(e.target.value)}
-          aria-invalid={Boolean(error)}
-          aria-describedby={describedBy}
-          {...stylex.props(styles.input, Boolean(error) && styles.inputError, focus.ring)}
+      )}
+      <div {...stylex.props(styles.control)}>
+        <FieldControl
+          inputId={inputId}
+          labelId={labelId}
+          prop={prop}
+          value={value}
+          invalid={Boolean(error)}
+          describedBy={describedBy}
+          onChange={onChange}
         />
+        {prop.description && (
+          <span id={descId} {...stylex.props(styles.fieldDesc)}>
+            {prop.description}
+          </span>
+        )}
         {error && (
-          <div id={errId} role="alert" {...stylex.props(styles.fieldError)}>
+          <span id={errId} role="alert" {...stylex.props(styles.error)}>
             {error}
-          </div>
+          </span>
         )}
       </div>
-    );
-  }
+    </div>
+  );
+}
 
-  if (prop.type === "number" || prop.type === "integer") {
-    return (
-      <div data-field={fieldKey} {...stylex.props(styles.field)}>
-        <label htmlFor={inputId} {...stylex.props(styles.label)}>
-          {label}
-          {required && <span {...stylex.props(styles.required)}> *</span>}
-        </label>
-        {prop.description && (
-          <div id={descId} {...stylex.props(styles.fieldDesc)}>
-            {prop.description}
-          </div>
-        )}
+/** The choices of a single-select short enough for a segmented control, else undefined. */
+function segmentChoices(prop: ElicitationPropertySchema): SelectChoice[] | undefined {
+  if (prop.type !== "string") return undefined;
+  const choices = singleSelectOptions(prop);
+  if (!choices || choices.length > 4) return undefined;
+  if (choices.some((c) => c.description || c.label.length > SEGMENT_LABEL_MAX)) return undefined;
+  return choices;
+}
+
+function FieldControl({
+  inputId,
+  labelId,
+  prop,
+  value,
+  invalid,
+  describedBy,
+  onChange,
+}: {
+  inputId: string;
+  labelId: string;
+  prop: ElicitationPropertySchema;
+  value: FormFieldValue | undefined;
+  invalid: boolean;
+  describedBy?: string;
+  onChange: (value: FormFieldValue) => void;
+}) {
+  const inputStyle = stylex.props(styles.input, invalid && styles.inputError, focus.ring);
+  switch (prop.type) {
+    case "boolean":
+      return (
+        <Toggle
+          id={inputId}
+          checked={Boolean(value)}
+          labelledBy={labelId}
+          describedBy={describedBy}
+          onChange={(next) => onChange(next)}
+        />
+      );
+    case "number":
+    case "integer":
+      return (
         <input
           id={inputId}
           type="number"
@@ -443,123 +480,161 @@ function ElicitationField({
           max={prop.maximum}
           value={typeof value === "string" ? value : ""}
           onChange={(e) => onChange(e.target.value)}
-          aria-invalid={Boolean(error)}
+          aria-invalid={invalid}
           aria-describedby={describedBy}
-          {...stylex.props(styles.input, Boolean(error) && styles.inputError, focus.ring)}
+          {...inputStyle}
         />
-        {error && (
-          <div id={errId} role="alert" {...stylex.props(styles.fieldError)}>
-            {error}
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  if (prop.type !== "array") return null;
-
-  const choices = multiSelectOptions(prop);
-  const selected = Array.isArray(value) ? value : [];
-  const selectedSet = new Set(selected);
-
-  function toggle(choiceValue: string) {
-    const next = selectedSet.has(choiceValue)
-      ? selected.filter((v) => v !== choiceValue)
-      : [...selected, choiceValue];
-    onChange(next);
-  }
-
-  return (
-    <fieldset
-      data-field={fieldKey}
-      aria-describedby={describedBy}
-      {...stylex.props(styles.fieldset)}
-    >
-      <legend {...stylex.props(styles.label)}>
-        {label}
-        {required && <span {...stylex.props(styles.required)}> *</span>}
-      </legend>
-      {prop.description && (
-        <div id={descId} {...stylex.props(styles.fieldDesc)}>
-          {prop.description}
+      );
+    case "array": {
+      const selected = Array.isArray(value) ? value : [];
+      return (
+        // biome-ignore lint/a11y/useSemanticElements: a fieldset would add a second label to the row.
+        <div
+          role="group"
+          aria-labelledby={labelId}
+          aria-describedby={describedBy}
+          {...stylex.props(styles.checks)}
+        >
+          {multiSelectOptions(prop).map((c) => {
+            const optId = `${inputId}-${c.value}`;
+            const checked = selected.includes(c.value);
+            return (
+              <label
+                key={c.value}
+                htmlFor={optId}
+                title={c.description}
+                {...stylex.props(styles.check)}
+              >
+                <Checkbox
+                  id={optId}
+                  checked={checked}
+                  onChange={() =>
+                    onChange(
+                      checked ? selected.filter((v) => v !== c.value) : [...selected, c.value],
+                    )
+                  }
+                />
+                {c.label}
+              </label>
+            );
+          })}
         </div>
-      )}
-      <div {...stylex.props(styles.choiceList)}>
-        {choices.map((c) => {
-          const checked = selectedSet.has(c.value);
-          const optId = `${inputId}-${c.value}`;
-          return (
-            <label
-              key={c.value}
-              htmlFor={optId}
-              {...stylex.props(styles.choiceOption, checked && styles.choiceSelected)}
-            >
-              <Checkbox id={optId} checked={checked} onChange={() => toggle(c.value)} />
-              <span {...stylex.props(styles.choiceBody)}>
-                <span {...stylex.props(styles.choiceTitle)}>{c.label}</span>
-                {c.description && <span {...stylex.props(styles.choiceDesc)}>{c.description}</span>}
-              </span>
-            </label>
-          );
-        })}
-      </div>
-      {error && (
-        <div id={errId} role="alert" {...stylex.props(styles.fieldError)}>
-          {error}
-        </div>
-      )}
-    </fieldset>
-  );
+      );
+    }
+    case "string": {
+      const current = typeof value === "string" ? value : "";
+      const segments = segmentChoices(prop);
+      if (segments) {
+        return (
+          <Segmented
+            value={current}
+            choices={segments.map((c) => ({ value: c.value, name: c.label }))}
+            onPick={onChange}
+            labelledBy={labelId}
+            describedBy={describedBy}
+          />
+        );
+      }
+      const choices = singleSelectOptions(prop);
+      if (choices) {
+        return (
+          <select
+            id={inputId}
+            value={current}
+            onChange={(e) => onChange(e.target.value)}
+            aria-invalid={invalid}
+            aria-describedby={describedBy}
+            {...inputStyle}
+          >
+            <option value="">Select…</option>
+            {choices.map((c) => (
+              <option key={c.value} value={c.value} title={c.description}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+        );
+      }
+      return (
+        <input
+          id={inputId}
+          type={stringInputType(prop.format)}
+          value={current}
+          minLength={prop.minLength}
+          maxLength={prop.maxLength}
+          pattern={prop.pattern}
+          onChange={(e) => onChange(e.target.value)}
+          aria-invalid={invalid}
+          aria-describedby={describedBy}
+          {...inputStyle}
+        />
+      );
+    }
+  }
 }
 
 const styles = stylex.create({
-  card: {
+  spacer: {
+    flex: 1,
+  },
+  hint: {
+    display: { default: "inline", [when.noHover]: "none" },
+    color: theme.textMuted,
+    fontSize: fontSize.xs,
+  },
+  choices: {
     display: "flex",
     flexDirection: "column",
-    gap: space.md,
-    paddingBlock: space.md,
-    paddingInline: space.lg,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: theme.accentBorder,
-    borderInlineStartWidth: 3,
-    borderInlineStartColor: theme.accent,
-    borderRadius: radius.lg,
-    backgroundColor: theme.surface,
-    boxShadow: theme.shadowRaised,
+    maxHeight: sizes.listMaxHeight,
+    overflowY: "auto",
+    marginInlineStart: `calc(-1 * ${space.sm})`,
   },
-  head: {
+  choice: {
     display: "flex",
     alignItems: "center",
     gap: space.sm,
-  },
-  icon: {
-    display: "inline-grid",
-    placeItems: "center",
-    flexShrink: 0,
-    width: space.xl2,
-    height: space.xl2,
+    minHeight: sizes.controlSmall,
+    paddingBlock: space.xs,
+    paddingInline: space.sm,
     borderRadius: radius.md,
-    backgroundColor: theme.accentSurface,
-    color: theme.accent,
-  },
-  headText: {
-    minWidth: 0,
-    contain: "inline-size",
-    flex: 1,
-  },
-  title: {
     color: theme.text,
     fontSize: fontSize.sm,
-    fontWeight: fontWeight.semibold,
     lineHeight: lineHeight.snug,
+    cursor: "pointer",
+    backgroundColor: { default: "transparent", ":hover": theme.surfaceHover },
+    transitionProperty: "background-color",
+    transitionDuration: duration.fast,
   },
-  message: {
-    margin: 0,
-    color: theme.textBody,
-    fontSize: fontSize.sm,
-    lineHeight: lineHeight.normal,
-    whiteSpace: "pre-wrap",
+  choiceOn: {
+    backgroundColor: theme.surfaceHover,
+  },
+  choiceKey: {
+    display: "inline-flex",
+    justifyContent: "center",
+    flexShrink: 0,
+    minWidth: space.lg,
+    color: theme.textMuted,
+  },
+  choiceKeyOn: {
+    color: theme.accentStrong,
+  },
+  choiceLabel: {
+    flexShrink: 0,
+    maxWidth: "100%",
+    overflowWrap: "anywhere",
+  },
+  choiceDesc: {
+    minWidth: 0,
+    color: theme.textMuted,
+    fontSize: fontSize.xs,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  choiceGo: {
+    display: "inline-flex",
+    marginInlineStart: "auto",
+    color: theme.textMuted,
   },
   description: {
     margin: 0,
@@ -567,169 +642,100 @@ const styles = stylex.create({
     fontSize: fontSize.xs,
     lineHeight: lineHeight.normal,
   },
-  fields: {
+  rows: {
     display: "flex",
     flexDirection: "column",
-    gap: space.md,
-  },
-  field: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space.xs,
-  },
-  fieldset: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space.xs,
+    gap: space.sm,
     margin: 0,
-    padding: 0,
-    borderWidth: 0,
+    maxHeight: sizes.listMaxHeight,
+    overflowY: "auto",
+  },
+  row: {
+    display: "grid",
+    gridTemplateColumns: { default: "120px minmax(0, 360px)", [when.narrow]: "minmax(0, 1fr)" },
+    alignItems: "start",
+    columnGap: space.lg,
+    rowGap: space.xs,
   },
   label: {
-    padding: 0,
-    color: theme.text,
-    fontSize: fontSize.xs,
-    fontWeight: fontWeight.semibold,
+    paddingBlock: space.xs,
+    color: theme.textMuted,
+    fontSize: fontSize.sm,
     lineHeight: lineHeight.snug,
-  },
-  labelText: {
-    color: theme.text,
-    fontSize: fontSize.xs,
-    fontWeight: fontWeight.semibold,
-    lineHeight: lineHeight.snug,
+    overflowWrap: "anywhere",
   },
   required: {
     color: theme.error,
   },
-  fieldDesc: {
-    color: theme.textMuted,
-    fontSize: fontSize.xs,
-    lineHeight: lineHeight.normal,
+  control: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "flex-start",
+    gap: space.xxs,
+    minWidth: 0,
   },
   input: {
     width: "100%",
-    boxSizing: "border-box",
-    minHeight: sizes.control,
-    paddingBlock: space.xs,
-    paddingInline: space.md,
+    minHeight: sizes.controlSmall,
+    paddingBlock: space.xxs,
+    paddingInline: space.sm,
     borderWidth: 1,
     borderStyle: "solid",
-    borderColor: {
-      default: theme.borderControl,
-      ":focus": theme.accent,
-    },
+    borderColor: theme.borderControl,
     borderRadius: radius.md,
     backgroundColor: theme.canvas,
     color: theme.text,
-    fontFamily: "inherit",
+    fontFamily: theme.sans,
     fontSize: fontSize.sm,
-    lineHeight: lineHeight.normal,
-    outline: "none",
-    transitionProperty: "border-color",
-    transitionDuration: duration.fast,
   },
   inputError: {
     borderColor: theme.error,
   },
-  choiceList: {
+  checks: {
     display: "flex",
-    flexDirection: "column",
-    gap: space.xs,
-  },
-  choiceOption: {
-    display: "flex",
-    alignItems: "flex-start",
-    gap: space.sm,
-    paddingBlock: space.sm,
-    paddingInline: space.md,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: {
-      default: theme.border,
-      ":hover": theme.borderControl,
-    },
-    borderRadius: radius.md,
-    backgroundColor: {
-      default: theme.canvas,
-      ":hover": theme.surfaceRaised,
-    },
-    cursor: "pointer",
-    transitionProperty: "border-color, background-color",
-    transitionDuration: duration.fast,
-  },
-  choiceSelected: {
-    borderColor: theme.accent,
-    backgroundColor: theme.accentSurface,
-  },
-  toggleRow: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space.md,
+    flexWrap: "wrap",
+    columnGap: space.md,
+    rowGap: space.xs,
     paddingBlock: space.xs,
   },
-  choiceBody: {
-    display: "flex",
-    flexDirection: "column",
-    gap: 2,
-    minWidth: 0,
-  },
-  choiceTitle: {
-    color: theme.text,
+  check: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.xs,
+    color: theme.textBody,
     fontSize: fontSize.sm,
-    lineHeight: lineHeight.snug,
+    cursor: "pointer",
   },
-  choiceDesc: {
+  fieldDesc: {
     color: theme.textMuted,
     fontSize: fontSize.xs,
-    lineHeight: lineHeight.normal,
+    lineHeight: lineHeight.snug,
   },
-  fieldError: {
+  error: {
     color: theme.error,
     fontSize: fontSize.xs,
     lineHeight: lineHeight.snug,
   },
-  urlLink: {
+  link: {
     display: "inline-flex",
     alignItems: "center",
-    gap: space.sm,
-    paddingBlock: space.sm,
-    paddingInline: space.md,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: theme.accentBorder,
-    borderRadius: radius.md,
-    backgroundColor: theme.canvas,
-    color: theme.accentStrong,
+    gap: space.xs,
+    maxWidth: "100%",
+    color: theme.accent,
+    fontSize: fontSize.sm,
+    textDecoration: "none",
+    borderRadius: radius.sm,
+  },
+  linkText: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
     fontFamily: theme.mono,
     fontSize: fontSize.xs,
-    textDecoration: "none",
-    wordBreak: "break-all",
-    ":hover": {
-      backgroundColor: theme.accentSurface,
-    },
   },
-  urlUnsafe: {
+  unsafe: {
     display: "flex",
     flexDirection: "column",
-    gap: space.xs,
-    paddingBlock: space.sm,
-    paddingInline: space.md,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: theme.errorBorder,
-    borderRadius: radius.md,
-    backgroundColor: theme.errorSurface,
-  },
-  urlText: {
-    fontFamily: theme.mono,
-    fontSize: fontSize.xs,
-    color: "inherit",
-    wordBreak: "break-all",
-  },
-  actions: {
-    display: "flex",
-    flexWrap: "wrap",
-    gap: space.sm,
+    gap: space.xxs,
   },
 });

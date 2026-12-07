@@ -6,6 +6,7 @@ import {
   initialFormValues,
   isSafeUrl,
   multiSelectOptions,
+  singleChoice,
   singleSelectOptions,
   stringInputType,
   validateAndBuildContent,
@@ -127,5 +128,32 @@ describe("elicitation-form", () => {
         tags: ["canary", "edge"],
       },
     });
+  });
+});
+
+describe("singleChoice", () => {
+  it("returns the choices of a lone single-select field, starting at its default", () => {
+    const choice = singleChoice({
+      properties: { color: { type: "string", enum: ["red", "green", "blue"], default: "green" } },
+    });
+    assert.equal(choice?.key, "color");
+    assert.deepEqual(
+      choice?.choices.map((c) => c.value),
+      ["red", "green", "blue"],
+    );
+    assert.equal(choice?.initial, "green");
+  });
+
+  it("starts at the first choice without a valid default", () => {
+    const choice = singleChoice({
+      properties: { color: { type: "string", enum: ["red", "blue"], default: "pink" } },
+    });
+    assert.equal(choice?.initial, "red");
+  });
+
+  it("is undefined for free text, several fields, or no fields", () => {
+    assert.equal(singleChoice({ properties: { name: { type: "string" } } }), undefined);
+    assert.equal(singleChoice(sampleSchema), undefined);
+    assert.equal(singleChoice({ properties: {} }), undefined);
   });
 });

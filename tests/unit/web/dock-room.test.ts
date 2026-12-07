@@ -43,10 +43,29 @@ describe("coverChanged", () => {
     assert.deepEqual(state, { cover: 168, lift: 108 });
   });
 
+  it("gives back only what the dock shrank when a request card keeps it tall", () => {
+    const withCard = coverChanged(closed, 340, atEnd, "open").state;
+    const expanded = coverChanged(withCard, 440, atEnd, "open").state;
+    assert.deepEqual(expanded, { cover: 440, lift: 380 });
+    const minimized = coverChanged(expanded, 340, atEnd, "back");
+    assert.equal(minimized.shift, -100);
+    assert.deepEqual(minimized.state, withCard);
+    const answered = coverChanged(minimized.state, 60, atEnd, "open");
+    assert.equal(answered.shift, -280);
+    assert.deepEqual(answered.state, closed);
+  });
+
   it("starts from no room, and the closed hint's first measure is not a lift", () => {
     assert.equal(initialDockRoom.cover, 0);
     const { state } = coverChanged(initialDockRoom, 60, atEnd, "back");
     assert.deepEqual(state, closed);
+  });
+
+  it("does not scroll on the first measure, even of an expanded dock over long content", () => {
+    const restored = { contentBottom: 5000, viewBottom: 800 };
+    const { state, shift } = coverChanged(initialDockRoom, 160, restored, "back");
+    assert.equal(shift, 0);
+    assert.deepEqual(state, { cover: 160, lift: 0 });
   });
 });
 

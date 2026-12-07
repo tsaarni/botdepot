@@ -86,7 +86,6 @@ import { replaceText } from "../text-field-edit.ts";
 import { useCompletionMenu } from "../use-completion-menu.ts";
 import { useWorkspaceEntries } from "../use-workspace-entries.ts";
 import { CompletionMenu, completionOptionId } from "./completion-menu.tsx";
-import { ContinuePanel } from "./continue-panel.tsx";
 import { ModePicker } from "./mode-picker.tsx";
 import { ModelPicker } from "./model-picker.tsx";
 import { ReferenceChips } from "./reference-chips.tsx";
@@ -96,8 +95,6 @@ import { SessionStatusIcon } from "./session-status-icon.tsx";
 export interface ComposerProps {
   sessionId: string;
   status: SessionStatus;
-  /** A copy that no agent has been attached to yet; its command attaches the first one. */
-  awaitingAgent: boolean;
   configOptions: ConfigOption[];
   /** Explicit default values saved for this session's agent, by config option id. */
   configDefaults?: Record<string, string>;
@@ -110,16 +107,10 @@ export interface ComposerProps {
   queuedPrompts: QueuedPrompt[];
   /** The session's sent prompts, oldest first, recalled with ↑/↓. */
   history: string[];
-  /** Shown once the session has ended: the terminal command that continues it. */
-  continueCommand?: string;
   /** The session's directory, as `SessionInfo.displayCwd`. */
   displayCwd: string;
   /** The session's host, as `SessionInfo.hostname`; its recent files show in the mention menu. */
   hostname?: string;
-  /** The configured agent that runs this session's command, when this browser may launch it. */
-  launchAgentName?: string;
-  /** Launch that agent on the server host to continue the session. */
-  onLaunchAgent?: () => Promise<unknown>;
   /** The agent accepts messages into a running turn. */
   canSteer: boolean;
   /** MIME types the agent accepts as prompt attachments; empty hides attach controls. */
@@ -174,7 +165,6 @@ function syncTextareaHeight(el: HTMLTextAreaElement | null) {
 export const Composer = memo(function Composer({
   sessionId,
   status,
-  awaitingAgent,
   configOptions,
   configDefaults,
   commands,
@@ -182,11 +172,8 @@ export const Composer = memo(function Composer({
   getSessions,
   queuedPrompts,
   history,
-  continueCommand,
   displayCwd,
   hostname,
-  launchAgentName,
-  onLaunchAgent,
   canSteer,
   acceptedAttachmentTypes,
   onSend,
@@ -225,13 +212,12 @@ export const Composer = memo(function Composer({
     syncTextareaHeight(inputRef.current);
   }, [compact]);
 
-  const isEnded = status === "ended" || status === "error";
   const waitingForUser = status === "waiting_permission" || status === "waiting_input";
   const isBusy = status === "running" || waitingForUser;
-  const canAttach = !isEnded && acceptedAttachmentTypes.length > 0;
+  const canAttach = acceptedAttachmentTypes.length > 0;
   const offerSteer = canSteer && isBusy;
   const hasContent = Boolean(draft.trim()) || attachments.length > 0 || references.length > 0;
-  const canSubmit = !isEnded && status !== "connecting" && uploadingCount === 0 && hasContent;
+  const canSubmit = status !== "connecting" && uploadingCount === 0 && hasContent;
   const { model, modelSettings, mode, sessionSettings } = placeConfigOptions(configOptions);
   const inputHint = pendingInputHint(commands, draft);
 
@@ -256,7 +242,7 @@ export const Composer = memo(function Composer({
       </>
     ) : null;
 
-  const trigger = isEnded ? null : findTrigger(draft, caret);
+  const trigger = findTrigger(draft, caret);
   const commandMatches = trigger?.kind === "command" ? matchCommands(commands, trigger.query) : [];
   const inviteMatches =
     trigger?.kind === "command_arg" && trigger.command === "invite"
@@ -834,216 +820,177 @@ export const Composer = memo(function Composer({
             </div>
           )}
 
-          {isEnded && continueCommand ? (
-            compact ? (
-              <button
-                type="button"
-                onClick={onExpand}
-                {...styled("dock-hint", styles.endedHint, focus.ring)}
-              >
-                <SessionStatusIcon status={status} decorative />
-                <span {...stylex.props(styles.endedHintText)}>
-                  {sessionPrompt(status, awaitingAgent).hint}
+          <div {...stylex.props(styles.editor, compact && styles.editorCompact)}>
+            <div {...stylex.props(styles.inputRow, compact && styles.inputRowCompact)}>
+              {status !== "idle" && status !== "running" && (
+                <span {...stylex.props(styles.statusIcon, compact && styles.statusIconCompact)}>
+                  <SessionStatusIcon status={status} decorative />
                 </span>
-              </button>
-            ) : (
-              <>
-                {minimizeButton && (
-                  <span {...stylex.props(styles.minimizeCorner)}>{minimizeButton}</span>
-                )}
-                <ContinuePanel
-                  failed={status === "error"}
-                  awaitingAgent={awaitingAgent}
-                  command={continueCommand}
-                  displayCwd={displayCwd}
-                  launchAgentName={launchAgentName}
-                  onLaunch={onLaunchAgent}
-                />
-              </>
-            )
-          ) : (
-            <div {...stylex.props(styles.editor, compact && styles.editorCompact)}>
-              <div {...stylex.props(styles.inputRow, compact && styles.inputRowCompact)}>
-                {status !== "idle" && status !== "running" && (
-                  <span {...stylex.props(styles.statusIcon, compact && styles.statusIconCompact)}>
-                    <SessionStatusIcon status={status} decorative />
-                  </span>
-                )}
-                <textarea
-                  ref={inputRef}
-                  rows={1}
-                  aria-label="Prompt"
-                  role="combobox"
-                  aria-autocomplete="list"
-                  aria-expanded={menu.open}
-                  aria-controls={menu.open ? menuId : undefined}
-                  aria-activedescendant={
-                    menu.open && menu.active >= 0
-                      ? completionOptionId(menuId, menu.active)
-                      : undefined
-                  }
-                  value={draft}
-                  placeholder={sessionPrompt(status, awaitingAgent).placeholder}
-                  disabled={isEnded}
-                  onChange={handleChange}
-                  onPaste={handlePaste}
-                  onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-                  onKeyDown={onKeyDown}
-                  {...stylex.props(styles.textarea, compact && styles.textareaCompact)}
-                />
-                {minimizeButton && <span {...stylex.props(styles.minimize)}>{minimizeButton}</span>}
-              </div>
+              )}
+              <textarea
+                ref={inputRef}
+                rows={1}
+                aria-label="Prompt"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded={menu.open}
+                aria-controls={menu.open ? menuId : undefined}
+                aria-activedescendant={
+                  menu.open && menu.active >= 0
+                    ? completionOptionId(menuId, menu.active)
+                    : undefined
+                }
+                value={draft}
+                placeholder={sessionPrompt(status)}
+                onChange={handleChange}
+                onPaste={handlePaste}
+                onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+                onKeyDown={onKeyDown}
+                {...stylex.props(styles.textarea, compact && styles.textareaCompact)}
+              />
+              {minimizeButton && <span {...stylex.props(styles.minimize)}>{minimizeButton}</span>}
+            </div>
 
-              <div
-                {...styled(
-                  "composer-actions",
-                  styles.boxFooter,
-                  compact && styles.boxFooterCompact,
-                )}
-              >
-                {!compact && (
-                  <div {...stylex.props(styles.pickers)}>
-                    {model && (
-                      <ModelPicker
-                        model={model}
-                        settings={modelSettings}
-                        configDefaults={configDefaults}
-                        disabled={isEnded}
-                        onSetConfig={onSetConfig}
-                        onSetDefault={onSetDefault}
-                      />
-                    )}
-                    {mode && (
-                      <ModePicker
-                        option={mode}
-                        defaultValue={configDefaults?.[mode.id]}
-                        disabled={isEnded}
-                        onSetConfig={onSetConfig}
-                        onSetDefault={onSetDefault}
-                      />
-                    )}
-                    {sessionSettings.length > 0 && (
-                      <SessionSettings
-                        options={sessionSettings}
-                        configDefaults={configDefaults}
-                        disabled={isEnded}
-                        onSetConfig={onSetConfig}
-                        onSetDefault={onSetDefault}
-                      />
-                    )}
-                  </div>
-                )}
+            <div
+              {...styled("composer-actions", styles.boxFooter, compact && styles.boxFooterCompact)}
+            >
+              {!compact && (
+                <div {...stylex.props(styles.pickers)}>
+                  {model && (
+                    <ModelPicker
+                      model={model}
+                      settings={modelSettings}
+                      configDefaults={configDefaults}
+                      onSetConfig={onSetConfig}
+                      onSetDefault={onSetDefault}
+                    />
+                  )}
+                  {mode && (
+                    <ModePicker
+                      option={mode}
+                      defaultValue={configDefaults?.[mode.id]}
+                      onSetConfig={onSetConfig}
+                      onSetDefault={onSetDefault}
+                    />
+                  )}
+                  {sessionSettings.length > 0 && (
+                    <SessionSettings
+                      options={sessionSettings}
+                      configDefaults={configDefaults}
+                      onSetConfig={onSetConfig}
+                      onSetDefault={onSetDefault}
+                    />
+                  )}
+                </div>
+              )}
 
-                <div {...stylex.props(styles.actions)}>
-                  {!compact && routeHint && (
-                    <span {...styled("composer-route-hint", styles.hint)}>{routeHint}</span>
-                  )}
-                  {!compact && !routeHint && inputHint && (
-                    <span {...stylex.props(styles.hint)}>{inputHint}</span>
-                  )}
-                  {!compact && offerSteer && hasContent && routedHandles.length === 0 && (
-                    <Button
-                      variant="ghost"
-                      size="small"
-                      aria-label="Steer"
-                      disabled={!canSubmit || waitingForUser}
-                      title={
-                        status === "waiting_permission"
-                          ? "Answer the permission request first"
-                          : status === "waiting_input"
-                            ? "Answer the input request first"
-                            : `Send into the running turn now (${STEER_MODIFIER}+Enter)`
-                      }
-                      onClick={() => submit(true)}
-                    >
-                      <kbd {...stylex.props(styles.kbd)}>{STEER_MODIFIER}↵</kbd>
-                      Steer
-                    </Button>
-                  )}
-                  {!compact && canAttach && (
-                    <>
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        multiple
-                        accept={filePickerAccept(acceptedAttachmentTypes)}
-                        onChange={handleFilePick}
-                        {...stylex.props(styles.fileInput)}
-                      />
-                      <Button
-                        variant="icon"
-                        size="small"
-                        aria-label="Attach file"
-                        title="Attach file (or paste / drop)"
-                        onClick={() => fileInputRef.current?.click()}
-                      >
-                        <AppIcon name="attach" />
-                      </Button>
-                    </>
-                  )}
-                  {compact && references.length > 0 && onExpand && (
-                    <button
-                      type="button"
-                      onClick={onExpand}
-                      title="Show attached context"
-                      {...stylex.props(styles.queuedPill, focus.ring)}
-                    >
-                      <AppIcon name="quote" />
-                      {references.length} {references.length === 1 ? "ref" : "refs"}
-                    </button>
-                  )}
-                  {compact && queuedPrompts.length > 0 && onExpand && (
-                    <button
-                      type="button"
-                      onClick={onExpand}
-                      title="Show queued prompts"
-                      {...stylex.props(styles.queuedPill, focus.ring)}
-                    >
-                      <AppIcon name="queue" />
-                      {queuedPrompts.length} queued
-                    </button>
-                  )}
-                  {isBusy && (
+              <div {...stylex.props(styles.actions)}>
+                {!compact && routeHint && (
+                  <span {...styled("composer-route-hint", styles.hint)}>{routeHint}</span>
+                )}
+                {!compact && !routeHint && inputHint && (
+                  <span {...stylex.props(styles.hint)}>{inputHint}</span>
+                )}
+                {!compact && offerSteer && hasContent && routedHandles.length === 0 && (
+                  <Button
+                    variant="ghost"
+                    size="small"
+                    aria-label="Steer"
+                    disabled={!canSubmit || waitingForUser}
+                    title={
+                      status === "waiting_permission"
+                        ? "Answer the permission request first"
+                        : status === "waiting_input"
+                          ? "Answer the input request first"
+                          : `Send into the running turn now (${STEER_MODIFIER}+Enter)`
+                    }
+                    onClick={() => submit(true)}
+                  >
+                    <kbd {...stylex.props(styles.kbd)}>{STEER_MODIFIER}↵</kbd>
+                    Steer
+                  </Button>
+                )}
+                {!compact && canAttach && (
+                  <>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      multiple
+                      accept={filePickerAccept(acceptedAttachmentTypes)}
+                      onChange={handleFilePick}
+                      {...stylex.props(styles.fileInput)}
+                    />
                     <Button
                       variant="icon"
                       size="small"
-                      aria-label="Stop"
-                      title={
-                        queuedPrompts.length > 0
-                          ? "Stop the current turn and send the next queued prompt"
-                          : "Stop the current turn"
-                      }
-                      onClick={onCancel}
+                      aria-label="Attach file"
+                      title="Attach file (or paste / drop)"
+                      onClick={() => fileInputRef.current?.click()}
                     >
-                      <AppIcon name="stop" />
+                      <AppIcon name="attach" />
                     </Button>
-                  )}
-                  <Button
-                    key={compact ? "compact" : "expanded"}
-                    className="send-button"
-                    variant={compact ? "icon" : "primary"}
-                    size="small"
-                    style={
-                      compact ? { opacity: 1 } : { width: sizes.controlSmall, paddingInline: 0 }
-                    }
-                    disabled={!canSubmit}
-                    aria-label={isBusy ? "Queue" : "Send"}
-                    title={
-                      offerSteer
-                        ? `Queue (Enter) · Steer (${STEER_MODIFIER}+Enter) · New line (Shift+Enter)`
-                        : isBusy
-                          ? "Queue (Enter) · New line (Shift+Enter)"
-                          : "Send (Enter) · New line (Shift+Enter)"
-                    }
-                    aria-keyshortcuts="Enter"
-                    onClick={() => submit(false)}
+                  </>
+                )}
+                {compact && references.length > 0 && onExpand && (
+                  <button
+                    type="button"
+                    onClick={onExpand}
+                    title="Show attached context"
+                    {...stylex.props(styles.queuedPill, focus.ring)}
                   >
-                    <AppIcon name="send" size={16} />
+                    <AppIcon name="quote" />
+                    {references.length} {references.length === 1 ? "ref" : "refs"}
+                  </button>
+                )}
+                {compact && queuedPrompts.length > 0 && onExpand && (
+                  <button
+                    type="button"
+                    onClick={onExpand}
+                    title="Show queued prompts"
+                    {...stylex.props(styles.queuedPill, focus.ring)}
+                  >
+                    <AppIcon name="queue" />
+                    {queuedPrompts.length} queued
+                  </button>
+                )}
+                {isBusy && (
+                  <Button
+                    variant="icon"
+                    size="small"
+                    aria-label="Stop"
+                    title={
+                      queuedPrompts.length > 0
+                        ? "Stop the current turn and send the next queued prompt"
+                        : "Stop the current turn"
+                    }
+                    onClick={onCancel}
+                  >
+                    <AppIcon name="stop" />
                   </Button>
-                </div>
+                )}
+                <Button
+                  key={compact ? "compact" : "expanded"}
+                  className="send-button"
+                  variant={compact ? "icon" : "primary"}
+                  size="small"
+                  style={compact ? { opacity: 1 } : { width: sizes.controlSmall, paddingInline: 0 }}
+                  disabled={!canSubmit}
+                  aria-label={isBusy ? "Queue" : "Send"}
+                  title={
+                    offerSteer
+                      ? `Queue (Enter) · Steer (${STEER_MODIFIER}+Enter) · New line (Shift+Enter)`
+                      : isBusy
+                        ? "Queue (Enter) · New line (Shift+Enter)"
+                        : "Send (Enter) · New line (Shift+Enter)"
+                  }
+                  aria-keyshortcuts="Enter"
+                  onClick={() => submit(false)}
+                >
+                  <AppIcon name="send" size={16} />
+                </Button>
               </div>
             </div>
-          )}
+          </div>
         </div>
       </div>
     </footer>
@@ -1207,11 +1154,7 @@ const styles = stylex.create({
     marginTop: space.sm,
   },
   /** The Minimize button over an ended session's continue panel. */
-  minimizeCorner: {
-    position: "absolute",
-    top: space.sm,
-    right: space.sm,
-  },
+
   statusIcon: {
     display: "inline-flex",
     alignItems: "center",
@@ -1224,32 +1167,7 @@ const styles = stylex.create({
     height: sizes.controlSmall,
     alignSelf: "center",
   },
-  endedHint: {
-    display: "flex",
-    alignItems: "center",
-    gap: space.sm,
-    width: "100%",
-    minHeight: sizes.control,
-    paddingTop: space.xs,
-    paddingBottom: space.xs,
-    paddingInline: space.md,
-    borderWidth: 0,
-    borderRadius: radius.lg,
-    backgroundColor: "transparent",
-    color: theme.textMuted,
-    fontFamily: "inherit",
-    fontSize: fontSize.sm,
-    lineHeight: lineHeight.normal,
-    textAlign: "start",
-    cursor: "pointer",
-  },
-  endedHintText: {
-    flex: 1,
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
+
   queuedList: {
     display: "flex",
     flexDirection: "column",

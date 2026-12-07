@@ -1,13 +1,15 @@
 /**
- * `Dock`, the bottom of the chat panel that holds the plan bar and composer. With a mouse it
- * lies over the timeline, starting in its compact single-line composer so typing or pasting
- * anywhere outside a text field writes and sends without expanding it. Clicking the text field,
- * the queued count, or an ended session's bar opens the full composer with model/mode pickers,
- * queued prompts, and the plan bar; it minimizes again on its Minimize button, Cmd/Ctrl+J,
- * or tabbing out, never on a click elsewhere, keeping any draft in the compact bar. It keeps room below the timeline's last item
- * for the height it covers (`dock-room.ts`), published on its parent as `--dock-room` and
- * `--dock-cover`, and stops short of the timeline's scrollbar (`--dock-scrollbar`) so the
- * scrollbar stays reachable. On touch screens it is always expanded and takes its own space.
+ * `Dock`, the bottom of the chat panel that holds the plan bar, the agent's waiting request, and
+ * the composer. With a mouse it lies over the timeline, starting in its compact single-line
+ * composer so typing or pasting anywhere outside a text field writes and sends without expanding
+ * it. Clicking the text field, the queued count, or an ended session's bar opens the full composer
+ * with model/mode pickers, queued prompts, and the plan bar; it minimizes again on its Minimize
+ * button, Cmd/Ctrl+J, or tabbing out, never on a click elsewhere, keeping any draft in the compact
+ * bar. A waiting request shows in both states and takes the page's keys while it waits. It keeps
+ * room below the timeline's last item for the height it covers (`dock-room.ts`), published on its
+ * parent as `--dock-room` and `--dock-cover`, and stops short of the timeline's scrollbar
+ * (`--dock-scrollbar`) so the scrollbar stays reachable. On touch screens it is always expanded
+ * and takes its own space.
  */
 import * as stylex from "@stylexjs/stylex";
 import {
@@ -122,10 +124,10 @@ export function Dock({ sessionId, dockRef, children }: DockProps) {
     });
   }, [setOpen]);
 
-  /** Focus the prompt, or the continue command's copy button when the session has ended. */
+  /** Focus the prompt, or the continue card's Launch button when the session has ended. */
   const focusPrompt = useCallback(() => {
     rootRef.current
-      ?.querySelector<HTMLElement>("textarea:not(:disabled), .continue-session button")
+      ?.querySelector<HTMLElement>("textarea:not(:disabled), .continue-card button:not(:disabled)")
       ?.focus();
   }, []);
 
@@ -248,7 +250,9 @@ export function Dock({ sessionId, dockRef, children }: DockProps) {
         e.metaKey ||
         e.altKey ||
         e.isComposing ||
-        !isPageTarget(e.target)
+        !isPageTarget(e.target) ||
+        // A waiting request card answers the page's keys (`use-request-keys.ts`).
+        document.querySelector("[data-request-card]")
       ) {
         return;
       }
@@ -344,8 +348,13 @@ export function Dock({ sessionId, dockRef, children }: DockProps) {
       !e.nativeEvent.isComposing &&
       !document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')
     ) {
+      // Escape in the request card answers it; elsewhere in the dock it leaves the field.
       const active = document.activeElement;
-      if (active instanceof HTMLElement && rootRef.current?.contains(active)) {
+      if (
+        active instanceof HTMLElement &&
+        rootRef.current?.contains(active) &&
+        !active.closest("[data-request-card]")
+      ) {
         e.preventDefault();
         active.blur();
       }
@@ -374,7 +383,7 @@ export function Dock({ sessionId, dockRef, children }: DockProps) {
    * or empty composer space expands the full composer.
    */
   function onClickInDock(e: MouseEvent<HTMLDivElement>) {
-    if (!(e.target instanceof Element)) return;
+    if (!(e.target instanceof Element) || e.target.closest("[data-request-card]")) return;
     if (e.target.closest(".send-button")) {
       noteIfSent();
       focusPrompt();

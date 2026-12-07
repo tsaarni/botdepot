@@ -1,6 +1,6 @@
 ---
 title: BotDepot Keyboard Shortcuts
-summary: Complete reference of keyboard shortcuts across navigation, composer, readline editing, permission cards, and settings.
+summary: Complete reference of keyboard shortcuts across navigation, composer, readline editing, agent requests, and settings.
 ---
 
 # Keyboard Shortcuts
@@ -48,10 +48,16 @@ Enabled by default; switch **Line editing** to **Browser** in Settings → Web U
 | `Ctrl+Y` | Yank (paste) last killed text |
 | `Ctrl+T` | Transpose characters |
 
-## Permission Cards & Settings
+## Requests & Settings
+
+The request card in the Dock takes these keys while it waits, unless focus is in the composer, another field, or an open menu or dialog.
 
 | Shortcut | Action |
 |---|---|
-| `Enter` | Approve the primary option on the first open permission card (when focus is not inside a control or overlay) |
-| `Esc` | Reject / cancel the first open permission card (when focus is not inside a control or overlay) |
+| `Enter` | Permission: allow once. Question with choices: answer with the highlighted choice |
+| `Esc` | Permission: reject. Question: skip |
+| `1`–`9` | Question with choices: answer with that choice |
+| `↑` / `↓` | Question with choices: move the highlight |
+| `⌘Enter` / `Ctrl+Enter` | Question form: answer (also from inside its fields) |
+| `Enter` | Ended session: launch its agent again, when this browser may launch it |
 | `⌘S` / `Ctrl+S` | Save changes on the Settings page |

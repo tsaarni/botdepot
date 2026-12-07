@@ -98,6 +98,11 @@ export interface PermissionRequest {
   options: PermissionOption[];
   /** Where an `allow_always` or `reject_always` answer can be remembered; the first is the default. */
   scopes?: PermissionScope[];
+  /**
+   * What the call would change: its timeline tool call overlaid with the request's own content and
+   * locations, with the target added by the server. Never logged.
+   */
+  toolCall?: Pick<ToolCallState, "content" | "locations" | "target">;
 }
 
 export type ElicitationStringFormat = "email" | "uri" | "date" | "date-time";

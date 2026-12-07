@@ -31,6 +31,8 @@ import type {
   SourceArtifactKind,
   SteerStatus,
   TimelineItem,
+  ToolCallContentItem,
+  ToolCallLocation,
   ToolCallState,
   UsageInfo,
 } from "../protocol/ws-ui.ts";
@@ -140,6 +142,10 @@ const UNINVITE_COMMAND: AvailableCommand = {
 
 interface PendingPermissionRequest {
   request: PermissionRequest;
+  /** The tool call the request is for, with the request's own content and locations if it sent any. */
+  toolCallId?: string;
+  content?: ToolCallContentItem[];
+  locations?: ToolCallLocation[];
   resolve: (decision: PermissionDecision) => void;
 }
 
@@ -521,7 +527,25 @@ export class Session {
   }
 
   listPermissionRequests(): PermissionRequest[] {
-    return [...this.permissionRequests.values()].map((p) => p.request);
+    return [...this.permissionRequests.values()].map((p) => {
+      const timeline = p.toolCallId ? this.toolCalls.get(p.toolCallId) : undefined;
+      const content = p.content ?? timeline?.content;
+      const locations = p.locations ?? timeline?.locations;
+      if (!content && !locations) return p.request;
+      const target = toolCallTarget(
+        { toolCallId: p.toolCallId ?? "", title: "", status: "pending", content, locations },
+        this.cwd,
+        this.homeDir,
+      );
+      return {
+        ...p.request,
+        toolCall: {
+          ...(content ? { content } : {}),
+          ...(locations ? { locations } : {}),
+          ...(target ? { target } : {}),
+        },
+      };
+    });
   }
 
   listElicitationRequests(): ElicitationRequest[] {
@@ -1815,7 +1839,13 @@ export class Session {
     };
 
     return new Promise<PermissionDecision>((resolve) => {
-      this.permissionRequests.set(requestId, { request, resolve });
+      this.permissionRequests.set(requestId, {
+        request,
+        toolCallId: req.toolCallId,
+        content: req.content,
+        locations: req.locations,
+        resolve,
+      });
       this.emitPermissionRequests();
       this.syncWaitingStatus();
     });
@@ -1943,6 +1973,7 @@ export class Session {
         if (isTerminalToolStatus(tc.status)) {
           this.flushToolCall(tc.toolCallId);
         }
+        this.refreshPermissionFor(tc.toolCallId);
         return;
       }
       case "tool_call_update": {
@@ -1981,6 +2012,7 @@ export class Session {
         if (isTerminalToolStatus(merged.status)) {
           this.flushToolCall(merged.toolCallId);
         }
+        this.refreshPermissionFor(merged.toolCallId);
         return;
       }
       case "plan_update": {
@@ -2288,6 +2320,16 @@ export class Session {
 
   private emitQueuedPrompts(): void {
     this.emitPatch({ queuedPrompts: this.queuedPrompts });
+  }
+
+  /** A tool call changed: resend the permission requests when one waits on it, so its card updates. */
+  private refreshPermissionFor(toolCallId: string): void {
+    for (const pending of this.permissionRequests.values()) {
+      if (pending.toolCallId === toolCallId) {
+        this.emitPermissionRequests();
+        return;
+      }
+    }
   }
 
   private emitPermissionRequests(): void {
