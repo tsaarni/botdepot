@@ -95,6 +95,7 @@ function makeHarness(maxHops = 3): Harness {
     listSessions: () => sessions.values(),
     appendLog: (sessionId, record) => logs.push({ sessionId, record }),
     onLinksChanged: (hostSessionId) => linksChanged.push(hostSessionId),
+    onMemberChanged: () => {},
     deliverGuestMessage: (hostId, item) => delivered.push({ hostId, item }),
     deliverGuestNote: (hostId, item, context) => notes.push({ hostId, item, context }),
     recordSentMessage: (senderId, item) => sent.push({ senderId, item }),
@@ -254,7 +255,7 @@ describe("Guests coordinator", () => {
     // The host agent later reads the note as team chat traffic sent to the user.
     assert.equal(
       h.notes[0]?.context,
-      '<message from="@reviewer" session="c3f901a4" role="agent" to="user">\nLooks good.\n</message>',
+      '<message from="@reviewer" to="user">\nLooks good.\n</message>',
     );
     // The sender's own timeline shows what it sent and where.
     assert.deepEqual(h.sent[0]?.item.from, {
@@ -318,7 +319,7 @@ describe("Guests coordinator", () => {
     assert.equal(unknown.text, "No linked agent @frontend. Linked: @reviewer.");
   });
 
-  it('copies attachments and wraps forwarded guest prompts in <message role="user">', () => {
+  it('copies attachments and wraps forwarded guest prompts in <message from="user">', () => {
     const h = makeHarness();
     h.guests.invite("8a1bbb12", "c3f901a4");
 
@@ -334,7 +335,7 @@ describe("Guests coordinator", () => {
     assert.equal(h.dispatched[0]?.displayText, "Check this");
     assert.equal(
       h.dispatched[0]?.promptText,
-      '<message from="user" session="8a1bbb12" role="user">\nCheck this\n</message>',
+      '<message from="user" to="@reviewer">\nCheck this\n</message>',
     );
   });
 

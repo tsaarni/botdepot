@@ -22,7 +22,8 @@ import {
   when,
 } from "../style/theme.stylex.ts";
 import { LogoMark } from "./logo-mark.tsx";
-import { formatStatus, SessionStatusIcon } from "./session-status-icon.tsx";
+import { SessionAvatar } from "./session-avatar.tsx";
+import { formatStatus } from "./session-status-icon.tsx";
 import { StepsButton } from "./steps-button.tsx";
 
 const IS_MAC = typeof navigator !== "undefined" && /mac/i.test(navigator.platform);
@@ -246,6 +247,7 @@ export const SessionHeader = memo(function SessionHeader({
       <div {...stylex.props(styles.middle)}>
         {session && (
           <>
+            <SessionAvatar sessionId={session.id} />
             <SessionTitle
               title={session.title}
               lockedName={
@@ -394,9 +396,9 @@ function HeaderConfirmButton({
 }
 
 /**
- * The session's team chat at a glance: the guests it invited (`with @reviewer`) and the chats it
- * is a guest in (`guest in Coder`). Each name opens that session; a status icon shows while that
- * agent is not idle, so an ended or stuck member stands out.
+ * The session's team chat at a glance: the guests it invited (`Team · @reviewer`) and the chats it
+ * is a guest in (`Guest in @coder`). Each name opens that session; a presence dot on its avatar
+ * shows while that agent is not idle, and an ended member dims, so it stands out.
  */
 function TeamPill({
   guests,
@@ -413,18 +415,22 @@ function TeamPill({
       type="button"
       onClick={() => onOpen(m.sessionId)}
       title={`@${m.name} · ${[m.agentName, formatStatus(m.status)].filter(Boolean).join(" · ")}. Open its session.`}
-      {...stylex.props(styles.teamMember, focus.ring)}
+      {...stylex.props(
+        styles.teamMember,
+        m.status === "ended" && styles.teamMemberEnded,
+        focus.ring,
+      )}
     >
-      {m.status !== "idle" && <SessionStatusIcon status={m.status} size={12} decorative />}
+      <SessionAvatar sessionId={m.sessionId} size={14} status={m.status} />
       {`@${m.name}`}
     </button>
   );
   return (
     <span data-ui-spot="team-chat" {...styled("header-guests", styles.team)}>
       <AppIcon name="team" size={12} />
-      {guests.length > 0 && <span>with</span>}
+      {guests.length > 0 && <span>Team ·</span>}
       {guests.map(member)}
-      {hosts.length > 0 && <span>{guests.length > 0 ? "· guest of" : "guest of"}</span>}
+      {hosts.length > 0 && <span>{guests.length > 0 ? "· Guest in" : "Guest in"}</span>}
       {hosts.map(member)}
     </span>
   );
@@ -636,6 +642,8 @@ const styles = stylex.create({
     borderStyle: "solid",
     borderColor: theme.accentBorder,
     backgroundColor: theme.accentSurface,
+    /** Presence dots on member avatars ring in the pill's own color. */
+    "--presence-ring": theme.accentSurface,
     color: theme.textBody,
     fontSize: fontSize.xs,
     lineHeight: lineHeight.snug,
@@ -655,6 +663,9 @@ const styles = stylex.create({
     fontWeight: fontWeight.medium,
     color: { default: theme.accentStrong, ":hover": theme.text },
     cursor: "pointer",
+  },
+  teamMemberEnded: {
+    color: { default: theme.textMuted, ":hover": theme.text },
   },
   metaAgent: {
     color: theme.textMuted,

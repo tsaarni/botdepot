@@ -26,6 +26,7 @@ What GitHub Copilot CLI's ACP server supports, for BotDepot as an ACP client. La
 | MCP | stdio, http, sse |
 | System prompt | No `systemPrompt` capability and no `_meta` hook. Custom instruction files only (`COPILOT_CUSTOM_INSTRUCTIONS_DIRS`, `AGENTS.md`, `.github/copilot-instructions.md`) [D] |
 | Title | `session_info_update.title` is the first prompt's text, cut at about 500 characters with `...`. No later generated title. `/rename <name>` sends `session_info_update {title: <name>}` |
+| Persistence | `$COPILOT_HOME/session-state/<sessionId>/` (default `~/.copilot`); the directory name is the ACP session id. See [Session storage](#session-storage) |
 
 ## Live findings
 
@@ -91,6 +92,18 @@ Prompt A ("write 1 to 500") was sent, then prompt B ("also write banana") 5 s la
 
 - No standard `systemPrompt` and no `_meta` route. Prepending instructions to the first prompt works, but the session title then becomes the instructions text (cut at about 500 characters).
 - [D] `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` adds directories searched for custom instruction files. Untested.
+
+## Session storage
+
+Read from disk on 2026-12-08 (1.0.122). `COPILOT_HOME` moves everything below; it defaults to `~/.copilot` [D].
+
+- `session-state/<sessionId>/`: one directory per session, named by the ACP session id. Not removed by `session/close`.
+  - `events.jsonl`: the session log that `session/load` replays. One JSON event per line: `session.start`, `system.message`, `user.message`, `assistant.turn_start`/`turn_end`, `assistant.message`, `tool.execution_start`/`complete`, `permission.requested`/`completed`, `session.model_change`, `session.usage_record`, `session.error`, and others.
+  - `workspace.yaml`: `id`, `cwd`, `client_name` (`botdepot` for sessions BotDepot started), `name` (the title: the first prompt's text, so BotDepot's instructions when they lead it), `user_named`, `summary_count`, `fork_count`, `created_at`, `updated_at`.
+  - `checkpoints/index.md`, `files/`, `research/`, and `plan.md` in plan mode.
+  - `inuse.<pid>.lock` / `inuse.<pid>.hold`: present while a Copilot process holds the session.
+- `logs/process-<ms>-<pid>.log` per process and `logs/session-<id>.log` per session.
+- Agent errors are logged as `session.error` events. Example: a turn that ends with no text gets `{"errorCode":"empty_turn","message":"No response was returned. Send your message again to retry."}`, and the same text reaches the client as agent message text, `Error: No response was returned. ...`, so BotDepot shows it as the agent's reply. Prompts must not ask Copilot to end a turn without text.
 
 ## External sources
 

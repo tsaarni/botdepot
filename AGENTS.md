@@ -56,11 +56,11 @@ Each directory under `src/` targets one runtime: pure (no DOM, no Node), node, o
 |---|---|---|
 | `protocol/`, `document/`, `figure/` | pure | nothing |
 | `diagram/` | pure | `document`, `figure` |
-| `shared/blocks.ts`, `shared/ui-spots.ts` | pure | nothing |
+| `shared/blocks.ts`, `shared/ui-spots.ts`, `shared/session-avatar.ts` | pure | nothing |
 | `shared/paths.ts` | node | `protocol` |
 | `cli/` | node (zero-dep) | `protocol`, `shared/paths.ts` |
 | `server/` | node | `protocol`, `shared`, `document`, `figure`, `diagram` |
-| `web/` | browser | `protocol`, `shared/blocks.ts`, `shared/ui-spots.ts`, `document`, `figure`, `diagram` |
+| `web/` | browser | `protocol`, `shared/blocks.ts`, `shared/ui-spots.ts`, `shared/session-avatar.ts`, `document`, `figure`, `diagram` |
 
 File names and imports:
 - Lowercase with dashes; dots only for tool suffixes (`.stylex.ts`, `.test.ts`, `.d.ts`).

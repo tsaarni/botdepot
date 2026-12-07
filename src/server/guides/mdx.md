@@ -44,6 +44,7 @@ Replies render as GitHub Flavored Markdown plus the MDX components below. Keep g
   </Columns>
   ```
 - `<Icon name tone spin />` — `name` is a lowercase kebab-case [Lucide](https://lucide.dev/icons) name; an unknown name renders nothing. `tone`: `muted`, `accent`, `success`, `warning`, `error`. `spin` animates loaders.
+- `<SessionStatus status seed />` — a sample session avatar with its presence dot, for explaining BotDepot's session status. `status`: `idle`, `unread`, `connecting`, `running`, `waiting_permission`, `waiting_input`, `disconnected`, `error`, `ended`; an unknown status renders nothing. `seed` picks the avatar's shape and color.
 - Math — TeX as `$x^2$` inside a sentence, or `$$` on its own lines around a display equation. A `$` followed by a space, or a closing `$` before a digit, stays literal, so "$5 and $10" reads as prices:
   ```md
   The sum $\sum_{i=1}^n i$ grows quadratically:

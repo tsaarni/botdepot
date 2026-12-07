@@ -41,7 +41,7 @@ import {
 import {
   agentMessageRole,
   groupTimelineIntoTurns,
-  hasForeignAgentMessage,
+  hasTeamMessage,
   quoteAuthorLabel,
   stabilizeTurns,
   type Turn,
@@ -49,6 +49,8 @@ import {
 } from "../turns.ts";
 import { MessageMeta, messageMetaHost } from "./message-meta.tsx";
 import { ReferenceChips } from "./reference-chips.tsx";
+import { SentStep } from "./sent-step.tsx";
+import { SessionAvatar } from "./session-avatar.tsx";
 import { TurnRail } from "./turn-rail.tsx";
 import { TurnSteps } from "./turn-steps.tsx";
 
@@ -136,6 +138,13 @@ export interface TimelineProps {
   sessionId: string;
   items: TimelineItem[];
   guests?: TeamMember[];
+  /** This session's `@name` without the `@`. */
+  selfName: string;
+  /** The user's name in team chats, without the `@`; `you` shows as is. */
+  userName: string;
+  selfAgent?: string;
+  /** True while the session has guests or is a guest. */
+  inTeam: boolean;
   isBusy: boolean;
   /** Rewind to the reply before the prompt `itemId`, dropping that prompt and what follows. */
   onRewind: (itemId: string) => void;
@@ -148,6 +157,10 @@ export const Timeline = memo(function Timeline({
   sessionId,
   items,
   guests,
+  selfName,
+  userName,
+  selfAgent,
+  inTeam,
   isBusy,
   onRewind,
   copiedFrom,
@@ -158,9 +171,17 @@ export const Timeline = memo(function Timeline({
     () => new Map(guests?.map((g) => [g.name, g.sessionId])),
     [guests],
   );
-  const showSenderHeaders = useMemo(
-    () => hasGuests || hasForeignAgentMessage(items, sessionId),
-    [hasGuests, items, sessionId],
+  // Team turns read as chat runs, also after the team breaks up while its messages remain.
+  const isTeamTimeline = useMemo(
+    () => inTeam || hasTeamMessage(items, sessionId),
+    [inTeam, items, sessionId],
+  );
+  const self = useMemo<RunSpeaker | undefined>(
+    () =>
+      isTeamTimeline
+        ? { sessionId, name: `@${selfName}`, ...(selfAgent ? { agentName: selfAgent } : {}) }
+        : undefined,
+    [isTeamTimeline, sessionId, selfName, selfAgent],
   );
   const scrollerRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
@@ -231,14 +252,19 @@ export const Timeline = memo(function Timeline({
     const scroll = pinnedRef.current ? undefined : (readScrollAnchor(el) ?? undefined);
     updateSessionView(sessionId, { scroll });
   }, [sessionId]);
-  useLayoutEffect(
-    () => () => {
+  useLayoutEffect(() => {
+    const flush = () => {
       if (!saveTimerRef.current) return;
       window.clearTimeout(saveTimerRef.current);
       saveScroll();
-    },
-    [saveScroll],
-  );
+    };
+    // A reload or a closed tab does not unmount, and would drop a save still waiting.
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, [saveScroll]);
 
   const unpin = useCallback(() => {
     if (!pinnedRef.current) return;
@@ -429,14 +455,14 @@ export const Timeline = memo(function Timeline({
       text: selectionQuote.text,
       source: selectionQuote.source,
       ...(selectionQuote.itemId ? { itemId: selectionQuote.itemId } : {}),
-      ...(showSenderHeaders && selectionQuote.author ? { author: selectionQuote.author } : {}),
-      ...(showSenderHeaders && selectionQuote.fromSessionId
+      ...(isTeamTimeline && selectionQuote.author ? { author: selectionQuote.author } : {}),
+      ...(isTeamTimeline && selectionQuote.fromSessionId
         ? { fromSessionId: selectionQuote.fromSessionId }
         : {}),
     });
     window.getSelection()?.removeAllRanges();
     setSelectionQuote(null);
-  }, [selectionQuote, promptRefs, showSenderHeaders]);
+  }, [selectionQuote, promptRefs, isTeamTimeline]);
 
   return (
     <div data-ui-spot="timeline" {...styled("timeline-shell", styles.shell)}>
@@ -474,7 +500,8 @@ export const Timeline = memo(function Timeline({
                   isBusy={isBusy}
                   hasGuests={hasGuests}
                   guestSessionIds={guestSessionIds}
-                  showSenderHeaders={showSenderHeaders}
+                  self={self}
+                  userName={userName}
                   onRewind={onRewind}
                   onOpenSession={onOpenSession}
                 />
@@ -568,34 +595,83 @@ function ScopedFileViewer({ sessionId, children }: { sessionId: string; children
   return <FileViewerContext value={value}>{children}</FileViewerContext>;
 }
 
+/** The clock time of `ts`, as run headers show it. */
+function clockTime(ts: number): string {
+  return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+/** The session that speaks in a `TeamRun`. */
+interface RunSpeaker {
+  /** The speaker's session, which gives its avatar; missing for the user, who has none. */
+  sessionId?: string;
+  /** With the `@`. */
+  name: string;
+  agentName?: string;
+}
+
+function speakerOf(from: AgentMessageFrom): RunSpeaker {
+  return {
+    sessionId: from.sessionId,
+    name: from.name,
+    ...(from.agentName ? { agentName: from.agentName } : {}),
+  };
+}
+
 /**
- * Quiet sender line above replies in group chats: the sender, its agent, and the recipient.
- * `onOpen` makes a guest's name a link to its own session.
+ * One speaker's run of messages in a team timeline, like a chat program: the session's avatar
+ * hangs left of the text column, and its `@name` and time head the run. `onOpen` makes the name
+ * open the speaker's session.
  */
-function SenderHeader({ from, onOpen }: { from: AgentMessageFrom; onOpen?: () => void }) {
+function TeamRun({
+  speaker,
+  ts,
+  tag,
+  onOpen,
+  children,
+}: {
+  speaker: RunSpeaker;
+  ts?: number;
+  /** Quiet words after the name, such as where a relayed prompt came from. */
+  tag?: ReactNode;
+  onOpen?: () => void;
+  children: ReactNode;
+}) {
   return (
-    <div data-no-quote="" {...styled("sender-header", styles.senderHeader)}>
-      {onOpen ? (
-        <button
-          type="button"
-          onClick={onOpen}
-          title={`${from.agentName ? `${from.agentName} · ` : ""}Open this agent's session`}
-          {...stylex.props(styles.senderName, styles.senderLink, focus.ring)}
-        >
-          {from.name}
-        </button>
-      ) : (
-        <span title={from.agentName} {...stylex.props(styles.senderName)}>
-          {from.name}
+    <div {...styled("team-run", styles.run)}>
+      {speaker.sessionId && (
+        <span {...stylex.props(styles.runAvatar)}>
+          <SessionAvatar sessionId={speaker.sessionId} size={RUN_AVATAR_SIZE} />
         </span>
       )}
-      {from.to && (
-        <span {...stylex.props(styles.senderTo)}>
-          <AppIcon name="next" size={12} />
-          <span>{from.to}</span>
-        </span>
-      )}
+      <div data-no-quote="" {...styled("run-header", styles.runHeader)}>
+        {onOpen ? (
+          <button
+            type="button"
+            onClick={onOpen}
+            title={`${speaker.agentName ? `${speaker.agentName} · ` : ""}Open this agent's session`}
+            {...stylex.props(styles.runName, styles.runNameLink, focus.ring)}
+          >
+            {speaker.name}
+          </button>
+        ) : (
+          <span title={speaker.agentName} {...stylex.props(styles.runName)}>
+            {speaker.name}
+          </span>
+        )}
+        {ts !== undefined && <span {...stylex.props(styles.runTime)}>{clockTime(ts)}</span>}
+        {tag && <span {...stylex.props(styles.runTag)}>· {tag}</span>}
+      </div>
+      <div {...stylex.props(styles.runBody)}>{children}</div>
     </div>
+  );
+}
+
+/** This session's `@name` starting a message addressed to it, inline. */
+function SelfChip({ name }: { /** With the `@`. */ name: string }) {
+  return (
+    <span data-no-quote="" {...styled("message-to", styles.guestMention)}>
+      {name}
+    </span>
   );
 }
 
@@ -652,55 +728,20 @@ function renderPromptText(
 }
 
 /**
- * A message between this session's agent and another session's agent, drawn the same way in both
- * timelines: an outlined box on the reply side with a sender line (`@from · Agent › @to`) and the
- * rendered Markdown, scoped to the sender's session for files and diagrams. `onOpenSender` links
- * the sender's name; `onQuote` offers whole-message Quote.
+ * A message from another session's agent that woke this one: an ordinary message in its sender's
+ * run, started by this session's chip (`selfName`, with the `@`, when known), and scoped to the
+ * sender's session for files and diagrams. `canQuote` offers whole-message Quote.
  */
-function PeerMessage({
+function TeamMessage({
+  sessionId,
   item,
-  className,
-  onOpenSender,
-  onQuote,
-}: {
-  item: Extract<TimelineItem, { kind: "agent_message" }>;
-  className: string;
-  onOpenSender?: () => void;
-  onQuote?: () => void;
-}) {
-  const from = item.from;
-  const body = <AssistantMessage text={item.text} blocks={item.blocks} isStreaming={false} />;
-  return (
-    <article
-      aria-label={from ? `Message from ${from.name}` : "Message"}
-      data-item-id={item.id}
-      data-quote-source="reply"
-      data-from-author={quoteAuthorLabel(from)}
-      data-from-session-id={from?.sessionId}
-      {...styled(className, messageMetaHost, styles.agentReply)}
-    >
-      <div {...stylex.props(styles.peerBubble)}>
-        {from && <SenderHeader from={from} onOpen={onOpenSender} />}
-        {from && onOpenSender ? (
-          <ScopedFileViewer sessionId={from.sessionId}>{body}</ScopedFileViewer>
-        ) : (
-          body
-        )}
-      </div>
-      <MessageMeta ts={item.timestamp} text={item.text} align="start" onQuote={onQuote} />
-    </article>
-  );
-}
-
-/** Another session's agent messaging this one, which starts this agent's turn. */
-function IncomingMessage({
-  item,
+  selfName,
   canQuote,
-  onOpenSession,
 }: {
+  sessionId: string;
   item: Extract<TimelineItem, { kind: "agent_message" }>;
+  selfName?: string;
   canQuote: boolean;
-  onOpenSession: (sessionId: string) => void;
 }) {
   const promptRefs = usePromptReferences();
   const from = item.from;
@@ -711,20 +752,40 @@ function IncomingMessage({
       itemId: item.id,
       source: "reply",
       author: quoteAuthorLabel(from),
-      ...(from ? { fromSessionId: from.sessionId } : {}),
+      fromSessionId: from?.sessionId ?? sessionId,
       wholeReply: true,
     });
-  }, [promptRefs, item, from]);
-  const openSender = useCallback(() => {
-    if (from) onOpenSession(from.sessionId);
-  }, [onOpenSession, from]);
-  return (
-    <PeerMessage
-      item={item}
-      className="incoming-message"
-      onOpenSender={openSender}
-      onQuote={canQuote ? quote : undefined}
+  }, [promptRefs, item, from, sessionId]);
+  const body = (
+    <AssistantMessage
+      text={item.text}
+      blocks={item.blocks}
+      isStreaming={false}
+      // Addressed by this session's name, never by the stored recipient label.
+      lead={selfName ? <SelfChip name={selfName} /> : undefined}
     />
+  );
+  return (
+    <article
+      aria-label={from ? `Message from ${from.name}` : "Message"}
+      data-item-id={item.id}
+      data-quote-source="reply"
+      data-from-author={quoteAuthorLabel(from)}
+      data-from-session-id={from?.sessionId}
+      {...styled("incoming-message", messageMetaHost, styles.agentReply)}
+    >
+      {from && from.sessionId !== sessionId ? (
+        <ScopedFileViewer sessionId={from.sessionId}>{body}</ScopedFileViewer>
+      ) : (
+        body
+      )}
+      <MessageMeta
+        ts={item.timestamp}
+        text={item.text}
+        align="start"
+        onQuote={canQuote ? quote : undefined}
+      />
+    </article>
   );
 }
 
@@ -737,7 +798,8 @@ const TurnView = memo(function TurnView({
   isBusy,
   hasGuests,
   guestSessionIds,
-  showSenderHeaders,
+  self,
+  userName,
   onRewind,
   onOpenSession,
 }: {
@@ -751,7 +813,9 @@ const TurnView = memo(function TurnView({
   hasGuests: boolean;
   /** Session ids of the linked guests by name, so `@name` in a prompt opens that guest. */
   guestSessionIds: Map<string, string>;
-  showSenderHeaders: boolean;
+  /** This session as a speaker, when it is or was in a team: its turns then read as chat runs. */
+  self?: RunSpeaker;
+  userName: string;
   onRewind: (itemId: string) => void;
   onOpenSession: (sessionId: string) => void;
 }) {
@@ -778,6 +842,132 @@ const TurnView = memo(function TurnView({
   const openSender = useCallback(() => {
     if (senderSessionId) onOpenSession(senderSessionId);
   }, [onOpenSession, senderSessionId]);
+  const incomingFrom = turn.incoming?.from;
+  const openIncoming = useCallback(() => {
+    if (incomingFrom) onOpenSession(incomingFrom.sessionId);
+  }, [onOpenSession, incomingFrom]);
+  const canQuote = hasGuests && Boolean(promptRefs?.canAttach);
+
+  const incoming = turn.incoming && (
+    <TeamMessage
+      sessionId={sessionId}
+      item={turn.incoming}
+      selfName={self?.name}
+      canQuote={canQuote}
+    />
+  );
+  const reply = finalMsg && (
+    <div
+      data-item-id={finalMsg.id}
+      data-quote-source="reply"
+      data-from-author={replyAuthor}
+      data-from-session-id={replyFromSessionId}
+      {...styled("agent-reply", messageMetaHost, styles.agentReply)}
+    >
+      {isForeignReply && finalMsg.from ? (
+        <ScopedFileViewer sessionId={finalMsg.from.sessionId}>
+          <AssistantMessage
+            text={finalMsg.text}
+            blocks={finalMsg.blocks}
+            isStreaming={turn.isActive}
+          />
+        </ScopedFileViewer>
+      ) : (
+        <AssistantMessage
+          text={finalMsg.text}
+          blocks={finalMsg.blocks}
+          isStreaming={turn.isActive}
+        />
+      )}
+      {!turn.isActive && (
+        <MessageMeta
+          ts={finalMsg.timestamp}
+          text={finalMsg.text}
+          align="start"
+          durationMs={isForeignReply ? undefined : turnDurationMs(turn)}
+          onQuote={canQuote ? handleQuoteReply : undefined}
+          rewind={
+            !isForeignReply && nextPrompt?.rewindable
+              ? {
+                  disabled: isBusy,
+                  hasGuestMessages: rewindHasGuestMessages,
+                  onRewind: () => onRewind(nextPrompt.id),
+                }
+              : undefined
+          }
+        />
+      )}
+    </div>
+  );
+  // A prompt relayed from a host reads as the user's message in a team run, not a bubble.
+  const isRelayed = Boolean(prompt?.fromSession && self);
+  const promptContent = prompt && (
+    <>
+      {prompt.references && prompt.references.length > 0 && (
+        <ReferenceChips references={prompt.references} inBubble={!isRelayed} />
+      )}
+      {prompt.attachments && prompt.attachments.length > 0 && (
+        <div {...styled("user-attachments", styles.userAttachments)}>
+          {prompt.attachments.map((att) =>
+            att.mimeType.startsWith("image/") ? (
+              <a
+                key={att.id}
+                href={attachmentUrl(sessionId, att.id)}
+                target="_blank"
+                rel="noreferrer"
+                title={att.name}
+                {...stylex.props(styles.attachmentImgLink)}
+              >
+                <img
+                  src={attachmentUrl(sessionId, att.id)}
+                  alt={att.name}
+                  {...stylex.props(styles.attachmentImg)}
+                />
+              </a>
+            ) : (
+              <a
+                key={att.id}
+                href={attachmentUrl(sessionId, att.id)}
+                target="_blank"
+                rel="noreferrer"
+                title={att.name}
+                {...stylex.props(styles.attachmentChip)}
+              >
+                <AppIcon name="page" size={14} />
+                <span {...stylex.props(styles.attachmentName)}>{att.name}</span>
+              </a>
+            ),
+          )}
+        </div>
+      )}
+      {prompt.text && (
+        <div>
+          {isRelayed && self && (
+            <>
+              <SelfChip name={self.name} />{" "}
+            </>
+          )}
+          {renderPromptText(prompt.text, prompt.toGuests, guestSessionIds, onOpenSession)}
+        </div>
+      )}
+    </>
+  );
+  const ownReply = !isForeignReply && reply;
+  const hasOwnContent = showSteps || turn.sent.length > 0 || Boolean(ownReply);
+  const ownTs = (turn.steps[0] ?? turn.sent[0] ?? (ownReply ? finalMsg : undefined))?.timestamp;
+  const ownContent = (
+    <>
+      {(showSteps || turn.sent.length > 0) && (
+        <div {...styled("agent-steps", styles.agentSteps)}>
+          {showSteps && <TurnSteps turn={turn} />}
+          {turn.sent.map((message) => (
+            <SentStep key={message.id} item={message} userName={userName} />
+          ))}
+        </div>
+      )}
+      {ownReply}
+    </>
+  );
 
   return (
     <section
@@ -787,196 +977,151 @@ const TurnView = memo(function TurnView({
         styles.turn,
         !turn.isActive && styles.turnSettled,
         !isFirst && styles.turnDivided,
+        self && styles.turnTeam,
       )}
     >
-      {prompt && (
-        <article
-          aria-label="Your message"
-          data-item-id={prompt.id}
-          data-quote-source="prompt"
-          {...styled("user-message", messageMetaHost, styles.userMessage)}
-        >
-          <div {...stylex.props(styles.userRow)}>
-            {prompt.steered && (
-              <span
-                title={steerMarks[prompt.steered].title}
-                data-steer-status={prompt.steered}
-                {...styled("steered-mark", styles.steeredMark)}
+      {prompt &&
+        (isRelayed && prompt.fromSession && self ? (
+          <TeamRun
+            speaker={{ name: userName === "you" ? "you" : `@${userName}` }}
+            ts={prompt.timestamp}
+            tag={
+              <>
+                via
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (prompt.fromSession) onOpenSession(prompt.fromSession.sessionId);
+                  }}
+                  title="Open the session this prompt came from"
+                  {...stylex.props(styles.runTagLink, focus.ring)}
+                >
+                  {prompt.fromSession.name
+                    ? `@${prompt.fromSession.name}`
+                    : prompt.fromSession.title}
+                </button>
+              </>
+            }
+          >
+            <article
+              aria-label="Relayed message"
+              data-item-id={prompt.id}
+              data-quote-source="prompt"
+              {...styled("relayed-prompt", messageMetaHost, styles.agentReply)}
+            >
+              <div {...stylex.props(styles.relayedBody)}>{promptContent}</div>
+              <MessageMeta ts={prompt.timestamp} text={prompt.text} align="start" />
+            </article>
+          </TeamRun>
+        ) : (
+          <article
+            aria-label="Your message"
+            data-item-id={prompt.id}
+            data-quote-source="prompt"
+            {...styled("user-message", messageMetaHost, styles.userMessage)}
+          >
+            <div {...stylex.props(styles.userRow)}>
+              {prompt.steered && (
+                <span
+                  title={steerMarks[prompt.steered].title}
+                  data-steer-status={prompt.steered}
+                  {...styled("steered-mark", styles.steeredMark)}
+                >
+                  <AppIcon name={steerMarks[prompt.steered].icon} size={12} />
+                  {steerMarks[prompt.steered].label}
+                </span>
+              )}
+              <div
+                {...stylex.props(
+                  styles.userBubble,
+                  prompt.steered === "dropped" && styles.userBubbleDropped,
+                )}
               >
-                <AppIcon name={steerMarks[prompt.steered].icon} size={12} />
-                {steerMarks[prompt.steered].label}
-              </span>
+                {promptContent}
+              </div>
+            </div>
+            {prompt.steerNote && (
+              <p
+                title="The agent's note on this message"
+                {...styled("steer-note", styles.steerNote)}
+              >
+                {prompt.steerNote}
+              </p>
             )}
-            <div
+            <MessageMeta ts={prompt.timestamp} text={prompt.text} align="end" />
+          </article>
+        ))}
+
+      {turn.incoming &&
+        (self && incomingFrom ? (
+          <TeamRun
+            speaker={speakerOf(incomingFrom)}
+            ts={turn.incoming.timestamp}
+            onOpen={openIncoming}
+          >
+            {incoming}
+          </TeamRun>
+        ) : (
+          incoming
+        ))}
+
+      {self
+        ? hasOwnContent && (
+            <TeamRun speaker={self} ts={ownTs}>
+              {ownContent}
+            </TeamRun>
+          )
+        : ownContent}
+
+      {isForeignReply &&
+        (self && finalMsg?.from ? (
+          <TeamRun speaker={speakerOf(finalMsg.from)} ts={finalMsg.timestamp} onOpen={openSender}>
+            {reply}
+          </TeamRun>
+        ) : (
+          reply
+        ))}
+
+      {turn.notices.map((notice) => {
+        const isError = notice.severity === "error";
+        return (
+          <div
+            key={notice.id}
+            data-severity={notice.severity}
+            {...styled("notice", isError ? styles.noticeError : styles.notice)}
+          >
+            <span
+              aria-hidden="true"
               {...stylex.props(
-                styles.userBubble,
-                prompt.steered === "dropped" && styles.userBubbleDropped,
+                styles.noticeIcon,
+                notice.severity === "warning" && styles.noticeIconWarning,
               )}
             >
-              {prompt.fromSession && (
-                <div data-no-quote="" {...styled("from-session", styles.fromSession)}>
-                  <span>From you in</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (prompt.fromSession) onOpenSession(prompt.fromSession.sessionId);
-                    }}
-                    title="Open the session this prompt came from"
-                    {...stylex.props(styles.copiedFromLink, focus.ring)}
-                  >
-                    {prompt.fromSession.title}
-                  </button>
-                </div>
+              <AppIcon name={noticeIcons[notice.severity]} />
+            </span>
+            <span {...stylex.props(styles.noticeText)}>
+              {notice.message}
+              {!isError && (
+                <time
+                  dateTime={new Date(notice.timestamp).toISOString()}
+                  {...stylex.props(styles.noticeTime)}
+                >
+                  {" · "}
+                  {clockTime(notice.timestamp)}
+                </time>
               )}
-              {prompt.references && prompt.references.length > 0 && (
-                <ReferenceChips references={prompt.references} inBubble />
-              )}
-              {prompt.attachments && prompt.attachments.length > 0 && (
-                <div {...styled("user-attachments", styles.userAttachments)}>
-                  {prompt.attachments.map((att) =>
-                    att.mimeType.startsWith("image/") ? (
-                      <a
-                        key={att.id}
-                        href={attachmentUrl(sessionId, att.id)}
-                        target="_blank"
-                        rel="noreferrer"
-                        title={att.name}
-                        {...stylex.props(styles.attachmentImgLink)}
-                      >
-                        <img
-                          src={attachmentUrl(sessionId, att.id)}
-                          alt={att.name}
-                          {...stylex.props(styles.attachmentImg)}
-                        />
-                      </a>
-                    ) : (
-                      <a
-                        key={att.id}
-                        href={attachmentUrl(sessionId, att.id)}
-                        target="_blank"
-                        rel="noreferrer"
-                        title={att.name}
-                        {...stylex.props(styles.attachmentChip)}
-                      >
-                        <AppIcon name="page" size={14} />
-                        <span {...stylex.props(styles.attachmentName)}>{att.name}</span>
-                      </a>
-                    ),
-                  )}
-                </div>
-              )}
-              {prompt.text && (
-                <div>
-                  {renderPromptText(prompt.text, prompt.toGuests, guestSessionIds, onOpenSession)}
-                </div>
-              )}
-            </div>
+            </span>
           </div>
-          {prompt.steerNote && (
-            <p title="The agent's note on this message" {...styled("steer-note", styles.steerNote)}>
-              {prompt.steerNote}
-            </p>
-          )}
-          <MessageMeta ts={prompt.timestamp} text={prompt.text} align="end" />
-        </article>
-      )}
-
-      {turn.incoming && (
-        <IncomingMessage
-          item={turn.incoming}
-          canQuote={hasGuests && Boolean(promptRefs?.canAttach)}
-          onOpenSession={onOpenSession}
-        />
-      )}
-
-      {showSteps && (
-        <div {...styled("agent-steps", styles.agentSteps)}>
-          <TurnSteps turn={turn} />
-        </div>
-      )}
-
-      {turn.sent.map((message) => (
-        <PeerMessage key={message.id} item={message} className="sent-message" />
-      ))}
-
-      {finalMsg && (
-        <div
-          data-item-id={finalMsg.id}
-          data-quote-source="reply"
-          data-from-author={replyAuthor}
-          data-from-session-id={replyFromSessionId}
-          {...styled("agent-reply", messageMetaHost, styles.agentReply)}
-        >
-          {showSenderHeaders &&
-            finalMsg.from &&
-            (isForeignReply || (!prompt && !turn.incoming)) && (
-              <SenderHeader from={finalMsg.from} onOpen={isForeignReply ? openSender : undefined} />
-            )}
-          {isForeignReply && finalMsg.from ? (
-            <ScopedFileViewer sessionId={finalMsg.from.sessionId}>
-              <AssistantMessage
-                text={finalMsg.text}
-                blocks={finalMsg.blocks}
-                isStreaming={turn.isActive}
-              />
-            </ScopedFileViewer>
-          ) : (
-            <AssistantMessage
-              text={finalMsg.text}
-              blocks={finalMsg.blocks}
-              isStreaming={turn.isActive}
-            />
-          )}
-          {!turn.isActive && (
-            <MessageMeta
-              ts={finalMsg.timestamp}
-              text={finalMsg.text}
-              align="start"
-              durationMs={isForeignReply ? undefined : turnDurationMs(turn)}
-              onQuote={hasGuests && promptRefs?.canAttach ? handleQuoteReply : undefined}
-              rewind={
-                !isForeignReply && nextPrompt?.rewindable
-                  ? {
-                      disabled: isBusy,
-                      hasGuestMessages: rewindHasGuestMessages,
-                      onRewind: () => onRewind(nextPrompt.id),
-                    }
-                  : undefined
-              }
-            />
-          )}
-        </div>
-      )}
-
-      {turn.notices.map((notice) => (
-        <div
-          key={notice.id}
-          {...styled(
-            "notice",
-            styles.notice,
-            notice.severity === "error"
-              ? styles.noticeError
-              : notice.severity === "warning"
-                ? styles.noticeWarning
-                : styles.noticeInfo,
-          )}
-        >
-          <span
-            aria-hidden="true"
-            {...stylex.props(
-              styles.noticeIcon,
-              notice.severity === "warning" && styles.noticeIconWarning,
-              notice.severity === "info" && styles.noticeIconInfo,
-            )}
-          >
-            <AppIcon name={noticeIcons[notice.severity]} />
-          </span>
-          <span {...stylex.props(styles.noticeText)}>{notice.message}</span>
-        </div>
-      ))}
+        );
+      })}
     </section>
   );
 });
+
+/** Pixel size of the avatar that heads a run. */
+const RUN_AVATAR_SIZE = 28;
+/** Room left of the text for a run's avatar and its gap. */
+const RUN_GUTTER = `calc(${RUN_AVATAR_SIZE}px + ${space.sm})`;
 
 const styles = stylex.create({
   shell: {
@@ -1081,25 +1226,64 @@ const styles = stylex.create({
     flexDirection: "column",
     minWidth: 0,
   },
-  /** Quiet sender header shown above host and guest replies when guests are present. */
-  senderHeader: {
+  /**
+   * A team turn widens left by the avatar gutter and pads it back, so the text keeps its left
+   * edge and the hanging avatar stays inside the turn's paint box (`contentVisibility` clips).
+   */
+  turnTeam: {
+    marginInlineStart: { default: `calc(-1 * ${RUN_GUTTER})`, [when.narrow]: 0, [when.print]: 0 },
+    paddingInlineStart: { default: RUN_GUTTER, [when.narrow]: 0, [when.print]: 0 },
+  },
+  /** One speaker's messages in a team turn, under its avatar and name. */
+  run: {
+    position: "relative",
     display: "flex",
-    alignItems: "center",
-    gap: space.xs,
+    flexDirection: "column",
     minWidth: 0,
-    marginBottom: space.sm,
-    color: theme.textMuted,
-    fontSize: fontSize.xs,
+  },
+  runAvatar: {
+    position: "absolute",
+    insetInlineStart: `calc(-1 * ${RUN_GUTTER})`,
+    top: 0,
+    display: { default: "flex", [when.narrow]: "none", [when.print]: "none" },
+  },
+  runHeader: {
+    display: "flex",
+    alignItems: "baseline",
+    gap: space.sm,
+    minWidth: 0,
+    marginBottom: space.xs,
     lineHeight: lineHeight.normal,
     whiteSpace: "nowrap",
   },
-  /** The sender's name: the one emphasized word in the line. */
-  senderName: {
-    color: theme.textBody,
-    fontWeight: fontWeight.medium,
+  runName: {
+    color: theme.text,
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold,
   },
-  /** A guest's name opens its session; color-only hover, like the other inline links. */
-  senderLink: {
+  /** Another session's name opens it; color-only hover, like the other inline links. */
+  runNameLink: {
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: radius.sm,
+    backgroundColor: "transparent",
+    fontFamily: "inherit",
+    lineHeight: "inherit",
+    color: { default: theme.text, ":hover": theme.accentStrong },
+    cursor: "pointer",
+  },
+  runTag: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.xs,
+    color: theme.textMuted,
+    fontSize: fontSize.xs,
+  },
+  /** The session a relayed prompt came from: color-only hover. */
+  runTagLink: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.xxs,
     padding: 0,
     borderWidth: 0,
     borderRadius: radius.sm,
@@ -1110,20 +1294,30 @@ const styles = stylex.create({
     color: { default: theme.textBody, ":hover": theme.accentStrong },
     cursor: "pointer",
   },
-  senderTo: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: space.xxs,
-  },
-  /** Muted origin line shown inside prompts forwarded into a guest session. */
-  fromSession: {
-    display: "flex",
-    alignItems: "center",
-    gap: space.xs,
-    marginBottom: space.xs,
+  runTime: {
     color: theme.textMuted,
     fontSize: fontSize.xs,
-    lineHeight: lineHeight.normal,
+  },
+  runBody: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space.md,
+    minWidth: 0,
+  },
+
+  /** A relayed prompt reads like the user's words in a chat program: plain text, no bubble. */
+  relayedBody: {
+    maxWidth: sizes.textWidth,
+    /** Ends like a reply's last paragraph, so runs keep one rhythm. */
+    marginBottom: space.md,
+    display: "flex",
+    flexDirection: "column",
+    gap: space.xs,
+    color: theme.text,
+    fontSize: fontSize.reading,
+    lineHeight: lineHeight.relaxed,
+    whiteSpace: "pre-wrap",
+    overflowWrap: "break-word",
   },
   /** Leading `@guest` mention: accent text on a soft tint, sized with the prompt text. */
   /** A linked guest's mention opens its session; the tint deepens on hover. */
@@ -1139,6 +1333,10 @@ const styles = stylex.create({
     transitionDuration: duration.fast,
   },
   guestMention: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.xxs,
+    verticalAlign: "bottom",
     paddingInline: space.xxs,
     borderRadius: radius.sm,
     backgroundColor: theme.accentSurface,
@@ -1185,19 +1383,6 @@ const styles = stylex.create({
     lineHeight: lineHeight.normal,
     whiteSpace: "pre-wrap",
     overflowWrap: "break-word",
-  },
-  /** A message between two sessions' agents, outlined on the reply side in both timelines. */
-  peerBubble: {
-    alignSelf: "flex-start",
-    maxWidth: sizes.textWidth,
-    paddingBlock: space.sm,
-    paddingInline: space.md,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: theme.accentBorder,
-    borderRadius: radius.lg,
-    borderEndStartRadius: radius.sm,
-    backgroundColor: theme.surface,
   },
   userBubbleDropped: {
     color: theme.textMuted,
@@ -1305,7 +1490,23 @@ const styles = stylex.create({
     boxShadow: theme.shadowRaised,
     cursor: "pointer",
   },
+  /** A status event: a quiet chip as wide as its text, so it never reads as content. */
   notice: {
+    display: "flex",
+    alignItems: "flex-start",
+    alignSelf: "flex-start",
+    gap: space.xs,
+    maxWidth: `min(100%, ${sizes.textWidth})`,
+    paddingBlock: space.xs,
+    paddingInline: space.md,
+    borderRadius: radius.lg,
+    backgroundColor: theme.surfaceRaised,
+    color: theme.textMuted,
+    fontSize: fontSize.xs,
+    lineHeight: lineHeight.normal,
+  },
+  /** A failure keeps a box: it needs attention. */
+  noticeError: {
     display: "flex",
     alignItems: "flex-start",
     gap: space.sm,
@@ -1315,11 +1516,10 @@ const styles = stylex.create({
     paddingInline: space.md,
     borderWidth: 1,
     borderStyle: "solid",
-    borderColor: theme.border,
-    borderInlineStartWidth: 3,
+    borderColor: theme.errorBorder,
     borderRadius: radius.md,
-    backgroundColor: theme.surface,
-    color: theme.textBody,
+    backgroundColor: theme.errorSurface,
+    color: theme.error,
     fontSize: fontSize.sm,
     lineHeight: lineHeight.normal,
   },
@@ -1328,6 +1528,10 @@ const styles = stylex.create({
     whiteSpace: "pre-wrap",
     overflowWrap: "anywhere",
   },
+  noticeTime: {
+    whiteSpace: "nowrap",
+  },
+  /** Centers the icon on the first line of text. */
   noticeIcon: {
     display: "inline-flex",
     flexShrink: 0,
@@ -1335,18 +1539,5 @@ const styles = stylex.create({
   },
   noticeIconWarning: {
     color: theme.warning,
-  },
-  noticeIconInfo: {
-    color: theme.accent,
-  },
-  noticeError: {
-    borderInlineStartColor: theme.error,
-    color: theme.error,
-  },
-  noticeWarning: {
-    borderInlineStartColor: theme.warning,
-  },
-  noticeInfo: {
-    borderInlineStartColor: theme.accent,
   },
 });

@@ -20,6 +20,7 @@ import type {
   PermissionScope,
   Plan,
   PromptAttachment,
+  PromptOrigin,
   PromptReference,
   QueuedPrompt,
   ServerToUiMessage,
@@ -62,12 +63,8 @@ import { diagramPictureFile } from "./picture.ts";
 import { type PictureFile, pictureFormatOf } from "./picture-file.ts";
 import { ProcessAgentTransport, type ProcessExit, type ProcessSpec } from "./process-transport.ts";
 import { withPrompt } from "./prompt-history.ts";
-import {
-  formatAgentMessage,
-  formatMessage,
-  formatPromptWithReferences,
-} from "./prompt-references.ts";
-import { agentInstructions, groupChatIntro } from "./prompts.ts";
+import { formatMessage, formatPromptWithReferences } from "./prompt-references.ts";
+import { agentInstructions, groupChatIntro, teamMessage } from "./prompts.ts";
 import { ResumableAgentTransport } from "./resumable-ws.ts";
 import { sessionName } from "./session-name.ts";
 import {
@@ -284,6 +281,8 @@ export class Session {
   private pendingIncomingPrompts: Array<() => Promise<void>> = [];
   /** Team chat messages this agent was not sent (`@guest` prompts, guest notes), for its next prompt. */
   private teamContext = new TeamContext();
+  /** `@name joined/left the chat` lines for the agent, sent with its next team chat prompt. */
+  private memberChanges: string[] = [];
 
   constructor(init: SessionInit) {
     this.id = init.id;
@@ -1041,13 +1040,7 @@ export class Session {
               ? `${rest}\n(with ${quotes} attached quote${quotes === 1 ? "" : "s"})`
               : rest;
           this.teamContext.add(
-            formatMessage(
-              "user",
-              this.id,
-              "user",
-              body.trim(),
-              names.map((n) => `@${n}`).join(" "),
-            ),
+            formatMessage("user", names.map((n) => `@${n}`).join(" "), body.trim()),
           );
         }
         return;
@@ -1169,7 +1162,11 @@ export class Session {
       this.forkedAt = undefined;
       this.setStatus("running");
       const prefixed = this.prefixTeamChat(
-        formatAgentMessage(from.name, from.sessionId, message),
+        teamMessage(
+          this.config.tools,
+          from.name,
+          formatMessage(from.name, `@${sessionName(this.title)}`, message),
+        ),
         true,
       );
       prefixed.commit();
@@ -1184,7 +1181,7 @@ export class Session {
 
   /** Receive a user `@<guest>` prompt forwarded from a host session. */
   async receiveUserPromptFromSession(
-    fromSession: { sessionId: string; title: string },
+    fromSession: PromptOrigin,
     displayText: string,
     promptText: string,
     attachments?: PromptAttachment[],
@@ -1209,7 +1206,10 @@ export class Session {
       if (this.forkedAt) this.recordRewindPoint(this.forkedAt);
       this.forkedAt = undefined;
       this.setStatus("running");
-      const prefixed = this.prefixTeamChat(promptText, true);
+      const prefixed = this.prefixTeamChat(
+        teamMessage(this.config.tools, "user", promptText),
+        true,
+      );
       prefixed.commit();
       await this.adapter.sendPrompt(prefixed.text, resolved);
     };
@@ -1232,7 +1232,6 @@ export class Session {
       this.pushNotice("error", res.error);
       return;
     }
-    this.groupChatIntroSent = false;
     const guest = `@${sessionName(res.guest.title)}`;
     const agent = res.guest.agentName ? ` (${res.guest.agentName})` : "";
     this.pushNotice(
@@ -1279,18 +1278,37 @@ export class Session {
     withIntro: boolean,
   ): { text: string; commit: () => void } {
     const context = this.teamContext.take();
+    const members = this.guests?.memberNamesOf(this.id) ?? [];
     const intro =
-      this.guests && !this.groupChatIntroSent && (withIntro || context)
-        ? groupChatIntro(this.config.tools, this.guests.linkedSummaryFor(this.id))
+      !this.groupChatIntroSent && members[0] && (withIntro || context)
+        ? groupChatIntro(this.config.tools, sessionName(this.title), members[0])
         : undefined;
-    const text = [intro, context?.text, promptText].filter(Boolean).join("\n\n");
+    // The intro names the current members; before it, earlier joins and leaves mean nothing.
+    const changes = intro
+      ? members.map((name) => memberLine(name, "joined"))
+      : this.groupChatIntroSent
+        ? this.memberChanges.slice()
+        : [];
+    const text = [intro, changes.join("\n"), context?.text, promptText]
+      .filter(Boolean)
+      .join("\n\n");
     return {
       text,
       commit: () => {
-        if (intro) this.groupChatIntroSent = true;
+        if (intro) {
+          this.groupChatIntroSent = true;
+          this.memberChanges = [];
+        } else {
+          this.memberChanges.splice(0, changes.length);
+        }
         context?.commit();
       },
     };
+  }
+
+  /** Tell the agent, with its next team chat prompt, that `@name` joined or left its chat. */
+  noteMemberChange(name: string, change: "joined" | "left"): void {
+    if (this.groupChatIntroSent) this.memberChanges.push(memberLine(name, change));
   }
 
   private hasPendingInteraction(): boolean {
@@ -1393,7 +1411,7 @@ export class Session {
     references?: PromptReference[],
     id = randomUUID(),
     toGuests?: string[],
-    fromSession?: { sessionId: string; title: string },
+    fromSession?: PromptOrigin,
   ): void {
     const flags = {
       ...(steered ? { steered } : {}),
@@ -1515,6 +1533,7 @@ export class Session {
     this.forkedAt = undefined;
     this.groupChatIntroSent = false;
     this.teamContext.clear();
+    this.memberChanges = [];
     this.toolCalls.clear();
     this.plans.clear();
     this.usage = undefined;
@@ -1566,6 +1585,7 @@ export class Session {
     this.forkedAt = point;
     this.groupChatIntroSent = false;
     this.teamContext.clear();
+    this.memberChanges = [];
     this.plans.clear();
     this.usage = undefined;
     this.usageDirty = false;
@@ -2475,4 +2495,8 @@ function isOwnMcpToolCall(req: AgentPermissionPrompt): boolean {
 /** Whether a prompt invokes the slash command `name`, with or without arguments. */
 function isCommand(text: string, name: string): boolean {
   return text === `/${name}` || text.startsWith(`/${name} `) || text.startsWith(`/${name}\n`);
+}
+
+function memberLine(name: string, change: "joined" | "left"): string {
+  return `[@${name} ${change} the chat]`;
 }

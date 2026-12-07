@@ -1,31 +1,36 @@
-/** `Keycap`, a key hint inside a button or hint line, hidden from screen readers and touch screens. */
+/** `Keycap`, a key label on a list row, hidden from screen readers and touch screens. */
 import * as stylex from "@stylexjs/stylex";
-import { fontSize, radius, space, theme, when } from "../style/theme.stylex.ts";
+import { fontSize, fontWeight, radius, space, when } from "../style/theme.stylex.ts";
 
+/** A soft chip tinted by the text color around it. */
 export function Keycap({ children }: { children: string }) {
   return (
     <span aria-hidden="true" {...stylex.props(styles.key)}>
-      <kbd>{children}</kbd>
+      <kbd {...stylex.props(styles.kbd)}>{children}</kbd>
     </span>
   );
 }
 
 const styles = stylex.create({
   key: {
-    display: { default: "inline-block", [when.noHover]: "none" },
-    minWidth: space.lg,
+    display: { default: "inline-flex", [when.noHover]: "none" },
+    alignItems: "center",
+    justifyContent: "center",
+    boxSizing: "border-box",
+    minWidth: space.xl,
+    height: space.lg,
     paddingInline: space.xs,
-    borderWidth: 1,
-    borderBottomWidth: 2,
-    borderStyle: "solid",
-    borderColor: "color-mix(in srgb, currentColor 30%, transparent)",
     borderRadius: radius.sm,
+    backgroundColor: "color-mix(in srgb, currentColor 16%, transparent)",
     color: "inherit",
-    opacity: 0.75,
-    fontFamily: theme.mono,
-    fontStyle: "normal",
+  },
+  kbd: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.xxs,
+    fontFamily: "inherit",
     fontSize: fontSize.xs,
-    lineHeight: 1.3,
-    textAlign: "center",
+    fontWeight: fontWeight.medium,
+    lineHeight: 1,
   },
 });

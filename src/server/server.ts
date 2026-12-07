@@ -1,5 +1,6 @@
 /** Multiplexed local server handling `/ws/agent`, `/ws/ui`, and `/api/*` (REST + MCP). */
-import { randomBytes, randomUUID } from "node:crypto";
+
+import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import os from "node:os";
@@ -48,6 +49,8 @@ import { isLoopbackHost, stripHostBrackets } from "./listen.ts";
 import { handleMcpHttpRequest } from "./mcp.ts";
 import { promptTemplate } from "./prompts.ts";
 import { Session } from "./session.ts";
+import { newSessionId } from "./session-id.ts";
+import { sessionName } from "./session-name.ts";
 import { readSettings, writeSettings } from "./settings-file.ts";
 import {
   appendSessionLog,
@@ -152,6 +155,7 @@ export class Server {
       type: "server.info",
       connectInfo: this.connectInfo,
       ui: this.config.ui,
+      userName: userName(),
       ...(this.config.launch.enabled
         ? { launch: { agents: launchAgents, hostname: os.hostname() } }
         : {}),
@@ -634,7 +638,7 @@ export class Server {
       fail(`Not a directory: ${msg.cwd}`);
       return;
     }
-    const sessionId = this.startLaunched(agent, cwd, randomBytes(4).toString("hex"));
+    const sessionId = this.startLaunched(agent, cwd, newSessionId(this.sessions.keys()));
     this.send(ws, { type: "session.launched", requestId: msg.requestId, sessionId });
   }
 
@@ -806,7 +810,7 @@ export class Server {
         }
         previous = found.session;
       }
-      const sessionId = previous?.id ?? randomBytes(4).toString("hex");
+      const sessionId = previous?.id ?? newSessionId(this.sessions.keys());
       const session = new Session({
         id: sessionId,
         cwd: hello.cwd,
@@ -867,7 +871,7 @@ export class Server {
     const source = this.sessions.get(sourceId);
     const info = source?.info();
     if (!source || !info?.features?.canFork || info.awaitingAgent) return;
-    const copyId = randomBytes(4).toString("hex");
+    const copyId = newSessionId(this.sessions.keys());
     const titles = new Set([...this.sessions.values()].map((s) => s.info().title));
     const title = this.guests.uniqueTitle(copyId, copyTitle(source.info().title, titles));
     const copy = source.copyLog(copyId, title);
@@ -1380,4 +1384,16 @@ function assertUniqueNames(sessions: SessionInfo[]): void {
     }
     byName.set(session.name, session);
   }
+}
+
+/** The server process's login name as an `@name`-safe word, or `you` when it has none. */
+function userName(): string {
+  let name = "";
+  try {
+    name = os.userInfo().username;
+  } catch {
+    // `os.userInfo()` throws when the uid has no passwd entry, as in some containers.
+  }
+  name ||= process.env.USER || process.env.LOGNAME || "";
+  return /[a-z0-9]/i.test(name) ? sessionName(name) : "you";
 }

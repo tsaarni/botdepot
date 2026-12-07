@@ -45,21 +45,16 @@ test("the instructions name MCP tools or botdepot commands, and the guides name 
   }
 });
 
-test("groupChatIntro renders linked agents for mcp and cli channels", () => {
-  const linked = "@reviewer (Antigravity, session c3f901a4)";
-  const mcp = groupChatIntro("mcp", linked);
-  const cli = groupChatIntro("cli", linked);
+test("groupChatIntro names the agent and shows a reply for each tool channel", () => {
+  const mcp = groupChatIntro("mcp", "coder", "reviewer");
+  const cli = groupChatIntro("cli", "coder", "reviewer");
 
-  assert.ok(mcp.includes(linked));
-  assert.ok(cli.includes(linked));
-  assert.match(mcp, /using `send_message`/);
+  for (const intro of [mcp, cli]) {
+    assert.match(intro, /Your name is @coder\./);
+    assert.ok(intro.includes('<message from="@reviewer" to="@coder">'));
+    assert.doesNotMatch(intro, /\{\{/);
+  }
+  assert.match(mcp, /`send_message\(to="<sender>", message="<your reply>"\)`/);
   assert.doesNotMatch(mcp, /botdepot tool/);
-  assert.doesNotMatch(mcp, /from_session/);
-  assert.match(cli, /botdepot tool send_message/);
-  assert.match(cli, /--session_id/);
-  assert.doesNotMatch(cli, /--session-id/);
-  assert.doesNotMatch(cli, /from_session/);
-  assert.doesNotMatch(cli, /using `send_message`/);
-  assert.doesNotMatch(mcp, /\{\{/);
-  assert.doesNotMatch(cli, /\{\{/);
+  assert.match(cli, /botdepot tool send_message --to <sender>/);
 });

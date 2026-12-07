@@ -77,34 +77,19 @@ export function escapeClosingTag(body: string, tag: string): string {
 }
 
 /**
- * Wrap a cross-session message in `<message from="..." session="..." role="agent|user">`. `to`
- * marks team chat traffic addressed to someone other than the reading agent.
+ * Wrap a team chat message in `<message from="..." to="...">`. `from` and `to` are `@name` or
+ * `user`; `to` may list several names.
  */
-export function formatMessage(
-  from: string,
-  sessionId: string,
-  role: "agent" | "user",
-  body: string,
-  to?: string,
-): string {
-  const toAttr = to ? ` to="${escapeXmlAttr(to)}"` : "";
-  return `<message from="${escapeXmlAttr(from)}" session="${escapeXmlAttr(sessionId)}" role="${role}"${toAttr}>\n${escapeClosingTag(body, "message")}\n</message>`;
-}
-
-/** Wrap a message from another agent in `<message from="..." session="..." role="agent">`. */
-export function formatAgentMessage(from: string, sessionId: string, body: string): string {
-  return formatMessage(from, sessionId, "agent", body);
+export function formatMessage(from: string, to: string, body: string): string {
+  return `<message from="${escapeXmlAttr(from)}" to="${escapeXmlAttr(to)}">\n${escapeClosingTag(body, "message")}\n</message>`;
 }
 
 function formatQuoteReference(ref: Extract<PromptReference, { kind: "quote" }>): string {
-  if (ref.author && ref.fromSessionId) {
-    return formatAgentMessage(ref.author, ref.fromSessionId, ref.text);
-  }
   const quoted = ref.text
     .split("\n")
     .map((line) => `> ${line}`)
     .join("\n");
-  return `[Quoted from ${SOURCE_LABELS[ref.source]}]\n${quoted}`;
+  return `[Quoted from ${ref.author ?? SOURCE_LABELS[ref.source]}]\n${quoted}`;
 }
 
 /**
@@ -137,18 +122,17 @@ export function formatPromptWithReferences(
 }
 
 /**
- * Format a user prompt forwarded from a host session into a guest session.
- * Attached references appear first, followed by the user's message wrapped in
- * `<message from="user" session="<hostSessionId>" role="user">`.
+ * Format a user prompt forwarded from a host session to the guest `to` (`@name`).
+ * Attached references appear first, followed by `<message from="user" to="@name">`.
  */
 export function formatGuestUserPrompt(
-  hostSessionId: string,
+  to: string,
   text: string,
   references: PromptReference[] | undefined,
   artifacts: Map<string, ArtifactEntry>,
   lookupForeign?: ForeignArtifactLookup,
 ): string {
   const refHeader = formatPromptWithReferences("", references, artifacts, lookupForeign);
-  const userBlock = formatMessage("user", hostSessionId, "user", text);
+  const userBlock = formatMessage("user", to, text);
   return refHeader ? `${refHeader}\n\n${userBlock}` : userBlock;
 }

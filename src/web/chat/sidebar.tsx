@@ -31,8 +31,8 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
+import { SessionAvatar } from "./session-avatar.tsx";
 import { SessionCard } from "./session-card.tsx";
-import { SessionStatusIcon } from "./session-status-icon.tsx";
 
 const HEADER_HEIGHT = `calc(${sizes.control} + ${space.sm})`;
 
@@ -94,11 +94,11 @@ function deleteGroupPrompt(
   };
 }
 
-/** `with @reviewer` for a host, `guest of @coder` for a guest, both joined for a session that is both. */
+/** `Team · @reviewer` for a host, `Guest in @coder` for a guest, both joined for a session that is both. */
 function teamLabel(s: SessionInfo): string {
   const parts: string[] = [];
-  if (s.guests?.length) parts.push(`with ${s.guests.map((g) => `@${g.name}`).join(", ")}`);
-  if (s.hosts?.length) parts.push(`guest of ${s.hosts.map((h) => `@${h.name}`).join(", ")}`);
+  if (s.guests?.length) parts.push(`Team · ${s.guests.map((g) => `@${g.name}`).join(", ")}`);
+  if (s.hosts?.length) parts.push(`Guest in ${s.hosts.map((h) => `@${h.name}`).join(", ")}`);
   return parts.join(" · ");
 }
 
@@ -253,7 +253,7 @@ export const Sidebar = memo(function Sidebar({
           }}
           {...styled("session-item", styles.item, focus.ring, styles.insetRing)}
         >
-          <SessionStatusIcon status={s.status} unread={unread} />
+          <SessionAvatar sessionId={s.id} size={20} status={s.status} unread={unread} />
           <span {...stylex.props(styles.text)}>
             <span
               {...stylex.props(
@@ -713,17 +713,20 @@ const styles = stylex.create({
     lineHeight: lineHeight.normal,
     paddingInline: space.sm,
   },
+  /** Presence dots ring in the row's background, which hover and the open session change. */
   row: {
     display: "flex",
     alignItems: "center",
     borderRadius: radius.md,
     backgroundColor: { default: "transparent", ":hover": theme.surfaceRaised },
+    "--presence-ring": { default: theme.surface, ":hover": theme.surfaceRaised },
     transitionProperty: "background-color",
     transitionDuration: duration.fast,
   },
   /** The open session: a neutral filled row; its title is set in full text color. */
   rowActive: {
     backgroundColor: { default: theme.surfaceHover, ":hover": theme.surfaceHover },
+    "--presence-ring": theme.surfaceHover,
   },
   item: {
     flex: 1,

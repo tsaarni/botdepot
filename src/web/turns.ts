@@ -342,12 +342,52 @@ function itemEndTs(item: TimelineItem | undefined): number | undefined {
   return item.timestamp;
 }
 
-/** True when the timeline contains any `agent_message` sent by a session other than `sessionId`. */
-export function hasForeignAgentMessage(items: TimelineItem[], sessionId: string): boolean {
+/**
+ * True when `items` hold a message between this session and another one, in either direction,
+ * or a prompt relayed from a host session.
+ */
+export function hasTeamMessage(items: TimelineItem[], sessionId: string): boolean {
   return items.some(
     (item) =>
-      item.kind === "agent_message" && ["note", "wake"].includes(agentMessageRole(item, sessionId)),
+      (item.kind === "agent_message" && agentMessageRole(item, sessionId) !== "own") ||
+      (item.kind === "user_message" && Boolean(item.fromSession)),
   );
+}
+
+/**
+ * Whom a message this session's agent sent addresses: another agent (`agent`), or the user in
+ * another session's chat (`chat`). `undefined` when there is no session `@name` to show, as for
+ * the user here or messages logged with an agent label. `name` has the `@`.
+ */
+export function messageRecipient(
+  from: AgentMessageFrom | undefined,
+): { kind: "agent" | "chat"; name: string } | undefined {
+  const to = from?.to;
+  if (!to || to === "you") return undefined;
+  const chat = /^you in (@\S+)$/.exec(to);
+  if (!chat && !to.startsWith("@")) return undefined;
+  return {
+    kind: chat ? "chat" : "agent",
+    name: chat ? chat[1] : to,
+  };
+}
+
+/** `send_message` as a word of its own in an MCP tool title, as BotDepot's auto-approval matches. */
+const SEND_MESSAGE_TITLE_RE = /(?:^|[\s_:./-])send_message(?:$|[\s_:./-])/i;
+const SEND_MESSAGE_COMMAND_RE = /\bbotdepot\s+tool\s+send_message\b/;
+/** Tool kinds that work on files or run commands, never an MCP `send_message`. */
+const NON_MCP_KINDS = new Set(["execute", "read", "edit", "delete", "move", "search"]);
+
+/**
+ * A BotDepot `send_message` call: a shell command that runs `botdepot tool send_message`, or an
+ * MCP tool titled like `mcp__botdepot__send_message`. A command or file read that only mentions
+ * `send_message` is neither.
+ */
+export function isSendMessageCall(toolCall: ToolCallState): boolean {
+  if (toolCall.command !== undefined || toolCall.kind === "execute") {
+    return SEND_MESSAGE_COMMAND_RE.test(toolCall.command ?? toolCall.title);
+  }
+  return !NON_MCP_KINDS.has(toolCall.kind ?? "") && SEND_MESSAGE_TITLE_RE.test(toolCall.title);
 }
 
 /** Author label used when quoting an `agent_message` for cross-agent sharing. */
@@ -455,6 +495,20 @@ export function groupTimelineIntoTurns(
       else if (item.kind === "agent_message" && agentMessageRole(item, sessionId) === "sent") {
         sent.push(item);
       } else nonNotices.push(item);
+    }
+    // A delivered message shows as its sent step, so its tool call would repeat it. Failed or
+    // running calls stay, as does every call when no message was recorded.
+    if (sent.length > 0) {
+      for (let i = nonNotices.length - 1; i >= 0; i--) {
+        const item = nonNotices[i];
+        if (
+          item.kind === "tool_call" &&
+          item.toolCall.status === "completed" &&
+          isSendMessageCall(item.toolCall)
+        ) {
+          nonNotices.splice(i, 1);
+        }
+      }
     }
 
     let finalMessage: Extract<TimelineItem, { kind: "agent_message" }> | undefined;

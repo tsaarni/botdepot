@@ -351,6 +351,16 @@ export type PromptReference =
       fromSessionId?: string;
     };
 
+/**
+ * The host session a prompt was relayed from. `name` is its `@name` without the `@`, missing on
+ * prompts logged before it was recorded.
+ */
+export interface PromptOrigin {
+  sessionId: string;
+  title: string;
+  name?: string;
+}
+
 /** Delivery state of a message steered into a running turn. */
 export type SteerStatus = "pending" | "delivered" | "dropped";
 
@@ -370,7 +380,10 @@ export interface AgentMessageFrom {
   /** The sending session's `@name`, with the `@`. */
   name: string;
   agentName?: string;
-  /** Recipient on messages between sessions: `"you"` (the user) or the receiving session's `@name`. */
+  /**
+   * Recipient on messages between sessions: `"you"` (the user), the receiving session's `@name`,
+   * or `"you in @name"` for the user in another session's chat.
+   */
   to?: string;
 }
 
@@ -391,7 +404,7 @@ export type TimelineItem =
       /** Names of the linked guests addressed by leading `@name` mentions. */
       toGuests?: string[];
       /** Set on prompts arriving in a guest session from a host session. */
-      fromSession?: { sessionId: string; title: string };
+      fromSession?: PromptOrigin;
     }
   | { kind: "agent_thought"; id: string; text: string; timestamp: number }
   | {
@@ -535,6 +548,8 @@ export type ServerToUiMessage =
       connectInfo?: ConnectInfo;
       launch?: LaunchInfo;
       ui: UiSettings;
+      /** The user's name in team chats: the server process's login name, or `you`. */
+      userName: string;
     }
   /** Sent only to the browser that asked for the launch. */
   | { type: "session.launched"; requestId: string; sessionId: string }

@@ -5,7 +5,7 @@ import type { PermissionOption, PermissionRequest, PermissionScope } from "../..
 import { DiffView } from "../components/diff-view.tsx";
 import { Button } from "../controls/button.tsx";
 import { Disclosure } from "../controls/disclosure.tsx";
-import { Keycap } from "../controls/keycap.tsx";
+import { KeyHints } from "../controls/key-hints.tsx";
 import { SplitButton } from "../controls/split-button.tsx";
 import { permissionSummary } from "../permission-summary.ts";
 import { fontSize, lineHeight, radius, sizes, space, theme } from "../style/theme.stylex.ts";
@@ -75,7 +75,6 @@ export const PermissionCard = memo(function PermissionCard({
           {primary && (
             <Button size="small" variant="primary" onClick={() => answer(primary)}>
               {primary.name}
-              <Keycap>⏎</Keycap>
             </Button>
           )}
           {others.map((opt) =>
@@ -99,9 +98,14 @@ export const PermissionCard = memo(function PermissionCard({
             ),
           )}
           <span {...stylex.props(styles.spacer)} />
+          <KeyHints
+            hints={[
+              ...(primary ? [["Enter", primary.name.toLowerCase()] as [string, string]] : []),
+              ["Esc", (reject?.name ?? "Cancel").toLowerCase()],
+            ]}
+          />
           <Button size="small" variant="ghost" onClick={() => answer(reject ?? null)}>
             {reject?.name ?? "Cancel"}
-            <Keycap>esc</Keycap>
           </Button>
         </>
       }

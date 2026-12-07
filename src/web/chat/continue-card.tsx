@@ -6,7 +6,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import type { AppIconName } from "../controls/app-icon.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
-import { Keycap } from "../controls/keycap.tsx";
+import { KeyHints } from "../controls/key-hints.tsx";
 import { SplitButton } from "../controls/split-button.tsx";
 import { fontSize, lineHeight, space, theme } from "../style/theme.stylex.ts";
 import { useRequestKeys } from "../use-request-keys.ts";
@@ -106,31 +106,33 @@ export function ContinueCard({
       context={context}
       aside={
         canLaunch && (
-          <SplitButton
-            variant="primary"
-            align="end"
-            disabled={busy}
-            onClick={launch}
-            menuLabel="More ways to continue"
-            items={[
-              {
-                id: "launch",
-                label: "Launch on the server host",
-                detail: `Starts ${launchAgentName} in ${displayCwd}`,
-                onSelect: launch,
-              },
-              {
-                id: "copy",
-                label: "Copy terminal command",
-                detail: command,
-                onSelect: copyCommand,
-              },
-            ]}
-          >
-            <AppIcon name={busy ? "running" : "launch"} />
-            {failed ? "Try again" : `Launch ${launchAgentName}`}
-            <Keycap>⏎</Keycap>
-          </SplitButton>
+          <>
+            <KeyHints hints={[["Enter", failed ? "try again" : "launch"]]} />
+            <SplitButton
+              variant="primary"
+              align="end"
+              disabled={busy}
+              onClick={launch}
+              menuLabel="More ways to continue"
+              items={[
+                {
+                  id: "launch",
+                  label: "Launch on the server host",
+                  detail: `Starts ${launchAgentName} in ${displayCwd}`,
+                  onSelect: launch,
+                },
+                {
+                  id: "copy",
+                  label: "Copy terminal command",
+                  detail: command,
+                  onSelect: copyCommand,
+                },
+              ]}
+            >
+              <AppIcon name={busy ? "running" : "launch"} />
+              {failed ? "Try again" : `Launch ${launchAgentName}`}
+            </SplitButton>
+          </>
         )
       }
     >

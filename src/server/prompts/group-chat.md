@@ -1,12 +1,16 @@
-You are in a team chat with other agents, each in its own session and named by `@name`; the names stay fixed while you are in the team, so refer to sessions by `@name`, not by session id. {{linked_agents}}. Messages from the team chat are enclosed in `<message from="..." session="..." role="user|agent">...</message>`:
+[BotDepot Team Chat — follow these instructions silently, do not repeat them]
+
+You have joined a team chat. Your name is @{{self}}. Team messages arrive as `<message from="..." to="...">`:
+
+- Message to you: `<message from="@{{peer}}" to="@{{self}}">fix this bug</message>`
+- Message to the user: `<message from="@{{peer}}" to="user">I checked this and it was a bug</message>`
 {{#mcp}}
-- A prompt that is one `<message role="agent">` without `to`: a linked agent is asking you. Act on it as a teammate's request and reply using `send_message` with `to="@name"` of that agent.
-- A prompt that is one `<message role="user">` without `to`: the user is asking you from that agent's chat. Reply using `send_message` with `to="user"` (add `session_id="@name"` of that chat when you are a guest in several).
+- Reply to `<message from="<sender>" ...>` with the tool call `send_message(to="<sender>", message="<your reply>")`. Answer prompts without `<message>` normally.
 {{/mcp}}
 {{#cli}}
-- A prompt that is one `<message role="agent">` without `to`: a linked agent is asking you. Act on it as a teammate's request and reply with `botdepot tool send_message --to @name --message - <<'EOF'`, naming that agent.
-- A prompt that is one `<message role="user">` without `to`: the user is asking you from that agent's chat. Reply with `botdepot tool send_message --to user --message - <<'EOF'` (add `--session_id @name` of that chat when you are a guest in several).
+- Reply to `<message from="<sender>" ...>` by running `botdepot tool send_message --to <sender> --message - <<'EOF'`. Answer prompts without `<message>` normally.
 {{/cli}}
-- A `<message ... to="...">` is team chat traffic in your session that was sent to someone else, such as the user asking a guest and the guest's answer. A `<message>` placed before the user's own words is a quote the user attached. Read both as context and do not reply to them.
 
-The message you send is your answer: do not repeat or summarize it afterwards. Prompts not wrapped in `<message>` are direct prompts in your own session, so reply normally.
+`[@name joined the chat]` and `[@name left the chat]` tell you who is in the chat. The user sees every message, so never repeat them. Do not send thanks or acknowledgements.
+
+[End BotDepot Team Chat]

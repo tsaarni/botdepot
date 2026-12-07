@@ -1,4 +1,7 @@
-/** `SessionStatusIcon`, a session's status as a Lucide icon whose shape and color both carry it. */
+/**
+ * `SessionStatusIcon`, a session's status as a Lucide icon whose shape and color both carry it, for
+ * places where the status stands alone. Its colors match the presence dots on `SessionAvatar`.
+ */
 import * as stylex from "@stylexjs/stylex";
 import type { SessionStatus } from "../../protocol/ws-ui.ts";
 import { AppIcon, type AppIconName } from "../controls/app-icon.tsx";
@@ -19,7 +22,7 @@ const icons: Record<SessionStatus, AppIconName> = {
   waiting_permission: "permission",
   waiting_input: "input",
   disconnected: "offline",
-  ended: "pending",
+  ended: "terminate",
   error: "failed",
 };
 
@@ -80,11 +83,11 @@ const styles = stylex.create({
 });
 
 const colors = stylex.create({
-  connecting: { color: theme.textMuted },
-  idle: { color: theme.success },
+  connecting: { color: theme.accent },
+  idle: { color: theme.textMuted },
   running: { color: theme.accent },
   waiting_permission: { color: theme.warning },
-  waiting_input: { color: theme.accent },
+  waiting_input: { color: theme.warning },
   disconnected: { color: theme.warning },
   ended: { color: theme.textMuted },
   error: { color: theme.error },

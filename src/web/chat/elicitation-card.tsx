@@ -12,6 +12,7 @@ import type {
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { Checkbox } from "../controls/checkbox.tsx";
+import { KeyHints } from "../controls/key-hints.tsx";
 import { Keycap } from "../controls/keycap.tsx";
 import { Segmented } from "../controls/segmented.tsx";
 import { Toggle } from "../controls/toggle.tsx";
@@ -101,7 +102,6 @@ function SkipButton({ respond }: { respond: Respond }) {
   return (
     <Button size="small" variant="ghost" onClick={() => respond({ action: "cancel" })}>
       Skip
-      <Keycap>esc</Keycap>
     </Button>
   );
 }
@@ -172,10 +172,14 @@ function ChoiceQuestion({
       aside={pager}
       actions={
         <>
-          <span aria-hidden="true" {...stylex.props(styles.hint)}>
-            ↑↓ to move · ⏎ to answer
-          </span>
           <span {...stylex.props(styles.spacer)} />
+          <KeyHints
+            hints={[
+              ["↑↓", "move"],
+              ["Enter", "answer"],
+              ["Esc", "skip"],
+            ]}
+          />
           <DeclineButton respond={respond} />
           <SkipButton respond={respond} />
         </>
@@ -243,6 +247,7 @@ function UrlQuestion({
           </Button>
           <DeclineButton respond={respond} />
           <span {...stylex.props(styles.spacer)} />
+          <KeyHints hints={[["Esc", "skip"]]} />
           <SkipButton respond={respond} />
         </>
       }
@@ -338,10 +343,15 @@ function FormQuestion({
         <>
           <Button type="submit" form={formId} size="small" variant="primary">
             Answer
-            <Keycap>{MOD_ENTER}</Keycap>
           </Button>
           <DeclineButton respond={respond} />
           <span {...stylex.props(styles.spacer)} />
+          <KeyHints
+            hints={[
+              [MOD_ENTER, "answer"],
+              ["Esc", "skip"],
+            ]}
+          />
           <SkipButton respond={respond} />
         </>
       }
@@ -373,7 +383,7 @@ function FormQuestion({
 }
 
 const MOD_ENTER =
-  typeof navigator !== "undefined" && /mac/i.test(navigator.platform) ? "⌘⏎" : "Ctrl⏎";
+  typeof navigator !== "undefined" && /mac/i.test(navigator.platform) ? "⌘Enter" : "Ctrl+Enter";
 
 interface FormRowProps {
   fieldKey: string;
@@ -576,11 +586,6 @@ function FieldControl({
 const styles = stylex.create({
   spacer: {
     flex: 1,
-  },
-  hint: {
-    display: { default: "inline", [when.noHover]: "none" },
-    color: theme.textMuted,
-    fontSize: fontSize.xs,
   },
   choices: {
     display: "flex",

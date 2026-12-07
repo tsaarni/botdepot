@@ -70,10 +70,27 @@ export function checkInstructionsTemplate(template: string): void {
   agentInstructions("cli", template);
 }
 
-/** One-time group-chat introduction listing the agents linked to a session. */
-export function groupChatIntro(tools: ToolChannel, linkedAgents: string): string {
-  return renderTemplate(promptTemplate("group-chat"), instructionsFlags(tools)).replaceAll(
-    "{{linked_agents}}",
-    () => linkedAgents,
-  );
+/**
+ * The team chat introduction an agent gets once per conversation: its own name `self`, and
+ * examples addressed to the teammate `peer` (both without `@`).
+ */
+export function groupChatIntro(tools: ToolChannel, self: string, peer: string): string {
+  return renderTemplate(promptTemplate("group-chat"), instructionsFlags(tools))
+    .replaceAll("{{self}}", () => self)
+    .replaceAll("{{peer}}", () => peer);
+}
+
+/**
+ * A team chat message that wakes an agent: the `message` envelope (with any reference header),
+ * framed by markers and telling the agent to answer `sender` (`user` or `@name`) with `send_message`.
+ */
+export function teamMessage(tools: ToolChannel, sender: string, message: string): string {
+  return renderTemplate(promptTemplate("team-message"), instructionsFlags(tools))
+    .replaceAll("{{sender}}", () => sender)
+    .replace("{{message}}", () => message);
+}
+
+/** Follows a sent message in the `send_message` result, so the agent does not write it again. */
+export function sentMessageNote(): string {
+  return promptTemplate("sent-message");
 }

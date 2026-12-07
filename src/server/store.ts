@@ -17,6 +17,7 @@ import type {
   ArtifactEntry,
   NoticeSeverity,
   PromptAttachment,
+  PromptOrigin,
   PromptReference,
   SessionData,
   SteerStatus,
@@ -65,7 +66,7 @@ export type SessionLogRecord =
       steered?: SteerStatus | true;
       steerNote?: string;
       toGuests?: string[];
-      fromSession?: { sessionId: string; title: string };
+      fromSession?: PromptOrigin;
     }
   | { type: "agent_thought"; id: string; text: string; ts: number }
   | {

@@ -18,6 +18,7 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
+import { SessionAvatar } from "./session-avatar.tsx";
 import { formatStatus, SessionStatusIcon } from "./session-status-icon.tsx";
 
 /** Space kept between the card and the window edges. */
@@ -113,10 +114,16 @@ export function SessionCard({
         <SessionStatusIcon status={session.status} size={12} decorative />
         <span {...stylex.props(styles.statusText)}>{sentence(formatStatus(session.status))}</span>
         <span aria-hidden="true">·</span>
-        <span>{formatShortRelative(session.updatedAt)} ago</span>
+        <span>
+          {formatShortRelative(session.updatedAt) === "now"
+            ? "just now"
+            : `${formatShortRelative(session.updatedAt)} ago`}
+        </span>
       </div>
 
-      <div {...stylex.props(styles.title)}>{session.title}</div>
+      <div {...stylex.props(styles.title)}>
+        <SessionAvatar sessionId={session.id} /> {session.title}
+      </div>
 
       {summary?.lastPrompt && (
         <blockquote {...stylex.props(styles.prompt)}>{summary.lastPrompt}</blockquote>

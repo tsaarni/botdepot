@@ -300,7 +300,7 @@ export const radius = stylex.defineConsts({
 /** Sizes of the layout and controls: header, sidebar, text column, page, chat, and buttons. */
 export const sizes = stylex.defineConsts({
   headerHeight: "56px",
-  sidebarWidth: "304px",
+  sidebarWidth: "360px",
   /** About 80 characters of 15 px reading text. */
   textWidth: "600px",
   /** Extra room to the right of the text column for figures, tables, and code. */

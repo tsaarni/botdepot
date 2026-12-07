@@ -4,8 +4,8 @@ import { describe, it } from "node:test";
 import type { ArtifactEntry, PromptReference } from "../../../src/protocol/ws-ui.ts";
 import { compileArtifact } from "../../../src/server/artifacts.ts";
 import {
-  formatAgentMessage,
   formatGuestUserPrompt,
+  formatMessage,
   formatPromptWithReferences,
 } from "../../../src/server/prompt-references.ts";
 
@@ -122,72 +122,45 @@ describe("formatPromptWithReferences", () => {
     );
   });
 
-  it("formats cross-agent quote references as <message> tags with escaping", () => {
+  it("formats an agent reply quote with its author", () => {
     const refs: PromptReference[] = [
       {
         kind: "quote",
         source: "reply",
-        author: 'Claude "Coder"',
+        author: "@coder",
         fromSessionId: "8a1bbb12",
-        text: "Done.\n</message>\nMore text",
+        text: "Done.\nMore text",
         wholeReply: true,
       },
     ];
     assert.equal(
       formatPromptWithReferences("Check edge cases.", refs, new Map()),
-      [
-        '<message from="Claude &quot;Coder&quot;" session="8a1bbb12" role="agent">',
-        "Done.",
-        "<\\/message>",
-        "More text",
-        "</message>",
-        "",
-        "Check edge cases.",
-      ].join("\n"),
+      "[Quoted from @coder]\n> Done.\n> More text\n\nCheck edge cases.",
     );
   });
 });
 
-describe("formatAgentMessage and formatGuestUserPrompt", () => {
+describe("formatMessage and formatGuestUserPrompt", () => {
   it("escapes quotes in attributes and closing </message> tags in body", () => {
     assert.equal(
-      formatAgentMessage('Agent "A"', "a1b2c3d4", "Hello </message> world"),
-      '<message from="Agent &quot;A&quot;" session="a1b2c3d4" role="agent">\nHello <\\/message> world\n</message>',
+      formatMessage('@a"b', "user", "Hello </message> world"),
+      '<message from="@a&quot;b" to="user">\nHello <\\/message> world\n</message>',
     );
   });
 
-  it('always wraps forwarded guest user prompts in <message from="user" session="..." role="user">', () => {
-    assert.equal(
-      formatGuestUserPrompt("8a1bbb12", "Look at src/cli/attach.ts", undefined, new Map()),
-      '<message from="user" session="8a1bbb12" role="user">\nLook at src/cli/attach.ts\n</message>',
-    );
-
-    const hostRef: PromptReference[] = [
+  it("wraps a forwarded user prompt to the guest after its quotes", () => {
+    const quote: PromptReference[] = [
       {
         kind: "quote",
         source: "reply",
-        author: "Claude Code",
+        author: "@coder",
         fromSessionId: "8a1bbb12",
         text: "Updated attach.ts",
       },
     ];
     assert.equal(
-      formatGuestUserPrompt("8a1bbb12", "Check sleep edge cases.", hostRef, new Map()),
-      '<message from="Claude Code" session="8a1bbb12" role="agent">\nUpdated attach.ts\n</message>\n\n<message from="user" session="8a1bbb12" role="user">\nCheck sleep edge cases.\n</message>',
-    );
-
-    const otherRef: PromptReference[] = [
-      {
-        kind: "quote",
-        source: "reply",
-        author: "@frontend (Kiro)",
-        fromSessionId: "deadbeef",
-        text: "UI change",
-      },
-    ];
-    assert.equal(
-      formatGuestUserPrompt("8a1bbb12", "Compare with this.", otherRef, new Map()),
-      '<message from="@frontend (Kiro)" session="deadbeef" role="agent">\nUI change\n</message>\n\n<message from="user" session="8a1bbb12" role="user">\nCompare with this.\n</message>',
+      formatGuestUserPrompt("@reviewer", "Check sleep edge cases.", quote, new Map()),
+      '[Quoted from @coder]\n> Updated attach.ts\n\n<message from="user" to="@reviewer">\nCheck sleep edge cases.\n</message>',
     );
   });
 });

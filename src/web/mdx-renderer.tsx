@@ -19,12 +19,13 @@ import Markdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { CompiledDiagram } from "../diagram/drawing.ts";
 import type { HighlightedLine } from "../protocol/rest-api.ts";
-import type { ArtifactEntry, CompiledBlock } from "../protocol/ws-ui.ts";
+import type { ArtifactEntry, CompiledBlock, SessionStatus } from "../protocol/ws-ui.ts";
 import { splitMarkdownBlocks } from "../shared/blocks.ts";
 import { parseUiSpotHref } from "../shared/ui-spots.ts";
 import { headingSlug } from "./anchors.ts";
 import { artifactDataUrl, parseArtifactHref } from "./artifact-links.ts";
 import { useArtifact } from "./artifact-store.ts";
+import { SessionAvatar } from "./chat/session-avatar.tsx";
 import { Columns, Panel } from "./components/alternatives.tsx";
 import { Excerpt } from "./components/excerpt.tsx";
 import { FileTree } from "./components/file-tree.tsx";
@@ -227,8 +228,26 @@ function FileArtifact({ entry, caption }: { entry: ArtifactEntry; caption?: stri
   );
 }
 
+/** Inline content that starts the message's first paragraph, such as a recipient chip. */
+const LeadContext = createContext<ReactNode>(null);
+
+/**
+ * Block starts that render no paragraph: ATX headings, quotes, tables, HTML or MDX tags, list
+ * items, fences, thematic breaks, images, and display math. Inline `**bold**`, `*em*`, and
+ * `` `code` `` still start a paragraph.
+ */
+const NON_PARAGRAPH_START = /^\s*(?:#|>|\||<|[*+-]\s|\d+[.)]\s|```|~~~|(?:[-*_]\s*){3,}$|!\[|\$\$)/;
+/** A setext heading: text underlined with `===` or `---`. */
+const SETEXT_UNDERLINE = /\n\s*(?:=+|-+)\s*$/;
+
+/** Whether a Markdown block is a plain paragraph, which a lead can start inline. */
+function isParagraphBlock(raw: string | undefined): boolean {
+  return Boolean(raw) && !NON_PARAGRAPH_START.test(raw ?? "") && !SETEXT_UNDERLINE.test(raw ?? "");
+}
+
 /** A paragraph; one that holds only an artifact image yields to the block the image shows. */
 function ProseParagraph({ children, ...props }: ComponentProps<"p">) {
+  const lead = useContext(LeadContext);
   const parts = Children.toArray(children);
   const only = parts.length === 1 ? parts[0] : undefined;
   if (isValidElement<{ src?: unknown }>(only) && typeof only.props.src === "string") {
@@ -236,6 +255,8 @@ function ProseParagraph({ children, ...props }: ComponentProps<"p">) {
   }
   return (
     <p {...props} {...stylex.props(styles.p)}>
+      {lead}
+      {lead && " "}
       {children}
     </p>
   );
@@ -602,9 +623,41 @@ function ProseIcon({
   );
 }
 
+const SESSION_STATUSES = new Set<string>([
+  "connecting",
+  "idle",
+  "running",
+  "waiting_permission",
+  "waiting_input",
+  "disconnected",
+  "ended",
+  "error",
+] satisfies SessionStatus[]);
+
+/**
+ * A sample session avatar with the presence dot for `status` (a `SessionStatus`, or `unread` for a
+ * finished reply not yet seen), so the manual can show the dots. `seed` picks the avatar's shape and
+ * color; an unknown status renders nothing.
+ */
+function ProseSessionStatus({ status, seed }: { status?: string; seed?: string }) {
+  const unread = status === "unread";
+  if (!unread && !SESSION_STATUSES.has(status ?? "")) return null;
+  return (
+    <span aria-hidden="true" {...styled("prose-session-status", styles.inlineAvatar)}>
+      <SessionAvatar
+        sessionId={seed ?? "sample"}
+        size={20}
+        status={unread ? "idle" : (status as SessionStatus)}
+        unread={unread}
+      />
+    </span>
+  );
+}
+
 const mdxComponents = {
   ...proseComponents,
   Icon: ProseIcon,
+  SessionStatus: ProseSessionStatus,
   Diagram: DiagramSlot,
   Step,
   Excerpt: BreakoutExcerpt,
@@ -704,37 +757,59 @@ export const PlainMarkdownBlocks = memo(function PlainMarkdownBlocks({
   );
 });
 
+/**
+ * A message as Markdown + MDX. `lead` starts the first paragraph inline, or sits on its own line
+ * above a message that starts with another block, such as a heading or a list.
+ */
 export const AssistantMessage = memo(function AssistantMessage({
   text,
   blocks,
   isStreaming,
+  lead,
 }: {
   text: string;
   blocks?: CompiledBlock[];
   isStreaming: boolean;
+  lead?: ReactNode;
 }) {
   const compiled = blocks ?? [];
   const rawBlocks = useMemo(() => splitMarkdownBlocks(text), [text]);
+  const inlineLead = lead != null && isParagraphBlock(rawBlocks[0]) ? lead : null;
+  // An inline lead starts only the first block, so an uncompiled first block renders apart.
+  const leadFromTrailing = inlineLead != null && compiled.length === 0;
   const trailingText = useMemo(() => {
-    if (compiled.length >= rawBlocks.length) return "";
-    return rawBlocks.slice(compiled.length).join("\n\n");
-  }, [compiled.length, rawBlocks]);
+    const from = Math.max(compiled.length, leadFromTrailing ? 1 : 0);
+    if (from >= rawBlocks.length) return "";
+    return rawBlocks.slice(from).join("\n\n");
+  }, [compiled.length, rawBlocks, leadFromTrailing]);
+
+  const markdown = (source: string) => (
+    <Markdown
+      remarkPlugins={[remarkGfm]}
+      urlTransform={transformMarkdownUrl}
+      components={proseComponents}
+    >
+      {source}
+    </Markdown>
+  );
 
   return (
     <StreamingContext value={isStreaming}>
       <div {...styled("prose", styles.prose)}>
-        {compiled.map((block) => (
-          <CompiledMdxBlock key={block.key} block={block} />
-        ))}
-        {trailingText && (
-          <Markdown
-            remarkPlugins={[remarkGfm]}
-            urlTransform={transformMarkdownUrl}
-            components={proseComponents}
-          >
-            {trailingText}
-          </Markdown>
+        {lead != null && !inlineLead && <div {...stylex.props(styles.leadLine)}>{lead}</div>}
+        {compiled.map((block, i) =>
+          i === 0 && inlineLead ? (
+            <LeadContext key={block.key} value={inlineLead}>
+              <CompiledMdxBlock block={block} />
+            </LeadContext>
+          ) : (
+            <CompiledMdxBlock key={block.key} block={block} />
+          ),
         )}
+        {leadFromTrailing && (
+          <LeadContext value={inlineLead}>{markdown(rawBlocks[0] ?? "")}</LeadContext>
+        )}
+        {trailingText && markdown(trailingText)}
       </div>
     </StreamingContext>
   );
@@ -745,6 +820,10 @@ const iconSpin = stylex.keyframes({
 });
 
 const styles = stylex.create({
+  inlineAvatar: {
+    display: "inline-flex",
+    verticalAlign: "-5px",
+  },
   inlineIcon: {
     display: "inline-flex",
     alignItems: "center",
@@ -762,6 +841,10 @@ const styles = stylex.create({
   toneSuccess: { color: theme.success },
   toneWarning: { color: theme.warning },
   toneError: { color: theme.error },
+  leadLine: {
+    gridColumn: "text-start / text-end",
+    marginBottom: space.xs,
+  },
   prose: {
     display: "grid",
     gridTemplateColumns: `[text-start] min(100%, ${sizes.textWidth}) [text-end] minmax(0, 1fr) [wide-end]`,

@@ -648,14 +648,14 @@ test("group chat: /invite, @guest routing, Quote chips, send_message, and /uninv
     // In a team chat the name stays fixed: the title shows a lock instead of renaming.
     await expect(page.getByRole("button", { name: "Coder" })).toHaveCount(0);
     await expect(page.locator(".session-title")).toHaveAttribute("title", /@coder in a team chat/);
-    await expect(page.locator(".header-guests")).toContainText(/with\s*@reviewer/);
+    await expect(page.locator(".header-guests")).toContainText(/Team ·\s*@reviewer/);
 
     // Plain prompt goes only to Coder.
     await composer.fill("Hello coder");
     await composer.press("Enter");
     await expect(page.locator(".agent-reply").last()).toContainText("Hello coder");
-    // The session's own replies carry no sender line.
-    await expect(page.locator(".agent-reply").last().locator(".sender-header")).toHaveCount(0);
+    // In a team, the session's own reply sits in a run headed by its name.
+    await expect(page.locator(".team-run").last().locator(".run-header")).toContainText("@coder");
 
     // Click Quote on Coder's reply, then address @reviewer.
     const coderReply = page.locator(".agent-reply").last();
@@ -674,15 +674,24 @@ test("group chat: /invite, @guest routing, Quote chips, send_message, and /uninv
       message: "Found two edge cases.",
     });
     expect(toUser.isError).toBeUndefined();
-    await expect(page.locator(".sender-header").last()).toContainText(/@reviewer\s*you/);
+    // A note to the user: @reviewer's run, with no recipient chip.
+    const note = page.locator(".team-run").last();
+    await expect(note.locator(".run-header")).toContainText("@reviewer");
+    await expect(note.locator(".message-to")).toHaveCount(0);
     await expect(page.locator(".agent-reply").last()).toContainText("Found two edge cases.");
 
     // Open Reviewer's own session: sees forwarded prompt with From session, and private chat stays isolated.
     // The @reviewer mention in the sent prompt opens the guest's own session.
     await page.locator(".user-message").getByRole("button", { name: "@reviewer" }).last().click();
     await expect(page).toHaveURL(reviewer.url);
-    await expect(page.locator(".header-guests")).toContainText(/guest of\s*@coder/);
-    await expect(page.locator(".from-session")).toContainText(/From you in\s*Coder/);
+    await expect(page.locator(".header-guests")).toContainText(/Guest in\s*@coder/);
+    // The relayed prompt is the user's message in a run, from @coder, addressed to @reviewer.
+    const relayed = page.locator(".team-run:has(.relayed-prompt)");
+    await expect(relayed.locator(".run-header")).toContainText(/via\s*@coder/);
+    await expect(relayed.locator(".message-to")).toContainText("@reviewer");
+    await expect(relayed.locator(".relayed-prompt")).toContainText("Check edge cases");
+    // Its send_message to the user shows as a step in its own timeline.
+    await expect(page.locator(".sent-step")).toContainText(/Answered\s*@\S+ in\s*@coder's chat/);
     await expect(page.locator(".agent-reply").first()).toContainText("Check edge cases");
     await composer.fill("Private side question");
     await composer.press("Enter");
@@ -705,8 +714,11 @@ test("group chat: /invite, @guest routing, Quote chips, send_message, and /uninv
       message: "Direct ping to coder",
     });
     expect(toCoder.isError).toBeUndefined();
-    // A message that wakes Coder opens its turn, headed by who sent it to whom.
-    await expect(page.locator(".incoming-message").last()).toContainText(/@reviewer.*@coder/);
+    // A message that wakes Coder sits in @reviewer's run and starts with Coder's chip.
+    await expect(page.locator(".team-run:has(.incoming-message) .run-header").last()).toContainText(
+      "@reviewer",
+    );
+    await expect(page.locator(".incoming-message .message-to").last()).toContainText("@coder");
     await expect(page.locator(".incoming-message").last()).toContainText("Direct ping to coder");
     await expect(page.locator(".agent-reply").last()).toContainText("Direct ping to coder");
 

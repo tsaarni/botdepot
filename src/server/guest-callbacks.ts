@@ -17,6 +17,8 @@ export function sessionGuestCallbacks(
     listSessions: () => [...sessions.values()].map((s) => s.guestRef()),
     appendLog: (sessionId, record) => sessions.get(sessionId)?.appendExternalLog(record),
     onLinksChanged: (sessionId) => sessions.get(sessionId)?.notifyInfoChanged(),
+    onMemberChanged: (sessionId, name, change) =>
+      sessions.get(sessionId)?.noteMemberChange(name, change),
     recordSentMessage: (senderSessionId, item) =>
       sessions.get(senderSessionId)?.recordSentMessage(item),
     deliverGuestMessage: (hostSessionId, item) =>

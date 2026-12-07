@@ -7,12 +7,14 @@ import type {
   ArtifactEntry,
   NoticeSeverity,
   PromptAttachment,
+  PromptOrigin,
   PromptReference,
   SessionStatus,
   TeamMember,
   TimelineItem,
 } from "../protocol/ws-ui.ts";
 import { formatGuestUserPrompt, formatMessage } from "./prompt-references.ts";
+import { sentMessageNote } from "./prompts.ts";
 import { sessionName } from "./session-name.ts";
 import { copyAttachment as defaultCopyAttachment, type SessionLogRecord } from "./store.ts";
 import type { ToolResult } from "./tools.ts";
@@ -39,6 +41,8 @@ export interface GuestHostCallbacks {
   listSessions(): Iterable<GuestSessionRef>;
   appendLog(sessionId: string, record: SessionLogRecord): void;
   onLinksChanged(sessionId: string): void;
+  /** Tell the agent of `sessionId`, with its next prompt, that `@name` joined or left its chat. */
+  onMemberChanged(sessionId: string, name: string, change: "joined" | "left"): void;
   /** Show a guest's message that wakes the host agent in the host timeline. */
   deliverGuestMessage(
     hostSessionId: string,
@@ -66,7 +70,7 @@ export interface GuestHostCallbacks {
   ): void;
   dispatchUserPromptToGuest(
     guestSessionId: string,
-    fromSession: { sessionId: string; title: string },
+    fromSession: PromptOrigin,
     displayText: string,
     promptText: string,
     attachments: PromptAttachment[] | undefined,
@@ -237,6 +241,8 @@ export class Guests {
     });
     this.callbacks.onLinksChanged(hostId);
     this.callbacks.onLinksChanged(guest.id);
+    this.callbacks.onMemberChanged(hostId, this.nameOf(guest.id), "joined");
+    this.callbacks.onMemberChanged(guest.id, this.nameOf(hostId), "joined");
     this.callbacks.pushNotice?.(
       guest.id,
       "info",
@@ -265,6 +271,8 @@ export class Guests {
     });
     this.callbacks.onLinksChanged(hostId);
     this.callbacks.onLinksChanged(guestId);
+    this.callbacks.onMemberChanged(hostId, this.nameOf(guestId), "left");
+    this.callbacks.onMemberChanged(guestId, this.nameOf(hostId), "left");
     this.callbacks.pushNotice?.(
       guestId,
       "info",
@@ -289,6 +297,7 @@ export class Guests {
         `@${name}'s session was deleted, so it left this chat.`,
       );
       this.callbacks.onLinksChanged(hostId);
+      this.callbacks.onMemberChanged(hostId, name, "left");
     }
     for (const guestId of this.guestIdsOf(deletedSessionId)) {
       this.removeLink(deletedSessionId, guestId);
@@ -298,6 +307,7 @@ export class Guests {
         `@${name}'s session was deleted, so this session left its team chat.`,
       );
       this.callbacks.onLinksChanged(guestId);
+      this.callbacks.onMemberChanged(guestId, name, "left");
     }
     this.hopsByHost.delete(deletedSessionId);
     this.liveness.delete(deletedSessionId);
@@ -329,17 +339,9 @@ export class Guests {
   }
 
   /** The intro's `{{linked_agents}}`: who `sessionId` is, and each linked agent by name. */
-  linkedSummaryFor(sessionId: string): string {
-    const member = (id: string, role: string) => {
-      const s = this.callbacks.getSession(id);
-      if (!s) return [];
-      return [`@${sessionName(s.title)} (${[s.agentName, role].filter(Boolean).join(", ")})`];
-    };
-    const parts = [
-      ...this.guestIdsOf(sessionId).flatMap((id) => member(id, "your guest")),
-      ...this.hostsOf(sessionId).flatMap((id) => member(id, "invited you")),
-    ];
-    return `You are @${this.nameOf(sessionId)}; linked: ${parts.length > 0 ? parts.join(", ") : "none"}`;
+  /** The names (without `@`) of the sessions linked to `sessionId`, its guests first. */
+  memberNamesOf(sessionId: string): string[] {
+    return this.linkedIds(sessionId).map((id) => this.nameOf(id));
   }
 
   /** True when either session has invited the other. */
@@ -383,14 +385,7 @@ export class Guests {
     if (!host) return { dispatched: 0 };
     this.resetHops(hostSessionId);
 
-    const promptText = formatGuestUserPrompt(
-      host.id,
-      body,
-      references,
-      host.artifacts,
-      (sid, diagramId) => this.getArtifact(sid, diagramId),
-    );
-    const fromSession = { sessionId: host.id, title: host.title };
+    const fromSession = { sessionId: host.id, title: host.title, name: this.nameOf(host.id) };
 
     let dispatched = 0;
     for (const name of names) {
@@ -406,6 +401,13 @@ export class Guests {
         continue;
       }
       for (const att of attachments ?? []) this.copyAttachmentFn(hostSessionId, guestId, att.id);
+      const promptText = formatGuestUserPrompt(
+        `@${name}`,
+        body,
+        references,
+        host.artifacts,
+        (sid, diagramId) => this.getArtifact(sid, diagramId),
+      );
       this.callbacks.dispatchUserPromptToGuest(
         guestId,
         fromSession,
@@ -467,10 +469,12 @@ export class Guests {
         completedAt: now,
         from: this.from(caller, "you"),
       },
-      formatMessage(sender, caller.id, "agent", message, "user"),
+      formatMessage(sender, "user", message),
     );
     this.recordSent(caller, `you in @${sessionName(host.title)}`, message);
-    return { text: `Sent message to the user in @${sessionName(host.title)}.` };
+    return {
+      text: `Sent message to the user in @${sessionName(host.title)}. ${sentMessageNote()}`,
+    };
   }
 
   private sendToAgent(caller: GuestSessionRef, to: string, message: string): ToolResult {
@@ -518,7 +522,7 @@ export class Guests {
       this.callbacks.wakeAgent(targetId, sender, message, true);
     }
     this.recordSent(caller, targetName, message);
-    return { text: `Sent message to ${targetName}.` };
+    return { text: `Sent message to ${targetName}. ${sentMessageNote()}` };
   }
 
   private from(caller: GuestSessionRef, to: string) {

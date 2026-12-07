@@ -27,7 +27,8 @@ import {
 import { AttachPanel } from "./attach-panel.tsx";
 import { LaunchForm } from "./launch-form.tsx";
 import { Logo } from "./logo.tsx";
-import { formatStatus, SessionStatusIcon } from "./session-status-icon.tsx";
+import { SessionAvatar } from "./session-avatar.tsx";
+import { formatStatus } from "./session-status-icon.tsx";
 
 /** How many sessions the start screen lists; the drawer lists all of them. */
 const RECENT_LIMIT = 6;
@@ -250,7 +251,7 @@ export const StartScreen = memo(function StartScreen({
                       onClick={() => onSelectSession(s.id)}
                       {...styled("recent-session", styles.row, focus.ring, styles.insetRing)}
                     >
-                      <SessionStatusIcon status={s.status} unread={unread} size={16} />
+                      <SessionAvatar sessionId={s.id} size={20} status={s.status} unread={unread} />
                       <span {...stylex.props(styles.rowBody)}>
                         <span {...stylex.props(styles.rowTitle, unread && styles.rowTitleUnread)}>
                           {s.title}
@@ -475,6 +476,8 @@ const styles = stylex.create({
     borderBottomStyle: "solid",
     borderBottomColor: theme.border,
     backgroundColor: { default: theme.surface, ":hover": theme.surfaceRaised },
+    /** Presence dots ring in the item's background. */
+    "--presence-ring": { default: theme.surface, ":hover": theme.surfaceRaised },
   },
   row: {
     display: "flex",

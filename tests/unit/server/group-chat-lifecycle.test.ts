@@ -375,9 +375,10 @@ describe("team context", () => {
       await host.sendPrompt("Fix what @reviewer found.");
       const prompt = t.prompts(HOST).at(-1) ?? "";
       const order = [
-        "You are in a team chat",
-        `<message from="user" session="${HOST}" role="user" to="@reviewer">\nCheck the backoff.\n</message>`,
-        `<message from="@reviewer" session="${GUEST}" role="agent" to="user">\nBackoff never resets.\n</message>`,
+        "Your name is @coder.",
+        "[@reviewer joined the chat]",
+        `<message from="user" to="@reviewer">\nCheck the backoff.\n</message>`,
+        `<message from="@reviewer" to="user">\nBackoff never resets.\n</message>`,
         "Fix what @reviewer found.",
       ].map((part) => prompt.indexOf(part));
       assert.ok(
@@ -388,5 +389,11 @@ describe("team context", () => {
 
       await host.sendPrompt("Thanks.");
       assert.equal(t.prompts(HOST).at(-1), "Thanks.");
+      await idle();
+
+      // A member who leaves after the intro is announced once, with the next prompt.
+      await host.sendPrompt("/uninvite @reviewer");
+      await host.sendPrompt("Carry on.");
+      assert.equal(t.prompts(HOST).at(-1), "[@reviewer left the chat]\n\nCarry on.");
     }));
 });

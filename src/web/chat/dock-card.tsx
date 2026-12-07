@@ -118,19 +118,18 @@ const styles = stylex.create({
   quiet: {
     borderColor: theme.border,
   },
+  /** One 28px row for the chip, heading, and aside, centered in a 48px header. */
   head: {
     display: "flex",
-    alignItems: "center",
+    alignItems: "flex-start",
     gap: space.md,
-    minHeight: space.xl3,
-    paddingBlock: space.sm,
+    paddingBlock: `calc((${space.xl3} - ${sizes.controlSmall}) / 2)`,
     paddingInline: space.md,
   },
   chip: {
     display: "inline-grid",
     placeItems: "center",
     flexShrink: 0,
-    alignSelf: "flex-start",
     width: sizes.controlSmall,
     height: sizes.controlSmall,
     borderRadius: radius.md,
@@ -139,12 +138,13 @@ const styles = stylex.create({
     display: "flex",
     flexWrap: "wrap",
     alignItems: "baseline",
+    alignContent: "center",
     columnGap: space.sm,
     flex: 1,
     minWidth: 0,
+    minHeight: sizes.controlSmall,
     /** A long title wraps; it does not set the card's width. */
     contain: "inline-size",
-    paddingBlock: space.xs,
   },
   title: {
     color: theme.text,
@@ -168,7 +168,6 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space.sm,
     flexShrink: 0,
-    alignSelf: "flex-start",
     minHeight: sizes.controlSmall,
   },
   body: {

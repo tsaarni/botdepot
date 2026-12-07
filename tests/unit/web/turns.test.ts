@@ -7,6 +7,7 @@ import {
   formatToolGroupSummary,
   groupStepEntries,
   groupTimelineIntoTurns,
+  messageRecipient,
   messageTimeLabel,
   segmentSteps,
   stabilizeTurns,
@@ -407,7 +408,7 @@ describe("groupTimelineIntoTurns in group chats", () => {
     kind: "tool_call",
     id,
     timestamp: ts,
-    toolCall: { toolCallId: id, title: "send_message", status: "completed" } as ToolCallState,
+    toolCall: { toolCallId: id, title: "Read file", status: "completed" } as ToolCallState,
   });
 
   it("opens a turn for each message that wakes the agent and keeps sent messages visible", () => {
@@ -421,6 +422,37 @@ describe("groupTimelineIntoTurns in group chats", () => {
         fromSession: { sessionId: "host", title: "Coder" },
       },
       tool("t1", 2),
+      // A delivered send_message call repeats the sent step and drops; a failed one stays.
+      {
+        kind: "tool_call",
+        id: "m1",
+        timestamp: 2,
+        toolCall: { toolCallId: "m1", title: "mcp__botdepot__send_message", status: "completed" },
+      },
+      {
+        kind: "tool_call",
+        id: "m2",
+        timestamp: 2,
+        toolCall: {
+          toolCallId: "m2",
+          title: "Run command",
+          command: "botdepot tool send_message --to user",
+          status: "failed",
+        },
+      },
+      // A command that only mentions send_message is not one.
+      {
+        kind: "tool_call",
+        id: "m3",
+        timestamp: 2,
+        toolCall: {
+          toolCallId: "m3",
+          title: "rg send_message src",
+          kind: "execute",
+          command: "rg send_message src",
+          status: "completed",
+        },
+      },
       {
         kind: "agent_message",
         id: "s1",
@@ -465,9 +497,28 @@ describe("groupTimelineIntoTurns in group chats", () => {
         final: t.finalMessage?.id,
       })),
       [
-        { prompt: "u1", incoming: undefined, sent: ["s1"], steps: ["t1"], final: "a1" },
+        { prompt: "u1", incoming: undefined, sent: ["s1"], steps: ["t1", "m2", "m3"], final: "a1" },
         { prompt: undefined, incoming: "w1", sent: [], steps: ["t2"], final: "a2" },
       ],
     );
+  });
+});
+
+describe("messageRecipient", () => {
+  const from = { sessionId: "c3f901a4", name: "@reviewer" };
+  it("names another agent or the chat a note went to, and nothing for the user here", () => {
+    assert.equal(messageRecipient(undefined), undefined);
+    assert.equal(messageRecipient(from), undefined);
+    assert.equal(messageRecipient({ ...from, to: "you" }), undefined);
+    // An agent label is never a name to address.
+    assert.equal(messageRecipient({ ...from, to: "Claude Agent" }), undefined);
+    assert.deepEqual(messageRecipient({ ...from, to: "@coder" }), {
+      kind: "agent",
+      name: "@coder",
+    });
+    assert.deepEqual(messageRecipient({ ...from, to: "you in @coder" }), {
+      kind: "chat",
+      name: "@coder",
+    });
   });
 });

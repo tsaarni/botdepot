@@ -23,6 +23,7 @@ export function useSessions(selectedSessionId: string | null) {
   const [launchAgents, setLaunchAgents] = useState<LaunchAgent[]>([]);
   const [launchHostname, setLaunchHostname] = useState<string | undefined>(undefined);
   /** The server lets the web UI start agents (`launch.enabled`); `undefined` until `server.info`. */
+  const [userName, setUserName] = useState("you");
   const [launchEnabled, setLaunchEnabled] = useState<boolean | undefined>(undefined);
   /** Launches waiting for `session.launched` or `launch.failed`, by request id. */
   const nextRequestId = useRef(0);
@@ -98,6 +99,7 @@ export function useSessions(selectedSessionId: string | null) {
         switch (msg.type) {
           case "server.info":
             setConnectInfo(msg.connectInfo);
+            setUserName(msg.userName);
             setLaunchAgents(msg.launch?.agents ?? []);
             setLaunchHostname(msg.launch?.hostname);
             setLaunchEnabled(Boolean(msg.launch));
@@ -368,6 +370,7 @@ export function useSessions(selectedSessionId: string | null) {
   return {
     connected,
     connectInfo,
+    userName,
     launchAgents,
     launchHostname,
     launchEnabled,
