@@ -35,7 +35,10 @@ export interface AgentExtension {
    * `open()`'s hooks handle.
    */
   readonly clientMeta?: Record<string, unknown>;
-  /** True when the `initialize` response shows this agent, by capability shape, not by name. */
+  /**
+   * True when the `initialize` response shows this agent: by capability shape, or by
+   * `agentInfo.name` when the agent advertises no vendor `_meta`.
+   */
   match(init: acp.InitializeResponse): boolean;
   /** The hooks for one connection; they may keep per-connection state. */
   open(init: acp.InitializeResponse, conn: ExtensionConnection): AgentHooks;

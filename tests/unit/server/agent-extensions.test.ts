@@ -36,6 +36,14 @@ describe("resolveAgentExtension", () => {
     assert.equal(resolveAgentExtension(res).id, "pi");
   });
 
+  it("picks copilot by `agentInfo.name`, as it advertises no vendor `_meta`", () => {
+    const res = {
+      ...init({ loadSession: true }),
+      agentInfo: { name: "Copilot", version: "1.0.122" },
+    };
+    assert.equal(resolveAgentExtension(res).id, "copilot");
+  });
+
   it("falls back to standard ACP only", () => {
     const res = init({});
     const ext = resolveAgentExtension(res);
@@ -45,7 +53,10 @@ describe("resolveAgentExtension", () => {
 });
 
 describe("clientCapabilityMeta", () => {
-  it("declares Kiro's Approve for me opt-in", () => {
-    assert.deepEqual(clientCapabilityMeta(), { kiro: { approveForMeOption: true } });
+  it("declares Kiro's Approve for me and Copilot's interactive opt-ins", () => {
+    assert.deepEqual(clientCapabilityMeta(), {
+      "github.com/copilot": { interactive: true },
+      kiro: { approveForMeOption: true },
+    });
   });
 });

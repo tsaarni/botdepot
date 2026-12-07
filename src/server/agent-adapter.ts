@@ -9,6 +9,7 @@ import type {
   ElicitationResponse,
   ElicitationSchema,
   ElicitationStringFormat,
+  NoticeSeverity,
   PermissionOption,
   PermissionScope,
   Plan,
@@ -54,7 +55,9 @@ export type AgentEvent =
   /** Snapshot of how many steered messages remain buffered in the agent's queue. */
   | { type: "steer_queue"; remaining: number }
   /** The agent's own note on how it handled a steered message (by steer id). */
-  | { type: "steer_note"; id: string; text: string };
+  | { type: "steer_note"; id: string; text: string }
+  /** A status line from the agent that is not part of its reply. */
+  | { type: "notice"; severity: NoticeSeverity; message: string };
 
 /** `session/update` kinds that end the reply block before them. */
 const TURN_CONTENT = new Set<acp.SessionUpdate["sessionUpdate"]>([
@@ -279,6 +282,8 @@ export async function connectAcpAgent(
   const stream = transportToAcpStream(transport);
   /** Sessions replaced by `newSession()`; their late updates are dropped. */
   const retiredSessionIds = new Set<string>();
+  /** Per ACP session, the prompt text sent with the instructions prepended; see `isPromptEchoTitle`. */
+  const instructedPrompts = new Map<string, string>();
   /** A session being reopened with `session/load`; its history replay is dropped. */
   let replayingSessionId: string | undefined;
   const cursors = new CursorTracker();
@@ -305,6 +310,10 @@ export async function connectAcpAgent(
         const point = cursors.update(params.sessionId, update);
         if (point) callbacks.onEvent({ type: "rewind_point", point });
         return;
+      }
+      if (update.sessionUpdate === "session_info_update" && update.title) {
+        const sent = instructedPrompts.get(params.sessionId);
+        if (sent !== undefined && isPromptEchoTitle(update.title, sent)) return;
       }
       const event = normalizeSessionUpdate(update, hooks);
       if (event) callbacks.onEvent(event);
@@ -526,6 +535,7 @@ export async function connectAcpAgent(
     hooks,
     canClose: Boolean(initRes.agentCapabilities?.sessionCapabilities?.close),
     retiredSessionIds,
+    instructedPrompts,
     callbacks,
   });
 }
@@ -550,6 +560,7 @@ interface AcpV1AdapterInit {
   hooks: AgentHooks;
   canClose: boolean;
   retiredSessionIds: Set<string>;
+  instructedPrompts: Map<string, string>;
   callbacks: AgentAdapterCallbacks;
 }
 
@@ -572,6 +583,7 @@ class AcpV1Adapter implements AgentAdapter {
   private readonly hooks: AgentHooks;
   private readonly canClose: boolean;
   private readonly retiredSessionIds: Set<string>;
+  private readonly instructedPrompts: Map<string, string>;
   private readonly steerRoute: SteerRoute | undefined;
   private pendingInstructions?: string;
   private inFlightPrompts = 0;
@@ -598,6 +610,7 @@ class AcpV1Adapter implements AgentAdapter {
     this.hooks = init.hooks;
     this.canClose = init.canClose;
     this.retiredSessionIds = init.retiredSessionIds;
+    this.instructedPrompts = init.instructedPrompts;
     this.callbacks = init.callbacks;
   }
 
@@ -628,6 +641,7 @@ class AcpV1Adapter implements AgentAdapter {
       throw err;
     }
     this.currentAcpSessionId = res.sessionId;
+    this.instructedPrompts.delete(previous);
     this.inFlightPrompts = 0;
     this.cancelling = false;
     if (this.canClose) {
@@ -649,6 +663,7 @@ class AcpV1Adapter implements AgentAdapter {
     if (this.pendingInstructions && !text.trimStart().startsWith("/")) {
       outgoing = text ? `${this.pendingInstructions}\n\n${text}` : this.pendingInstructions;
       this.pendingInstructions = undefined;
+      this.instructedPrompts.set(sessionId, outgoing);
     }
     const prompt = buildPromptBlocks(outgoing, attachments);
     try {
@@ -1226,7 +1241,7 @@ function nonEmptyString(value: unknown): string | undefined {
 
 /**
  * The shell command in a tool's raw input, as `{ command }`. ACP has no command field; agents
- * name it `command` (Kiro, Claude Code, Pi), `CommandLine` (agy), or `cmd`.
+ * name it `command` (Kiro, Claude Code, Pi, Copilot), `CommandLine` (agy), or `cmd`.
  */
 export function commandField(rawInput: unknown): { command?: string } {
   const input = record(rawInput);
@@ -1235,6 +1250,19 @@ export function commandField(rawInput: unknown): { command?: string } {
     if (command) return { command };
   }
   return {};
+}
+
+/**
+ * Whether a session title is the agent echoing the start of `sentPrompt`, the first prompt sent
+ * with the instructions prepended (Copilot titles a session with its first prompt). Whitespace
+ * runs and a trailing `...` or `…` are ignored; an empty title never matches.
+ */
+export function isPromptEchoTitle(title: string, sentPrompt: string): boolean {
+  const normalize = (s: string) => s.replace(/\s+/g, " ").trim();
+  const prefix = normalize(title)
+    .replace(/\s*(?:\.\.\.|…)$/, "")
+    .trimEnd();
+  return prefix.length > 0 && normalize(sentPrompt).startsWith(prefix);
 }
 
 /** Include an MCP server name from `rawInput` in the permission title when the agent omitted it. */

@@ -1893,6 +1893,13 @@ export class Session {
         this.setSteerNote(event.id, event.text);
         return;
       }
+      case "notice": {
+        // Close the open blocks first, so later deltas start new ones and the log keeps the order.
+        this.finalizeActiveAssistant();
+        this.flushActiveThought();
+        this.pushNotice(event.severity, event.message);
+        return;
+      }
       case "steer_queue": {
         // The agent drains its queue in send order: settle the oldest pending steers first, then
         // steers whose `adapter.steer()` has not resolved yet. A count snapshot cannot tell a delivery

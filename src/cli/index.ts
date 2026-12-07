@@ -27,6 +27,7 @@ function printHelp(): void {
       "  KIRO_TRUST_CLASSIFIER_MODE=enforce botdepot attach -- kiro-cli acp --agent-engine v3",
       "  botdepot attach -- npx @agentclientprotocol/claude-agent-acp",
       "  botdepot attach -- npx -y @openma/pi-acp",
+      "  botdepot attach -- copilot --acp",
     ].join("\n"),
   );
 }

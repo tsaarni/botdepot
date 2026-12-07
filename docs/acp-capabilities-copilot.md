@@ -1,0 +1,104 @@
+# ACP capabilities: GitHub Copilot CLI (`copilot --acp`)
+
+What GitHub Copilot CLI's ACP server supports, for BotDepot as an ACP client. Launch: `botdepot attach -- copilot --acp`.
+
+- Read: `copilot` 1.0.122 (macOS arm64, Homebrew). The ACP server is native code in the binary; the bundled JS (`~/.copilot/pkg/<platform>/<version>/cli-main.js`) holds the TUI only. The source is closed.
+- Method, on 2026-12-07: live probes over stdio with model `claude-haiku-4.5`, in an empty scratch directory with two files; plus `copilot help acp`, `copilot help environment`, `copilot help config`, and the bundled `changelog.json`. **Live** = observed on the wire, **[D]** = documented in `copilot help` or the changelog, **[I]** = inferred.
+- Sign-in: the same as the terminal CLI (`copilot login`, or `COPILOT_GITHUB_TOKEN`/`GH_TOKEN`/`GITHUB_TOKEN`, or a BYOK provider). Without one, `session/new` fails [D].
+
+## Summary for BotDepot
+
+| Topic | Support |
+|---|---|
+| `session/load` | Live: replays user messages, agent messages (with `messageId`), tool calls with their final updates. No thoughts, `usage_update`, or title on replay. Restores the model |
+| `session/resume`, `session/fork` | No (`-32601`); not advertised |
+| `session/close` | Live: `{}`; later requests on the session fail with `-32602 Session ... not found` |
+| `session/list` | Live: paged (`nextCursor`), honors `cwd` |
+| `/clear` | No such command |
+| `/compact` | Yes, as prompt text; reports "Compacted conversation history ..." as an `agent_message_chunk` without `messageId` |
+| Steering | A second `session/prompt` during a turn **aborts and restarts** the turn with both prompts. Already streamed text stays; the restarted turn streams a full new answer. No steering extension method |
+| Usage | `usage_update {used, size}` before each model call; `PromptResponse.usage` with token counts, cumulative over the process's session. No cost |
+| Plans | `plan` updates when the agent records todos (seen in plan mode, through BotDepot: "Plan 0/2"). Plan mode also writes `plan.md` under `~/.copilot/session-state/<id>/` with the edit tool and reports its path as an `Info:` chunk |
+| Modes | `…/session-modes#agent`, `#plan`, `#autopilot` (full URL ids); `session/set_mode` and the `mode` config option both work |
+| Config options | `mode`, `model` (30 models, `_meta.copilotUsage` multipliers), `reasoning_effort` (category `thought_level`, only for models that support it), `allow_all` (category `permissions`: `off`, `auto`, `on`), `contextTier` for eligible models [D] |
+| Permissions | `allow_once`, `allow_always` (only when session-wide approval is allowed [D]), `reject_once` |
+| Elicitation | `elicitation/create` form mode for `ask_user`, only when the client advertises `elicitation.form` [D]. No URL mode |
+| MCP | stdio, http, sse |
+| System prompt | No `systemPrompt` capability and no `_meta` hook. Custom instruction files only (`COPILOT_CUSTOM_INSTRUCTIONS_DIRS`, `AGENTS.md`, `.github/copilot-instructions.md`) [D] |
+| Title | `session_info_update.title` is the first prompt's text, cut at about 500 characters with `...`. No later generated title. `/rename <name>` sends `session_info_update {title: <name>}` |
+
+## Live findings
+
+### initialize
+
+```json
+{"protocolVersion":1,
+ "agentCapabilities":{"auth":{"logout":{}},"loadSession":true,
+   "mcpCapabilities":{"http":true,"sse":true},
+   "promptCapabilities":{"image":true,"audio":false,"embeddedContext":true},
+   "sessionCapabilities":{"close":{},"list":{}}},
+ "agentInfo":{"name":"Copilot","title":"Copilot","version":"1.0.122"},
+ "authMethods":[{"id":"copilot-login","name":"Log in with Copilot CLI",
+   "_meta":{"terminal-auth":{"command":"<path>/copilot","args":["login"],"label":"Copilot Login"}}}]}
+```
+
+- No vendor `_meta` in `agentCapabilities` and none at the top level.
+- [D] `clientCapabilities._meta["github.com/copilot"].interactive`: `true` marks a person-driven client. Every client other than first-party Copilot plugins is treated as automation unless it sets this. The classification is fixed when a session starts.
+- [D] `clientCapabilities._meta["github.com/copilot"].events: [...]` subscribes to `github.com/copilot/sessionEvent` notifications (`assistant.turn_start`, `assistant.idle` with `data.aborted`, `session.idle`). Without it, none are sent.
+
+### session/new
+
+- Returns `{sessionId, models, modes, configOptions}`, then `available_commands_update` (built-in commands such as `compact`, `context`, `model`, `plan`, `usage`, plus the user's skills), then `config_option_update`.
+- `session/set_config_option` returns the full `configOptions` and also sends `config_option_update`. Choosing a model without effort levels drops `reasoning_effort` from the list; setting it then fails with `-32602 This model does not support reasoning_effort configuration.`
+
+### A turn with tool calls
+
+Order: `session_info_update` (title = prompt text) → `usage_update` → `agent_thought_chunk`s → `tool_call` (`pending`) → `tool_call_update` (streamed `content`, then `completed` with `content` and `rawOutput`) → `usage_update` → `agent_message_chunk`s → `session/prompt` result.
+
+- Shell: `kind: "execute"`, `title` = command line, `rawInput: {command, description}`. Output streams as `tool_call_update.content` text, final text ends with `<shellId: N completed with exit code N>`.
+- Read: `kind: "read"`, `title: "Viewing <path>"`, `rawInput: {path}`, `locations`. `rawOutput.detailedContent` holds a pseudo-diff of the file.
+- Edit and create: `kind: "edit"`, `content: [{type: "diff", path, oldText, newText}]` on the `tool_call` and the completing update.
+- `session/request_permission`: its `toolCall` has its own `title` ("Edit file", "Create file") and `rawInput: {fileName, diff}`, different from the `tool_call` it gates. Options: `{optionId:"allow_once",kind:"allow_once"}`, `{optionId:"allow_always",kind:"allow_always"}`, `{optionId:"reject_once",kind:"reject_once"}`.
+- On reject: `tool_call_update {status:"failed", rawOutput:{code:"rejected"}}`, then the notice chunk "Info: Operation cancelled by user", and the turn ends with `end_turn`.
+- `agent_message_chunk` and `agent_thought_chunk` carry `messageId`. Copilot's own notices are `agent_message_chunk`s **without** `messageId`, such as `Info: Operation cancelled by user`, `Info: <path of plan.md>`, and `Compacted conversation history and removed 16 messages and 1,092 tokens.`
+
+### Slash command output and MCP tools
+
+- `/context`, `/usage`, and `/rename` answer at once without a model call. Each output is one `agent_message_chunk` without `messageId` and without an `Info: ` prefix, often multi-line (`/context` draws a text chart). `/rename Probe five` also sends `session_info_update {title: "Probe five"}`.
+- An MCP tool from a stdio server named `botdepot`: the `tool_call` has `title: "botdepot-get_guide"`, `kind: "read"`, `rawInput` = the tool arguments. The permission request has `title: "get_guide"`, `kind: "other"`, the same `rawInput`, and no server name, with the usual three options.
+
+### Steering (second prompt during a turn)
+
+Prompt A ("write 1 to 500") was sent, then prompt B ("also write banana") 5 s later while A was streaming:
+
+- Copilot emitted `Info: Operation cancelled by user` at once, then a new turn started whose thoughts and answer covered both prompts. The part of A's answer already streamed is not withdrawn; the new answer repeats it in full.
+- Both requests resolved together when the restarted turn ended: A with `stopReason: "cancelled"`, B with `end_turn`.
+- B is not echoed. On `session/load` it is replayed as its own `user_message_chunk`.
+- [D] 1.0.120: "Enter steers the first prompt's turn" in the TUI; the ACP behavior above is the same abort-and-restart.
+
+### Cancel
+
+`session/cancel` 2.5 s into a turn: `Info: Operation cancelled by user` chunk, then `{stopReason:"cancelled"}` within milliseconds.
+
+### session/load, list, close
+
+- `session/load` in a new process returns `{models, configOptions, modes}` (no `sessionId`), replays the history, then sends `config_option_update` and `available_commands_update`. The model chosen before is restored.
+- Cancelled turns replay only the user message; the partial answer and notices are not stored.
+- Unknown session: `-32002 Resource not found: Session <id> not found`.
+- `session/list` without `cwd` returned 50 sessions and a `nextCursor`; with `cwd` only that directory's sessions.
+
+### Instructions
+
+- No standard `systemPrompt` and no `_meta` route. Prepending instructions to the first prompt works, but the session title then becomes the instructions text (cut at about 500 characters).
+- [D] `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` adds directories searched for custom instruction files. Untested.
+
+## External sources
+
+Read on 2026-12-07. They agree with the live findings above.
+
+- [ACP server reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server) (public preview): stdio by default, or TCP with `--port` (binds `127.0.0.1`). `--available-tools`, `--excluded-tools`, and `--effort` apply to the whole server, not per session. Slash commands are prompt text; informational ones (`/context`, `/usage`, `/session info`) answer without a model call. `/diff`, `/resume`, `/theme`, `/settings`, `/login`, `/help`, `/tasks`, and `/undo` do not work over ACP; a command not in `available_commands_update` goes to the model as text. No mention of fork, resume, system prompt, or steering.
+- [copilot-cli#4555](https://github.com/github/copilot-cli/issues/4555): `session/prompt` aborts the running turn first, with no client `session/cancel`. Closed in November 2026 after a maintainer said fixes shipped in 1.0.89, but a user still reproduced it on 1.0.105. Changelog 1.0.107: prompt and cancel now stop only the active turn and keep background tasks and shells running.
+- [cuihuibot/happier#20](https://github.com/cuihuibot/happier/issues/20) (third party, 1.0.86): a mid-turn `session/prompt` also abandons a running tool call. No ACP way to queue a message without aborting was found; only the non-ACP Copilot SDK (`session.send({mode: "immediate"})`) steers without an abort.
+- [copilot-cli#3256](https://github.com/github/copilot-cli/issues/3256): open feature request to advertise and implement `session/fork` (the TUI has `/fork`).
+- [djosh34/copilot-cli#78](https://github.com/djosh34/copilot-cli/issues/78) (third-party reading of 1.0.105 binary strings): no `sessionCapabilities.systemPrompt` and no `_meta` key that adds model text. Under ACP Copilot builds the whole prompt itself, with `AGENTS.md`, custom instructions, skills, and user settings, but without the TUI's "You are the GitHub Copilot CLI" preamble.
+- [orka-agents/orka#812](https://github.com/orka-agents/orka/issues/812) (third party, 1.0.96): no `session/resume`. `session/load` reopens `$COPILOT_HOME/session-state/<id>/events.jsonl` without a model call, and each load appends about 38 KB of `system.message` to that log.

@@ -33,7 +33,7 @@ export const listenConfigSchema = z
 
 /**
  * One `agents.<id>` entry: an agent the web UI can launch. A built-in id (`claude`, `kiro`, `agy`,
- * `pi`) fills in the fields not set; any other id needs `name` and `command`. `env` is set over
+ * `pi`, `copilot`) fills in the fields not set; any other id needs `name` and `command`. `env` is set over
  * the server's environment when the agent starts.
  */
 export const agentConfigSchema = z

@@ -1,7 +1,7 @@
 <img alt="botdepot" src="assets/logo-text-animated-light.svg#gh-light-mode-only" height="96">
 <img alt="botdepot" src="assets/logo-text-animated-dark.svg#gh-dark-mode-only" height="96">
 
-A web UI for CLI coding agents. Use Claude Code, Kiro, Antigravity, or Pi in your browser.
+A web UI for CLI coding agents. Use Claude Code, Kiro, Antigravity, Pi, or GitHub Copilot CLI in your browser.
 
 - **Agent replies** are rendered in Markdown with visualizations such as diagrams, math, code excerpts, and diffs.
 - **Files** open beside the chat at the referenced lines when you click a file link in a reply.

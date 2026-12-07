@@ -12,6 +12,7 @@ import {
   type AgentPermissionPrompt,
   commandField,
   connectAcpAgent,
+  isPromptEchoTitle,
   permissionTitle,
 } from "../../../src/server/agent-adapter.ts";
 import type {
@@ -170,7 +171,10 @@ describe("connectAcpAgent with Kiro", () => {
     );
 
     const steering = { steering: [{ name: "botdepot", inclusion: "always", content: "orient" }] };
-    assert.deepEqual(seen.clientMeta, { kiro: { approveForMeOption: true } });
+    assert.deepEqual(seen.clientMeta, {
+      "github.com/copilot": { interactive: true },
+      kiro: { approveForMeOption: true },
+    });
     assert.deepEqual(seen.newMeta, { kiro: steering });
     assert.deepEqual(adapter.features, {
       canSteer: true,
@@ -614,5 +618,25 @@ describe("permissionTitle", () => {
     );
     assert.equal(permissionTitle("Run command", { serverName: "db" }), "Run command (db)");
     assert.equal(permissionTitle(undefined, undefined), "Permission requested");
+  });
+});
+
+describe("isPromptEchoTitle", () => {
+  const sent = "Use the tools.\n\nFormat replies as Markdown.\n\nRename a.txt";
+
+  it("matches the prompt as a title, whitespace collapsed and cut with an ellipsis", () => {
+    assert.equal(
+      isPromptEchoTitle("Use the tools. Format replies as Markdown. Rename a.txt", sent),
+      true,
+    );
+    assert.equal(isPromptEchoTitle("Use the tools. Format replies ...", sent), true);
+    assert.equal(isPromptEchoTitle("Use the tools. Format…", sent), true);
+  });
+
+  it("keeps other titles, such as one set with /rename", () => {
+    assert.equal(isPromptEchoTitle("Probe five", sent), false);
+    assert.equal(isPromptEchoTitle("Rename a.txt", sent), false);
+    assert.equal(isPromptEchoTitle("...", sent), false);
+    assert.equal(isPromptEchoTitle(" ", sent), false);
   });
 });

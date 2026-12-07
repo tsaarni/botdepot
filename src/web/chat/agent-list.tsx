@@ -243,7 +243,7 @@ function AgentEditor({ agent, builtin, title, onChange, onClose }: AgentEditorPr
         <LabeledInput
           label="Id"
           value={agent.id}
-          placeholder="claude, kiro, agy, pi, or your own"
+          placeholder="claude, kiro, agy, pi, copilot, or your own"
           mono
           onChange={(id) => onChange({ id })}
         />

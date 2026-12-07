@@ -2,6 +2,7 @@
 import type * as acp from "@agentclientprotocol/sdk/unstable";
 import type { AgentExtension } from "./agent-extension.ts";
 import { antigravityExtension } from "./antigravity-extension.ts";
+import { copilotExtension } from "./copilot-extension.ts";
 import { kiroExtension } from "./kiro-extension.ts";
 import { piExtension } from "./pi-extension.ts";
 
@@ -12,7 +13,12 @@ const genericExtension: AgentExtension = {
   open: () => ({}),
 };
 
-const extensions: readonly AgentExtension[] = [antigravityExtension, kiroExtension, piExtension];
+const extensions: readonly AgentExtension[] = [
+  antigravityExtension,
+  copilotExtension,
+  kiroExtension,
+  piExtension,
+];
 
 /** The first extension that matches the `initialize` response, else the generic one. */
 export function resolveAgentExtension(init: acp.InitializeResponse): AgentExtension {

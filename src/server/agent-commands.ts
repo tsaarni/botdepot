@@ -34,6 +34,7 @@ export const builtinAgents: Record<string, BuiltinAgent> = {
   },
   agy: { name: "Antigravity", command: "agy", args: ["acp"], env: {} },
   pi: { name: "Pi", command: "npx", args: ["-y", "@openma/pi-acp"], env: {} },
+  copilot: { name: "Copilot", command: "copilot", args: ["--acp"], env: {} },
 };
 
 /**
