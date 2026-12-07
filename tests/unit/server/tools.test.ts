@@ -38,6 +38,10 @@ function makeStubSession(
         reference: `![${caption ?? id}](artifact:${id})`,
       };
     },
+    async savePicture(id, filePath, theme, width) {
+      calls.push({ method: "savePicture", id, path: filePath, theme, width });
+      return { ok: true, text: `Saved ${filePath}` };
+    },
     ...overrides,
   };
 }
@@ -157,6 +161,34 @@ describe("server tool registry", () => {
     }
     assert.equal(isAutoApprovedToolTitle("run_command"), false);
     assert.equal(isAutoApprovedToolTitle("my_get_guideline"), false);
+  });
+
+  it("save_picture asks before writing, trims the id, and defaults to the light theme", async () => {
+    const tool = BOTDEPOT_TOOLS.find((t) => t.name === "save_picture");
+    assert.equal(tool?.autoApprove, false);
+    const session = makeStubSession();
+    const saved = await executeTool("save_picture", { session }, { id: " flow ", path: " a.svg " });
+    assert.deepEqual(saved, { text: "Saved a.svg" });
+    assert.deepEqual(session.calls, [
+      { method: "savePicture", id: "flow", path: "a.svg", theme: "light", width: undefined },
+    ]);
+    await executeTool("save_picture", { session }, { id: "flow", path: "a.png", width: "800" });
+    assert.equal((session.calls[1] as { width?: number }).width, 800);
+    const tiny = await executeTool(
+      "save_picture",
+      { session },
+      { id: "f", path: "a.png", width: 8 },
+    );
+    assert.equal(tiny?.isError, true);
+    const failing = makeStubSession({
+      savePicture: async () => ({ ok: false, text: "nope" }),
+    });
+    const failed = await executeTool(
+      "save_picture",
+      { session: failing },
+      { id: "flow", path: "a.svg", theme: "dark" },
+    );
+    assert.deepEqual(failed, { text: "nope", isError: true });
   });
 
   it("registers send_message with autoApprove=true and delegates to ctx.sendMessage", async () => {

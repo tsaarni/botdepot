@@ -59,6 +59,7 @@
     "@iconify-json/lucide": "^1.2.160",
     "@mdx-js/mdx": "^3.1.1",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@resvg/resvg-js": "^2.6.2",
     "diff": "^9.0.0",
     "fontkit": "^3.0.0",
     "hast-util-from-html": "^2.1.0",

@@ -4,6 +4,8 @@ import type { ToolDescriptor } from "../protocol/rest-api.ts";
 import type { SourceArtifactKind } from "../protocol/ws-ui.ts";
 import type { SubmitArtifactResult } from "./artifacts.ts";
 import { getGuide, listGuides, type ManualRuntimeContext } from "./guides.ts";
+import { pictureWidth } from "./picture-file.ts";
+import type { PictureTheme } from "./theme-values.ts";
 
 export interface ToolSessionTarget {
   id: string;
@@ -14,6 +16,12 @@ export interface ToolSessionTarget {
     caption?: string,
   ): SubmitArtifactResult;
   submitFile(id: string, path: string, caption?: string): Promise<SubmitArtifactResult>;
+  savePicture(
+    id: string,
+    path: string,
+    theme: PictureTheme,
+    width?: number,
+  ): Promise<{ ok: boolean; text: string }>;
 }
 
 export interface ToolContext {
@@ -163,6 +171,41 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
       const trimmedId = id.trim();
       const result = await ctx.session.submitFile(trimmedId, path, caption);
       return formatSubmitReport(trimmedId, result);
+    },
+  }),
+
+  defineTool({
+    name: "save_picture",
+    title: "Save Picture",
+    description:
+      "Save a submitted diagram as an SVG or PNG file, such as for a repository README. The path's extension picks the format: SVG is sharp and small, PNG suits tools that need a bitmap. Asks the user before writing.",
+    autoApprove: false,
+    inputSchema: {
+      id: z.string().min(1).describe("Id of a diagram submitted in this session."),
+      path: z
+        .string()
+        .min(1)
+        .describe(
+          "Output file ending in .svg or .png, relative to the session's directory or absolute. Parent directories are created and an existing file is replaced.",
+        ),
+      theme: z
+        .enum(["light", "dark"])
+        .optional()
+        .describe("Theme the diagram is painted in. Default: light."),
+      width: z.coerce
+        .number()
+        .int()
+        .min(pictureWidth.min)
+        .max(pictureWidth.max)
+        .optional()
+        .describe(
+          `Width in pixels (${pictureWidth.min}-${pictureWidth.max}); the height follows. Default: the diagram's natural size for SVG, twice it for PNG.`,
+        ),
+    },
+    async execute(ctx, { id, path, theme, width }) {
+      if (!ctx.session) return NO_SESSION_RESULT;
+      const result = await ctx.session.savePicture(id.trim(), path.trim(), theme ?? "light", width);
+      return { text: result.text, ...(result.ok ? {} : { isError: true }) };
     },
   }),
 

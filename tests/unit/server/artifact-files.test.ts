@@ -1,12 +1,13 @@
 /** Unit tests for file artifacts: submitting by path, replacing, failures, storage, and served headers. */
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import type { ArtifactEntry } from "../../../src/protocol/ws-ui.ts";
 import { artifactReference } from "../../../src/server/artifacts.ts";
 import { LocalFileProvider } from "../../../src/server/local-file-provider.ts";
+import { picturePaintsOnce } from "../../../src/server/picture.ts";
 import { artifactDataHeaders } from "../../../src/server/server.ts";
 import { Session } from "../../../src/server/session.ts";
 import { artifactsDir, loadSessionArtifacts, readArtifactData } from "../../../src/server/store.ts";
@@ -151,5 +152,33 @@ describe("file artifacts", () => {
     assert.match(page["content-disposition"] ?? "", /^inline;/);
     assert.match(csp, /sandbox allow-scripts/);
     assert.doesNotMatch(csp, /allow-same-origin/);
+  });
+  it("saves a diagram as an SVG or PNG picture and refuses what has no picture", async () => {
+    const session = makeSession("files-pictures");
+    session.submitSource("diagram", "flow", DRAW);
+    await session.submitFile("shot", "shot.png");
+
+    const svg = await session.savePicture("flow", "docs/flow-dark.svg", "dark");
+    assert.equal(svg.ok, true, svg.text);
+    assert.match(svg.text, /^Saved .*flow-dark\.svg: dark SVG, \d+ × \d+ px, [\d.]+ KB\.$/);
+    const written = readFileSync(path.join(workspace, "docs", "flow-dark.svg"), "utf8");
+    const { dark } = await picturePaintsOnce();
+    assert.ok(written.includes(`fill="${dark.colors.surface}"`));
+    assert.ok(!written.includes('data-layer="ids"'));
+
+    const png = await session.savePicture("flow", "flow.PNG", "light", 300);
+    assert.match(png.text, /light PNG, 300 × \d+ px/);
+    assert.equal(readFileSync(path.join(workspace, "flow.PNG")).subarray(1, 4).toString(), "PNG");
+
+    session.submitSource("diagram", "flow", "(d) => { d.nothing() }");
+    const stale = await session.savePicture("flow", "flow.svg", "light");
+    assert.match(stale.text, /This is revision 1; revision 2 failed to compile\./);
+
+    assert.match((await session.savePicture("shot", "a.svg", "light")).text, /already a file/);
+    assert.match(
+      (await session.savePicture("missing", "a.svg", "light")).text,
+      /Diagrams in this session: flow/,
+    );
+    assert.match((await session.savePicture("flow", "a.jpg", "light")).text, /\.svg or \.png/);
   });
 });

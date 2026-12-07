@@ -1,7 +1,7 @@
 /** Session file viewer and raw streaming service backed by `SessionFileProvider` + Shiki. */
 import path from "node:path";
 import type { FileViewResponse } from "../protocol/rest-api.ts";
-import { DEFAULT_MAX_READ_BYTES } from "../shared/host-fs.ts";
+import { MAX_HOST_FILE_BYTES } from "../shared/host-fs.ts";
 import { detectLanguage, highlightCodeLines } from "./highlight.ts";
 import type { SessionFileProvider } from "./host-rpc.ts";
 import { compilePlainMarkdownBlocks } from "./mdx.ts";
@@ -219,7 +219,7 @@ export async function loadSessionRawFile(
   provider: SessionFileProvider,
   rawPath: string,
 ): Promise<RawFilePayload> {
-  const readRes = await provider.read(rawPath, DEFAULT_MAX_READ_BYTES);
+  const readRes = await provider.read(rawPath, MAX_HOST_FILE_BYTES);
   const mimeType = detectMimeType(readRes.resolvedPath);
   const inlineAllowed = SAFE_INLINE_MIMES.has(mimeType);
   return {

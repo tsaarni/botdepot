@@ -1,5 +1,5 @@
 /** Zero-dependency host filesystem helpers for `/ws/host` RPC served by `botdepot attach`. */
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,9 +12,10 @@ import type {
   HostRpcRequest,
   HostRpcResponse,
   HostStatResult,
+  HostWriteResult,
 } from "../protocol/ws-host.ts";
 
-export const DEFAULT_MAX_READ_BYTES = 10 * 1024 * 1024;
+export const MAX_HOST_FILE_BYTES = 10 * 1024 * 1024;
 
 /** Expand `file://`, `~/`, and relative paths against `cwd` and `home` (this host's by default). */
 export function resolveHostPath(
@@ -100,7 +101,7 @@ export function hostStat(rawPath: string, cwd: string): HostStatResult {
 export function hostRead(
   rawPath: string,
   cwd: string,
-  maxBytes = DEFAULT_MAX_READ_BYTES,
+  maxBytes = MAX_HOST_FILE_BYTES,
 ): HostReadResult {
   const { resolvedPath, displayPath } = resolveHostPath(rawPath, cwd);
   try {
@@ -126,6 +127,28 @@ export function hostRead(
   } catch (err) {
     throw wrapFsError(err, resolvedPath);
   }
+}
+
+/** Write `data` to a file, creating its parent directories and replacing any file there. */
+export function hostWrite(rawPath: string, cwd: string, data: Uint8Array): HostWriteResult {
+  const { resolvedPath, displayPath } = resolveHostPath(rawPath, cwd);
+  if (data.byteLength > MAX_HOST_FILE_BYTES) throw tooLarge(data.byteLength);
+  try {
+    mkdirSync(path.dirname(resolvedPath), { recursive: true });
+    writeFileSync(resolvedPath, data);
+    return { resolvedPath, displayPath, size: data.byteLength };
+  } catch (err) {
+    throw wrapFsError(err, resolvedPath);
+  }
+}
+
+/** The error for a file over `MAX_HOST_FILE_BYTES`. */
+export function tooLarge(size: number): HostFsError {
+  return new HostFsError(
+    "FILE_TOO_LARGE",
+    `File exceeds ${Math.round(MAX_HOST_FILE_BYTES / (1024 * 1024))} MB limit (${size} bytes)`,
+    size,
+  );
 }
 
 export function hostReaddir(rawPath: string, cwd: string): HostReaddirResult {
@@ -169,16 +192,27 @@ export function handleHostRpc(req: HostRpcRequest, cwd: string): HostRpcResponse
       case "fs.read":
         return {
           id: req.id,
-          result: hostRead(req.params.path, cwd, req.params.maxBytes ?? DEFAULT_MAX_READ_BYTES),
+          result: hostRead(req.params.path, cwd, req.params.maxBytes ?? MAX_HOST_FILE_BYTES),
         };
       case "fs.readdir":
         return { id: req.id, result: hostReaddir(req.params.path, cwd) };
+      case "fs.write": {
+        const { data } = req.params;
+        if (typeof data !== "string") throw new HostFsError("BAD_REQUEST", "fs.write needs data");
+        if (data.length > Math.ceil(MAX_HOST_FILE_BYTES / 3) * 4)
+          throw tooLarge(Math.floor((data.length * 3) / 4));
+        return {
+          id: req.id,
+          result: hostWrite(req.params.path, cwd, Buffer.from(data, "base64")),
+        };
+      }
       default: {
+        const unknown = req as { id: number; method: unknown };
         const error: HostRpcError = {
           code: "METHOD_NOT_FOUND",
-          message: `Unknown host RPC method: ${String(req.method)}`,
+          message: `Unknown host RPC method: ${String(unknown.method)}`,
         };
-        return { id: req.id, error };
+        return { id: unknown.id, error };
       }
     }
   } catch (err) {

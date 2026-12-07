@@ -2,6 +2,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { defineConfig, type Plugin } from "vite";
+import { PICTURE_PAINTS_FILE } from "./src/server/picture.ts";
+import { loadThemes, picturePaints } from "./src/server/theme-values.ts";
 
 const nodeBuiltins = new Set([...builtinModules, ...builtinModules.map((m) => `node:${m}`)]);
 
@@ -23,8 +25,23 @@ function markdownDirs(dirs: string[]): Plugin {
   };
 }
 
+/** Writes each theme's diagram paint beside `dist/server.js`, so the server never loads the theme file. */
+function picturePaintsFile(): Plugin {
+  return {
+    name: "botdepot-picture-paints",
+    async generateBundle() {
+      const paints = picturePaints(await loadThemes("src/web/style/theme.stylex.ts"));
+      this.emitFile({
+        type: "asset",
+        fileName: PICTURE_PAINTS_FILE,
+        source: JSON.stringify(paints),
+      });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [markdownDirs(["guides", "prompts"])],
+  plugins: [markdownDirs(["guides", "prompts"]), picturePaintsFile()],
   build: {
     outDir: "dist",
     emptyOutDir: false,

@@ -3,7 +3,9 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type * as acp from "@agentclientprotocol/sdk/unstable";
 import type { WebSocket } from "ws";
+import type { CompiledDiagram } from "../diagram/drawing.ts";
 import type { ClientOs } from "../protocol/ws-agent.ts";
+import type { HostWriteResult } from "../protocol/ws-host.ts";
 import type {
   AgentFeatures,
   ArtifactDiagnostic,
@@ -32,7 +34,7 @@ import type {
   ToolCallState,
   UsageInfo,
 } from "../protocol/ws-ui.ts";
-import { tildePath } from "../shared/host-fs.ts";
+import { HostFsError, tildePath } from "../shared/host-fs.ts";
 import {
   type AgentAdapter,
   type AgentElicitationPrompt,
@@ -54,6 +56,8 @@ import { type GuestSessionRef, type Guests, parseLeadingMentions } from "./guest
 import type { HostRpcClient, SessionFileProvider } from "./host-rpc.ts";
 import { LocalFileProvider } from "./local-file-provider.ts";
 import { compileMarkdownBlocks } from "./mdx.ts";
+import { diagramPictureFile } from "./picture.ts";
+import { type PictureFile, pictureFormatOf } from "./picture-file.ts";
 import { ProcessAgentTransport, type ProcessExit, type ProcessSpec } from "./process-transport.ts";
 import { formatAgentMessage, formatPromptWithReferences } from "./prompt-references.ts";
 import { agentInstructions, groupChatIntro } from "./prompts.ts";
@@ -69,6 +73,7 @@ import {
   writeArtifact,
   writeArtifactData,
 } from "./store.ts";
+import type { PictureTheme } from "./theme-values.ts";
 import { toolCallTarget } from "./tool-call-target.ts";
 import { isAutoApprovedToolTitle } from "./tools.ts";
 
@@ -607,6 +612,68 @@ export class Session {
       diagnostics: [],
       updatedAt: Date.now(),
     });
+  }
+
+  /**
+   * Save diagram artifact `id` as an SVG or PNG file at `filePath` on the session's host, by its
+   * extension, in `theme`, `width` pixels wide when given. Fails on an unknown id, a file artifact,
+   * or an unsupported extension.
+   */
+  async savePicture(
+    id: string,
+    filePath: string,
+    theme: PictureTheme,
+    width?: number,
+  ): Promise<{ ok: boolean; text: string }> {
+    const fail = (text: string) => ({ ok: false, text });
+    const entry = this.artifacts.get(id);
+    if (!entry) {
+      const diagrams = this.listArtifacts().filter((a) => a.kind === "diagram" && a.compiled);
+      return fail(
+        `There is no artifact "${id}". ${
+          diagrams.length
+            ? `Diagrams in this session: ${diagrams.map((a) => a.id).join(", ")}.`
+            : "Submit a diagram first."
+        }`,
+      );
+    }
+    if (entry.kind !== "diagram") {
+      return fail(
+        `"${id}" is a ${entry.kind} artifact, which is already a file. Only diagrams have pictures.`,
+      );
+    }
+    if (!entry.compiled) {
+      return fail(`"${id}" has not compiled yet. Fix its diagnostics and submit it again.`);
+    }
+    const format = pictureFormatOf(filePath);
+    if (!format) return fail(`${filePath} must end in .svg or .png, which picks the format.`);
+    const provider = this.getFileProvider();
+    if (!provider) {
+      return fail("The session's host is not connected, so the picture cannot be saved.");
+    }
+    let picture: PictureFile;
+    let written: HostWriteResult;
+    try {
+      picture = await diagramPictureFile(entry.compiled as CompiledDiagram, theme, format, width);
+      written = await provider.write(filePath, picture.data);
+    } catch (err) {
+      if (err instanceof HostFsError && err.code === "METHOD_NOT_FOUND") {
+        return fail(
+          "This host's `botdepot attach` cannot write files. Restart it with the current version.",
+        );
+      }
+      return fail(
+        `Could not save ${filePath}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    const stale = entry.error
+      ? ` This is revision ${entry.rev}; revision ${entry.error.rev} failed to compile.`
+      : "";
+    const kb = (written.size / 1024).toFixed(1);
+    return {
+      ok: true,
+      text: `Saved ${written.displayPath}: ${theme} ${format.toUpperCase()}, ${picture.width} × ${picture.height} px, ${kb} KB.${stale}`,
+    };
   }
 
   /** Record a failed revision: the last good one stays shown, with the failure beside it. */

@@ -133,6 +133,17 @@ Use steps when the text would say "first … then … finally". Skip them for fo
 
 Start with the whole cast, revisit an element when the story returns to it, put short remarks on the drawing as `stepOnly` notes, and say what the drawing cannot: the reason or the consequence.
 
+## Pictures
+
+A submitted diagram can be saved as a file in the workspace, such as for a README: SVG (sharp and small) or PNG, by the file's extension, in the light (default) or dark theme, optionally at a width in pixels that the height follows. The picture shows the diagram before any step, with its legend, on the theme's background. A failed later revision saves the last good one. For GitHub, save both themes and let the reader's color scheme pick:
+
+```html
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/checkout-flow-dark.svg">
+  <img alt="Checkout flow" src="docs/checkout-flow-light.svg">
+</picture>
+```
+
 ## Checklist
 
 - Under about 960 units wide (stack rows into columns); 600 is the minimum.

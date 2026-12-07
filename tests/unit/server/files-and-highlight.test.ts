@@ -1,6 +1,6 @@
 /** Unit tests for host-fs RPC, Shiki highlighting, unified diffs, and safe file viewing. */
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -15,6 +15,8 @@ import {
   hostRead,
   hostReaddir,
   hostStat,
+  hostWrite,
+  MAX_HOST_FILE_BYTES,
   resolveHostPath,
 } from "../../../src/shared/host-fs.ts";
 
@@ -72,6 +74,21 @@ describe("host-fs RPC", () => {
     assert.ok(entries.some((e) => e.name === "hello.ts"));
   });
 
+  it("handles fs.write: creates parent directories, replaces files, and rejects bad or large data", () => {
+    const write = (data: unknown) =>
+      handleHostRpc(
+        { id: 9, method: "fs.write", params: { path: "out/a/b.svg", data } } as never,
+        tmpDir,
+      );
+    const ok = write(Buffer.from("<svg/>").toString("base64"));
+    assert.equal((ok.result as { size: number }).size, 6);
+    assert.equal(readFileSync(path.join(tmpDir, "out/a/b.svg"), "utf8"), "<svg/>");
+    write(Buffer.from("<svg></svg>").toString("base64"));
+    assert.equal(readFileSync(path.join(tmpDir, "out/a/b.svg"), "utf8"), "<svg></svg>");
+    assert.equal(write(42).error?.code, "BAD_REQUEST");
+    assert.equal(write("A".repeat(MAX_HOST_FILE_BYTES * 2)).error?.code, "FILE_TOO_LARGE");
+  });
+
   it("encodes fs.read responses as binary frames and non-read responses as JSON text", () => {
     const readRes = handleHostRpc(
       { id: 7, method: "fs.read", params: { path: "bin.dat" } },
@@ -104,6 +121,7 @@ describe("host-fs RPC", () => {
       stat: async (p) => hostStat(p, tmpDir),
       read: async (p, maxBytes) => hostRead(p, tmpDir, maxBytes),
       readdir: async (p) => hostReaddir(p, tmpDir),
+      write: async (p, data) => hostWrite(p, tmpDir, data),
     };
 
     const excerpt = await loadSessionFileView("s1", provider, {

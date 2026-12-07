@@ -3,12 +3,20 @@ import type { RawData, WebSocket } from "ws";
 import type {
   HostReaddirResult,
   HostReadResult,
-  HostRpcMethod,
   HostRpcRequest,
   HostRpcResponse,
   HostStatResult,
+  HostWriteResult,
 } from "../protocol/ws-host.ts";
-import { DEFAULT_MAX_READ_BYTES, decodeHostRpcResponse, HostFsError } from "../shared/host-fs.ts";
+import {
+  decodeHostRpcResponse,
+  HostFsError,
+  MAX_HOST_FILE_BYTES,
+  tooLarge,
+} from "../shared/host-fs.ts";
+
+/** `Omit` applied to each member of a union, so the members stay distinct. */
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
 function rawDataToBuffer(raw: RawData): Buffer {
   if (Buffer.isBuffer(raw)) return raw;
@@ -20,6 +28,8 @@ export interface SessionFileProvider {
   stat(filePath: string): Promise<HostStatResult>;
   read(filePath: string, maxBytes?: number): Promise<HostReadResult>;
   readdir(dirPath: string): Promise<HostReaddirResult>;
+  /** Write a file, creating parent directories; at most `MAX_HOST_FILE_BYTES`. */
+  write(filePath: string, data: Uint8Array): Promise<HostWriteResult>;
 }
 
 const RPC_TIMEOUT_MS = 10_000;
@@ -80,23 +90,32 @@ export class HostRpcClient implements SessionFileProvider {
   }
 
   stat(filePath: string): Promise<HostStatResult> {
-    return this.call<HostStatResult>("fs.stat", { path: filePath });
+    return this.call<HostStatResult>({ method: "fs.stat", params: { path: filePath } });
   }
 
-  read(filePath: string, maxBytes = DEFAULT_MAX_READ_BYTES): Promise<HostReadResult> {
-    return this.call<HostReadResult>("fs.read", { path: filePath, maxBytes });
+  read(filePath: string, maxBytes = MAX_HOST_FILE_BYTES): Promise<HostReadResult> {
+    return this.call<HostReadResult>({ method: "fs.read", params: { path: filePath, maxBytes } });
   }
 
   readdir(dirPath: string): Promise<HostReaddirResult> {
-    return this.call<HostReaddirResult>("fs.readdir", { path: dirPath });
+    return this.call<HostReaddirResult>({ method: "fs.readdir", params: { path: dirPath } });
   }
 
-  private call<T>(method: HostRpcMethod, params: HostRpcRequest["params"]): Promise<T> {
+  write(filePath: string, data: Uint8Array): Promise<HostWriteResult> {
+    if (data.byteLength > MAX_HOST_FILE_BYTES) return Promise.reject(tooLarge(data.byteLength));
+    return this.call<HostWriteResult>({
+      method: "fs.write",
+      params: { path: filePath, data: Buffer.from(data).toString("base64") },
+    });
+  }
+
+  private call<T>(request: DistributiveOmit<HostRpcRequest, "id">): Promise<T> {
+    const { method } = request;
     if (!this.isOpen) {
       return Promise.reject(new HostFsError("HOST_DISCONNECTED", "Host channel is not open"));
     }
     const id = this.nextId++;
-    const req: HostRpcRequest = { id, method, params };
+    const req = { id, ...request } as HostRpcRequest;
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);

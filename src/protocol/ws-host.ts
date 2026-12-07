@@ -43,16 +43,20 @@ export interface HostReaddirResult {
   entries: HostDirEntry[];
 }
 
-export type HostRpcMethod = "fs.stat" | "fs.read" | "fs.readdir";
-
-export interface HostRpcRequest {
-  id: number;
-  method: HostRpcMethod;
-  params: {
-    path: string;
-    maxBytes?: number;
-  };
+export interface HostWriteResult {
+  resolvedPath: string;
+  displayPath: string;
+  size: number;
 }
+
+/** A request from the server; `fs.write` creates parent directories and overwrites the file. */
+export type HostRpcRequest = { id: number } & (
+  | { method: "fs.stat" | "fs.readdir"; params: { path: string } }
+  | { method: "fs.read"; params: { path: string; maxBytes?: number } }
+  | { method: "fs.write"; params: { path: string /** File bytes in base64. */; data: string } }
+);
+
+export type HostRpcMethod = HostRpcRequest["method"];
 
 export interface HostRpcError {
   code: string;
