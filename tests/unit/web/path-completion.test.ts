@@ -70,12 +70,28 @@ describe("tabCompletion", () => {
     assert.equal(tabCompletion(completePath("RE", [file]))?.text, "README.md");
   });
 
-  it("extends to the common prefix when several match", () => {
+  it("extends to the common prefix when several match, including case-insensitively", () => {
     assert.deepEqual(tabCompletion(completePath("~/we", entries)), { text: "~/web-" });
+    const docs = [
+      { name: "GROUP-CHAT.md", isDir: false },
+      { name: "GROUP-CHAT-PLAN.md", isDir: false },
+    ];
+    assert.deepEqual(tabCompletion(completePath("gr", docs)), { text: "GROUP-CHAT" });
   });
 
-  it("takes the chosen entry", () => {
-    assert.equal(tabCompletion(completePath("~/w", entries), entries[4])?.text, "~/work/");
+  it("completes a unique prefix match even when other entries fuzzy-match", () => {
+    const mixed: PathEntry[] = [
+      { name: "src", isDir: true },
+      { name: "my-src.ts", isDir: false },
+    ];
+    assert.deepEqual(tabCompletion(completePath("src", mixed)), {
+      text: "src/",
+      entry: { name: "src", isDir: true },
+    });
+  });
+
+  it("leaves fuzzy-only matches to row selection", () => {
+    assert.equal(tabCompletion(completePath("obb", entries)), undefined);
   });
 
   it("does nothing when there is nothing to add", () => {

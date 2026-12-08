@@ -24,8 +24,11 @@ export interface PathCompletion {
    */
   matches: PathEntry[];
   /**
-   * The longest prefix shared by the matches that start with `partial`, as typed; at least
-   * `partial` when there are such matches, else empty.
+   * Matches that start with `partial` (exact case when any exist, else case-insensitive).
+   */
+  prefixed: PathEntry[];
+  /**
+   * The longest prefix shared by `prefixed`, or empty when there are none.
    */
   common: string;
 }
@@ -72,8 +75,19 @@ export function completePath(input: string, entries: readonly PathEntry[]): Path
       a.rank - b.rank || (a.entry.name < b.entry.name ? -1 : a.entry.name > b.entry.name ? 1 : 0),
   );
   const matches = ranked.map((r) => r.entry);
-  const prefixed = matches.filter((e) => e.name.startsWith(partial)).map((e) => e.name);
-  return { parent, partial, matches, common: commonPrefix(prefixed) };
+  const lower = partial.toLowerCase();
+  const exactPrefixed = matches.filter((e) => e.name.startsWith(partial));
+  const prefixed =
+    exactPrefixed.length > 0
+      ? exactPrefixed
+      : matches.filter((e) => e.name.toLowerCase().startsWith(lower));
+  return {
+    parent,
+    partial,
+    matches,
+    prefixed,
+    common: commonPrefix(prefixed.map((e) => e.name)),
+  };
 }
 
 /** The path after Tab, and the entry it completed when it completed a whole one. */
@@ -83,16 +97,14 @@ export interface TabResult {
 }
 
 /**
- * Tab: `chosen` or the only match completes in full; else the common prefix of the names that
- * start with what was typed, if it adds anything.
+ * Shell-style Tab completion from prefix matches: completes the only prefix match in full,
+ * or extends to the longest shared prefix when several start with what was typed.
  */
-export function tabCompletion(
-  completion: PathCompletion,
-  chosen?: PathEntry,
-): TabResult | undefined {
-  const { parent, partial, matches, common } = completion;
-  const entry = chosen ?? (matches.length === 1 ? matches[0] : undefined);
-  if (entry) return { text: `${parent}${entryText(entry)}`, entry };
-  if (common.length > partial.length) return { text: `${parent}${common}` };
+export function tabCompletion(completion: PathCompletion): TabResult | undefined {
+  const { parent, partial, prefixed, common } = completion;
+  if (prefixed.length === 1) {
+    return { text: `${parent}${entryText(prefixed[0])}`, entry: prefixed[0] };
+  }
+  if (common.length >= partial.length && common !== partial) return { text: `${parent}${common}` };
   return undefined;
 }

@@ -522,12 +522,14 @@ export const Composer = memo(function Composer({
   }
 
   /**
-   * Complete the mention at `t` with Tab's rule, or with `entry` in full. A file ends the mention
-   * with a space; a directory keeps it open for its own entries.
+   * Complete the mention at `t` with `entry` in full, or with Tab's prefix rule when omitted.
+   * A file ends the mention with a space; a directory keeps it open for its own entries.
    */
   function completeMention(t: CompletionTrigger, entry?: PathEntry) {
     if (!mention) return;
-    const result = tabCompletion(mention, entry);
+    const result = entry
+      ? { text: `${mention.parent}${entryText(entry)}`, entry }
+      : tabCompletion(mention);
     if (!result) return;
     if (result.entry) pickedMentions.current.add(result.text);
     const done = result.entry && !result.entry.isDir ? " " : "";
@@ -541,9 +543,14 @@ export const Composer = memo(function Composer({
     replaceDraft(t.start + 1, t.end, text.endsWith("/") ? text : `${text} `);
   }
 
-  /** Complete the mention row at `index`, or with Tab's rule when there is none. */
+  /** Complete the highlighted row, the sole row in the menu, or Tab's prefix completion. */
   function completeMentionRow(t: CompletionTrigger, index: number | undefined) {
-    const row = index === undefined ? undefined : mentionRows[index];
+    const row =
+      index !== undefined
+        ? mentionRows[index]
+        : mentionRows.length === 1
+          ? mentionRows[0]
+          : undefined;
     if (row?.kind === "guest") {
       replaceDraft(t.start + 1, t.end, `${row.guest.name} `);
     } else if (row?.kind === "recent") {
@@ -594,7 +601,8 @@ export const Composer = memo(function Composer({
         }
         break;
       case "accept":
-        pick(chosen ?? 0);
+        if (chosen === undefined) return false;
+        pick(chosen);
         break;
       case "dismiss":
         e.stopPropagation();

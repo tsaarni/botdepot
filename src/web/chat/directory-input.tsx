@@ -69,8 +69,10 @@ export function DirectoryInput({ id, value, onChange, onSubmit, recent }: Direct
   const menu = useCompletionMenu(showRecent ? "__recent__" : value, candidates.length, -1);
   const open = focused && menu.open;
   const chosen = menu.active >= 0 ? inserts[menu.active] : undefined;
-  const preview = showRecent ? chosen : (chosen ?? tabCompletion(completion)?.text);
-  const ghost = preview?.startsWith(value) ? preview.slice(value.length) : "";
+  const tabTarget =
+    chosen ??
+    (inserts.length === 1 ? inserts[0] : showRecent ? undefined : tabCompletion(completion)?.text);
+  const ghost = tabTarget?.startsWith(value) ? tabTarget.slice(value.length) : "";
 
   /** Set the field's value as typing would, keeping undo. */
   const fill = (next: string) => {
@@ -101,11 +103,9 @@ export function DirectoryInput({ id, value, onChange, onSubmit, recent }: Direct
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     switch (completionAction(menuKey(e))) {
       case "complete": {
-        if (!open) break;
-        const next = chosen ?? (showRecent ? undefined : tabCompletion(completion)?.text);
-        if (next === undefined) break;
+        if (!open || tabTarget === undefined) break;
         e.preventDefault();
-        pick(next);
+        pick(tabTarget);
         return;
       }
       case "accept":
