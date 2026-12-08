@@ -37,7 +37,6 @@ import {
   theme,
 } from "../style/theme.stylex.ts";
 import { DiagramView } from "./diagram-view.tsx";
-import { flashElement } from "./element.tsx";
 import { Legend } from "./legend.tsx";
 import { StepControls, type StepItem } from "./step-controls.tsx";
 
@@ -88,7 +87,7 @@ export function DiagramFigure({
     ...step,
     ...stepFocus(step.focus, drawing),
   }));
-  const canSelectElements = steps.length === 0 && Boolean(id) && Boolean(promptRefs?.canAttach);
+  const canSelectElements = Boolean(id) && Boolean(promptRefs?.canAttach);
   const stepsOf = (element: string) =>
     steps.flatMap((step, i) => (step.elements.has(element) ? [i] : []));
   const [active, setActive] = useState<number | undefined>(undefined);
@@ -118,7 +117,7 @@ export function DiagramFigure({
     const next = about.find((i) => active === undefined || i > active) ?? about[0];
     if (next !== undefined) setActive(next);
   };
-  const attachElement = (target: EventTarget) => {
+  const offerElement = (target: EventTarget, point?: { left: number; top: number }) => {
     if (!canSelectElements || !id || !promptRefs) return;
     const selection = window.getSelection();
     if (selection && !selection.isCollapsed) return;
@@ -127,35 +126,41 @@ export function DiagramFigure({
     if (!el || !elementId) return;
     const elLabel = el.dataset.title || elementId;
     const itemId = el.closest<HTMLElement>("[data-item-id]")?.dataset.itemId;
-    const svg = el.closest("svg");
-    const primary =
-      svg?.querySelector<SVGElement>(`[data-element-id="${CSS.escape(elementId)}"]`) ?? el;
-    flashElement(primary);
-    promptRefs.attachReference({
-      kind: "diagram",
+    const ref = {
+      kind: "diagram" as const,
       diagramId: id,
       elementId,
       label: elLabel,
       ...(itemId ? { itemId } : {}),
       ...(viewer?.sessionId ? { fromSessionId: viewer.sessionId } : {}),
-    });
+    };
+    if (promptRefs.offerReference) {
+      const rect = el.getBoundingClientRect();
+      const anchor = point ?? { left: rect.left + rect.width / 2, top: rect.top };
+      promptRefs.offerReference(ref, anchor);
+    } else {
+      promptRefs.attachReference(ref);
+    }
   };
   const go = (step: number | undefined) =>
     setActive(step === undefined ? undefined : Math.max(0, Math.min(steps.length - 1, step)));
+  const handleClick = (event: MouseEvent) => {
+    if (steps.length) openElement(elementOf(event.target));
+    if (canSelectElements) offerElement(event.target, { left: event.clientX, top: event.clientY });
+  };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (canSelectElements) {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        attachElement(event.target);
-      }
+    if (event.key === "Enter" || event.key === " ") {
+      const element = elementOf(event.target);
+      if (!element) return;
+      event.preventDefault();
+      if (steps.length) openElement(element);
+      if (canSelectElements) offerElement(event.target);
       return;
     }
     if (!steps.length) return;
     if (event.key === "Escape" && active !== undefined) go(undefined);
     else if (event.key === "ArrowRight") go(active === undefined ? 0 : active + 1);
     else if (event.key === "ArrowLeft" && active !== undefined) go(active - 1);
-    else if (event.key === "Enter" || event.key === " ")
-      return openElement(elementOf(event.target));
     else return;
     event.preventDefault();
   };
@@ -194,11 +199,7 @@ export function DiagramFigure({
             figure={id}
             stateOf={stateOf}
             stepped={(element) => stepsOf(element).length > 0}
-            {...(steps.length
-              ? { onClick: (event: MouseEvent) => openElement(elementOf(event.target)), onKeyDown }
-              : canSelectElements
-                ? { onClick: (event: MouseEvent) => attachElement(event.target), onKeyDown }
-                : {})}
+            {...(steps.length || canSelectElements ? { onClick: handleClick, onKeyDown } : {})}
           />
           {drawing.legend.length > 0 && <Legend legend={drawing.legend} preview={setPreview} />}
           {steps.length > 0 && <StepControls steps={steps} active={active} go={go} />}

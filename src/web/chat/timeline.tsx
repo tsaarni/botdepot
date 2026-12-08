@@ -10,7 +10,12 @@ import {
   useRef,
   useState,
 } from "react";
-import type { AgentMessageFrom, TeamMember, TimelineItem } from "../../protocol/ws-ui.ts";
+import type {
+  AgentMessageFrom,
+  PromptReference,
+  TeamMember,
+  TimelineItem,
+} from "../../protocol/ws-ui.ts";
 import { attachmentUrl } from "../attachments.ts";
 import { AppIcon, type AppIconName } from "../controls/app-icon.tsx";
 import {
@@ -20,7 +25,7 @@ import {
   useFileViewer,
 } from "../file-viewer-context.tsx";
 import { AssistantMessage } from "../mdx-renderer.tsx";
-import { usePromptReferences } from "../prompt-reference-context.tsx";
+import { PromptReferenceContext, usePromptReferences } from "../prompt-reference-context.tsx";
 import { widthFrameAttribute } from "../prose/breakout.tsx";
 import { readScrollAnchor, scrollToAnchor } from "../scroll-anchor.ts";
 import { sessionView, updateSessionView } from "../session-views.ts";
@@ -107,14 +112,11 @@ const MAX_QUOTE_CHARS = 4000;
 
 type QuoteSource = "reply" | "prompt" | "thought" | "tool";
 
-interface SelectionQuote {
-  text: string;
-  itemId?: string;
-  source: QuoteSource;
-  author?: string;
-  fromSessionId?: string;
+interface PendingQuote {
+  ref: PromptReference;
   top: number;
   left: number;
+  clearSelection?: boolean;
 }
 
 function elementOfNode(node: Node | null): Element | null {
@@ -191,9 +193,24 @@ export const Timeline = memo(function Timeline({
   const pinnedRef = useRef(!savedScroll);
   const prevTurnsRef = useRef<Turn[]>([]);
   const [isPinned, setIsPinned] = useState(!savedScroll);
-  const [selectionQuote, setSelectionQuote] = useState<SelectionQuote | null>(null);
+  const [pendingQuote, setPendingQuote] = useState<PendingQuote | null>(null);
   const promptRefs = usePromptReferences();
   const canQuote = Boolean(promptRefs?.canAttach);
+
+  const offerReference = useCallback(
+    (ref: PromptReference, anchor: { left: number; top: number }) => {
+      if (!canQuote) return;
+      const top = Math.max(48, anchor.top - 36);
+      const left = Math.min(Math.max(48, anchor.left), window.innerWidth - 48);
+      setPendingQuote({ ref, top, left });
+    },
+    [canQuote],
+  );
+
+  const timelinePromptRefs = useMemo(
+    () => (promptRefs ? { ...promptRefs, offerReference } : null),
+    [promptRefs, offerReference],
+  );
 
   const turns = useMemo(() => {
     const next = stabilizeTurns(
@@ -396,7 +413,7 @@ export const Timeline = memo(function Timeline({
       const frame = frameRef.current;
       const sel = window.getSelection();
       if (!frame || !sel || sel.isCollapsed || sel.rangeCount === 0) {
-        setSelectionQuote(null);
+        setPendingQuote((prev) => (prev?.clearSelection ? null : prev));
         return;
       }
       const anchorEl = elementOfNode(sel.anchorNode);
@@ -409,17 +426,17 @@ export const Timeline = memo(function Timeline({
         isExcludedFromQuote(anchorEl) ||
         isExcludedFromQuote(focusEl)
       ) {
-        setSelectionQuote(null);
+        setPendingQuote((prev) => (prev?.clearSelection ? null : prev));
         return;
       }
       const raw = sel.toString().trim();
       if (!raw) {
-        setSelectionQuote(null);
+        setPendingQuote((prev) => (prev?.clearSelection ? null : prev));
         return;
       }
       const rect = sel.getRangeAt(0).getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) {
-        setSelectionQuote(null);
+        setPendingQuote((prev) => (prev?.clearSelection ? null : prev));
         return;
       }
       const text =
@@ -428,41 +445,51 @@ export const Timeline = memo(function Timeline({
       const sourceEl = anchorEl.closest<HTMLElement>("[data-quote-source]");
       const top = Math.max(48, rect.top - 36);
       const left = Math.min(Math.max(48, rect.left + rect.width / 2), window.innerWidth - 48);
-      setSelectionQuote({
-        text,
-        itemId: itemEl?.dataset.itemId,
-        source: parseQuoteSource(sourceEl?.dataset.quoteSource),
-        author: itemEl?.dataset.fromAuthor,
-        fromSessionId: itemEl?.dataset.fromSessionId,
+      const author = itemEl?.dataset.fromAuthor;
+      const fromSessionId = itemEl?.dataset.fromSessionId;
+      const itemId = itemEl?.dataset.itemId;
+      setPendingQuote({
+        ref: {
+          kind: "quote",
+          text,
+          source: parseQuoteSource(sourceEl?.dataset.quoteSource),
+          ...(itemId ? { itemId } : {}),
+          ...(isTeamTimeline && author ? { author } : {}),
+          ...(isTeamTimeline && fromSessionId ? { fromSessionId } : {}),
+        },
         top,
         left,
+        clearSelection: true,
       });
     };
-    const clearQuote = () => setSelectionQuote(null);
+    const clearQuote = () => setPendingQuote(null);
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.target instanceof Element && e.target.closest(".quote-pill")) return;
+      setPendingQuote((prev) => (prev && !prev.clearSelection ? null : prev));
+    };
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPendingQuote(null);
+    };
     const scroller = scrollerRef.current;
     document.addEventListener("selectionchange", readSelection);
-    scroller?.addEventListener("scroll", clearQuote, { passive: true });
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onEscape);
+    // Capture scroll events so horizontal scrolling inside a wide diagram also dismisses the pill.
+    scroller?.addEventListener("scroll", clearQuote, { capture: true, passive: true });
     return () => {
       document.removeEventListener("selectionchange", readSelection);
-      scroller?.removeEventListener("scroll", clearQuote);
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onEscape);
+      scroller?.removeEventListener("scroll", clearQuote, { capture: true });
     };
-  }, [canQuote]);
+  }, [canQuote, isTeamTimeline]);
 
-  const attachSelectionQuote = useCallback(() => {
-    if (!selectionQuote || !promptRefs) return;
-    promptRefs.attachReference({
-      kind: "quote",
-      text: selectionQuote.text,
-      source: selectionQuote.source,
-      ...(selectionQuote.itemId ? { itemId: selectionQuote.itemId } : {}),
-      ...(isTeamTimeline && selectionQuote.author ? { author: selectionQuote.author } : {}),
-      ...(isTeamTimeline && selectionQuote.fromSessionId
-        ? { fromSessionId: selectionQuote.fromSessionId }
-        : {}),
-    });
-    window.getSelection()?.removeAllRanges();
-    setSelectionQuote(null);
-  }, [selectionQuote, promptRefs, isTeamTimeline]);
+  const attachPendingQuote = useCallback(() => {
+    if (!pendingQuote || !promptRefs) return;
+    promptRefs.attachReference(pendingQuote.ref);
+    if (pendingQuote.clearSelection) window.getSelection()?.removeAllRanges();
+    setPendingQuote(null);
+  }, [pendingQuote, promptRefs]);
 
   return (
     <div data-ui-spot="timeline" {...styled("timeline-shell", styles.shell)}>
@@ -486,27 +513,31 @@ export const Timeline = memo(function Timeline({
                 </button>
               </p>
             )}
-            {turns.map((turn, idx) => {
-              const nextPrompt = nextRewindPrompts[idx];
-              const rewindHasGuestMessages = Boolean(nextPrompt?.rewindable && hasLaterGuest[idx]);
-              return (
-                <TurnView
-                  key={turn.id}
-                  sessionId={sessionId}
-                  turn={turn}
-                  isFirst={idx === 0}
-                  nextPrompt={nextPrompt}
-                  rewindHasGuestMessages={rewindHasGuestMessages}
-                  isBusy={isBusy}
-                  hasGuests={hasGuests}
-                  guestSessionIds={guestSessionIds}
-                  self={self}
-                  userName={userName}
-                  onRewind={onRewind}
-                  onOpenSession={onOpenSession}
-                />
-              );
-            })}
+            <PromptReferenceContext value={timelinePromptRefs}>
+              {turns.map((turn, idx) => {
+                const nextPrompt = nextRewindPrompts[idx];
+                const rewindHasGuestMessages = Boolean(
+                  nextPrompt?.rewindable && hasLaterGuest[idx],
+                );
+                return (
+                  <TurnView
+                    key={turn.id}
+                    sessionId={sessionId}
+                    turn={turn}
+                    isFirst={idx === 0}
+                    nextPrompt={nextPrompt}
+                    rewindHasGuestMessages={rewindHasGuestMessages}
+                    isBusy={isBusy}
+                    hasGuests={hasGuests}
+                    guestSessionIds={guestSessionIds}
+                    self={self}
+                    userName={userName}
+                    onRewind={onRewind}
+                    onOpenSession={onOpenSession}
+                  />
+                );
+              })}
+            </PromptReferenceContext>
           </div>
         </div>
       </div>
@@ -515,12 +546,12 @@ export const Timeline = memo(function Timeline({
 
       <TurnRail sessionId={sessionId} turns={turns} scrollerRef={scrollerRef} />
 
-      {canQuote && selectionQuote && (
+      {canQuote && pendingQuote && (
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault()}
-          onClick={attachSelectionQuote}
-          style={{ top: selectionQuote.top, left: selectionQuote.left }}
+          onClick={attachPendingQuote}
+          style={{ top: pendingQuote.top, left: pendingQuote.left }}
           {...styled("quote-pill", styles.quotePill, focus.ring)}
         >
           <AppIcon name="quote" size={13} />

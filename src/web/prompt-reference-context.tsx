@@ -15,6 +15,8 @@ export interface PromptReferenceContextValue {
   canAttach: boolean;
   /** Attach a reference chip to the composer, expand the dock, and focus the prompt. */
   attachReference: (ref: PromptReference) => void;
+  /** Show the floating Quote pill at viewport coordinates `(left, top)` to attach `ref`. */
+  offerReference?: (ref: PromptReference, anchor: { left: number; top: number }) => void;
   /** Scroll the timeline to the referenced diagram element or message and flash it. */
   jumpToReference: (ref: PromptReference) => void;
 }
