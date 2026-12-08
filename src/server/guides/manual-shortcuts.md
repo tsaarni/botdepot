@@ -19,6 +19,7 @@ Shortcuts adapt to the browser platform: `⌘` on macOS, `Ctrl` on Linux and Win
 | Browser Back / Forward | Navigate between previously visited sessions, the Start screen, and Settings |
 | `Esc` | Close the Sessions drawer, File viewer, or popovers; with none of those open and focus outside text fields, stop the running turn |
 | Any printable key (except Space) | Focus the [Composer](#ui:composer) directly when not in a text field or overlay (`Space` still scrolls the timeline) |
+| `⌘V` / `Ctrl+V` | Paste text or attachments into the [Composer](#ui:composer) from anywhere on the page outside text fields |
 
 ## Composer
 

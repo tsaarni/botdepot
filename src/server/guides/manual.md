@@ -33,10 +33,11 @@ Available UI spot IDs:
 | `#ui:brand-button` | The BotDepot home button (returns to the start screen) |
 | `#ui:session-title` | The active session title (click to rename) |
 | `#ui:attention-pill` | The background permission/input attention pill in the top bar |
+| `#ui:team-chat` | The team chat pill (`Team · @name` / `Guest in @name`) in the top bar |
 | `#ui:cost-chip` | The session cost indicator in the top bar |
 | `#ui:context-gauge` | The context window meter in the top bar |
 | `#ui:steps-toggle` | The tool-steps fold/expand toggle in the top bar |
-| `#ui:session-action` | The Quit agent / Delete session button in the top bar |
+| `#ui:session-action` | The `⋯` Session actions menu (Export Markdown, Quit agent / Delete session) in the top bar |
 | `#ui:settings-button` | The Settings gear button in the top bar |
 | `#ui:sessions-drawer` | The foldable Sessions drawer (opens on click) |
 | `#ui:timeline` | The conversation timeline |
