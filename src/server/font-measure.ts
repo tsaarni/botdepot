@@ -1,5 +1,5 @@
 /**
- * Diagram text measurement in Node with the widths a browser's canvas `measureText` gives.
+ * Diagram text measurement in Node with the widths a browser gives the web app's SVG text.
  * It reads the web app's Fontsource stylesheets and picks subset files as a browser does.
  */
 import { readFileSync } from "node:fs";
@@ -7,6 +7,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import * as fontkit from "fontkit";
 import type { FontSpec, Measure } from "../figure/font.ts";
+import type { PlacedGlyph } from "../figure/picture.ts";
 
 /** The stylesheets `src/web/main.tsx` imports. A test checks that the two lists agree. */
 export const fontStylesheets = [
@@ -98,41 +99,63 @@ function measureText(text: string, spec: FontSpec): Width {
 }
 
 /**
- * Text as SVG path data starting at `x` with its central baseline at `y`, shaped as `fontMeasure`
+ * Text as glyphs starting at `x` with its central baseline at `y`, shaped as `fontMeasure`
  * measures it so it is exactly as wide. A character no font file has is drawn as an empty box.
  */
-export function textOutline(text: string, spec: FontSpec, x: number, y: number): string {
+export function textGlyphs(text: string, spec: FontSpec, x: number, y: number): PlacedGlyph[] {
   const primary = faceFor(familyFaces(spec.family), " ");
   const metrics = primary ? instance(primary, spec.weight, spec.size) : undefined;
   const baseline = metrics
     ? y + ((metrics.ascent + metrics.descent) / 2 / metrics.unitsPerEm) * spec.size
     : y + spec.size * 0.35;
+  const size = spec.size;
+  const placed: PlacedGlyph[] = [];
   let pen = x;
-  let d = "";
   for (const run of runsOf(text, spec)) {
     if (!run.face) {
+      const d = `M${outlineNumber(size * 0.1)} ${outlineNumber(-size * 0.7)}h${outlineNumber(size * 0.8)}v${outlineNumber(size * 0.8)}h${outlineNumber(-size * 0.8)}Z`;
       for (const _ of run.text) {
-        const size = spec.size;
-        d += `M${round(pen + size * 0.1)} ${round(baseline - size * 0.7)}h${round(size * 0.8)}v${round(size * 0.8)}h${round(-size * 0.8)}Z`;
+        placed.push({ key: `box|${size}`, d, x: pen, y: baseline });
         pen += uncoveredAdvance * size;
       }
       continue;
     }
-    const font = instance(run.face, spec.weight, spec.size);
-    const scale = spec.size / font.unitsPerEm;
+    const font = instance(run.face, spec.weight, size);
+    const scale = size / font.unitsPerEm;
     const laid = font.layout(run.text, features(spec), script(run.text));
     laid.glyphs.forEach((glyph, i) => {
       const at = laid.positions[i];
       if (!at) return;
-      const path = glyph.path
-        .scale(scale, -scale)
-        .translate(pen + at.xOffset * scale, baseline - at.yOffset * scale);
-      d += path.toSVG();
+      const d = pathData(glyph.path.scale(scale, -scale));
+      if (d)
+        placed.push({
+          key: `${run.face?.file}|${spec.weight}|${size}|${glyph.id}`,
+          d,
+          x: pen + at.xOffset * scale,
+          y: baseline - at.yOffset * scale,
+        });
       pen += at.xAdvance * scale;
     });
   }
-  return d;
+  return placed;
 }
+
+const commandLetters = {
+  moveTo: "M",
+  lineTo: "L",
+  quadraticCurveTo: "Q",
+  bezierCurveTo: "C",
+  closePath: "Z",
+} as const;
+
+/** A glyph's path data with coordinates to a tenth of a pixel; empty for a glyph without ink. */
+function pathData(path: fontkit.Path): string {
+  return path.commands
+    .map(({ command, args }) => commandLetters[command] + args.map(outlineNumber).join(" "))
+    .join("");
+}
+
+const outlineNumber = (value: number) => String(Math.round(value * 10) / 10 || 0);
 
 /**
  * The ascent and descent of a family's text, in em: how far a line reaches above and below its
@@ -144,8 +167,6 @@ export function fontExtent(family: string): { ascent: number; descent: number } 
   const font = fontFile(face.file);
   return { ascent: font.ascent / font.unitsPerEm, descent: -font.descent / font.unitsPerEm };
 }
-
-const round = (value: number) => Math.round(value * 100) / 100;
 
 /**
  * The face that draws a character. A browser checks the faces whose range has the character,
@@ -165,7 +186,7 @@ function faceFor(family: Face[], char: string): Face | undefined {
 const scriptCharacter = /[^\p{Script=Common}\p{Script=Inherited}]/u;
 
 /**
- * Width of a run of text that one face draws, shaped with kerning and default features.
+ * Width of a run of text that one face draws, shaped with kerning and `features`.
  * Runs without letters are shaped as Latin: fontkit would kern them twice in the default script.
  */
 function advance(face: Face, text: string, spec: FontSpec): number {
@@ -175,9 +196,9 @@ function advance(face: Face, text: string, spec: FontSpec): number {
   );
 }
 
-/** The OpenType features a font spec turns on: tabular digits. */
-function features(spec: FontSpec): string[] | undefined {
-  return spec.tabular ? ["tnum"] : undefined;
+/** The OpenType features of a font spec: no ligatures, as the web app sets, and tabular digits. */
+function features(spec: FontSpec): Record<string, boolean> {
+  return { calt: false, liga: false, clig: false, ...(spec.tabular ? { tnum: true } : {}) };
 }
 
 /** The script to shape a run with: its own, or Latin for a run without letters. See `advance`. */

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { CompiledDiagram } from "../diagram/drawing.ts";
 import type { Paint } from "../diagram/paint.ts";
 import { pictureOf } from "../diagram/picture.ts";
-import { fontMeasure, textOutline } from "./font-measure.ts";
+import { fontMeasure, textGlyphs } from "./font-measure.ts";
 import { encodePicture, type PictureFile, type PictureFormat } from "./picture-file.ts";
 import { loadThemes, type PictureTheme, picturePaints } from "./theme-values.ts";
 
@@ -46,6 +46,6 @@ export async function diagramPictureFile(
   width?: number,
 ): Promise<PictureFile> {
   const paint = (await picturePaintsOnce())[theme];
-  const fonts = { measure: fontMeasure().measure, outline: textOutline };
+  const fonts = { measure: fontMeasure().measure, glyphs: textGlyphs };
   return encodePicture(pictureOf(diagram, { ids: false }, fonts, paint), format, width);
 }

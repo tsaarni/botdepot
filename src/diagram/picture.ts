@@ -4,7 +4,13 @@
  */
 
 import type { Measure } from "../figure/font.ts";
-import { legend, legendLayout, type Picture, type PictureFonts } from "../figure/picture.ts";
+import {
+  GlyphWriter,
+  legend,
+  legendLayout,
+  type Picture,
+  type PictureFonts,
+} from "../figure/picture.ts";
 import { type Align, textLine } from "./compile/text.ts";
 import { type CompiledDiagram, stepOnlyElements, type TextLine } from "./drawing.ts";
 import type { Rect } from "./geometry.ts";
@@ -84,16 +90,13 @@ export function pictureOf(
 ): Picture {
   const background = paint.colors.surface;
   if (!diagram.ok) throw new Error("The drawing did not compile, so it has no picture.");
+  const glyphs = new GlyphWriter();
   const text = (line: TextLine, fill: string, halo = false) => {
     const font = { family: line.mono ? m.mono : m.sans, size: line.size, weight: line.weight };
     const words = line.text.replace(/\s+/g, " ").trim();
     const x = line.align === "start" ? line.x : line.x - fonts.measure(words, font) / 2;
-    const d = fonts.outline(words, font, x, line.y);
-    if (!d) return "";
-    const behind = halo
-      ? `<path${attrs({ d, fill: background, stroke: background, "stroke-width": haloWidth, "stroke-linejoin": "round" })}/>`
-      : "";
-    return `${behind}<path${attrs({ d, fill })}/>`;
+    const placed = fonts.glyphs(words, font, x, line.y);
+    return glyphs.text(placed, fill, halo ? { color: background, width: haloWidth } : undefined);
   };
   const write = (node: SvgNode): string => {
     if (isText(node)) return text(node.line, node.fill, node.halo);
@@ -119,6 +122,7 @@ export function pictureOf(
   const height = vb.height + key.height;
   const svg = [
     `<svg xmlns="http://www.w3.org/2000/svg"${attrs({ viewBox: `${n(vb.x)} ${n(vb.y)} ${n(vb.width)} ${n(height)}`, width: vb.width, height })}>`,
+    glyphs.defs(),
     rect({ x: vb.x, y: vb.y, width: vb.width, height }, 0, { fill: background }),
     ...out,
     key.svg,

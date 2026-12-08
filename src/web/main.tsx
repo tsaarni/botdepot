@@ -20,6 +20,7 @@ const page = stylex.create({
     lineHeight: lineHeight.normal,
     fontSynthesis: "none",
     fontOpticalSizing: "auto",
+    fontVariantLigatures: "none",
     textRendering: "optimizeLegibility",
     WebkitFontSmoothing: "antialiased",
     accentColor: theme.accent,
