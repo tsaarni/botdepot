@@ -274,6 +274,22 @@ export function loadSessionArtifacts(sessionId: string): ArtifactEntry[] {
   return [...byId.values()];
 }
 
+/** When a record last changed the visible timeline, or `undefined` for metadata records. */
+function activityTime(rec: SessionLogRecord): number | undefined {
+  switch (rec.type) {
+    case "user_message":
+    case "agent_thought":
+    case "notice":
+      return rec.ts;
+    case "agent_message":
+      return rec.completedAt ?? rec.ts;
+    case "tool_call":
+      return rec.toolCall.completedAt ?? rec.ts;
+    default:
+      return undefined;
+  }
+}
+
 export function replaySessionLog(raw: string): ArchivedSession | null {
   let agentName: string | undefined;
   let features: AgentFeatures | undefined;
@@ -301,9 +317,8 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
     } catch {
       continue;
     }
-    if (typeof rec.ts === "number" && rec.ts > updatedAt) {
-      updatedAt = rec.ts;
-    }
+    const ts = activityTime(rec);
+    if (typeof ts === "number" && ts > updatedAt) updatedAt = ts;
     switch (rec.type) {
       case "session":
         header = rec;

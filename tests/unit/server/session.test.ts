@@ -1324,3 +1324,40 @@ describe("Session steering", () => {
     }),
   );
 });
+
+describe("Session activity time", () => {
+  it(
+    "moves only on visible activity and broadcasts it while the session is idle",
+    withStateDir(async () => {
+      const emitted: ServerToUiMessage[] = [];
+      const session = new Session({
+        id: "a1",
+        cwd: "/tmp",
+        command: "agy",
+        args: [],
+        emit: (msg) => emitted.push(msg),
+      });
+      const { adapter } = countingAdapter();
+      await session.startAdapter(adapter);
+      const agent = agentSide(session);
+      await session.sendPrompt("hi");
+      agent.handleAgentEvent({ type: "agent_message_delta", text: "reply" });
+      await agent.handleTurnState("idle");
+      const afterTurn = session.info().updatedAt;
+      const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+      await tick();
+      agent.handleAgentEvent({ type: "available_commands", commands: [] });
+      agent.handleAgentEvent({ type: "usage", usage: { context: { share: 0.1 } } });
+      agent.handleAgentEvent({ type: "current_mode", modeId: "plan" });
+      session.rename("Renamed");
+      assert.equal(session.info().updatedAt, afterTurn);
+
+      await tick();
+      emitted.length = 0;
+      agent.handleAgentEvent({ type: "notice", severity: "info", message: "Later notice" });
+      const info = emitted.findLast((m) => m.type === "session.info");
+      assert.ok(info?.type === "session.info" && info.session.updatedAt > afterTurn);
+    }),
+  );
+});

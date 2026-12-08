@@ -110,6 +110,12 @@ function nextArtifactRev(prev: ArtifactEntry | undefined): number {
 
 /** How much of the latest prompt the session summary carries. */
 const LAST_PROMPT_CHARS = 280;
+/** Statuses of a turn in progress; leaving one for `idle` ends a turn. */
+const ACTIVE_TURN_STATUSES: ReadonlySet<SessionStatus> = new Set([
+  "running",
+  "waiting_permission",
+  "waiting_input",
+]);
 /** How many of a launched agent's last stderr lines a failure notice shows. */
 const STDERR_NOTICE_LINES = 8;
 
@@ -741,7 +747,7 @@ export class Session {
   /** Keep, persist, and broadcast a successful revision. */
   private storeArtifact(entry: ArtifactEntry): SubmitArtifactResult {
     this.artifacts.set(entry.id, entry);
-    this.updatedAt = entry.updatedAt;
+    this.touch(entry.updatedAt);
     try {
       if (!this.disposed) writeArtifact(this.id, entry);
     } catch {
@@ -876,6 +882,7 @@ export class Session {
           `Failed to initialize ACP session: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
+      this.touch();
       this.setStatus("error");
     }
   }
@@ -1757,8 +1764,7 @@ export class Session {
     }
     this.title = name;
     this.titleByUser = true;
-    this.updatedAt = Date.now();
-    this.logRecord({ type: "session_info", title: name, byUser: true, ts: this.updatedAt });
+    this.logRecord({ type: "session_info", title: name, byUser: true, ts: Date.now() });
     this.emitInfo();
   }
 
@@ -1892,6 +1898,8 @@ export class Session {
       this.emitQueuedPrompts();
       void this.sendPrompt(nextPrompt.text, nextPrompt.attachments, nextPrompt.references);
     } else if (this.status !== "ended" && this.status !== "error") {
+      // Only a turn that ran counts as activity, not startup (`connecting`) or a resume.
+      if (ACTIVE_TURN_STATUSES.has(this.status)) this.touch();
       this.setStatus("idle");
     } else {
       this.emitInfo();
@@ -1972,8 +1980,6 @@ export class Session {
   }
 
   private handleAgentEvent(event: AgentEvent): void {
-    this.updatedAt = Date.now();
-
     switch (event.type) {
       case "agent_message_delta": {
         this.flushActiveThought();
@@ -2091,6 +2097,8 @@ export class Session {
           toolCall: merged,
           timestamp: existing?.timestamp ?? now,
         });
+        // A first update arrives as a new item, which `pushItem` already counted.
+        if (existing) this.touch(now);
         if (isTerminalToolStatus(merged.status)) {
           this.flushToolCall(merged.toolCallId);
         }
@@ -2134,7 +2142,7 @@ export class Session {
       case "session_info": {
         if (!this.titleByUser && !this.guests?.inTeam(this.id)) {
           this.title = this.guests?.uniqueTitle(this.id, event.title) ?? event.title;
-          this.logRecord({ type: "session_info", title: this.title, ts: this.updatedAt });
+          this.logRecord({ type: "session_info", title: this.title, ts: Date.now() });
           this.emitInfo();
         }
         return;
@@ -2208,6 +2216,7 @@ export class Session {
     if (item && item.kind === "agent_message") {
       const completed = { ...item, completedAt: Date.now() };
       this.upsertItem(completed);
+      this.touch(completed.completedAt);
       this.logRecord({
         type: "agent_message",
         id: completed.id,
@@ -2282,6 +2291,7 @@ export class Session {
       const existing = this.items.find((i) => i.id === activeId);
       if (existing && (existing.kind === "agent_message" || existing.kind === "agent_thought")) {
         existing.text += delta;
+        this.touch();
         this.emit({ type: "timeline.delta", sessionId: this.id, itemId: activeId, delta });
         return activeId;
       }
@@ -2347,7 +2357,7 @@ export class Session {
     } else {
       this.items.push(item);
     }
-    this.updatedAt = Date.now();
+    this.touch();
     if (item.kind === "user_message" && !item.fromSession) {
       const history = withPrompt(this.promptHistory, item.text);
       if (history !== this.promptHistory) {
@@ -2370,7 +2380,6 @@ export class Session {
       return;
     }
     this.items[idx] = item;
-    this.updatedAt = Date.now();
     this.emit({ type: "timeline.upsert", sessionId: this.id, item: this.uiItem(item) });
   }
 
@@ -2397,6 +2406,16 @@ export class Session {
       message: item.message,
       ts: item.timestamp,
     });
+  }
+
+  /**
+   * Record visible activity: new or changed timeline content, an artifact, or a turn's end.
+   * Broadcasts the new time at once when the session waits for the user, since no status change
+   * will carry it.
+   */
+  private touch(now = Date.now()): void {
+    this.updatedAt = now;
+    if (!this.turnActive && (this.status === "idle" || this.status === "error")) this.emitInfo();
   }
 
   private emitInfo(): void {
@@ -2431,7 +2450,6 @@ export class Session {
 
   private setStatus(status: SessionStatus): void {
     this.status = status;
-    this.updatedAt = Date.now();
     this.emitInfo();
     if (!this.disposed) this.guests?.noteStatus(this.id, status);
   }

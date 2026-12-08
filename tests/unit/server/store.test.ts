@@ -148,3 +148,17 @@ describe("replaySessionLog prompt history", () => {
     assert.deepEqual(replayed.data.promptHistory, ["First", "Steered", "Rewound"]);
   });
 });
+
+describe("replaySessionLog activity time", () => {
+  it("takes the last timeline change, not later metadata records", () => {
+    const raw = toJsonl([
+      BASE_SESSION,
+      { type: "user_message", id: "u1", text: "Hi", ts: 1100 },
+      { type: "agent_message", id: "a1", text: "Hello", ts: 1200, completedAt: 1300 },
+      { type: "usage", usage: { context: { share: 0.1 } }, ts: 1400 },
+      { type: "config", values: { mode: "plan" }, ts: 1500 },
+      { type: "session_info", title: "Renamed", byUser: true, ts: 1600 },
+    ]);
+    assert.equal(replaySessionLog(raw)?.data.updatedAt, 1300);
+  });
+});
