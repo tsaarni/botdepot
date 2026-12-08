@@ -95,7 +95,7 @@ export function SessionAvatar({
           {...stylex.props(
             styles.dot(Math.max(6, Math.round(size * 0.4)), dot.color),
             dot.hollow && styles.dotHollow,
-            dot.pulse && styles.dotPulse,
+            dot.pulse && (dot.hollow ? styles.dotPulseHollow : styles.dotPulse),
           )}
         />
       )}
@@ -103,8 +103,24 @@ export function SessionAvatar({
   );
 }
 
-const pulse = stylex.keyframes({
-  "50%": { opacity: 0.35 },
+const pulseFill = stylex.keyframes({
+  "0%, 100%": {
+    borderColor: theme.accentStrong,
+    backgroundColor: theme.accentStrong,
+  },
+  "50%": {
+    borderColor: theme.accentBorder,
+    backgroundColor: theme.accentBorder,
+  },
+});
+
+const pulseRing = stylex.keyframes({
+  "0%, 100%": {
+    borderColor: theme.accentStrong,
+  },
+  "50%": {
+    borderColor: theme.accentBorder,
+  },
 });
 
 const styles = stylex.create({
@@ -139,8 +155,15 @@ const styles = stylex.create({
   dotHollow: {
     backgroundColor: `var(--presence-ring, ${theme.canvas})`,
   },
+  // Shift between accent tones instead of fading opacity, so the dot stays opaque over the tile.
   dotPulse: {
-    animationName: { default: pulse, "@media (prefers-reduced-motion: reduce)": "none" },
+    animationName: { default: pulseFill, "@media (prefers-reduced-motion: reduce)": "none" },
+    animationDuration: duration.live,
+    animationTimingFunction: "ease-in-out",
+    animationIterationCount: "infinite",
+  },
+  dotPulseHollow: {
+    animationName: { default: pulseRing, "@media (prefers-reduced-motion: reduce)": "none" },
     animationDuration: duration.live,
     animationTimingFunction: "ease-in-out",
     animationIterationCount: "infinite",
