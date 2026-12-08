@@ -243,6 +243,8 @@ export const Composer = memo(function Composer({
       </>
     ) : null;
 
+  /** Start offset of a bare `./`/`../`/`~/` path whose popup was opened by Tab on ambiguity. */
+  const [pathMenuStart, setPathMenuStart] = useState<number | null>(null);
   const trigger = findTrigger(draft, caret);
   const commandMatches = trigger?.kind === "command" ? matchCommands(commands, trigger.query) : [];
   const inviteMatches =
@@ -264,12 +266,11 @@ export const Composer = memo(function Composer({
           return !q || fuzzyMatch(g.name, q) !== null;
         })
       : [];
-  const mentionListDir = trigger?.kind === "mention" ? mentionDir(trigger.query) : undefined;
+  const isFileTrigger = trigger?.kind === "mention" || trigger?.kind === "path";
+  const mentionListDir = isFileTrigger ? mentionDir(trigger.query) : undefined;
   const entries = useWorkspaceEntries(sessionId, mentionListDir);
   const mention =
-    trigger?.kind === "mention" && mentionListDir !== undefined
-      ? completePath(trigger.query, entries)
-      : null;
+    isFileTrigger && mentionListDir !== undefined ? completePath(trigger.query, entries) : null;
   const recent = useRecentFiles(hostname);
   const mentionQuery = trigger?.kind === "mention" ? trigger.query : "";
   const guestMatches =
@@ -307,7 +308,7 @@ export const Composer = memo(function Composer({
             detail: g.agentName ?? "",
             icon: "bot" as const,
           }))
-      : trigger?.kind === "mention"
+      : isFileTrigger
         ? mentionRows.map((row) =>
             row.kind === "guest"
               ? {
@@ -341,13 +342,14 @@ export const Composer = memo(function Composer({
             detail: command.description,
             tag: command.builtin ? "BotDepot" : undefined,
           }));
-  // A mention starts with no row active, so Tab completes the common prefix as a shell does.
+  // File mentions and bare paths start with no row active, so Tab completes like a shell.
   const menu = useCompletionMenu(
     triggerKey(trigger),
     candidates.length,
-    trigger?.kind === "mention" ? -1 : 0,
+    isFileTrigger ? -1 : 0,
     true,
   );
+  const showMenu = menu.open && (trigger?.kind !== "path" || pathMenuStart === trigger.start);
 
   /** Replace the draft programmatically; the caret goes to its end. */
   function updateDraft(text: string) {
@@ -522,18 +524,21 @@ export const Composer = memo(function Composer({
   }
 
   /**
-   * Complete the mention at `t` with `entry` in full, or with Tab's prefix rule when omitted.
-   * A file ends the mention with a space; a directory keeps it open for its own entries.
+   * Complete the mention or bare path at `t` with `entry` in full, or with Tab's prefix rule when
+   * omitted. A file ends the completion with a space; a directory keeps it open for its entries.
    */
-  function completeMention(t: CompletionTrigger, entry?: PathEntry) {
-    if (!mention) return;
+  function completeMention(t: CompletionTrigger, entry?: PathEntry): boolean {
+    if (!mention) return false;
     const result = entry
       ? { text: `${mention.parent}${entryText(entry)}`, entry }
       : tabCompletion(mention);
-    if (!result) return;
+    if (!result) return false;
     if (result.entry) pickedMentions.current.add(result.text);
     const done = result.entry && !result.entry.isDir ? " " : "";
-    replaceDraft(t.start + 1, t.end, `${result.text}${done}`);
+    const replaceStart = t.kind === "mention" ? t.start + 1 : t.start;
+    replaceDraft(replaceStart, t.end, `${result.text}${done}`);
+    if (done) setPathMenuStart(null);
+    return true;
   }
 
   /** Insert a recent file's mention text; a file ends the mention, a directory keeps it open. */
@@ -575,7 +580,7 @@ export const Composer = memo(function Composer({
 
   function pick(index: number) {
     if (!trigger) return;
-    if (trigger.kind === "mention") completeMentionRow(trigger, index);
+    if (trigger.kind === "mention" || trigger.kind === "path") completeMentionRow(trigger, index);
     else if (trigger.kind === "command_arg") completeCommandArg(trigger, index);
     else pickCommand(commandMatches[index]);
   }
@@ -592,7 +597,7 @@ export const Composer = memo(function Composer({
         menu.move(-1);
         break;
       case "complete":
-        if (trigger.kind === "mention") {
+        if (trigger.kind === "mention" || trigger.kind === "path") {
           completeMentionRow(trigger, chosen);
         } else if (trigger.kind === "command_arg") {
           completeCommandArg(trigger, chosen ?? 0);
@@ -606,6 +611,7 @@ export const Composer = memo(function Composer({
         break;
       case "dismiss":
         e.stopPropagation();
+        setPathMenuStart(null);
         menu.dismiss();
         break;
       default:
@@ -636,15 +642,34 @@ export const Composer = memo(function Composer({
 
   function handleChange(e: ChangeEvent<HTMLTextAreaElement>) {
     const value = e.target.value;
+    const nextCaret = e.target.selectionStart;
     setDraft(value);
     composerDrafts.saveText(sessionId, value);
-    setCaret(e.target.selectionStart);
+    setCaret(nextCaret);
+    if (pathMenuStart !== null) {
+      const next = findTrigger(value, nextCaret);
+      if (next?.kind !== "path" || next.start !== pathMenuStart) setPathMenuStart(null);
+    }
     setHistoryCursor(null);
     syncTextareaHeight(e.target);
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (menu.open && onMenuKeyDown(e)) return;
+    if (showMenu && onMenuKeyDown(e)) return;
+    if (
+      trigger?.kind === "path" &&
+      !showMenu &&
+      completionAction(menuKey(e)) === "complete" &&
+      candidates.length > 0
+    ) {
+      e.preventDefault();
+      const completed =
+        entriesShown.length === 1
+          ? completeMention(trigger, entriesShown[0])
+          : completeMention(trigger);
+      if (!completed) setPathMenuStart(trigger.start);
+      return;
+    }
     if (handleLineEditingKey(e)) return;
     if (e.key === "Enter" && !e.nativeEvent.isComposing) {
       if (e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
@@ -671,16 +696,15 @@ export const Composer = memo(function Composer({
     onHistoryKeyDown(e);
   }
 
-  const menuLabel =
-    trigger?.kind === "mention"
-      ? guestMatches.length > 0
-        ? "Guests & Files"
-        : "Files"
-      : trigger?.kind === "command_arg"
-        ? trigger.command === "invite"
-          ? "Invite session"
-          : "Uninvite guest"
-        : "Commands";
+  const menuLabel = isFileTrigger
+    ? guestMatches.length > 0
+      ? "Guests & Files"
+      : "Files"
+    : trigger?.kind === "command_arg"
+      ? trigger.command === "invite"
+        ? "Invite session"
+        : "Uninvite guest"
+      : "Commands";
   const minimizeButton =
     !compact && onMinimize ? (
       <IconAction
@@ -705,16 +729,15 @@ export const Composer = memo(function Composer({
             dragging && styles.boxDragging,
           )}
         >
-          {menu.open && (
+          {showMenu && (
             <CompletionMenu
               id={menuId}
               label={menuLabel}
               heading={{
                 title: menuLabel,
-                keys:
-                  trigger?.kind === "mention"
-                    ? "Tab complete · Enter insert · Esc close"
-                    : "Tab complete · Enter run · Esc close",
+                keys: isFileTrigger
+                  ? "Tab complete · Enter insert · Esc close"
+                  : "Tab complete · Enter run · Esc close",
               }}
               candidates={candidates}
               activeIndex={menu.active}
@@ -842,12 +865,10 @@ export const Composer = memo(function Composer({
                 aria-label="Prompt"
                 role="combobox"
                 aria-autocomplete="list"
-                aria-expanded={menu.open}
-                aria-controls={menu.open ? menuId : undefined}
+                aria-expanded={showMenu}
+                aria-controls={showMenu ? menuId : undefined}
                 aria-activedescendant={
-                  menu.open && menu.active >= 0
-                    ? completionOptionId(menuId, menu.active)
-                    : undefined
+                  showMenu && menu.active >= 0 ? completionOptionId(menuId, menu.active) : undefined
                 }
                 value={draft}
                 placeholder={sessionPrompt(status)}

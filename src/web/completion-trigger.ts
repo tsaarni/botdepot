@@ -29,6 +29,15 @@ export type CompletionTrigger =
       end: number;
       /** The text between `@` and `end`. */
       query: string;
+    }
+  | {
+      kind: "path";
+      /** Index where `./`, `../`, `~/`, or `/` starts. */
+      start: number;
+      /** Index where the completed text ends: the caret. */
+      end: number;
+      /** The path typed so far, including `./`, `../`, `~/`, or `/`. */
+      query: string;
     };
 
 /**
@@ -37,7 +46,7 @@ export type CompletionTrigger =
  * a mention is `@` and the non-space text before the caret, at the start of the text or after whitespace.
  */
 export function findTrigger(text: string, caret: number): CompletionTrigger | null {
-  const command = /^\/(\S*)$/.exec(text);
+  const command = /^\/([^/\s]*)$/.exec(text);
   if (command && caret === text.length) {
     return { kind: "command", start: 0, end: caret, query: command[1] };
   }
@@ -57,6 +66,11 @@ export function findTrigger(text: string, caret: number): CompletionTrigger | nu
   if (mention && !/^\S/.test(text.slice(caret))) {
     const query = mention[1];
     return { kind: "mention", start: caret - query.length - 1, end: caret, query };
+  }
+  const barePath = /(?:^|\s)((?:\.\.?|~)?\/\S*)$/.exec(before);
+  if (barePath && !/^\S/.test(text.slice(caret))) {
+    const query = barePath[1];
+    return { kind: "path", start: caret - query.length, end: caret, query };
   }
   return null;
 }

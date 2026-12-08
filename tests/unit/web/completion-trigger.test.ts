@@ -15,7 +15,7 @@ describe("findTrigger", () => {
     assert.equal(findTrigger("/re", 1), null);
     assert.equal(findTrigger("/review ", 8), null);
     assert.equal(findTrigger("/review x", 9), null);
-    assert.equal(findTrigger("hello /re", 9), null);
+    assert.equal(findTrigger("hello /re", 9)?.kind, "path");
     assert.equal(findTrigger("", 0), null);
   });
 
@@ -64,6 +64,41 @@ describe("findTrigger", () => {
       query: "@r",
     });
     assert.equal(findTrigger("/invite c3f901a4 reviewer", 25), null);
+  });
+
+  it("finds bare path triggers for ./, ../, ~/, and / while keeping leading /command", () => {
+    assert.deepEqual(findTrigger("see ./src/we", 12), {
+      kind: "path",
+      start: 4,
+      end: 12,
+      query: "./src/we",
+    });
+    assert.deepEqual(findTrigger("../other", 8), {
+      kind: "path",
+      start: 0,
+      end: 8,
+      query: "../other",
+    });
+    assert.deepEqual(findTrigger("check ~/te", 10), {
+      kind: "path",
+      start: 6,
+      end: 10,
+      query: "~/te",
+    });
+    assert.deepEqual(findTrigger("see /etc/ho", 11), {
+      kind: "path",
+      start: 4,
+      end: 11,
+      query: "/etc/ho",
+    });
+    assert.deepEqual(findTrigger("/tmp/load", 9), {
+      kind: "path",
+      start: 0,
+      end: 9,
+      query: "/tmp/load",
+    });
+    assert.equal(findTrigger("https://example.com", 19), null);
+    assert.equal(findTrigger("foo./bar", 8), null);
   });
 });
 
