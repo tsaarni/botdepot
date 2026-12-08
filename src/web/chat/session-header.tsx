@@ -1,10 +1,9 @@
 /** Slim single-line top bar: sessions drawer toggle with signal dot, session metadata, and controls. */
 import * as stylex from "@stylexjs/stylex";
-import { type KeyboardEvent, memo, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, memo, useLayoutEffect, useRef, useState } from "react";
 import type { SessionData, TeamMember, UsageInfo } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
-import { ConfirmPopover, type ConfirmRequest } from "../controls/confirm-popover.tsx";
 import { costLabel } from "../cost-label.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
@@ -23,6 +22,7 @@ import {
 } from "../style/theme.stylex.ts";
 import { LogoMark } from "./logo-mark.tsx";
 import { SessionAvatar } from "./session-avatar.tsx";
+import { SessionMenu } from "./session-menu.tsx";
 import { formatStatus } from "./session-status-icon.tsx";
 import { StepsButton } from "./steps-button.tsx";
 
@@ -300,28 +300,15 @@ export const SessionHeader = memo(function SessionHeader({
         {session?.usage?.cost && <CostChip cost={session.usage.cost} />}
         {session?.usage?.context && <ContextGauge usage={session.usage} />}
         {session && <StepsButton />}
-        {session && live && onTerminate && (
-          <HeaderConfirmButton
-            key={`${session.id}-quit`}
-            icon="terminate"
-            label="Quit agent"
-            title={`Quit ${session.agentName ?? session.command} (keeps transcript)`}
-            prompt={`Quit ${session.agentName ?? session.command}?`}
-            detail="Keeps the transcript, so you can continue later."
-            confirmLabel="Quit"
-            onConfirm={onTerminate}
-          />
-        )}
-        {session && !live && onDelete && (
-          <HeaderConfirmButton
-            key={`${session.id}-delete`}
-            icon="trash"
-            label="Delete session"
-            title="Delete session"
-            prompt={`Delete “${session.title}”?`}
-            detail="Removes its transcript and artifacts. This cannot be undone."
-            confirmLabel="Delete"
-            onConfirm={onDelete}
+        {session && (
+          <SessionMenu
+            key={session.id}
+            sessionId={session.id}
+            sessionTitle={session.title}
+            agentLabel={session.agentName ?? session.command}
+            live={live}
+            onTerminate={onTerminate}
+            onDelete={onDelete}
           />
         )}
         <Button
@@ -339,58 +326,6 @@ export const SessionHeader = memo(function SessionHeader({
     </header>
   );
 });
-
-/** Top-bar icon button that asks in a `ConfirmPopover` (quitting an agent or deleting a stopped session). */
-function HeaderConfirmButton({
-  icon,
-  label,
-  title,
-  prompt,
-  detail,
-  confirmLabel,
-  onConfirm,
-}: {
-  icon: "terminate" | "trash";
-  label: string;
-  title: string;
-  prompt: string;
-  detail: string;
-  confirmLabel: string;
-  onConfirm: () => void;
-}) {
-  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
-  const closeConfirm = useCallback(() => setConfirm(null), []);
-
-  return (
-    <>
-      <Button
-        variant="icon"
-        size="small"
-        data-ui-spot="session-action"
-        aria-label={label}
-        aria-expanded={confirm !== null}
-        title={title}
-        onClick={(ev) =>
-          setConfirm(
-            confirm
-              ? null
-              : {
-                  key: label,
-                  anchor: ev.currentTarget,
-                  title: prompt,
-                  body: detail,
-                  confirmLabel,
-                  onConfirm,
-                },
-          )
-        }
-      >
-        <AppIcon name={icon} size={16} />
-      </Button>
-      {confirm && <ConfirmPopover request={confirm} onClose={closeConfirm} />}
-    </>
-  );
-}
 
 /**
  * The session's team chat at a glance: the guests it invited (`Team · @reviewer`) and the chats it

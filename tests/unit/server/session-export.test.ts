@@ -1,0 +1,217 @@
+/** Unit tests for session Markdown + assets export (`src/server/session-export.ts`). */
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { inflateRawSync } from "node:zlib";
+import type { CompiledDiagram } from "../../../src/diagram/drawing.ts";
+import type { ArtifactEntry, TimelineItem } from "../../../src/protocol/ws-ui.ts";
+import { exportSessionMarkdown, exportSlug } from "../../../src/server/session-export.ts";
+
+function unzipAll(buf: Buffer): Map<string, Buffer> {
+  const out = new Map<string, Buffer>();
+  let offset = 0;
+  while (offset + 4 <= buf.length && buf.readUInt32LE(offset) === 0x04034b50) {
+    const method = buf.readUInt16LE(offset + 8);
+    const compSize = buf.readUInt32LE(offset + 18);
+    const nameLen = buf.readUInt16LE(offset + 26);
+    const extraLen = buf.readUInt16LE(offset + 28);
+    const nameStart = offset + 30;
+    const name = buf.subarray(nameStart, nameStart + nameLen).toString("utf8");
+    const dataStart = nameStart + nameLen + extraLen;
+    const raw = buf.subarray(dataStart, dataStart + compSize);
+    out.set(name, method === 8 ? inflateRawSync(raw) : Buffer.from(raw));
+    offset = dataStart + compSize;
+  }
+  return out;
+}
+
+const fakeDiagram = { ok: true, nodes: [] } as unknown as CompiledDiagram;
+
+describe("exportSlug", () => {
+  it("normalizes titles and falls back when empty", () => {
+    assert.equal(exportSlug("Auth & Login Flow!", "s1"), "auth-login-flow");
+    assert.equal(exportSlug("!!!", "s1"), "s1");
+  });
+});
+
+describe("exportSessionMarkdown", () => {
+  it("returns plain .md when the session has no images or files", async () => {
+    const items: TimelineItem[] = [
+      { kind: "user_message", id: "u1", text: "Explain $x^2$", timestamp: 1000 },
+      { kind: "agent_thought", id: "th1", text: "Thinking...", timestamp: 1100 },
+      {
+        kind: "tool_call",
+        id: "t1",
+        toolCall: { toolCallId: "1", title: "Read file", status: "completed" },
+        timestamp: 1200,
+      },
+      { kind: "agent_message", id: "m1", text: "It squares $x$.", timestamp: 1300 },
+    ];
+
+    const res = await exportSessionMarkdown(
+      {
+        id: "s1",
+        title: "Math question",
+        agentName: "Copilot",
+        command: "copilot",
+        displayCwd: "~/proj",
+        items,
+        getArtifact: () => undefined,
+      },
+      {
+        theme: "light",
+        diagramFormat: "svg",
+        includeSteps: false,
+        now: new Date(2026, 0, 2, 9, 5),
+      },
+    );
+
+    assert.equal(res.filename, "math-question.md");
+    assert.equal(res.contentType, "text/markdown; charset=utf-8");
+    const md = res.data.toString("utf8");
+    assert.match(md, /# Math question/);
+    assert.match(md, /## User\n\nExplain \$x\^2\$/);
+    assert.match(md, /## Copilot\n\nIt squares \$x\$\./);
+    assert.doesNotMatch(md, /Thinking\.\.\./);
+  });
+
+  it("bundles diagrams, steps, artifacts, attachments, excerpts, and preserves fenced code", async () => {
+    const artifacts = new Map<string, ArtifactEntry>([
+      [
+        "flow",
+        {
+          id: "flow",
+          kind: "diagram",
+          rev: 1,
+          caption: "Request flow",
+          compiled: fakeDiagram,
+          diagnostics: [],
+          updatedAt: 1000,
+        },
+      ],
+      [
+        "shot",
+        {
+          id: "shot",
+          kind: "image",
+          rev: 1,
+          caption: "Home screen",
+          file: { name: "home.png", mimeType: "image/png", size: 4 },
+          diagnostics: [],
+          updatedAt: 1000,
+        },
+      ],
+    ]);
+
+    const items: TimelineItem[] = [
+      {
+        kind: "user_message",
+        id: "u1",
+        text: "Check this screenshot",
+        attachments: [{ id: "att1", name: "bug.png", mimeType: "image/png", size: 3 }],
+        timestamp: 1000,
+      },
+      {
+        kind: "tool_call",
+        id: "t1",
+        toolCall: {
+          toolCallId: "1",
+          title: "Run tests",
+          command: "pnpm test",
+          status: "completed",
+        },
+        timestamp: 1100,
+      },
+      {
+        kind: "agent_message",
+        id: "m1",
+        text: [
+          '<Diagram id="flow">',
+          '  <Step focus="a">Client calls API.</Step>',
+          '  <Step focus="b">API queries DB.</Step>',
+          "</Diagram>",
+          "",
+          "![Screen](artifact:shot)",
+          "",
+          '<Excerpt path="src/a.ts" lines="2-3" caption="Core" />',
+          "",
+          "<Columns>",
+          '<Panel label="Before">Old</Panel>',
+          '<Panel label="After">New</Panel>',
+          "</Columns>",
+          "",
+          "```mdx",
+          '<Diagram id="flow" />',
+          "```",
+        ].join("\n"),
+        timestamp: 1200,
+      },
+    ];
+
+    const res = await exportSessionMarkdown(
+      {
+        id: "s1",
+        title: "Debug Flow",
+        agentName: "Claude",
+        command: "claude",
+        displayCwd: "~/app",
+        items,
+        getArtifact: (id) => artifacts.get(id),
+        readArtifactBytes: (_sid, id) => (id === "shot" ? Buffer.from([1, 2, 3, 4]) : null),
+        readAttachmentBytes: (_sid, id) => (id === "att1" ? Buffer.from([9, 8, 7]) : null),
+        fileProvider: {
+          stat: async () => {
+            throw new Error("unused");
+          },
+          readdir: async () => {
+            throw new Error("unused");
+          },
+          write: async () => {
+            throw new Error("unused");
+          },
+          read: async () => ({
+            data: new TextEncoder().encode("line1\nconst x = 1;\nconst y = 2;\nline4\n"),
+            size: 32,
+            truncated: false,
+            resolvedPath: "/app/src/a.ts",
+            displayPath: "src/a.ts",
+            mtimeMs: 1000,
+          }),
+        },
+      },
+      {
+        theme: "dark",
+        diagramFormat: "svg",
+        includeSteps: true,
+        renderDiagram: async (_d, theme, fmt) => ({
+          data: Buffer.from(`<svg data-theme="${theme}" />`),
+          extension: fmt,
+        }),
+      },
+    );
+
+    assert.equal(res.filename, "debug-flow.zip");
+    assert.equal(res.contentType, "application/zip");
+
+    const files = unzipAll(res.data);
+    const md = files.get("debug-flow.md")?.toString("utf8") ?? "";
+    assert.equal(files.get("assets/flow.svg")?.toString("utf8"), '<svg data-theme="dark" />');
+    assert.deepEqual(files.get("assets/shot-home.png"), Buffer.from([1, 2, 3, 4]));
+    assert.deepEqual(files.get("assets/bug.png"), Buffer.from([9, 8, 7]));
+
+    assert.match(md, /!\[bug\.png\]\(assets\/bug\.png\)/);
+    assert.match(md, /<details>\n<summary>Work steps \(1 tool call\)<\/summary>/);
+    assert.match(
+      md,
+      /!\[Request flow\]\(assets\/flow\.svg\)\n\n1\. Client calls API\.\n2\. API queries DB\./,
+    );
+    assert.match(md, /!\[Screen\]\(assets\/shot-home\.png\)/);
+    assert.match(
+      md,
+      /\*\*Core\*\* \(`src\/a\.ts#L2-3`\)\n\n```typescript\nconst x = 1;\nconst y = 2;\n```/,
+    );
+    assert.match(md, /#### Before\n\nOld/);
+    assert.match(md, /#### After\n\nNew/);
+    // Fenced MDX example must remain untouched.
+    assert.match(md, /```mdx\n<Diagram id="flow" \/>\n```/);
+  });
+});

@@ -48,6 +48,7 @@ import { isLoopbackHost, stripHostBrackets } from "./listen.ts";
 import { handleMcpHttpRequest } from "./mcp.ts";
 import { promptTemplate } from "./prompts.ts";
 import { Session } from "./session.ts";
+import { exportSessionMarkdown } from "./session-export.ts";
 import { type ExistingSession, newSessionId } from "./session-id.ts";
 import { sessionName } from "./session-name.ts";
 import { readSettings, writeSettings } from "./settings-file.ts";
@@ -418,6 +419,53 @@ export class Server {
         res.setHeader(name, value);
       }
       res.end(data);
+      return true;
+    }
+
+    const exportMatch = /^\/api\/sessions\/([^/]+)\/export$/.exec(url.pathname);
+    if (exportMatch && method === "GET") {
+      if (!authedAgent && !isAllowedRawBrowserRequest(req, listenHost)) {
+        sendJson(res, 403, { error: "Forbidden" });
+        return true;
+      }
+      const sessionId = decodeURIComponent(exportMatch[1]);
+      const session = this.sessions.get(sessionId);
+      if (!session) {
+        sendJson(res, 404, { error: `Unknown session: ${sessionId}` });
+        return true;
+      }
+      const themeParam = url.searchParams.get("theme") === "dark" ? "dark" : "light";
+      const diagramFormat = url.searchParams.get("diagramFormat") === "png" ? "png" : "svg";
+      const includeSteps = url.searchParams.get("steps") === "1";
+      const data = session.data();
+      try {
+        const exported = await exportSessionMarkdown(
+          {
+            id: data.id,
+            title: data.title,
+            agentName: data.agentName,
+            command: data.command,
+            displayCwd: data.displayCwd,
+            items: data.items,
+            getArtifact: (id, ownerId) =>
+              (ownerId ? this.sessions.get(ownerId)?.getArtifact(id) : undefined) ??
+              session.getArtifact(id),
+            fileProvider: session.getFileProvider(),
+          },
+          { theme: themeParam, diagramFormat, includeSteps },
+        );
+        const safeName = exported.filename.replace(/["\\\r\n]/g, "_");
+        res.statusCode = 200;
+        res.setHeader("content-type", exported.contentType);
+        res.setHeader("x-content-type-options", "nosniff");
+        res.setHeader("cache-control", "no-store");
+        res.setHeader("content-disposition", `attachment; filename="${safeName}"`);
+        res.end(exported.data);
+      } catch (err) {
+        sendJson(res, 500, {
+          error: err instanceof Error ? err.message : "Failed to export session",
+        });
+      }
       return true;
     }
 

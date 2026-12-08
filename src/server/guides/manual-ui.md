@@ -19,7 +19,7 @@ The [top bar](#ui:top-bar) stays single-line across every view (left to right):
 - **[Cost chip](#ui:cost-chip)** (`<Icon name="coins" />`) — shows the session's cost so far in the agent's unit (such as USD or credits) when reported.
 - **[Context gauge](#ui:context-gauge)** (`<Icon name="gauge" />`) — small fill bar and percentage of the context window used; turns warning-colored at ≥80%. Hover for token counts (`used` of `size`).
 - **[Tool steps toggle](#ui:steps-toggle)** — cycles how work steps appear across turns: **folded** (`<Icon name="list-chevrons-up-down" />`) → **steps** (`<Icon name="list-tree" />`, thoughts and narration) → **tool cards** (`<Icon name="list-chevrons-down-up" />`, expanded tool calls). The browser keeps the choice; the Settings page sets the default, and changing it there resets the choice.
-- **[Quit / Delete button](#ui:session-action)** (`<Icon name="power" />` / `<Icon name="trash-2" />`) — ends a live agent (keeping its transcript) or deletes a stopped session, after confirming in a small popover under the button (Esc or a click outside cancels).
+- **[Session actions menu](#ui:session-action)** (`<Icon name="ellipsis" />`) — opens a compact menu for the open session: **Export Markdown…** (downloads `.md` when text-only, or `.zip` with an `assets/` folder for exported SVG/PNG diagrams, submitted files, and prompt attachments, with options for diagram format, theme, and work steps) and **Quit agent…** / **Delete session…** (with in-place confirmation).
 - **[Settings button](#ui:settings-button)** (`<Icon name="settings" />`) — opens the Settings page (`/settings`).
 
 ## Sessions Drawer

@@ -23,7 +23,7 @@ export const UI_SPOTS = {
   "cost-chip": { label: "Cost indicator", fallback: "top-bar" },
   "context-gauge": { label: "Context window gauge", fallback: "top-bar" },
   "steps-toggle": { label: "Tool steps toggle" },
-  "session-action": { label: "Quit / Delete session button", fallback: "top-bar" },
+  "session-action": { label: "Session actions menu", fallback: "top-bar" },
   "settings-button": { label: "Settings button" },
   "sessions-drawer": { label: "Sessions drawer", fallback: "sessions-toggle" },
   timeline: { label: "Conversation timeline" },

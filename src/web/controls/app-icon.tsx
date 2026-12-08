@@ -22,6 +22,7 @@ import Clock from "~icons/lucide/clock";
 import Cost from "~icons/lucide/coins";
 import Copy from "~icons/lucide/copy";
 import Steer from "~icons/lucide/corner-down-right";
+import Download from "~icons/lucide/download";
 import More from "~icons/lucide/ellipsis";
 import External from "~icons/lucide/external-link";
 import File from "~icons/lucide/file";
@@ -100,6 +101,7 @@ const appIcons = {
   dark: Dark,
   done: Done,
   down: Down,
+  download: Download,
   edit: Edit,
   expandAll: ExpandAll,
   external: External,
