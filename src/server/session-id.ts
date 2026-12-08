@@ -1,29 +1,44 @@
-/** `newSessionId`, which picks ids whose avatars differ from those of existing sessions. */
+/** `newSessionId`, which picks ids whose avatars look different from those of existing sessions. */
 import { randomBytes } from "node:crypto";
-import { AVATAR_COUNT, avatarKey } from "../shared/session-avatar.ts";
+import { avatarDistance, type SessionAvatar, sessionAvatar } from "../shared/session-avatar.ts";
 
-/** Random ids drawn at most per call; enough to find a free avatar while most are free. */
-const MAX_DRAWS = 256;
+/** Candidate ids drawn per call. */
+const DRAWS = 256;
+
+/** An existing session as `newSessionId` weighs it. */
+export interface ExistingSession {
+  id: string;
+  /** Ended sessions only break ties, so they do not use up the most distinct avatars. */
+  ended: boolean;
+}
 
 /**
- * A new 8-character hex session id not in `existing`, whose avatar no existing session has.
- * Once every avatar is taken it picks one of the least used among the ids it drew.
+ * A new 8-character hex session id not used by `existing`. Of the ids it draws, it returns the one
+ * whose avatar is farthest from the closest live session's avatar, then from the closest ended one's.
  */
 export function newSessionId(
-  existing: Iterable<string>,
+  existing: Iterable<ExistingSession>,
   draw: () => string = () => randomBytes(4).toString("hex"),
 ): string {
-  const ids = new Set(existing);
-  const uses = new Array<number>(AVATAR_COUNT).fill(0);
-  for (const id of ids) uses[avatarKey(id)]++;
+  const ids = new Set<string>();
+  const live: SessionAvatar[] = [];
+  const ended: SessionAvatar[] = [];
+  for (const s of existing) {
+    ids.add(s.id);
+    (s.ended ? ended : live).push(sessionAvatar(s.id));
+  }
+  const nearest = (avatar: SessionAvatar, others: SessionAvatar[]) =>
+    Math.min(Infinity, ...others.map((o) => avatarDistance(avatar, o)));
 
-  let best: { id: string; uses: number } | undefined;
-  for (let i = 0; i < MAX_DRAWS; i++) {
+  let best: { id: string; live: number; ended: number } | undefined;
+  for (let i = 0; i < DRAWS; i++) {
     const id = draw();
     if (ids.has(id)) continue;
-    const count = uses[avatarKey(id)];
-    if (count === 0) return id;
-    if (!best || count < best.uses) best = { id, uses: count };
+    const avatar = sessionAvatar(id);
+    const score = { id, live: nearest(avatar, live), ended: nearest(avatar, ended) };
+    if (!best || score.live > best.live || (score.live === best.live && score.ended > best.ended)) {
+      best = score;
+    }
   }
   if (best) return best.id;
   for (;;) {

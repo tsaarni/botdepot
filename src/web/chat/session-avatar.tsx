@@ -4,21 +4,31 @@
  */
 import * as stylex from "@stylexjs/stylex";
 import type { SessionStatus } from "../../protocol/ws-ui.ts";
-import { AVATAR_HUES, sessionAvatar } from "../../shared/session-avatar.ts";
+import {
+  AVATAR_CORNER,
+  AVATAR_GLYPHS,
+  AVATAR_HUES,
+  AVATAR_STROKE,
+  type AvatarPath,
+  sessionAvatar,
+} from "../../shared/session-avatar.ts";
 import { duration, theme } from "../style/theme.stylex.ts";
 import { formatStatus } from "./session-status-icon.tsx";
 
-/** Glyphs in a -10..10 box, indexed by `SessionAvatar.shape`. */
-const SHAPES = [
-  <circle key="circle" r="6" />,
-  <path key="diamond" d="M0-7 7 0 0 7-7 0z" />,
-  <path key="triangle" d="M0-7 6.5 5.5h-13z" />,
-  <path key="hexagon" d="M0-7 6-3.5v7L0 7l-6-3.5v-7z" />,
-  <circle key="ring" r="5" fill="none" stroke="currentColor" strokeWidth="2.6" />,
-  <path key="plus" d="M-2-7h4v5h5v4h-5v5h-4v-5h-5v-4h5z" />,
-  <rect key="square" x="-5.5" y="-5.5" width="11" height="11" rx="2" />,
-  <path key="star" d="M0-7 2-2.2h5L3 1l1.4 5.4L0 3.4l-4.4 3-1.4-5.4-4-3.2h5z" />,
-];
+/** One glyph path as SVG: filled paths get a round-join stroke that softens their corners. */
+function GlyphPath({ path }: { path: AvatarPath }) {
+  if (path.paint === "line") {
+    return <path d={path.d} fill="none" strokeWidth={AVATAR_STROKE} strokeLinejoin="round" />;
+  }
+  return (
+    <path
+      d={path.d}
+      fillRule={path.paint === "holes" ? "evenodd" : undefined}
+      strokeWidth={AVATAR_CORNER}
+      strokeLinejoin="round"
+    />
+  );
+}
 
 /** The presence dot for each status: a fill or ring in a color, pulsing while busy. */
 const DOTS: Record<SessionStatus, { color: string; hollow?: true; pulse?: true } | undefined> = {
@@ -51,7 +61,7 @@ export function SessionAvatar({
   status?: SessionStatus;
   unread?: boolean;
 }) {
-  const { shape, hue } = sessionAvatar(sessionId);
+  const { glyph, hue, polarity } = sessionAvatar(sessionId);
   const angle = AVATAR_HUES[hue];
   const tile = (
     <svg
@@ -59,9 +69,17 @@ export function SessionAvatar({
       viewBox="-10 -10 20 20"
       width={size}
       height={size}
-      {...stylex.props(styles.tile, styles.hue(angle), status === "ended" && styles.dimmed)}
+      {...stylex.props(
+        styles.tile,
+        polarity === "solid" ? styles.solid(angle) : styles.tint(angle),
+        status === "ended" && styles.dimmed,
+      )}
     >
-      <g fill="currentColor">{SHAPES[shape]}</g>
+      <g fill="currentColor" stroke="currentColor">
+        {AVATAR_GLYPHS[glyph].paths.map((path) => (
+          <GlyphPath key={path.d} path={path} />
+        ))}
+      </g>
     </svg>
   );
   if (!status) return tile;
@@ -127,9 +145,13 @@ const styles = stylex.create({
     animationTimingFunction: "ease-in-out",
     animationIterationCount: "infinite",
   },
-  // Fixed lightness and chroma per theme, so every hue has the same contrast.
-  hue: (angle: number) => ({
+  // Fixed lightness and chroma per theme and polarity, so every hue has the same contrast.
+  tint: (angle: number) => ({
     color: `light-dark(oklch(0.52 0.11 ${angle}), oklch(0.76 0.08 ${angle}))`,
     backgroundColor: `light-dark(oklch(0.94 0.025 ${angle}), oklch(0.29 0.03 ${angle}))`,
+  }),
+  solid: (angle: number) => ({
+    color: `light-dark(oklch(0.98 0.01 ${angle}), oklch(0.22 0.03 ${angle}))`,
+    backgroundColor: `light-dark(oklch(0.56 0.11 ${angle}), oklch(0.72 0.09 ${angle}))`,
   }),
 });

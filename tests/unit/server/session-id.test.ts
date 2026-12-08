@@ -1,46 +1,76 @@
-/** `newSessionId` and `sessionAvatar`: new sessions get avatars no existing session has. */
+/** `newSessionId` and `sessionAvatar`: new sessions get avatars that look different from live ones. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { newSessionId } from "../../../src/server/session-id.ts";
-import { AVATAR_COUNT, avatarKey, sessionAvatar } from "../../../src/shared/session-avatar.ts";
+import {
+  AVATAR_GLYPHS,
+  AVATAR_MAX_DISTANCE,
+  avatarDistance,
+  sessionAvatar,
+} from "../../../src/shared/session-avatar.ts";
+
+/** Hex ids in order, so tests can find ids with given avatars. */
+const hexIds = (from = 1) =>
+  (function* () {
+    for (let n = from; ; n++) yield n.toString(16).padStart(8, "0");
+  })();
+
+/** The first id whose avatar's distance from `id`'s satisfies `test`. */
+function idAt(id: string, test: (distance: number) => boolean): string {
+  for (const candidate of hexIds()) {
+    if (candidate !== id && test(avatarDistance(sessionAvatar(id), sessionAvatar(candidate))))
+      return candidate;
+  }
+  throw new Error("unreachable");
+}
 
 describe("newSessionId", () => {
-  it("gives each new session an unused avatar until all are taken", () => {
-    const ids: string[] = [];
-    for (let i = 0; i < AVATAR_COUNT; i++) {
-      const id = newSessionId(ids);
-      assert.match(id, /^[0-9a-f]{8}$/);
-      ids.push(id);
-    }
-    assert.equal(new Set(ids.map(avatarKey)).size, AVATAR_COUNT);
-    // Every avatar taken: still a fresh id, with an avatar used once rather than twice.
-    const more = newSessionId(ids);
-    assert.ok(!ids.includes(more));
-    const uses = ids.filter((id) => avatarKey(id) === avatarKey(more)).length;
-    assert.equal(uses, 1);
-  });
-
-  it("never returns an existing id, and stops drawing at the cap when no avatar is free", () => {
-    let draws = 0;
+  it("takes the drawn id farthest from the live sessions' avatars", () => {
+    const live = "00000000";
+    const twin = idAt(live, (d) => d === 0);
+    const far = idAt(live, (d) => d > AVATAR_MAX_DISTANCE * 0.8);
+    const draws = [twin, far, twin];
+    let i = 0;
     assert.equal(
-      newSessionId(["aaaaaaaa"], () => (draws++ < 1000 ? "aaaaaaaa" : "bbbbbbbb")),
-      "bbbbbbbb",
+      newSessionId([{ id: live, ended: false }], () => draws[i++ % draws.length]),
+      far,
     );
-
-    // Ids sharing the avatar of an existing one: none is free, so it settles for one of them.
-    const taken = "00000000";
-    const lookalikes: string[] = [];
-    for (let n = 1; lookalikes.length < 300; n++) {
-      const id = n.toString(16).padStart(8, "0");
-      if (avatarKey(id) === avatarKey(taken)) lookalikes.push(id);
-    }
-    draws = 0;
-    const id = newSessionId([taken], () => lookalikes[draws++]);
-    assert.equal(draws, 256);
-    assert.equal(id, lookalikes[0]);
   });
 
-  it("derives the same avatar from the same id", () => {
+  it("weighs ended sessions only to break ties", () => {
+    const ended = "00000000";
+    const twin = idAt(ended, (d) => d === 0);
+    const other = idAt(ended, (d) => d > 0);
+    let i = 0;
+    const draws = [twin, other];
+    assert.equal(
+      newSessionId([{ id: ended, ended: true }], () => draws[i++ % 2]),
+      other,
+    );
+  });
+
+  it("never returns an existing id", () => {
+    let draws = 0;
+    const id = newSessionId([{ id: "aaaaaaaa", ended: false }], () =>
+      draws++ < 1000 ? "aaaaaaaa" : "bbbbbbbb",
+    );
+    assert.equal(id, "bbbbbbbb");
+    assert.match(newSessionId([]), /^[0-9a-f]{8}$/);
+  });
+});
+
+describe("sessionAvatar", () => {
+  it("derives the same avatar from the same id, within the glyph table", () => {
     assert.deepEqual(sessionAvatar("8a1bbb12"), sessionAvatar("8a1bbb12"));
+    assert.ok(sessionAvatar("8a1bbb12").glyph < AVATAR_GLYPHS.length);
+  });
+
+  it("builds every glyph from closed paths with distinct form and treatment", () => {
+    const keys = AVATAR_GLYPHS.map((g) => `${g.name}/${g.treatment}`);
+    assert.equal(new Set(keys).size, keys.length);
+    for (const g of AVATAR_GLYPHS) {
+      assert.ok(g.paths.length > 0);
+      for (const p of g.paths) assert.match(p.d, /^M[-\d. L]+Z(M[-\d. L]+Z)*$/);
+    }
   });
 });
