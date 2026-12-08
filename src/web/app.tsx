@@ -30,7 +30,7 @@ import {
 import { matchingAgent } from "./matching-agent.ts";
 import { jumpToReferenceInTimeline, PromptReferenceContext } from "./prompt-reference-context.tsx";
 import { mergeReferences } from "./prompt-references.ts";
-import { isSessionUnread, useSeenSessions } from "./seen-sessions.ts";
+import { isSessionUnread, useSeenSessions, waitsForUser } from "./seen-sessions.ts";
 import { forgetSessionViews, updateSessionView, useSessionView } from "./session-views.ts";
 import { styled } from "./style/styled.ts";
 import {
@@ -217,24 +217,24 @@ export function App() {
   );
 
   const attention = useMemo(() => {
-    let permissionCount = 0;
-    let firstPermissionId: string | null = null;
+    let waitingCount = 0;
+    let firstWaitingId: string | null = null;
     let errorCount = 0;
     let unreadCount = 0;
     for (const s of sessions) {
       if (s.id === effectiveSessionId) continue;
-      if (s.status === "waiting_permission" || s.status === "waiting_input") {
-        permissionCount++;
-        if (!firstPermissionId) firstPermissionId = s.id;
+      if (waitsForUser(s.status)) {
+        waitingCount++;
+        if (!firstWaitingId) firstWaitingId = s.id;
       } else if (isSessionUnread(s, effectiveSessionId, seenAt)) {
         if (s.status === "error") errorCount++;
         unreadCount++;
       }
     }
-    return { permissionCount, firstPermissionId, errorCount, unreadCount };
+    return { waitingCount, firstWaitingId, errorCount, unreadCount };
   }, [sessions, effectiveSessionId, seenAt]);
 
-  const badgeCount = attention.permissionCount + attention.unreadCount;
+  const badgeCount = attention.waitingCount + attention.unreadCount;
   const activeTitle = active?.title;
 
   useEffect(() => {
@@ -243,11 +243,7 @@ export function App() {
   }, [activeTitle, badgeCount]);
 
   const activeId = active?.id;
-  const isBusy =
-    !!active &&
-    (active.status === "running" ||
-      active.status === "waiting_permission" ||
-      active.status === "waiting_input");
+  const isBusy = !!active && (active.status === "running" || waitsForUser(active.status));
 
   const openFileTarget = useSessionView(activeId, "openFile");
 

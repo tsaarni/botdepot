@@ -30,8 +30,8 @@ const IS_MAC = typeof navigator !== "undefined" && /mac/i.test(navigator.platfor
 const DRAWER_SHORTCUT = IS_MAC ? "⌘B" : "Ctrl+B";
 
 export interface SessionAttention {
-  permissionCount: number;
-  firstPermissionId: string | null;
+  waitingCount: number;
+  firstWaitingId: string | null;
   errorCount: number;
   unreadCount: number;
 }
@@ -78,7 +78,7 @@ function menuTooltip(
 ): string {
   if (drawerOpen) return "Close sessions";
   const parts: string[] = [];
-  if (attention.permissionCount > 0) parts.push(`${attention.permissionCount} needs permission`);
+  if (attention.waitingCount > 0) parts.push(`${attention.waitingCount} waiting for you`);
   if (attention.unreadCount > 0) parts.push(`${attention.unreadCount} unread`);
   if (parts.length > 0) return `Sessions · ${parts.join(", ")}`;
   return `Sessions (${sessionCount})`;
@@ -182,8 +182,9 @@ export const SessionHeader = memo(function SessionHeader({
   onDelete,
 }: SessionHeaderProps) {
   const live = Boolean(session && session.status !== "ended" && session.status !== "error");
+  const { firstWaitingId } = attention;
   const dotTone =
-    !drawerOpen && attention.permissionCount > 0
+    !drawerOpen && attention.waitingCount > 0
       ? "warning"
       : !drawerOpen && attention.errorCount > 0
         ? "error"
@@ -284,20 +285,16 @@ export const SessionHeader = memo(function SessionHeader({
       </div>
 
       <div {...stylex.props(styles.end)}>
-        {attention.permissionCount > 0 && attention.firstPermissionId && (
+        {firstWaitingId && (
           <button
             type="button"
             data-ui-spot="attention-pill"
-            onClick={() => {
-              if (attention.firstPermissionId) onJumpToSession(attention.firstPermissionId);
-            }}
-            title="Jump to session waiting for permission"
+            onClick={() => onJumpToSession(firstWaitingId)}
+            title="Jump to the first session waiting for permission or input"
             {...styled("attention-pill", styles.attnPill, focus.ring)}
           >
             <AppIcon name="permission" size={12} />
-            <span {...stylex.props(styles.wideOnly)}>
-              {attention.permissionCount} needs permission
-            </span>
+            <span {...stylex.props(styles.wideOnly)}>{attention.waitingCount} waiting for you</span>
           </button>
         )}
         {session?.usage?.cost && <CostChip cost={session.usage.cost} />}

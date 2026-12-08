@@ -6,7 +6,12 @@ import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { ConfirmPopover, type ConfirmRequest } from "../controls/confirm-popover.tsx";
 import { IconAction } from "../controls/icon-action.tsx";
-import { formatShortRelative, isSessionUnread, type SeenMap } from "../seen-sessions.ts";
+import {
+  formatShortRelative,
+  isSessionUnread,
+  type SeenMap,
+  waitsForUser,
+} from "../seen-sessions.ts";
 import {
   type DrawerSort,
   groupSessionsByDirectory,
@@ -73,11 +78,6 @@ const drawerCollapsed = createStoredValue<string[]>(
   (raw) => (Array.isArray(raw) ? raw.filter((k): k is string => typeof k === "string") : []),
   (keys) => keys.length === 0,
 );
-
-/** Whether a session waits for the user, so it stays visible inside a collapsed group. */
-function needsUser(session: SessionInfo): boolean {
-  return session.status === "waiting_permission" || session.status === "waiting_input";
-}
 
 /** The confirmation for deleting a group, naming how many sessions are still live. */
 function deleteGroupPrompt(
@@ -405,8 +405,8 @@ export const Sidebar = memo(function Sidebar({
           groups.map((group) => {
             const isCollapsed = collapsed.has(group.key);
             // A collapsed group still shows the sessions that wait for the user.
-            const pinned = group.sessions.filter(needsUser);
-            const folded = group.sessions.filter((s) => !needsUser(s));
+            const pinned = group.sessions.filter((s) => waitsForUser(s.status));
+            const folded = group.sessions.filter((s) => !waitsForUser(s.status));
             const groupActions =
               hoveredGroup === group.key || confirm?.key === `group:${group.key}`;
             return (

@@ -67,6 +67,7 @@ import {
   sentMentions,
   useRecentFiles,
 } from "../recent-files.ts";
+import { waitsForUser } from "../seen-sessions.ts";
 import { sessionPrompt } from "../session-prompt.ts";
 import { completeCommand, matchCommands, pendingInputHint } from "../slash-commands.ts";
 import { focus } from "../style/focus.ts";
@@ -212,7 +213,7 @@ export const Composer = memo(function Composer({
     syncTextareaHeight(inputRef.current);
   }, [compact]);
 
-  const waitingForUser = status === "waiting_permission" || status === "waiting_input";
+  const waitingForUser = waitsForUser(status);
   const isBusy = status === "running" || waitingForUser;
   const canAttach = acceptedAttachmentTypes.length > 0;
   const offerSteer = canSteer && isBusy;
