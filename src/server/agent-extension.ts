@@ -94,6 +94,8 @@ export interface AgentHooks {
    * reply block ends: before other turn content (thoughts, tool calls) and when the turn ends.
    */
   endAgentMessage?(acpSessionId: string): AgentEvent[];
+  /** Called once when a prompt turn finishes so the extension can reset per-turn state. */
+  endTurn?(acpSessionId: string): void;
   /** Fields read from a `tool_call` or `tool_call_update`, such as its `_meta` or `rawInput`. */
   toolCall?(update: ToolCallUpdateFields): Partial<ToolCallState>;
   /** Fields read from a `session/request_permission` request. */

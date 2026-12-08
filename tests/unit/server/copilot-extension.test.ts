@@ -52,4 +52,68 @@ describe("copilotExtension", () => {
       undefined,
     );
   });
+
+  it("hides autopilot `Task completion` and its summary when the turn already replied", () => {
+    const h = copilotExtension.open(initResponse, conn);
+    const tc = (toolCallId: string, title: string, kind: "other" | "execute" = "other") =>
+      ({
+        sessionUpdate: "tool_call",
+        toolCallId,
+        title,
+        kind,
+        status: "pending",
+      }) as acp.SessionUpdate;
+    const tcu = (toolCallId: string, status: "in_progress" | "completed" = "completed") =>
+      ({
+        sessionUpdate: "tool_call_update",
+        toolCallId,
+        status,
+      }) as acp.SessionUpdate;
+
+    // Reply (with diagram), optional trailing thought, then Task completion + echoed summary.
+    assert.equal(
+      h.sessionUpdate?.("s1", chunk('Here it is.\n\n<Diagram id="x" />', "m1")),
+      undefined,
+    );
+    assert.equal(
+      h.sessionUpdate?.("s1", {
+        sessionUpdate: "agent_thought_chunk",
+        content: { type: "text", text: "Calling task_complete." },
+      } as acp.SessionUpdate),
+      undefined,
+    );
+    assert.deepEqual(h.sessionUpdate?.("s1", tc("tc1", "Task completion")), []);
+    assert.deepEqual(h.sessionUpdate?.("s1", tcu("tc1", "completed")), []);
+    assert.deepEqual(h.sessionUpdate?.("s1", chunk("Summary of diagram.", "m2")), []);
+
+    // Next turn resets cleanly so a direct reply passes through.
+    h.endTurn?.("s1");
+    assert.equal(h.sessionUpdate?.("s1", chunk("Next turn reply.", "m3")), undefined);
+  });
+
+  it("keeps the post-`Task completion` summary when no reply preceded it", () => {
+    const h = copilotExtension.open(initResponse, conn);
+    const tc = (toolCallId: string, title: string, kind: "other" | "execute" = "other") =>
+      ({
+        sessionUpdate: "tool_call",
+        toolCallId,
+        title,
+        kind,
+        status: "pending",
+      }) as acp.SessionUpdate;
+    const tcu = (toolCallId: string) =>
+      ({
+        sessionUpdate: "tool_call_update",
+        toolCallId,
+        status: "completed",
+      }) as acp.SessionUpdate;
+
+    // Earlier narration before a real tool call does not count as the turn's final reply.
+    assert.equal(h.sessionUpdate?.("s1", chunk("Running tests...", "m1")), undefined);
+    assert.equal(h.sessionUpdate?.("s1", tc("sh1", "npm test", "execute")), undefined);
+    assert.equal(h.sessionUpdate?.("s1", tcu("sh1")), undefined);
+    assert.deepEqual(h.sessionUpdate?.("s1", tc("tc1", "Task completion")), []);
+    assert.deepEqual(h.sessionUpdate?.("s1", tcu("tc1")), []);
+    assert.equal(h.sessionUpdate?.("s1", chunk("All tests pass.", "m2")), undefined);
+  });
 });

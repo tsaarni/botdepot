@@ -109,6 +109,35 @@ describe("groupTimelineIntoTurns", () => {
     assert.equal(turns[0]?.stats.thoughtCount, 1);
   });
 
+  it("promotes a settled reply followed only by a trailing thought", () => {
+    const items: TimelineItem[] = [
+      { kind: "user_message", id: "u1", text: "Draw it", timestamp: 1000 },
+      { kind: "agent_message", id: "m1", text: '<Diagram id="flow" />', timestamp: 1100 },
+      { kind: "agent_thought", id: "th1", text: "Calling task_complete.", timestamp: 1200 },
+    ];
+    const settled = groupTimelineIntoTurns(items, false, "s1");
+    assert.equal(settled[0]?.finalMessage?.id, "m1");
+    assert.deepEqual(
+      settled[0]?.steps.map((s) => s.id),
+      ["th1"],
+    );
+
+    // An earlier message before a tool call stays folded when only a thought follows the tool.
+    const withTool: TimelineItem[] = [
+      { kind: "user_message", id: "u2", text: "Run it", timestamp: 2000 },
+      { kind: "agent_message", id: "m2", text: "Running...", timestamp: 2100 },
+      {
+        kind: "tool_call",
+        id: "t1",
+        toolCall: { toolCallId: "1", title: "bash", status: "completed" },
+        timestamp: 2200,
+      },
+      { kind: "agent_thought", id: "th2", text: "Done.", timestamp: 2300 },
+    ];
+    const settledTool = groupTimelineIntoTurns(withTool, false, "s1");
+    assert.equal(settledTool[0]?.finalMessage, undefined);
+  });
+
   it("keeps a trailing message in steps while a multi-step turn is still active", () => {
     const items: TimelineItem[] = [
       { kind: "user_message", id: "u1", text: "Fix it", timestamp: 1000 },

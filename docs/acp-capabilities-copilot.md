@@ -19,7 +19,7 @@ What GitHub Copilot CLI's ACP server supports, for BotDepot as an ACP client. La
 | Steering | A second `session/prompt` during a turn **aborts and restarts** the turn with both prompts. Already streamed text stays; the restarted turn streams a full new answer. No steering extension method |
 | Usage | `usage_update {used, size}` before each model call; `PromptResponse.usage` with token counts, cumulative over the process's session. No cost |
 | Plans | `plan` updates when the agent records todos (seen in plan mode, through BotDepot: "Plan 0/2"). Plan mode also writes `plan.md` under `~/.copilot/session-state/<id>/` with the edit tool and reports its path as an `Info:` chunk |
-| Modes | `…/session-modes#agent`, `#plan`, `#autopilot` (full URL ids); `session/set_mode` and the `mode` config option both work |
+| Modes | `…/session-modes#agent`, `#plan`, `#autopilot` (full URL ids); `session/set_mode` and the `mode` config option both work. In `#autopilot`, Copilot ends turns with a `Task completion` tool call and an echoed summary chunk |
 | Config options | `mode`, `model` (30 models, `_meta.copilotUsage` multipliers), `reasoning_effort` (category `thought_level`, only for models that support it), `allow_all` (category `permissions`: `off`, `auto`, `on`), `contextTier` for eligible models [D] |
 | Permissions | `allow_once`, `allow_always` (only when session-wide approval is allowed [D]), `reject_once` |
 | Elicitation | `elicitation/create` form mode for `ask_user`, only when the client advertises `elicitation.form` [D]. No URL mode |
@@ -67,6 +67,14 @@ Order: `session_info_update` (title = prompt text) → `usage_update` → `agent
 
 - `/context`, `/usage`, and `/rename` answer at once without a model call. Each output is one `agent_message_chunk` without `messageId` and without an `Info: ` prefix, often multi-line (`/context` draws a text chart). `/rename Probe five` also sends `session_info_update {title: "Probe five"}`.
 - An MCP tool from a stdio server named `botdepot`: the `tool_call` has `title: "botdepot-get_guide"`, `kind: "read"`, `rawInput` = the tool arguments. The permission request has `title: "get_guide"`, `kind: "other"`, the same `rawInput`, and no server name, with the usual three options.
+
+### Autopilot mode (`Task completion`)
+
+Observed through BotDepot on 2026-12-08 (`copilot` 1.0.122):
+
+- In `…/session-modes#autopilot`, Copilot keeps the model in an autonomous loop until it calls an internal `task_complete` tool.
+- Over ACP, that call arrives as `tool_call` with `title: "Task completion"`, `kind: "other"`, and no `rawInput`, completes within a few milliseconds, and is followed by an `agent_message_chunk` echoing `task_complete`'s `summary` argument.
+- When the model already wrote its full reply (such as MDX with `<Diagram />`) before calling `task_complete`, the `Task completion` tool call would split the turn and fold the real reply away behind the terse summary. BotDepot's Copilot extension hides `Task completion` calls and suppresses the echoed summary when the turn already produced a reply after the last real tool call (keeping the summary when no earlier reply exists).
 
 ### Steering (second prompt during a turn)
 

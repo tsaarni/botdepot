@@ -757,6 +757,7 @@ class AcpV1Adapter implements AgentAdapter {
       for (const event of this.hooks.endAgentMessage?.(sessionId) ?? []) {
         this.callbacks.onEvent(event);
       }
+      this.hooks.endTurn?.(sessionId);
       this.callbacks.onTurnState("idle");
     }
   }

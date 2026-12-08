@@ -514,13 +514,32 @@ export function groupTimelineIntoTurns(
     }
 
     let finalMessage: Extract<TimelineItem, { kind: "agent_message" }> | undefined;
+    let finalIndex = -1;
     const last = nonNotices[nonNotices.length - 1];
     const hasEarlierSteps = nonNotices.length > 1;
-    if (last && last.kind === "agent_message" && !(isActive && hasEarlierSteps)) {
-      finalMessage = last;
+    if (isActive) {
+      if (last && last.kind === "agent_message" && !hasEarlierSteps) {
+        finalMessage = last;
+        finalIndex = nonNotices.length - 1;
+      }
+    } else {
+      // A settled turn may end with a trailing thought after the reply (e.g. Copilot before
+      // `task_complete`); promote that reply as long as no tool call followed it.
+      for (let i = nonNotices.length - 1; i >= 0; i--) {
+        const item = nonNotices[i];
+        if (item.kind === "agent_thought") continue;
+        if (item.kind === "agent_message") {
+          finalMessage = item;
+          finalIndex = i;
+        }
+        break;
+      }
     }
 
-    const steps = finalMessage ? nonNotices.slice(0, -1) : nonNotices;
+    const steps =
+      finalIndex >= 0
+        ? [...nonNotices.slice(0, finalIndex), ...nonNotices.slice(finalIndex + 1)]
+        : nonNotices;
 
     let toolCount = 0;
     let failedToolCount = 0;
