@@ -1,0 +1,227 @@
+# Timeline JSONL
+
+Each BotDepot session stores its timeline and metadata as an append-only JSON Lines file (`session.jsonl`). Readers fold the file from first line to last to reconstruct the timeline and the state needed to continue or fork the conversation.
+
+The record schemas align with the [Agent Client Protocol (ACP)](https://agentclientprotocol.com/) where ACP defines a concept (messages, thoughts, tool calls, diffs, content blocks, usage, cursors, session ids). This document references ACP for those shared objects and specifies what BotDepot adds, narrows, or folds when reading a log.
+
+## Storage layout and framing
+
+Session state lives under the BotDepot state directory, resolved in order:
+
+1. `$BOTDEPOT_STATE_DIR`
+2. `$XDG_STATE_HOME/botdepot`
+3. `~/.local/state/botdepot`
+
+Each session has its own directory:
+
+```text
+<state-dir>/sessions/<session-id>/
+  session.jsonl          Append-only timeline and metadata log
+  attachments/<id>       Raw bytes for prompt attachments (<uuid>.<ext>)
+  artifacts/<id>.json    Artifact metadata (diagrams and submitted files)
+  artifacts/<id>.data    Raw bytes for file artifacts
+```
+
+`session.jsonl` is UTF-8 text with one JSON object per line, terminated by `\n`. Empty lines and lines that fail JSON parsing are skipped so a truncated trailing line after a crash does not invalidate the file.
+
+## Common fields and ACP references
+
+Every record in `session.jsonl` has:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `type` | string | Record discriminator. |
+| `ts` | number | Unix epoch timestamp in milliseconds. |
+
+Timeline item records (`user_message`, `agent_thought`, `agent_message`, `tool_call`, `notice`) also carry:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | string | Stable item identifier within the session. UUID for messages, thoughts, and notices; `tool:<toolCallId>` for tool calls. |
+
+ACP concepts referenced by this format:
+
+| BotDepot record / field | ACP reference | Notes |
+|---|---|---|
+| `agent_thought` | `session/update` (`agent_thought_chunk`) | Concatenated text of a contiguous reasoning block. |
+| `agent_message` | `session/update` (`agent_message_chunk`) | Concatenated Markdown/MDX text of a contiguous reply block. |
+| `tool_call.toolCall` | `session/update` (`tool_call`, `tool_call_update`) | `toolCallId`, `title`, `kind`, `status`, `rawInput`, `rawOutput`, `content`, and `locations` follow ACP tool call objects. BotDepot additions are listed under [Tool call object](#tool-call-object). |
+| `usage.usage` | `session/update` (`usage_update`) | Normalized to a `0..1` context `share` plus optional `used`, `size`, and `cost`. |
+| `session_info.title` | `session/update` (`session_info_update`) | Also written on user renames with `byUser: true`. |
+| `acp_session.acpSessionId` | `session/new`, `session/resume`, `session/load`, `session/fork` | The agent's ACP session id used to reopen or fork the conversation. |
+| `rewind_point.point` | `session/update` (`cursor_update`) and `session/fork` | Object with `acpSessionId` and `cursorId` (an ACP cursor id or an extension-specific fork point id). |
+| `agent.features` | `initialize` (`agentCapabilities`) | Flattened boolean flags and accepted attachment MIME types derived from ACP capabilities and agent extensions. |
+
+## Record types
+
+### Session metadata and lifecycle
+
+| `type` | Required fields | Optional fields | Meaning |
+|---|---|---|---|
+| `session` | `id`, `cwd`, `command`, `args`, `ts` | `title`, `hostId`, `hostname`, `os`, `homeDir`, `hostCommand`, `hostArgs`, `copiedFrom` | Session header. `args` and `hostArgs` are arrays of strings; `os` is `"linux"` or `"macos"`; `copiedFrom` is an object with `sessionId` and `title`; other fields are strings. `title`, when present, is an explicit user title (`--title` or copy title). `hostCommand` and `hostArgs` record the wrapper command when attached remotely. |
+| `agent` | `agentName`, `ts` | `features` | Records the connected agent's display name and capability flags (see [Agent features](#agent-features)). |
+| `session_info` | `title`, `ts` | `byUser` | Updates the session title. With `byUser: true`, the user set the title (via rename or `--title` on continue), so later agent titles no longer replace it. |
+| `acp_session` | `acpSessionId`, `ts` | | Records the active ACP session id (initial attach, `/clear`, or rewind). |
+| `fork_source` | `source`, `ts` | | Present on copied sessions to name the fork target for the copy's first agent (see [Fork and rewind points](#fork-and-rewind-points)). |
+| `config` | `values`, `ts` | | Selected config option values (JSON object mapping ACP config option id to string value). |
+| `usage` | `usage`, `ts` | | Context window and cost snapshot (see [Usage object](#usage-object)). |
+
+### Timeline items
+
+| `type` | Required fields | Optional fields | Meaning |
+|---|---|---|---|
+| `user_message` | `id`, `text`, `ts` | `attachments`, `references`, `steered`, `steerNote`, `toGuests`, `fromSession` | A prompt sent by the user or relayed from a host session in a [team chat](team-chat-protocol.md). `steered` marks a prompt injected into an already-running turn (`"pending"`, `"delivered"`, or `"dropped"`); `steerNote` is the agent's note on how it handled that prompt; `toGuests` lists addressed guest `@name` values without `@`. See [Attachments, references, and team metadata](#attachments-references-and-team-metadata). |
+| `agent_thought` | `id`, `text`, `ts` | | A reasoning block from the agent. |
+| `agent_message` | `id`, `text`, `ts` | `completedAt`, `from` | A Markdown/MDX reply block or a post relayed from a guest session in a [team chat](team-chat-protocol.md). `completedAt` is Unix ms when streaming ended; `from` identifies the sending session. |
+| `tool_call` | `id`, `toolCall`, `ts` | | A tool call (`id` is `tool:<toolCallId>`) with its merged tool call object. |
+| `notice` | `id`, `severity`, `message`, `ts` | | A BotDepot or agent status notice outside conversation turns. `severity` is `"info"`, `"warning"`, or `"error"`. |
+
+### History and rewind mutations
+
+| `type` | Required fields | Optional fields | Meaning |
+|---|---|---|---|
+| `rewind_point` | `itemId`, `point`, `ts` | | Attaches a fork point just before the `user_message` with `itemId`. |
+| `rewind` | `itemId`, `ts` | | Truncates the timeline at the `user_message` with `itemId`. |
+| `compact` | `ts` | | Marks that the agent compacted its conversation history into a summary. |
+| `clear` | `ts` | | Marks that `/clear` started a fresh conversation. |
+
+### Team chat membership
+
+See [Team Chat over User Turns](team-chat-protocol.md) for the host and guest session model.
+
+| `type` | Required fields | Optional fields | Meaning |
+|---|---|---|---|
+| `guest_invite` | `guestSessionId`, `ts` | | Logged on the host session when `guestSessionId` joins its team chat. |
+| `guest_uninvite` | `guestSessionId`, `ts` | | Logged on the host session when `guestSessionId` leaves or is deleted. |
+
+## Nested objects
+
+### Agent features
+
+The `features` object on `agent` records:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `canSteer` | boolean | Agent accepts messages into a running turn. |
+| `canRestore` | boolean | Agent supports ACP `session/resume` or `session/load`. |
+| `canFork` | boolean | Agent supports ACP `session/fork`. |
+| `canCompact` | boolean | Agent supports `/compact` via extension. |
+| `acceptedAttachmentTypes` | array of string | MIME types accepted as prompt attachments. |
+
+### Usage object
+
+The `usage` object on `usage` records:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `context` | object (optional) | Context window usage: `share` (number in `0..1`), plus optional `used` and `size` token counts. |
+| `cost` | object (optional) | Cumulative session cost: `amount` (number) and `unit` (string, such as `"USD"` or `"credits"`). |
+
+### Attachments, references, and team metadata
+
+**`attachments` element** (on `user_message`):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | string | Filename `<uuid>.<ext>` stored under `attachments/<id>`. |
+| `mimeType` | string | One of `image/png`, `image/jpeg`, `image/webp`, `image/gif`, `text/plain`, `text/markdown`, `application/pdf`. |
+| `name` | string | Original filename. |
+| `size` | number | Size in bytes. |
+
+**`references` element** (on `user_message`), either a text quote or a diagram element picked in the UI:
+
+| `kind` | Required fields | Optional fields | Meaning |
+|---|---|---|---|
+| `"quote"` | `text`, `source` | `itemId`, `author`, `fromSessionId`, `wholeReply` | Selected text (or full reply when `wholeReply` is `true`). `source` is `"reply"`, `"prompt"`, `"thought"`, or `"tool"`. `itemId` links back to the source item; `author` and `fromSessionId` identify the sender when quoting across sessions. |
+| `"diagram"` | `diagramId`, `elementId`, `label` | `itemId`, `fromSessionId` | An element inside a diagram artifact (`artifacts/<diagramId>.json`). `label` is the human-readable chip label; `itemId` links to the containing item; `fromSessionId` names the owning guest session when picked from a guest post. |
+
+**`fromSession`** (on `user_message` relayed to a guest session):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `sessionId` | string | Host session id. |
+| `title` | string | Host session title. |
+| `name` | string (optional) | Host session `@name` without the leading `@`. |
+
+**`from`** (on `agent_message`):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `sessionId` | string | Sending session id. |
+| `name` | string | Sending session `@name` with the leading `@`. |
+| `agentName` | string (optional) | Sending agent's display name. |
+| `to` | string (optional) | Cross-session recipient: `"you"`, `"@name"`, or `"you in @name"`. |
+
+### Tool call object
+
+The `toolCall` object on `tool_call` records starts from ACP `ToolCall` (`toolCallId`, `title`, `kind`, `status`, `rawInput`, `rawOutput`, `content`, `locations`) with these BotDepot additions:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `command` | string (optional) | Shell command extracted from `rawInput` (`command`, `CommandLine`, or `cmd`). |
+| `search` | object (optional) | Object with `query` (string) and optional `scope` (glob or path string), extracted by an agent extension for search calls. |
+| `autoApproved` | `true` (optional) | Present when the agent's own reviewer approved the call without asking the user. |
+| `startedAt` | number (optional) | Unix epoch milliseconds when the tool call first appeared. |
+| `completedAt` | number (optional) | Unix epoch milliseconds when the tool call reached a terminal status (`completed`, `failed`, or `cancelled`). |
+
+Two additional rules apply to `toolCall`:
+
+- `content` accepts ACP tool call content items (`diff`, `terminal`, and `content` wrapping `text`, `image`, `audio`, `resource_link`, or `resource`), plus BotDepot's `{ "type": "session", "sessionId": "..." }` item (with optional `sessionId`) for sub-session links.
+- Large `rawOutput` values may be omitted when `content` already carries the tool output.
+
+### Fork and rewind points
+
+**`point`** (on `rewind_point`, and inside `fork_source.source`):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `acpSessionId` | string | ACP session id to fork from. |
+| `cursorId` | string | Cursor or message id where the fork cuts. Required on `rewind_point`; optional in `fork_source.source.point` (when omitted, the whole ACP session is forked). |
+
+**`source`** (on `fork_source`):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `sourceSessionId` | string | BotDepot session id that was copied. |
+| `afterItemId` | string (optional) | Last copied timeline item id; omitted when the copy has no items. |
+| `point` | object | Fork point recorded when the copy was created. |
+
+## Log semantics
+
+Because `session.jsonl` is append-only, later records update or supersede earlier ones. Reading a file folds its records from first line to last without re-running any prompts or tool calls:
+
+- **Session header:** A valid file must contain a `session` record.
+- **Complete snapshots and upserts:** Timeline item records hold complete text and merged tool state (never streaming deltas). A later record with an existing `id` replaces that item in place, keeping its original position and (for `user_message`) its original `ts`.
+- **Last-write-wins metadata:** `agent`, `config`, `usage`, and `acp_session` replace earlier values. The effective title is the last `session_info.title`, else `session.title`, else the last path segment of `cwd`.
+- **History mutations:** `rewind` removes the `user_message` matching `itemId`, every timeline item after it, their rewind points, and `usage`. `clear` removes all earlier timeline items, rewind points, and `usage`. `compact` removes all rewind points while keeping timeline items. `rewind_point` is ignored if `itemId` does not match a present `user_message`.
+- **Fork handoff:** `fork_source` applies only until an `acp_session` record appears.
+- **Steered prompts:** Legacy `steered: true` is equivalent to `steered: "delivered"`. A `user_message` still in `steered: "pending"` at end of file is treated as `"dropped"`.
+- **Team guests:** `guest_invite` adds `guestSessionId` to the session's active guest set and `guest_uninvite` removes it.
+
+## Examples
+
+A short session with one turn, a tool call, usage, and a rewind point:
+
+```jsonl
+{"type":"session","id":"8a1bbb12","cwd":"/home/alice/app","command":"kiro-cli","args":["acp"],"hostname":"workstation","os":"linux","homeDir":"/home/alice","ts":1775600000000}
+{"type":"agent","agentName":"Kiro","features":{"canSteer":true,"canRestore":true,"canFork":true,"canCompact":false,"acceptedAttachmentTypes":["image/png","image/jpeg"]},"ts":1775600000400}
+{"type":"acp_session","acpSessionId":"acp-9f31","ts":1775600000450}
+{"type":"config","values":{"model":"claude-sonnet-4"},"ts":1775600000500}
+{"type":"user_message","id":"0f1c2e3a-0001-4000-8000-000000000001","text":"Check the backoff logic.","ts":1775600001000}
+{"type":"rewind_point","itemId":"0f1c2e3a-0001-4000-8000-000000000001","point":{"acpSessionId":"acp-9f31","cursorId":"cur-1"},"ts":1775600001100}
+{"type":"agent_thought","id":"0f1c2e3a-0001-4000-8000-000000000002","text":"Inspecting retry.ts for backoff reset.","ts":1775600001500}
+{"type":"tool_call","id":"tool:call_1","toolCall":{"toolCallId":"call_1","title":"Read retry.ts","kind":"read","status":"completed","locations":[{"path":"/home/alice/app/src/retry.ts","line":1}],"startedAt":1775600001600,"completedAt":1775600001720},"ts":1775600001600}
+{"type":"agent_message","id":"0f1c2e3a-0001-4000-8000-000000000003","text":"`attempt` is never reset after a successful request.","ts":1775600002000,"completedAt":1775600003200,"from":{"sessionId":"8a1bbb12","name":"@app","agentName":"Kiro"}}
+{"type":"usage","usage":{"context":{"share":0.06,"used":12000,"size":200000},"cost":{"amount":0.012,"unit":"USD"}},"ts":1775600003210}
+{"type":"session_info","title":"Fix backoff reset","ts":1775600003500}
+```
+
+A rewind followed by a team chat guest invite and a guest reply:
+
+```jsonl
+{"type":"acp_session","acpSessionId":"acp-9f32","ts":1775600010000}
+{"type":"rewind","itemId":"0f1c2e3a-0001-4000-8000-000000000001","ts":1775600010050}
+{"type":"guest_invite","guestSessionId":"c4d20019","ts":1775600020000}
+{"type":"user_message","id":"0f1c2e3a-0001-4000-8000-000000000004","text":"@reviewer Check the backoff.","toGuests":["reviewer"],"ts":1775600021000}
+{"type":"agent_message","id":"0f1c2e3a-0001-4000-8000-000000000005","text":"Backoff never resets.","ts":1775600025000,"completedAt":1775600025000,"from":{"sessionId":"c4d20019","name":"@reviewer","agentName":"Claude Code","to":"you"}}
+```
