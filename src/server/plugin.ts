@@ -73,14 +73,13 @@ export function botdepotPlugin(): Plugin {
         backend.setListenHost(boundHost);
         const info = listenerConnectInfo(setup, boundHost, boundPort);
         backend.setConnectInfo(info);
-        const file = writeServerConfig({
+        writeServerConfig({
           url,
           token: setup.token,
           ...(setup.tls ? { fingerprint: setup.tls.fingerprint } : {}),
           pid,
         });
-        for (const line of listenerLogLines(url, info)) viteServer.config.logger.info(`  ${line}`);
-        viteServer.config.logger.info(`  botdepot server.json -> ${file}`);
+        for (const line of listenerLogLines(url, info)) viteServer.config.logger.info(line);
       });
 
       const cleanup = () => {

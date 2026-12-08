@@ -171,14 +171,13 @@ export async function runServe(argv: string[]): Promise<void> {
   backend.setListenHost(boundHost);
   const info = listenerConnectInfo(setup, boundHost, boundPort);
   backend.setConnectInfo(info);
-  const file = writeServerConfig({
+  writeServerConfig({
     url,
     token: setup.token,
     ...(setup.tls ? { fingerprint: setup.tls.fingerprint } : {}),
     pid,
   });
   for (const line of listenerLogLines(url, info)) console.error(line);
-  console.error(`server.json -> ${file}`);
 
   let cleaned = false;
   const cleanup = () => {

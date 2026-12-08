@@ -8,9 +8,9 @@ import { createServer as createHttpsServer } from "node:https";
 import os from "node:os";
 import { formatAuth } from "../protocol/connect.ts";
 import type { ConnectInfo } from "../protocol/ws-ui.ts";
-import { cliCommand } from "../shared/cli-command.ts";
+import { cliCommand, packageVersion } from "../shared/cli-command.ts";
 import { tildePath } from "../shared/host-fs.ts";
-import { serverConfigPath } from "../shared/paths.ts";
+import { configDir, serverConfigPath, stateDir } from "../shared/paths.ts";
 import type { AppConfig } from "./config.ts";
 import {
   formatListenUrl,
@@ -101,17 +101,27 @@ export function listenerConnectInfo(
   };
 }
 
-/** Startup log lines: where the server listens and how remote agents attach. */
+/** Startup log lines: version, listening URL, config/state directories, and remote attach info. */
 export function listenerLogLines(url: string, info: ConnectInfo): string[] {
+  const home = os.homedir();
+  const row = (label: string, value: string) => `  ${`${label}:`.padEnd(9)}${value}`;
   return [
-    `botdepot listening at ${url}`,
+    `BotDepot ${packageVersion}`,
+    row("Listen", url),
+    row("Config", tildePath(configDir(), home)),
+    row("State", tildePath(stateDir(), home)),
     ...(info.loopbackOnly
       ? []
-      : info.urls.map(
-          (u) => `attach with: ${cliCommand} attach --connect ${u} --auth ${info.auth} -- <agent>`,
+      : info.urls.map((u) =>
+          row("Attach", `${cliCommand} attach --connect ${u} --auth ${info.auth} -- <agent>`),
         )),
     ...(info.insecure
-      ? ["warning: plain HTTP on a network address; the token and all traffic are unencrypted"]
+      ? [
+          row(
+            "Warning",
+            "plain HTTP on a network address; the token and all traffic are unencrypted",
+          ),
+        ]
       : []),
   ];
 }
