@@ -607,7 +607,6 @@ test("group chat: /invite, @guest routing, Quote chips, send_message, and /uninv
     ["--title", "Reviewer"],
     ["--set", 'agentInfo.name="mock-reviewer"', "--set", 'agentInfo.title="Reviewer Agent"'],
   );
-  const coderId = coder.url.split("/s/")[1];
   const reviewerId = reviewer.url.split("/s/")[1];
   const serverCfg = JSON.parse(readFileSync(path.join(testConfigDir, "server.json"), "utf8")) as {
     url: string;
@@ -710,7 +709,7 @@ test("group chat: /invite, @guest routing, Quote chips, send_message, and /uninv
 
     // Direct agent-to-agent send_message wakes Coder and records the guest message.
     const toCoder = await callSendMessage(reviewerId, {
-      to: coderId,
+      to: "@coder",
       message: "Direct ping to coder",
     });
     expect(toCoder.isError).toBeUndefined();

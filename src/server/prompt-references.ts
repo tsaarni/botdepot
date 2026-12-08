@@ -1,6 +1,7 @@
 /** Format attached chat quotes and diagram element picks into clear plain-text context for ACP prompts. */
 import type { CompiledDiagram } from "../diagram/drawing.ts";
 import type { ArtifactEntry, PromptReference } from "../protocol/ws-ui.ts";
+import { escapeFrameTags, formatPost } from "../shared/team-frame.ts";
 
 function isCompiledDiagram(value: unknown): value is CompiledDiagram {
   return (
@@ -66,24 +67,6 @@ function formatDiagramReference(
   return `[Referenced diagram: id="${ref.diagramId}"${revPart}, element id="${ref.elementId}" label="${ref.label}"]`;
 }
 
-/** Escape double quotes for an XML-style attribute value. */
-export function escapeXmlAttr(value: string): string {
-  return value.replaceAll('"', "&quot;");
-}
-
-/** Escape literal closing tags inside a message body so they cannot end the wrapper early. */
-export function escapeClosingTag(body: string, tag: string): string {
-  return body.replace(new RegExp(`</${tag}>`, "gi"), (match) => `<\\/${match.slice(2)}`);
-}
-
-/**
- * Wrap a team chat message in `<message from="..." to="...">`. `from` and `to` are `@name` or
- * `user`; `to` may list several names.
- */
-export function formatMessage(from: string, to: string, body: string): string {
-  return `<message from="${escapeXmlAttr(from)}" to="${escapeXmlAttr(to)}">\n${escapeClosingTag(body, "message")}\n</message>`;
-}
-
 function formatQuoteReference(ref: Extract<PromptReference, { kind: "quote" }>): string {
   const quoted = ref.text
     .split("\n")
@@ -93,8 +76,8 @@ function formatQuoteReference(ref: Extract<PromptReference, { kind: "quote" }>):
 }
 
 /**
- * Attach formatted reference headers to `text` for the ACP agent.
- * When `text` starts with a `/slash` command, keep the command on the first line so ACP
+ * Attach formatted reference headers to `text` for the ACP agent. Quotes and diagram labels may
+ * hold agent-written text, so team chat frame tags in them are escaped. When `text` starts with a `/slash` command, keep the command on the first line so ACP
  * slash-command detection still triggers.
  */
 export function formatPromptWithReferences(
@@ -109,7 +92,7 @@ export function formatPromptWithReferences(
       ? formatDiagramReference(ref, artifacts, lookupForeign)
       : formatQuoteReference(ref),
   );
-  const header = blocks.join("\n\n");
+  const header = escapeFrameTags(blocks.join("\n\n"));
   if (!text) return header;
   if (text.startsWith("/")) {
     const nl = text.indexOf("\n");
@@ -122,8 +105,8 @@ export function formatPromptWithReferences(
 }
 
 /**
- * Format a user prompt forwarded from a host session to the guest `to` (`@name`).
- * Attached references appear first, followed by `<message from="user" to="@name">`.
+ * A user prompt forwarded from a host session to the guest `to` (`@name`), as a `botdepot-team-msg`
+ * frame from `user` with its attached references inside.
  */
 export function formatGuestUserPrompt(
   to: string,
@@ -132,7 +115,9 @@ export function formatGuestUserPrompt(
   artifacts: Map<string, ArtifactEntry>,
   lookupForeign?: ForeignArtifactLookup,
 ): string {
-  const refHeader = formatPromptWithReferences("", references, artifacts, lookupForeign);
-  const userBlock = formatMessage("user", to, text);
-  return refHeader ? `${refHeader}\n\n${userBlock}` : userBlock;
+  return formatPost({
+    from: "user",
+    to,
+    body: formatPromptWithReferences(text, references, artifacts, lookupForeign),
+  });
 }

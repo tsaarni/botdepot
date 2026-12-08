@@ -13,7 +13,8 @@ import type {
   TeamMember,
   TimelineItem,
 } from "../protocol/ws-ui.ts";
-import { formatGuestUserPrompt, formatMessage } from "./prompt-references.ts";
+import type { TeamPost } from "../shared/team-frame.ts";
+import { formatGuestUserPrompt } from "./prompt-references.ts";
 import { sentMessageNote } from "./prompts.ts";
 import { sessionName } from "./session-name.ts";
 import { copyAttachment as defaultCopyAttachment, type SessionLogRecord } from "./store.ts";
@@ -50,12 +51,12 @@ export interface GuestHostCallbacks {
   ): void;
   /**
    * Show a guest's note to the user in the host timeline without waking the host agent, and keep
-   * `context` (the note as a `<message ... to="user">`) for the host agent's next prompt.
+   * `post` for the host agent's next prompt.
    */
   deliverGuestNote(
     hostSessionId: string,
     item: Extract<TimelineItem, { kind: "agent_message" }>,
-    context: string,
+    post: TeamPost,
   ): void;
   /** Show a message the sender's agent sent in the sender's own timeline. */
   recordSentMessage(
@@ -217,14 +218,12 @@ export class Guests {
     }
   }
 
-  /** Link `guestId` into `hostId` and log `guest_invite`. */
-  invite(hostId: string, guestId: string): InviteResult {
-    const normalizedId = guestId.trim().replace(/^@/, "");
-    const guest =
-      this.callbacks.getSession(normalizedId) ??
-      [...this.callbacks.listSessions()].find((s) => sessionName(s.title) === normalizedId);
+  /** Link the session named `guestName` (with or without `@`) into `hostId` and log `guest_invite`. */
+  invite(hostId: string, guestName: string): InviteResult {
+    const wanted = guestName.trim().replace(/^@/, "");
+    const guest = [...this.callbacks.listSessions()].find((s) => sessionName(s.title) === wanted);
     if (!guest) {
-      return { ok: false, error: `No session "${normalizedId}". Pick one from the list.` };
+      return { ok: false, error: `No session @${wanted}. Pick one from the list.` };
     }
     if (guest.id === hostId) {
       return { ok: false, error: "A session cannot invite itself." };
@@ -255,12 +254,10 @@ export class Guests {
     return { ok: true, guest };
   }
 
-  /** Remove the guest named `nameOrId` (with or without `@`) from `hostId` and log `guest_uninvite`. */
-  uninvite(hostId: string, nameOrId: string): UninviteResult {
-    const wanted = nameOrId.trim().replace(/^@/, "");
-    const guestId = [...(this.outgoing.get(hostId) ?? [])].find(
-      (id) => id === wanted || this.nameOf(id) === wanted,
-    );
+  /** Remove the guest named `guestName` (with or without `@`) from `hostId` and log `guest_uninvite`. */
+  uninvite(hostId: string, guestName: string): UninviteResult {
+    const wanted = guestName.trim().replace(/^@/, "");
+    const guestId = [...(this.outgoing.get(hostId) ?? [])].find((id) => this.nameOf(id) === wanted);
     if (!guestId) return { ok: false, error: `No guest @${wanted} in this chat.` };
 
     this.removeLink(hostId, guestId);
@@ -338,7 +335,6 @@ export class Guests {
     return [...(this.incoming.get(guestId) ?? [])];
   }
 
-  /** The intro's `{{linked_agents}}`: who `sessionId` is, and each linked agent by name. */
   /** The names (without `@`) of the sessions linked to `sessionId`, its guests first. */
   memberNamesOf(sessionId: string): string[] {
     return this.linkedIds(sessionId).map((id) => this.nameOf(id));
@@ -437,21 +433,26 @@ export class Guests {
   private sendToUser(caller: GuestSessionRef, message: string, requested?: string): ToolResult {
     const hosts = this.hostsOf(caller.id);
     if (hosts.length === 0) {
-      return { isError: true, text: "This session is not a guest in any team chat." };
+      return {
+        isError: true,
+        text:
+          this.guestIdsOf(caller.id).length > 0
+            ? "You host this chat; answer the user in your normal reply."
+            : "This session is not in any team chat.",
+      };
     }
-    const wanted = requested?.replace(/^@/, "");
-    const hostId = wanted
-      ? hosts.find((id) => id === wanted || this.nameOf(id) === wanted)
+    const hostId = requested
+      ? hosts.find((id) => id === requested)
       : hosts.length === 1
         ? hosts[0]
         : undefined;
     if (!hostId) {
-      const names = hosts.map((id) => `@${this.nameOf(id)}`).join(", ");
+      const chats = hosts.map((id) => `${id} (@${this.nameOf(id)})`).join(", ");
       return {
         isError: true,
-        text: wanted
-          ? `@${wanted} has not invited this session. Team chats it is in: ${names}.`
-          : `This session is a guest in several team chats (${names}). Pass session_id to pick one.`,
+        text: requested
+          ? `No team chat with session id "${requested}". Session ids of this session's chats: ${chats}.`
+          : `This session is a guest in several team chats. Pass the session_id of one: ${chats}.`,
       };
     }
     const host = this.callbacks.getSession(hostId);
@@ -469,7 +470,7 @@ export class Guests {
         completedAt: now,
         from: this.from(caller, "you"),
       },
-      formatMessage(sender, "user", message),
+      { from: sender, to: "user", body: message },
     );
     this.recordSent(caller, `you in @${sessionName(host.title)}`, message);
     return {
@@ -480,7 +481,7 @@ export class Guests {
   private sendToAgent(caller: GuestSessionRef, to: string, message: string): ToolResult {
     const wanted = to.replace(/^@/, "");
     const linked = this.linkedIds(caller.id);
-    const targetId = linked.find((id) => id === wanted || this.nameOf(id) === wanted);
+    const targetId = linked.find((id) => this.nameOf(id) === wanted);
     if (!targetId) {
       const names = linked.map((id) => `@${this.nameOf(id)}`).join(", ") || "none";
       return { isError: true, text: `No linked agent @${wanted}. Linked: ${names}.` };

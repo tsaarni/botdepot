@@ -1,12 +1,13 @@
-/** `TeamContext`, team chat messages a session's agent saw in its timeline but was not sent. */
+/** `TeamContext`, team chat posts a session's agent saw in its timeline but was not sent. */
+import { formatPost, type TeamPost } from "../shared/team-frame.ts";
 
 /** Default cap on the characters a `TeamContext` holds. */
 export const DEFAULT_TEAM_CONTEXT_CHARS = 20_000;
 
 /**
- * Formatted `<message ... to="...">` entries waiting for the agent's next prompt: the user's
- * `@guest` prompts and guest notes to the user. Keeps at most `maxChars`, dropping the oldest
- * entries first and counting them in an omitted marker.
+ * Posts waiting for the agent's next prompt as `botdepot-team-msg` frames: the user's `@guest` prompts
+ * and guest notes to the user. Keeps about `maxChars`, dropping the oldest first and counting them
+ * in an omitted comment; a longer post has its body shortened before framing.
  */
 export class TeamContext {
   private entries: Array<{ seq: number; text: string }> = [];
@@ -18,8 +19,10 @@ export class TeamContext {
     this.maxChars = maxChars;
   }
 
-  add(entry: string): void {
-    const text = entry.length > this.maxChars ? `${entry.slice(0, this.maxChars - 1)}…` : entry;
+  add(post: TeamPost): void {
+    const body =
+      post.body.length > this.maxChars ? `${post.body.slice(0, this.maxChars - 1)}…` : post.body;
+    const text = formatPost({ ...post, body });
     this.entries.push({ seq: this.nextSeq++, text });
     let total = this.entries.reduce((sum, e) => sum + e.text.length, 0);
     while (total > this.maxChars && this.entries.length > 1) {
@@ -38,7 +41,7 @@ export class TeamContext {
     const omitted = this.omitted;
     const marker =
       omitted > 0
-        ? [`[${omitted} earlier team chat message${omitted === 1 ? "" : "s"} omitted]`]
+        ? [`<!-- ${omitted} earlier team chat post${omitted === 1 ? "" : "s"} omitted -->`]
         : [];
     return {
       text: [...marker, ...this.entries.map((e) => e.text)].join("\n\n"),

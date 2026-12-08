@@ -38,6 +38,7 @@ import type {
   UsageInfo,
 } from "../protocol/ws-ui.ts";
 import { HostFsError, tildePath } from "../shared/host-fs.ts";
+import { formatMemberPart, formatPost, type TeamPost } from "../shared/team-frame.ts";
 import {
   type AgentAdapter,
   type AgentElicitationPrompt,
@@ -63,8 +64,8 @@ import { diagramPictureFile } from "./picture.ts";
 import { type PictureFile, pictureFormatOf } from "./picture-file.ts";
 import { ProcessAgentTransport, type ProcessExit, type ProcessSpec } from "./process-transport.ts";
 import { withPrompt } from "./prompt-history.ts";
-import { formatMessage, formatPromptWithReferences } from "./prompt-references.ts";
-import { agentInstructions, groupChatIntro, teamMessage } from "./prompts.ts";
+import { formatPromptWithReferences } from "./prompt-references.ts";
+import { agentInstructions, groupChatIntro, memberJoin, teamMessage } from "./prompts.ts";
 import { ResumableAgentTransport } from "./resumable-ws.ts";
 import { sessionName } from "./session-name.ts";
 import {
@@ -287,7 +288,7 @@ export class Session {
   private pendingIncomingPrompts: Array<() => Promise<void>> = [];
   /** Team chat messages this agent was not sent (`@guest` prompts, guest notes), for its next prompt. */
   private teamContext = new TeamContext();
-  /** `@name joined/left the chat` lines for the agent, sent with its next team chat prompt. */
+  /** `botdepot-team-join` and `botdepot-team-part` frames for the agent, sent with its next team chat prompt. */
   private memberChanges: string[] = [];
 
   constructor(init: SessionInit) {
@@ -1046,9 +1047,11 @@ export class Session {
             quotes > 0
               ? `${rest}\n(with ${quotes} attached quote${quotes === 1 ? "" : "s"})`
               : rest;
-          this.teamContext.add(
-            formatMessage("user", names.map((n) => `@${n}`).join(" "), body.trim()),
-          );
+          this.teamContext.add({
+            from: "user",
+            to: names.map((n) => `@${n}`).join(" "),
+            body: body.trim(),
+          });
         }
         return;
       }
@@ -1122,11 +1125,11 @@ export class Session {
   }
 
   /**
-   * Receive a guest's note to the user: shown like `receiveGuestMessage`, and `context` waits for
+   * Receive a guest's note to the user: shown like `receiveGuestMessage`, and `post` waits for
    * this agent's next prompt so it knows what the guest told the user.
    */
-  receiveGuestNote(item: Extract<TimelineItem, { kind: "agent_message" }>, context: string): void {
-    this.teamContext.add(context);
+  receiveGuestNote(item: Extract<TimelineItem, { kind: "agent_message" }>, post: TeamPost): void {
+    this.teamContext.add(post);
     this.receiveGuestMessage(item);
   }
 
@@ -1171,8 +1174,8 @@ export class Session {
       const prefixed = this.prefixTeamChat(
         teamMessage(
           this.config.tools,
+          formatPost({ from: from.name, to: `@${sessionName(this.title)}`, body: message }),
           from.name,
-          formatMessage(from.name, `@${sessionName(this.title)}`, message),
         ),
         true,
       );
@@ -1214,7 +1217,7 @@ export class Session {
       this.forkedAt = undefined;
       this.setStatus("running");
       const prefixed = this.prefixTeamChat(
-        teamMessage(this.config.tools, "user", promptText),
+        teamMessage(this.config.tools, promptText, "user", fromSession.sessionId),
         true,
       );
       prefixed.commit();
@@ -1231,7 +1234,7 @@ export class Session {
     if (!this.guests) return;
     const arg = trimmed.slice("/invite".length).trim().split(/\s+/)[0] ?? "";
     if (!arg) {
-      this.pushNotice("error", "Usage: /invite <session>");
+      this.pushNotice("error", "Usage: /invite <@name>");
       return;
     }
     const res = this.guests.invite(this.id, arg);
@@ -1288,15 +1291,15 @@ export class Session {
     const members = this.guests?.memberNamesOf(this.id) ?? [];
     const intro =
       !this.groupChatIntroSent && members[0] && (withIntro || context)
-        ? groupChatIntro(this.config.tools, sessionName(this.title), members[0])
+        ? groupChatIntro(sessionName(this.title))
         : undefined;
     // The intro names the current members; before it, earlier joins and leaves mean nothing.
     const changes = intro
-      ? members.map((name) => memberLine(name, "joined"))
+      ? members.map((name) => this.memberJoinFrame(name))
       : this.groupChatIntroSent
         ? this.memberChanges.slice()
         : [];
-    const text = [intro, changes.join("\n"), context?.text, promptText]
+    const text = [intro, changes.join("\n\n"), context?.text, promptText]
       .filter(Boolean)
       .join("\n\n");
     return {
@@ -1315,7 +1318,16 @@ export class Session {
 
   /** Tell the agent, with its next team chat prompt, that `@name` joined or left its chat. */
   noteMemberChange(name: string, change: "joined" | "left"): void {
-    if (this.groupChatIntroSent) this.memberChanges.push(memberLine(name, change));
+    if (!this.groupChatIntroSent) return;
+    this.memberChanges.push(
+      change === "joined" ? this.memberJoinFrame(name) : formatMemberPart(name),
+    );
+  }
+
+  /** The join frame for member `name` (without `@`), with the calls that post to it. */
+  private memberJoinFrame(name: string): string {
+    const host = (this.guests?.listHosts(this.id) ?? []).find((m) => m.name === name);
+    return memberJoin(this.config.tools, `@${name}`, host?.sessionId);
   }
 
   private hasPendingInteraction(): boolean {
@@ -2513,8 +2525,4 @@ function isOwnMcpToolCall(req: AgentPermissionPrompt): boolean {
 /** Whether a prompt invokes the slash command `name`, with or without arguments. */
 function isCommand(text: string, name: string): boolean {
   return text === `/${name}` || text.startsWith(`/${name} `) || text.startsWith(`/${name}\n`);
-}
-
-function memberLine(name: string, change: "joined" | "left"): string {
-  return `[@${name} ${change} the chat]`;
 }

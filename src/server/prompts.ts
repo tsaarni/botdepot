@@ -70,24 +70,55 @@ export function checkInstructionsTemplate(template: string): void {
   agentInstructions("cli", template);
 }
 
-/**
- * The team chat introduction an agent gets once per conversation: its own name `self`, and
- * examples addressed to the teammate `peer` (both without `@`).
- */
-export function groupChatIntro(tools: ToolChannel, self: string, peer: string): string {
-  return renderTemplate(promptTemplate("group-chat"), instructionsFlags(tools))
-    .replaceAll("{{self}}", () => self)
-    .replaceAll("{{peer}}", () => peer);
+/** The team chat introduction an agent gets once per conversation, naming it `self` (without `@`). */
+export function groupChatIntro(self: string): string {
+  return promptTemplate("group-chat").replaceAll("{{self}}", () => self);
 }
 
 /**
- * A team chat message that wakes an agent: the `message` envelope (with any reference header),
- * framed by markers and telling the agent to answer `sender` (`user` or `@name`) with `send_message`.
+ * The literal `send_message` call (MCP) or command (CLI) that posts to `to` (`user` or `@name`),
+ * as the end of a sentence. `chatId` (a host's session id) becomes `session_id`, which picks the
+ * chat of a post to `user`.
  */
-export function teamMessage(tools: ToolChannel, sender: string, message: string): string {
-  return renderTemplate(promptTemplate("team-message"), instructionsFlags(tools))
-    .replaceAll("{{sender}}", () => sender)
+function postCommand(tools: ToolChannel, to: string, chatId?: string): string {
+  const session = !chatId
+    ? ""
+    : tools === "mcp"
+      ? `, session_id="${chatId}"`
+      : ` --session_id ${chatId}`;
+  return renderTemplate(promptTemplate("post-command"), instructionsFlags(tools))
+    .replace("{{to}}", () => to)
+    .replace("{{session}}", () => session);
+}
+
+/**
+ * A team chat post that wakes an agent: the `botdepot-team-msg` frame `message`, then a
+ * `botdepot-team-reply` frame with the literal call that answers `to` (`user` or `@name`).
+ * `chatId` is the session id of the host whose chat a reply to `user` goes to.
+ */
+export function teamMessage(
+  tools: ToolChannel,
+  message: string,
+  to: string,
+  chatId?: string,
+): string {
+  return promptTemplate("team-message")
+    .replace("{{recipient}}", () => (to === "user" ? "the user" : to))
+    .replace("{{post}}", () => postCommand(tools, to, chatId))
+    .replace("{{to}}", () => to)
     .replace("{{message}}", () => message);
+}
+
+/**
+ * The `botdepot-team-join` frame for `member` (`@name`), with the literal call that posts to it.
+ * `hostId` is set when `member` is this agent's host: its session id, for the call that posts to
+ * the user in that chat.
+ */
+export function memberJoin(tools: ToolChannel, member: string, hostId?: string): string {
+  return renderTemplate(promptTemplate("team-join"), { host: hostId !== undefined })
+    .replace("{{post_user}}", () => postCommand(tools, "user", hostId))
+    .replace("{{post}}", () => postCommand(tools, member))
+    .replaceAll("{{member}}", () => member);
 }
 
 /** Follows a sent message in the `send_message` result, so the agent does not write it again. */

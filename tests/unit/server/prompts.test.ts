@@ -2,7 +2,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getGuide, listGuides } from "../../../src/server/guides.ts";
-import { agentInstructions, groupChatIntro, renderTemplate } from "../../../src/server/prompts.ts";
+import {
+  agentInstructions,
+  groupChatIntro,
+  memberJoin,
+  renderTemplate,
+  teamMessage,
+} from "../../../src/server/prompts.ts";
 
 test("a template keeps the blocks whose flag is set and rejects stray or unknown markers", () => {
   const template = "a\n{{#x}}\nb\n{{/x}}\n{{#y}}\nc\n{{/y}}\nd";
@@ -45,16 +51,36 @@ test("the instructions name MCP tools or botdepot commands, and the guides name 
   }
 });
 
-test("groupChatIntro names the agent and shows a reply for each tool channel", () => {
-  const mcp = groupChatIntro("mcp", "coder", "reviewer");
-  const cli = groupChatIntro("cli", "coder", "reviewer");
+test("join and reply frames give the literal post call for each tool channel", () => {
+  const intro = groupChatIntro("reviewer");
+  assert.match(intro, /^<botdepot-team-hello you="@reviewer">\n[\s\S]*\n<\/botdepot-team-hello>$/);
+  assert.doesNotMatch(intro, /\{\{|send_message/);
 
-  for (const intro of [mcp, cli]) {
-    assert.match(intro, /Your name is @coder\./);
-    assert.ok(intro.includes('<message from="@reviewer" to="@coder">'));
-    assert.doesNotMatch(intro, /\{\{/);
-  }
-  assert.match(mcp, /`send_message\(to="<sender>", message="<your reply>"\)`/);
-  assert.doesNotMatch(mcp, /botdepot tool/);
-  assert.match(cli, /botdepot tool send_message --to <sender>/);
+  assert.equal(
+    memberJoin("mcp", "@coder", "8a1bbb12"),
+    [
+      '<botdepot-team-join member="@coder">',
+      'To post to @coder, call send_message(to="@coder", message="…").',
+      "",
+      'To post to the user in @coder\'s chat, call send_message(to="user", message="…", session_id="8a1bbb12").',
+      "</botdepot-team-join>",
+    ].join("\n"),
+  );
+  assert.doesNotMatch(memberJoin("mcp", "@reviewer"), /to="user"/);
+  assert.ok(
+    memberJoin("cli", "@coder", "8a1bbb12").includes(
+      "botdepot tool send_message --to user --session_id 8a1bbb12 --message - <<'TEAM_POST_END'\n…\nTEAM_POST_END",
+    ),
+  );
+
+  const frame = '<botdepot-team-msg from="user" to="@reviewer">\nHi {{to}}\n</botdepot-team-msg>';
+  assert.equal(
+    teamMessage("mcp", frame, "user", "8a1bbb12"),
+    `${frame}\n\n<botdepot-team-reply to="user">\nIf no answer is needed, end your turn. To answer the user, call send_message(to="user", message="…", session_id="8a1bbb12").\n</botdepot-team-reply>`,
+  );
+  assert.ok(
+    teamMessage("cli", frame, "@coder").includes(
+      "To answer @coder, run:\n\n```sh\nbotdepot tool send_message --to @coder --message - <<'TEAM_POST_END'",
+    ),
+  );
 });

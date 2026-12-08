@@ -1,4 +1,5 @@
 /** Pure top-level Markdown/MDX block splitter shared between server compiler and React client. */
+import { FRAME_TAG_START } from "./team-frame.ts";
 
 /** A bullet or ordered list item marker at the start of a line. */
 const listItem = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
@@ -6,24 +7,22 @@ const listItem = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
 /** An indented line, which continues the content of the list item above it. */
 const indented = /^(?: {2,}|\t)/;
 
-/** An inline code span, kept as is, or a `<message>`, `</message>`, or `<\/message>` tag. */
-const messageTag = /(`+)[^\n]*?\1|<\\?\/?message\b/g;
+/** An inline code span, kept as is, or the `<` of a team chat frame tag. */
+const frameTag = new RegExp(`(\`+)[^\n]*?\\1|${FRAME_TAG_START}`, "gi");
 
 /**
- * `line` with BotDepot's own `<message>` envelope tags backslash-escaped, so they show as the
- * text they are. Agents quote these tags back; parsed as HTML or JSX they would render an unknown
- * element, or, as a raw HTML block, swallow every line up to the next blank one.
+ * `line` with the `<` of team chat frame tags written as `&lt;`, outside inline code. Agents quote
+ * frames back; parsed as HTML or JSX they would render an unknown element, or, as a raw HTML
+ * block, swallow every line up to the next blank one.
  */
-export function escapeMessageTags(line: string): string {
-  return line.replace(messageTag, (match, ticks?: string) =>
-    ticks ? match : `\\${match.replace("\\", "\\\\")}`,
-  );
+function escapeFrameTagsOutsideCode(line: string): string {
+  return line.replace(frameTag, (match, ticks?: string) => (ticks ? match : "&lt;"));
 }
 
 /**
  * Splits Markdown into top-level blocks at blank lines, keeping fenced code, `$$` display
  * math, JSX components, and lists (with their indented tables, code, and paragraphs) whole.
- * Outside code and math, `<message>` envelope tags are escaped (see `escapeMessageTags`).
+ * Outside code and math, team chat frame tags are escaped.
  */
 export function splitMarkdownBlocks(input: string): string[] {
   const lines = input.replace(/\r\n/g, "\n").split("\n");
@@ -61,7 +60,7 @@ export function splitMarkdownBlocks(input: string): string[] {
     }
 
     if (openJsxTag) {
-      current.push(escapeMessageTags(line));
+      current.push(escapeFrameTagsOutsideCode(line));
       if (line.includes(`</${openJsxTag}>`)) {
         openJsxTag = null;
         flush();
@@ -110,7 +109,7 @@ export function splitMarkdownBlocks(input: string): string[] {
       continue;
     }
 
-    current.push(escapeMessageTags(line));
+    current.push(escapeFrameTagsOutsideCode(line));
   }
 
   flush();

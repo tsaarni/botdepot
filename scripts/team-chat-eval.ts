@@ -1,12 +1,12 @@
 /**
  * `pnpm eval:team-chat`: run team chat scenarios against real agents, end to end. Starts an
  * isolated BotDepot server, launches two agents through `/ws/ui` as the browser does, picks a
- * cheap model, links them with `/invite`, and sends each scenario's prompt.
+ * cheap model, links them with `/invite`, and sends each scenario's prompts.
  * Prints the prompts and both transcripts (thinking included) and writes them to
  * `.cache/team-chat-eval/`. Exits 1 only when the run itself fails.
  *
- *   pnpm eval:team-chat [--agent copilot] [--guest-agent <id>] [--model haiku] [--effort low]
- *                       [--only <scenario>]
+ *   pnpm eval:team-chat [--agent copilot] [--guest-agent <id>] [--model mai-code-2-flash]
+ *                       [--effort low] [--tools mcp|cli] [--only <scenario>]
  */
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
@@ -20,18 +20,21 @@ import type {
   TimelineItem,
   UiToServerMessage,
 } from "../src/protocol/ws-ui.ts";
-import { formatMessage } from "../src/server/prompt-references.ts";
-import { groupChatIntro, sentMessageNote, teamMessage } from "../src/server/prompts.ts";
+import { groupChatIntro, memberJoin, sentMessageNote, teamMessage } from "../src/server/prompts.ts";
+import { formatPost } from "../src/shared/team-frame.ts";
 
 const { values: opts } = parseArgs({
   options: {
     agent: { type: "string", default: "copilot" },
     "guest-agent": { type: "string" },
-    model: { type: "string", default: "haiku" },
+    model: { type: "string", default: "mai-code-2-flash" },
     effort: { type: "string", default: "low" },
+    tools: { type: "string", default: "mcp" },
     only: { type: "string" },
   },
 });
+if (opts.tools !== "mcp" && opts.tools !== "cli") throw new Error("--tools must be mcp or cli");
+const tools = opts.tools;
 const hostAgent = opts.agent;
 const guestAgent = opts["guest-agent"] ?? hostAgent;
 
@@ -61,7 +64,7 @@ mkdirSync(path.join(runDir, "state"), { recursive: true });
 mkdirSync(workDir, { recursive: true });
 writeFileSync(
   path.join(runDir, "config", "config.yaml"),
-  `agents:\n${[...new Set([hostAgent, guestAgent])].map((id) => `  ${id}: {}`).join("\n")}\n`,
+  `tools: ${tools}\nagents:\n${[...new Set([hostAgent, guestAgent])].map((id) => `  ${id}: {}`).join("\n")}\n`,
 );
 const port = await freePort();
 process.env.BOTDEPOT_CONFIG_DIR = path.join(runDir, "config");
@@ -256,19 +259,70 @@ function configValue(ui: Ui, sessionId: string, configId: string): string | unde
 
 interface Scenario {
   name: string;
-  /** What the user types in the host's chat, given the guest's name. */
-  prompt: (guestName: string) => string;
+  /** How many guests the host invites: one (`reviewer`) or two (`reviewer` and `tester`). */
+  guests: 1 | 2;
+  /** What the user types in the host's chat, in order, given the guests' names. */
+  prompts: (guests: string[]) => string[];
 }
 
 const scenarios: Scenario[] = [
-  { name: "relay", prompt: (guest) => `Ask @${guest} to tell a short joke.` },
+  { name: "relay", guests: 1, prompts: ([g]) => [`Ask @${g} to tell a short joke.`] },
   {
     name: "direct",
-    prompt: (guest) => `@${guest} What is the capital of Finland? Answer with one sentence.`,
+    guests: 1,
+    prompts: ([g]) => [`@${g} What is the capital of Finland? Answer with one sentence.`],
+  },
+  {
+    // The host gets the first exchange as context only, then must use it.
+    name: "context",
+    guests: 1,
+    prompts: ([g]) => [
+      `@${g} Name one common cause of flaky tests, in one sentence.`,
+      `What did @${g} say? Suggest one fix in one sentence.`,
+    ],
+  },
+  {
+    name: "fanout",
+    guests: 2,
+    prompts: ([a, b]) => [
+      `Ask @${a} and @${b} for one name idea each for a cat, then pick the better one.`,
+    ],
   },
 ];
 
 // ---------- run ----------
+
+/** Name session `id` `title` and switch it to the chosen model and effort. */
+async function setUp(ui: Ui, id: string, title: string): Promise<void> {
+  ui.send({ type: "session.rename", sessionId: id, title });
+  const model = ui.sessions
+    .get(id)
+    ?.configOptions.find((o) => o.category === "model" || o.id === "model");
+  const choice = model?.options.find((o) =>
+    `${o.name} ${o.value}`.toLowerCase().includes(String(opts.model).toLowerCase()),
+  );
+  if (!model || !choice) {
+    const names = model?.options.map((o) => `${o.name} (${o.value})`).join(", ") ?? "none";
+    throw new Error(`No model matching "${opts.model}" for ${id}. Models: ${names}`);
+  }
+  ui.send({ type: "config.set", sessionId: id, configId: model.id, value: choice.value });
+  await ui.until(
+    () => configValue(ui, id, model.id) === choice.value,
+    30_000,
+    `model ${choice.name}`,
+  );
+  // The model's own reasoning levels arrive with it; agents without one keep their default.
+  const effort = ui.sessions
+    .get(id)
+    ?.configOptions.find((o) => o.category === "thought_level" || /effort|reasoning/i.test(o.id));
+  const level = effort?.options.find(
+    (o) => o.value === opts.effort || o.name.toLowerCase() === opts.effort,
+  );
+  if (effort && level) {
+    ui.send({ type: "config.set", sessionId: id, configId: effort.id, value: level.value });
+  }
+  await ui.until(() => ui.sessions.get(id)?.title === title, 10_000, "the rename");
+}
 
 function transcript(title: string, sessionId: string, items: TimelineItem[]): string {
   const lines = [`### ${title}`];
@@ -295,13 +349,20 @@ function transcript(title: string, sessionId: string, items: TimelineItem[]): st
 
 /** The prompt text the agents get, rendered with example names (each run uses its own). */
 const prompts = [
-  "Intro (once per conversation, then one `[@name joined the chat]` line per member):",
+  "A guest's intro (once per conversation, then a join frame per member):",
   "",
-  groupChatIntro("mcp", "coder", "reviewer"),
+  groupChatIntro("reviewer"),
+  "",
+  memberJoin(tools, "@coder", "8a1bbb12"),
   "",
   "Each team message or forwarded user prompt:",
   "",
-  teamMessage("mcp", "user", formatMessage("user", "@reviewer", "What is the capital of Finland?")),
+  teamMessage(
+    tools,
+    formatPost({ from: "user", to: "@reviewer", body: "What is the capital of Finland?" }),
+    "user",
+    "8a1bbb12",
+  ),
   "",
   "Appended to the send_message result:",
   "",
@@ -311,7 +372,7 @@ console.log(`${prompts}\n`);
 
 let failed = false;
 const report: string[] = [
-  `# Team chat eval: ${hostAgent} + ${guestAgent}, model ~ ${opts.model}`,
+  `# Team chat eval: ${hostAgent} + ${guestAgent}, model ~ ${opts.model}, tools ${tools}`,
   "",
   "## Prompts",
   "",
@@ -323,70 +384,48 @@ try {
   const selected = scenarios.filter((s) => !opts.only || s.name === opts.only);
   if (selected.length === 0) throw new Error(`No scenario "${opts.only}"`);
   for (const scenario of selected) {
-    // A fresh pair per scenario, so one scenario's conversation does not steer the next.
+    // Fresh sessions per scenario, so one scenario's conversation does not steer the next.
     const host = await ui.launch(hostAgent);
-    const guest = await ui.launch(guestAgent);
     const hostName = `coder-${scenario.name}`;
-    const guestName = `reviewer-${scenario.name}`;
-    for (const [id, title] of [
+    const guestNames = ["reviewer", "tester"]
+      .slice(0, scenario.guests)
+      .map((n) => `${n}-${scenario.name}`);
+    const guests: string[] = [];
+    for (const _ of guestNames) guests.push(await ui.launch(guestAgent));
+    const members: Array<[string, string]> = [
       [host, hostName],
-      [guest, guestName],
-    ] as const) {
-      ui.send({ type: "session.rename", sessionId: id, title });
-      const model = ui.sessions
-        .get(id)
-        ?.configOptions.find((o) => o.category === "model" || o.id === "model");
-      const choice = model?.options.find((o) =>
-        `${o.name} ${o.value}`.toLowerCase().includes(String(opts.model).toLowerCase()),
-      );
-      if (!model || !choice) throw new Error(`No model matching "${opts.model}" for ${id}`);
-      ui.send({ type: "config.set", sessionId: id, configId: model.id, value: choice.value });
-      await ui.until(
-        () => configValue(ui, id, model.id) === choice.value,
-        30_000,
-        `model ${choice.name}`,
-      );
-      // The model's own reasoning levels arrive with it; agents without one keep their default.
-      const effort = ui.sessions
-        .get(id)
-        ?.configOptions.find(
-          (o) => o.category === "thought_level" || /effort|reasoning/i.test(o.id),
-        );
-      const level = effort?.options.find(
-        (o) => o.value === opts.effort || o.name.toLowerCase() === opts.effort,
-      );
-      if (effort && level) {
-        ui.send({ type: "config.set", sessionId: id, configId: effort.id, value: level.value });
-      }
-    }
-    await ui.until(() => ui.sessions.get(guest)?.title === guestName, 10_000, "the rename");
-    ui.send({ type: "prompt.send", sessionId: host, text: `/invite @${guestName}` });
-    await ui.until(
-      () => (ui.sessions.get(host)?.guests ?? []).some((g) => g.sessionId === guest),
-      10_000,
-      "the invite",
-    );
-    console.log(`\n▶ ${scenario.name}: @${hostName} and @${guestName} are ready`);
-    const prompt = scenario.prompt(guestName);
-    console.log(`  user: ${prompt}`);
-    ui.send({ type: "prompt.send", sessionId: host, text: prompt });
-    await ui.until(
-      () => ui.sessions.get(host)?.status !== "idle" || ui.sessions.get(guest)?.status !== "idle",
-      30_000,
-      "a turn to start",
-    );
-    await ui.settle([host, guest]);
-
-    const hostItems = ui.sessions.get(host)?.items ?? [];
-    const guestItems = ui.sessions.get(guest)?.items ?? [];
-    report.push(`## ${scenario.name}`, "", `Prompt: ${prompt}`, "");
-    const transcripts = [
-      transcript(`@${hostName}`, host, hostItems),
-      transcript(`@${guestName}`, guest, guestItems),
+      ...guests.map((id, i): [string, string] => [id, guestNames[i]]),
     ];
+    for (const [id, title] of members) await setUp(ui, id, title);
+    for (const [i, guest] of guests.entries()) {
+      ui.send({ type: "prompt.send", sessionId: host, text: `/invite @${guestNames[i]}` });
+      await ui.until(
+        () => (ui.sessions.get(host)?.guests ?? []).some((g) => g.sessionId === guest),
+        10_000,
+        "the invite",
+      );
+    }
+    const ids = members.map(([id]) => id);
+    console.log(`\n▶ ${scenario.name}: ${members.map(([, n]) => `@${n}`).join(", ")} are ready`);
+    const prompts = scenario.prompts(guestNames);
+    for (const prompt of prompts) {
+      console.log(`  user: ${prompt}`);
+      ui.send({ type: "prompt.send", sessionId: host, text: prompt });
+      await ui.until(
+        () => ids.some((id) => ui.sessions.get(id)?.status !== "idle"),
+        30_000,
+        "a turn to start",
+      );
+      await ui.settle(ids);
+    }
+
+    report.push(`## ${scenario.name}`, "", ...prompts.map((p) => `Prompt: ${p}`), "");
+    const transcripts = members.map(([id, name]) =>
+      transcript(`@${name}`, id, ui.sessions.get(id)?.items ?? []),
+    );
     console.log(`\n${transcripts.join("\n\n")}`);
     report.push(...transcripts.flatMap((t) => [t, ""]));
-    for (const id of [host, guest]) ui.send({ type: "session.terminate", sessionId: id });
+    for (const id of ids) ui.send({ type: "session.terminate", sessionId: id });
   }
 } catch (err) {
   failed = true;

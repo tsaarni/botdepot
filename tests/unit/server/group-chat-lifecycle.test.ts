@@ -89,7 +89,7 @@ async function team() {
 
   await launch(HOST);
   await launch(GUEST);
-  assert.equal(guests.invite(HOST, GUEST).ok, true);
+  assert.equal(guests.invite(HOST, `@${guests.nameOf(GUEST)}`).ok, true);
 
   const steps = {
     endHost: () => internals(sessions.get(HOST) as Session).onDisconnect(),
@@ -188,7 +188,10 @@ const probes: Record<string, (t: Team) => Promise<Outcome>> = {
   async guestWakesHost(t) {
     if (!canSend(t, GUEST)) return "-";
     const before = t.prompts(HOST).length;
-    const res = t.guests.sendAgentMessage(GUEST, { to: HOST, message: "Found a bug." });
+    const res = t.guests.sendAgentMessage(GUEST, {
+      to: `@${t.guests.nameOf(HOST)}`,
+      message: "Found a bug.",
+    });
     if (res.isError) {
       assert.equal(t.prompts(HOST).length, before);
       return "refused";
@@ -375,10 +378,10 @@ describe("team context", () => {
       await host.sendPrompt("Fix what @reviewer found.");
       const prompt = t.prompts(HOST).at(-1) ?? "";
       const order = [
-        "Your name is @coder.",
-        "[@reviewer joined the chat]",
-        `<message from="user" to="@reviewer">\nCheck the backoff.\n</message>`,
-        `<message from="@reviewer" to="user">\nBackoff never resets.\n</message>`,
+        '<botdepot-team-hello you="@coder">',
+        '<botdepot-team-join member="@reviewer">\nTo post to @reviewer, call send_message(to="@reviewer"',
+        `<botdepot-team-msg from="user" to="@reviewer">\nCheck the backoff.\n</botdepot-team-msg>`,
+        `<botdepot-team-msg from="@reviewer" to="user">\nBackoff never resets.\n</botdepot-team-msg>`,
         "Fix what @reviewer found.",
       ].map((part) => prompt.indexOf(part));
       assert.ok(
@@ -394,6 +397,6 @@ describe("team context", () => {
       // A member who leaves after the intro is announced once, with the next prompt.
       await host.sendPrompt("/uninvite @reviewer");
       await host.sendPrompt("Carry on.");
-      assert.equal(t.prompts(HOST).at(-1), "[@reviewer left the chat]\n\nCarry on.");
+      assert.equal(t.prompts(HOST).at(-1), '<botdepot-team-part member="@reviewer"/>\n\nCarry on.');
     }));
 });

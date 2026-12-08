@@ -216,16 +216,13 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
       "Send a message to a linked session or reply to the user in a host chat. Use to='user' to post for the user without waking the host agent, or to='@name' to message and wake a linked agent.",
     autoApprove: true,
     inputSchema: {
-      to: z
-        .string()
-        .min(1)
-        .describe("Recipient: 'user', or a linked agent's '@name' (its session id also works)."),
+      to: z.string().min(1).describe("Recipient: 'user', or a linked agent's '@name'."),
       message: z.string().min(1).describe("Markdown or MDX message body."),
       session_id: z
         .string()
         .optional()
         .describe(
-          "When to='user' and this session is a guest in several chats: the '@name' of the chat to post in.",
+          "With to='user': the session id of the host whose chat to post in. Needed when this session is a guest in several chats.",
         ),
     },
     execute(ctx, input) {

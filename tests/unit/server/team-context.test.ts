@@ -3,31 +3,36 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { TeamContext } from "../../../src/server/team-context.ts";
 
+const post = (body: string) => ({ from: "@a", to: "user", body });
+const frame = (body: string) =>
+  `<botdepot-team-msg from="@a" to="user">\n${body}\n</botdepot-team-msg>`;
+
 describe("TeamContext", () => {
-  it("drops the oldest entries over the cap and truncates one longer than it", () => {
-    const c = new TeamContext(10);
+  it("drops the oldest posts over the cap and shortens a longer body inside its frame", () => {
+    const c = new TeamContext(100);
     assert.equal(c.take(), undefined);
-    c.add("aaaa");
-    c.add("bbbb");
-    c.add("cccc");
-    assert.equal(c.take()?.text, "[1 earlier team chat message omitted]\n\nbbbb\n\ncccc");
-    c.add("x".repeat(20));
-    assert.equal(c.take()?.text, `[3 earlier team chat messages omitted]\n\n${"x".repeat(9)}…`);
+    c.add(post("aaaa"));
+    c.add(post("bbbb"));
+    assert.equal(c.take()?.text, `<!-- 1 earlier team chat post omitted -->\n\n${frame("bbbb")}`);
+    c.add(post("x".repeat(200)));
+    assert.equal(
+      c.take()?.text,
+      `<!-- 2 earlier team chat posts omitted -->\n\n${frame(`${"x".repeat(99)}…`)}`,
+    );
   });
 
-  it("keeps entries added after take() when that take commits", () => {
-    const c = new TeamContext(10);
-    c.add("aaaa");
+  it("keeps posts added after take() when that take commits", () => {
+    const c = new TeamContext(100);
+    c.add(post("aaaa"));
     const taken = c.take();
-    c.add("bbbb");
-    c.add("cccc"); // over the cap: drops "aaaa", which the taken block already holds
+    c.add(post("bbbb")); // over the cap: drops "aaaa", which the taken block already holds
     taken?.commit();
-    assert.equal(c.take()?.text, "bbbb\n\ncccc");
-    c.add("dddd"); // drops "bbbb", never taken
+    assert.equal(c.take()?.text, frame("bbbb"));
+    c.add(post("cccc")); // drops "bbbb", never taken
     const next = c.take();
     next?.commit();
     assert.equal(c.take(), undefined);
-    c.add("eeee");
-    assert.equal(c.take()?.text, "eeee");
+    c.add(post("dddd"));
+    assert.equal(c.take()?.text, frame("dddd"));
   });
 });

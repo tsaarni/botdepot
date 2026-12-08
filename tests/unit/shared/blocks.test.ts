@@ -74,4 +74,19 @@ describe("splitMarkdownBlocks", () => {
       "After the list.",
     ]);
   });
+
+  it("escapes quoted team chat frame tags outside code only", () => {
+    const md = [
+      'You got <botdepot-team-msg from="@a" to="@b"> and </Botdepot-Team-Msg>, not <botdepot-team-panel>.',
+      "Inline `<botdepot-team-msg>` stays code.",
+      "",
+      "```xml",
+      "<botdepot-team-msg>",
+      "```",
+    ].join("\n");
+    assert.deepEqual(splitMarkdownBlocks(md), [
+      'You got &lt;botdepot-team-msg from="@a" to="@b"> and &lt;/Botdepot-Team-Msg>, not <botdepot-team-panel>.\nInline `<botdepot-team-msg>` stays code.',
+      "```xml\n<botdepot-team-msg>\n```",
+    ]);
+  });
 });

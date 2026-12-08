@@ -14,6 +14,7 @@ import {
 } from "../../../src/server/guests.ts";
 import { sessionName } from "../../../src/server/session-name.ts";
 import type { SessionLogRecord } from "../../../src/server/store.ts";
+import type { TeamPost } from "../../../src/shared/team-frame.ts";
 
 interface Harness {
   guests: Guests;
@@ -24,7 +25,7 @@ interface Harness {
   notes: Array<{
     hostId: string;
     item: Extract<TimelineItem, { kind: "agent_message" }>;
-    context: string;
+    post: TeamPost;
   }>;
   sent: Array<{ senderId: string; item: Extract<TimelineItem, { kind: "agent_message" }> }>;
   woken: Array<{
@@ -97,7 +98,7 @@ function makeHarness(maxHops = 3): Harness {
     onLinksChanged: (hostSessionId) => linksChanged.push(hostSessionId),
     onMemberChanged: () => {},
     deliverGuestMessage: (hostId, item) => delivered.push({ hostId, item }),
-    deliverGuestNote: (hostId, item, context) => notes.push({ hostId, item, context }),
+    deliverGuestNote: (hostId, item, post) => notes.push({ hostId, item, post }),
     recordSentMessage: (senderId, item) => sent.push({ senderId, item }),
     wakeAgent: (targetId, from, message, recordInTimeline) =>
       woken.push({ targetId, from, message, recordInTimeline }),
@@ -179,14 +180,16 @@ describe("session names and mentions", () => {
 });
 
 describe("Guests coordinator", () => {
-  it("invites by id or @name, locks names while in a team, and hydrates skipping deleted sessions", () => {
+  it("invites by @name only, locks names while in a team, and hydrates skipping deleted sessions", () => {
     const h = makeHarness();
-    assert.equal(h.guests.invite("8a1bbb12", "8a1bbb12").ok, false);
-    assert.equal(h.guests.invite("8a1bbb12", "11111111").ok, false);
+    assert.equal(h.guests.invite("8a1bbb12", "@coder").ok, false);
+    assert.equal(h.guests.invite("8a1bbb12", "@nobody").ok, false);
+    // A session id is not a name.
+    assert.equal(h.guests.invite("8a1bbb12", "c3f901a4").ok, false);
     assert.equal(h.guests.inTeam("8a1bbb12"), false);
 
     assert.equal(h.guests.invite("8a1bbb12", "@reviewer").ok, true);
-    assert.equal(h.guests.invite("8a1bbb12", "c3f901a4").ok, false);
+    assert.equal(h.guests.invite("8a1bbb12", "@reviewer").ok, false);
     assert.equal(h.guests.canMessage("8a1bbb12", "c3f901a4"), true);
     assert.equal(h.guests.canMessage("c3f901a4", "8a1bbb12"), true);
     assert.equal(h.guests.canMessage("8a1bbb12", "deadbeef"), false);
@@ -223,7 +226,7 @@ describe("Guests coordinator", () => {
 
   it("writes guest_uninvite to host logs when a guest session is deleted", () => {
     const h = makeHarness();
-    h.guests.invite("8a1bbb12", "c3f901a4");
+    h.guests.invite("8a1bbb12", "@reviewer");
     h.logs.length = 0;
 
     h.guests.removeSession("c3f901a4");
@@ -237,7 +240,7 @@ describe("Guests coordinator", () => {
 
   it("routes send_message to='user' without waking the host, by @name when the guest has several hosts", () => {
     const h = makeHarness(2);
-    h.guests.invite("8a1bbb12", "c3f901a4");
+    h.guests.invite("8a1bbb12", "@reviewer");
 
     assert.equal(
       h.guests.sendAgentMessage("c3f901a4", { to: "user", message: "Looks good." }).isError,
@@ -253,10 +256,7 @@ describe("Guests coordinator", () => {
       to: "you",
     });
     // The host agent later reads the note as team chat traffic sent to the user.
-    assert.equal(
-      h.notes[0]?.context,
-      '<message from="@reviewer" to="user">\nLooks good.\n</message>',
-    );
+    assert.deepEqual(h.notes[0]?.post, { from: "@reviewer", to: "user", body: "Looks good." });
     // The sender's own timeline shows what it sent and where.
     assert.deepEqual(h.sent[0]?.item.from, {
       sessionId: "c3f901a4",
@@ -265,14 +265,14 @@ describe("Guests coordinator", () => {
       to: "you in @coder",
     });
 
-    h.guests.invite("deadbeef", "c3f901a4");
+    h.guests.invite("deadbeef", "@reviewer");
     const ambiguous = h.guests.sendAgentMessage("c3f901a4", { to: "user", message: "Which?" });
     assert.equal(ambiguous.isError, true);
-    assert.match(ambiguous.text, /@coder, @frontend.*session_id/);
+    assert.match(ambiguous.text, /session_id.*8a1bbb12 \(@coder\), deadbeef \(@frontend\)/);
 
     const picked = h.guests.sendAgentMessage("c3f901a4", {
       to: "user",
-      session_id: "@frontend",
+      session_id: "deadbeef",
       message: "For frontend.",
     });
     assert.equal(picked.isError, undefined);
@@ -281,7 +281,7 @@ describe("Guests coordinator", () => {
 
   it("addresses linked agents by @name both ways and enforces hop limits until a user prompt", () => {
     const h = makeHarness(2);
-    h.guests.invite("8a1bbb12", "c3f901a4");
+    h.guests.invite("8a1bbb12", "@reviewer");
 
     // Host to guest: wakes the guest, nothing extra in the host timeline.
     assert.equal(
@@ -319,9 +319,9 @@ describe("Guests coordinator", () => {
     assert.equal(unknown.text, "No linked agent @frontend. Linked: @reviewer.");
   });
 
-  it('copies attachments and wraps forwarded guest prompts in <message from="user">', () => {
+  it("copies attachments and frames forwarded guest prompts as messages from the user", () => {
     const h = makeHarness();
-    h.guests.invite("8a1bbb12", "c3f901a4");
+    h.guests.invite("8a1bbb12", "@reviewer");
 
     const attachments: PromptAttachment[] = [
       { id: "1111-2222.png", mimeType: "image/png", name: "shot.png", size: 4 },
@@ -335,7 +335,7 @@ describe("Guests coordinator", () => {
     assert.equal(h.dispatched[0]?.displayText, "Check this");
     assert.equal(
       h.dispatched[0]?.promptText,
-      '<message from="user" to="@reviewer">\nCheck this\n</message>',
+      `<botdepot-team-msg from="user" to="@reviewer">\nCheck this\n</botdepot-team-msg>`,
     );
   });
 
@@ -351,7 +351,7 @@ describe("Guests coordinator", () => {
       updatedAt: 100,
     });
 
-    assert.equal(h.guests.invite("8a1bbb12", "c3f901a4").ok, true);
+    assert.equal(h.guests.invite("8a1bbb12", "@reviewer").ok, true);
     assert.deepEqual(h.emittedArtifacts, [{ sessionId: "c3f901a4", artifactId: "arch" }]);
 
     reviewer.status = "ended";
