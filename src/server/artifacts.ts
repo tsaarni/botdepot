@@ -13,6 +13,12 @@ import { authorFunction, timedOut } from "./author-function.ts";
 import { fontMeasure } from "./font-measure.ts";
 import { lucideIcons } from "./lucide-icons.ts";
 
+/**
+ * Width in units a diagram shows at full size in a chat: the 960 px frame less the figure card's
+ * 16 px padding and 1 px border on each side (`src/web/diagram/diagram.tsx`).
+ */
+const drawingRoom = 926;
+
 export interface CompileArtifactResult {
   ok: boolean;
   compiled?: unknown;
@@ -118,6 +124,7 @@ function compileYapparatusDiagram(
       build,
     },
     { measure, icons: lucideIcons() },
+    drawingRoom,
   );
 
   if (uncovered.size > 0) {

@@ -130,8 +130,11 @@ export const defaultGap = { x: 88, y: 64 };
  */
 export const treeSpacing = { gap: 24, levelGap: 48, indent: 32, trunk: 12 };
 
-/** Inner width of a figure in the wide track: text column plus breakout. */
-export const readingWidth = 960;
+/** Room for a drawing at full size: the wide track less the figure's padding and border. */
+export const readingWidth = 970;
+
+/** Below this scale, diagram text is too small to read comfortably. */
+export const readableScale = 0.9;
 
 /** Drawings shrink to this fraction of their natural size before the figure scrolls. */
 export const minScale = 0.75;
@@ -160,6 +163,9 @@ export const edgeLabel = {
   /** How much longer than its label a one-leg segment must be, or the label is crowded. */
   room: 12,
 };
+
+/** The gaps a suggested fix leaves: between shapes, around edge labels, and beside edges. */
+export const clearance = { shape: 16, label: edgeLabel.gap, edge: 8 };
 
 /**
  * A self-loop: how far it reaches out, and how far its ends spread, as a fraction of the side and

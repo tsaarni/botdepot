@@ -4,12 +4,12 @@
  */
 import type { DiagnosticCode } from "../document/diagnostic.ts";
 import { DiagramBuilder } from "./builder.ts";
-import { intrusions, titleCrossings } from "./compile/checks.ts";
+import { intrusions, nodeOverlap, titleCrossings } from "./compile/checks.ts";
 import { compile } from "./compile/compile.ts";
 import { type CompiledDiagram, expand, stepFocus } from "./drawing.ts";
 import type { Diagnostic } from "./elements.ts";
-import { overlap } from "./geometry.ts";
-import { type Lookups, minScale, readingWidth } from "./metrics.ts";
+import { type Rect, union } from "./geometry.ts";
+import { defaultMetrics, type Lookups, minScale, readableScale, readingWidth } from "./metrics.ts";
 import { Scene } from "./scene.ts";
 
 /** A step as data: its id and the ids it focuses, as written. */
@@ -28,17 +28,21 @@ export interface Figure {
 }
 
 /**
- * Runs `draw`, compiles the scene, and checks the steps and the width. Step and width
- * problems are added as diagnostics and leave `ok` as the compiler set it.
+ * Runs `draw`, compiles the scene, and checks the steps and the width against `room`, the width
+ * the host shows a drawing at full size. Problems are diagnostics and leave `ok` as it was.
  */
-export function compileFigure(figure: Figure, lookups: Lookups): CompiledDiagram {
+export function compileFigure(
+  figure: Figure,
+  lookups: Lookups,
+  room = readingWidth,
+): CompiledDiagram {
   const diagram = compileDraw(figure.draw, lookups);
   if (!diagram.ok) return diagram;
   return {
     ...diagram,
     diagnostics: [
       ...diagram.diagnostics,
-      ...checkWidth(diagram),
+      ...checkWidth(diagram, room),
       ...checkSteps(figure.steps, diagram, figure.build),
     ],
   };
@@ -71,17 +75,63 @@ function compileDraw(draw: Figure["draw"], lookups: Lookups): CompiledDiagram {
   return compile(scene, lookups);
 }
 
-/** Checked against a fixed budget, not the current window, so every author sees the same result. */
-function checkWidth(diagram: CompiledDiagram): Diagnostic[] {
-  const natural = diagram.viewBox.width;
-  if (natural * minScale <= readingWidth) return [];
+/** Checked against a fixed room, not the current window, so every author sees the same result. */
+function checkWidth(diagram: CompiledDiagram, room: number): Diagnostic[] {
+  const width = Math.round(diagram.viewBox.width);
+  const readable = Math.floor(room / readableScale);
+  if (width <= readable) return [];
+  const scrolls = Math.floor(room / minScale);
+  const scale = Math.max(minScale, room / width);
+  const text = defaultMetrics.tabSize;
+  const past = pastRoom(diagram, room);
+  const named = past.length
+    ? ` Past the limit: ${past.slice(0, 6).join(", ")}${past.length > 6 ? ", and more" : ""}.`
+    : "";
   return [
     {
-      code: "DIAGRAM_SCROLLS",
-      message: `The drawing is ${natural} units wide. The widest figure area fits ${readingWidth} at full size and ${Math.floor(readingWidth / minScale)} when shrunk, so readers must scroll sideways. Stack rows into columns or shorten labels.`,
-      ids: [],
+      code: "DIAGRAM_TOO_WIDE",
+      message: `The drawing is ${width} units wide, so it shows at ${Math.floor(scale * 100)}% and ${text}-unit text shows at ${Math.round(text * scale * 10) / 10} px. Cut ${width - room} units to show it at full size (${room}), or at least ${width - readable} to stay readable (${readable}).${width > scrolls ? ` Past ${scrolls} the figure also scrolls sideways.` : ""}${named} Stack rows into columns or shorten labels.`,
+      ids: past,
     },
   ];
+}
+
+/**
+ * The ids of what reaches past `room` from the drawing's left edge, left to right: top-level
+ * shapes, or else the enclosures, frames, and edges that do.
+ */
+function pastRoom(diagram: CompiledDiagram, room: number): string[] {
+  const limit = diagram.viewBox.x + room;
+  const past = (items: Array<{ id: string; rect: Rect }>) =>
+    items
+      .filter((item) => item.rect.x + item.rect.width > limit)
+      .sort((a, b) => a.rect.x - b.rect.x)
+      .map((item) => item.id);
+  const shapes = past(
+    diagram.nodes
+      .filter((n) => !n.passive && n.parent === undefined)
+      .map((n) => ({
+        id: n.id,
+        rect: union(n.labelRect ? [n.rect, n.labelRect] : [n.rect]) ?? n.rect,
+      })),
+  );
+  if (shapes.length) return shapes;
+  const edgeRect = (e: CompiledDiagram["edges"][number]) =>
+    union([
+      ...e.labels.map((l) => l.rect),
+      ...e.points.map((p) => ({ ...p, width: 0, height: 0 })),
+    ]);
+  return past([
+    ...diagram.enclosures.map((e) => ({
+      id: e.id,
+      rect: e.titleRect ? (union([e.rect, e.titleRect]) ?? e.rect) : e.rect,
+    })),
+    ...diagram.frames.map((f) => ({ id: f.id, rect: f.rect })),
+    ...diagram.edges.flatMap((e) => {
+      const rect = edgeRect(e);
+      return !e.passive && rect ? [{ id: e.id, rect }] : [];
+    }),
+  ]);
 }
 
 /** Check that steps name known elements, step ids are unique, and stepOnly elements are used. */
@@ -153,13 +203,10 @@ function checkSteps(
     for (let a = 0; a < together.length; a++)
       for (let b = a + 1; b < together.length; b++) {
         const [x, y] = [together[a], together[b]];
-        if (x && y && overlap(x.rect, y.rect))
+        const message = x && y && nodeOverlap(x, y);
+        if (x && y && message)
           diagnostics.push(
-            diagnostic(
-              "NODE_OVERLAP",
-              `${x.id} and ${y.id} overlap, and step ${i + 1} shows both. Adjust the placement or the gaps.`,
-              [x.id, y.id],
-            ),
+            diagnostic("NODE_OVERLAP", `${message} Step ${i + 1} shows both.`, [x.id, y.id]),
           );
       }
     const shown = <T extends { id: string }>(all: T[]) =>

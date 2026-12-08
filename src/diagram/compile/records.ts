@@ -126,11 +126,9 @@ export function createRecords(
       return b !== undefined && b.w / 2 + a.w / 2 + r.rulerGap > (a.i - b.i) * unit;
     });
     if (crowded)
-      report(
-        "RULER_CROWDED",
-        `${node.id}: the column labels are wider than the columns. Return "" for the columns to skip, such as (i) => (i % 4 ? "" : i).`,
-        [node.id],
-      );
+      report("RULER_CROWDED", rulerCrowded(node.id, shown, unit, columns, gutter, r.rulerGap), [
+        node.id,
+      ]);
     const top = titleBand + headerBand + (ruler.top.length ? r.ruler : 0);
     const g: GridLayout = {
       width: gutter + unit * columns,
@@ -375,4 +373,26 @@ function rulerLabel(
   if (typeof value === "string") return value;
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
   return fail(`returned ${quote(value)}`);
+}
+
+/**
+ * The fix for column labels that run into each other: the labels to skip, or the width that fits
+ * them all, from the widest label, the gap between labels, and the column width `unit`.
+ */
+function rulerCrowded(
+  id: string,
+  shown: Array<{ w: number }>,
+  unit: number,
+  columns: number,
+  gutter: number,
+  gap: number,
+): string {
+  const need = Math.max(...shown.map((s) => s.w)) + gap;
+  const width = Math.ceil(gutter + columns * need);
+  if (unit <= 0)
+    return `${id}: its width leaves no room for columns beside the ruler of ${round(gutter)}. Set width to at least ${width}.`;
+  const skip = Math.ceil(need / unit);
+  const teen = skip % 100 >= 11 && skip % 100 <= 13;
+  const nth = `${skip}${teen ? "th" : (["th", "st", "nd", "rd"][skip % 10] ?? "th")}`;
+  return `${id}: the column labels need ${round(need)} each, and columns are ${round(unit)} wide. Show every ${nth} label, such as (i) => (i % ${skip} ? "" : i), or set width to at least ${width}.`;
 }

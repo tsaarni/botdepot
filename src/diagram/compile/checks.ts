@@ -10,6 +10,7 @@ import type {
   CompiledNode,
 } from "../drawing.ts";
 import {
+  type Edge,
   type Element,
   Enclosure,
   elementOf,
@@ -17,8 +18,10 @@ import {
   type Named,
   Node,
   type PointLike,
+  type Route,
 } from "../elements.ts";
 import {
+  clearingMove,
   contains,
   distance,
   inflate,
@@ -31,7 +34,7 @@ import {
   union,
   type Vec,
 } from "../geometry.ts";
-import { enclosure } from "../metrics.ts";
+import { clearance, enclosure } from "../metrics.ts";
 import type { Scene } from "../scene.ts";
 import type { Report } from "./text.ts";
 
@@ -99,17 +102,25 @@ export function checkPlaced(scene: Scene, report: Report) {
 }
 
 /** The fix for a label that overlaps something. */
-const moveLabel = "Change the label's side, segment, or along, or widen the gap.";
+const moveLabel = "with side, segment, along, or gap";
+
+/** The drawn parts of a compiled diagram that the checks compare. */
+export interface Drawn {
+  nodes: CompiledNode[];
+  edges: CompiledEdge[];
+  enclosures: CompiledEnclosure[];
+  frames: CompiledFrame[];
+}
+
+/**
+ * The points an edge would take with another route form, and whether they fit: every leg kept,
+ * and each end leg with an arrowhead long enough for it.
+ */
+export type Reroute = (edge: Edge, route: Route) => { points: Vec[]; fits: boolean };
 
 /** Check the compiled drawing: accent overuse, overlaps, crossings, and enclosure intrusions. */
-export function validate(
-  scene: Scene,
-  nodes: CompiledNode[],
-  edges: CompiledEdge[],
-  enclosures: CompiledEnclosure[],
-  frames: CompiledFrame[],
-  report: Report,
-) {
+export function validate(scene: Scene, drawn: Drawn, reroute: Reroute, report: Report) {
+  const { nodes, edges, enclosures, frames } = drawn;
   const accented = [...nodes, ...edges, ...enclosures, ...frames]
     .filter((element) => element.role === "accent" && !("passive" in element && element.passive))
     .map((element) => element.id);
@@ -120,12 +131,6 @@ export function validate(
       accented,
     );
 
-  const rects = (n: CompiledNode) => (n.labelRect ? [n.rect, n.labelRect] : [n.rect]);
-  const overlapOf = (a: CompiledNode, b: Rect) =>
-    rects(a)
-      .map((r) => overlap(r, b))
-      .find(Boolean);
-
   for (let i = 0; i < nodes.length; i++)
     for (let j = i + 1; j < nodes.length; j++) {
       const a = nodes[i] as CompiledNode;
@@ -133,15 +138,8 @@ export function validate(
       if (a.passive || b.passive || (a.stepOnly && b.stepOnly)) continue;
       const marks = a.shape === "mark" && b.shape === "mark" && a.parent === b.parent;
       if ((a.parent || b.parent) && !marks) continue;
-      const o = rects(b)
-        .map((r) => overlapOf(a, r))
-        .find(Boolean);
-      if (o)
-        report(
-          "NODE_OVERLAP",
-          `${a.id} and ${b.id} overlap by ${round(o.width)} × ${round(o.height)}. Adjust the placement or the gaps.`,
-          [a.id, b.id],
-        );
+      const message = nodeOverlap(a, b);
+      if (message) report("NODE_OVERLAP", message, [a.id, b.id]);
     }
 
   const endOf = (p: PointLike) => {
@@ -150,6 +148,7 @@ export function validate(
     if (el instanceof Node && el.membership) ids.add(el.membership.parent.id);
     return ids;
   };
+  const routing = new Map<string, { edge: Edge; blockers: Rect[] }>();
   scene.edges.forEach((edge, k) => {
     const compiled = edges[k];
     if (!compiled || compiled.passive) return;
@@ -158,16 +157,25 @@ export function validate(
     const self = elementOf(edge.from) !== undefined && elementOf(edge.from) === elementOf(edge.to);
     const last = compiled.points.length - 2;
     const bent = typeof edge.route === "object" && "bend" in edge.route && edge.route.bend !== 0;
-    for (const node of nodes) {
-      if (node.shape === "mark" || node.passive) continue;
-      if (compiled.stepOnly && node.stepOnly) continue;
-      if (node.parent !== undefined) {
-        const fromSibling = [edge.from, edge.to].some((p) => {
-          const el = elementOf(p);
-          return el instanceof Node && el.membership?.parent.id === node.parent;
-        });
-        if (!fromSibling) continue;
-      }
+    const checked = nodes.filter((node) => {
+      if (node.shape === "mark" || node.passive) return false;
+      if (compiled.stepOnly && node.stepOnly) return false;
+      if (node.parent === undefined) return true;
+      return [edge.from, edge.to].some((p) => {
+        const el = elementOf(p);
+        return el instanceof Node && el.membership?.parent.id === node.parent;
+      });
+    });
+    const blockers = [
+      ...checked.flatMap(rectsOf),
+      ...enclosures.flatMap((e) =>
+        e.titleRect && !(compiled.stepOnly && e.stepOnly)
+          ? [inflate(e.titleRect, enclosure.titleClearance + 1)]
+          : [],
+      ),
+    ];
+    routing.set(compiled.id, { edge, blockers });
+    for (const node of checked) {
       const own = from.has(node.id) || to.has(node.id);
       const touches = (i: number) =>
         (own && (self || bent)) ||
@@ -176,13 +184,14 @@ export function validate(
       for (let i = 0; i < compiled.points.length - 1; i++) {
         const a = compiled.points[i] as Vec;
         const b = compiled.points[i + 1] as Vec;
-        const hit = touches(i) ? (node.labelRect ? [node.labelRect] : []) : rects(node);
-        if (hit.some((r) => segmentHitsRect(a, b, r))) {
+        const hit = touches(i) ? (node.labelRect ? [node.labelRect] : []) : rectsOf(node);
+        const rect = hit.find((r) => segmentHitsRect(a, b, r));
+        if (rect) {
           report(
             "EDGE_NODE_INTERSECTION",
             own && !touches(i)
               ? `${compiled.id} runs through its own end ${node.id}. Use a straight route or another route form.`
-              : `${compiled.id} crosses ${node.id}. Give it the route { viaX: x }, { viaY: y }, { via: [points] }, or { bend: units }, or move ${node.id}.`,
+              : `${compiled.id} ${legName(compiled, i)} crosses ${node.id} (${spanOf(rect)}). ${routeHint(edge, compiled, i, rect, blockers, reroute, `move ${node.id}`)}`,
             [compiled.id, node.id],
           );
           break;
@@ -195,11 +204,13 @@ export function validate(
   for (const { edge, label } of labels) {
     for (const node of nodes) {
       if (node.passive || (edge.stepOnly && node.stepOnly)) continue;
-      const o = overlapOf(node, label.rect);
+      const o = rectsOf(node)
+        .map((r) => overlap(r, label.rect))
+        .find(Boolean);
       if (o)
         report(
           "LABEL_OVERLAP",
-          `${edge.id} label "${textOf(label)}" intersects ${node.id} by ${round(o.width)} × ${round(o.height)}. ${moveLabel}`,
+          `${edge.id} label "${textOf(label)}" overlaps ${node.id} by ${sizeOf(o)}. Move the label ${moveText(clearingMove(boundsOf(node), label.rect, clearance.label))} ${moveLabel}.`,
           [edge.id, node.id],
         );
     }
@@ -209,7 +220,7 @@ export function validate(
         if (segmentHitsRect(other.points[i] as Vec, other.points[i + 1] as Vec, label.rect)) {
           report(
             "LABEL_OVERLAP",
-            `${edge.id} label "${textOf(label)}" is crossed by ${other.id}. ${moveLabel}`,
+            `${edge.id} label "${textOf(label)}" is crossed by ${other.id} ${legName(other, i)}. ${labelClearOf(other, i, label.rect)}`,
             [edge.id, other.id],
           );
           break;
@@ -220,18 +231,34 @@ export function validate(
     for (let j = i + 1; j < labels.length; j++) {
       const a = labels[i];
       const b = labels[j];
-      if (a && b && !(a.edge.stepOnly && b.edge.stepOnly) && overlap(a.label.rect, b.label.rect))
+      if (!a || !b || (a.edge.stepOnly && b.edge.stepOnly)) continue;
+      const o = overlap(a.label.rect, b.label.rect);
+      if (o)
         report(
           "LABEL_OVERLAP",
-          `Labels "${textOf(a.label)}" (${a.edge.id}) and "${textOf(b.label)}" (${b.edge.id}) overlap. ${moveLabel}`,
+          `Labels "${textOf(a.label)}" (${a.edge.id}) and "${textOf(b.label)}" (${b.edge.id}) overlap by ${sizeOf(o)}. Move "${textOf(b.label)}" ${moveText(clearingMove(a.label.rect, b.label.rect, clearance.label))}, or "${textOf(a.label)}" the other way, ${moveLabel}.`,
           [a.edge.id, b.edge.id],
         );
     }
 
   const apart = (e: CompiledEnclosure) => (other: { stepOnly?: true }) =>
     !(e.stepOnly && other.stepOnly);
+  const titleHint: TitleHint = (edge, i, title) => {
+    const known = routing.get(edge.id);
+    return known
+      ? routeHint(
+          known.edge,
+          edge,
+          i,
+          title,
+          known.blockers,
+          reroute,
+          "move the title with titleCorner",
+        )
+      : undefined;
+  };
   for (const e of enclosures)
-    for (const [message, ids] of titleCrossings(e, edges.filter(apart(e))))
+    for (const [message, ids] of titleCrossings(e, edges.filter(apart(e)), titleHint))
       report("ENCLOSURE_TITLE_CROSSED", message, ids);
   scene.enclosures.forEach((e, k) => {
     const compiled = enclosures[k];
@@ -242,24 +269,161 @@ export function validate(
   });
 }
 
+/** The rectangles a node paints: its shape, and its label when the label sits outside it. */
+function rectsOf(node: CompiledNode): Rect[] {
+  return node.labelRect ? [node.rect, node.labelRect] : [node.rect];
+}
+
+/** Everything a node paints, as one rectangle. */
+function boundsOf(node: CompiledNode): Rect {
+  return union(rectsOf(node)) ?? node.rect;
+}
+
+/** An overlap's size as a message gives it, such as "12 × 40". */
+function sizeOf(o: { width: number; height: number }): string {
+  return `${round(o.width)} × ${round(o.height)}`;
+}
+
+/** Where a rectangle spans, in whole units that still cover it, as a message gives it. */
+function spanOf(r: Rect): string {
+  const [x0, y0] = [Math.floor(r.x), Math.floor(r.y)];
+  const [x1, y1] = [Math.ceil(r.x + r.width), Math.ceil(r.y + r.height)];
+  return `x ${x0} to ${x1}, y ${y0} to ${y1}`;
+}
+
+/** A clearing move as a phrase, such as "right 28 or down 56". */
+function moveText(move: ReturnType<typeof clearingMove>): string {
+  return `${move.x.dir} ${move.x.by} or ${move.y.dir} ${move.y.by}`;
+}
+
+/** Whether a leg runs straight across or straight down: "x" for a vertical one. */
+function legAxis(edge: CompiledEdge, i: number): "x" | "y" | undefined {
+  const a = edge.points[i] as Vec;
+  const b = edge.points[i + 1] as Vec;
+  if (edge.radius === 0) return;
+  if (Math.abs(a.x - b.x) < 0.01) return "x";
+  if (Math.abs(a.y - b.y) < 0.01) return "y";
+}
+
+/** A leg of an edge as a message names it, with its line when it is straight across or down. */
+function legName(edge: CompiledEdge, i: number): string {
+  const axis = legAxis(edge, i);
+  const at = edge.points[i] as Vec;
+  return axis ? `segment ${i} at ${axis} = ${round(at[axis])}` : `segment ${i}`;
+}
+
+/** How far a label must move to clear the leg that crosses it, as the fix in a message. */
+function labelClearOf(edge: CompiledEdge, i: number, label: Rect): string {
+  const axis = legAxis(edge, i);
+  if (!axis) return `Move the label ${moveLabel}.`;
+  const line = (edge.points[i] as Vec)[axis];
+  const start = axis === "x" ? label.x : label.y;
+  const size = axis === "x" ? label.width : label.height;
+  const after = Math.ceil(line + clearance.label - start);
+  const before = Math.ceil(start + size - (line - clearance.label));
+  const [forward, back] = axis === "x" ? ["right", "left"] : ["down", "up"];
+  return `Move the label ${forward} ${after} or ${back} ${before} ${moveLabel}.`;
+}
+
+/** How many clearances further out a route hint tries, on each side, when nearer routes fail. */
+const hintSteps = [0, 1, 2, 3, 4];
+
+/**
+ * The fix for an edge whose `leg` crosses `obstacle`: a `viaX` or `viaY` route that clears it and
+ * every blocker, or the route form to change, then `other`, the fix that moves the obstacle.
+ */
+function routeHint(
+  edge: Edge,
+  compiled: CompiledEdge,
+  leg: number,
+  obstacle: Rect,
+  blockers: Rect[],
+  reroute: Reroute,
+  other: string,
+): string {
+  const r = edge.route;
+  if (typeof r === "object" && "bend" in r && r.bend) return `Change its bend, or ${other}.`;
+  if (typeof r === "object" && "loop" in r) return `Loop on another side, or ${other}.`;
+  if (typeof r === "object" && "via" in r) return `Move the points of its via route, or ${other}.`;
+  const g = clearance.edge;
+  const wide = inflate(obstacle, g + 1);
+  const clear = ({ points, fits }: ReturnType<Reroute>) =>
+    fits &&
+    points
+      .slice(1)
+      .every(
+        (b, k) =>
+          !segmentHitsRect(points[k] as Vec, b, wide) &&
+          blockers.every((rect) => !segmentHitsRect(points[k] as Vec, b, rect)),
+      );
+  const mid = union(compiled.points.map((p) => ({ ...p, width: 0, height: 0 }))) ?? obstacle;
+  const sides = (low: number, high: number, center: number) =>
+    [
+      [Math.floor(low - g), -1],
+      [Math.ceil(high + g), 1],
+    ]
+      .sort(([a = 0], [b = 0]) => Math.abs(a - center) - Math.abs(b - center))
+      .map(([at = 0, dir = 1]) => hintSteps.map((n) => at + dir * n * g));
+  const xs = sides(obstacle.x, obstacle.x + obstacle.width, mid.x + mid.width / 2);
+  const ys = sides(obstacle.y, obstacle.y + obstacle.height, mid.y + mid.height / 2);
+  const across = legAxis(compiled, leg) === "y";
+  const tries: Array<["viaX" | "viaY", number[][]]> = across
+    ? [
+        ["viaY", ys],
+        ["viaX", xs],
+      ]
+    : [
+        ["viaX", xs],
+        ["viaY", ys],
+      ];
+  for (const [key, sidesOf] of tries) {
+    const fit = sidesOf.flatMap(
+      (values) =>
+        values.find((v) => clear(reroute(edge, key === "viaX" ? { viaX: v } : { viaY: v }))) ?? [],
+    );
+    if (fit.length)
+      return `Route it with ${fit.map((v) => `{ ${key}: ${v} }`).join(" or ")}, or ${other}.`;
+  }
+  return `Route it around with { via: [points] }, or ${other}.`;
+}
+
+/** The overlap of two nodes and the move that parts them, as a message, or undefined. */
+export function nodeOverlap(a: CompiledNode, b: CompiledNode): string | undefined {
+  const o = rectsOf(a)
+    .flatMap((r) => rectsOf(b).map((q) => overlap(r, q)))
+    .find(Boolean);
+  if (!o) return;
+  if (a.shape === "mark" && b.shape === "mark")
+    return `${a.id} and ${b.id} overlap by ${sizeOf(o)}. Mark text that does not overlap.`;
+  const move = moveText(clearingMove(boundsOf(a), boundsOf(b), clearance.shape));
+  return `${a.id} and ${b.id} overlap by ${sizeOf(o)}. Move ${b.id} ${move}, or ${a.id} the other way, to leave a ${clearance.shape}-unit gap.`;
+}
+
+/** The fix for an edge whose `leg` crosses an enclosure title, when one is known. */
+export type TitleHint = (edge: CompiledEdge, leg: number, title: Rect) => string | undefined;
+
 /** The edges that cross an enclosure's title, each as a message and the ids it is about. */
 export function titleCrossings(
   e: CompiledEnclosure,
   edges: CompiledEdge[],
+  hint?: TitleHint,
 ): Array<[string, string[]]> {
-  if (!e.titleRect) return [];
-  const clear = inflate(e.titleRect, enclosure.titleClearance);
-  return edges.flatMap(
-    (edge): Array<[string, string[]]> =>
-      edge.points.slice(1).some((b, i) => segmentHitsRect(edge.points[i] as Vec, b, clear))
-        ? [
-            [
-              `${edge.id} crosses the title of ${e.id}. Move the title with titleCorner, or move the edge.`,
-              [edge.id, e.id],
-            ],
-          ]
-        : [],
-  );
+  const title = e.titleRect;
+  if (!title) return [];
+  const clear = inflate(title, enclosure.titleClearance + 1);
+  return edges.flatMap((edge): Array<[string, string[]]> => {
+    const i = edge.points
+      .slice(1)
+      .findIndex((b, k) => segmentHitsRect(edge.points[k] as Vec, b, clear));
+    if (i < 0) return [];
+    const fix = hint?.(edge, i, title) ?? "Move the title with titleCorner, or move the edge.";
+    return [
+      [
+        `${edge.id} ${legName(edge, i)} crosses the title of ${e.id} (${spanOf(title)}). ${fix}`,
+        [edge.id, e.id],
+      ],
+    ];
+  });
 }
 
 /**
@@ -274,11 +438,15 @@ export function intrusions(
   return nodes.flatMap((node): Array<[string, string[]]> => {
     if (members.has(node.id) || node.passive) return [];
     if (node.parent !== undefined && members.has(node.parent)) return [];
-    const rects = node.labelRect ? [node.rect, node.labelRect] : [node.rect];
-    if (!rects.some((r) => overlap(r, e.rect) && !contains(r, e.rect))) return [];
+    const o = rectsOf(node)
+      .filter((r) => !contains(r, e.rect))
+      .map((r) => overlap(r, e.rect))
+      .find(Boolean);
+    if (!o) return [];
+    const move = moveText(clearingMove(e.rect, boundsOf(node), clearance.shape));
     return [
       [
-        `${node.id} is not a member of ${e.id} but overlaps its boundary. Move it out, or add it to the members.`,
+        `${node.id} is not a member of ${e.id} but overlaps its boundary by ${sizeOf(o)}. Move it ${move} to clear ${e.id}, or add it to the members.`,
         [node.id, e.id],
       ],
     ];

@@ -102,6 +102,29 @@ export function overlap(a: Rect, b: Rect): { width: number; height: number } | u
   return width > 0.5 && height > 0.5 ? { width, height } : undefined;
 }
 
+/** A move along one axis: how far, in whole units, and which way. */
+export interface AxisMove<Dir extends string> {
+  by: number;
+  dir: Dir;
+}
+
+/** The smallest move of `moving` on each axis that leaves `gap` between it and `fixed`. */
+export function clearingMove(
+  fixed: Rect,
+  moving: Rect,
+  gap: number,
+): { x: AxisMove<"left" | "right">; y: AxisMove<"up" | "down"> } {
+  const right = fixed.x + fixed.width + gap - moving.x;
+  const left = moving.x + moving.width - (fixed.x - gap);
+  const down = fixed.y + fixed.height + gap - moving.y;
+  const up = moving.y + moving.height - (fixed.y - gap);
+  return {
+    x:
+      right <= left ? { by: Math.ceil(right), dir: "right" } : { by: Math.ceil(left), dir: "left" },
+    y: down <= up ? { by: Math.ceil(down), dir: "down" } : { by: Math.ceil(up), dir: "up" },
+  };
+}
+
 /** Whether `inner` lies inside `outer`, with half a unit of tolerance. */
 export function contains(outer: Rect, inner: Rect): boolean {
   return (
@@ -128,7 +151,7 @@ export function segmentHitsRect(a: Vec, b: Vec, rect: Rect): boolean {
   ];
   for (const [p, q] of edges) {
     if (p === 0) {
-      if (q < 0) return false;
+      if (q <= 0) return false;
       continue;
     }
     const t = q / p;

@@ -56,7 +56,7 @@ export function compile(
     categoryOf,
     icons,
   );
-  const { compileEdge } = createEdges(m, measure, report, layout, categoryOf);
+  const { compileEdge, reroute } = createEdges(m, measure, report, layout, categoryOf);
   const routed = new Map<Edge, ReturnType<typeof compileEdge>>();
   const routeOf = (edge: Edge) => {
     const known = routed.get(edge);
@@ -133,7 +133,7 @@ export function compile(
     };
   }
 
-  validate(scene, nodes, edges, enclosures, frames, report);
+  validate(scene, { nodes, edges, enclosures, frames }, reroute, report);
   checkOverlaps(edges, routes, report);
   return finish(true);
 }

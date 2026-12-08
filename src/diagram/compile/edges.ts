@@ -89,6 +89,16 @@ function trim(points: Vec[], at: "start" | "end", cut: number) {
   if (at === "start") points.reverse();
 }
 
+/** The length of leg an arrowhead needs to be drawn at full size. */
+function headNeeds(m: Metrics): number {
+  return m.headLength / 0.6;
+}
+
+/** The element an edge end attaches to, or undefined for a free point. */
+function endElement(p: PointLike): Element | undefined {
+  return p instanceof Point || Array.isArray(p) ? undefined : p;
+}
+
 /** The elements at an edge's ends, when it follows them: a step that focuses both focuses it. */
 function endsOf(edge: Edge): Pick<CompiledEdge, "ends"> {
   if (edge.passive || edge.stepOnly || edge.byName) return {};
@@ -98,7 +108,7 @@ function endsOf(edge: Edge): Pick<CompiledEdge, "ends"> {
 
 /**
  * The edge compiler over a layout: `compileEdge` gives an edge's compiled form, with its heads and
- * labels, and its route before the heads cut the line back.
+ * labels, and its route before the heads cut the line back. `reroute` tries another route form.
  */
 export function createEdges(
   m: Metrics,
@@ -110,8 +120,8 @@ export function createEdges(
   const { bounds, evalPoint, cellSide } = layout;
 
   function compileEdge(edge: Edge): { compiled: CompiledEdge; route: Vec[] } {
-    const fromEl = edge.from instanceof Point || Array.isArray(edge.from) ? undefined : edge.from;
-    const toEl = edge.to instanceof Point || Array.isArray(edge.to) ? undefined : edge.to;
+    const fromEl = endElement(edge.from);
+    const toEl = endElement(edge.to);
     const r = edge.route;
     let shape: { points: Vec[]; label: Partial<LabelOptions>; radius: number };
     if (typeof r === "object" && "loop" in r && fromEl) shape = loop(bounds(fromEl), r.loop);
@@ -166,12 +176,25 @@ export function createEdges(
     return { compiled: { ...base, ...heads, labels, ariaLabel }, route };
   }
 
-  function routed(edge: Edge, fromEl?: Element, toEl?: Element): Vec[] {
+  function reroute(edge: Edge, route: Route): { points: Vec[]; fits: boolean } {
+    const raw = routed(edge, endElement(edge.from), endElement(edge.to), route);
+    const points = dedupe(raw);
+    const n = points.length;
+    const leg = (a: number, b: number) => distance(points[a] as Vec, points[b] as Vec);
+    const room = headNeeds(m);
+    const fits =
+      n >= 2 &&
+      n === raw.length &&
+      (edge.tail === "none" || leg(0, 1) >= room) &&
+      (edge.head === "none" || leg(n - 2, n - 1) >= room);
+    return { points, fits };
+  }
+
+  function routed(edge: Edge, fromEl?: Element, toEl?: Element, given = edge.route): Vec[] {
     const raw = (p: PointLike) => evalPoint(toExpr(p));
     let start = raw(edge.from);
     let end = raw(edge.to);
     const middle: Vec[] = [];
-    const given = edge.route;
     const r =
       typeof given === "object" && ("bend" in given || "loop" in given) ? "straight" : given;
     if (r === "hv") middle.push({ x: end.x, y: start.y });
@@ -298,7 +321,7 @@ export function createEdges(
     const prev = (end === "head" ? route[n - 2] : route[1]) as Vec;
     const len = distance(prev, tip) || 1;
     const room = curved ? pathLength(route) : len;
-    const needs = m.headLength / 0.6;
+    const needs = headNeeds(m);
     const ux = (tip.x - prev.x) / len;
     const uy = (tip.y - prev.y) / len;
     const hl = Math.min(m.headLength, room * 0.6);
@@ -388,5 +411,5 @@ export function createEdges(
     };
   }
 
-  return { compileEdge };
+  return { compileEdge, reroute };
 }

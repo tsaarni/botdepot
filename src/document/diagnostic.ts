@@ -200,9 +200,9 @@ export const diagnosticCodes = {
     severity: "warning",
     meaning: "More categories than colors; the rest are drawn muted.",
   },
-  DIAGRAM_SCROLLS: {
+  DIAGRAM_TOO_WIDE: {
     severity: "warning",
-    meaning: "The drawing is too wide, so readers scroll sideways.",
+    meaning: "The drawing is so wide that it shrinks below a readable size or scrolls sideways.",
   },
   FONT_FALLBACK: {
     severity: "warning",
