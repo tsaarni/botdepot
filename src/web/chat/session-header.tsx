@@ -27,7 +27,7 @@ import { formatStatus } from "./session-status-icon.tsx";
 import { StepsButton } from "./steps-button.tsx";
 
 const IS_MAC = typeof navigator !== "undefined" && /mac/i.test(navigator.platform);
-const DRAWER_SHORTCUT = IS_MAC ? "⌘B" : "Ctrl+B";
+const DRAWER_SHORTCUT = IS_MAC ? "⌘⇧E" : "Ctrl+Shift+E";
 
 export interface SessionAttention {
   waitingCount: number;
@@ -201,7 +201,7 @@ export const SessionHeader = memo(function SessionHeader({
             size="small"
             aria-label={drawerOpen ? "Close sessions" : "Open sessions"}
             aria-expanded={drawerOpen}
-            aria-keyshortcuts={IS_MAC ? "Meta+B" : "Control+B"}
+            aria-keyshortcuts={IS_MAC ? "Meta+Shift+E" : "Control+Shift+E"}
             title={`${menuTooltip(drawerOpen, sessionCount, attention)} (${DRAWER_SHORTCUT})`}
             onClick={onToggleDrawer}
           >

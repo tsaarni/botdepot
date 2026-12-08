@@ -11,11 +11,11 @@ Shortcuts adapt to the browser platform: `⌘` on macOS, `Ctrl` on Linux and Win
 
 | Shortcut | Action |
 |---|---|
-| `⌘B` / `Ctrl+B` | Toggle the [Sessions drawer](#ui:sessions-drawer) |
+| `⌘⇧E` / `Ctrl+Shift+E` | Toggle the [Sessions drawer](#ui:sessions-drawer) |
 | `⌘J` / `Ctrl+J` | Expand or minimize the [Dock](#ui:dock) |
 | `Alt+Up` / `Alt+Down` | Step to the previous or next prompt in the [timeline](#ui:timeline) (outside text fields) |
 | `PageUp` / `PageDown` | Scroll the [timeline](#ui:timeline) by a page, also from the prompt |
-| `Home` / `End`, arrows, `Space` | Scroll the [timeline](#ui:timeline) when focus is on the page, as after `Esc` leaves the prompt |
+| `Home` / `End`, arrows, `Space` / `Shift+Space` | Scroll the [timeline](#ui:timeline) when focus is on the page, as after `Esc` leaves the prompt |
 | Browser Back / Forward | Navigate between previously visited sessions, the Start screen, and Settings |
 | `Esc` | Close the Sessions drawer, File viewer, or popovers; with none of those open and focus outside text fields, stop the running turn |
 | Any printable key (except Space) | Focus the [Composer](#ui:composer) directly when not in a text field or overlay (`Space` still scrolls the timeline) |
@@ -25,9 +25,9 @@ Shortcuts adapt to the browser platform: `⌘` on macOS, `Ctrl` on Linux and Win
 | Shortcut | Action |
 |---|---|
 | `Enter` | Send prompt (or queue it while the agent is running) |
-| `Shift+Enter` | Insert a newline |
-| `⌘+Enter` / `Ctrl+Enter` | Steer a running turn immediately (when the agent supports steering) |
-| `Up` / `Down` | Cycle through the session's prompt history, which `/clear` and rewind keep (at the first/last line of the input) |
+| `Shift+Enter` | Insert a newline (and continue bullet or numbered lists) |
+| `⌘Enter` / `Ctrl+Enter` | Steer a running turn immediately (when the agent supports steering and the message does not target a `@guest`) |
+| `Up` / `Down` | Recall the last queued prompt for editing when the input is empty, or cycle through the session's prompt history (which `/clear` and rewind keep) at the first/last line |
 | `@` | Open file mention completion: recent files, then workspace files |
 | `/` | Open slash command completion (at the start of the prompt) |
 | `Esc` | Close completion menu, or leave the prompt (a second `Esc` stops the running turn and returns to the prompt, where `Up` recalls the stopped prompt) |
@@ -40,7 +40,7 @@ Enabled by default; switch **Line editing** to **Browser** in Settings → Web U
 |---|---|
 | `Ctrl+A` / `Ctrl+E` | Move to start / end of line |
 | `Ctrl+B` / `Ctrl+F` | Move back / forward one character |
-| `Alt+B` / `Alt+F` | Move back / forward one word (Linux/Windows) |
+| `Alt+B` / `Alt+F` | Move back / forward one word (Linux/Windows; use `Option+Left` / `Option+Right` on macOS) |
 | `Ctrl+D` / `Ctrl+H` | Delete character forward / backward |
 | `Ctrl+K` / `Ctrl+U` | Kill to end / start of line |
 | `Ctrl+W` / `Option+Backspace` / `Alt+Backspace` | Kill word backward |
@@ -55,7 +55,7 @@ The request card in the Dock takes these keys while it waits, unless focus is in
 | Shortcut | Action |
 |---|---|
 | `Enter` | Permission: allow once. Question with choices: answer with the highlighted choice |
-| `Esc` | Permission: reject. Question: skip |
+| `Esc` | Permission: reject. Question: skip (outside form text fields) |
 | `1`–`9` | Question with choices: answer with that choice |
 | `↑` / `↓` | Question with choices: move the highlight |
 | `⌘Enter` / `Ctrl+Enter` | Question form: answer (also from inside its fields) |

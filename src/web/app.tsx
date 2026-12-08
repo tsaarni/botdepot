@@ -89,9 +89,9 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.defaultPrevented || ev.altKey || ev.shiftKey) return;
+      if (ev.defaultPrevented || ev.altKey || !ev.shiftKey) return;
       const mod = IS_MAC ? ev.metaKey && !ev.ctrlKey : ev.ctrlKey && !ev.metaKey;
-      if (!mod || ev.key.toLowerCase() !== "b") return;
+      if (!mod || ev.key.toLowerCase() !== "e") return;
       ev.preventDefault();
       setDrawerOpen((wasOpen) => {
         if (wasOpen) focusDrawerToggle();

@@ -3,7 +3,7 @@
  * chat, web UI, remote access), each a panel of rows. A save bar appears while there are unsaved changes.
  */
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { BuiltinAgentInfo, Settings, SettingsResponse } from "../../protocol/rest-api.ts";
 import type { ConfigOptionChoice } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
@@ -105,6 +105,21 @@ export function SettingsPage() {
     );
   };
 
+  const saveRef = useRef(save);
+  saveRef.current = save;
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey || e.shiftKey) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        saveRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   const discard = () => {
     if (!loaded) return;
     setDraft(loaded.saved);
@@ -141,12 +156,6 @@ export function SettingsPage() {
         onSubmit={(e) => {
           e.preventDefault();
           save();
-        }}
-        onKeyDown={(e) => {
-          if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
-            e.preventDefault();
-            save();
-          }
         }}
         {...stylex.props(styles.column)}
       >
