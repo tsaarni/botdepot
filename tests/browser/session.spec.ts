@@ -414,7 +414,7 @@ test("an ended session continues with the agent's earlier conversation and model
     first.child.kill("SIGTERM");
     const sessionId = new URL(first.url).pathname.split("/").pop() ?? "";
     const card = page.getByRole("region", { name: "Session ended" });
-    await expect(card).toContainText(`&& botdepot attach --continue ${sessionId} --`);
+    await expect(card).toContainText(`attach --continue ${sessionId} --`);
 
     // Continuing by id reopens the ACP session in the same BotDepot session and reapplies the model.
     const continued = await attach(["--continue", sessionId], agentArgs);

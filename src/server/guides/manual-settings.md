@@ -10,7 +10,7 @@ Click the [Settings button](#ui:settings-button) in the [top bar](#ui:top-bar) (
 ## Settings Page Sections
 
 - **Agents** — enable or disable launching from the UI (`launch.enabled`, default `true`), and add, edit, or reorder (by drag or keyboard) configured agents (`agents.<id>` in `config.yaml`).
-- **Artifacts** — choose how connected agents submit diagrams and files (**MCP** or **CLI**) and toggle the automatic agent instructions (`prompts.instructions.enabled`). **Customize** the agent instructions to edit a copy of BotDepot's (`prompts.instructions.template`); your copy replaces it for new sessions, and **Reset to default** removes it. Lines between `{{#mcp}}` and `{{/mcp}}`, or `{{#cli}}` and `{{/cli}}`, apply only to that tool channel.
+- **Artifacts** — choose how connected agents submit diagrams and files (**MCP** or **CLI**) and toggle the automatic agent instructions (`prompts.instructions.enabled`). **Customize** the agent instructions to edit a copy of BotDepot's (`prompts.instructions.template`); your copy replaces it for new sessions, and **Reset to default** removes it. Lines between `{{#mcp}}` and `{{/mcp}}`, or `{{#cli}}` and `{{/cli}}`, apply only to that tool channel. **CLI** needs `botdepot` on the agent's `PATH`; `npx botdepot serve` and `npx botdepot attach` add it for the agents they start.
 - **Team chat** — limits per host chat, counted from your last prompt there: **Agent posts** (`teamChat.limits.posts`, default `16`; posts that wake an agent, posts to you do not count) and **Minutes** (`teamChat.limits.minutes`, default `30`). When one is reached, agents' posts to each other fail and the chat shows a notice until you send a prompt. `0` turns a limit off.
 - **Web UI** — choose **Color scheme** (System, Light, or Dark) and **Line editing** (**Readline** for `Ctrl+A/E/K/W`… terminal bindings, or **Browser** to leave `Ctrl` chords to the browser).
 - **Remote access** — configure the listener address, TLS mode/certificates, and authentication token.
@@ -61,10 +61,10 @@ BotDepot serves a single listener, configured in priority order:
 ## Launching vs. Attaching Agents
 
 - **Launching from the UI:** Controlled by `launch.enabled` (default `true`). Built-in and custom agents in `config.yaml` (`agents.<id>`) appear on the Start screen (reached via the [BotDepot button](#ui:brand-button)).
-- **Attaching locally:** Run `botdepot attach -- <agent-command>` in any project directory. It reads `server.json` automatically. To resume an ended session, run `botdepot attach --continue [session-id] -- <agent-command>` (omitting the ID resumes the newest ended session).
+- **Attaching locally:** In any project directory, run `npx botdepot@<version> attach -- <agent-command>` with the server's version, as the start page shows it. It reads `server.json` automatically. To resume an ended session, run `attach --continue [session-id] -- <agent-command>` (omitting the ID resumes the newest ended session).
 - **Attaching from another machine:** Copy the attach command from the Start screen:
-  - Over HTTPS: `botdepot attach --connect https://<host>:<port> --auth <token>.<fingerprint> -- <agent-command>`. The CLI verifies the server's SHA-256 certificate fingerprint before sending the bearer token.
-  - Over plain HTTP: `botdepot attach --connect http://<host>:<port> --auth <token> -- <agent-command>`. The CLI warns if the host is not loopback.
+  - Over HTTPS: `attach --connect https://<host>:<port> --auth <token>.<fingerprint> -- <agent-command>`. The CLI verifies the server's SHA-256 certificate fingerprint before sending the bearer token.
+  - Over plain HTTP: `attach --connect http://<host>:<port> --auth <token> -- <agent-command>`. The CLI warns if the host is not loopback.
 
 ## Security Model
 

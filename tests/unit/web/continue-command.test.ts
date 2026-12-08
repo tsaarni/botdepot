@@ -1,6 +1,7 @@
 /** Unit tests for the command that continues an ended session. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { cliCommand } from "../../../src/shared/cli-command.ts";
 import { continueCommand, shellQuote } from "../../../src/web/continue-command.ts";
 
 describe("continueCommand", () => {
@@ -12,7 +13,7 @@ describe("continueCommand", () => {
         command: "agy",
         args: ["acp"],
       }),
-      "cd ~/hobby/web-agent && botdepot attach --continue ab12cd34 -- agy acp",
+      `cd ~/hobby/web-agent && ${cliCommand} attach --continue ab12cd34 -- agy acp`,
     );
   });
 

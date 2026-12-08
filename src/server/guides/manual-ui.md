@@ -54,7 +54,7 @@ Click the [BotDepot button](#ui:brand-button) to open the Start screen (`/`):
 
 - **Launch an agent** — choose a configured agent and working directory (with recent directory suggestions and path completion that matches names the same way as `@` mentions) to start a local session, when `launch.enabled` is on.
 - **Recent sessions** — jump back into active sessions or continue ended ones (when the agent supports session restore).
-- **Attach manually** — copy the `botdepot attach` command (including `--connect` and `--auth` when needed) to connect a CLI agent from any terminal or remote host.
+- **Attach manually** — copy the `npx botdepot@<version> attach` command (including `--connect` and `--auth` when needed) to connect a CLI agent from any terminal or remote host.
 
 ## Conversation Timeline
 
@@ -96,7 +96,7 @@ The [Dock](#ui:dock) lies over the bottom of the timeline behind a compact singl
     - **[Session settings](#ui:session-settings)** (`<Icon name="sliders-horizontal" />`) opens a popover for any other agent-specific options (such as autopilot or auto-approve).
     - Hovering or arrowing through choices shows descriptions in the footer. Picking a choice applies to the current session; clicking its pin icon (`<Icon name="pin" />`) saves (or clears) it as the default for new sessions with that agent.
   - While the agent is running, sending queues a follow-up prompt; use `⌘+Enter` / `Ctrl+Enter` to steer immediately when the agent supports steering.
-- **Ended sessions** — when an agent ends or fails, a one-line card takes the composer's place in the [Dock](#ui:dock), whether it is expanded or compact: **Session ended**, **Session failed**, or **No agent yet** for a copy, with the agent and directory. When this browser may launch the agent, **Launch** (or **Try again**) starts it on the server host to continue the same conversation; its arrow menu also offers **Copy terminal command**, which copies the `botdepot attach --continue <id>` command and shows it. Otherwise the card shows that command to run on the session's host.
+- **Ended sessions** — when an agent ends or fails, a one-line card takes the composer's place in the [Dock](#ui:dock), whether it is expanded or compact: **Session ended**, **Session failed**, or **No agent yet** for a copy, with the agent and directory. When this browser may launch the agent, **Launch** (or **Try again**) starts it on the server host to continue the same conversation; its arrow menu also offers **Copy terminal command**, which copies the `attach --continue <id>` command and shows it. Otherwise the card shows that command to run on the session's host.
 - **[Plan bar](#ui:plan-bar)** — appears above the composer inside the expanded Dock whenever the agent publishes a task plan, showing the current step, progress, and a toggle that shows all steps.
 
 ## File Viewer

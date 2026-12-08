@@ -1,5 +1,6 @@
 /** The shell command that reattaches an ended session's agent in its directory. */
 import type { SessionInfo } from "../protocol/ws-ui.ts";
+import { cliCommand } from "../shared/cli-command.ts";
 
 /** Quote a shell word with single quotes unless it only holds safe characters. */
 export function shellQuote(word: string): string {
@@ -10,10 +11,8 @@ export function shellQuote(word: string): string {
 export function continueCommand(
   session: Pick<SessionInfo, "id" | "displayCwd" | "command" | "args">,
 ): string {
-  const attach = ["botdepot", "attach", "--continue", session.id, "--", session.command]
-    .concat(session.args)
-    .map(shellQuote)
-    .join(" ");
+  const args = ["attach", "--continue", session.id, "--", session.command, ...session.args];
+  const attach = [cliCommand, ...args.map(shellQuote)].join(" ");
   return `cd ${shellDirectory(session.displayCwd)} && ${attach}`;
 }
 

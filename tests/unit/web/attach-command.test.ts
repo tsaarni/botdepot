@@ -1,6 +1,7 @@
 /** Unit tests for the start screen's `botdepot attach` commands. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { cliCommand } from "../../../src/shared/cli-command.ts";
 import { attachCommand } from "../../../src/web/attach-command.ts";
 
 describe("attachCommand", () => {
@@ -13,7 +14,7 @@ describe("attachCommand", () => {
   it("finds the server through server.json without --connect", () => {
     assert.equal(
       attachCommand(agent),
-      "botdepot attach -- npx -y @agentclientprotocol/claude-agent-acp",
+      `${cliCommand} attach -- npx -y @agentclientprotocol/claude-agent-acp`,
     );
   });
 
@@ -23,7 +24,7 @@ describe("attachCommand", () => {
         { command: "my agent", args: [], attachEnv: {} },
         { url: "https://192.168.1.10:5173", auth: "tok.fp" },
       ),
-      "botdepot attach --connect https://192.168.1.10:5173 --auth tok.fp -- 'my agent'",
+      `${cliCommand} attach --connect https://192.168.1.10:5173 --auth tok.fp -- 'my agent'`,
     );
   });
 
@@ -34,11 +35,11 @@ describe("attachCommand", () => {
         args: ["acp", "--agent-engine", "v3"],
         attachEnv: { KIRO_TRUST_CLASSIFIER_MODE: "enforce" },
       }),
-      "KIRO_TRUST_CLASSIFIER_MODE=enforce botdepot attach -- kiro-cli acp --agent-engine v3",
+      `KIRO_TRUST_CLASSIFIER_MODE=enforce ${cliCommand} attach -- kiro-cli acp --agent-engine v3`,
     );
   });
 
   it("shows a placeholder when no agent is configured", () => {
-    assert.equal(attachCommand(undefined), "botdepot attach -- <agent command>");
+    assert.equal(attachCommand(undefined), `${cliCommand} attach -- <agent command>`);
   });
 });

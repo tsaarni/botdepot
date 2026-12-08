@@ -8,6 +8,7 @@ import { createServer as createHttpsServer } from "node:https";
 import os from "node:os";
 import { formatAuth } from "../protocol/connect.ts";
 import type { ConnectInfo } from "../protocol/ws-ui.ts";
+import { cliCommand } from "../shared/cli-command.ts";
 import { tildePath } from "../shared/host-fs.ts";
 import { serverConfigPath } from "../shared/paths.ts";
 import type { AppConfig } from "./config.ts";
@@ -107,7 +108,7 @@ export function listenerLogLines(url: string, info: ConnectInfo): string[] {
     ...(info.loopbackOnly
       ? []
       : info.urls.map(
-          (u) => `botdepot attach -> botdepot attach --connect ${u} --auth ${info.auth} -- <agent>`,
+          (u) => `attach with: ${cliCommand} attach --connect ${u} --auth ${info.auth} -- <agent>`,
         )),
     ...(info.insecure
       ? ["warning: plain HTTP on a network address; the token and all traffic are unencrypted"]

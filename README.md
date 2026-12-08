@@ -7,26 +7,23 @@ A web UI for CLI coding agents. Use Claude Code, Kiro, Antigravity, Pi, or GitHu
 - **Files** open beside the chat at the referenced lines when you click a file link in a reply.
 - **Sessions** keep multiple agent conversations at once and can be resumed. Rewind and copy support depend on the provider.
 - **Built-in help** lets you ask an agent how to use BotDepot.
-- **Agents** can be launched from the browser or attached from your terminal with `botdepot attach`, including on a remote machine.
+- **Agents** can be launched from the browser or attached from your terminal, including on a remote machine.
 
 Agents connect with the [Agent Client Protocol](https://agentclientprotocol.com). The diagram library comes from [yapparatus](https://github.com/tsaarni/yapparatus).
 
 ## Quick start
 
-You need Node.js 22.18 or later.
+You need Node.js 22.18 or later, which includes `npx`. Nothing else needs installing:
 
 ```bash
-npm install -g botdepot@alpha    # alpha releases for now; run again to upgrade
-botdepot serve
+npx botdepot@latest serve
 ```
-
-To try it without installing, run `npx botdepot@alpha serve`. Then use `npx botdepot@alpha` instead of `botdepot` in all commands.
 
 1. Open the address that the server prints: http://127.0.0.1:5173.
 2. Open **Settings** (the gear button). Add an agent and click **Save**.
 3. On the start page, choose the agent. Type the project folder (Tab completes it) and click **Launch**.
 
-To run the agent in your own terminal, open **From a terminal** on the start page. Copy the `botdepot attach` command and run it.
+To run the agent in your own terminal, open **From a terminal** on the start page. Copy the `attach` command and run it.
 
 ## Security
 

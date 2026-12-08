@@ -51,16 +51,17 @@ npm install -g --prefix "$T/prefix" "$T"/botdepot-*.tgz
 npm publish --dry-run
 ```
 
-Tag and publish an alpha (`npm install -g botdepot@alpha`):
+Tag and publish an alpha (`npx botdepot@alpha serve`):
 
 ```bash
 npm version prerelease                 # 0.1.0-alpha.0 -> 0.1.0-alpha.1
                                        # or after a release: npm version preminor --preid alpha
 npm publish --tag alpha
+npm dist-tag add "botdepot@$(node -p 'require("./package.json").version')" latest   # until 0.1.0
 git push --follow-tags
 ```
 
-Tag and publish a release (`npm install -g botdepot`):
+Tag and publish a release (`npx botdepot@latest serve`):
 
 ```bash
 npm version 0.1.0                      # first release; later: npm version minor (or patch)
@@ -73,7 +74,7 @@ Notes:
 - Run `npm publish` in your own terminal: it asks for 2FA.
 - npm may stage a version for review before it goes live (a `0.0.0-stage` placeholder appears first). Pending versions are under account settings > Staged Packages; the first version was released automatically within minutes.
 - Check the result with `npm view botdepot dist-tags --prefer-online` (the local cache and the npmjs.com page lag behind) and install it: `npm install -g --prefix "$(mktemp -d)" botdepot@alpha`.
-- Publish prereleases only with `--tag alpha`; without it `latest` moves. Until `0.1.0`, `latest` also points at the first alpha.
+- Publish prereleases only with `--tag alpha`; without it `latest` moves. Until `0.1.0`, also move `latest` to the newest alpha so that `npx botdepot@latest` gets it. After `0.1.0`, skip the `npm dist-tag add` step.
 - Never unpublish: version numbers cannot be reused, so mark a broken version with `npm deprecate` and publish the next one.
 
 See [AGENTS.md](AGENTS.md) for code layout, StyleX, React, and writing conventions.
