@@ -43,18 +43,21 @@ describe("Session title", () => {
     assert.equal(fallback.info().title, "project");
   });
 
-  it("replays explicit header title from session.jsonl", () => {
-    const line = JSON.stringify({
-      type: "session",
-      id: "s1",
-      cwd: "/Users/me/project",
-      title: "Prod debug",
-      command: "agy",
-      args: ["acp"],
-      ts: 1000,
-    });
-    const replayed = replaySessionLog(`${line}\n`);
+  it("replays session_info title from session.jsonl", () => {
+    const raw = [
+      JSON.stringify({
+        type: "session",
+        id: "s1",
+        cwd: "/Users/me/project",
+        command: "agy",
+        args: ["acp"],
+        ts: 1000,
+      }),
+      JSON.stringify({ type: "session_info", title: "Prod debug", byUser: true, ts: 1000 }),
+    ].join("\n");
+    const replayed = replaySessionLog(`${raw}\n`);
     assert.equal(replayed?.data.title, "Prod debug");
+    assert.equal(replayed?.titleByUser, true);
   });
 
   it("deletes persisted session directories via deleteSessionData", () => {

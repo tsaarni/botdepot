@@ -24,7 +24,6 @@ import type {
   ConnectInfo,
   LaunchAgent,
   ServerToUiMessage,
-  SessionInfo,
   UiToServerMessage,
 } from "../protocol/ws-ui.ts";
 import { HostFsError, tildePath } from "../shared/host-fs.ts";
@@ -62,7 +61,6 @@ import {
   readArtifactData,
   readAttachment,
   replaySessionLog,
-  sessionDir,
   sessionLogPath,
   writeArtifact,
   writeArtifactData,
@@ -118,12 +116,17 @@ export class Server {
       { limits: () => this.config.teamChat.limits },
     );
 
-    const archived = loadArchivedSessions();
+    // Load oldest first so the original session keeps its name if two logs collide on disk.
+    const archived = loadArchivedSessions().sort((a, b) => a.data.createdAt - b.data.createdAt);
     for (const data of archived) {
+      const unique = this.guests.uniqueTitle(data.data.id, data.data.title);
+      if (unique !== data.data.title) {
+        data.data.title = unique;
+        data.data.name = sessionName(unique);
+      }
       const session = Session.fromArchived(data, (msg) => this.broadcast(msg), this.guests);
       this.sessions.set(session.id, session);
     }
-    assertUniqueNames([...this.sessions.values()].map((s) => s.info()));
     this.guests.hydrate(archived.map((a) => ({ id: a.data.id, guests: a.guests })));
 
     this.agentWss.on("connection", (ws, req) => this.handleAgentConnection(ws, req));
@@ -1382,19 +1385,6 @@ function isAllowedRawBrowserRequest(req: IncomingMessage, listenHost: string): b
  * Throws when two saved sessions share a name. BotDepot never creates such sessions, so their data
  * is invalid; the message says which session directory to delete.
  */
-function assertUniqueNames(sessions: SessionInfo[]): void {
-  const byName = new Map<string, SessionInfo>();
-  for (const session of sessions) {
-    const other = byName.get(session.name);
-    if (other) {
-      throw new Error(
-        `Sessions "${other.title}" (${other.id}) and "${session.title}" (${session.id}) are both named @${session.name}, but session names must be unique. Delete one of them, for example: rm -rf ${sessionDir(session.id)}`,
-      );
-    }
-    byName.set(session.name, session);
-  }
-}
-
 /** The server process's login name as an `@name`-safe word, or `you` when it has none. */
 function userName(): string {
   let name = "";

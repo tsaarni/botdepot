@@ -38,7 +38,6 @@ export type SessionLogRecord =
       type: "session";
       id: string;
       cwd: string;
-      title?: string;
       command: string;
       args: string[];
       hostId?: string;
@@ -322,7 +321,6 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
     switch (rec.type) {
       case "session":
         header = rec;
-        titleByUser = Boolean(rec.title);
         break;
       case "agent":
         agentName = rec.agentName;
@@ -452,7 +450,7 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
     }
   }
 
-  const sessionTitle = title ?? header.title ?? (path.basename(header.cwd) || header.cwd);
+  const sessionTitle = title ?? (path.basename(header.cwd) || header.cwd);
   const data: SessionData = {
     id: header.id,
     title: sessionTitle,

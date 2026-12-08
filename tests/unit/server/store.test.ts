@@ -161,4 +161,23 @@ describe("replaySessionLog activity time", () => {
     ]);
     assert.equal(replaySessionLog(raw)?.data.updatedAt, 1300);
   });
+
+  it("takes the last session_info title and tracks byUser", () => {
+    const auto = replaySessionLog(
+      toJsonl([BASE_SESSION, { type: "session_info", title: "botdepot 2", ts: 1000 }]),
+    );
+    assert.equal(auto?.data.title, "botdepot 2");
+    assert.equal(auto?.data.name, "botdepot-2");
+    assert.equal(auto?.titleByUser, false);
+
+    const renamed = replaySessionLog(
+      toJsonl([
+        BASE_SESSION,
+        { type: "session_info", title: "botdepot 2", ts: 1000 },
+        { type: "session_info", title: "Custom", byUser: true, ts: 1100 },
+      ]),
+    );
+    assert.equal(renamed?.data.title, "Custom");
+    assert.equal(renamed?.titleByUser, true);
+  });
 });

@@ -47,7 +47,7 @@ ACP concepts referenced by this format:
 | `agent_message` | `session/update` (`agent_message_chunk`) | Concatenated Markdown/MDX text of a contiguous reply block. |
 | `tool_call.toolCall` | `session/update` (`tool_call`, `tool_call_update`) | `toolCallId`, `title`, `kind`, `status`, `rawInput`, `rawOutput`, `content`, and `locations` follow ACP tool call objects. BotDepot additions are listed under [Tool call object](#tool-call-object). |
 | `usage.usage` | `session/update` (`usage_update`) | Normalized to a `0..1` context `share` plus optional `used`, `size`, and `cost`. |
-| `session_info.title` | `session/update` (`session_info_update`) | Also written on user renames with `byUser: true`. |
+| `session_info.title` | `session/update` (`session_info_update`) | Also written for initial titles, copies, and user renames (with `byUser: true` when set by the user). |
 | `acp_session.acpSessionId` | `session/new`, `session/resume`, `session/load`, `session/fork` | The agent's ACP session id used to reopen or fork the conversation. |
 | `rewind_point.point` | `session/update` (`cursor_update`) and `session/fork` | Object with `acpSessionId` and `cursorId` (an ACP cursor id or an extension-specific fork point id). |
 | `agent.features` | `initialize` (`agentCapabilities`) | Flattened boolean flags and accepted attachment MIME types derived from ACP capabilities and agent extensions. |
@@ -58,9 +58,9 @@ ACP concepts referenced by this format:
 
 | `type` | Required fields | Optional fields | Meaning |
 |---|---|---|---|
-| `session` | `id`, `cwd`, `command`, `args`, `ts` | `title`, `hostId`, `hostname`, `os`, `homeDir`, `hostCommand`, `hostArgs`, `copiedFrom` | Session header. `args` and `hostArgs` are arrays of strings; `os` is `"linux"` or `"macos"`; `copiedFrom` is an object with `sessionId` and `title`; other fields are strings. `title`, when present, is an explicit user title (`--title` or copy title). `hostCommand` and `hostArgs` record the wrapper command when attached remotely. |
+| `session` | `id`, `cwd`, `command`, `args`, `ts` | `hostId`, `hostname`, `os`, `homeDir`, `hostCommand`, `hostArgs`, `copiedFrom` | Session header. `args` and `hostArgs` are arrays of strings; `os` is `"linux"` or `"macos"`; `copiedFrom` is an object with `sessionId` and `title`; other fields are strings. `hostCommand` and `hostArgs` record the wrapper command when attached remotely. |
 | `agent` | `agentName`, `ts` | `features` | Records the connected agent's display name and capability flags (see [Agent features](#agent-features)). |
-| `session_info` | `title`, `ts` | `byUser` | Updates the session title. With `byUser: true`, the user set the title (via rename or `--title` on continue), so later agent titles no longer replace it. |
+| `session_info` | `title`, `ts` | `byUser` | Sets or updates the session title (written for the initial title, copies, agent updates, and user renames). With `byUser: true`, the user set the title (via `--title`, rename, or copy), so later agent titles no longer replace it. |
 | `acp_session` | `acpSessionId`, `ts` | | Records the active ACP session id (initial attach, `/clear`, or rewind). |
 | `fork_source` | `source`, `ts` | | Present on copied sessions to name the fork target for the copy's first agent (see [Fork and rewind points](#fork-and-rewind-points)). |
 | `config` | `values`, `ts` | | Selected config option values (JSON object mapping ACP config option id to string value). |
@@ -192,7 +192,7 @@ Because `session.jsonl` is append-only, later records update or supersede earlie
 
 - **Session header:** A valid file must contain a `session` record.
 - **Complete snapshots and upserts:** Timeline item records hold complete text and merged tool state (never streaming deltas). A later record with an existing `id` replaces that item in place, keeping its original position and (for `user_message`) its original `ts`.
-- **Last-write-wins metadata:** `agent`, `config`, `usage`, and `acp_session` replace earlier values. The effective title is the last `session_info.title`, else `session.title`, else the last path segment of `cwd`.
+- **Last-write-wins metadata:** `agent`, `config`, `usage`, and `acp_session` replace earlier values. The effective title is the last `session_info.title`, else the last path segment of `cwd`.
 - **History mutations:** `rewind` removes the `user_message` matching `itemId`, every timeline item after it, their rewind points, and `usage`. `clear` removes all earlier timeline items, rewind points, and `usage`. `compact` removes all rewind points while keeping timeline items. `rewind_point` is ignored if `itemId` does not match a present `user_message`.
 - **Fork handoff:** `fork_source` applies only until an `acp_session` record appears.
 - **Steered prompts:** Legacy `steered: true` is equivalent to `steered: "delivered"`. A `user_message` still in `steered: "pending"` at end of file is treated as `"dropped"`.
@@ -204,6 +204,7 @@ A short session with one turn, a tool call, usage, and a rewind point:
 
 ```jsonl
 {"type":"session","id":"8a1bbb12","cwd":"/home/alice/app","command":"kiro-cli","args":["acp"],"hostname":"workstation","os":"linux","homeDir":"/home/alice","ts":1775600000000}
+{"type":"session_info","title":"app","ts":1775600000000}
 {"type":"agent","agentName":"Kiro","features":{"canSteer":true,"canRestore":true,"canFork":true,"canCompact":false,"acceptedAttachmentTypes":["image/png","image/jpeg"]},"ts":1775600000400}
 {"type":"acp_session","acpSessionId":"acp-9f31","ts":1775600000450}
 {"type":"config","values":{"model":"claude-sonnet-4"},"ts":1775600000500}

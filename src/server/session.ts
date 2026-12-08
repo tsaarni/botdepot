@@ -1660,7 +1660,6 @@ export class Session {
         type: "session",
         id: copyId,
         cwd: this.cwd,
-        title,
         command: this.command,
         args: this.args,
         ...(this.hostId ? { hostId: this.hostId } : {}),
@@ -1672,6 +1671,7 @@ export class Session {
         copiedFrom: { sessionId: this.id, title: this.title },
         ts,
       },
+      { type: "session_info", title, byUser: true, ts },
       ...(this.agentName
         ? [
             {
@@ -2474,7 +2474,6 @@ export class Session {
         type: "session",
         id: this.id,
         cwd: this.cwd,
-        ...(this.titleByUser ? { title: this.title } : {}),
         command: this.command,
         args: this.args,
         ...(this.hostId ? { hostId: this.hostId } : {}),
@@ -2483,6 +2482,12 @@ export class Session {
         ...(this.homeDir ? { homeDir: this.homeDir } : {}),
         ...(this.hostCommand ? { hostCommand: this.hostCommand } : {}),
         ...(this.hostArgs ? { hostArgs: this.hostArgs } : {}),
+        ts: this.createdAt,
+      });
+      appendSessionLog(this.id, {
+        type: "session_info",
+        title: this.title,
+        ...(this.titleByUser ? { byUser: true } : {}),
         ts: this.createdAt,
       });
     } catch {
