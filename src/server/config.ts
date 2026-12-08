@@ -108,6 +108,19 @@ export const appConfigSchema = z.object({
       workSteps: z.enum(["folded", "steps", "tools"]).default("steps"),
     })
     .default({ colorScheme: "system", lineEditing: "readline", workSteps: "steps" }),
+  /** Team chat limits per host chat, counted from the user's last prompt there. `0` turns one off. */
+  teamChat: z
+    .object({
+      limits: z
+        .object({
+          /** Posts that wake an agent; posts to the user do not count. */
+          posts: z.number().int().min(0).default(16),
+          /** Wall-clock minutes. */
+          minutes: z.number().int().min(0).default(30),
+        })
+        .default({ posts: 16, minutes: 30 }),
+    })
+    .default({ limits: { posts: 16, minutes: 30 } }),
 });
 
 export type ListenTlsConfig = Readonly<z.infer<typeof listenTlsSchema>>;
@@ -115,6 +128,7 @@ export type ListenConfig = Readonly<z.infer<typeof listenConfigSchema>>;
 export type AuthConfig = Readonly<z.infer<typeof authConfigSchema>>;
 export type AgentConfig = Readonly<z.infer<typeof agentConfigSchema>>;
 export type ToolChannel = AppConfig["tools"];
+export type TeamChatLimits = AppConfig["teamChat"]["limits"];
 export type AppConfig = Readonly<z.infer<typeof appConfigSchema>>;
 
 export const defaultConfig: AppConfig = appConfigSchema.parse({});

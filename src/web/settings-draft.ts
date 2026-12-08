@@ -27,6 +27,9 @@ export interface SettingsDraft {
   insecure: boolean;
   launch: boolean;
   ui: Settings["ui"];
+  /** Team chat limits as typed; whole numbers, `0` for no limit. */
+  teamChatPosts: string;
+  teamChatMinutes: string;
   authToken: string;
 }
 
@@ -66,6 +69,8 @@ export function draftFromSettings(settings: Settings): SettingsDraft {
     insecure: settings.listen.insecure,
     launch: settings.launch,
     ui: settings.ui,
+    teamChatPosts: String(settings.teamChat.posts),
+    teamChatMinutes: String(settings.teamChat.minutes),
     authToken: settings.authToken ?? "",
   };
 }
@@ -102,8 +107,22 @@ export function settingsFromDraft(draft: SettingsDraft): Settings {
     },
     launch: draft.launch,
     ui: draft.ui,
+    teamChat: {
+      posts: parseLimit(draft.teamChatPosts, "Team chat posts"),
+      minutes: parseLimit(draft.teamChatMinutes, "Team chat minutes"),
+    },
     ...(text(draft.authToken) ? { authToken: text(draft.authToken) } : {}),
   };
+}
+
+/** A limit field as a whole number. Throws when it is empty or not a whole number. */
+function parseLimit(value: string, label: string): number {
+  const clean = value.trim();
+  const n = Number(clean);
+  if (!/^\d+$/.test(clean) || !Number.isSafeInteger(n)) {
+    throw new Error(`${label}: enter a whole number, 0 for no limit`);
+  }
+  return n;
 }
 
 /** Arguments as one line, each quoted for the shell when it needs to be. */

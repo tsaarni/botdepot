@@ -115,6 +115,7 @@ export class Server {
       sessionGuestCallbacks(this.sessions, (sessionId, artifact) =>
         this.broadcast({ type: "artifact.upsert", sessionId, artifact }),
       ),
+      { limits: () => this.config.teamChat.limits },
     );
 
     const archived = loadArchivedSessions();

@@ -9,7 +9,7 @@ import { Document, isMap, parseDocument } from "yaml";
 import { z } from "zod";
 import type { AgentSettings, Settings } from "../protocol/rest-api.ts";
 import { resolveAgentCommands } from "./agent-commands.ts";
-import { type AppConfig, appConfigSchema } from "./config.ts";
+import { type AppConfig, appConfigSchema, defaultConfig } from "./config.ts";
 
 /** The `PUT /api/settings` body. */
 const settingsSchema = z.object({
@@ -31,6 +31,10 @@ const settingsSchema = z.object({
     colorScheme: z.enum(["system", "light", "dark"]),
     lineEditing: z.enum(["readline", "browser"]),
     workSteps: z.enum(["folded", "steps", "tools"]).default("steps"),
+  }),
+  teamChat: z.object({
+    posts: z.number().int().min(0),
+    minutes: z.number().int().min(0),
   }),
   listen: z.object({
     address: z.string().optional(),
@@ -68,6 +72,7 @@ export function writeSettings(file: string, input: unknown): void {
     ["tools", "tools", next.tools === "mcp" ? undefined : next.tools],
     ["launch", "launch", next.launch ? undefined : { enabled: false }],
     ["ui", "ui", uiSection(next.ui)],
+    ["teamChat", "teamChat", teamChatSection(next.teamChat)],
     ["listen", "listen", listenSection(next.listen)],
     ["authToken", "auth", next.authToken ? { token: next.authToken } : undefined],
   ];
@@ -95,6 +100,16 @@ function uiSection(ui: Settings["ui"]): Record<string, string> | undefined {
     ...(ui.workSteps === "steps" ? {} : { workSteps: ui.workSteps }),
   };
   return Object.keys(section).length > 0 ? section : undefined;
+}
+
+/** The `teamChat` section without its defaults, or `undefined` when every value is the default. */
+function teamChatSection(teamChat: Settings["teamChat"]): Record<string, unknown> | undefined {
+  const defaults = defaultConfig.teamChat.limits;
+  const limits = {
+    ...(teamChat.posts === defaults.posts ? {} : { posts: teamChat.posts }),
+    ...(teamChat.minutes === defaults.minutes ? {} : { minutes: teamChat.minutes }),
+  };
+  return Object.keys(limits).length > 0 ? { limits } : undefined;
 }
 
 /** The `prompts` section without its defaults, or `undefined` when every value is the default. */
@@ -129,6 +144,7 @@ function settingsOf(config: AppConfig): Settings {
     tools: config.tools,
     launch: config.launch.enabled,
     ui: config.ui,
+    teamChat: config.teamChat.limits,
     listen: {
       ...(listen?.address ? { address: listen.address } : {}),
       ...(listen?.tls?.cert ? { tlsCert: listen.tls.cert } : {}),

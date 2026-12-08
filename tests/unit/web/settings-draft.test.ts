@@ -56,6 +56,7 @@ describe("settings draft", () => {
       tools: "cli",
       launch: false,
       ui: { colorScheme: "dark", lineEditing: "browser", workSteps: "folded" },
+      teamChat: { posts: 40, minutes: 0 },
       listen: { address: "0.0.0.0:5174", insecure: true },
       authToken: "abcdefghijklmnop",
     };
@@ -69,6 +70,7 @@ describe("settings draft", () => {
       tools: "mcp",
       launch: true,
       ui: { colorScheme: "system", lineEditing: "readline", workSteps: "steps" },
+      teamChat: { posts: 16, minutes: 30 },
       listen: { insecure: false },
     });
     draft.agents[0].name = "  ";
@@ -80,8 +82,26 @@ describe("settings draft", () => {
       tools: "mcp",
       launch: true,
       ui: { colorScheme: "system", lineEditing: "readline", workSteps: "steps" },
+      teamChat: { posts: 16, minutes: 30 },
       listen: { insecure: false },
     });
+  });
+});
+
+describe("settingsFromDraft team chat limits", () => {
+  it("rejects a limit that is blank or not a whole number", () => {
+    const draft = draftFromSettings({
+      agents: [],
+      prompts: { instructions: { enabled: true } },
+      tools: "mcp",
+      launch: true,
+      ui: { colorScheme: "system", lineEditing: "readline", workSteps: "steps" },
+      teamChat: { posts: 16, minutes: 30 },
+      listen: { insecure: true },
+    });
+    for (const value of ["", "1.5", "-1", "ten", "9".repeat(20)]) {
+      assert.throws(() => settingsFromDraft({ ...draft, teamChatPosts: value }), /whole number/);
+    }
   });
 });
 

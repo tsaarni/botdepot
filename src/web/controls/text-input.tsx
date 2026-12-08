@@ -11,6 +11,8 @@ export interface TextInputProps {
   /** Monospace, for commands, paths, and tokens. */
   mono?: boolean;
   multiline?: boolean;
+  /** Shows a number keypad on touch screens. */
+  numeric?: boolean;
   describedBy?: string;
   onChange: (value: string) => void;
 }
@@ -21,6 +23,7 @@ export function TextInput({
   placeholder,
   mono,
   multiline,
+  numeric,
   describedBy,
   onChange,
 }: TextInputProps) {
@@ -45,7 +48,12 @@ export function TextInput({
       {...props}
     />
   ) : (
-    <input autoComplete="off" onChange={(e) => onChange(e.target.value)} {...props} />
+    <input
+      autoComplete="off"
+      inputMode={numeric ? "numeric" : undefined}
+      onChange={(e) => onChange(e.target.value)}
+      {...props}
+    />
   );
 }
 

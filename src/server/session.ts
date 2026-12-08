@@ -1088,7 +1088,7 @@ export class Session {
       }
     }
 
-    this.guests?.resetHops(this.id);
+    this.guests?.resetBudgets(this.id);
     this.turnActive = true;
     this.activeAssistantId = undefined;
     this.activeThoughtId = undefined;
@@ -1365,7 +1365,7 @@ export class Session {
       await this.sendPrompt(trimmed, refs, promptRefs);
       return;
     }
-    this.guests?.resetHops(this.id);
+    this.guests?.resetBudgets(this.id);
     const itemId = randomUUID();
     let outcome: SteerOutcome;
     const lookupForeign = this.guests

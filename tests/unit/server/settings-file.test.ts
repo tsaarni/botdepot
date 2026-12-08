@@ -23,6 +23,7 @@ describe("settings file", () => {
       tools: "mcp",
       launch: true,
       ui: { colorScheme: "system", lineEditing: "readline", workSteps: "steps" },
+      teamChat: { posts: 16, minutes: 30 },
       listen: { insecure: true },
     });
   });
@@ -64,6 +65,7 @@ describe("settings file", () => {
       },
       tools: "cli",
       ui: { colorScheme: "light", lineEditing: "browser", workSteps: "tools" },
+      teamChat: { posts: 32, minutes: 0 },
     };
     writeSettings(file, settings);
     const text = readFileSync(file, "utf8");
@@ -73,6 +75,7 @@ describe("settings file", () => {
       text,
       /^ui:\n {2}colorScheme: light\n {2}lineEditing: browser\n {2}workSteps: tools$/m,
     );
+    assert.match(text, /^teamChat:\n {2}limits:\n {4}posts: 32\n {4}minutes: 0$/m);
     assert.deepEqual(readSettings(file), settings);
     assert.equal(statSync(file).mode & 0o777, 0o600);
   });
@@ -80,7 +83,7 @@ describe("settings file", () => {
   it("removes sections that are back to their defaults", () => {
     writeFileSync(
       file,
-      "prompts:\n  instructions:\n    enabled: false\ntools: cli\nlaunch:\n  enabled: false\nui:\n  colorScheme: dark\n  lineEditing: browser\n",
+      "prompts:\n  instructions:\n    enabled: false\ntools: cli\nlaunch:\n  enabled: false\nui:\n  colorScheme: dark\n  lineEditing: browser\nteamChat:\n  limits:\n    posts: 4\n",
     );
     writeSettings(file, {
       agents: [],
@@ -88,6 +91,7 @@ describe("settings file", () => {
       tools: "mcp",
       launch: true,
       ui: { colorScheme: "system", lineEditing: "readline", workSteps: "steps" },
+      teamChat: { posts: 16, minutes: 30 },
       listen: { insecure: true },
     });
     assert.equal(readFileSync(file, "utf8").trim(), "{}");

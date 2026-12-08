@@ -1,6 +1,6 @@
 /**
- * The settings page: edit `config.yaml` from the web UI in four sections (agents, diagrams, web UI,
- * remote access), each a panel of rows. A save bar appears while there are unsaved changes.
+ * The settings page: edit `config.yaml` from the web UI in five sections (agents, artifacts, team
+ * chat, web UI, remote access), each a panel of rows. A save bar appears while there are unsaved changes.
  */
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
@@ -229,6 +229,42 @@ export function SettingsPage() {
                     choices={TOOL_CHOICES}
                     onPick={(value) => update({ tools: value === "cli" ? "cli" : "mcp" })}
                   />
+                )}
+              />
+            </SettingsSection>
+
+            <SettingsSection
+              title="Team chat"
+              description="Limits per chat, counted from your last prompt there. When one is reached, agents stop posting to each other until you send a prompt. 0 turns a limit off."
+            >
+              <SettingsField
+                label="Agent posts"
+                description="Posts that wake an agent. Posts to you do not count."
+                control={(ids) => (
+                  <div {...stylex.props(styles.numberBox)}>
+                    <TextInput
+                      id={ids.control}
+                      describedBy={ids.description}
+                      value={draft.teamChatPosts}
+                      numeric
+                      onChange={(teamChatPosts) => update({ teamChatPosts })}
+                    />
+                  </div>
+                )}
+              />
+              <SettingsField
+                label="Minutes"
+                description="Time the agents may keep posting to each other."
+                control={(ids) => (
+                  <div {...stylex.props(styles.numberBox)}>
+                    <TextInput
+                      id={ids.control}
+                      describedBy={ids.description}
+                      value={draft.teamChatMinutes}
+                      numeric
+                      onChange={(teamChatMinutes) => update({ teamChatMinutes })}
+                    />
+                  </div>
                 )}
               />
             </SettingsSection>
@@ -604,6 +640,9 @@ const styles = stylex.create({
   },
   inputBox: {
     width: "min(100%, 240px)",
+  },
+  numberBox: {
+    width: "80px",
   },
   alert: {
     display: "flex",

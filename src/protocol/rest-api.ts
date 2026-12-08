@@ -147,6 +147,11 @@ export interface Settings {
   launch: boolean;
   /** How the web UI looks and behaves, the same for every browser. */
   ui: UiSettings;
+  /**
+   * Team chat limits per host chat since the user's last prompt there: agent-waking posts and
+   * wall-clock minutes. `0` turns a limit off.
+   */
+  teamChat: { posts: number; minutes: number };
   listen: {
     address?: string;
     tlsCert?: string;

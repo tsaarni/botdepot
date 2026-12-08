@@ -1,6 +1,6 @@
 /**
  * Team chats: guest links between sessions, session names (unique, fixed while in a team),
- * `@name` user dispatch, `send_message` routing, liveness notices, and hop limits.
+ * `@name` user dispatch, `send_message` routing, liveness notices, and team chat limits.
  */
 import { randomUUID } from "node:crypto";
 import type {
@@ -14,14 +14,12 @@ import type {
   TimelineItem,
 } from "../protocol/ws-ui.ts";
 import type { TeamPost } from "../shared/team-frame.ts";
+import { defaultConfig, type TeamChatLimits } from "./config.ts";
 import { formatGuestUserPrompt } from "./prompt-references.ts";
 import { sentMessageNote } from "./prompts.ts";
 import { sessionName } from "./session-name.ts";
 import { copyAttachment as defaultCopyAttachment, type SessionLogRecord } from "./store.ts";
 import type { ToolResult } from "./tools.ts";
-
-/** Default consecutive agent-to-agent wake hops allowed per host session before requiring user input. */
-export const DEFAULT_MAX_AGENT_HOPS = 8;
 
 /** Names no session can have: `user` is the `send_message` recipient for the user. */
 const RESERVED_NAMES = new Set(["user"]);
@@ -114,12 +112,20 @@ export type InviteResult = { ok: true; guest: GuestSessionRef } | { ok: false; e
 
 export type UninviteResult = { ok: true; guestSessionId: string } | { ok: false; error: string };
 
-export type HopPolicyResult = { ok: true } | { ok: false; error: string };
+/** Agent-waking posts and time one host chat may use between user prompts. */
+interface Budget {
+  posts: number;
+  /** When the budget started, in ms since the epoch. */
+  since: number;
+  /** Whether the host timeline has been told the budget ran out. */
+  noticed: boolean;
+}
 
-/** Coordinates flat 1-level guest invites, session names, cross-session routing, and hop limits. */
+/** Coordinates flat 1-level guest invites, session names, cross-session routing, and team chat limits. */
 export class Guests {
   private readonly callbacks: GuestHostCallbacks;
-  private readonly maxHops: number;
+  private readonly limits: () => TeamChatLimits;
+  private readonly now: () => number;
   private readonly copyAttachmentFn: (
     sourceSessionId: string,
     targetSessionId: string,
@@ -129,14 +135,19 @@ export class Guests {
   private readonly outgoing = new Map<string, Set<string>>();
   /** `guestSessionId -> host session ids` */
   private readonly incoming = new Map<string, Set<string>>();
-  /** Consecutive agent-waking hops per host session, reset on any user prompt. */
-  private readonly hopsByHost = new Map<string, number>();
+  /** Team chat budget per host session, reset on any user prompt. */
+  private readonly budgets = new Map<string, Budget>();
   /** Whether each linked session's agent was last up or down, to announce when that changes. */
   private readonly liveness = new Map<string, "up" | "down">();
 
-  constructor(callbacks: GuestHostCallbacks, options?: { maxHops?: number }) {
+  /** `limits` is read at each post, so changed settings apply at once. */
+  constructor(
+    callbacks: GuestHostCallbacks,
+    options?: { limits?: () => TeamChatLimits; now?: () => number },
+  ) {
     this.callbacks = callbacks;
-    this.maxHops = options?.maxHops ?? DEFAULT_MAX_AGENT_HOPS;
+    this.limits = options?.limits ?? (() => defaultConfig.teamChat.limits);
+    this.now = options?.now ?? Date.now;
     this.copyAttachmentFn = callbacks.copyAttachment ?? defaultCopyAttachment;
   }
 
@@ -306,7 +317,7 @@ export class Guests {
       this.callbacks.onLinksChanged(guestId);
       this.callbacks.onMemberChanged(guestId, name, "left");
     }
-    this.hopsByHost.delete(deletedSessionId);
+    this.budgets.delete(deletedSessionId);
     this.liveness.delete(deletedSessionId);
   }
 
@@ -346,22 +357,51 @@ export class Guests {
     return this.linkedIds(fromSessionId).includes(targetSessionId);
   }
 
-  /** Policy seam checked before each agent-waking `send_message` call. */
-  checkHopPolicy(hostSessionId: string): HopPolicyResult {
-    const used = this.hopsByHost.get(hostSessionId) ?? 0;
-    if (used >= this.maxHops) {
-      return {
-        ok: false,
-        error: `Agent-to-agent message limit (${this.maxHops} consecutive hops) reached. Check in with the user before continuing.`,
-      };
+  /**
+   * Spend one agent-waking post from the host chat's budget. Returns the error for the posting
+   * agent when a limit is reached, and then tells the host timeline once.
+   */
+  private spendPost(hostSessionId: string): string | undefined {
+    const now = this.now();
+    let budget = this.budgets.get(hostSessionId);
+    if (!budget) {
+      budget = { posts: 0, since: now, noticed: false };
+      this.budgets.set(hostSessionId, budget);
     }
-    return { ok: true };
+    const { posts, minutes } = this.limits();
+    const reached =
+      posts > 0 && budget.posts >= posts
+        ? plural(posts, "agent post")
+        : minutes > 0 && now - budget.since >= minutes * 60_000
+          ? plural(minutes, "minute")
+          : undefined;
+    if (!reached) {
+      budget.posts += 1;
+      // Limits raised in settings reopen the chat, so a later trip is announced again.
+      budget.noticed = false;
+      return undefined;
+    }
+    if (!budget.noticed) {
+      budget.noticed = true;
+      this.callbacks.pushNotice?.(
+        hostSessionId,
+        "warning",
+        `Team chat paused: it reached ${reached} since your last prompt. Send a prompt to continue.`,
+      );
+    }
+    return `Team chat limit reached: ${reached} since the user's last prompt. Check in with the user before continuing.`;
   }
 
-  /** Reset consecutive hop counters for `sessionId` (as a host) and every host that invited it. */
-  resetHops(sessionId: string): void {
-    this.hopsByHost.delete(sessionId);
-    for (const hostId of this.hostsOf(sessionId)) this.hopsByHost.delete(hostId);
+  /**
+   * Restart the team chat budget of `sessionId` if it hosts a chat, and of every host that invited
+   * it. A host without a budget starts one at its first post.
+   */
+  resetBudgets(sessionId: string): void {
+    const since = this.now();
+    const hosts = this.outgoing.has(sessionId) ? [sessionId] : [];
+    for (const hostId of [...hosts, ...this.hostsOf(sessionId)]) {
+      this.budgets.set(hostId, { posts: 0, since, noticed: false });
+    }
   }
 
   /** Look up an artifact belonging to another session (used for cross-session diagram element references). */
@@ -379,7 +419,7 @@ export class Guests {
   ): { dispatched: number } {
     const host = this.callbacks.getSession(hostSessionId);
     if (!host) return { dispatched: 0 };
-    this.resetHops(hostSessionId);
+    this.resetBudgets(hostSessionId);
 
     const fromSession = { sessionId: host.id, title: host.title, name: this.nameOf(host.id) };
 
@@ -498,9 +538,8 @@ export class Guests {
 
     const toHost = this.hostsOf(caller.id).includes(targetId);
     const hostId = toHost ? targetId : caller.id;
-    const policy = this.checkHopPolicy(hostId);
-    if (!policy.ok) return { isError: true, text: policy.error };
-    this.hopsByHost.set(hostId, (this.hopsByHost.get(hostId) ?? 0) + 1);
+    const limitError = this.spendPost(hostId);
+    if (limitError) return { isError: true, text: limitError };
 
     const sender = {
       name: `@${sessionName(caller.title)}`,
@@ -580,7 +619,10 @@ export class Guests {
   private removeLink(hostId: string, guestId: string): void {
     const guests = this.outgoing.get(hostId);
     guests?.delete(guestId);
-    if (guests?.size === 0) this.outgoing.delete(hostId);
+    if (guests?.size === 0) {
+      this.outgoing.delete(hostId);
+      this.budgets.delete(hostId);
+    }
     const hosts = this.incoming.get(guestId);
     hosts?.delete(hostId);
     if (hosts?.size === 0) this.incoming.delete(guestId);
@@ -600,4 +642,9 @@ function unavailableReason(status: SessionStatus): string {
     return "is reconnecting; try again once it is back";
   }
   return `has ${status === "error" ? "failed" : "ended"}; continue its session to reach it`;
+}
+
+/** `count` with `noun`, plural unless it is 1. */
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }

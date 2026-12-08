@@ -1,4 +1,4 @@
-/** Unit tests for `Guests`: session names, invites, mention parsing, message routing, and hop limits. */
+/** Unit tests for `Guests`: session names, invites, mention parsing, message routing, and team chat limits. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type {
@@ -47,7 +47,7 @@ interface Harness {
   copiedAttachments: Array<{ from: string; to: string; id: string }>;
 }
 
-function makeHarness(maxHops = 3): Harness {
+function makeHarness(limits = { posts: 3, minutes: 0 }, clock = { now: 0 }): Harness {
   const sessions = new Map<string, GuestSessionRef>([
     [
       "8a1bbb12",
@@ -118,7 +118,7 @@ function makeHarness(maxHops = 3): Harness {
   };
 
   return {
-    guests: new Guests(callbacks, { maxHops }),
+    guests: new Guests(callbacks, { limits: () => limits, now: () => clock.now }),
     sessions,
     logs,
     linksChanged,
@@ -239,7 +239,7 @@ describe("Guests coordinator", () => {
   });
 
   it("routes send_message to='user' without waking the host, by @name when the guest has several hosts", () => {
-    const h = makeHarness(2);
+    const h = makeHarness();
     h.guests.invite("8a1bbb12", "@reviewer");
 
     assert.equal(
@@ -279,8 +279,8 @@ describe("Guests coordinator", () => {
     assert.equal(h.notes[1]?.hostId, "deadbeef");
   });
 
-  it("addresses linked agents by @name both ways and enforces hop limits until a user prompt", () => {
-    const h = makeHarness(2);
+  it("addresses linked agents by @name both ways and enforces the post limit until a user prompt", () => {
+    const h = makeHarness({ posts: 2, minutes: 0 });
     h.guests.invite("8a1bbb12", "@reviewer");
 
     // Host to guest: wakes the guest, nothing extra in the host timeline.
@@ -306,9 +306,24 @@ describe("Guests coordinator", () => {
 
     const blocked = h.guests.sendAgentMessage("8a1bbb12", { to: "@reviewer", message: "Again" });
     assert.equal(blocked.isError, true);
-    assert.match(blocked.text, /limit/);
+    assert.equal(
+      blocked.text,
+      "Team chat limit reached: 2 agent posts since the user's last prompt. Check in with the user before continuing.",
+    );
+    h.guests.sendAgentMessage("c3f901a4", { to: "@coder", message: "Again" });
+    assert.deepEqual(
+      h.notices.filter((n) => n.message.startsWith("Team chat paused")),
+      [
+        {
+          sessionId: "8a1bbb12",
+          severity: "warning",
+          message:
+            "Team chat paused: it reached 2 agent posts since your last prompt. Send a prompt to continue.",
+        },
+      ],
+    );
 
-    h.guests.resetHops("c3f901a4");
+    h.guests.resetBudgets("c3f901a4");
     assert.equal(
       h.guests.sendAgentMessage("8a1bbb12", { to: "@reviewer", message: "After reset" }).isError,
       undefined,
@@ -317,6 +332,33 @@ describe("Guests coordinator", () => {
     const unknown = h.guests.sendAgentMessage("8a1bbb12", { to: "@frontend", message: "Hi" });
     assert.equal(unknown.isError, true);
     assert.equal(unknown.text, "No linked agent @frontend. Linked: @reviewer.");
+  });
+
+  it("stops agent posts once the minutes since the user's last prompt run out", () => {
+    const clock = { now: 0 };
+    const h = makeHarness({ posts: 0, minutes: 30 }, clock);
+    h.guests.invite("8a1bbb12", "@reviewer");
+    const post = () => h.guests.sendAgentMessage("8a1bbb12", { to: "@reviewer", message: "Hi" });
+
+    assert.equal(post().isError, undefined);
+    clock.now = 29 * 60_000;
+    assert.equal(post().isError, undefined);
+    clock.now = 30 * 60_000;
+    assert.match(post().text, /^Team chat limit reached: 30 minutes since/);
+
+    // A prompt before the session hosted a chat leaves no stale budget behind.
+    h.guests.uninvite("8a1bbb12", "@reviewer");
+    h.guests.resetBudgets("8a1bbb12");
+    clock.now += 45 * 60_000;
+    h.guests.invite("8a1bbb12", "@reviewer");
+    assert.equal(post().isError, undefined);
+
+    // The minutes count from the user's prompt, not from the first post after it.
+    h.guests.resetBudgets("8a1bbb12");
+    clock.now += 30 * 60_000;
+    assert.equal(post().isError, true);
+    h.guests.resetBudgets("8a1bbb12");
+    assert.equal(post().isError, undefined);
   });
 
   it("copies attachments and frames forwarded guest prompts as messages from the user", () => {
