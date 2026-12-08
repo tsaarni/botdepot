@@ -18,8 +18,8 @@ import { useCompletionMenu } from "../use-completion-menu.ts";
 import { useDirNames } from "../use-dir-names.ts";
 import { CompletionMenu, completionOptionId } from "./completion-menu.tsx";
 
-/** How many subdirectories the menu shows at once. */
-const LIST_LIMIT = 8;
+/** How many subdirectories the menu renders before asking the user to narrow with typing. */
+const LIST_LIMIT = 100;
 
 export interface DirectoryInputProps {
   id?: string;
