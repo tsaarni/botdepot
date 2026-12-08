@@ -28,9 +28,11 @@ import {
   summarizeSteps,
   summarizeToolCalls,
   type ToolCallTimelineItem,
+  type ToolSubject,
   type Turn,
   toolCallsElapsedMs,
   toolDisplayTitle,
+  toolSubject,
 } from "../turns.ts";
 import { ToolCard } from "./tool-card.tsx";
 
@@ -90,7 +92,7 @@ function Trace({
 /** A folded turn's one line: what it is doing now while it runs, else what its steps did. */
 function FoldedSummary({ turn }: { turn: Turn }) {
   const now = useNow(turn.isActive);
-  const { startTs, endTs, failedToolCount, activeLabel } = turn.stats;
+  const { startTs, endTs, failedToolCount, activeLabel, activeSubject } = turn.stats;
   const end = turn.isActive ? now : endTs;
   const elapsedMs = startTs !== undefined && end !== undefined ? end - startTs : undefined;
   const elapsed = elapsedMs !== undefined && elapsedMs >= 1000 ? formatDuration(elapsedMs) : "";
@@ -99,11 +101,24 @@ function FoldedSummary({ turn }: { turn: Turn }) {
       <span {...stylex.props(styles.summaryText, turn.isActive && styles.summaryActive)}>
         {turn.isActive ? (activeLabel ?? "Working…") : summarizeSteps(turn.steps)}
       </span>
+      {turn.isActive && activeSubject && <StepSubject subject={activeSubject} />}
       {failedToolCount > 0 && (
         <span {...stylex.props(styles.failedNote)}>{failedToolCount} failed</span>
       )}
       {elapsed && <span {...stylex.props(styles.meta)}>{elapsed}</span>}
     </>
+  );
+}
+
+/** Muted mono target (file path, command, or search query) beside a tool summary title. */
+function StepSubject({ subject }: { subject: ToolSubject }) {
+  return (
+    <span
+      title={subject.tooltip}
+      {...stylex.props(styles.subject, subject.isPath && styles.subjectPath)}
+    >
+      <bdi>{subject.text}</bdi>
+    </span>
   );
 }
 
@@ -234,11 +249,9 @@ function ToolRun({
   const expanded = userExpanded ?? (openTools || (openFailures && failedCount > 0));
   const groups = useMemo(() => groupStepEntries(tools), [tools]);
 
-  const label = running
-    ? toolDisplayTitle(running.toolCall)
-    : tools.length === 1
-      ? toolDisplayTitle(tools[0].toolCall)
-      : summarizeToolCalls(tools);
+  const featured = running ?? (tools.length === 1 ? tools[0] : undefined);
+  const label = featured ? toolDisplayTitle(featured.toolCall) : summarizeToolCalls(tools);
+  const subject = featured ? toolSubject(featured.toolCall) : undefined;
   const runStart = tools[0]?.toolCall.startedAt ?? running?.toolCall.startedAt;
   const elapsedMs = running
     ? runStart !== undefined
@@ -258,6 +271,7 @@ function ToolRun({
           <span {...stylex.props(styles.summaryText, running && styles.summaryActive)}>
             {label}
           </span>
+          {subject && <StepSubject subject={subject} />}
           {running && tools.length > 1 && (
             <span {...stylex.props(styles.meta)}>{tools.length} steps</span>
           )}
@@ -478,6 +492,22 @@ const styles = stylex.create({
   summaryActive: {
     color: theme.textBody,
     fontWeight: fontWeight.medium,
+  },
+  /** Shrinks before the title does, so a long path or command never hides what the tool is doing. */
+  subject: {
+    fontFamily: theme.mono,
+    fontSize: fontSize.xs,
+    color: theme.textMuted,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    minWidth: 0,
+    flexShrink: 1000,
+  },
+  /** Right-to-left so a long path loses its start, not the file name; `<bdi>` keeps it in order. */
+  subjectPath: {
+    direction: "rtl",
+    textAlign: "left",
   },
   liveShimmer: {
     color: "transparent",

@@ -9,6 +9,8 @@ export interface TurnStats {
   endTs?: number;
   /** Human-readable label of the currently active or most recent step. */
   activeLabel?: string;
+  /** Target file, command, or search query for an active tool call, when not already in the label. */
+  activeSubject?: ToolSubject;
 }
 
 type AgentMessageItem = Extract<TimelineItem, { kind: "agent_message" }>;
@@ -524,6 +526,7 @@ export function groupTimelineIntoTurns(
     let failedToolCount = 0;
     let thoughtCount = 0;
     let activeLabel: string | undefined;
+    let activeSubject: ToolSubject | undefined;
 
     for (const item of steps) {
       if (item.kind === "tool_call") {
@@ -531,6 +534,7 @@ export function groupTimelineIntoTurns(
         if (item.toolCall.status === "failed") failedToolCount += 1;
         if (item.toolCall.status === "in_progress" || item.toolCall.status === "pending") {
           activeLabel = toolDisplayTitle(item.toolCall);
+          activeSubject = toolSubject(item.toolCall);
         }
       } else if (item.kind === "agent_thought") {
         thoughtCount += 1;
@@ -571,6 +575,7 @@ export function groupTimelineIntoTurns(
         startTs,
         endTs,
         activeLabel,
+        ...(activeSubject ? { activeSubject } : {}),
       },
     };
   });

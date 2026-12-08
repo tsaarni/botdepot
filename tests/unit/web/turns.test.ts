@@ -202,6 +202,29 @@ describe("groupTimelineIntoTurns", () => {
     );
     assert.equal(text({ ...grep, search: { query: "foo" } }), "foo");
   });
+
+  it("carries activeSubject on stats for a running tool call", () => {
+    const target = { path: "/p/src/app.ts", displayPath: "src/app.ts", more: 0 };
+    const turns = groupTimelineIntoTurns(
+      [
+        { kind: "user_message", id: "u1", text: "Check app", timestamp: 1000 },
+        {
+          kind: "tool_call",
+          id: "t1",
+          toolCall: { toolCallId: "t1", title: "Read file", status: "in_progress", target },
+          timestamp: 1100,
+        },
+      ],
+      true,
+      "s1",
+    );
+    assert.equal(turns[0]?.stats.activeLabel, "Read file");
+    assert.deepEqual(turns[0]?.stats.activeSubject, {
+      text: "src/app.ts",
+      tooltip: "/p/src/app.ts",
+      isPath: true,
+    });
+  });
 });
 
 describe("segmentSteps", () => {

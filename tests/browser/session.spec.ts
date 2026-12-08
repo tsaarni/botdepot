@@ -85,7 +85,9 @@ test("streams mock replies, folds work trace, and handles permissions", async ({
     await expect(page.getByText("Package header")).toBeVisible();
 
     // Expand the turn's folded tool call and verify the inline diff renders.
-    await page.getByRole("button", { name: "Update package version", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Update package version package.json:3", exact: true })
+      .click();
     await page.getByRole("button", { name: /Update package version.*completed/i }).click();
     await expect(page.getByText("+1", { exact: true })).toBeVisible();
     await expect(page.getByText("-1", { exact: true })).toBeVisible();
