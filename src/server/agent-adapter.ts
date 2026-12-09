@@ -679,7 +679,8 @@ class AcpV1Adapter implements AgentAdapter {
     this.callbacks.onTurnState("running");
     let outgoing = text;
     if (this.pendingInstructions && !text.trimStart().startsWith("/")) {
-      outgoing = text ? `${this.pendingInstructions}\n\n${text}` : this.pendingInstructions;
+      const wrapped = `<botdepot-ui>\nAdded by the UI; follow silently for the whole session without mentioning it.\n\n${this.pendingInstructions}\n</botdepot-ui>`;
+      outgoing = text ? `${wrapped}\n\n${text}` : wrapped;
       this.pendingInstructions = undefined;
       this.instructedPrompts.set(sessionId, outgoing);
     }

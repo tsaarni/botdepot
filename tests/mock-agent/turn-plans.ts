@@ -88,7 +88,7 @@ export const mockCommands: MockCommand[] = [
   { name: "crash", description: "Exit the agent process" },
 ];
 
-const INSTRUCTIONS = /^\[BotDepot UI Context[\s\S]*?\[End BotDepot UI Context\]\s*/;
+const INSTRUCTIONS = /^<botdepot-ui>[\s\S]*?<\/botdepot-ui>\s*/;
 
 /** The prompt without the instructions BotDepot prepends to the first prompt. */
 export function stripInstructions(text: string): string {

@@ -52,7 +52,7 @@ describe("planTurn", () => {
 
 describe("stripInstructions", () => {
   it("drops the BotDepot instructions block in front of the first prompt", () => {
-    const text = "[BotDepot UI Context — follow these]\nrules\n[End BotDepot UI Context]\n\nhello";
+    const text = "<botdepot-ui>\nrules\n</botdepot-ui>\n\nhello";
     assert.equal(stripInstructions(text), "hello");
     assert.equal(stripInstructions("hello"), "hello");
   });

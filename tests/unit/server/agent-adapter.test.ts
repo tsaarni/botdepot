@@ -387,7 +387,11 @@ describe("connectAcpAgent instructions", () => {
       requests.map(([, systemPrompt]) => systemPrompt),
       [undefined, undefined, undefined],
     );
-    assert.deepEqual(prompts, ["orient\n\nhello", "again", "copy"]);
+    assert.deepEqual(prompts, [
+      "<botdepot-ui>\nAdded by the UI; follow silently for the whole session without mentioning it.\n\norient\n</botdepot-ui>\n\nhello",
+      "again",
+      "copy",
+    ]);
   });
 });
 
