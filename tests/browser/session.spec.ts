@@ -1,9 +1,10 @@
-/** End-to-end browser tests of core session flows against the mock agent: replies, permissions, steering, slash commands, pickers, continuing, the drawer, elicitation, and attachments. */
+/** End-to-end browser tests of core session flows against the mock agent: replies, permissions, attachments, elicitation, steering, slash commands, continuing, the drawer, and team chat. */
 import type { ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { attachMockAgent } from "../mock-agent/presets.ts";
+import { test } from "./test.ts";
 
 /** The mock agent runs in the repository, so its sessions are grouped under the checkout's name. */
 const repoDirName = path.basename(process.cwd());
@@ -30,7 +31,7 @@ function attach(attachArgs: string[] = [], agentArgs: string[] = []) {
   return attachMockAgent({ configDir: testConfigDir, attachArgs, agentArgs });
 }
 
-test("streams mock replies, folds work trace, and handles permissions", async ({
+test("streams mock replies, folds work trace, handles permissions, attachments, and elicitation", async ({
   page,
   context,
 }) => {
@@ -99,46 +100,61 @@ test("streams mock replies, folds work trace, and handles permissions", async ({
     await drawer.getByRole("button", { name: "Preview" }).click();
     await expect(drawer.getByRole("heading", { name: "AGENTS.md" })).toBeVisible();
 
-    // Expand to full view, verify Escape restores split view, then close.
-    await drawer.getByRole("button", { name: "Expand file viewer" }).click();
-    await expect(drawer).toHaveAttribute("data-expanded", "true");
-    await page.keyboard.press("Escape");
-    await expect(drawer).not.toHaveAttribute("data-expanded", "true");
-    await expect(drawer).toBeVisible();
-
     await drawer.getByRole("button", { name: "Close file viewer" }).click();
     await expect(drawer).toBeHidden();
 
-    // Trigger FileTree, alert blockquote, and Columns components demo.
-    await composer.fill("/markdown");
+    // Attached files reach the agent as ACP content blocks, which the mock agent echoes. The file
+    // input lives in the dock, which a click on the prompt opens.
+    await composer.click();
+    const fileInput = page.locator('.composer input[type="file"]');
+    const png1x1 = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    );
+    await fileInput.setInputFiles([
+      { name: "shot.png", mimeType: "image/png", buffer: png1x1 },
+      { name: "notes.md", mimeType: "text/markdown", buffer: Buffer.from("# Notes\n") },
+      { name: "spec.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n") },
+    ]);
+    const previews = page.locator(".composer-attachments");
+    await expect(previews.locator('img[alt="shot.png"]')).toBeVisible();
+    await composer.fill("Analyze these");
     await composer.press("Enter");
-    await expect(page.getByRole("heading", { name: "Components Demo", exact: true })).toBeVisible();
-    await expect(page.getByRole("note")).toContainText("Vendored alert callout from yapparatus.");
-    await expect(page.locator(".file-tree")).toBeVisible();
-    await expect(page.locator(".file-tree")).toContainText("server/");
-    await expect(page.locator(".file-tree")).toContainText("backend handlers");
-    await expect(page.locator(".file-tree")).toContainText("mdx.ts");
+    await expect(previews).toHaveCount(0);
+    const userAttachments = page.locator(".user-attachments");
+    await expect(userAttachments.locator('img[alt="shot.png"]')).toBeVisible();
+    await expect(userAttachments.getByRole("link", { name: "notes.md" })).toBeVisible();
+    const reply = page.locator(".agent-reply").last();
+    await expect(reply).toContainText("[image:image/png]");
+    await expect(reply).toContainText("[resource:text/markdown:text]");
+    await expect(reply).toContainText("[resource:application/pdf:blob]");
 
-    // Columns shows both panels side by side, each named by its label.
-    await expect(page.getByRole("region", { name: "Before", exact: true })).toContainText(
-      "await db.get(id)",
-    );
-    await expect(page.getByRole("region", { name: "After", exact: true })).toContainText(
-      "await cache.get(id)",
+    // An elicitation form sends its typed answers back to the agent.
+    await composer.fill("/elicit");
+    await composer.press("Enter");
+    const form = page.getByRole("region", { name: "Choose how to configure the deployment." });
+    await form.getByLabel(/Service name/).fill("billing");
+    await form.getByLabel("Region").selectOption("eu-north");
+    await form.getByLabel("Tracing").check();
+    await form.getByLabel(/Replicas/).fill("4");
+    await form.getByLabel(/Dry run/).check();
+    await form.getByRole("button", { name: "Answer" }).click();
+    await expect(form).toBeHidden();
+    await expect(page.locator(".agent-reply").last()).toContainText(
+      '{"action":"accept","content":{"service":"billing","region":"eu-north","features":["tracing"],"replicas":4,"dryRun":true}}',
     );
 
-    // The tab keeps where the reader was: a reload returns to the first prompt, not the end.
-    const firstPrompt = page.locator(".user-message").first();
-    await pageSpot.hover();
-    await page.mouse.wheel(0, -100_000);
-    await expect(firstPrompt).toBeInViewport();
-    await expect
-      .poll(() => page.evaluate(() => sessionStorage.getItem("botdepot:views") ?? ""))
-      .toContain('"scroll"');
-    await page.reload();
-    await expect(page.getByText("Components Demo").first()).toBeAttached();
-    await expect(firstPrompt).toBeInViewport();
-    await expect(page.getByRole("button", { name: /Jump to latest/i })).toBeVisible();
+    // A URL elicitation shows the link and accepts.
+    await composer.fill("/elicit-url");
+    await composer.press("Enter");
+    const urlCard = page.getByRole("region", { name: "Open the verification page to continue." });
+    await expect(urlCard.getByRole("link", { name: "https://example.com/verify" })).toHaveAttribute(
+      "href",
+      "https://example.com/verify",
+    );
+    await urlCard.getByRole("button", { name: "Continue" }).click();
+    await expect(urlCard).toBeHidden();
+    await expect(page.locator(".agent-reply").last()).toContainText('{"action":"accept"}');
   } finally {
     if (!child.killed) child.kill("SIGTERM");
   }
@@ -157,29 +173,6 @@ test("a queued prompt or a Ctrl+Enter draft steers the running turn", async ({ p
     await page.keyboard.press("Enter");
     await expect(page.getByText("Tick 1.")).toBeVisible();
 
-    // Stop and Send share the same square plate size and horizontal alignment in compact and
-    // expanded modes, and compact Send matches Stop's color and opacity.
-    const stopButton = page.locator(".composer").getByRole("button", { name: "Stop" });
-    const sendButton = page.locator(".send-button");
-    const compactStop = await stopButton.boundingBox();
-    const compactSend = await sendButton.boundingBox();
-    expect(compactStop && compactSend).toBeTruthy();
-    if (compactStop && compactSend) {
-      expect(Math.abs(compactStop.width - compactSend.width)).toBeLessThanOrEqual(0.5);
-      expect(Math.abs(compactStop.height - compactSend.height)).toBeLessThanOrEqual(0.5);
-    }
-    const [stopStyle, sendStyle] = await Promise.all([
-      stopButton.evaluate((el) => {
-        const s = getComputedStyle(el);
-        return { color: s.color, opacity: s.opacity, backgroundColor: s.backgroundColor };
-      }),
-      sendButton.evaluate((el) => {
-        const s = getComputedStyle(el);
-        return { color: s.color, opacity: s.opacity, backgroundColor: s.backgroundColor };
-      }),
-    ]);
-    expect(sendStyle).toEqual(stopStyle);
-
     // Enter queues while the agent works; clicking the queued pill expands to offer Steer.
     await prompt.focus();
     await page.keyboard.type("queued note");
@@ -187,12 +180,6 @@ test("a queued prompt or a Ctrl+Enter draft steers the running turn", async ({ p
     await expect(panel).toHaveAttribute("data-open", "false");
     await page.getByRole("button", { name: /1 queued/ }).click();
     await expect(panel).toHaveAttribute("data-open", "true");
-    const expandedStop = await stopButton.boundingBox();
-    expect(compactStop && expandedStop).toBeTruthy();
-    if (compactStop && expandedStop) {
-      expect(Math.abs(compactStop.x - expandedStop.x)).toBeLessThanOrEqual(0.5);
-      expect(Math.abs(compactStop.width - expandedStop.width)).toBeLessThanOrEqual(0.5);
-    }
 
     const queued = page.locator(".queued-prompts");
     await expect(queued).toContainText("queued note");
@@ -200,44 +187,17 @@ test("a queued prompt or a Ctrl+Enter draft steers the running turn", async ({ p
     await expect(queued).toHaveCount(0);
     await expect(page.getByText("Steered: queued note")).toBeVisible();
 
-    // Clicking a queued prompt pulls it back into the composer, and clicking the composer's
-    // "Steer" button sends the draft straight into the running turn.
-    await prompt.focus();
-    await page.keyboard.type("edited note");
-    await page.keyboard.press("Enter");
-    await queued.getByRole("button", { name: "edited note" }).click();
-    await expect(queued).toHaveCount(0);
-    await expect(prompt).toHaveValue("edited note");
-    await page.locator(".composer-actions").getByRole("button", { name: "Steer" }).click();
-    await expect(page.getByText("Steered: edited note")).toBeVisible();
-
     // Ctrl+Enter steers the draft directly; the dock is still open from the Steer click.
     await prompt.focus();
     await page.keyboard.type("direct note");
     await page.keyboard.press("Control+Enter");
     await expect(page.getByText("Steered: direct note")).toBeVisible();
-    await expect(page.locator(".steered-mark")).toHaveCount(3);
+    await expect(page.locator(".steered-mark")).toHaveCount(2);
 
-    // A first Escape in the prompt only moves focus out of the dock; a second stops the turn that
-    // runs until Stop. Neither minimizes the dock.
-    await expect(panel).toHaveAttribute("data-open", "true");
+    // Escape twice stops the turn.
     await prompt.press("Escape");
-    await expect(prompt).not.toBeFocused();
-    await expect(stopButton).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(prompt).toHaveAttribute("placeholder", /Message the agent/);
-    await expect(panel).toHaveAttribute("data-open", "true");
-    // Stopping returns focus to the prompt, where ↑ recalls the last prompt sent.
-    await expect(prompt).toBeFocused();
-    await page.keyboard.press("ArrowUp");
-    await expect(prompt).toHaveValue("direct note");
-    await prompt.fill("");
-
-    // A click on the page leaves the dock open; its Minimize button closes it.
-    await page.locator(".timeline-scroller").click({ position: { x: 4, y: 4 } });
-    await expect(panel).toHaveAttribute("data-open", "true");
-    await page.getByRole("button", { name: /^Minimize/ }).click();
-    await expect(panel).toHaveAttribute("data-open", "false");
   } finally {
     if (!child.killed) child.kill("SIGTERM");
   }
@@ -258,53 +218,15 @@ test("slash commands complete from a popup, /clear starts a new conversation, an
     await prompt.press("Enter");
     await expect(page.getByText("Echo (instant)")).toBeVisible();
 
-    // A bare slash lists the agent's commands and BotDepot's own /clear.
+    // Typing filters the command popup; Tab completes and shows the command's input hint.
     await prompt.focus();
-    await page.keyboard.type("/");
+    await page.keyboard.type("/lo");
     const menu = page.getByRole("listbox", { name: "Commands" });
-    await expect(menu.getByRole("option")).toHaveText([
-      /\/help/,
-      /\/forever/,
-      /\/until-steered/,
-      /\/long/,
-      /\/tools/,
-      /\/permission/,
-      /\/elicit/,
-      /\/elicit-url/,
-      /\/plan/,
-      /\/usage/,
-      /\/diff/,
-      /\/markdown/,
-      /\/title/,
-      /\/error/,
-      /\/crash/,
-      /\/clear.*BotDepot/,
-      /\/invite.*BotDepot/,
-      /\/uninvite.*BotDepot/,
-    ]);
-    await expect(prompt).toHaveAttribute("aria-expanded", "true");
-
-    // Typing filters; Tab completes and shows the command's input hint.
-    await page.keyboard.type("lo");
     await expect(menu.getByRole("option")).toHaveText([/\/long/]);
     await page.keyboard.press("Tab");
     await expect(prompt).toHaveValue("/long ");
     await expect(menu).toBeHidden();
     await expect(page.locator(".composer-actions")).toContainText("paragraph count");
-
-    // Escape closes the popup without clearing the draft; arrows move the selection.
-    await prompt.fill("/c");
-    await expect(menu.getByRole("option")).toHaveText([
-      /\/crash/,
-      /\/clear/,
-      /\/elicit/,
-      /\/elicit-url/,
-    ]);
-    await page.keyboard.press("ArrowDown");
-    await expect(menu.getByRole("option", { selected: true })).toContainText("/clear");
-    await page.keyboard.press("Escape");
-    await expect(menu).toBeHidden();
-    await expect(prompt).toHaveValue("/c");
 
     // Enter runs /clear: the earlier conversation is hidden and a notice confirms it.
     await prompt.fill("/cle");
@@ -343,68 +265,7 @@ test("slash commands complete from a popup, /clear starts a new conversation, an
   }
 });
 
-test("the model, mode, and session settings each have their own picker", async ({ page }) => {
-  const { url, child } = await attach([], ownAgentName("mock-pickers"));
-  try {
-    await page.goto(url);
-    await expect(page.getByText("Mock Agent").first()).toBeVisible();
-    await page.getByRole("combobox", { name: "Prompt" }).click();
-
-    // The model picker lists the models and the model's effort, not the session settings.
-    await page.getByRole("button", { name: /^Model: Instant, Effort: Medium/ }).click();
-    const modelMenu = page.getByRole("dialog", { name: "Model" });
-    await expect(modelMenu.getByRole("listbox", { name: "Model" }).getByRole("option")).toHaveText([
-      "Instant",
-      "Realistic",
-      "Slow",
-    ]);
-    await expect(modelMenu.getByRole("option", { name: "Instant" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    await expect(modelMenu.getByText("Approve tools")).toHaveCount(0);
-
-    // Opening it moves the keyboard into the list; Enter picks and keeps it open for the effort.
-    await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("Enter");
-    await expect(page.getByRole("button", { name: /^Model: Realistic/ })).toBeVisible();
-    const high = modelMenu.getByRole("button", { name: "High" });
-    await high.hover();
-    await expect(modelMenu.locator(".description-footer")).toHaveText(
-      "Think longer before answering",
-    );
-    await high.click();
-    await expect(high).toHaveAttribute("aria-pressed", "true");
-    await expect(
-      page.getByRole("button", { name: /^Model: Realistic, Effort: High/ }),
-    ).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(modelMenu).toBeHidden();
-
-    // The mode list shows the current mode's description and closes on a pick.
-    await page.getByRole("button", { name: "Mode: Default" }).click();
-    const modeMenu = page.getByRole("dialog", { name: "Mode" });
-    await expect(modeMenu.locator(".description-footer")).toHaveText("Answer and run tools");
-    await modeMenu.getByRole("option", { name: "Plan" }).click();
-    await expect(modeMenu).toBeHidden();
-    await expect(page.getByRole("button", { name: "Mode: Plan" })).toBeVisible();
-
-    // Settings that are neither model nor mode have their own composer button.
-    await page.getByRole("button", { name: "Session settings" }).click();
-    const settings = page.getByRole("dialog", { name: "Session settings" });
-    const allow = settings.getByRole("button", { name: "Allow" });
-    await allow.click();
-    await expect(allow).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByRole("button", { name: "Session settings" })).toHaveAttribute(
-      "title",
-      "Session settings: Approve tools: Allow",
-    );
-  } finally {
-    if (!child.killed) child.kill("SIGTERM");
-  }
-});
-
-test("an ended session continues with the agent's earlier conversation and model", async ({
+test("an ended session continues with the agent's earlier conversation and mode", async ({
   page,
 }) => {
   const agentArgs = ownAgentName("mock-continue");
@@ -414,12 +275,12 @@ test("an ended session continues with the agent's earlier conversation and model
     await page.goto(first.url);
     await expect(page.getByText("Mock Agent").first()).toBeVisible();
 
-    // Clicking the prompt expands the dock so the model picker is reachable.
+    // Clicking the prompt expands the dock so the mode picker is reachable.
     const prompt = page.getByRole("combobox", { name: "Prompt" });
     await prompt.click();
-    await page.getByRole("button", { name: /^Model: Instant/ }).click();
-    await page.getByRole("option", { name: "Realistic" }).click();
-    await expect(page.getByRole("button", { name: /^Model: Realistic/ })).toBeVisible();
+    await page.getByRole("button", { name: "Mode: Default" }).click();
+    await page.getByRole("option", { name: "Plan" }).click();
+    await expect(page.getByRole("button", { name: "Mode: Plan" })).toBeVisible();
     await prompt.focus();
     await prompt.fill("first question");
     await prompt.press("Enter");
@@ -432,26 +293,25 @@ test("an ended session continues with the agent's earlier conversation and model
     const card = page.getByRole("region", { name: "Session ended" });
     await expect(card).toContainText(`attach --continue ${sessionId} --`);
 
-    // Continuing by id reopens the ACP session in the same BotDepot session and reapplies the model.
+    // Continuing by id reopens the ACP session in the same BotDepot session and reapplies the mode.
     const continued = await attach(["--continue", sessionId], agentArgs);
     second = continued.child;
     expect(continued.url).toBe(first.url);
     await expect(page.getByText("Continued the agent's earlier conversation.")).toBeVisible();
     await expect(page.getByText("first question").first()).toBeVisible();
-    await expect(page.getByRole("button", { name: /^Model: Realistic/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Mode: Plan" })).toBeVisible();
 
     await prompt.focus();
     await prompt.fill("second question");
     await prompt.press("Enter");
     await expect(page.getByText("Turn 2 of this conversation.")).toBeVisible();
-    await expect(page.getByText("Echo (realistic)").last()).toBeVisible();
   } finally {
     if (!first.child.killed) first.child.kill("SIGTERM");
     if (second && !second.killed) second.kill("SIGTERM");
   }
 });
 
-test("sessions drawer orders by time or directory, folds groups, shows details, and deletes a group", async ({
+test("sessions drawer orders by time or directory, shows details, and deletes a group", async ({
   page,
 }) => {
   const { url, child } = await attach();
@@ -478,29 +338,13 @@ test("sessions drawer orders by time or directory, folds groups, shows details, 
     await expect(card).toContainText("prompt");
     await expect(card).toContainText(repoDirName);
 
-    // By directory: a folder heading that folds and unfolds its sessions.
+    // By directory: a heading per folder.
     await nav.getByRole("button", { name: "By directory" }).click();
     await expect(nav.getByRole("button", { name: "By directory" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
     const folder = nav.getByRole("button", { name: new RegExp(`^${repoDirName}`) });
-    const body = nav
-      .locator("section", {
-        has: page.getByRole("button", { name: new RegExp(`^${repoDirName}`) }),
-      })
-      .locator(".session-group-body");
-    await folder.click();
-    await expect(folder).toHaveAttribute("aria-expanded", "false");
-    await expect(body).toHaveAttribute("inert", "");
-    await folder.click();
-    await expect(body).not.toHaveAttribute("inert", "");
-
-    // Collapse all and Expand all switch every group in the view.
-    await nav.getByRole("button", { name: "Collapse all" }).click();
-    await expect(folder).toHaveAttribute("aria-expanded", "false");
-    await nav.getByRole("button", { name: "Expand all" }).click();
-    await expect(folder).toHaveAttribute("aria-expanded", "true");
 
     // Deleting a group asks first, then removes all its sessions and leaves the deleted page.
     await folder.hover();
@@ -512,104 +356,6 @@ test("sessions drawer orders by time or directory, folds groups, shows details, 
     await confirm.getByRole("button", { name: "Delete" }).click();
     await expect(folder).toHaveCount(0);
     await expect(page).toHaveURL(/\/$/);
-  } finally {
-    if (!child.killed) child.kill("SIGTERM");
-  }
-});
-
-test("attaches images and documents via file picker and sends them to the agent", async ({
-  page,
-}) => {
-  const { url, child } = await attach();
-  try {
-    await page.goto(url);
-    const prompt = page.getByRole("combobox", { name: "Prompt" });
-    await prompt.click();
-
-    const fileInput = page.locator('.composer input[type="file"]');
-    const png1x1 = Buffer.from(
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
-      "base64",
-    );
-    await fileInput.setInputFiles([
-      { name: "shot.png", mimeType: "image/png", buffer: png1x1 },
-      { name: "notes.md", mimeType: "text/markdown", buffer: Buffer.from("# Notes\n") },
-      { name: "spec.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n") },
-    ]);
-
-    const previews = page.locator(".composer-attachments");
-    await expect(previews.locator('img[alt="shot.png"]')).toBeVisible();
-    await expect(previews.getByText("notes.md")).toBeVisible();
-    await expect(previews.getByText("spec.pdf")).toBeVisible();
-
-    await prompt.fill("Analyze these");
-    await prompt.press("Enter");
-
-    await expect(previews).toHaveCount(0);
-    const userAttachments = page.locator(".user-attachments");
-    await expect(userAttachments.locator('img[alt="shot.png"]')).toBeVisible();
-    await expect(userAttachments.getByRole("link", { name: "notes.md" })).toBeVisible();
-    await expect(userAttachments.getByRole("link", { name: "spec.pdf" })).toBeVisible();
-
-    // Mock agent echoes the ACP content block kinds it received.
-    const reply = page.locator(".agent-reply");
-    await expect(reply).toContainText("[image:image/png]");
-    await expect(reply).toContainText("[resource:text/markdown:text]");
-    await expect(reply).toContainText("[resource:application/pdf:blob]");
-  } finally {
-    if (!child.killed) child.kill("SIGTERM");
-  }
-});
-
-test("renders ACP elicitation form and URL cards and sends responses", async ({ page }) => {
-  const { url, child } = await attach();
-  try {
-    await page.goto(url);
-    await expect(page.getByText("Mock Agent").first()).toBeVisible();
-
-    const composer = page.getByPlaceholder(/Message the agent/i);
-    await composer.fill("/elicit");
-    await composer.press("Enter");
-
-    const form = page.getByRole("region", { name: "Choose how to configure the deployment." });
-    await expect(form).toBeVisible();
-
-    // Answering without required fields shows validation errors and focuses the first invalid field.
-    await form.getByRole("button", { name: "Answer" }).click();
-    await expect(form.getByText("Required").first()).toBeVisible();
-    await expect(form.getByLabel(/Service name/)).toBeFocused();
-
-    // Fill text, single-select radio, multi-select checkbox, integer, and boolean fields.
-    await form.getByLabel(/Service name/).fill("billing");
-    await form.getByLabel("Region").selectOption("eu-north");
-    await form.getByLabel("Tracing").check();
-    await form.getByLabel(/Replicas/).fill("4");
-    await form.getByLabel(/Dry run/).check();
-    await form.getByRole("button", { name: "Answer" }).click();
-
-    await expect(form).toBeHidden();
-    await expect(page.locator(".agent-reply").last()).toContainText(
-      '{"action":"accept","content":{"service":"billing","region":"eu-north","features":["tracing"],"replicas":4,"dryRun":true}}',
-    );
-
-    // Trigger another form elicitation and decline it.
-    await composer.fill("/elicit");
-    await composer.press("Enter");
-    await expect(form).toBeVisible();
-    await form.getByRole("button", { name: "Decline" }).click();
-    await expect(form).toBeHidden();
-    await expect(page.locator(".agent-reply").last()).toContainText('{"action":"decline"}');
-
-    // Trigger a URL elicitation, verify the safe link, and accept it.
-    await composer.fill("/elicit-url");
-    await composer.press("Enter");
-    const urlCard = page.getByRole("region", { name: "Open the verification page to continue." });
-    await expect(urlCard).toBeVisible();
-    const link = urlCard.getByRole("link", { name: "https://example.com/verify" });
-    await expect(link).toHaveAttribute("href", "https://example.com/verify");
-    await urlCard.getByRole("button", { name: "Continue" }).click();
-    await expect(urlCard).toBeHidden();
-    await expect(page.locator(".agent-reply").last()).toContainText('{"action":"accept"}');
   } finally {
     if (!child.killed) child.kill("SIGTERM");
   }

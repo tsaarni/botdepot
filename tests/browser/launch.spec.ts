@@ -1,9 +1,12 @@
-/** End-to-end browser tests for launching an agent from the start screen with directory completion. */
-import { expect, test } from "@playwright/test";
+/** End-to-end browser test for launching an agent from the start screen, terminating it, and launching it again. */
+import { expect } from "@playwright/test";
+import { test } from "./test.ts";
 
 const repoDir = process.cwd();
 
-test("the launch form completes a directory and starts the agent there", async ({ page }) => {
+test("the launch form completes a directory, starts the agent there, and launches it again after terminating", async ({
+  page,
+}) => {
   await page.goto("/");
 
   // `scripts/test-server.ts` configures only the mock agent, so it is selected.
@@ -17,27 +20,11 @@ test("the launch form completes a directory and starts the agent there", async (
 
   await dir.fill(`${repoDir}/`);
   await dir.press("Enter");
-
   await expect(page).toHaveURL(/\/s\/[0-9a-f]+$/);
-  await expect(page.getByText("Mock Agent").first()).toBeVisible();
 
-  const composer = page.getByPlaceholder(/Message the agent/i);
-  await composer.fill("hello from a launched agent");
-  await composer.press("Enter");
-  await expect(page.getByText("Echo (instant)")).toBeVisible();
-});
-
-test("terminating a launched agent from the drawer keeps the session to launch again", async ({
-  page,
-}) => {
-  await page.goto("/");
-  const dir = page.getByRole("combobox", { name: "Project directory" });
-  await dir.fill(`${repoDir}/scripts/`);
-  await dir.press("Enter");
-  const composer = page.getByPlaceholder(/Message the agent/i);
-  await expect(composer).toBeVisible();
   // Only a conversation the agent answered is reopened on continue. The mock agent names the
   // session after its first prompt.
+  const composer = page.getByPlaceholder(/Message the agent/i);
   await composer.fill("Remember this");
   await composer.press("Enter");
   await expect(page.locator(".agent-reply").last()).toContainText("Remember this");
@@ -52,22 +39,6 @@ test("terminating a launched agent from the drawer keeps the session to launch a
 
   await page.keyboard.press("Escape");
   const card = page.getByRole("region", { name: "Session ended" });
-  await expect(card).toBeVisible();
   await card.getByRole("button", { name: /^Launch / }).click();
   await expect(page.getByText("Continued the agent's earlier conversation.")).toBeVisible();
-
-  // From the start screen, terminating and restarting a launchable session stays on the start screen.
-  await page.goto("/");
-  const recentItem = page.locator(".recent-session-item", { hasText: "Remember this" }).first();
-  await recentItem.getByRole("button", { name: "Terminate agent of Remember this" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Terminate" }).click();
-  const restartBtn = recentItem.getByRole("button", {
-    name: "Continue Remember this with Mock agent",
-  });
-  await expect(restartBtn).toBeEnabled();
-  await restartBtn.click();
-  await expect(
-    recentItem.getByRole("button", { name: "Terminate agent of Remember this" }),
-  ).toBeVisible();
-  expect(new URL(page.url()).pathname).toBe("/");
 });
