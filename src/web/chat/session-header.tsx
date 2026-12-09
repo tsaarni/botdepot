@@ -491,8 +491,12 @@ const styles = stylex.create({
     gap: space.xs,
     minWidth: 0,
   },
+  /** Padded, with the padding taken back by margins, so the clip leaves room for the focus ring. */
   title: {
-    margin: 0,
+    marginBlock: `calc(-1 * ${space.xs})`,
+    marginInline: `calc(-1 * ${space.xs})`,
+    paddingBlock: space.xs,
+    paddingInline: space.xs,
     fontSize: fontSize.sm,
     fontWeight: fontWeight.medium,
     lineHeight: lineHeight.tight,

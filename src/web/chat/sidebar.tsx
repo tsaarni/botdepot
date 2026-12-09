@@ -276,7 +276,7 @@ export const Sidebar = memo(function Sidebar({
             const rect = ev.currentTarget.getBoundingClientRect();
             showCard({ session: s, top: rect.top });
           }}
-          {...styled("session-item", styles.item, focus.ring, styles.insetRing)}
+          {...styled("session-item", styles.item)}
         >
           <PresenceDot status={s.status} unread={unread} />
           <span {...stylex.props(styles.text)}>
@@ -315,6 +315,7 @@ export const Sidebar = memo(function Sidebar({
         <span {...stylex.props(styles.actions)}>
           <SessionActions session={s} budget={DRAWER_ACTION_BUDGET} {...actionHandlers} />
         </span>
+        <span aria-hidden="true" {...stylex.props(styles.itemRing)} />
       </li>
     );
   };
@@ -731,12 +732,28 @@ const styles = stylex.create({
     },
     color: theme.textBody,
     cursor: "pointer",
+    outlineStyle: "none",
     fontFamily: "inherit",
     fontSize: fontSize.sm,
     lineHeight: lineHeight.normal,
   },
-  insetRing: {
-    outlineOffset: { default: null, ":focus-visible": -2 },
+  /**
+   * The focus ring of a focused row, drawn over the action buttons that cover the row's end. The
+   * row's button draws none, since the buttons would hide part of it.
+   */
+  itemRing: {
+    position: "absolute",
+    inset: 0,
+    pointerEvents: "none",
+    borderRadius: radius.md,
+    outlineStyle: "solid",
+    outlineWidth: 2,
+    outlineColor: theme.accentStrong,
+    outlineOffset: -2,
+    display: {
+      default: "none",
+      [stylex.when.ancestor(":has(> .session-item:focus-visible)", sessionRowHost)]: "block",
+    },
   },
   text: {
     flex: 1,
@@ -852,7 +869,10 @@ const styles = stylex.create({
     transitionDuration: duration.fast,
     transitionTimingFunction: "ease-out",
   },
+  /** Raised while focused, so the session row under it does not cover the ring's lower edge. */
   deleteBtn: {
+    position: "relative",
+    zIndex: { default: null, ":focus-visible": 1 },
     flexShrink: 0,
     display: "inline-flex",
     alignItems: "center",
