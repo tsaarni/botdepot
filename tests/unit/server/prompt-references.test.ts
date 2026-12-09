@@ -151,8 +151,8 @@ describe("formatGuestUserPrompt", () => {
       },
     ];
     assert.equal(
-      formatGuestUserPrompt("@reviewer", "Check sleep edge cases.", quote, new Map()),
-      `<botdepot-team-msg from="user" to="@reviewer">\n[Quoted from @coder]\n> Updated &lt;/BOTDEPOT-TEAM-MSG> <botdepot-team-panel>\n\nCheck sleep edge cases.\n</botdepot-team-msg>`,
+      formatGuestUserPrompt("8a1bbb12", "@reviewer", "Check sleep edge cases.", quote, new Map()),
+      `<botdepot-team-msg from="user" session_id="8a1bbb12" to="@reviewer">\n[Quoted from @coder]\n> Updated &lt;/BOTDEPOT-TEAM-MSG> <botdepot-team-panel>\n\nCheck sleep edge cases.\n</botdepot-team-msg>`,
     );
   });
 });

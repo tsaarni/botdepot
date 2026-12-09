@@ -255,8 +255,13 @@ describe("Guests coordinator", () => {
       agentName: "Antigravity",
       to: "you",
     });
-    // The host agent later reads the note as team chat traffic sent to the user.
-    assert.deepEqual(h.notes[0]?.post, { from: "@reviewer", to: "user", body: "Looks good." });
+    // The host agent later reads the note as a post to the user, from the guest's session.
+    assert.deepEqual(h.notes[0]?.post, {
+      from: "@reviewer",
+      sessionId: "c3f901a4",
+      to: "user",
+      body: "Looks good.",
+    });
     // The sender's own timeline shows what it sent and where.
     assert.deepEqual(h.sent[0]?.item.from, {
       sessionId: "c3f901a4",
@@ -277,6 +282,15 @@ describe("Guests coordinator", () => {
     });
     assert.equal(picked.isError, undefined);
     assert.equal(h.notes[1]?.hostId, "deadbeef");
+
+    // An @name already names one session; a different session_id beside it is refused.
+    const mismatched = h.guests.sendAgentMessage("c3f901a4", {
+      to: "@coder",
+      session_id: "deadbeef",
+      message: "Hi",
+    });
+    assert.equal(mismatched.isError, true);
+    assert.match(mismatched.text, /^Session "deadbeef" is not @coder's session\.$/);
   });
 
   it("addresses linked agents by @name both ways and enforces the post limit until a user prompt", () => {
@@ -308,7 +322,7 @@ describe("Guests coordinator", () => {
     assert.equal(blocked.isError, true);
     assert.equal(
       blocked.text,
-      "Team chat limit reached: 2 agent posts since the user's last prompt. Check in with the user before continuing.",
+      "Team limit reached: 2 agent posts since the user's last prompt. Check in with the user before continuing.",
     );
     h.guests.sendAgentMessage("c3f901a4", { to: "@coder", message: "Again" });
     assert.deepEqual(
@@ -344,7 +358,7 @@ describe("Guests coordinator", () => {
     clock.now = 29 * 60_000;
     assert.equal(post().isError, undefined);
     clock.now = 30 * 60_000;
-    assert.match(post().text, /^Team chat limit reached: 30 minutes since/);
+    assert.match(post().text, /^Team limit reached: 30 minutes since/);
 
     // A prompt before the session hosted a chat leaves no stale budget behind.
     h.guests.uninvite("8a1bbb12", "@reviewer");
@@ -377,7 +391,7 @@ describe("Guests coordinator", () => {
     assert.equal(h.dispatched[0]?.displayText, "Check this");
     assert.equal(
       h.dispatched[0]?.promptText,
-      `<botdepot-team-msg from="user" to="@reviewer">\nCheck this\n</botdepot-team-msg>`,
+      `<botdepot-team-msg from="user" session_id="8a1bbb12" to="@reviewer">\nCheck this\n</botdepot-team-msg>`,
     );
   });
 

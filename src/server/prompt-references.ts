@@ -105,10 +105,11 @@ export function formatPromptWithReferences(
 }
 
 /**
- * A user prompt forwarded from a host session to the guest `to` (`@name`), as a `botdepot-team-msg`
- * frame from `user` with its attached references inside.
+ * A prompt the user of session `sessionId` addressed to the guest `to` (`@name`), as a
+ * `botdepot-team-msg` frame from `user` with its attached references inside.
  */
 export function formatGuestUserPrompt(
+  sessionId: string,
   to: string,
   text: string,
   references: PromptReference[] | undefined,
@@ -117,6 +118,7 @@ export function formatGuestUserPrompt(
 ): string {
   return formatPost({
     from: "user",
+    sessionId,
     to,
     body: formatPromptWithReferences(text, references, artifacts, lookupForeign),
   });

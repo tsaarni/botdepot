@@ -57,30 +57,35 @@ test("join and reply frames give the literal post call for each tool channel", (
   assert.doesNotMatch(intro, /\{\{|send_message/);
 
   assert.equal(
-    memberJoin("mcp", "@coder", "8a1bbb12"),
+    memberJoin("mcp", "@coder", "8a1bbb12", true),
     [
       '<botdepot-team-join member="@coder">',
-      'To post to @coder, call send_message(to="@coder", message="…").',
+      'To post to @coder, call send_message(to="@coder", message="…", session_id="8a1bbb12").',
       "",
-      'To post to the user in @coder\'s chat, call send_message(to="user", message="…", session_id="8a1bbb12").',
+      'To post to the user of @coder\'s session, call send_message(to="user", message="…", session_id="8a1bbb12").',
       "</botdepot-team-join>",
     ].join("\n"),
   );
-  assert.doesNotMatch(memberJoin("mcp", "@reviewer"), /to="user"/);
+  assert.doesNotMatch(memberJoin("mcp", "@reviewer", "c3f901a4", false), /to="user"/);
   assert.ok(
-    memberJoin("cli", "@coder", "8a1bbb12").includes(
+    memberJoin("cli", "@coder", "8a1bbb12", true).includes(
       "botdepot tool send_message --to user --session_id 8a1bbb12 --message - <<'TEAM_POST_END'\n…\nTEAM_POST_END",
     ),
   );
 
-  const frame = '<botdepot-team-msg from="user" to="@reviewer">\nHi {{to}}\n</botdepot-team-msg>';
+  const frame =
+    '<botdepot-team-msg from="user" session_id="8a1bbb12" to="@reviewer">\nHi {{to}}\n</botdepot-team-msg>';
   assert.equal(
     teamMessage("mcp", frame, "user", "8a1bbb12"),
-    `${frame}\n\n<botdepot-team-reply to="user">\nIf no answer is needed, end your turn. To answer the user, call send_message(to="user", message="…", session_id="8a1bbb12").\n</botdepot-team-reply>`,
+    `${frame}\n\n<botdepot-team-reply to="user">\nTo answer the user, call send_message(to="user", message="…", session_id="8a1bbb12").\nThen tell the user in one short sentence what you did.\n</botdepot-team-reply>`,
+  );
+  assert.equal(
+    teamMessage("mcp", frame, "@coder", "8a1bbb12"),
+    `${frame}\n\n<botdepot-team-reply to="@coder">\nTo answer @coder, call send_message(to="@coder", message="…", session_id="8a1bbb12").\nThen tell the user in one short sentence what you did.\n</botdepot-team-reply>`,
   );
   assert.ok(
-    teamMessage("cli", frame, "@coder").includes(
-      "To answer @coder, run:\n\n```sh\nbotdepot tool send_message --to @coder --message - <<'TEAM_POST_END'",
+    teamMessage("cli", frame, "@coder", "8a1bbb12").includes(
+      "To answer @coder, run:\n\n```sh\nbotdepot tool send_message --to @coder --session_id 8a1bbb12 --message - <<'TEAM_POST_END'",
     ),
   );
 });

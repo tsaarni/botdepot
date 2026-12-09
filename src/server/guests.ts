@@ -389,7 +389,7 @@ export class Guests {
         `Team chat paused: it reached ${reached} since your last prompt. Send a prompt to continue.`,
       );
     }
-    return `Team chat limit reached: ${reached} since the user's last prompt. Check in with the user before continuing.`;
+    return `Team limit reached: ${reached} since the user's last prompt. Check in with the user before continuing.`;
   }
 
   /**
@@ -438,6 +438,7 @@ export class Guests {
       }
       for (const att of attachments ?? []) this.copyAttachmentFn(hostSessionId, guestId, att.id);
       const promptText = formatGuestUserPrompt(
+        host.id,
         `@${name}`,
         body,
         references,
@@ -466,8 +467,9 @@ export class Guests {
     if (!caller) return { isError: true, text: "Missing or unknown BotDepot session." };
     const to = input.to.trim();
     if (!input.message.trim()) return { isError: true, text: "Message cannot be empty." };
-    if (to === "user") return this.sendToUser(caller, input.message, input.session_id?.trim());
-    return this.sendToAgent(caller, to, input.message);
+    const sessionId = input.session_id?.trim() || undefined;
+    if (to === "user") return this.sendToUser(caller, input.message, sessionId);
+    return this.sendToAgent(caller, to, input.message, sessionId);
   }
 
   private sendToUser(caller: GuestSessionRef, message: string, requested?: string): ToolResult {
@@ -477,8 +479,8 @@ export class Guests {
         isError: true,
         text:
           this.guestIdsOf(caller.id).length > 0
-            ? "You host this chat; answer the user in your normal reply."
-            : "This session is not in any team chat.",
+            ? "No session invited this one, so there is no other user to post to. Answer your own user in your normal reply."
+            : "This session is not in a team.",
       };
     }
     const hostId = requested
@@ -487,12 +489,12 @@ export class Guests {
         ? hosts[0]
         : undefined;
     if (!hostId) {
-      const chats = hosts.map((id) => `${id} (@${this.nameOf(id)})`).join(", ");
+      const sessions = hosts.map((id) => `${id} (@${this.nameOf(id)})`).join(", ");
       return {
         isError: true,
         text: requested
-          ? `No team chat with session id "${requested}". Session ids of this session's chats: ${chats}.`
-          : `This session is a guest in several team chats. Pass the session_id of one: ${chats}.`,
+          ? `Session "${requested}" did not invite this one. Sessions that did: ${sessions}.`
+          : `Several sessions invited this one. Pass the session_id of the one whose user to post to: ${sessions}.`,
       };
     }
     const host = this.callbacks.getSession(hostId);
@@ -510,21 +512,33 @@ export class Guests {
         completedAt: now,
         from: this.from(caller, "you"),
       },
-      { from: sender, to: "user", body: message },
+      { from: sender, sessionId: caller.id, to: "user", body: message },
     );
     this.recordSent(caller, `you in @${sessionName(host.title)}`, message);
     return {
-      text: `Sent message to the user in @${sessionName(host.title)}. ${sentMessageNote()}`,
+      text: `Sent message to the user of @${sessionName(host.title)}'s session. ${sentMessageNote()}`,
     };
   }
 
-  private sendToAgent(caller: GuestSessionRef, to: string, message: string): ToolResult {
+  private sendToAgent(
+    caller: GuestSessionRef,
+    to: string,
+    message: string,
+    requested?: string,
+  ): ToolResult {
     const wanted = to.replace(/^@/, "");
     const linked = this.linkedIds(caller.id);
     const targetId = linked.find((id) => this.nameOf(id) === wanted);
     if (!targetId) {
       const names = linked.map((id) => `@${this.nameOf(id)}`).join(", ") || "none";
       return { isError: true, text: `No linked agent @${wanted}. Linked: ${names}.` };
+    }
+    // An @name already names one session, so a session_id beside it must be that session's.
+    if (requested && requested !== targetId) {
+      return {
+        isError: true,
+        text: `Session "${requested}" is not @${wanted}'s session.`,
+      };
     }
     const target = this.callbacks.getSession(targetId);
     if (!target) return { isError: true, text: `Session "${targetId}" is no longer available.` };

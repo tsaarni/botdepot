@@ -18,16 +18,21 @@ export function escapeFrameTags(text: string): string {
   return text.replace(frameTagStart, "&lt;");
 }
 
-/** A team chat post: `from` and `to` are `@name` or `user`; `to` may list several, space-separated. */
+/**
+ * A team post: `from` and `to` are `@name` or `user`; `to` may list several, space-separated.
+ * `sessionId` is the session the post was written in: the sending agent's own session, or the
+ * session whose user wrote it.
+ */
 export interface TeamPost {
   from: string;
+  sessionId: string;
   to: string;
   body: string;
 }
 
 /** The `botdepot-team-msg` frame for `post`, with its body escaped. */
 export function formatPost(post: TeamPost): string {
-  return `<botdepot-team-msg from="${post.from}" to="${post.to}">\n${escapeFrameTags(post.body)}\n</botdepot-team-msg>`;
+  return `<botdepot-team-msg from="${post.from}" session_id="${post.sessionId}" to="${post.to}">\n${escapeFrameTags(post.body)}\n</botdepot-team-msg>`;
 }
 
 /** The `botdepot-team-part` frame for `@name` (given without `@`). */

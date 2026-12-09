@@ -380,8 +380,8 @@ describe("team context", () => {
       const order = [
         '<botdepot-team-hello you="@coder">',
         '<botdepot-team-join member="@reviewer">\nTo post to @reviewer, call send_message(to="@reviewer"',
-        `<botdepot-team-msg from="user" to="@reviewer">\nCheck the backoff.\n</botdepot-team-msg>`,
-        `<botdepot-team-msg from="@reviewer" to="user">\nBackoff never resets.\n</botdepot-team-msg>`,
+        `<botdepot-team-msg from="user" session_id="${HOST}" to="@reviewer">\nCheck the backoff.\n</botdepot-team-msg>`,
+        `<botdepot-team-msg from="@reviewer" session_id="${GUEST}" to="user">\nBackoff never resets.\n</botdepot-team-msg>`,
         "Fix what @reviewer found.",
       ].map((part) => prompt.indexOf(part));
       assert.ok(

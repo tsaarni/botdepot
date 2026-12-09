@@ -213,7 +213,7 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
     name: "send_message",
     title: "Send Message",
     description:
-      "Send a message to a linked session or reply to the user in a host chat. Use to='user' to post for the user without waking the host agent, or to='@name' to message and wake a linked agent.",
+      "Send a message to a linked agent or to the user of a session that invited this one. Use to='@name' to message and wake a linked agent, or to='user' to post for that user without waking its agent.",
     autoApprove: true,
     inputSchema: {
       to: z.string().min(1).describe("Recipient: 'user', or a linked agent's '@name'."),
@@ -222,7 +222,7 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
         .string()
         .optional()
         .describe(
-          "With to='user': the session id of the host whose chat to post in. Needed when this session is a guest in several chats.",
+          "With to='user': the id of the session whose user to post to. Needed when several sessions invited this one.",
         ),
     },
     execute(ctx, input) {

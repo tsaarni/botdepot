@@ -76,16 +76,12 @@ export function groupChatIntro(self: string): string {
 }
 
 /**
- * The literal `send_message` call (MCP) or command (CLI) that posts to `to` (`user` or `@name`),
- * as the end of a sentence. `chatId` (a host's session id) becomes `session_id`, which picks the
- * chat of a post to `user`.
+ * The literal `send_message` call (MCP) or command (CLI) that posts to `to` (`user` or `@name`)
+ * in session `sessionId`, as the end of a sentence. Every call names its session, so all of them
+ * follow one pattern.
  */
-function postCommand(tools: ToolChannel, to: string, chatId?: string): string {
-  const session = !chatId
-    ? ""
-    : tools === "mcp"
-      ? `, session_id="${chatId}"`
-      : ` --session_id ${chatId}`;
+function postCommand(tools: ToolChannel, to: string, sessionId: string): string {
+  const session = tools === "mcp" ? `, session_id="${sessionId}"` : ` --session_id ${sessionId}`;
   return renderTemplate(promptTemplate("post-command"), instructionsFlags(tools))
     .replace("{{to}}", () => to)
     .replace("{{session}}", () => session);
@@ -93,31 +89,36 @@ function postCommand(tools: ToolChannel, to: string, chatId?: string): string {
 
 /**
  * A team chat post that wakes an agent: the `botdepot-team-msg` frame `message`, then a
- * `botdepot-team-reply` frame with the literal call that answers `to` (`user` or `@name`).
- * `chatId` is the session id of the host whose chat a reply to `user` goes to.
+ * `botdepot-team-reply` frame with the literal call that answers `to` (`user` or `@name`) in
+ * session `sessionId` and a request for a one-sentence summary for the user.
  */
 export function teamMessage(
   tools: ToolChannel,
   message: string,
   to: string,
-  chatId?: string,
+  sessionId: string,
 ): string {
   return promptTemplate("team-message")
     .replace("{{recipient}}", () => (to === "user" ? "the user" : to))
-    .replace("{{post}}", () => postCommand(tools, to, chatId))
+    .replace("{{post}}", () => postCommand(tools, to, sessionId))
     .replace("{{to}}", () => to)
     .replace("{{message}}", () => message);
 }
 
 /**
- * The `botdepot-team-join` frame for `member` (`@name`), with the literal call that posts to it.
- * `hostId` is set when `member` is this agent's host: its session id, for the call that posts to
- * the user in that chat.
+ * The `botdepot-team-join` frame for `member` (`@name`, running in session `sessionId`), with the
+ * literal call that posts to it. When `member` is this agent's host, it also gives the call that
+ * posts to the user of that session.
  */
-export function memberJoin(tools: ToolChannel, member: string, hostId?: string): string {
-  return renderTemplate(promptTemplate("team-join"), { host: hostId !== undefined })
-    .replace("{{post_user}}", () => postCommand(tools, "user", hostId))
-    .replace("{{post}}", () => postCommand(tools, member))
+export function memberJoin(
+  tools: ToolChannel,
+  member: string,
+  sessionId: string,
+  isHost: boolean,
+): string {
+  return renderTemplate(promptTemplate("team-join"), { host: isHost })
+    .replace("{{post_user}}", () => postCommand(tools, "user", sessionId))
+    .replace("{{post}}", () => postCommand(tools, member, sessionId))
     .replaceAll("{{member}}", () => member);
 }
 

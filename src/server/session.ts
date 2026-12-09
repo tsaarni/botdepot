@@ -1049,6 +1049,7 @@ export class Session {
               : rest;
           this.teamContext.add({
             from: "user",
+            sessionId: this.id,
             to: names.map((n) => `@${n}`).join(" "),
             body: body.trim(),
           });
@@ -1174,8 +1175,14 @@ export class Session {
       const prefixed = this.prefixTeamChat(
         teamMessage(
           this.config.tools,
-          formatPost({ from: from.name, to: `@${sessionName(this.title)}`, body: message }),
+          formatPost({
+            from: from.name,
+            sessionId: from.sessionId,
+            to: `@${sessionName(this.title)}`,
+            body: message,
+          }),
           from.name,
+          from.sessionId,
         ),
         true,
       );
@@ -1295,7 +1302,7 @@ export class Session {
         : undefined;
     // The intro names the current members; before it, earlier joins and leaves mean nothing.
     const changes = intro
-      ? members.map((name) => this.memberJoinFrame(name))
+      ? members.flatMap((name) => this.memberJoinFrame(name) ?? [])
       : this.groupChatIntroSent
         ? this.memberChanges.slice()
         : [];
@@ -1319,15 +1326,19 @@ export class Session {
   /** Tell the agent, with its next team chat prompt, that `@name` joined or left its chat. */
   noteMemberChange(name: string, change: "joined" | "left"): void {
     if (!this.groupChatIntroSent) return;
-    this.memberChanges.push(
-      change === "joined" ? this.memberJoinFrame(name) : formatMemberPart(name),
-    );
+    const frame = change === "joined" ? this.memberJoinFrame(name) : formatMemberPart(name);
+    if (frame) this.memberChanges.push(frame);
   }
 
-  /** The join frame for member `name` (without `@`), with the calls that post to it. */
-  private memberJoinFrame(name: string): string {
+  /**
+   * The join frame for member `name` (without `@`), with the calls that post to it, or `undefined`
+   * when it is no longer a member.
+   */
+  private memberJoinFrame(name: string): string | undefined {
     const host = (this.guests?.listHosts(this.id) ?? []).find((m) => m.name === name);
-    return memberJoin(this.config.tools, `@${name}`, host?.sessionId);
+    const member = host ?? (this.guests?.listGuests(this.id) ?? []).find((m) => m.name === name);
+    if (!member) return undefined;
+    return memberJoin(this.config.tools, `@${name}`, member.sessionId, Boolean(host));
   }
 
   private hasPendingInteraction(): boolean {

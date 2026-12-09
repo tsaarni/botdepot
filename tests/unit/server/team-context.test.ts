@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { TeamContext } from "../../../src/server/team-context.ts";
 
-const post = (body: string) => ({ from: "@a", to: "user", body });
+const post = (body: string) => ({ from: "@a", sessionId: "s1", to: "user", body });
 const frame = (body: string) =>
-  `<botdepot-team-msg from="@a" to="user">\n${body}\n</botdepot-team-msg>`;
+  `<botdepot-team-msg from="@a" session_id="s1" to="user">\n${body}\n</botdepot-team-msg>`;
 
 describe("TeamContext", () => {
   it("drops the oldest posts over the cap and shortens a longer body inside its frame", () => {
@@ -13,11 +13,11 @@ describe("TeamContext", () => {
     assert.equal(c.take(), undefined);
     c.add(post("aaaa"));
     c.add(post("bbbb"));
-    assert.equal(c.take()?.text, `<!-- 1 earlier team chat post omitted -->\n\n${frame("bbbb")}`);
+    assert.equal(c.take()?.text, `<!-- 1 earlier team post omitted -->\n\n${frame("bbbb")}`);
     c.add(post("x".repeat(200)));
     assert.equal(
       c.take()?.text,
-      `<!-- 2 earlier team chat posts omitted -->\n\n${frame(`${"x".repeat(99)}…`)}`,
+      `<!-- 2 earlier team posts omitted -->\n\n${frame(`${"x".repeat(99)}…`)}`,
     );
   });
 

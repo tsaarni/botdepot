@@ -1,4 +1,4 @@
-/** `TeamContext`, team chat posts a session's agent saw in its timeline but was not sent. */
+/** `TeamContext`, team posts a session's agent saw in its timeline but was not sent. */
 import { formatPost, type TeamPost } from "../shared/team-frame.ts";
 
 /** Default cap on the characters a `TeamContext` holds. */
@@ -41,7 +41,7 @@ export class TeamContext {
     const omitted = this.omitted;
     const marker =
       omitted > 0
-        ? [`<!-- ${omitted} earlier team chat post${omitted === 1 ? "" : "s"} omitted -->`]
+        ? [`<!-- ${omitted} earlier team post${omitted === 1 ? "" : "s"} omitted -->`]
         : [];
     return {
       text: [...marker, ...this.entries.map((e) => e.text)].join("\n\n"),

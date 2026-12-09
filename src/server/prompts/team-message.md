@@ -1,5 +1,6 @@
 {{message}}
 
 <botdepot-team-reply to="{{to}}">
-If no answer is needed, end your turn. To answer {{recipient}}, {{post}}
+To answer {{recipient}}, {{post}}
+Then tell the user in one short sentence what you did.
 </botdepot-team-reply>
