@@ -1,6 +1,14 @@
-/** Compact `⋯` session menu in the top bar: Export Markdown, About BotDepot, and Quit/Delete confirmation. */
+/** Compact `⋯` menu in the top bar: Export Markdown, Settings, About BotDepot, and Quit/Delete confirmation. */
 import * as stylex from "@stylexjs/stylex";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  type Ref,
+  useCallback,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import { packageVersion, projectUrl } from "../../shared/cli-command.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
@@ -148,20 +156,30 @@ function AboutBody({ onBack }: { onBack: () => void }) {
   );
 }
 
-export interface SessionMenuProps {
-  sessionId: string;
-  sessionTitle: string;
+export interface SessionMenuSession {
+  id: string;
+  title: string;
   agentLabel: string;
   live: boolean;
+}
+
+export interface SessionMenuHandle {
+  /** Open the `⋯` menu popover programmatically (used by `#ui:` spotlight links). */
+  openMenu: () => void;
+}
+
+export interface SessionMenuProps {
+  ref?: Ref<SessionMenuHandle>;
+  session?: SessionMenuSession;
+  onOpenSettings: () => void;
   onTerminate?: () => void;
   onDelete?: () => void;
 }
 
 export function SessionMenu({
-  sessionId,
-  sessionTitle,
-  agentLabel,
-  live,
+  ref,
+  session,
+  onOpenSettings,
   onTerminate,
   onDelete,
 }: SessionMenuProps) {
@@ -173,9 +191,25 @@ export function SessionMenu({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const formatLabelId = useId();
   const themeLabelId = useId();
-  const hasDestructive = live ? Boolean(onTerminate) : Boolean(onDelete);
+  const hasDestructive = session
+    ? session.live
+      ? Boolean(onTerminate)
+      : Boolean(onDelete)
+    : false;
   const closeView = useCallback(() => setView("closed"), []);
   const closeConfirm = useCallback(() => setConfirm(null), []);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      openMenu() {
+        setConfirm(null);
+        setDiagramTheme(currentAppearance());
+        setView("menu");
+      },
+    }),
+    [],
+  );
 
   function toggle() {
     if (confirm) {
@@ -191,13 +225,14 @@ export function SessionMenu({
   }
 
   function download() {
+    if (!session) return;
     const params = new URLSearchParams({
       format: "markdown",
       diagramFormat,
       theme: diagramTheme,
       steps: includeSteps ? "1" : "0",
     });
-    const url = `/api/sessions/${encodeURIComponent(sessionId)}/export?${params.toString()}`;
+    const url = `/api/sessions/${encodeURIComponent(session.id)}/export?${params.toString()}`;
     const link = document.createElement("a");
     link.href = url;
     link.download = "";
@@ -210,26 +245,31 @@ export function SessionMenu({
   function openConfirm() {
     const anchor = triggerRef.current;
     setView("closed");
-    if (!anchor) return;
-    if (live && onTerminate) {
+    if (!anchor || !session) return;
+    if (session.live && onTerminate) {
       setConfirm({
-        key: `${sessionId}-quit`,
+        key: `${session.id}-quit`,
         anchor,
-        title: `Quit ${agentLabel}?`,
+        title: `Quit ${session.agentLabel}?`,
         body: "Keeps the transcript, so you can continue later.",
         confirmLabel: "Quit",
         onConfirm: onTerminate,
       });
-    } else if (!live && onDelete) {
+    } else if (!session.live && onDelete) {
       setConfirm({
-        key: `${sessionId}-delete`,
+        key: `${session.id}-delete`,
         anchor,
-        title: `Delete “${sessionTitle}”?`,
+        title: `Delete “${session.title}”?`,
         body: "Removes its transcript and artifacts. This cannot be undone.",
         confirmLabel: "Delete",
         onConfirm: onDelete,
       });
     }
+  }
+
+  function openSettings() {
+    setView("closed");
+    onOpenSettings();
   }
 
   const anchor = triggerRef.current;
@@ -241,10 +281,10 @@ export function SessionMenu({
         variant="icon"
         size="small"
         data-ui-spot="session-action"
-        aria-label="Session actions"
+        aria-label="More"
         aria-expanded={view !== "closed" || confirm !== null}
         aria-haspopup="menu"
-        title="Session actions"
+        title="More"
         onClick={toggle}
       >
         <AppIcon name="more" size={16} />
@@ -255,26 +295,42 @@ export function SessionMenu({
           anchor={anchor}
           onClose={closeView}
           role="menu"
-          ariaLabel="Session actions"
+          ariaLabel="More"
           className="session-menu"
           compact
         >
           <div {...stylex.props(styles.menuList)}>
+            {session && (
+              <button
+                type="button"
+                role="menuitem"
+                data-ui-spot="export-markdown"
+                onClick={() => setView("export")}
+                {...stylex.props(styles.item, focus.ring)}
+              >
+                <span {...stylex.props(styles.itemLeft)}>
+                  <AppIcon name="download" size={14} />
+                  Export Markdown…
+                </span>
+                <AppIcon name="next" size={14} />
+              </button>
+            )}
             <button
               type="button"
               role="menuitem"
-              onClick={() => setView("export")}
+              data-ui-spot="settings-button"
+              onClick={openSettings}
               {...stylex.props(styles.item, focus.ring)}
             >
               <span {...stylex.props(styles.itemLeft)}>
-                <AppIcon name="download" size={14} />
-                Export Markdown…
+                <AppIcon name="preferences" size={14} />
+                Settings
               </span>
-              <AppIcon name="next" size={14} />
             </button>
             <button
               type="button"
               role="menuitem"
+              data-ui-spot="about-button"
               onClick={() => setView("about")}
               {...stylex.props(styles.item, focus.ring)}
             >
@@ -284,18 +340,19 @@ export function SessionMenu({
               </span>
               <AppIcon name="next" size={14} />
             </button>
-            {hasDestructive && (
+            {session && hasDestructive && (
               <>
                 <hr {...stylex.props(styles.divider)} />
                 <button
                   type="button"
                   role="menuitem"
+                  data-ui-spot="session-terminate"
                   onClick={openConfirm}
                   {...stylex.props(styles.item, styles.itemDanger, focus.ring)}
                 >
                   <span {...stylex.props(styles.itemLeft)}>
-                    <AppIcon name={live ? "terminate" : "trash"} size={14} />
-                    {live ? "Quit agent…" : "Delete session…"}
+                    <AppIcon name={session.live ? "terminate" : "trash"} size={14} />
+                    {session.live ? "Quit agent…" : "Delete session…"}
                   </span>
                 </button>
               </>
@@ -304,7 +361,7 @@ export function SessionMenu({
         </Popover>
       )}
 
-      {view === "export" && anchor && (
+      {view === "export" && session && anchor && (
         <Popover
           anchor={anchor}
           onClose={closeView}

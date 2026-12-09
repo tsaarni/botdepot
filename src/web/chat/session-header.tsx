@@ -1,6 +1,6 @@
 /** Slim single-line top bar: sessions drawer toggle with signal dot, session metadata, and controls. */
 import * as stylex from "@stylexjs/stylex";
-import { type KeyboardEvent, memo, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, memo, type Ref, useLayoutEffect, useRef, useState } from "react";
 import type { SessionData, TeamMember, UsageInfo } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
@@ -22,7 +22,7 @@ import {
 } from "../style/theme.stylex.ts";
 import { LogoMark } from "./logo-mark.tsx";
 import { SessionAvatar } from "./session-avatar.tsx";
-import { SessionMenu } from "./session-menu.tsx";
+import { SessionMenu, type SessionMenuHandle } from "./session-menu.tsx";
 import { formatStatus } from "./session-status-icon.tsx";
 import { StepsButton } from "./steps-button.tsx";
 
@@ -43,7 +43,6 @@ export interface SessionHeaderProps {
   onToggleDrawer: () => void;
   onGoHome: () => void;
   onOpenSettings: () => void;
-  settingsOpen: boolean;
   onJumpToSession: (id: string) => void;
   connected: boolean;
   session:
@@ -63,6 +62,8 @@ export interface SessionHeaderProps {
       >
     | null
     | undefined;
+  /** Imperative handle for opening the `⋯` menu from `#ui:` spotlight links. */
+  menuRef?: Ref<SessionMenuHandle>;
   /** Name the open session. */
   onRename: (title: string) => void;
   /** End the open session's live agent while keeping the transcript. */
@@ -173,10 +174,10 @@ export const SessionHeader = memo(function SessionHeader({
   onToggleDrawer,
   onGoHome,
   onOpenSettings,
-  settingsOpen,
   onJumpToSession,
   connected,
   session,
+  menuRef,
   onRename,
   onTerminate,
   onDelete,
@@ -300,28 +301,23 @@ export const SessionHeader = memo(function SessionHeader({
         {session?.usage?.cost && <CostChip cost={session.usage.cost} />}
         {session?.usage?.context && <ContextGauge usage={session.usage} />}
         {session && <StepsButton />}
-        {session && (
-          <SessionMenu
-            key={session.id}
-            sessionId={session.id}
-            sessionTitle={session.title}
-            agentLabel={session.agentName ?? session.command}
-            live={live}
-            onTerminate={onTerminate}
-            onDelete={onDelete}
-          />
-        )}
-        <Button
-          variant="icon"
-          size="small"
-          data-ui-spot="settings-button"
-          aria-label="Settings"
-          aria-pressed={settingsOpen}
-          title="Settings"
-          onClick={onOpenSettings}
-        >
-          <AppIcon name="preferences" size={16} />
-        </Button>
+        <SessionMenu
+          key={session?.id ?? "global"}
+          ref={menuRef}
+          session={
+            session
+              ? {
+                  id: session.id,
+                  title: session.title,
+                  agentLabel: session.agentName ?? session.command,
+                  live,
+                }
+              : undefined
+          }
+          onOpenSettings={onOpenSettings}
+          onTerminate={onTerminate}
+          onDelete={onDelete}
+        />
       </div>
     </header>
   );

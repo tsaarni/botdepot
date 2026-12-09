@@ -37,8 +37,11 @@ Available UI spot IDs:
 | `#ui:cost-chip` | The session cost indicator in the top bar |
 | `#ui:context-gauge` | The context window meter in the top bar |
 | `#ui:steps-toggle` | The tool-steps fold/expand toggle in the top bar |
-| `#ui:session-action` | The `⋯` Session actions menu (Export Markdown, Quit agent / Delete session) in the top bar |
-| `#ui:settings-button` | The Settings gear button in the top bar |
+| `#ui:session-action` | The `⋯` More menu in the top bar |
+| `#ui:export-markdown` | Export Markdown inside the `⋯` More menu (opens the menu on click) |
+| `#ui:settings-button` | Settings inside the `⋯` More menu (opens the menu on click) |
+| `#ui:about-button` | About BotDepot inside the `⋯` More menu (opens the menu on click) |
+| `#ui:session-terminate` | Quit agent / Delete session inside the `⋯` More menu (opens the menu on click) |
 | `#ui:sessions-drawer` | The foldable Sessions drawer (opens on click) |
 | `#ui:timeline` | The conversation timeline |
 | `#ui:turn-rail` | The vertical turn scrubber rail in the timeline's right margin |

@@ -5,7 +5,7 @@ summary: Configuring the listener, TLS, authentication, agents, remote `botdepot
 
 # Settings, Configuration & Remote Attach
 
-Click the [Settings button](#ui:settings-button) in the [top bar](#ui:top-bar) (or visit `/settings`) to configure BotDepot. Press `⌘S` / `Ctrl+S` to save, or Discard to drop unsaved edits.
+Open [Settings](#ui:settings-button) from the [More menu](#ui:session-action) in the [top bar](#ui:top-bar) (or visit `/settings`) to configure BotDepot. Press `⌘S` / `Ctrl+S` to save, or Discard to drop unsaved edits.
 
 ## Settings Page Sections
 

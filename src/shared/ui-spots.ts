@@ -10,6 +10,8 @@ export interface UiSpotMeta {
   fallback?: UiSpotId;
   /** True when this spot is in the Dock, so revealing it expands the Dock. */
   keepsDock?: boolean;
+  /** True when this spot is inside the top-bar More menu, so revealing it opens the menu. */
+  opensMenu?: boolean;
 }
 
 /** All valid UI spot IDs and their metadata. */
@@ -23,8 +25,15 @@ export const UI_SPOTS = {
   "cost-chip": { label: "Cost indicator", fallback: "top-bar" },
   "context-gauge": { label: "Context window gauge", fallback: "top-bar" },
   "steps-toggle": { label: "Tool steps toggle" },
-  "session-action": { label: "Session actions menu", fallback: "top-bar" },
-  "settings-button": { label: "Settings button" },
+  "session-action": { label: "More menu" },
+  "export-markdown": { label: "Export Markdown", fallback: "session-action", opensMenu: true },
+  "settings-button": { label: "Settings", fallback: "session-action", opensMenu: true },
+  "about-button": { label: "About BotDepot", fallback: "session-action", opensMenu: true },
+  "session-terminate": {
+    label: "Quit agent or Delete session",
+    fallback: "session-action",
+    opensMenu: true,
+  },
   "sessions-drawer": { label: "Sessions drawer", fallback: "sessions-toggle" },
   timeline: { label: "Conversation timeline" },
   "turn-rail": { label: "Turn rail" },
@@ -36,7 +45,10 @@ export const UI_SPOTS = {
   "plan-bar": { label: "Plan bar", fallback: "dock", keepsDock: true },
   "request-card": { label: "Request card", fallback: "dock" },
   "file-viewer": { label: "File viewer" },
-} as const satisfies Record<string, { label: string; fallback?: string; keepsDock?: boolean }>;
+} as const satisfies Record<
+  string,
+  { label: string; fallback?: string; keepsDock?: boolean; opensMenu?: boolean }
+>;
 
 export type UiSpotId = keyof typeof UI_SPOTS;
 

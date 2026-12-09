@@ -3,7 +3,8 @@ import { expect, test } from "@playwright/test";
 
 test("the settings page adds an agent that the start screen then lists", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Settings" }).first().click();
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Settings" }).click();
   await expect(page).toHaveURL(/\/settings$/);
 
   // `scripts/test-server.ts` configures only the mock agent.

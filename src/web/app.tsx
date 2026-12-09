@@ -15,6 +15,7 @@ import { FileDrawer } from "./chat/file-drawer.tsx";
 import { PlanBar } from "./chat/plan-bar.tsx";
 import { RequestCard } from "./chat/request-card.tsx";
 import { SessionHeader } from "./chat/session-header.tsx";
+import type { SessionMenuHandle } from "./chat/session-menu.tsx";
 import { SettingsPage } from "./chat/settings-page.tsx";
 import { Sidebar } from "./chat/sidebar.tsx";
 import { StartScreen } from "./chat/start-screen.tsx";
@@ -76,6 +77,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(settingsFromLocation);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const dockRef = useRef<DockHandle>(null);
+  const menuRef = useRef<SessionMenuHandle>(null);
 
   useEffect(() => {
     const onPopState = () => {
@@ -434,6 +436,8 @@ export function App() {
   const handleRevealSpot = useCallback((spot: UiSpotId) => {
     if (spot === "sessions-drawer") {
       setDrawerOpen(true);
+    } else if ("opensMenu" in UI_SPOTS[spot] && UI_SPOTS[spot].opensMenu) {
+      menuRef.current?.openMenu();
     } else if ("keepsDock" in UI_SPOTS[spot] && UI_SPOTS[spot].keepsDock) {
       dockRef.current?.expandAndFocus();
     }
@@ -450,10 +454,10 @@ export function App() {
             onToggleDrawer={toggleDrawer}
             onGoHome={goHome}
             onOpenSettings={openSettings}
-            settingsOpen={settingsOpen}
             onJumpToSession={selectSession}
             connected={connected}
             session={active}
+            menuRef={menuRef}
             onRename={handleRename}
             onTerminate={handleTerminate}
             onDelete={handleDeleteActive}
