@@ -679,6 +679,9 @@ test("group chat: /invite, @guest routing, Quote chips, send_message, and /uninv
     const note = page.locator(".team-run").last();
     await expect(note.locator(".run-header")).toContainText("@reviewer");
     await expect(note.locator(".message-to")).toHaveCount(0);
+    // A peer agent's message sits in a bubble, its header naming who it went to.
+    await expect(note.locator(".peer-bubble")).toContainText("Found two edge cases.");
+    await expect(note.locator(".run-header")).toContainText(/→ (you|@\S+)/);
     await expect(page.locator(".agent-reply").last()).toContainText("Found two edge cases.");
 
     // Open Reviewer's own session: sees forwarded prompt with From session, and private chat stays isolated.
@@ -715,11 +718,12 @@ test("group chat: /invite, @guest routing, Quote chips, send_message, and /uninv
       message: "Direct ping to coder",
     });
     expect(toCoder.isError).toBeUndefined();
-    // A message that wakes Coder sits in @reviewer's run and starts with Coder's chip.
+    // A message that wakes Coder sits in @reviewer's run.
     await expect(page.locator(".team-run:has(.incoming-message) .run-header").last()).toContainText(
       "@reviewer",
     );
-    await expect(page.locator(".incoming-message .message-to").last()).toContainText("@coder");
+    // The bubble does not name this session: no chip, and no route in the header.
+    await expect(page.locator(".incoming-message .message-to")).toHaveCount(0);
     await expect(page.locator(".incoming-message").last()).toContainText("Direct ping to coder");
     await expect(page.locator(".agent-reply").last()).toContainText("Direct ping to coder");
 

@@ -43,6 +43,7 @@ import StepsTree from "~icons/lucide/list-tree";
 import Running from "~icons/lucide/loader-circle";
 import Locked from "~icons/lucide/lock";
 import Maximize from "~icons/lucide/maximize-2";
+import PeerMessage from "~icons/lucide/message-circle";
 import Quote from "~icons/lucide/message-square-quote";
 import Important from "~icons/lucide/message-square-warning";
 import Minimize from "~icons/lucide/minimize-2";
@@ -128,6 +129,7 @@ const appIcons = {
   page: Page,
   pending: Pending,
   permission: Permission,
+  peerMessage: PeerMessage,
   pin: Pin,
   plan: Plan,
   preferences: Preferences,

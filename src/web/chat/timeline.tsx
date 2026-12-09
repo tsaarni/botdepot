@@ -646,13 +646,16 @@ function speakerOf(from: AgentMessageFrom): RunSpeaker {
 
 /**
  * One speaker's run of messages in a team timeline, like a chat program: its `@name` and time
- * head the run. `onOpen` makes the name
- * open the speaker's session.
+ * head the run. `onOpen` makes the name open the speaker's session. `peer` marks another
+ * session's agent: a message icon hanging left of the name, and the name in the accent. `to`
+ * names a recipient other than this session (with the `@`), shown after the time.
  */
 function TeamRun({
   speaker,
   ts,
   tag,
+  peer = false,
+  to,
   onOpen,
   children,
 }: {
@@ -660,27 +663,43 @@ function TeamRun({
   ts?: number;
   /** Quiet words after the name, such as where a relayed prompt came from. */
   tag?: ReactNode;
+  peer?: boolean;
+  to?: string;
   onOpen?: () => void;
   children: ReactNode;
 }) {
   return (
     <div {...styled("team-run", styles.run)}>
       <div data-no-quote="" {...styled("run-header", styles.runHeader)}>
+        {peer && (
+          <span aria-hidden="true" {...stylex.props(styles.peerIcon)}>
+            <AppIcon name="peerMessage" size={14} />
+          </span>
+        )}
         {onOpen ? (
           <button
             type="button"
             onClick={onOpen}
             title={`${speaker.agentName ? `${speaker.agentName} · ` : ""}Open this agent's session`}
-            {...stylex.props(styles.runName, styles.runNameLink, focus.ring)}
+            {...stylex.props(
+              styles.runName,
+              styles.runNameLink,
+              peer && styles.runNamePeer,
+              focus.ring,
+            )}
           >
             {speaker.name}
           </button>
         ) : (
-          <span title={speaker.agentName} {...stylex.props(styles.runName)}>
+          <span
+            title={speaker.agentName}
+            {...stylex.props(styles.runName, peer && styles.runNamePeer)}
+          >
             {speaker.name}
           </span>
         )}
         {ts !== undefined && <span {...stylex.props(styles.runTime)}>{clockTime(ts)}</span>}
+        {to && <span {...stylex.props(styles.runTime)}>→ {to}</span>}
         {tag && <span {...stylex.props(styles.runTag)}>· {tag}</span>}
       </div>
       <div {...stylex.props(styles.runBody)}>{children}</div>
@@ -750,19 +769,16 @@ function renderPromptText(
 }
 
 /**
- * A message from another session's agent that woke this one: an ordinary message in its sender's
- * run, started by this session's chip (`selfName`, with the `@`, when known), and scoped to the
- * sender's session for files and diagrams. `canQuote` offers whole-message Quote.
+ * A message from another session's agent that woke this one: a bubble in its sender's run,
+ * scoped to the sender's session for files and diagrams. `canQuote` offers whole-message Quote.
  */
 function TeamMessage({
   sessionId,
   item,
-  selfName,
   canQuote,
 }: {
   sessionId: string;
   item: Extract<TimelineItem, { kind: "agent_message" }>;
-  selfName?: string;
   canQuote: boolean;
 }) {
   const promptRefs = usePromptReferences();
@@ -778,15 +794,7 @@ function TeamMessage({
       wholeReply: true,
     });
   }, [promptRefs, item, from, sessionId]);
-  const body = (
-    <AssistantMessage
-      text={item.text}
-      blocks={item.blocks}
-      isStreaming={false}
-      // Addressed by this session's name, never by the stored recipient label.
-      lead={selfName ? <SelfChip name={selfName} /> : undefined}
-    />
-  );
+  const body = <AssistantMessage text={item.text} blocks={item.blocks} isStreaming={false} />;
   return (
     <article
       aria-label={from ? `Message from ${from.name}` : "Message"}
@@ -796,11 +804,13 @@ function TeamMessage({
       data-from-session-id={from?.sessionId}
       {...styled("incoming-message", messageMetaHost, styles.agentReply)}
     >
-      {from && from.sessionId !== sessionId ? (
-        <ScopedFileViewer sessionId={from.sessionId}>{body}</ScopedFileViewer>
-      ) : (
-        body
-      )}
+      <div {...styled("peer-bubble", styles.peerBubble)}>
+        {from && from.sessionId !== sessionId ? (
+          <ScopedFileViewer sessionId={from.sessionId}>{body}</ScopedFileViewer>
+        ) : (
+          body
+        )}
+      </div>
       <MessageMeta
         ts={item.timestamp}
         text={item.text}
@@ -869,14 +879,11 @@ const TurnView = memo(function TurnView({
     if (incomingFrom) onOpenSession(incomingFrom.sessionId);
   }, [onOpenSession, incomingFrom]);
   const canQuote = hasGuests && Boolean(promptRefs?.canAttach);
+  /** The user as a team timeline names them: `@login`, or `you` when the login is unknown. */
+  const userLabel = userName === "you" ? "you" : `@${userName}`;
 
   const incoming = turn.incoming && (
-    <TeamMessage
-      sessionId={sessionId}
-      item={turn.incoming}
-      selfName={self?.name}
-      canQuote={canQuote}
-    />
+    <TeamMessage sessionId={sessionId} item={turn.incoming} canQuote={canQuote} />
   );
   const reply = finalMsg && (
     <div
@@ -887,13 +894,15 @@ const TurnView = memo(function TurnView({
       {...styled("agent-reply", messageMetaHost, styles.agentReply)}
     >
       {isForeignReply && finalMsg.from ? (
-        <ScopedFileViewer sessionId={finalMsg.from.sessionId}>
-          <AssistantMessage
-            text={finalMsg.text}
-            blocks={finalMsg.blocks}
-            isStreaming={turn.isActive}
-          />
-        </ScopedFileViewer>
+        <div {...styled("peer-bubble", styles.peerBubble)}>
+          <ScopedFileViewer sessionId={finalMsg.from.sessionId}>
+            <AssistantMessage
+              text={finalMsg.text}
+              blocks={finalMsg.blocks}
+              isStreaming={turn.isActive}
+            />
+          </ScopedFileViewer>
+        </div>
       ) : (
         <AssistantMessage
           text={finalMsg.text}
@@ -999,12 +1008,13 @@ const TurnView = memo(function TurnView({
         styles.turn,
         !turn.isActive && styles.turnSettled,
         !isFirst && styles.turnDivided,
+        self && styles.turnTeam,
       )}
     >
       {prompt &&
         (isRelayed && prompt.fromSession && self ? (
           <TeamRun
-            speaker={{ name: userName === "you" ? "you" : `@${userName}` }}
+            speaker={{ name: userLabel }}
             ts={prompt.timestamp}
             tag={
               <>
@@ -1078,6 +1088,7 @@ const TurnView = memo(function TurnView({
           <TeamRun
             speaker={speakerOf(incomingFrom)}
             ts={turn.incoming.timestamp}
+            peer
             onOpen={openIncoming}
           >
             {incoming}
@@ -1096,7 +1107,13 @@ const TurnView = memo(function TurnView({
 
       {isForeignReply &&
         (self && finalMsg?.from ? (
-          <TeamRun speaker={speakerOf(finalMsg.from)} ts={finalMsg.timestamp} onOpen={openSender}>
+          <TeamRun
+            speaker={speakerOf(finalMsg.from)}
+            ts={finalMsg.timestamp}
+            peer
+            to={userLabel}
+            onOpen={openSender}
+          >
             {reply}
           </TeamRun>
         ) : (
@@ -1242,6 +1259,14 @@ const styles = stylex.create({
     flexDirection: "column",
     minWidth: 0,
   },
+  /**
+   * A team turn widens left by the gutter and pads it back, so the text keeps its left edge and a
+   * peer's hanging icon and bubble edge stay inside the turn's paint box (`contentVisibility` clips).
+   */
+  turnTeam: {
+    marginInlineStart: { default: `calc(-1 * ${space.xl})`, [when.narrow]: 0, [when.print]: 0 },
+    paddingInlineStart: { default: space.xl, [when.narrow]: 0, [when.print]: 0 },
+  },
   /** One speaker's messages in a team turn, under its name. */
   run: {
     display: "flex",
@@ -1249,6 +1274,7 @@ const styles = stylex.create({
     minWidth: 0,
   },
   runHeader: {
+    position: "relative",
     display: "flex",
     alignItems: "baseline",
     gap: space.sm,
@@ -1298,6 +1324,46 @@ const styles = stylex.create({
   runTime: {
     color: theme.textMuted,
     fontSize: fontSize.xs,
+  },
+  /** A peer agent's name takes the accent, so its messages stand out from this session's agent. */
+  runNamePeer: {
+    color: { default: theme.accentStrong, ":hover": theme.text },
+  },
+  /** Hangs left of the name in the gutter, so the name keeps the text column's left edge. */
+  peerIcon: {
+    position: { default: "absolute", [when.narrow]: "static", [when.print]: "static" },
+    insetInlineEnd: "100%",
+    top: "50%",
+    transform: { default: "translateY(-50%)", [when.narrow]: "none", [when.print]: "none" },
+    marginInlineEnd: space.sm,
+    display: "inline-flex",
+    alignSelf: "center",
+    color: theme.accent,
+  },
+  /**
+   * A peer agent's message: a bubble on the left, mirroring the user's on the right, that shrinks
+   * to short text. It sits outdented by its padding and border, so its text keeps the text
+   * column's left edge, and stops at the text column's right edge.
+   */
+  peerBubble: {
+    boxSizing: "border-box",
+    width: "fit-content",
+    maxWidth: `calc(${sizes.textWidth} + ${space.md} + 1px)`,
+    minWidth: 0,
+    marginInlineStart: {
+      default: `calc(-1 * (${space.md} + 1px))`,
+      [when.narrow]: 0,
+      [when.print]: 0,
+    },
+    paddingBlock: space.sm,
+    paddingInline: space.md,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: theme.border,
+    borderRadius: radius.lg,
+    borderStartStartRadius: radius.sm,
+    backgroundColor: theme.surfaceRaised,
+    color: theme.text,
   },
   runBody: {
     display: "flex",
