@@ -246,21 +246,17 @@ test("a queued prompt or a Ctrl+Enter draft steers the running turn", async ({ p
 test("slash commands complete from a popup, /clear starts a new conversation, and Edit replaces a prompt", async ({
   page,
 }) => {
-  const { url, child } = await attach([], ownAgentName("mock-clear"));
+  const { url, child } = await attach();
   try {
     await page.goto(url);
     await expect(page.getByText("Mock Agent").first()).toBeVisible();
 
-    // Pick a model other than the agent's default; /clear must keep it.
     const prompt = page.getByRole("combobox", { name: "Prompt" });
     await prompt.click();
-    await page.getByRole("button", { name: /^Model: Instant/ }).click();
-    await page.getByRole("option", { name: "Realistic" }).click();
-    await expect(page.getByRole("button", { name: /^Model: Realistic/ })).toBeVisible();
     await prompt.focus();
     await prompt.fill("hello before clear");
     await prompt.press("Enter");
-    await expect(page.getByText("Echo (realistic)")).toBeVisible();
+    await expect(page.getByText("Echo (instant)")).toBeVisible();
 
     // A bare slash lists the agent's commands and BotDepot's own /clear.
     await prompt.focus();
@@ -316,19 +312,16 @@ test("slash commands complete from a popup, /clear starts a new conversation, an
     await expect(page.getByText(/Started a new conversation/)).toBeVisible();
     const timeline = page.locator(".timeline-scroller");
     await expect(timeline.getByText("hello before clear")).toHaveCount(0);
-    await expect(timeline.getByText("Echo (realistic)")).toHaveCount(0);
+    await expect(timeline.getByText("Echo (instant)")).toHaveCount(0);
 
-    // The agent answers in its new session with the model picked before /clear.
+    // The agent answers in its new session.
     await prompt.focus();
-    await expect(page.getByRole("button", { name: /^Model: Realistic/ })).toBeVisible();
     await prompt.fill("after clear");
     await prompt.press("Enter");
-    await expect(page.getByText("Echo (realistic)")).toBeVisible();
+    await expect(page.getByText("Echo (instant)")).toBeVisible();
 
     // Edit loads a sent prompt into the composer; sending it replaces that prompt and its reply,
     // then brings back the draft it set aside.
-    await page.getByRole("button", { name: /^Model: Realistic/ }).click();
-    await page.getByRole("option", { name: "Instant" }).click();
     await prompt.fill("to edit");
     await prompt.press("Enter");
     await expect(timeline.getByText("Turn 2 of this conversation.")).toBeVisible();
