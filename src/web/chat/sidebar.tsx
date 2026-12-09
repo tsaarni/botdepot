@@ -771,12 +771,11 @@ const styles = stylex.create({
     fontSize: fontSize.xs,
     lineHeight: lineHeight.snug,
   },
+  /** Centered in the row, like the action buttons beside it. */
   age: {
     flexShrink: 0,
-    alignSelf: "flex-start",
     color: theme.textMuted,
     fontSize: fontSize.xs,
-    lineHeight: lineHeight.relaxed,
     fontVariantNumeric: "tabular-nums",
   },
   actions: {
