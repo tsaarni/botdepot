@@ -35,6 +35,24 @@ const sampleQuote: PromptReference = {
 };
 
 describe("createComposerDraftStore", () => {
+  it("edits a sent prompt in place of the draft and brings the draft back, across reloads", () => {
+    const storage = memoryStorage();
+    const store = createComposerDraftStore(storage);
+    store.saveText("s1", "unsent");
+    store.startEdit("s1", "p1", { text: "sent", attachments: [sampleAttachment], references: [] });
+    store.startEdit("s1", "p2", { text: "sent later", attachments: [], references: [] });
+
+    const reloaded = createComposerDraftStore(storage);
+    assert.equal(reloaded.load("s1").text, "sent later");
+    assert.equal(reloaded.load("s1").editing?.itemId, "p2");
+    reloaded.cancelEdit("s1");
+    assert.deepEqual(reloaded.load("s1"), { text: "unsent", attachments: [], references: [] });
+
+    reloaded.startEdit("s1", "p1", { text: "sent", attachments: [], references: [] });
+    reloaded.clear("s1");
+    assert.equal(storage.data.size, 0);
+  });
+
   it("returns an empty draft for an unknown session", () => {
     const store = createComposerDraftStore(memoryStorage());
     assert.deepEqual(store.load("missing"), { text: "", attachments: [], references: [] });

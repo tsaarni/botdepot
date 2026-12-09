@@ -243,7 +243,7 @@ test("a queued prompt or a Ctrl+Enter draft steers the running turn", async ({ p
   }
 });
 
-test("slash commands complete from a popup and /clear starts a new conversation", async ({
+test("slash commands complete from a popup, /clear starts a new conversation, and Edit replaces a prompt", async ({
   page,
 }) => {
   const { url, child } = await attach([], ownAgentName("mock-clear"));
@@ -324,6 +324,27 @@ test("slash commands complete from a popup and /clear starts a new conversation"
     await prompt.fill("after clear");
     await prompt.press("Enter");
     await expect(page.getByText("Echo (realistic)")).toBeVisible();
+
+    // Edit loads a sent prompt into the composer; sending it replaces that prompt and its reply,
+    // then brings back the draft it set aside.
+    await page.getByRole("button", { name: /^Model: Realistic/ }).click();
+    await page.getByRole("option", { name: "Instant" }).click();
+    await prompt.fill("to edit");
+    await prompt.press("Enter");
+    await expect(timeline.getByText("Turn 2 of this conversation.")).toBeVisible();
+    await prompt.fill("unsent draft");
+    const sent = timeline.locator(".user-message", { hasText: "to edit" });
+    await sent.hover();
+    await sent.getByRole("button", { name: "Edit in the composer" }).click();
+    await expect(prompt).toHaveValue("to edit");
+    await expect(page.locator(".composer-editing")).toBeVisible();
+    await prompt.fill("edited");
+    await prompt.press("Enter");
+    await expect(timeline.getByText("You said: edited")).toBeVisible();
+    await expect(timeline.getByText("Turn 2 of this conversation.")).toBeVisible();
+    await expect(timeline.getByText("to edit")).toHaveCount(0);
+    await expect(prompt).toHaveValue("unsent draft");
+    await expect(page.locator(".composer-editing")).toBeHidden();
   } finally {
     if (!child.killed) child.kill("SIGTERM");
   }

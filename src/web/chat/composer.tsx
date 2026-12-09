@@ -125,6 +125,12 @@ export interface ComposerProps {
   ) => void;
   onSteerQueued: (promptId: string) => void;
   onDequeue: (promptId?: string) => void;
+  /**
+   * True while the draft edits a sent prompt: `onSend` then replaces that prompt, which waits for
+   * the running turn to end, and Cancel calls `onCancelEdit`.
+   */
+  editing?: boolean;
+  onCancelEdit?: () => void;
   /** Single-line minimized bar; false shows the full composer with pickers and queued list. */
   compact?: boolean;
   /** Expand from the minimized bar to the full composer. */
@@ -180,6 +186,8 @@ export const Composer = memo(function Composer({
   onSend,
   onSteerQueued,
   onDequeue,
+  editing = false,
+  onCancelEdit,
   compact = false,
   onExpand,
   onMinimize,
@@ -207,6 +215,12 @@ export const Composer = memo(function Composer({
   const pickedMentions = useRef(new Set<string>());
   const menuId = useId();
 
+  // A draft loaded on mount (a restored draft or a prompt to edit) puts the caret at its end.
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    el?.setSelectionRange(el.value.length, el.value.length);
+  }, []);
+
   // Recalculate textarea height when switching between compact and expanded widths/paddings.
   useLayoutEffect(() => {
     void compact;
@@ -216,9 +230,10 @@ export const Composer = memo(function Composer({
   const waitingForUser = waitsForUser(status);
   const isBusy = status === "running" || waitingForUser;
   const canAttach = acceptedAttachmentTypes.length > 0;
-  const offerSteer = canSteer && isBusy;
+  const offerSteer = canSteer && isBusy && !editing;
   const hasContent = Boolean(draft.trim()) || attachments.length > 0 || references.length > 0;
-  const canSubmit = status !== "connecting" && uploadingCount === 0 && hasContent;
+  const canSubmit =
+    status !== "connecting" && uploadingCount === 0 && hasContent && !(editing && isBusy);
   const { model, modelSettings, mode, sessionSettings } = placeConfigOptions(configOptions);
   const inputHint = pendingInputHint(commands, draft);
 
@@ -409,7 +424,9 @@ export const Composer = memo(function Composer({
     pickedMentions.current.clear();
     updateDraft("");
     setAttachments([]);
-    composerDrafts.clear(sessionId);
+    // A sent edit brings back the draft it replaced.
+    if (editing) composerDrafts.cancelEdit(sessionId);
+    else composerDrafts.clear(sessionId);
     setAttachError(null);
     if (inputRef.current) inputRef.current.style.height = "auto";
   }
@@ -795,6 +812,30 @@ export const Composer = memo(function Composer({
             </div>
           )}
 
+          {!compact && editing && (
+            <div {...styled("composer-editing", styles.queuedList)}>
+              <div {...stylex.props(styles.queuedBar)}>
+                <span {...stylex.props(styles.queuedLabel)}>
+                  <AppIcon name="edit" />
+                  Editing
+                </span>
+                <span {...stylex.props(styles.editingNote)}>
+                  {isBusy
+                    ? "Send once the agent finishes this turn. Sending drops this prompt's reply and everything after it."
+                    : "Sending drops this prompt's reply and everything after it."}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="small"
+                  title="Bring back the earlier draft"
+                  onClick={onCancelEdit}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          )}
+
           {!compact && references.length > 0 && (
             <div {...styled("composer-references", styles.referenceList)}>
               <ReferenceChips
@@ -961,6 +1002,17 @@ export const Composer = memo(function Composer({
                     </Button>
                   </>
                 )}
+                {compact && editing && onExpand && (
+                  <button
+                    type="button"
+                    onClick={onExpand}
+                    title="Show the edit"
+                    {...stylex.props(styles.queuedPill, focus.ring)}
+                  >
+                    <AppIcon name="edit" />
+                    Editing
+                  </button>
+                )}
                 {compact && references.length > 0 && onExpand && (
                   <button
                     type="button"
@@ -1005,13 +1057,17 @@ export const Composer = memo(function Composer({
                   size="small"
                   style={compact ? { opacity: 1 } : { width: sizes.controlSmall, paddingInline: 0 }}
                   disabled={!canSubmit}
-                  aria-label={isBusy ? "Queue" : "Send"}
+                  aria-label={editing ? "Send edit" : isBusy ? "Queue" : "Send"}
                   title={
-                    offerSteer
-                      ? `Queue (Enter) · Steer (${STEER_MODIFIER}+Enter) · New line (Shift+Enter)`
-                      : isBusy
-                        ? "Queue (Enter) · New line (Shift+Enter)"
-                        : "Send (Enter) · New line (Shift+Enter)"
+                    editing
+                      ? isBusy
+                        ? "Wait for the agent to finish this turn"
+                        : "Send edit (Enter) · New line (Shift+Enter)"
+                      : offerSteer
+                        ? `Queue (Enter) · Steer (${STEER_MODIFIER}+Enter) · New line (Shift+Enter)`
+                        : isBusy
+                          ? "Queue (Enter) · New line (Shift+Enter)"
+                          : "Send (Enter) · New line (Shift+Enter)"
                   }
                   aria-keyshortcuts="Enter"
                   onClick={() => submit(false)}
@@ -1226,6 +1282,11 @@ const styles = stylex.create({
     fontWeight: fontWeight.medium,
     color: theme.accentStrong,
     flexShrink: 0,
+  },
+  editingNote: {
+    flex: 1,
+    minWidth: 0,
+    color: theme.textMuted,
   },
   queuedTextBtn: {
     flex: 1,

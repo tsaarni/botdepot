@@ -1,7 +1,7 @@
 /**
  * `MessageMeta`, the quiet row under a prompt or a reply that shows on hover: when it was sent
  * ("5m ago", with the date and time when not today), for a reply how long the turn took, then Copy
- * and, for a reply, Rewind as icons; Rewind asks in a `ConfirmPopover`.
+ * and, for a prompt, Edit or, for a reply, Rewind as icons; Rewind asks in a `ConfirmPopover`.
  */
 import * as stylex from "@stylexjs/stylex";
 import { memo, useCallback, useEffect, useState } from "react";
@@ -26,6 +26,8 @@ export interface MessageMetaProps {
   durationMs?: number;
   /** Shown for a reply the conversation can rewind to; disabled while a turn runs. */
   rewind?: { disabled: boolean; hasGuestMessages?: boolean; onRewind: () => void };
+  /** Shown for a prompt the conversation can rewind to before; loads it into the composer. */
+  onEdit?: () => void;
   /** Shown on replies when the session has linked guests to attach the whole reply as a chip. */
   onQuote?: () => void;
 }
@@ -39,6 +41,7 @@ export const MessageMeta = memo(function MessageMeta({
   align,
   durationMs,
   rewind,
+  onEdit,
   onQuote,
 }: MessageMetaProps) {
   const [now, setNow] = useState(() => Date.now());
@@ -89,6 +92,7 @@ export const MessageMeta = memo(function MessageMeta({
         onClick={copy}
       />
       {onQuote && <IconAction icon="quote" label="Quote" onClick={onQuote} />}
+      {onEdit && <IconAction icon="edit" label="Edit in the composer" onClick={onEdit} />}
       {rewind && (
         <IconAction
           icon="rewind"

@@ -149,6 +149,8 @@ export interface TimelineProps {
   isBusy: boolean;
   /** Rewind to the reply before the prompt `itemId`, dropping that prompt and what follows. */
   onRewind: (itemId: string) => void;
+  /** Load a sent prompt into the composer to edit and resend it. */
+  onEditPrompt: (prompt: NonNullable<Turn["userMessage"]>) => void;
   /** The session this one is a copy of; its name opens it. */
   copiedFrom?: { sessionId: string; title: string };
   onOpenSession: (sessionId: string) => void;
@@ -164,6 +166,7 @@ export const Timeline = memo(function Timeline({
   inTeam,
   isBusy,
   onRewind,
+  onEditPrompt,
   copiedFrom,
   onOpenSession,
 }: TimelineProps) {
@@ -532,6 +535,7 @@ export const Timeline = memo(function Timeline({
                     self={self}
                     userName={userName}
                     onRewind={onRewind}
+                    onEditPrompt={onEditPrompt}
                     onOpenSession={onOpenSession}
                   />
                 );
@@ -833,6 +837,7 @@ const TurnView = memo(function TurnView({
   self,
   userName,
   onRewind,
+  onEditPrompt,
   onOpenSession,
 }: {
   sessionId: string;
@@ -849,6 +854,7 @@ const TurnView = memo(function TurnView({
   self?: RunSpeaker;
   userName: string;
   onRewind: (itemId: string) => void;
+  onEditPrompt: (prompt: NonNullable<Turn["userMessage"]>) => void;
   onOpenSession: (sessionId: string) => void;
 }) {
   const promptRefs = usePromptReferences();
@@ -983,6 +989,7 @@ const TurnView = memo(function TurnView({
       )}
     </>
   );
+  const canEdit = Boolean(prompt?.rewindable && !prompt.toGuests?.length && !prompt.fromSession);
   const ownReply = !isForeignReply && reply;
   const hasOwnContent = showSteps || turn.sent.length > 0 || Boolean(ownReply);
   const ownTs = (turn.steps[0] ?? turn.sent[0] ?? (ownReply ? finalMsg : undefined))?.timestamp;
@@ -1079,7 +1086,12 @@ const TurnView = memo(function TurnView({
                 {prompt.steerNote}
               </p>
             )}
-            <MessageMeta ts={prompt.timestamp} text={prompt.text} align="end" />
+            <MessageMeta
+              ts={prompt.timestamp}
+              text={prompt.text}
+              align="end"
+              onEdit={canEdit ? () => onEditPrompt(prompt) : undefined}
+            />
           </article>
         ))}
 

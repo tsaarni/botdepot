@@ -1581,14 +1581,15 @@ export class Session {
   /**
    * Rewind to just before the prompt `itemId`, which the browser offers as rewinding to the reply
    * before it: the agent continues from a fork of its history at that prompt's cursor, and the
-   * timeline drops the prompt and everything after it. Only while no turn runs.
+   * timeline drops the prompt and everything after it. Only while no turn runs. Resolves to
+   * whether it rewound; a failure is shown as a notice.
    */
-  async rewind(itemId: string): Promise<void> {
+  async rewind(itemId: string): Promise<boolean> {
     const adapter = this.adapter;
     const point = this.rewindPoints.get(itemId);
     const index = this.items.findIndex((i) => i.id === itemId);
     if (!adapter || !point || index < 0 || this.turnActive || this.hasPendingInteraction()) {
-      return;
+      return false;
     }
     this.turnActive = true;
     this.setStatus("running");
@@ -1603,7 +1604,7 @@ export class Session {
         `Failed to rewind the conversation: ${err instanceof Error ? err.message : String(err)}`,
       );
       await this.handleTurnState("idle");
-      return;
+      return false;
     }
     await this.applySavedConfig(adapter);
     await this.flushActiveBlocks();
@@ -1623,6 +1624,22 @@ export class Session {
     this.emit({ type: "session.rewound", sessionId: this.id, itemId });
     this.emitPatch({ configOptions: this.configOptions });
     await this.handleTurnState("idle");
+    return true;
+  }
+
+  /**
+   * Replace the prompt `itemId`: rewind to just before it, then send the new prompt. Does nothing
+   * when the prompt cannot be rewound.
+   */
+  async editPrompt(
+    itemId: string,
+    text: string,
+    attachments?: PromptAttachment[],
+    references?: PromptReference[],
+  ): Promise<void> {
+    const item = this.items.find((i) => i.id === itemId);
+    if (item?.kind !== "user_message" || item.toGuests?.length || item.fromSession) return;
+    if (await this.rewind(itemId)) await this.sendPrompt(text, attachments, references);
   }
 
   /**

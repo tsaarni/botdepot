@@ -1069,6 +1069,12 @@ export class Server {
           if (session) void session.rewind(msg.itemId);
           return;
         }
+        case "prompt.edit": {
+          const session = this.sessions.get(msg.sessionId);
+          if (session)
+            void session.editPrompt(msg.itemId, msg.text, msg.attachments, msg.references);
+          return;
+        }
         case "config.set": {
           const session = this.sessions.get(msg.sessionId);
           if (session) void session.setConfigOption(msg.configId, msg.value);

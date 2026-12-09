@@ -255,8 +255,14 @@ describe("Session rewind", () => {
       await session.sendPrompt("second again");
       await agent.handleTurnState("idle");
       assert.equal(prompts()[1].kind === "user_message" && prompts()[1].rewindable, true);
-      await session.rewind(prompts()[1].id);
+
+      // Edit rewinds to the same point and sends the new text in its place.
+      await session.editPrompt(prompts()[1].id, "second edited");
       assert.deepEqual(calls.forks.at(-1), { acpSessionId: "agent-1", cursorId: "before:2" });
+      assert.deepEqual(
+        prompts().map((p) => p.kind === "user_message" && p.text),
+        ["first", "second edited"],
+      );
     }),
   );
 

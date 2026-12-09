@@ -399,7 +399,7 @@ export type TimelineItem =
       steered?: SteerStatus;
       /** The agent's note on how it handled this steered message. */
       steerNote?: string;
-      /** The agent reported a fork point before this prompt (ACP `cursor_update` or extension), so the reply before it offers Rewind. */
+      /** The agent reported a fork point before this prompt (ACP `cursor_update` or extension), so the reply before it offers Rewind and the prompt offers Edit. */
       rewindable?: true;
       /** Names of the linked guests addressed by leading `@name` mentions. */
       toGuests?: string[];
@@ -603,6 +603,15 @@ export type UiToServerMessage =
   | { type: "session.rename"; sessionId: string; title: string }
   /** Rewind to the reply before the prompt `itemId`: drop that prompt and everything after it. */
   | { type: "prompt.rewind"; sessionId: string; itemId: string }
+  /** Replace the prompt `itemId`: rewind to just before it, then send this prompt in its place. */
+  | {
+      type: "prompt.edit";
+      sessionId: string;
+      itemId: string;
+      text: string;
+      attachments?: PromptAttachment[];
+      references?: PromptReference[];
+    }
   | { type: "config.set"; sessionId: string; configId: string; value: string }
   /** Pin (`value`) or unpin (`null`) a default config value for this session's agent. */
   | { type: "config.default"; sessionId: string; configId: string; value: string | null }

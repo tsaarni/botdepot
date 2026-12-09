@@ -6,6 +6,7 @@ import type {
   PermissionScope,
   PromptAttachment,
   PromptReference,
+  TimelineItem,
 } from "../protocol/ws-ui.ts";
 import { UI_SPOTS, type UiSpotId } from "../shared/ui-spots.ts";
 import { Composer } from "./chat/composer.tsx";
@@ -20,7 +21,7 @@ import { SettingsPage } from "./chat/settings-page.tsx";
 import { Sidebar } from "./chat/sidebar.tsx";
 import { StartScreen } from "./chat/start-screen.tsx";
 import { Timeline } from "./chat/timeline.tsx";
-import { composerDrafts } from "./composer-drafts.ts";
+import { composerDrafts, useDraftEditing } from "./composer-drafts.ts";
 import { continueCommand } from "./continue-command.ts";
 import {
   type FileTarget,
@@ -132,6 +133,7 @@ export function App() {
     dequeuePrompt,
     cancelPrompt,
     rewindPrompt,
+    editPrompt,
     renameSession,
     setConfig,
     setConfigDefault,
@@ -246,6 +248,14 @@ export function App() {
 
   const activeId = active?.id;
   const isBusy = !!active && (active.status === "running" || waitsForUser(active.status));
+  // The sent prompt the composer edits, while it can still be replaced; otherwise the draft sends
+  // as a new prompt.
+  const draftEditingId = useDraftEditing(activeId);
+  const editingItemId = active?.items.some(
+    (i) => i.id === draftEditingId && i.kind === "user_message" && i.rewindable,
+  )
+    ? draftEditingId
+    : undefined;
 
   const openFileTarget = useSessionView(activeId, "openFile");
 
@@ -301,9 +311,11 @@ export function App() {
       attachments?: PromptAttachment[],
       promptReferences?: PromptReference[],
     ) => {
-      if (activeId) sendPrompt(activeId, text, steer, attachments, promptReferences);
+      if (!activeId) return;
+      if (editingItemId) editPrompt(activeId, editingItemId, text, attachments, promptReferences);
+      else sendPrompt(activeId, text, steer, attachments, promptReferences);
     },
-    [activeId, sendPrompt],
+    [activeId, editingItemId, editPrompt, sendPrompt],
   );
 
   const attachReference = useCallback(
@@ -343,6 +355,23 @@ export function App() {
     },
     [activeId, rewindPrompt],
   );
+  const handleEditPrompt = useCallback(
+    (prompt: Extract<TimelineItem, { kind: "user_message" }>) => {
+      if (!activeId) return;
+      composerDrafts.startEdit(activeId, prompt.id, {
+        text: prompt.text,
+        attachments: prompt.attachments ?? [],
+        references: prompt.references ?? [],
+      });
+      dockRef.current?.expandAndFocus();
+    },
+    [activeId],
+  );
+  const handleCancelEdit = useCallback(() => {
+    if (!activeId) return;
+    composerDrafts.cancelEdit(activeId);
+    dockRef.current?.focusPrompt();
+  }, [activeId]);
 
   const handleSteerQueued = useCallback(
     (promptId: string) => {
@@ -532,6 +561,7 @@ export function App() {
                     inTeam={Boolean(active.guests?.length || active.hosts?.length)}
                     isBusy={isBusy}
                     onRewind={handleRewind}
+                    onEditPrompt={handleEditPrompt}
                     copiedFrom={active.copiedFrom}
                     onOpenSession={selectSession}
                   />
@@ -559,6 +589,7 @@ export function App() {
                           />
                         ) : (
                           <Composer
+                            key={draftEditingId ?? "draft"}
                             sessionId={active.id}
                             status={active.status}
                             configOptions={active.configOptions}
@@ -580,6 +611,8 @@ export function App() {
                             onSend={handleSend}
                             onSteerQueued={handleSteerQueued}
                             onDequeue={handleDequeue}
+                            editing={Boolean(editingItemId)}
+                            onCancelEdit={handleCancelEdit}
                             onCancel={handleCancel}
                             onSetConfig={handleSetConfig}
                             onSetDefault={handleSetConfigDefault}

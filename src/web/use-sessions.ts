@@ -291,6 +291,24 @@ export function useSessions(selectedSessionId: string | null) {
     (sessionId: string, itemId: string) => send({ type: "prompt.rewind", sessionId, itemId }),
     [send],
   );
+  const editPrompt = useCallback(
+    (
+      sessionId: string,
+      itemId: string,
+      text: string,
+      attachments?: PromptAttachment[],
+      references?: PromptReference[],
+    ) =>
+      send({
+        type: "prompt.edit",
+        sessionId,
+        itemId,
+        text,
+        ...(attachments?.length ? { attachments } : {}),
+        ...(references?.length ? { references } : {}),
+      }),
+    [send],
+  );
   const setConfig = useCallback(
     (sessionId: string, configId: string, value: string) =>
       send({ type: "config.set", sessionId, configId, value }),
@@ -383,6 +401,7 @@ export function useSessions(selectedSessionId: string | null) {
     dequeuePrompt,
     cancelPrompt,
     rewindPrompt,
+    editPrompt,
     renameSession,
     copySession,
     setConfig,
