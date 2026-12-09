@@ -249,6 +249,12 @@ export const Sidebar = memo(function Sidebar({
     const unread = isSessionUnread(s, selectedId, seenAt);
     const finished = s.status === "ended";
     const agent = s.agentName ?? s.command;
+    // Sorted by directory, the group heading already names the directory.
+    const place =
+      sort === "recent"
+        ? `${splitDirectory(s.displayCwd).name}${remoteHost(s, homeHost) ? ` · ${s.hostname}` : ""}`
+        : "";
+    const team = teamLabel(s);
 
     return (
       <li
@@ -274,34 +280,35 @@ export const Sidebar = memo(function Sidebar({
         >
           <PresenceDot status={s.status} unread={unread} />
           <span {...stylex.props(styles.text)}>
-            <span
-              {...stylex.props(
-                styles.title,
-                finished && styles.titleFinished,
-                (active || unread) && styles.titleStrong,
-              )}
-            >
-              {s.title}
-            </span>
-            <span {...stylex.props(styles.meta)}>
-              <span title={agent} {...stylex.props(styles.agentLogo)}>
+            <span {...stylex.props(styles.titleLine)}>
+              <span
+                title={agent}
+                {...stylex.props(styles.agentLogo, (active || unread) && styles.agentLogoStrong)}
+              >
                 <AgentLogo agent={agent} size={12} />
               </span>
-              <span {...stylex.props(styles.metaPlace)}>
-                {sort === "recent"
-                  ? `${splitDirectory(s.displayCwd).name}${remoteHost(s, homeHost) ? ` · ${s.hostname}` : ""}`
-                  : agent}
+              <span
+                {...stylex.props(
+                  styles.title,
+                  finished && styles.titleFinished,
+                  (active || unread) && styles.titleStrong,
+                )}
+              >
+                {s.title}
               </span>
-              {teamLabel(s) && (
-                <>
-                  <span {...stylex.props(styles.metaSep)}>{" · "}</span>
-                  <span title={teamLabel(s)} {...stylex.props(styles.team)}>
-                    <AppIcon name="team" size={12} />
-                    <span {...stylex.props(styles.teamText)}>{teamLabel(s)}</span>
-                  </span>
-                </>
-              )}
             </span>
+            {(place || team) && (
+              <span {...stylex.props(styles.meta)}>
+                {place && <span {...stylex.props(styles.metaPlace)}>{place}</span>}
+                {place && team && <span {...stylex.props(styles.metaSep)}>{" · "}</span>}
+                {team && (
+                  <span title={team} {...stylex.props(styles.team)}>
+                    <AppIcon name="team" size={12} />
+                    <span {...stylex.props(styles.teamText)}>{team}</span>
+                  </span>
+                )}
+              </span>
+            )}
           </span>
           <span {...stylex.props(styles.age)}>{formatShortRelative(s.updatedAt)}</span>
         </button>
@@ -737,7 +744,15 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
   },
+  /** The agent's logo, then the title. */
+  titleLine: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.xs,
+    minWidth: 0,
+  },
   title: {
+    minWidth: 0,
     fontWeight: fontWeight.medium,
     overflow: "hidden",
     textOverflow: "ellipsis",
@@ -778,7 +793,7 @@ const styles = stylex.create({
     overflow: "hidden",
     textOverflow: "ellipsis",
   },
-  /** The second line: the agent's logo, then the directory (or the agent, by directory), then the team. */
+  /** The second line, when there is one: the directory (sorted by time), then the team. */
   meta: {
     display: "flex",
     alignItems: "center",
@@ -788,11 +803,14 @@ const styles = stylex.create({
     fontSize: fontSize.xs,
     lineHeight: lineHeight.snug,
   },
-  /** Hover shows the agent's name. */
+  /** Muted beside the title; hover shows the agent's name. */
   agentLogo: {
     display: "inline-flex",
     flexShrink: 0,
-    marginInlineEnd: space.xs,
+    color: theme.textMuted,
+  },
+  agentLogoStrong: {
+    color: theme.textBody,
   },
   /** Centered in the row, like the action buttons beside it. */
   /** Hidden under the action buttons while they show. */

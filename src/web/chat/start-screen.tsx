@@ -240,13 +240,15 @@ export const StartScreen = memo(function StartScreen({
                     >
                       <PresenceDot status={s.status} unread={unread} />
                       <span {...stylex.props(styles.rowBody)}>
-                        <span {...stylex.props(styles.rowTitle, unread && styles.rowTitleUnread)}>
-                          {s.title}
-                        </span>
-                        <span {...stylex.props(styles.rowMeta)}>
-                          <span {...stylex.props(styles.rowLogo)}>
+                        <span {...stylex.props(styles.rowTitleLine)}>
+                          <span title={s.agentName ?? s.command} {...stylex.props(styles.rowLogo)}>
                             <AgentLogo agent={s.agentName ?? s.command} size={12} />
                           </span>
+                          <span {...stylex.props(styles.rowTitle, unread && styles.rowTitleUnread)}>
+                            {s.title}
+                          </span>
+                        </span>
+                        <span {...stylex.props(styles.rowMeta)}>
                           {s.status === "idle"
                             ? (s.agentName ?? s.command)
                             : formatStatus(s.status)}
@@ -454,7 +456,15 @@ const styles = stylex.create({
     flexShrink: 0,
     marginInlineEnd: space.md,
   },
+  /** The agent's logo, then the title. */
+  rowTitleLine: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.xs,
+    minWidth: 0,
+  },
   rowTitle: {
+    minWidth: 0,
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
@@ -480,7 +490,10 @@ const styles = stylex.create({
   rowCwd: {
     fontFamily: theme.mono,
   },
+  /** Hover shows the agent's name. */
   rowLogo: {
-    marginInlineEnd: space.xs,
+    display: "inline-flex",
+    flexShrink: 0,
+    color: theme.textMuted,
   },
 });
