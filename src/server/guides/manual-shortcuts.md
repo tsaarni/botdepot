@@ -13,9 +13,6 @@ Shortcuts adapt to the browser platform: `⌘` on macOS, `Ctrl` on Linux and Win
 |---|---|
 | `⌘⇧E` / `Ctrl+Shift+E` | Toggle the [Sessions drawer](#ui:sessions-drawer) |
 | `⌘J` / `Ctrl+J` | Expand or minimize the [Dock](#ui:dock) |
-| `Alt+Up` / `Alt+Down` | Step to the previous or next prompt in the [timeline](#ui:timeline) (outside text fields) |
-| `PageUp` / `PageDown` | Scroll the [timeline](#ui:timeline) by a page, also from the prompt |
-| `Home` / `End`, arrows, `Space` / `Shift+Space` | Scroll the [timeline](#ui:timeline) when focus is on the page, as after `Esc` leaves the prompt |
 | Browser Back / Forward | Navigate between previously visited sessions, the Start screen, and Settings |
 | `Esc` | Close the Sessions drawer, File viewer, or popovers; with none of those open and focus outside text fields, stop the running turn |
 | Any printable key (except Space) | Focus the [Composer](#ui:composer) directly when not in a text field or overlay (`Space` still scrolls the timeline) |
@@ -33,6 +30,25 @@ Shortcuts adapt to the browser platform: `⌘` on macOS, `Ctrl` on Linux and Win
 | `Tab` after `./`, `../`, `~/`, `/` | Complete relative, home, or absolute paths like a shell (opens the menu on ambiguity) |
 | `/` | Open slash command completion (at the start of the prompt) |
 | `Esc` | Close completion menu, or leave the prompt (a second `Esc` stops the running turn and returns to the prompt, where `Up` recalls the stopped prompt) |
+
+## Composer Navigation
+
+| Action | Linux / Windows | macOS |
+|---|---|---|
+| Move to start / end of line | `Home` / `End` | `⌘←` / `⌘→`, `Home` / `End` (`fn+←` / `fn+→`) |
+| Select to start / end of line | `Shift+Home` / `Shift+End` | `⇧⌘←` / `⇧⌘→` |
+| Move to start / end of prompt | `Ctrl+Home` / `Ctrl+End` | `⌘↑` / `⌘↓` |
+| Select to start / end of prompt | `Ctrl+Shift+Home` / `Ctrl+Shift+End` | `⇧⌘↑` / `⇧⌘↓` |
+
+## Timeline Navigation
+
+| Action | Linux / Windows | macOS |
+|---|---|---|
+| Scroll a page, from the composer | `PageUp` / `PageDown` | `PageUp` / `PageDown` (`fn+↑` / `fn+↓`) |
+| Jump to start / end, from the composer | `Esc`, then `Home` / `End` | `Esc`, then `Home` / `End` (`fn+←` / `fn+→`) |
+| Scroll, with focus on the page | `Home` / `End`, arrows, `Space` / `Shift+Space`, `PageUp` / `PageDown` | Same, with `fn` for `Home` / `End` / `PageUp` / `PageDown` |
+| Previous / next prompt, with focus on the page | `Alt+↑` / `Alt+↓` | `⌥↑` / `⌥↓` |
+| Back to the composer | Type any character | Type any character |
 
 ## Readline Line Editing (in text fields)
 
