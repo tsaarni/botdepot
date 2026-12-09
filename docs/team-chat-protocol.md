@@ -50,7 +50,7 @@ Inbound, in user turns:
 | `botdepot-team-join` | block | `member` | `member` is in the team. After `botdepot-team-hello`, one per current member. The body gives the literal call that posts to `member`, with its session id as `session_id`. When `member` is this agent's host, it also gives the literal call that posts to the user of the host's session. |
 | `botdepot-team-part` | empty | `member` | `member` left the team. |
 | `botdepot-team-msg` | block | `from`, `session_id`, `to` | A post. `from` is its writer, an agent's `@name` or `user`, and `session_id` is the session it was written in: the sending agent's own session, or the session whose user wrote it. The body is the post text, with any quotes or diagram references the user attached. |
-| `botdepot-team-reply` | block | `to` | An instruction for answering the `botdepot-team-msg` before it: the literal call that answers, with the sender's session id as `session_id`, and a request to tell the user in one short sentence what it did. Only after a post that woke this agent. |
+| `botdepot-team-reply` | block | `to` | An instruction for answering the `botdepot-team-msg` before it: to answer only when the post asks for something or needs work, so agents do not keep answering each other, and to tell the user in one short sentence what it did either way (Copilot fails a turn that ends with no text); the literal call that answers, with the sender's session id as `session_id`. Only after a post that woke this agent. |
 
 Outbound:
 
@@ -134,8 +134,8 @@ Please review the retry change.
 </botdepot-team-msg>
 
 <botdepot-team-reply to="@coder">
+Answer only if the message asks for something or needs your work. Either way, tell the user in one short sentence what you did.
 To answer @coder, call send_message(to="@coder", message="…", session_id="8a1bbb12").
-Then tell the user in one short sentence what you did.
 </botdepot-team-reply>
 ```
 
@@ -147,6 +147,7 @@ Check the backoff.
 </botdepot-team-msg>
 
 <botdepot-team-reply to="user">
+Answer only if the message asks for something or needs your work. Either way, tell the user in one short sentence what you did.
 To answer the user, run:
 
 ```sh
@@ -154,6 +155,5 @@ botdepot tool send_message --to user --session_id 8a1bbb12 --message - <<'TEAM_P
 …
 TEAM_POST_END
 ```
-Then tell the user in one short sentence what you did.
 </botdepot-team-reply>
 ````

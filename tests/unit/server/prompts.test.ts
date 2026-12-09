@@ -77,11 +77,11 @@ test("join and reply frames give the literal post call for each tool channel", (
     '<botdepot-team-msg from="user" session_id="8a1bbb12" to="@reviewer">\nHi {{to}}\n</botdepot-team-msg>';
   assert.equal(
     teamMessage("mcp", frame, "user", "8a1bbb12"),
-    `${frame}\n\n<botdepot-team-reply to="user">\nTo answer the user, call send_message(to="user", message="…", session_id="8a1bbb12").\nThen tell the user in one short sentence what you did.\n</botdepot-team-reply>`,
+    `${frame}\n\n<botdepot-team-reply to="user">\nAnswer only if the message asks for something or needs your work. Either way, tell the user in one short sentence what you did.\nTo answer the user, call send_message(to="user", message="…", session_id="8a1bbb12").\n</botdepot-team-reply>`,
   );
   assert.equal(
     teamMessage("mcp", frame, "@coder", "8a1bbb12"),
-    `${frame}\n\n<botdepot-team-reply to="@coder">\nTo answer @coder, call send_message(to="@coder", message="…", session_id="8a1bbb12").\nThen tell the user in one short sentence what you did.\n</botdepot-team-reply>`,
+    `${frame}\n\n<botdepot-team-reply to="@coder">\nAnswer only if the message asks for something or needs your work. Either way, tell the user in one short sentence what you did.\nTo answer @coder, call send_message(to="@coder", message="…", session_id="8a1bbb12").\n</botdepot-team-reply>`,
   );
   assert.ok(
     teamMessage("cli", frame, "@coder", "8a1bbb12").includes(

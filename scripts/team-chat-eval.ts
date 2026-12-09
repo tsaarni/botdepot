@@ -266,6 +266,8 @@ interface Scenario {
 }
 
 const scenarios: Scenario[] = [
+  // The guest's reply needs no answer, so the agents must not keep answering each other.
+  { name: "greeting", guests: 1, prompts: ([g]) => [`Say hi to @${g}.`] },
   { name: "relay", guests: 1, prompts: ([g]) => [`Ask @${g} to tell a short joke.`] },
   {
     name: "direct",
