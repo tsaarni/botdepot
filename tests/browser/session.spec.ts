@@ -322,6 +322,20 @@ test("sessions drawer orders by time or directory, shows details, and deletes a 
     await prompt.press("Enter");
     await expect(page.getByText("Echo (instant)")).toBeVisible();
 
+    // A menu opened from the keyboard takes focus, moves with the arrow keys, and gives focus back.
+    const more = page.getByRole("button", { name: "More", exact: true });
+    await more.focus();
+    await page.keyboard.press("Enter");
+    const menu = page.getByRole("menu", { name: "More" });
+    await expect(menu.getByRole("menuitem").first()).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(menu.getByRole("menuitem", { name: "Settings" })).toBeFocused();
+    await page.keyboard.press("End");
+    await expect(menu.getByRole("menuitem").last()).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(more).toBeFocused();
+
     await page.getByRole("button", { name: "Open sessions" }).click();
     const nav = page.getByRole("navigation", { name: "Sessions" });
     const active = nav.locator('[aria-current="page"]');

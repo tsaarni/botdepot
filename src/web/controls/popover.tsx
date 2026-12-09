@@ -1,9 +1,17 @@
 /**
  * `Popover`, the shared anchored floating pane: renders in a portal with viewport-aware placement,
- * outside-click / Escape / scroll handling, and BotDepot's canonical raised surface and entrance animation.
+ * focus handling, outside-click / Escape / scroll handling, and BotDepot's canonical raised surface
+ * and entrance animation.
  */
 import * as stylex from "@stylexjs/stylex";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { styled } from "../style/styled.ts";
 import { duration, layer, radius, space, theme } from "../style/theme.stylex.ts";
@@ -30,6 +38,15 @@ function placePane(rect: DOMRect): Position {
   return { ...vertical, ...horizontal, above };
 }
 
+/** Elements that take focus with Tab, in document order. */
+const FOCUSABLE =
+  'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
+
+/** The enabled items of a menu pane, in order. */
+function menuItems(pane: HTMLElement): HTMLElement[] {
+  return [...pane.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)')];
+}
+
 function px(value: number | undefined): string {
   return value === undefined ? "auto" : `${value}px`;
 }
@@ -49,6 +66,11 @@ export interface PopoverProps {
   children: ReactNode;
 }
 
+/**
+ * An anchored pane in a portal. Opening moves focus into it (the first menu item, or the first
+ * focusable element unless a child took focus itself), and closing returns focus to `anchor`. A
+ * `menu` moves between items with the arrow keys, Home, and End, and closes on Tab.
+ */
 export function Popover({
   anchor,
   onClose,
@@ -61,6 +83,21 @@ export function Popover({
 }: PopoverProps) {
   const paneRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState(() => placePane(anchor.getBoundingClientRect()));
+
+  // The pane renders at the end of the body, so Tab from the anchor would not reach it.
+  useLayoutEffect(() => {
+    const pane = paneRef.current;
+    if (!pane) return;
+    if (!pane.contains(document.activeElement)) {
+      const first =
+        role === "menu" ? menuItems(pane)[0] : pane.querySelector<HTMLElement>(FOCUSABLE);
+      first?.focus();
+    }
+    return () => {
+      // Runs before the pane leaves the DOM, so focus can still be found inside it.
+      if (pane.contains(document.activeElement) && anchor.isConnected) anchor.focus();
+    };
+  }, [anchor, role]);
 
   useEffect(() => {
     const onPointerDown = (ev: PointerEvent) => {
@@ -91,6 +128,26 @@ export function Popover({
     };
   }, [anchor, onClose]);
 
+  function onMenuKeyDown(ev: ReactKeyboardEvent<HTMLDivElement>) {
+    if (ev.key === "Tab") {
+      ev.preventDefault();
+      onClose();
+      return;
+    }
+    const items = menuItems(ev.currentTarget);
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    let next: number;
+    if (ev.key === "ArrowDown") next = (at + 1) % items.length;
+    else if (ev.key === "ArrowUp") next = (at - 1 + items.length) % items.length;
+    else if (ev.key === "Home") next = 0;
+    else if (ev.key === "End") next = items.length - 1;
+    else return;
+    ev.preventDefault();
+    // React bubbles portal events through the owner's tree, where lists may handle arrows too.
+    ev.stopPropagation();
+    items[next]?.focus();
+  }
+
   const { above, ...offsets } = position;
   const fromRight = offsets.right !== undefined;
 
@@ -98,6 +155,7 @@ export function Popover({
     ref: paneRef,
     role,
     "aria-label": ariaLabel,
+    onKeyDown: role === "menu" ? onMenuKeyDown : undefined,
     ...styled(
       className,
       styles.pane,
