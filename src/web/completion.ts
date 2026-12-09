@@ -16,6 +16,8 @@ export interface Candidate {
   /** A small bordered tag at the row's end. */
   tag?: string;
   icon?: AppIconName;
+  /** A session's agent name, shown by its logo in place of `icon`. */
+  agent?: string;
   /** A heading shown above the first row of each group. */
   group?: string;
 }

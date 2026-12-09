@@ -2,7 +2,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import type { SessionInfo } from "../../protocol/ws-ui.ts";
-import { AppIcon, type AppIconName } from "../controls/app-icon.tsx";
+import { AppIcon } from "../controls/app-icon.tsx";
 import { costAmount } from "../cost-label.ts";
 import { formatShortRelative } from "../seen-sessions.ts";
 import { styled } from "../style/styled.ts";
@@ -18,6 +18,7 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
+import { AgentLogo } from "./agent-logo.tsx";
 import { PresenceDot } from "./presence-dot.tsx";
 import { formatStatus } from "./status-label.ts";
 
@@ -91,12 +92,20 @@ export function SessionCard({
   const live = session.status !== "ended" && session.status !== "error";
   const agent = session.agentName ?? session.command;
 
-  const facts: [AppIconName, string][] = [
-    ["bot", summary?.model ? `${agent} · ${summary.model}` : agent],
-    ["folder", session.displayCwd],
+  const facts: [string, ReactNode, string][] = [
+    [
+      "agent",
+      <AgentLogo key="agent" agent={agent} size={12} />,
+      summary?.model ? `${agent} · ${summary.model}` : agent,
+    ],
+    ["cwd", <AppIcon key="cwd" name="folder" size={12} />, session.displayCwd],
   ];
   if (showHost && session.hostname) {
-    facts.push(["system", session.os ? `${session.hostname} · ${session.os}` : session.hostname]);
+    facts.push([
+      "host",
+      <AppIcon key="host" name="system" size={12} />,
+      session.os ? `${session.hostname} · ${session.os}` : session.hostname,
+    ]);
   }
 
   return (
@@ -130,11 +139,9 @@ export function SessionCard({
       )}
 
       <ul {...stylex.props(styles.facts)}>
-        {facts.map(([icon, text]) => (
-          <li key={icon} {...stylex.props(styles.fact)}>
-            <span {...stylex.props(styles.factIcon)}>
-              <AppIcon name={icon} size={12} />
-            </span>
+        {facts.map(([key, icon, text]) => (
+          <li key={key} {...stylex.props(styles.fact)}>
+            <span {...stylex.props(styles.factIcon)}>{icon}</span>
             <span {...stylex.props(styles.factText)}>{text}</span>
           </li>
         ))}

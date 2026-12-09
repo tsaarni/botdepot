@@ -74,6 +74,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
+    "@iconify-json/simple-icons": "^1.2.106",
     "@playwright/test": "^1.65.1",
     "@stylexjs/stylex": "^0.19.2",
     "@stylexjs/unplugin": "^0.19.2",

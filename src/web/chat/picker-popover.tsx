@@ -8,18 +8,17 @@ export interface PickerPopoverProps {
   /** Semantic class name, such as `model-menu`. */
   name: string;
   label: string;
-  /** `above-start` opens up from a composer control; `below-end` opens down from a top-bar one. */
-  placement: "above-start" | "below-end";
+  /**
+   * `above-start` opens up from a composer control, `below-end` down from a top-bar one, and
+   * `below-start` down from a page control.
+   */
+  placement: "above-start" | "below-end" | "below-start";
   children: ReactNode;
 }
 
 export function PickerPopover({ name, label, placement, children }: PickerPopoverProps) {
   return (
-    <div
-      role="dialog"
-      aria-label={label}
-      {...styled(name, styles.pane, placement === "above-start" ? styles.above : styles.below)}
-    >
+    <div role="dialog" aria-label={label} {...styled(name, styles.pane, placements[placement])}>
       {children}
     </div>
   );
@@ -55,9 +54,20 @@ const styles = stylex.create({
     bottom: `calc(100% + ${space.sm})`,
     transformOrigin: "bottom left",
   },
-  below: {
+  belowEnd: {
     right: 0,
     top: `calc(100% + ${space.xs})`,
     transformOrigin: "top right",
   },
+  belowStart: {
+    left: 0,
+    top: `calc(100% + ${space.xs})`,
+    transformOrigin: "top left",
+  },
 });
+
+const placements = {
+  "above-start": styles.above,
+  "below-end": styles.belowEnd,
+  "below-start": styles.belowStart,
+};

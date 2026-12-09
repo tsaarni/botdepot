@@ -20,6 +20,7 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
+import { AgentLogo } from "./agent-logo.tsx";
 import { LogoMark } from "./logo-mark.tsx";
 import { PresenceDot } from "./presence-dot.tsx";
 import { SessionMenu, type SessionMenuHandle } from "./session-menu.tsx";
@@ -259,7 +260,8 @@ export const SessionHeader = memo(function SessionHeader({
             <span aria-hidden="true" {...stylex.props(styles.sep, styles.wideOnly)}>
               ·
             </span>
-            <span {...stylex.props(styles.metaAgent, styles.wideOnly)}>
+            <span {...stylex.props(styles.metaAgent)}>
+              <AgentLogo agent={session.agentName ?? session.command} size={12} />
               {session.agentName ?? session.command}
             </span>
             <span aria-hidden="true" {...stylex.props(styles.sep, styles.wideOnly)}>
@@ -593,6 +595,9 @@ const styles = stylex.create({
     color: { default: theme.textMuted, ":hover": theme.text },
   },
   metaAgent: {
+    display: { default: "inline-flex", [when.smallScreen]: "none" },
+    alignItems: "center",
+    gap: space.xs,
     color: theme.textMuted,
     fontSize: fontSize.xs,
     whiteSpace: "nowrap",

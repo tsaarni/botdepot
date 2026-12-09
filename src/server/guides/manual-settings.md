@@ -60,7 +60,7 @@ BotDepot serves a single listener, configured in priority order:
 
 ## Launching vs. Attaching Agents
 
-- **Launching from the UI:** Controlled by `launch.enabled` (default `true`). Built-in and custom agents in `config.yaml` (`agents.<id>`) appear on the Start screen (reached via the [BotDepot button](#ui:brand-button)).
+- **Launching from the UI:** Controlled by `launch.enabled` (default `true`). Built-in and custom agents in `config.yaml` (`agents.<id>`) appear in the Start screen's agent list (reached via the [BotDepot button](#ui:brand-button)), each with its logo. The selected agent is the one both the launch form and the attach command start.
 - **Attaching locally:** In any project directory, run `npx botdepot@<version> attach -- <agent-command>` with the server's version, as the start page shows it. It reads `server.json` automatically. To resume an ended session, run `attach --continue [session-id] -- <agent-command>` (omitting the ID resumes the newest ended session).
 - **Attaching from another machine:** Copy the attach command from the Start screen:
   - Over HTTPS: `attach --connect https://<host>:<port> --auth <token>.<fingerprint> -- <agent-command>`. The CLI verifies the server's SHA-256 certificate fingerprint before sending the bearer token.

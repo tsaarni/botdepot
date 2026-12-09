@@ -17,6 +17,7 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
+import { AgentLogo } from "./agent-logo.tsx";
 
 export interface CompletionMenuProps {
   /** Element id of the list, referenced by the field's `aria-controls`. */
@@ -96,10 +97,16 @@ export function CompletionMenu({
                 onKeyDown={(e) => e.key === "Enter" && onPick(index)}
                 {...stylex.props(styles.row, index === activeIndex && styles.rowActive)}
               >
-                {c.icon && (
+                {c.agent !== undefined ? (
                   <span aria-hidden="true" {...stylex.props(styles.icon)}>
-                    <AppIcon name={c.icon} />
+                    <AgentLogo agent={c.agent} />
                   </span>
+                ) : (
+                  c.icon && (
+                    <span aria-hidden="true" {...stylex.props(styles.icon)}>
+                      <AppIcon name={c.icon} />
+                    </span>
+                  )
                 )}
                 <span {...stylex.props(styles.label)}>
                   {labelRuns(c.label, c.matched).map((run) =>

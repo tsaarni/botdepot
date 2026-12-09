@@ -32,7 +32,9 @@ test("the settings page adds an agent that the start screen then lists", async (
 
   // The launch form lists it at once, without a restart.
   await page.getByTitle("Back to start screen").click();
-  await expect(page.getByRole("radio", { name: "Second mock" })).toBeVisible();
+  await page.getByRole("button", { name: "Agent: Mock agent" }).click();
+  await expect(page.getByRole("option", { name: "Second mock" })).toBeVisible();
+  await page.keyboard.press("Escape");
 
   // Remove it again so other tests see only the mock agent.
   await page.goBack();
@@ -41,6 +43,10 @@ test("the settings page adds an agent that the start screen then lists", async (
   await save.click();
   await expect(save).toBeHidden();
   await page.goto("/");
-  await expect(page.getByRole("radio", { name: "Mock agent" })).toBeChecked();
-  await expect(page.getByRole("radio", { name: "Second mock" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Agent: Mock agent" }).click();
+  await expect(page.getByRole("option", { name: "Mock agent" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(page.getByRole("option", { name: "Second mock" })).toHaveCount(0);
 });

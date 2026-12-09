@@ -22,6 +22,8 @@ import {
   space,
   theme,
 } from "../style/theme.stylex.ts";
+import { AgentLogo } from "./agent-logo.tsx";
+import { AgentPicker } from "./agent-picker.tsx";
 import { AttachPanel } from "./attach-panel.tsx";
 import { LaunchForm } from "./launch-form.tsx";
 import { Logo } from "./logo.tsx";
@@ -135,9 +137,7 @@ export const StartScreen = memo(function StartScreen({
       </p>
       {agent ? (
         <LaunchForm
-          agents={launchAgents}
-          agentId={agent.id}
-          onAgentChange={setAgentId}
+          agent={agent}
           recentDirs={recentDirs(sessions, launchHostname, RECENT_DIR_LIMIT)}
           onLaunch={onLaunch}
           onLaunched={onSelectSession}
@@ -244,6 +244,9 @@ export const StartScreen = memo(function StartScreen({
                           {s.title}
                         </span>
                         <span {...stylex.props(styles.rowMeta)}>
+                          <span {...stylex.props(styles.rowLogo)}>
+                            <AgentLogo agent={s.agentName ?? s.command} size={12} />
+                          </span>
                           {s.status === "idle"
                             ? (s.agentName ?? s.command)
                             : formatStatus(s.status)}
@@ -278,6 +281,7 @@ export const StartScreen = memo(function StartScreen({
           <h2 id="new-session" {...stylex.props(styles.caps)}>
             New session
           </h2>
+          {agent && <AgentPicker agents={launchAgents} agentId={agent.id} onChange={setAgentId} />}
           {launchEnabled ? (
             <Tabs
               label="How to start the agent"
@@ -303,7 +307,8 @@ const styles = stylex.create({
     overflowY: "auto",
     display: "flex",
     justifyContent: "center",
-    paddingBlock: `${space.xl4} ${space.xl3}`,
+    // Room under the launch section, on either tab, for the agent menu that opens down into it.
+    paddingBlock: `${space.xl4} ${sizes.listMaxHeight}`,
     paddingInline: space.xl2,
   },
   column: {
@@ -474,5 +479,8 @@ const styles = stylex.create({
   },
   rowCwd: {
     fontFamily: theme.mono,
+  },
+  rowLogo: {
+    marginInlineEnd: space.xs,
   },
 });

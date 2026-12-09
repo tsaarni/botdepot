@@ -29,6 +29,7 @@ import {
   space,
   theme,
 } from "../style/theme.stylex.ts";
+import { AgentLogo } from "./agent-logo.tsx";
 
 export interface AgentListProps {
   agents: AgentDraft[];
@@ -185,7 +186,7 @@ export function AgentList({
       <div {...stylex.props(styles.add)}>
         {missing.map((b) => (
           <Button key={b.id} size="small" onClick={() => onAdd(b.id)}>
-            <AppIcon name="add" />
+            <AgentLogo agent={b.name} />
             {b.name}
           </Button>
         ))}

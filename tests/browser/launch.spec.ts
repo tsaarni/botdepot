@@ -7,7 +7,7 @@ test("the launch form completes a directory and starts the agent there", async (
   await page.goto("/");
 
   // `scripts/test-server.ts` configures only the mock agent, so it is selected.
-  await expect(page.getByRole("radio", { name: "Mock agent" })).toBeChecked();
+  await expect(page.getByRole("button", { name: "Agent: Mock agent" })).toBeVisible();
 
   const dir = page.getByRole("combobox", { name: "Project directory" });
   await dir.fill(`${repoDir}/tests/mo`);

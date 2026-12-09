@@ -35,12 +35,17 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
+import { AgentLogo } from "./agent-logo.tsx";
 import { PresenceDot } from "./presence-dot.tsx";
 import { SessionActions } from "./session-actions.tsx";
 import { SessionCard } from "./session-card.tsx";
 
 /** Action slots per drawer row: Continue or Terminate, then `⋯` for the rest. */
+/** Put on each session row, so hovering anywhere over it shows its action buttons. */
+const sessionRowHost = stylex.defaultMarker();
 const DRAWER_ACTION_BUDGET = 2;
+/** The action buttons' width: `DRAWER_ACTION_BUDGET` buttons and the space around them. */
+const actionsWidth = `calc(${sizes.controlSmall} * 2 + ${space.xs} * 2)`;
 
 const HEADER_HEIGHT = `calc(${sizes.control} + ${space.sm})`;
 
@@ -243,6 +248,7 @@ export const Sidebar = memo(function Sidebar({
     const active = s.id === selectedId;
     const unread = isSessionUnread(s, selectedId, seenAt);
     const finished = s.status === "ended";
+    const agent = s.agentName ?? s.command;
 
     return (
       <li
@@ -254,7 +260,7 @@ export const Sidebar = memo(function Sidebar({
           const switching = hovered !== null && hovered.session.id !== s.id;
           showCard({ session: s, top: rect.top }, switching ? CARD_SWITCH_MS : 0);
         }}
-        {...styled("session-row", styles.row, active && styles.rowActive)}
+        {...styled("session-row", sessionRowHost, styles.row, active && styles.rowActive)}
       >
         <button
           type="button"
@@ -277,25 +283,25 @@ export const Sidebar = memo(function Sidebar({
             >
               {s.title}
             </span>
-            {(sort === "recent" || teamLabel(s)) && (
-              <span {...stylex.props(styles.meta, Boolean(teamLabel(s)) && styles.metaTeam)}>
-                {sort === "recent" && (
-                  <span {...stylex.props(styles.metaPlace)}>
-                    {splitDirectory(s.displayCwd).name}
-                    {remoteHost(s, homeHost) ? ` · ${s.hostname}` : ""}
-                  </span>
-                )}
-                {sort === "recent" && teamLabel(s) && (
+            <span {...stylex.props(styles.meta)}>
+              <span title={agent} {...stylex.props(styles.agentLogo)}>
+                <AgentLogo agent={agent} size={12} />
+              </span>
+              <span {...stylex.props(styles.metaPlace)}>
+                {sort === "recent"
+                  ? `${splitDirectory(s.displayCwd).name}${remoteHost(s, homeHost) ? ` · ${s.hostname}` : ""}`
+                  : agent}
+              </span>
+              {teamLabel(s) && (
+                <>
                   <span {...stylex.props(styles.metaSep)}>{" · "}</span>
-                )}
-                {teamLabel(s) && (
                   <span title={teamLabel(s)} {...stylex.props(styles.team)}>
                     <AppIcon name="team" size={12} />
                     <span {...stylex.props(styles.teamText)}>{teamLabel(s)}</span>
                   </span>
-                )}
-              </span>
-            )}
+                </>
+              )}
+            </span>
           </span>
           <span {...stylex.props(styles.age)}>{formatShortRelative(s.updatedAt)}</span>
         </button>
@@ -679,10 +685,17 @@ const styles = stylex.create({
     paddingInline: space.sm,
   },
   row: {
+    position: "relative",
     display: "flex",
     alignItems: "center",
     borderRadius: radius.md,
-    backgroundColor: { default: "transparent", ":hover": theme.surfaceRaised },
+    // The action buttons inherit it, so they cover the row's end while shown.
+    backgroundColor: {
+      default: "transparent",
+      ":hover": theme.surfaceRaised,
+      ":has(:focus-visible)": theme.surfaceRaised,
+      ':has([aria-expanded="true"])': theme.surfaceRaised,
+    },
     transitionProperty: "background-color",
     transitionDuration: duration.fast,
   },
@@ -701,7 +714,14 @@ const styles = stylex.create({
     borderWidth: 0,
     borderRadius: radius.md,
     paddingBlock: space.xs,
-    paddingInline: space.sm,
+    paddingInlineStart: space.sm,
+    // While the action buttons show over the row's end, the title ends before them.
+    paddingInlineEnd: {
+      default: space.sm,
+      [stylex.when.ancestor(":hover", sessionRowHost)]: actionsWidth,
+      [stylex.when.ancestor(":has(:focus-visible)", sessionRowHost)]: actionsWidth,
+      [when.noHover]: space.sm,
+    },
     color: theme.textBody,
     cursor: "pointer",
     fontFamily: "inherit",
@@ -734,11 +754,6 @@ const styles = stylex.create({
    * A metadata line with a team chat: a row where the directory gives way first, so the team
    * label stays readable.
    */
-  metaTeam: {
-    display: "flex",
-    alignItems: "center",
-    minWidth: 0,
-  },
   metaPlace: {
     flexShrink: 1000,
     minWidth: 0,
@@ -763,25 +778,61 @@ const styles = stylex.create({
     overflow: "hidden",
     textOverflow: "ellipsis",
   },
+  /** The second line: the agent's logo, then the directory (or the agent, by directory), then the team. */
   meta: {
-    overflow: "hidden",
-    textOverflow: "ellipsis",
+    display: "flex",
+    alignItems: "center",
+    minWidth: 0,
     whiteSpace: "nowrap",
     color: theme.textMuted,
     fontSize: fontSize.xs,
     lineHeight: lineHeight.snug,
   },
+  /** Hover shows the agent's name. */
+  agentLogo: {
+    display: "inline-flex",
+    flexShrink: 0,
+    marginInlineEnd: space.xs,
+  },
   /** Centered in the row, like the action buttons beside it. */
+  /** Hidden under the action buttons while they show. */
   age: {
+    display: {
+      default: "inline",
+      [stylex.when.ancestor(":hover", sessionRowHost)]: "none",
+      [stylex.when.ancestor(":has(:focus-visible)", sessionRowHost)]: "none",
+      [when.noHover]: "inline",
+    },
     flexShrink: 0,
     color: theme.textMuted,
     fontSize: fontSize.xs,
     fontVariantNumeric: "tabular-nums",
   },
+  /**
+   * Over the age at the row's end while the row is hovered, focused, or has a menu or confirmation
+   * open, so the title has the row's width otherwise; in the row's flow on touch screens.
+   */
   actions: {
+    position: { default: "absolute", [when.noHover]: "static" },
+    insetInlineEnd: 0,
+    top: 0,
+    bottom: 0,
     display: "inline-flex",
+    alignItems: "center",
     flexShrink: 0,
-    marginInlineEnd: space.xs,
+    paddingInline: space.xxs,
+    borderRadius: radius.md,
+    backgroundColor: "inherit",
+    opacity: {
+      default: 0,
+      [stylex.when.ancestor(":hover", sessionRowHost)]: 1,
+      [stylex.when.ancestor(":has(:focus-visible)", sessionRowHost)]: 1,
+      ':has([aria-expanded="true"])': 1,
+      [when.noHover]: 1,
+    },
+    transitionProperty: "opacity",
+    transitionDuration: duration.fast,
+    transitionTimingFunction: "ease-out",
   },
   deleteBtn: {
     flexShrink: 0,

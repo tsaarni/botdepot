@@ -1,4 +1,4 @@
-/** The start screen's launch form: pick an agent and a directory, and the server starts it. */
+/** The start screen's launch form: pick a directory, and the server starts the agent there. */
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 import type { LaunchAgent } from "../../protocol/ws-ui.ts";
@@ -10,10 +10,8 @@ import { fontSize, fontWeight, radius, space, theme } from "../style/theme.style
 import { DirectoryInput } from "./directory-input.tsx";
 
 export interface LaunchFormProps {
-  agents: LaunchAgent[];
-  /** The selected agent's id; the start screen owns it to show the matching attach command. */
-  agentId: string;
-  onAgentChange: (agentId: string) => void;
+  /** The agent to start, picked on the start screen. */
+  agent: LaunchAgent;
   /** Directories of earlier sessions on the server host, newest first. */
   recentDirs: RecentDir[];
   /** Start `agentId` in `cwd`; resolves with the new session's id. */
@@ -21,15 +19,8 @@ export interface LaunchFormProps {
   onLaunched: (sessionId: string) => void;
 }
 
-/** Agent choice, directory field with completion, and the Launch button. */
-export function LaunchForm({
-  agents,
-  agentId,
-  onAgentChange,
-  recentDirs,
-  onLaunch,
-  onLaunched,
-}: LaunchFormProps) {
+/** The directory field with completion and the Launch button. */
+export function LaunchForm({ agent, recentDirs, onLaunch, onLaunched }: LaunchFormProps) {
   // Until the user edits the field, it follows the newest recent directory, since sessions can
   // arrive after the form mounts.
   const [editedDir, setDir] = useState<string | null>(null);
@@ -37,10 +28,9 @@ export function LaunchForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const dirId = useId();
-  const agent = agents.find((a) => a.id === agentId);
 
   const launch = () => {
-    if (!agent || busy) return;
+    if (busy) return;
     setBusy(true);
     setError(null);
     onLaunch(agent.id, dir).then(
@@ -63,30 +53,6 @@ export function LaunchForm({
       }}
       {...styled("launch-form", styles.form)}
     >
-      <fieldset {...stylex.props(styles.fieldset)}>
-        <legend {...stylex.props(styles.label)}>Agent</legend>
-        <div {...stylex.props(styles.agents)}>
-          {agents.map((a) => (
-            <label
-              key={a.id}
-              title={[a.command, ...a.args].join(" ")}
-              {...stylex.props(styles.agent, a.id === agent?.id && styles.agentSelected)}
-            >
-              <input
-                type="radio"
-                name="launch-agent"
-                value={a.id}
-                checked={a.id === agent?.id}
-                onChange={() => onAgentChange(a.id)}
-                {...stylex.props(styles.radio)}
-              />
-              {a.id === agent?.id && <AppIcon name="check" size={14} />}
-              {a.name}
-            </label>
-          ))}
-        </div>
-      </fieldset>
-
       <div>
         <label htmlFor={dirId} {...stylex.props(styles.label)}>
           Directory
@@ -130,11 +96,6 @@ const styles = stylex.create({
     flexDirection: "column",
     gap: space.lg,
   },
-  fieldset: {
-    margin: 0,
-    padding: 0,
-    borderWidth: 0,
-  },
   label: {
     display: "block",
     padding: 0,
@@ -142,44 +103,6 @@ const styles = stylex.create({
     color: theme.textMuted,
     fontSize: fontSize.xs,
     fontWeight: fontWeight.medium,
-  },
-  agents: {
-    display: "flex",
-    flexWrap: "wrap",
-    gap: space.sm,
-  },
-  agent: {
-    position: "relative",
-    display: "inline-flex",
-    alignItems: "center",
-    gap: space.xs,
-    paddingBlock: space.xs,
-    paddingInline: space.md,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: theme.borderControl,
-    borderRadius: radius.full,
-    color: { default: theme.textBody, ":hover": theme.text },
-    fontSize: fontSize.sm,
-    cursor: "pointer",
-    ":has(:focus-visible)": {
-      outlineWidth: 2,
-      outlineStyle: "solid",
-      outlineColor: theme.accent,
-      outlineOffset: 2,
-    },
-  },
-  agentSelected: {
-    borderColor: theme.accentBorder,
-    backgroundColor: theme.accentSurface,
-    color: theme.accentStrong,
-  },
-  radio: {
-    position: "absolute",
-    inset: 0,
-    margin: 0,
-    opacity: 0,
-    cursor: "pointer",
   },
   row: {
     display: "flex",

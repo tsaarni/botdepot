@@ -300,13 +300,13 @@ export const Composer = memo(function Composer({
             key: s.id,
             label: `@${s.name}`,
             detail: [s.agentName, s.displayCwd].filter(Boolean).join(" · "),
-            icon: "bot" as const,
+            agent: s.agentName ?? s.command,
           }))
         : uninviteMatches.map((g) => ({
             key: g.sessionId,
             label: `@${g.name}`,
             detail: g.agentName ?? "",
-            icon: "bot" as const,
+            agent: g.agentName ?? "",
           }))
       : isFileTrigger
         ? mentionRows.map((row) =>
@@ -315,7 +315,7 @@ export const Composer = memo(function Composer({
                   key: `guest:${row.guest.sessionId}`,
                   label: `@${row.guest.name}`,
                   detail: row.guest.agentName ?? "",
-                  icon: "bot" as const,
+                  agent: row.guest.agentName ?? "",
                   group: "Guests",
                 }
               : row.kind === "recent"
