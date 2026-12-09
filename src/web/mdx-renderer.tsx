@@ -485,10 +485,18 @@ function BreakoutColumns(props: ComponentProps<typeof Columns>) {
   );
 }
 
+/**
+ * Alerts use the shared `Blockquote`; a plain quote keeps the reply's paragraph rhythm instead of
+ * the roomier document spacing.
+ */
 function ProseBlockquote(props: ComponentProps<typeof Blockquote>) {
   return (
     <div {...stylex.props(styles.textBlock)}>
-      <Blockquote {...props} />
+      {props["data-alert"] ? (
+        <Blockquote {...props} />
+      ) : (
+        <blockquote {...props} {...stylex.props(styles.quote)} />
+      )}
     </div>
   );
 }
@@ -977,6 +985,15 @@ const styles = stylex.create({
     fontSize: fontSize.sm,
   },
   /** Nested lists indent by one bullet, so deep items keep most of the column. */
+  quote: {
+    marginBlock: `0 ${space.md}`,
+    marginInline: 0,
+    paddingInlineStart: space.md,
+    borderLeftWidth: 2,
+    borderLeftStyle: "solid",
+    borderLeftColor: theme.accentBorder,
+    color: theme.textMuted,
+  },
   list: {
     gridColumn: "text-start / text-end",
     marginBlock: `0 ${space.md}`,

@@ -80,7 +80,7 @@ export const MessageMeta = memo(function MessageMeta({
       </time>
       {durationMs !== undefined && (
         <span title="Time from the prompt to the end of the reply" {...stylex.props(styles.time)}>
-          took {formatDuration(durationMs)}
+          · took {formatDuration(durationMs)}
         </span>
       )}
       <IconAction

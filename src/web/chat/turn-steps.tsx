@@ -80,6 +80,7 @@ function Trace({
           key={segment.id}
           segment={segment}
           isLast={index === segments.length - 1 && !turn.isActive}
+          alone={segments.length === 1 && !turn.isActive}
           openFailures={openFailures}
           openTools={openTools}
         />
@@ -136,19 +137,28 @@ function useNow(live: boolean): number {
 const Segment = memo(function Segment({
   segment,
   isLast,
+  alone,
   openFailures,
   openTools,
 }: {
   segment: StepSegment;
   isLast: boolean;
+  /** The turn's only step: a lone marker would connect nothing, so the step has none. */
+  alone: boolean;
   openFailures: boolean;
   openTools: boolean;
 }) {
   const { lead, tools } = segment;
   const marker = lead?.kind === "agent_message" ? "narration" : lead ? "thought" : "tools";
   return (
-    <div {...stylex.props(styles.segment, !isLast && styles.segmentConnector)}>
-      <Marker kind={marker} />
+    <div
+      {...stylex.props(
+        styles.segment,
+        !isLast && styles.segmentConnector,
+        alone && styles.segmentAlone,
+      )}
+    >
+      {!alone && <Marker kind={marker} />}
       <div {...stylex.props(styles.segmentBody)}>
         {lead?.kind === "agent_thought" && (
           <div data-item-id={lead.id} data-quote-source="thought">
@@ -390,8 +400,6 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
     gap: space.md,
-    /** Extra space before the reply, so the trace's end is plain. */
-    marginBlockEnd: space.sm,
   },
   segment: {
     position: "relative",
@@ -399,6 +407,10 @@ const styles = stylex.create({
     gridTemplateColumns: `${space.lg} minmax(0, 1fr)`,
     columnGap: space.sm,
     alignItems: "start",
+  },
+  /** Starts at the text column's left edge, like the speaker's name above it. */
+  segmentAlone: {
+    gridTemplateColumns: "minmax(0, 1fr)",
   },
   /** Connects this segment's marker to the next segment's marker, so the rail ends on the last dot. */
   segmentConnector: {
