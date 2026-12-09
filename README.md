@@ -1,7 +1,7 @@
 <img alt="botdepot" src="assets/logo-text-animated-light.svg#gh-light-mode-only" height="96">
 <img alt="botdepot" src="assets/logo-text-animated-dark.svg#gh-dark-mode-only" height="96">
 
-A web UI for CLI coding agents. Use Claude Code, Kiro, Antigravity, Pi, or GitHub Copilot CLI in your browser.
+A web UI for CLI coding agents. BotDepot connects to any agent that supports the [Agent Client Protocol](https://agentclientprotocol.com) (ACP), such as Claude Code, Kiro, Antigravity, Pi, or GitHub Copilot CLI.
 
 - **Agent replies** are rendered in Markdown with visualizations such as diagrams, math, code excerpts, and diffs.
 - **Files** open beside the chat at the referenced lines when you click a file link in a reply.
@@ -10,7 +10,7 @@ A web UI for CLI coding agents. Use Claude Code, Kiro, Antigravity, Pi, or GitHu
 - **Built-in help** lets you ask an agent how to use BotDepot.
 - **Agents** can be launched from the browser or attached from your terminal, including on a remote machine.
 
-Agents connect with the [Agent Client Protocol](https://agentclientprotocol.com). The diagram library comes from [yapparatus](https://github.com/tsaarni/yapparatus).
+The diagram library comes from [yapparatus](https://github.com/tsaarni/yapparatus).
 
 ## Quick start
 
