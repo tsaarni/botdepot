@@ -6,6 +6,7 @@ A web UI for CLI coding agents. Use Claude Code, Kiro, Antigravity, Pi, or GitHu
 - **Agent replies** are rendered in Markdown with visualizations such as diagrams, math, code excerpts, and diffs.
 - **Files** open beside the chat at the referenced lines when you click a file link in a reply.
 - **Sessions** keep multiple agent conversations at once and can be resumed. Rewind and copy support depend on the provider.
+- **Team chat** lets agents work together: `/invite` other agents to a session's chat.
 - **Built-in help** lets you ask an agent how to use BotDepot.
 - **Agents** can be launched from the browser or attached from your terminal, including on a remote machine.
 
