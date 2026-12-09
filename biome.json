@@ -35,7 +35,8 @@
       "!**/.botdepot",
       "!**/.cache",
       "!**/test-results",
-      "!**/playwright-report"
+      "!**/playwright-report",
+      "!tmp"
     ]
   }
 }

@@ -6,7 +6,7 @@ import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import type { RecentDir } from "../recent-dirs.ts";
 import { styled } from "../style/styled.ts";
-import { fontSize, fontWeight, radius, space, theme } from "../style/theme.stylex.ts";
+import { fontSize, fontWeight, space, theme } from "../style/theme.stylex.ts";
 import { DirectoryInput } from "./directory-input.tsx";
 
 export interface LaunchFormProps {
