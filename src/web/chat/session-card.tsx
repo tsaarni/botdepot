@@ -18,7 +18,8 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
-import { formatStatus, SessionStatusIcon } from "./session-status-icon.tsx";
+import { PresenceDot } from "./presence-dot.tsx";
+import { formatStatus } from "./status-label.ts";
 
 /** Space kept between the card and the window edges. */
 const EDGE = 8;
@@ -110,7 +111,9 @@ export function SessionCard({
       {...styled("session-card", styles.card)}
     >
       <div {...stylex.props(styles.status)}>
-        <SessionStatusIcon status={session.status} size={12} decorative />
+        <span aria-hidden="true" {...stylex.props(styles.statusDot)}>
+          <PresenceDot status={session.status} />
+        </span>
         <span {...stylex.props(styles.statusText)}>{sentence(formatStatus(session.status))}</span>
         <span aria-hidden="true">·</span>
         <span>
@@ -231,6 +234,10 @@ const styles = stylex.create({
     gap: space.xs,
     color: theme.textMuted,
     fontSize: fontSize.xs,
+  },
+  statusDot: {
+    display: "inline-flex",
+    marginInlineEnd: space.xxs,
   },
   statusText: {
     color: theme.textBody,

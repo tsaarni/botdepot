@@ -89,9 +89,9 @@ import { useWorkspaceEntries } from "../use-workspace-entries.ts";
 import { CompletionMenu, completionOptionId } from "./completion-menu.tsx";
 import { ModePicker } from "./mode-picker.tsx";
 import { ModelPicker } from "./model-picker.tsx";
+import { PresenceDot } from "./presence-dot.tsx";
 import { ReferenceChips } from "./reference-chips.tsx";
 import { SessionSettings } from "./session-settings.tsx";
-import { SessionStatusIcon } from "./session-status-icon.tsx";
 
 export interface ComposerProps {
   sessionId: string;
@@ -855,8 +855,8 @@ export const Composer = memo(function Composer({
           <div {...stylex.props(styles.editor, compact && styles.editorCompact)}>
             <div {...stylex.props(styles.inputRow, compact && styles.inputRowCompact)}>
               {status !== "idle" && status !== "running" && (
-                <span {...stylex.props(styles.statusIcon, compact && styles.statusIconCompact)}>
-                  <SessionStatusIcon status={status} decorative />
+                <span {...stylex.props(styles.statusDot, compact && styles.statusDotCompact)}>
+                  <PresenceDot status={status} />
                 </span>
               )}
               <textarea
@@ -1185,14 +1185,14 @@ const styles = stylex.create({
   },
   /** The Minimize button over an ended session's continue panel. */
 
-  statusIcon: {
+  statusDot: {
     display: "inline-flex",
     alignItems: "center",
     marginTop: space.md,
     height: `calc(${fontSize.sm} * ${lineHeight.normal})`,
     flexShrink: 0,
   },
-  statusIconCompact: {
+  statusDotCompact: {
     marginTop: 0,
     height: sizes.controlSmall,
     alignSelf: "center",

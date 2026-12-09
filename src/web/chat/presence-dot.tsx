@@ -2,7 +2,7 @@
 import * as stylex from "@stylexjs/stylex";
 import type { SessionStatus } from "../../protocol/ws-ui.ts";
 import { duration, theme } from "../style/theme.stylex.ts";
-import { formatStatus } from "./session-status-icon.tsx";
+import { formatStatus } from "./status-label.ts";
 
 interface Dot {
   color: string;
@@ -42,6 +42,7 @@ export function PresenceDot({
     <span
       role="img"
       aria-label={label}
+      title={label}
       {...stylex.props(
         styles.dot(dot.color),
         dot.hollow && styles.dotHollow,

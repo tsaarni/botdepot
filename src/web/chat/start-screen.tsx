@@ -27,7 +27,7 @@ import { LaunchForm } from "./launch-form.tsx";
 import { Logo } from "./logo.tsx";
 import { PresenceDot } from "./presence-dot.tsx";
 import { SessionActions } from "./session-actions.tsx";
-import { formatStatus } from "./session-status-icon.tsx";
+import { formatStatus } from "./status-label.ts";
 
 /** How many sessions the start screen lists; the drawer lists all of them. */
 const RECENT_LIMIT = 6;

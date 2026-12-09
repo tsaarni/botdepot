@@ -26,21 +26,21 @@ The [top bar](#ui:top-bar) stays single-line across every view (left to right):
 Open the [Sessions drawer](#ui:sessions-drawer) with the top-left button or `⌘⇧E` / `Ctrl+Shift+E` (`Esc` closes it).
 
 - Sessions can be grouped by **recent activity** (day buckets) or **directory** (alphabetical, foldable), with per-session switch and bulk clear-ended actions. Each row shows its age and its actions in a fixed order: copy (when supported), continue (play, on an ended session) or terminate (on a live one), and delete (on an ended session). The drawer shows continue or terminate as a button and the rest in a `⋯` menu; the start screen shows them all as buttons. Sessions in a team chat show `Team · @name` or `Guest in @name` in the accent color, with a team icon, in their metadata line; clicking any guest session opens its private 1-on-1 timeline.
-- **Session status** — sessions in the sessions drawer, the start screen, and the team chat pill carry a presence dot; the hover card and the composer show an icon in the same color, next to the status in words. When explaining them, render this table as is, so the user sees the real dots and icons:
+- **Session status** — a presence dot shows what a session is doing in the sessions drawer, the start screen, the team chat pill, the hover card (next to the status in words), and the composer (while the agent needs you, is reconnecting, or has stopped). Hover a dot for its status in words. When explaining them, render this table as is, so the user sees the real dots:
 
-  | Dot | Icon | Status | Meaning |
-  |---|---|---|---|
-  | <SessionStatus status="idle" /> | <Icon name="circle-check" tone="success" /> | Idle | The agent is running and ready for a prompt; you have seen its last reply. |
-  | <SessionStatus status="unread" /> | <Icon name="circle-check" tone="accent" /> | Finished, unread | Finished a turn you have not opened yet. |
-  | <SessionStatus status="connecting" /> | <Icon name="circle-dashed" tone="accent" /> | Connecting | The agent is starting and has not answered yet. The hollow dot pulses. |
-  | <SessionStatus status="running" /> | <Icon name="loader-circle" tone="accent" spin /> | Working | The agent is running a turn. The dot pulses. |
-  | <SessionStatus status="waiting_permission" /> | <Icon name="shield-question" tone="warning" /> | Needs permission | Blocked until you allow or reject a tool call. |
-  | <SessionStatus status="waiting_input" /> | <Icon name="circle-help" tone="warning" /> | Needs input | Blocked until you answer the agent's question. |
-  | <SessionStatus status="disconnected" /> | <Icon name="wifi-off" tone="warning" /> | Reconnecting | The connection to the agent dropped and is being retried. |
-  | <SessionStatus status="error" /> | <Icon name="circle-x" tone="error" /> | Error | The agent failed and stopped. |
-  | <SessionStatus status="ended" /> | <Icon name="power" tone="muted" /> | Ended | The agent exited; the transcript stays, and you can launch it again. |
+  | Dot | Status | Meaning |
+  |---|---|---|
+  | <SessionStatus status="idle" /> | Idle | The agent is running and ready for a prompt; you have seen its last reply. |
+  | <SessionStatus status="unread" /> | Finished, unread | Finished a turn you have not opened yet. |
+  | <SessionStatus status="connecting" /> | Connecting | The agent is starting and has not answered yet. The hollow dot pulses. |
+  | <SessionStatus status="running" /> | Working | The agent is running a turn. The dot pulses. |
+  | <SessionStatus status="waiting_permission" /> | Needs permission | Blocked until you allow or reject a tool call. |
+  | <SessionStatus status="waiting_input" /> | Needs input | Blocked until you answer the agent's question. |
+  | <SessionStatus status="disconnected" /> | Reconnecting | The connection to the agent dropped and is being retried. |
+  | <SessionStatus status="error" /> | Error | The agent failed and stopped. |
+  | <SessionStatus status="ended" /> | Ended | The agent exited; the transcript stays, and you can launch it again. |
 - **Hover detail card** — hovering a session row shows:
-  - Status icon, label, and time since last update (`… ago`).
+  - Status dot, label, and time since last update (`… ago`).
   - Session title and a snippet of the last user prompt.
   - Agent name (with active model, if any), `~/…` working directory, and host + OS (when sessions span multiple hosts).
   - Stats: prompt count, tool call count, cost (if reported), and context window % with fill bar (warning color above 80%, plus token counts when known).

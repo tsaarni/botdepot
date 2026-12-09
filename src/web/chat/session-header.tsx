@@ -23,7 +23,7 @@ import {
 import { LogoMark } from "./logo-mark.tsx";
 import { PresenceDot } from "./presence-dot.tsx";
 import { SessionMenu, type SessionMenuHandle } from "./session-menu.tsx";
-import { formatStatus } from "./session-status-icon.tsx";
+import { formatStatus } from "./status-label.ts";
 import { StepsButton } from "./steps-button.tsx";
 
 const IS_MAC = typeof navigator !== "undefined" && /mac/i.test(navigator.platform);
