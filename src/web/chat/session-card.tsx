@@ -18,7 +18,6 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
-import { SessionAvatar } from "./session-avatar.tsx";
 import { formatStatus, SessionStatusIcon } from "./session-status-icon.tsx";
 
 /** Space kept between the card and the window edges. */
@@ -121,9 +120,7 @@ export function SessionCard({
         </span>
       </div>
 
-      <div {...stylex.props(styles.title)}>
-        <SessionAvatar sessionId={session.id} /> {session.title}
-      </div>
+      <div {...stylex.props(styles.title)}>{session.title}</div>
 
       {summary?.lastPrompt && (
         <blockquote {...stylex.props(styles.prompt)}>{summary.lastPrompt}</blockquote>

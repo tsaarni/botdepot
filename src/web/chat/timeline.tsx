@@ -55,7 +55,6 @@ import {
 import { MessageMeta, messageMetaHost } from "./message-meta.tsx";
 import { ReferenceChips } from "./reference-chips.tsx";
 import { SentStep } from "./sent-step.tsx";
-import { SessionAvatar } from "./session-avatar.tsx";
 import { TurnRail } from "./turn-rail.tsx";
 import { TurnSteps } from "./turn-steps.tsx";
 
@@ -633,8 +632,6 @@ function clockTime(ts: number): string {
 
 /** The session that speaks in a `TeamRun`. */
 interface RunSpeaker {
-  /** The speaker's session, which gives its avatar; missing for the user, who has none. */
-  sessionId?: string;
   /** With the `@`. */
   name: string;
   agentName?: string;
@@ -642,15 +639,14 @@ interface RunSpeaker {
 
 function speakerOf(from: AgentMessageFrom): RunSpeaker {
   return {
-    sessionId: from.sessionId,
     name: from.name,
     ...(from.agentName ? { agentName: from.agentName } : {}),
   };
 }
 
 /**
- * One speaker's run of messages in a team timeline, like a chat program: the session's avatar
- * hangs left of the text column, and its `@name` and time head the run. `onOpen` makes the name
+ * One speaker's run of messages in a team timeline, like a chat program: its `@name` and time
+ * head the run. `onOpen` makes the name
  * open the speaker's session.
  */
 function TeamRun({
@@ -669,11 +665,6 @@ function TeamRun({
 }) {
   return (
     <div {...styled("team-run", styles.run)}>
-      {speaker.sessionId && (
-        <span {...stylex.props(styles.runAvatar)}>
-          <SessionAvatar sessionId={speaker.sessionId} size={RUN_AVATAR_SIZE} />
-        </span>
-      )}
       <div data-no-quote="" {...styled("run-header", styles.runHeader)}>
         {onOpen ? (
           <button
@@ -1008,7 +999,6 @@ const TurnView = memo(function TurnView({
         styles.turn,
         !turn.isActive && styles.turnSettled,
         !isFirst && styles.turnDivided,
-        self && styles.turnTeam,
       )}
     >
       {prompt &&
@@ -1149,11 +1139,6 @@ const TurnView = memo(function TurnView({
   );
 });
 
-/** Pixel size of the avatar that heads a run. */
-const RUN_AVATAR_SIZE = 28;
-/** Room left of the text for a run's avatar and its gap. */
-const RUN_GUTTER = `calc(${RUN_AVATAR_SIZE}px + ${space.sm})`;
-
 const styles = stylex.create({
   shell: {
     position: "relative",
@@ -1257,26 +1242,11 @@ const styles = stylex.create({
     flexDirection: "column",
     minWidth: 0,
   },
-  /**
-   * A team turn widens left by the avatar gutter and pads it back, so the text keeps its left
-   * edge and the hanging avatar stays inside the turn's paint box (`contentVisibility` clips).
-   */
-  turnTeam: {
-    marginInlineStart: { default: `calc(-1 * ${RUN_GUTTER})`, [when.narrow]: 0, [when.print]: 0 },
-    paddingInlineStart: { default: RUN_GUTTER, [when.narrow]: 0, [when.print]: 0 },
-  },
-  /** One speaker's messages in a team turn, under its avatar and name. */
+  /** One speaker's messages in a team turn, under its name. */
   run: {
-    position: "relative",
     display: "flex",
     flexDirection: "column",
     minWidth: 0,
-  },
-  runAvatar: {
-    position: "absolute",
-    insetInlineStart: `calc(-1 * ${RUN_GUTTER})`,
-    top: 0,
-    display: { default: "flex", [when.narrow]: "none", [when.print]: "none" },
   },
   runHeader: {
     display: "flex",

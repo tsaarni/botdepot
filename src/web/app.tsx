@@ -473,6 +473,8 @@ export function App() {
                 onDeleteSessions={handleDeleteSessions}
                 onCopySession={copySession}
                 onTerminateSession={terminateSession}
+                launchAgents={launchAgents}
+                onContinueSession={continueSession}
                 onClearEnded={handleClearEnded}
               />
               <button
@@ -501,6 +503,7 @@ export function App() {
                   onSelectSession={selectSession}
                   onDeleteSessions={handleDeleteSessions}
                   onTerminateSession={terminateSession}
+                  onCopySession={copySession}
                   onContinueSession={continueSession}
                   launchEnabled={launchEnabled}
                   onOpenSettings={openSettings}

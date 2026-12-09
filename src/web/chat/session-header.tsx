@@ -21,7 +21,7 @@ import {
   when,
 } from "../style/theme.stylex.ts";
 import { LogoMark } from "./logo-mark.tsx";
-import { SessionAvatar } from "./session-avatar.tsx";
+import { PresenceDot } from "./presence-dot.tsx";
 import { SessionMenu, type SessionMenuHandle } from "./session-menu.tsx";
 import { formatStatus } from "./session-status-icon.tsx";
 import { StepsButton } from "./steps-button.tsx";
@@ -249,7 +249,6 @@ export const SessionHeader = memo(function SessionHeader({
       <div {...stylex.props(styles.middle)}>
         {session && (
           <>
-            <SessionAvatar sessionId={session.id} />
             <SessionTitle
               title={session.title}
               lockedName={
@@ -325,8 +324,8 @@ export const SessionHeader = memo(function SessionHeader({
 
 /**
  * The session's team chat at a glance: the guests it invited (`Team · @reviewer`) and the chats it
- * is a guest in (`Guest in @coder`). Each name opens that session; a presence dot on its avatar
- * shows while that agent is not idle, and an ended member dims, so it stands out.
+ * is a guest in (`Guest in @coder`). Each name opens that session; a presence dot shows what
+ * that agent is doing, and an ended member dims, so it stands out.
  */
 function TeamPill({
   guests,
@@ -349,7 +348,7 @@ function TeamPill({
         focus.ring,
       )}
     >
-      <SessionAvatar sessionId={m.sessionId} size={14} status={m.status} />
+      <PresenceDot status={m.status} />
       {`@${m.name}`}
     </button>
   );
@@ -570,8 +569,6 @@ const styles = stylex.create({
     borderStyle: "solid",
     borderColor: theme.accentBorder,
     backgroundColor: theme.accentSurface,
-    /** Presence dots on member avatars ring in the pill's own color. */
-    "--presence-ring": theme.accentSurface,
     color: theme.textBody,
     fontSize: fontSize.xs,
     lineHeight: lineHeight.snug,

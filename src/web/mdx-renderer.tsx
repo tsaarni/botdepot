@@ -25,7 +25,7 @@ import { parseUiSpotHref } from "../shared/ui-spots.ts";
 import { headingSlug } from "./anchors.ts";
 import { artifactDataUrl, parseArtifactHref } from "./artifact-links.ts";
 import { useArtifact } from "./artifact-store.ts";
-import { SessionAvatar } from "./chat/session-avatar.tsx";
+import { PresenceDot } from "./chat/presence-dot.tsx";
 import { Columns, Panel } from "./components/alternatives.tsx";
 import { Excerpt } from "./components/excerpt.tsx";
 import { FileTree } from "./components/file-tree.tsx";
@@ -635,21 +635,15 @@ const SESSION_STATUSES = new Set<string>([
 ] satisfies SessionStatus[]);
 
 /**
- * A sample session avatar with the presence dot for `status` (a `SessionStatus`, or `unread` for a
- * finished reply not yet seen), so the manual can show the dots. `seed` picks the avatar's shape and
- * color; an unknown status renders nothing.
+ * A sample presence dot for `status` (a `SessionStatus`, or `unread` for a finished reply not yet
+ * seen), so the manual can show the dots. Idle shows an empty slot; an unknown status renders nothing.
  */
-function ProseSessionStatus({ status, seed }: { status?: string; seed?: string }) {
+function ProseSessionStatus({ status }: { status?: string }) {
   const unread = status === "unread";
   if (!unread && !SESSION_STATUSES.has(status ?? "")) return null;
   return (
-    <span aria-hidden="true" {...styled("prose-session-status", styles.inlineAvatar)}>
-      <SessionAvatar
-        sessionId={seed ?? "sample"}
-        size={20}
-        status={unread ? "idle" : (status as SessionStatus)}
-        unread={unread}
-      />
+    <span aria-hidden="true" {...styled("prose-session-status", styles.inlineDot)}>
+      <PresenceDot status={unread ? "idle" : (status as SessionStatus)} unread={unread} />
     </span>
   );
 }
@@ -820,9 +814,9 @@ const iconSpin = stylex.keyframes({
 });
 
 const styles = stylex.create({
-  inlineAvatar: {
+  inlineDot: {
     display: "inline-flex",
-    verticalAlign: "-5px",
+    verticalAlign: "middle",
   },
   inlineIcon: {
     display: "inline-flex",

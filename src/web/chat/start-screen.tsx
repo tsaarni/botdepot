@@ -5,9 +5,7 @@ import type { ConnectInfo, LaunchAgent, SessionInfo } from "../../protocol/ws-ui
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { ConfirmPopover, type ConfirmRequest } from "../controls/confirm-popover.tsx";
-import { IconAction } from "../controls/icon-action.tsx";
 import { Tabs } from "../controls/tabs.tsx";
-import { matchingAgent } from "../matching-agent.ts";
 import { recentDirs } from "../recent-dirs.ts";
 import { formatShortRelative, isSessionUnread, type SeenMap } from "../seen-sessions.ts";
 import { START_METHOD_TABS, startMethod } from "../start-method.ts";
@@ -27,14 +25,16 @@ import {
 import { AttachPanel } from "./attach-panel.tsx";
 import { LaunchForm } from "./launch-form.tsx";
 import { Logo } from "./logo.tsx";
-import { SessionAvatar } from "./session-avatar.tsx";
+import { PresenceDot } from "./presence-dot.tsx";
+import { SessionActions } from "./session-actions.tsx";
 import { formatStatus } from "./session-status-icon.tsx";
 
 /** How many sessions the start screen lists; the drawer lists all of them. */
 const RECENT_LIMIT = 6;
+/** Action slots per recent session: room for Copy, Continue or Terminate, and Delete. */
+const START_ACTION_BUDGET = 3;
 /** How many earlier session directories the launch form offers. */
 const RECENT_DIR_LIMIT = 5;
-const noop = () => {};
 
 export interface StartScreenProps {
   sessions: SessionInfo[];
@@ -49,6 +49,8 @@ export interface StartScreenProps {
   onDeleteSessions: (ids: string[]) => void;
   /** End a live session's agent and keep the session. */
   onTerminateSession: (id: string) => void;
+  /** Copy a whole session into a new one, named "*title* (copy)". */
+  onCopySession: (id: string) => void;
   /** Restart an ended session's configured agent in its directory, staying on the start screen. */
   onContinueSession: (id: string) => Promise<string>;
   /** The server lets the web UI start agents; off hides the launch section. */
@@ -68,12 +70,12 @@ export const StartScreen = memo(function StartScreen({
   onSelectSession,
   onDeleteSessions,
   onTerminateSession,
+  onCopySession,
   onContinueSession,
   launchEnabled,
   onOpenSettings,
   connectInfo,
 }: StartScreenProps) {
-  const [startingIds, setStartingIds] = useState<ReadonlySet<string>>(() => new Set());
   /** The destructive action that waits for confirmation in a popover. */
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const closeConfirm = useCallback(() => setConfirm(null), []);
@@ -81,6 +83,7 @@ export const StartScreen = memo(function StartScreen({
   const ask = (request: ConfirmRequest) =>
     setConfirm((current) => (current?.key === request.key ? null : request));
   const listRef = useRef<HTMLUListElement>(null);
+  const deleteOne = useCallback((id: string) => onDeleteSessions([id]), [onDeleteSessions]);
 
   // On the start screen, ArrowDown/ArrowUp jumps directly into Recent sessions when focus is
   // outside the launch form, tabs, or any open overlay.
@@ -117,20 +120,6 @@ export const StartScreen = memo(function StartScreen({
   const tab = useStoredValue(startMethod);
   const agent = launchAgents.find((a) => a.id === agentId) ?? launchAgents[0];
   const recent = [...sessions].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, RECENT_LIMIT);
-
-  function handleContinue(id: string) {
-    setStartingIds((prev) => new Set(prev).add(id));
-    onContinueSession(id)
-      .catch(() => {})
-      .finally(() => {
-        setStartingIds((prev) => {
-          if (!prev.has(id)) return prev;
-          const next = new Set(prev);
-          next.delete(id);
-          return next;
-        });
-      });
-  }
 
   const serverPanel = (
     <div {...styled("launch-panel", styles.panel)}>
@@ -242,8 +231,6 @@ export const StartScreen = memo(function StartScreen({
             >
               {recent.map((s) => {
                 const unread = isSessionUnread(s, null, seenAt);
-                const isLive = s.status !== "ended" && s.status !== "error";
-                const launchAgent = isLive ? undefined : matchingAgent(launchAgents, s);
                 return (
                   <li key={s.id} {...styled("recent-session-item", styles.item)}>
                     <button
@@ -251,7 +238,7 @@ export const StartScreen = memo(function StartScreen({
                       onClick={() => onSelectSession(s.id)}
                       {...styled("recent-session", styles.row, focus.ring, styles.insetRing)}
                     >
-                      <SessionAvatar sessionId={s.id} size={20} status={s.status} unread={unread} />
+                      <PresenceDot status={s.status} unread={unread} />
                       <span {...stylex.props(styles.rowBody)}>
                         <span {...stylex.props(styles.rowTitle, unread && styles.rowTitleUnread)}>
                           {s.title}
@@ -269,65 +256,16 @@ export const StartScreen = memo(function StartScreen({
                       </span>
                     </button>
                     <span {...stylex.props(styles.rowActions)}>
-                      {isLive ? (
-                        <IconAction
-                          icon="terminate"
-                          label={`Terminate agent of ${s.title}`}
-                          className="session-terminate-button"
-                          onClick={(ev) =>
-                            ask({
-                              key: `terminate:${s.id}`,
-                              anchor: ev.currentTarget,
-                              title: `Terminate ${s.agentName ?? s.command}?`,
-                              body: "Keeps the transcript, so you can continue later.",
-                              confirmLabel: "Terminate",
-                              onConfirm: () => onTerminateSession(s.id),
-                            })
-                          }
-                        />
-                      ) : (
-                        <>
-                          {launchAgent ? (
-                            <IconAction
-                              icon="launch"
-                              label={
-                                s.awaitingAgent
-                                  ? `Start ${launchAgent.name} for ${s.title}`
-                                  : `Continue ${s.title} with ${launchAgent.name}`
-                              }
-                              className="session-launch-button"
-                              disabled={startingIds.has(s.id)}
-                              onClick={() => handleContinue(s.id)}
-                            />
-                          ) : (
-                            <IconAction
-                              icon="launch"
-                              label="Attach from terminal to continue"
-                              className="session-launch-button"
-                              disabled
-                              onClick={noop}
-                            />
-                          )}
-                          <button
-                            type="button"
-                            aria-label={`Delete session ${s.title}`}
-                            title="Delete session"
-                            onClick={(ev) =>
-                              ask({
-                                key: `delete:${s.id}`,
-                                anchor: ev.currentTarget,
-                                title: `Delete “${s.title}”?`,
-                                body: "Removes its transcript and artifacts. This cannot be undone.",
-                                confirmLabel: "Delete",
-                                onConfirm: () => onDeleteSessions([s.id]),
-                              })
-                            }
-                            {...styled("session-delete", styles.deleteBtn, focus.ring)}
-                          >
-                            <AppIcon name="trash" />
-                          </button>
-                        </>
-                      )}
+                      <SessionActions
+                        session={s}
+                        budget={START_ACTION_BUDGET}
+                        launchAgents={launchAgents}
+                        onCopy={onCopySession}
+                        onContinue={onContinueSession}
+                        onTerminate={onTerminateSession}
+                        onDelete={deleteOne}
+                        onConfirm={ask}
+                      />
                     </span>
                   </li>
                 );
@@ -476,8 +414,6 @@ const styles = stylex.create({
     borderBottomStyle: "solid",
     borderBottomColor: theme.border,
     backgroundColor: { default: theme.surface, ":hover": theme.surfaceRaised },
-    /** Presence dots ring in the item's background. */
-    "--presence-ring": { default: theme.surface, ":hover": theme.surfaceRaised },
   },
   row: {
     display: "flex",
@@ -510,26 +446,8 @@ const styles = stylex.create({
   },
   rowActions: {
     display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    gap: space.xxs,
-    minWidth: `calc(${sizes.controlSmall} * 2 + ${space.xxs})`,
     flexShrink: 0,
     marginInlineEnd: space.md,
-  },
-  deleteBtn: {
-    flexShrink: 0,
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: sizes.controlSmall,
-    height: sizes.controlSmall,
-    padding: 0,
-    borderWidth: 0,
-    borderRadius: radius.sm,
-    backgroundColor: { default: "transparent", ":hover": theme.errorSurface },
-    color: { default: theme.textMuted, ":hover": theme.error },
-    cursor: "pointer",
   },
   rowTitle: {
     overflow: "hidden",

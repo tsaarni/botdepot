@@ -1,6 +1,6 @@
 /**
  * `SessionStatusIcon`, a session's status as a Lucide icon whose shape and color both carry it, for
- * places where the status stands alone. Its colors match the presence dots on `SessionAvatar`.
+ * places where the status stands alone. Its colors match `PresenceDot`.
  */
 import * as stylex from "@stylexjs/stylex";
 import type { SessionStatus } from "../../protocol/ws-ui.ts";
@@ -84,7 +84,7 @@ const styles = stylex.create({
 
 const colors = stylex.create({
   connecting: { color: theme.accent },
-  idle: { color: theme.textMuted },
+  idle: { color: theme.success },
   running: { color: theme.accent },
   waiting_permission: { color: theme.warning },
   waiting_input: { color: theme.warning },

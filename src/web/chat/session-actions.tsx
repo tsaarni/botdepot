@@ -1,0 +1,121 @@
+/**
+ * `SessionActions`, a session row's Copy, Continue or Terminate, and Delete actions as an
+ * `ActionBar`, the same in the sessions drawer and on the start screen.
+ */
+import { useState } from "react";
+import type { LaunchAgent, SessionInfo } from "../../protocol/ws-ui.ts";
+import { ActionBar, type BarAction } from "../controls/action-bar.tsx";
+import type { ConfirmRequest } from "../controls/confirm-popover.tsx";
+import { matchingAgent } from "../matching-agent.ts";
+
+export interface SessionActionHandlers {
+  /** Agents this browser may launch, for continuing an ended session. */
+  launchAgents: readonly LaunchAgent[];
+  /** Copy a whole session into a new one. */
+  onCopy: (id: string) => void;
+  /** Restart an ended session's configured agent in its directory. */
+  onContinue: (id: string) => Promise<unknown>;
+  /** End a live session's agent and keep the session. */
+  onTerminate: (id: string) => void;
+  onDelete: (id: string) => void;
+  /** Shows a confirmation for Terminate and Delete; keys end with `:<session id>`. */
+  onConfirm: (request: ConfirmRequest) => void;
+}
+
+/**
+ * The actions for `session` in `budget` slots: Copy · Continue or Terminate · Delete, in that
+ * order. Continue or Terminate stays visible first, then Copy, then Delete. A live session has no
+ * Delete, and Continue is disabled with no matching launch agent.
+ */
+export function SessionActions({
+  session: s,
+  budget,
+  launchAgents,
+  onCopy,
+  onContinue,
+  onTerminate,
+  onDelete,
+  onConfirm,
+}: SessionActionHandlers & { session: SessionInfo; budget: number }) {
+  const [starting, setStarting] = useState(false);
+  const live = s.status !== "ended" && s.status !== "error";
+  const agent = live ? undefined : matchingAgent(launchAgents, s);
+
+  const copy: BarAction | null =
+    s.features?.canFork && !s.awaitingAgent
+      ? {
+          id: "session-copy-button",
+          icon: "branch",
+          label: `Copy session ${s.title}`,
+          menuLabel: "Copy session",
+          priority: 1,
+          onRun: () => onCopy(s.id),
+        }
+      : null;
+
+  const lifecycle: BarAction = live
+    ? {
+        id: "session-terminate-button",
+        icon: "terminate",
+        label: `Terminate agent of ${s.title}`,
+        menuLabel: "Terminate agent…",
+        priority: 0,
+        onRun: (anchor) =>
+          onConfirm({
+            key: `terminate:${s.id}`,
+            anchor,
+            title: `Terminate ${s.agentName ?? s.command}?`,
+            body: "Keeps the transcript, so you can continue later.",
+            confirmLabel: "Terminate",
+            onConfirm: () => onTerminate(s.id),
+          }),
+      }
+    : agent
+      ? {
+          id: "session-launch-button",
+          icon: "launch",
+          label: s.awaitingAgent
+            ? `Start ${agent.name} for ${s.title}`
+            : `Continue ${s.title} with ${agent.name}`,
+          menuLabel: s.awaitingAgent ? `Start ${agent.name}` : `Continue with ${agent.name}`,
+          priority: 0,
+          disabled: starting,
+          onRun: () => {
+            setStarting(true);
+            onContinue(s.id)
+              .catch(() => {})
+              .finally(() => setStarting(false));
+          },
+        }
+      : {
+          id: "session-launch-button",
+          icon: "launch",
+          label: "Attach from terminal to continue",
+          menuLabel: "Attach from terminal to continue",
+          priority: 0,
+          disabled: true,
+          onRun: () => {},
+        };
+
+  const remove: BarAction | null = live
+    ? null
+    : {
+        id: "session-delete",
+        icon: "trash",
+        label: `Delete session ${s.title}`,
+        menuLabel: "Delete session…",
+        priority: 2,
+        tone: "danger",
+        onRun: (anchor) =>
+          onConfirm({
+            key: `delete:${s.id}`,
+            anchor,
+            title: `Delete “${s.title}”?`,
+            body: "Removes its transcript and artifacts. This cannot be undone.",
+            confirmLabel: "Delete",
+            onConfirm: () => onDelete(s.id),
+          }),
+      };
+
+  return <ActionBar actions={[copy, lifecycle, remove]} budget={budget} label={s.title} />;
+}

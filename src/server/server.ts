@@ -49,7 +49,7 @@ import { handleMcpHttpRequest } from "./mcp.ts";
 import { promptTemplate } from "./prompts.ts";
 import { Session } from "./session.ts";
 import { exportSessionMarkdown } from "./session-export.ts";
-import { type ExistingSession, newSessionId } from "./session-id.ts";
+import { newSessionId } from "./session-id.ts";
 import { sessionName } from "./session-name.ts";
 import { readSettings, writeSettings } from "./settings-file.ts";
 import {
@@ -690,7 +690,7 @@ export class Server {
       fail(`Not a directory: ${msg.cwd}`);
       return;
     }
-    const sessionId = this.startLaunched(agent, cwd, newSessionId(this.existingSessions()));
+    const sessionId = this.startLaunched(agent, cwd, newSessionId(this.sessions));
     this.send(ws, { type: "session.launched", requestId: msg.requestId, sessionId });
   }
 
@@ -862,7 +862,7 @@ export class Server {
         }
         previous = found.session;
       }
-      const sessionId = previous?.id ?? newSessionId(this.existingSessions());
+      const sessionId = previous?.id ?? newSessionId(this.sessions);
       const session = new Session({
         id: sessionId,
         cwd: hello.cwd,
@@ -923,7 +923,7 @@ export class Server {
     const source = this.sessions.get(sourceId);
     const info = source?.info();
     if (!source || !info?.features?.canFork || info.awaitingAgent) return;
-    const copyId = newSessionId(this.existingSessions());
+    const copyId = newSessionId(this.sessions);
     const titles = new Set([...this.sessions.values()].map((s) => s.info().title));
     const title = this.guests.uniqueTitle(copyId, copyTitle(source.info().title, titles));
     const copy = source.copyLog(copyId, title);
@@ -1152,14 +1152,6 @@ export class Server {
     if (removed) {
       this.broadcast({ type: "session.list", sessions: this.listSessionInfos() });
     }
-  }
-
-  /** Every session's id and whether it ended, for `newSessionId`. */
-  private existingSessions(): ExistingSession[] {
-    return [...this.sessions.values()].map((s) => ({
-      id: s.id,
-      ended: s.guestRef().status === "ended",
-    }));
   }
 
   private listSessionInfos() {

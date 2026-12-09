@@ -1,11 +1,10 @@
 /** Foldable sessions drawer: sessions by recent activity or by directory, hover details, and cleanup. */
 import * as stylex from "@stylexjs/stylex";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { SessionInfo } from "../../protocol/ws-ui.ts";
+import type { LaunchAgent, SessionInfo } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { ConfirmPopover, type ConfirmRequest } from "../controls/confirm-popover.tsx";
-import { IconAction } from "../controls/icon-action.tsx";
 import {
   formatShortRelative,
   isSessionUnread,
@@ -36,8 +35,12 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
-import { SessionAvatar } from "./session-avatar.tsx";
+import { PresenceDot } from "./presence-dot.tsx";
+import { SessionActions } from "./session-actions.tsx";
 import { SessionCard } from "./session-card.tsx";
+
+/** Action slots per drawer row: Continue or Terminate, then `⋯` for the rest. */
+const DRAWER_ACTION_BUDGET = 2;
 
 const HEADER_HEIGHT = `calc(${sizes.control} + ${space.sm})`;
 
@@ -51,6 +54,10 @@ export interface SidebarProps {
   onCopySession: (id: string) => void;
   /** End a live session's agent and keep the session. */
   onTerminateSession: (id: string) => void;
+  /** Agents this browser may launch, for continuing ended sessions. */
+  launchAgents: LaunchAgent[];
+  /** Restart an ended session's configured agent in its directory. */
+  onContinueSession: (id: string) => Promise<string>;
   onClearEnded: () => void;
 }
 
@@ -110,6 +117,8 @@ export const Sidebar = memo(function Sidebar({
   onDeleteSessions,
   onCopySession,
   onTerminateSession,
+  launchAgents,
+  onContinueSession,
   onClearEnded,
 }: SidebarProps) {
   const [hovered, setHovered] = useState<HoveredSession | null>(null);
@@ -221,15 +230,19 @@ export const Sidebar = memo(function Sidebar({
     saveCollapsed(next);
   };
 
+  const actionHandlers = {
+    launchAgents,
+    onCopy: onCopySession,
+    onContinue: onContinueSession,
+    onTerminate: onTerminateSession,
+    onDelete: (id: string) => onDeleteSessions([id]),
+    onConfirm: ask,
+  };
+
   const renderRow = (s: SessionInfo) => {
     const active = s.id === selectedId;
-    const isHovered = hoveredSession?.session.id === s.id;
     const unread = isSessionUnread(s, selectedId, seenAt);
-    const isLive = s.status !== "ended" && s.status !== "error";
     const finished = s.status === "ended";
-
-    // A row whose action waits for confirmation keeps its buttons, so the popover has its anchor.
-    const showActions = isHovered || confirm?.key.endsWith(`:${s.id}`);
 
     return (
       <li
@@ -253,7 +266,7 @@ export const Sidebar = memo(function Sidebar({
           }}
           {...styled("session-item", styles.item, focus.ring, styles.insetRing)}
         >
-          <SessionAvatar sessionId={s.id} size={20} status={s.status} unread={unread} />
+          <PresenceDot status={s.status} unread={unread} />
           <span {...stylex.props(styles.text)}>
             <span
               {...stylex.props(
@@ -284,59 +297,11 @@ export const Sidebar = memo(function Sidebar({
               </span>
             )}
           </span>
-          {!showActions && (
-            <span {...stylex.props(styles.age)}>{formatShortRelative(s.updatedAt)}</span>
-          )}
+          <span {...stylex.props(styles.age)}>{formatShortRelative(s.updatedAt)}</span>
         </button>
-
-        {showActions && s.features?.canFork && !s.awaitingAgent && (
-          <IconAction
-            icon="branch"
-            label={`Copy session ${s.title}`}
-            className="session-copy-button"
-            onClick={() => onCopySession(s.id)}
-          />
-        )}
-        {showActions &&
-          (isLive ? (
-            <span {...stylex.props(styles.rowEndAction)}>
-              <IconAction
-                icon="terminate"
-                label={`Terminate agent of ${s.title}`}
-                className="session-terminate-button"
-                onClick={(ev) =>
-                  ask({
-                    key: `terminate:${s.id}`,
-                    anchor: ev.currentTarget,
-                    title: `Terminate ${s.agentName ?? s.command}?`,
-                    body: "Keeps the transcript, so you can continue later.",
-                    confirmLabel: "Terminate",
-                    onConfirm: () => onTerminateSession(s.id),
-                  })
-                }
-              />
-            </span>
-          ) : (
-            <button
-              type="button"
-              aria-label={`Delete session ${s.title}`}
-              title="Delete session"
-              onClick={(ev) => {
-                ev.stopPropagation();
-                ask({
-                  key: `delete:${s.id}`,
-                  anchor: ev.currentTarget,
-                  title: `Delete “${s.title}”?`,
-                  body: "Removes its transcript and artifacts. This cannot be undone.",
-                  confirmLabel: "Delete",
-                  onConfirm: () => onDeleteSessions([s.id]),
-                });
-              }}
-              {...styled("session-delete", styles.deleteBtn, focus.ring, styles.insetRing)}
-            >
-              <AppIcon name="trash" />
-            </button>
-          ))}
+        <span {...stylex.props(styles.actions)}>
+          <SessionActions session={s} budget={DRAWER_ACTION_BUDGET} {...actionHandlers} />
+        </span>
       </li>
     );
   };
@@ -713,20 +678,17 @@ const styles = stylex.create({
     lineHeight: lineHeight.normal,
     paddingInline: space.sm,
   },
-  /** Presence dots ring in the row's background, which hover and the open session change. */
   row: {
     display: "flex",
     alignItems: "center",
     borderRadius: radius.md,
     backgroundColor: { default: "transparent", ":hover": theme.surfaceRaised },
-    "--presence-ring": { default: theme.surface, ":hover": theme.surfaceRaised },
     transitionProperty: "background-color",
     transitionDuration: duration.fast,
   },
   /** The open session: a neutral filled row; its title is set in full text color. */
   rowActive: {
     backgroundColor: { default: theme.surfaceHover, ":hover": theme.surfaceHover },
-    "--presence-ring": theme.surfaceHover,
   },
   item: {
     flex: 1,
@@ -769,8 +731,8 @@ const styles = stylex.create({
     fontWeight: fontWeight.semibold,
   },
   /**
-   * A metadata line with a team chat: a row where the directory gives way first (when the row's
-   * actions appear on hover), so the team label stays readable.
+   * A metadata line with a team chat: a row where the directory gives way first, so the team
+   * label stays readable.
    */
   metaTeam: {
     display: "flex",
@@ -817,9 +779,9 @@ const styles = stylex.create({
     lineHeight: lineHeight.relaxed,
     fontVariantNumeric: "tabular-nums",
   },
-  rowEndAction: {
-    flexShrink: 0,
+  actions: {
     display: "inline-flex",
+    flexShrink: 0,
     marginInlineEnd: space.xs,
   },
   deleteBtn: {
