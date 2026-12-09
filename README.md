@@ -35,3 +35,7 @@ To run the agent in your own terminal, open **From a terminal** on the start pag
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Trademarks
+
+Agent names and logos are trademarks of their owners. BotDepot is not affiliated with or endorsed by them.
