@@ -151,7 +151,6 @@ describe("parseAttachArgs", () => {
 describe("resolveAttachTarget", () => {
   it("resolves explicit --connect + --auth and BOTDEPOT_CONNECT + BOTDEPOT_AUTH without server.json", () => {
     const fromFlag = resolveAttachTarget({
-      cwd: "/nonexistent-dir",
       connect: SAMPLE_URL,
       auth: SAMPLE_AUTH,
       env: {},
@@ -162,20 +161,13 @@ describe("resolveAttachTarget", () => {
     assert.equal(fromFlag.target.fingerprint, SAMPLE_FP);
 
     const fromEnv = resolveAttachTarget({
-      cwd: "/nonexistent-dir",
       env: { BOTDEPOT_CONNECT: SAMPLE_URL, BOTDEPOT_AUTH: SAMPLE_AUTH },
     });
     assert.equal(fromEnv.kind, "remote");
     assert.equal(fromEnv.target.auth, SAMPLE_AUTH);
 
-    assert.throws(
-      () => resolveAttachTarget({ cwd: "/nonexistent-dir", connect: SAMPLE_URL, env: {} }),
-      /Missing --auth/,
-    );
-    assert.throws(
-      () => resolveAttachTarget({ cwd: "/nonexistent-dir", auth: SAMPLE_AUTH, env: {} }),
-      /Missing --connect/,
-    );
+    assert.throws(() => resolveAttachTarget({ connect: SAMPLE_URL, env: {} }), /Missing --auth/);
+    assert.throws(() => resolveAttachTarget({ auth: SAMPLE_AUTH, env: {} }), /Missing --connect/);
   });
 });
 

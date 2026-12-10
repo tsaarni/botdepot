@@ -9,7 +9,6 @@ import { discoverServerConfig } from "../shared/paths.ts";
 import { pinnedHttpsRequest } from "./tls-client.ts";
 
 export interface ClientOptions {
-  cwd?: string;
   configDir?: string;
   sessionId?: string;
   connect?: string;
@@ -35,7 +34,7 @@ export class ServerClient {
       }
       this.target = parseConnection(connectRaw, authRaw);
     } else {
-      const discovered = discoverServerConfig(opts.cwd ?? process.cwd(), opts.configDir);
+      const discovered = discoverServerConfig(opts.configDir);
       this.target = connectionFromServerConfig(discovered.config);
     }
     this.sessionId = opts.sessionId ?? process.env.BOTDEPOT_SESSION_ID;

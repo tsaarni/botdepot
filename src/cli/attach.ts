@@ -102,7 +102,6 @@ export function getUniqueHostId(clientOs: ClientOs = detectClientOs()): string {
 }
 
 export function resolveAttachTarget(opts: {
-  cwd: string;
   configDir?: string;
   connect?: string;
   auth?: string;
@@ -123,7 +122,7 @@ export function resolveAttachTarget(opts: {
     return { kind: "remote", target: parseConnection(connectRaw, authRaw) };
   }
 
-  const discovered = discoverServerConfig(opts.cwd, opts.configDir);
+  const discovered = discoverServerConfig(opts.configDir);
   return {
     kind: "local",
     target: connectionFromServerConfig(discovered.config),
@@ -315,7 +314,7 @@ export async function runAttach(argv: string[]): Promise<void> {
   const homeDir = os.homedir();
   const hostCommand = process.argv[0] ?? process.execPath;
   const hostArgs = process.argv.slice(1);
-  const resolved = resolveAttachTarget({ cwd, configDir, connect, auth });
+  const resolved = resolveAttachTarget({ configDir, connect, auth });
   const displayUrl = resolved.target.url;
   if (isUnencryptedRemote(resolved.target)) {
     console.error(

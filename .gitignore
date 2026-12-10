@@ -1,7 +1,6 @@
 node_modules/
 dist/
 .cache/
-.botdepot/
 test-results/
 playwright-report/
 *.log

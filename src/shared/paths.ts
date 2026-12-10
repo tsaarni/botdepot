@@ -34,50 +34,14 @@ export interface DiscoveredServer {
 }
 
 /**
- * Discover `server.json` for CLI commands:
- * 1. Explicit `--config-dir` or `$BOTDEPOT_CONFIG_DIR`
- * 2. Walk up from `startDir` looking for `.botdepot/server.json`
- * 3. Fall back to `$XDG_CONFIG_HOME/botdepot/server.json` (`~/.config/botdepot/server.json`)
+ * Read `server.json` from the config directory (`overrideDir`, else `configDir()`) for CLI
+ * commands. Throws when the server is not running there.
  */
-export function discoverServerConfig(startDir: string, overrideDir?: string): DiscoveredServer {
-  const explicitDir = overrideDir ?? process.env.BOTDEPOT_CONFIG_DIR;
-  if (explicitDir) {
-    const resolvedDir = path.resolve(explicitDir);
-    const file = path.join(resolvedDir, "server.json");
-    if (existsSync(file)) {
-      return {
-        config: JSON.parse(readFileSync(file, "utf8")) as ServerConfig,
-        file,
-        configDir: resolvedDir,
-      };
-    }
-    throw new Error(`No server.json found at ${file}.\nStart the server first with \`pnpm dev\`.`);
+export function discoverServerConfig(overrideDir?: string): DiscoveredServer {
+  const dir = configDir(overrideDir);
+  const file = path.join(dir, "server.json");
+  if (!existsSync(file)) {
+    throw new Error(`No BotDepot server found: ${file} does not exist.\nStart the server first.`);
   }
-
-  for (let dir = path.resolve(startDir); ; dir = path.dirname(dir)) {
-    const localDir = path.join(dir, ".botdepot");
-    const localFile = path.join(localDir, "server.json");
-    if (existsSync(localFile)) {
-      return {
-        config: JSON.parse(readFileSync(localFile, "utf8")) as ServerConfig,
-        file: localFile,
-        configDir: localDir,
-      };
-    }
-    if (path.dirname(dir) === dir) break;
-  }
-
-  const defaultDir = configDir();
-  const defaultFile = path.join(defaultDir, "server.json");
-  if (existsSync(defaultFile)) {
-    return {
-      config: JSON.parse(readFileSync(defaultFile, "utf8")) as ServerConfig,
-      file: defaultFile,
-      configDir: defaultDir,
-    };
-  }
-
-  throw new Error(
-    `No botdepot server found (checked .botdepot/server.json and ${defaultFile}).\nStart the server first with \`pnpm dev\`.`,
-  );
+  return { config: JSON.parse(readFileSync(file, "utf8")) as ServerConfig, file, configDir: dir };
 }

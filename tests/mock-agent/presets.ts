@@ -136,7 +136,7 @@ export class UiClient {
   }
 
   static async connect(sessionId: string, configDir?: string): Promise<UiClient> {
-    const { config } = discoverServerConfig(root, configDir);
+    const { config } = discoverServerConfig(configDir);
     const ws = new WebSocket(`${config.url.replace(/^http/, "ws")}/ws/ui`);
     await new Promise((resolve, reject) => {
       ws.addEventListener("open", resolve, { once: true });
@@ -406,7 +406,7 @@ export async function cleanMockAgents(configDir?: string): Promise<number> {
     }
   }
   if (entries.length > 0) {
-    const { config } = discoverServerConfig(root, configDir);
+    const { config } = discoverServerConfig(configDir);
     const ws = new WebSocket(`${config.url.replace(/^http/, "ws")}/ws/ui`);
     await new Promise((resolve, reject) => {
       ws.addEventListener("open", resolve, { once: true });
