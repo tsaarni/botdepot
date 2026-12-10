@@ -14,6 +14,7 @@ import {
 } from "../../../src/server/listen.ts";
 import { listenerConnectInfo, resolveListener } from "../../../src/server/listener.ts";
 import { parseServeArgs } from "../../../src/server/serve.ts";
+import { ensureAuthToken } from "../../../src/server/settings-file.ts";
 
 describe("parseListenAddress", () => {
   it("parses host-only and host:port IPv4/hostname values", () => {
@@ -67,30 +68,15 @@ describe("listen formatting and classification", () => {
 });
 
 describe("parseServeArgs", () => {
-  it("parses --listen, --rotate-credentials, and --config-dir", () => {
-    assert.deepEqual(parseServeArgs([]), {
-      listen: undefined,
-      configDir: undefined,
-      rotateCredentials: false,
+  it("parses --listen and --config-dir", () => {
+    assert.deepEqual(parseServeArgs([]), { listen: undefined, configDir: undefined });
+    assert.deepEqual(parseServeArgs(["--listen", "0.0.0.0:8443", "--config-dir", "/tmp/cfg"]), {
+      listen: { host: "0.0.0.0", port: 8443 },
+      configDir: "/tmp/cfg",
     });
-    assert.deepEqual(
-      parseServeArgs([
-        "--listen",
-        "0.0.0.0:8443",
-        "--config-dir",
-        "/tmp/cfg",
-        "--rotate-credentials",
-      ]),
-      {
-        listen: { host: "0.0.0.0", port: 8443 },
-        configDir: "/tmp/cfg",
-        rotateCredentials: true,
-      },
-    );
     assert.deepEqual(parseServeArgs(["--listen=192.168.1.10"]), {
       listen: { host: "192.168.1.10" },
       configDir: undefined,
-      rotateCredentials: false,
     });
   });
 
@@ -109,6 +95,7 @@ describe("resolveListener", () => {
     dir = mkdtempSync(path.join(os.tmpdir(), "botdepot-listener-"));
     process.env.BOTDEPOT_CONFIG_DIR = dir;
     delete process.env.BOTDEPOT_LISTEN;
+    ensureAuthToken(path.join(dir, "config.yaml"));
   });
   after(() => {
     restoreEnv("BOTDEPOT_CONFIG_DIR", prevConfigDir);
@@ -121,7 +108,7 @@ describe("resolveListener", () => {
     assert.equal(setup.host, "127.0.0.1");
     assert.equal(setup.port, 5173);
     assert.equal(setup.tls, undefined);
-    assert.match(setup.token, /^[A-Za-z0-9_-]{16,}$/);
+    assert.match(setup.token, /^[A-Za-z0-9]{43}$/);
   });
 
   it("serves HTTPS only when listen.insecure is false", () => {

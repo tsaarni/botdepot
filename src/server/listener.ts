@@ -19,12 +19,7 @@ import {
   type ListenAddress,
   parseListenAddress,
 } from "./listen.ts";
-import {
-  detectConnectHosts,
-  type GeneratedCertificate,
-  loadOrCreateAuthToken,
-  loadOrCreateServerCredentials,
-} from "./tls.ts";
+import { detectConnectHosts, type GeneratedCertificate, loadOrCreateCertificate } from "./tls.ts";
 
 export const DEFAULT_HOST = "127.0.0.1";
 export const DEFAULT_PORT = 5173;
@@ -40,11 +35,11 @@ export interface ListenerSetup {
 
 /**
  * Resolve the listener: `override` (`--listen`) > `BOTDEPOT_LISTEN` > `listen.address` >
- * `127.0.0.1:5173`. `rotate` regenerates the generated token and certificate.
+ * `127.0.0.1:5173`. Throws when `config` has no `auth.token`; call `ensureAuthToken` first.
  */
 export function resolveListener(
   config: AppConfig,
-  opts: { override?: ListenAddress; rotate?: boolean } = {},
+  opts: { override?: ListenAddress } = {},
 ): ListenerSetup {
   const envListen = process.env.BOTDEPOT_LISTEN?.trim();
   const address =
@@ -56,19 +51,10 @@ export function resolveListener(
         : { host: DEFAULT_HOST });
   const host = address.host;
   const port = address.port ?? DEFAULT_PORT;
-  if (config.listen?.insecure ?? true) {
-    return {
-      host,
-      port,
-      token: loadOrCreateAuthToken({ token: config.auth?.token, rotate: opts.rotate }),
-    };
-  }
-  const { token, ...tls } = loadOrCreateServerCredentials({
-    tls: config.listen?.tls,
-    token: config.auth?.token,
-    rotate: opts.rotate,
-  });
-  return { host, port, token, tls };
+  const token = config.auth?.token;
+  if (!token) throw new Error("config.yaml has no auth.token");
+  if (config.listen?.insecure ?? true) return { host, port, token };
+  return { host, port, token, tls: loadOrCreateCertificate({ tls: config.listen?.tls }) };
 }
 
 export function createListenerServer(setup: ListenerSetup, handler: RequestListener): Server {

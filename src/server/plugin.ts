@@ -3,7 +3,9 @@
  * (`listen.address` or `BOTDEPOT_LISTEN`, `127.0.0.1:5173` by default).
  */
 import type { AddressInfo } from "node:net";
+import path from "node:path";
 import type { Plugin } from "vite";
+import { configDir } from "../shared/paths.ts";
 import { type AppConfig, loadConfig } from "./config.ts";
 import { isLoopbackHost } from "./listen.ts";
 import {
@@ -14,6 +16,7 @@ import {
   resolveListener,
 } from "./listener.ts";
 import { Server } from "./server.ts";
+import { ensureAuthToken } from "./settings-file.ts";
 import { removeServerConfig, writeServerConfig } from "./store.ts";
 
 export function botdepotPlugin(): Plugin {
@@ -22,10 +25,9 @@ export function botdepotPlugin(): Plugin {
   return {
     name: "botdepot:server",
     config(userConfig) {
+      ensureAuthToken(path.join(configDir(), "config.yaml"));
       config = loadConfig();
-      setup = resolveListener(config, {
-        rotate: process.env.BOTDEPOT_ROTATE_CREDENTIALS === "1",
-      });
+      setup = resolveListener(config);
       return {
         server: {
           host: setup.host,

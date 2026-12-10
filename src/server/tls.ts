@@ -1,9 +1,8 @@
-/** Pure-Node self-signed ECDSA P-256 TLS certificate generator and persisted remote credentials. */
+/** Pure-Node self-signed ECDSA P-384 TLS certificate generator, bearer token generator, and connect host detection. */
 import { createHash, generateKeyPairSync, randomBytes, sign, X509Certificate } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { TOKEN_RE } from "../protocol/connect.ts";
 import { configDir } from "../shared/paths.ts";
 import { isWildcardHost, stripHostBrackets } from "./listen.ts";
 
@@ -13,17 +12,12 @@ export interface GeneratedCertificate {
   fingerprint: string;
 }
 
-export interface ServerCredentials extends GeneratedCertificate {
-  token: string;
-}
-
 export interface CustomTlsPaths {
   cert?: string;
   key?: string;
 }
 
-const CERT_VALIDITY_DAYS = 365;
-const RENEW_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+const CERT_VALIDITY_DAYS = 3650;
 
 function encodeDerLength(len: number): Buffer {
   if (len < 0x80) return Buffer.from([len]);
@@ -109,9 +103,9 @@ export function computeCertFingerprint(certPemOrDer: string | Buffer): string {
   return createHash("sha256").update(x509.raw).digest("base64url");
 }
 
-/** Generate a self-signed ECDSA P-256 X.509v3 certificate valid for 365 days using only `node:crypto`. */
+/** Generate a self-signed ECDSA P-384 X.509v3 certificate valid for ten years using only `node:crypto`. */
 export function generateSelfSignedCert(commonName = "botdepot"): GeneratedCertificate {
-  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-384" });
   const spkiDer = publicKey.export({ type: "spki", format: "der" }) as Buffer;
   const keyPem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
 
@@ -119,8 +113,8 @@ export function generateSelfSignedCert(commonName = "botdepot"): GeneratedCertif
   serial[0] &= 0x7f;
   if (serial[0] === 0) serial[0] = 1;
 
-  // ecdsa-with-SHA256 (1.2.840.10045.4.3.2)
-  const sigAlg = derSequence([derOid("1.2.840.10045.4.3.2")]);
+  // ecdsa-with-SHA384 (1.2.840.10045.4.3.3)
+  const sigAlg = derSequence([derOid("1.2.840.10045.4.3.3")]);
 
   // CN=<commonName>
   const name = derSequence([derSet([derSequence([derOid("2.5.4.3"), derUtf8String(commonName)])])]);
@@ -158,7 +152,7 @@ export function generateSelfSignedCert(commonName = "botdepot"): GeneratedCertif
     extensions,
   ]);
 
-  const signature = sign("sha256", tbs, privateKey);
+  const signature = sign("sha384", tbs, privateKey);
   const certDer = derSequence([tbs, sigAlg, derBitString(signature)]);
   const certPem = toPem("CERTIFICATE", certDer);
   const fingerprint = computeCertFingerprint(certPem);
@@ -166,29 +160,15 @@ export function generateSelfSignedCert(commonName = "botdepot"): GeneratedCertif
   return { certPem, keyPem, fingerprint };
 }
 
-function isCertStillValid(certPem: string): boolean {
-  try {
-    const x509 = new X509Certificate(certPem);
-    const expiresAt = Date.parse(x509.validTo);
-    return Number.isFinite(expiresAt) && expiresAt - Date.now() > RENEW_WINDOW_MS;
-  } catch {
-    return false;
-  }
-}
-
 /**
- * Load or generate TLS cert/key and persisted bearer token.
- * Uses user-provisioned `listen.tls.{cert,key}` paths and `auth.token` when configured;
- * otherwise auto-generates and persists an ECDSA P-256 cert under `<configDir>/tls/{cert,key}.pem`
- * (`0600`) and token under `<configDir>/auth.json` (`0600`).
- * Pass `rotate: true` to regenerate auto-generated credentials (never edits `config.yaml`).
+ * Load the TLS cert/key: user-provisioned `listen.tls.{cert,key}` paths when configured, else
+ * `<configDir>/tls/{cert,key}.pem`, generating an ECDSA P-384 pair (`0600`) only when either file
+ * is missing. Throws when existing files cannot be read.
  */
-export function loadOrCreateServerCredentials(opts?: {
+export function loadOrCreateCertificate(opts?: {
   configDir?: string;
   tls?: CustomTlsPaths;
-  token?: string;
-  rotate?: boolean;
-}): ServerCredentials {
+}): GeneratedCertificate {
   const baseDir = configDir(opts?.configDir);
   const tlsDir = path.join(baseDir, "tls");
   const certPath = path.join(tlsDir, "cert.pem");
@@ -202,21 +182,11 @@ export function loadOrCreateServerCredentials(opts?: {
     certPem = readFileSync(opts.tls.cert, "utf8");
     keyPem = readFileSync(opts.tls.key, "utf8");
     fingerprint = computeCertFingerprint(certPem);
-  } else if (!opts?.rotate && existsSync(certPath) && existsSync(keyPath)) {
-    try {
-      const existingCert = readFileSync(certPath, "utf8");
-      const existingKey = readFileSync(keyPath, "utf8");
-      if (isCertStillValid(existingCert) && existingKey.includes("PRIVATE KEY")) {
-        certPem = existingCert;
-        keyPem = existingKey;
-        fingerprint = computeCertFingerprint(existingCert);
-      }
-    } catch {
-      // Regenerate below.
-    }
-  }
-
-  if (!certPem || !keyPem || !fingerprint) {
+  } else if (existsSync(certPath) && existsSync(keyPath)) {
+    certPem = readFileSync(certPath, "utf8");
+    keyPem = readFileSync(keyPath, "utf8");
+    fingerprint = computeCertFingerprint(certPem);
+  } else {
     const generated = generateSelfSignedCert();
     certPem = generated.certPem;
     keyPem = generated.keyPem;
@@ -226,37 +196,7 @@ export function loadOrCreateServerCredentials(opts?: {
     writeFileSync(keyPath, keyPem, { mode: 0o600 });
   }
 
-  const token = loadOrCreateAuthToken(opts);
-  return { certPem, keyPem, fingerprint, token };
-}
-
-/**
- * The bearer token remote agents use: `auth.token` when configured, else the one persisted in
- * `<configDir>/auth.json` (`0600`), generated on first use. `rotate: true` generates a new one.
- */
-export function loadOrCreateAuthToken(opts?: {
-  configDir?: string;
-  token?: string;
-  rotate?: boolean;
-}): string {
-  if (opts?.token) return opts.token;
-  const baseDir = configDir(opts?.configDir);
-  const authPath = path.join(baseDir, "auth.json");
-  if (!opts?.rotate && existsSync(authPath)) {
-    try {
-      const parsed = JSON.parse(readFileSync(authPath, "utf8")) as { token?: unknown };
-      // A token of another form (an earlier base64url one) is replaced.
-      if (typeof parsed.token === "string" && TOKEN_RE.test(parsed.token)) {
-        return parsed.token;
-      }
-    } catch {
-      // Regenerate below.
-    }
-  }
-  const token = generateToken();
-  mkdirSync(baseDir, { recursive: true, mode: 0o700 });
-  writeFileSync(authPath, `${JSON.stringify({ token }, null, 2)}\n`, { mode: 0o600 });
-  return token;
+  return { certPem, keyPem, fingerprint };
 }
 
 /** Return concrete connectable host addresses for a bound remote listen host. */

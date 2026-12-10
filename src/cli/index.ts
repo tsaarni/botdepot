@@ -11,7 +11,7 @@ function printHelp(): void {
       "Usage: botdepot <command> [options]",
       "",
       "Commands:",
-      "  serve [--listen <host[:port]>] [--rotate-credentials] [--config-dir <dir>]",
+      "  serve [--listen <host[:port]>] [--config-dir <dir>]",
       "                                                   Start the server (default 127.0.0.1:5173, plain HTTP)",
       "  attach [--title <title>] [--connect <https://...> --auth <token>.<fp> | --connect <http://...> --auth <token>] [--config-dir <dir>] -- <cmd> [args...]",
       "                                                   Attach an ACP agent from the current directory",

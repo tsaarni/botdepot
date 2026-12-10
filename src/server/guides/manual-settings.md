@@ -21,12 +21,13 @@ The live section of the `manual` guide shows the directories this server uses. F
 
 **Config directory:** `--config-dir <dir>`, else `BOTDEPOT_CONFIG_DIR`, else `$XDG_CONFIG_HOME/botdepot` (default `~/.config/botdepot`).
 
-| File | Contents |
-|---|---|
-| `config.yaml` | Everything on the Settings page. Read at startup, written on save. |
-| `auth.json` | Generated server token, used when `auth.token` is not set. |
-| `tls/cert.pem`, `tls/key.pem` | Generated ECDSA P-256 certificate and key, used for HTTPS when `listen.tls` is not set. |
-| `server.json` | Discovery file: URL, token, and certificate fingerprint. Exists while the server runs. |
+| File | Content | Lifetime |
+|---|---|---|
+| `config.yaml` | Your settings, edited in Settings or by hand, including `auth.token`. | Created on first start, when the server generates `auth.token`. Changed only by you or a Settings save. |
+| `tls/cert.pem`, `tls/key.pem` | Self-signed ECDSA P-384 certificate (valid ten years) and its key. | Created the first time the server starts with HTTPS (`listen.insecure: false`) and no `listen.tls` files. Kept until you delete `tls/`. |
+| `server.json` | URL, token, certificate fingerprint (HTTPS only), and process ID of the running server. Local `attach` and agent tools read it to connect. | Written at every start, removed at stop. A crashed server can leave it behind until the next start. |
+
+`config.yaml` and `tls/` are the only sources; `server.json` is a copy the server makes for local clients. Edit `config.yaml`, never `server.json`.
 
 **State directory:** `BOTDEPOT_STATE_DIR`, else `$XDG_STATE_HOME/botdepot` (default `~/.local/state/botdepot`).
 
@@ -45,13 +46,16 @@ Deleting a session removes `sessions/<id>/`.
 **Finding the server:** `attach` and the `botdepot` tool commands use the first of:
 
 1. `--connect` and `--auth` (or `BOTDEPOT_CONNECT` and `BOTDEPOT_AUTH`), without reading any file.
-2. `server.json` in `--config-dir` (or `BOTDEPOT_CONFIG_DIR`) when set.
-3. `.botdepot/server.json` in the working directory or a parent.
-4. `server.json` in the default config directory.
+2. `server.json` in the config directory (`--config-dir`, `BOTDEPOT_CONFIG_DIR`, or the default).
 
 `attach` passes the server it found to the agent it starts, so the agent's tool commands reach the same server.
 
-**Regenerating credentials:** `serve --rotate-credentials` replaces `auth.json` and the generated certificate. It never edits `config.yaml`.
+**Rotating credentials:** the token and the certificate rotate separately. Restart the server after either:
+
+- **Token:** clear **Auth token** in Settings. The certificate stays.
+- **Certificate:** delete `tls/`. The token stays.
+
+Local clients pick up the change from `server.json`; remote agents need the new attach command from the Start screen.
 
 ## Listener & TLS
 
@@ -67,7 +71,7 @@ BotDepot serves a single listener, configured in priority order:
 
 ## Authentication
 
-The server token is `auth.token` in `config.yaml`, or a generated one in `auth.json`. Clients send it as a bearer token; the web UI has no login (see **Security Model**).
+The server token is `auth.token` in `config.yaml`. Clients send it as a bearer token; the web UI has no login (see **Security Model**).
 
 ## Launching vs. Attaching Agents
 

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { X509Certificate } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -14,8 +14,7 @@ import {
   computeCertFingerprint,
   generateSelfSignedCert,
   generateToken,
-  loadOrCreateAuthToken,
-  loadOrCreateServerCredentials,
+  loadOrCreateCertificate,
 } from "../../../src/server/tls.ts";
 
 class FakeWs extends EventEmitter {
@@ -49,10 +48,12 @@ describe("TLS cert generation and persisted credentials", () => {
     if (tempDir) rmSync(tempDir, { recursive: true, force: true });
   });
 
-  it("generates a valid self-signed ECDSA P-256 X.509v3 certificate and verifies fingerprint", () => {
+  it("generates a valid self-signed ECDSA P-384 X.509v3 certificate and verifies fingerprint", () => {
     const generated = generateSelfSignedCert("botdepot");
     const x509 = new X509Certificate(generated.certPem);
     assert.match(x509.subject, /CN=botdepot/);
+    assert.equal(x509.publicKey.asymmetricKeyDetails?.namedCurve, "secp384r1");
+    assert.ok(x509.verify(x509.publicKey));
     assert.equal(computeCertFingerprint(generated.certPem), generated.fingerprint);
     assert.equal(verifyCertFingerprint(x509.raw, generated.fingerprint), undefined);
 
@@ -61,15 +62,11 @@ describe("TLS cert generation and persisted credentials", () => {
     assert.match(mismatch.message, /fingerprint mismatch/);
   });
 
-  it("persists cert and token across reloads and regenerates when rotate is true", () => {
-    const first = loadOrCreateServerCredentials({ configDir: tempDir });
-    const second = loadOrCreateServerCredentials({ configDir: tempDir });
-    assert.equal(second.fingerprint, first.fingerprint);
-    assert.equal(second.token, first.token);
-
-    const rotated = loadOrCreateServerCredentials({ configDir: tempDir, rotate: true });
-    assert.notEqual(rotated.fingerprint, first.fingerprint);
-    assert.notEqual(rotated.token, first.token);
+  it("keeps the certificate across reloads and generates a new one once tls/ is deleted", () => {
+    const first = loadOrCreateCertificate({ configDir: tempDir });
+    assert.equal(loadOrCreateCertificate({ configDir: tempDir }).fingerprint, first.fingerprint);
+    rmSync(path.join(tempDir, "tls"), { recursive: true });
+    assert.notEqual(loadOrCreateCertificate({ configDir: tempDir }).fingerprint, first.fingerprint);
   });
 
   it("loads user-provisioned listen.tls.{cert,key} and auth.token from config.yaml", () => {
@@ -102,15 +99,9 @@ describe("TLS cert generation and persisted credentials", () => {
       assert.equal(cfg.listen?.tls?.key, keyFile);
       assert.equal(cfg.auth?.token, staticToken);
 
-      const creds = loadOrCreateServerCredentials({
-        configDir: customDir,
-        tls: cfg.listen?.tls,
-        token: cfg.auth?.token,
-        rotate: true,
-      });
+      const creds = loadOrCreateCertificate({ configDir: customDir, tls: cfg.listen?.tls });
       assert.equal(creds.fingerprint, custom.fingerprint);
       assert.equal(creds.certPem, custom.certPem);
-      assert.equal(creds.token, staticToken);
     } finally {
       rmSync(customDir, { recursive: true, force: true });
     }
@@ -119,24 +110,6 @@ describe("TLS cert generation and persisted credentials", () => {
     const tokens = new Set(Array.from({ length: 50 }, () => generateToken()));
     assert.equal(tokens.size, 50);
     for (const token of tokens) assert.match(token, /^[A-Za-z0-9]{43}$/);
-  });
-
-  it("keeps a persisted token and replaces one with other characters", () => {
-    const dir = mkdtempSync(path.join(os.tmpdir(), "botdepot-token-"));
-    try {
-      const first = loadOrCreateAuthToken({ configDir: dir });
-      assert.equal(loadOrCreateAuthToken({ configDir: dir }), first);
-
-      writeFileSync(
-        path.join(dir, "auth.json"),
-        JSON.stringify({ token: "old_base64url-token1234" }),
-      );
-      const replaced = loadOrCreateAuthToken({ configDir: dir });
-      assert.match(replaced, /^[A-Za-z0-9]{43}$/);
-      assert.equal(JSON.parse(readFileSync(path.join(dir, "auth.json"), "utf8")).token, replaced);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
   });
 });
 

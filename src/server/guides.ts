@@ -19,7 +19,7 @@ export interface ManualRuntimeContext {
   agents: string[];
   tls: boolean;
   loopbackOnly: boolean;
-  /** Config directory (`config.yaml`, `auth.json`, `tls/`, `server.json`), `~`-shortened. */
+  /** Config directory (`config.yaml`, `tls/`, `server.json`), `~`-shortened. */
   configDir: string;
   /** State directory (`sessions/`, `agent-preferences.json`), `~`-shortened. */
   stateDir: string;

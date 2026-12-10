@@ -10,6 +10,7 @@ import { z } from "zod";
 import type { AgentSettings, Settings } from "../protocol/rest-api.ts";
 import { resolveAgentCommands } from "./agent-commands.ts";
 import { type AppConfig, appConfigSchema, defaultConfig } from "./config.ts";
+import { generateToken } from "./tls.ts";
 
 /** The `PUT /api/settings` body. */
 const settingsSchema = z.object({
@@ -89,6 +90,19 @@ export function writeSettings(file: string, input: unknown): void {
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, doc.toString(), { mode: 0o600 });
   // The file can hold the auth token.
+  chmodSync(file, 0o600);
+}
+
+/**
+ * Generate `auth.token` into `file` when it has none, keeping the rest of the file. The server
+ * calls it at startup, so the token has one home that the settings page shows.
+ */
+export function ensureAuthToken(file: string): void {
+  const doc = readDocument(file);
+  if (doc.getIn(["auth", "token"])) return;
+  doc.setIn(["auth", "token"], generateToken());
+  mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  writeFileSync(file, doc.toString(), { mode: 0o600 });
   chmodSync(file, 0o600);
 }
 

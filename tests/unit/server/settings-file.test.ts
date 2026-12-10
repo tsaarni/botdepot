@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import type { Settings } from "../../../src/protocol/rest-api.ts";
-import { readSettings, writeSettings } from "../../../src/server/settings-file.ts";
+import { ensureAuthToken, readSettings, writeSettings } from "../../../src/server/settings-file.ts";
 
 describe("settings file", () => {
   let dir: string;
@@ -134,5 +134,16 @@ describe("settings file", () => {
       /listen.insecure/,
     );
     assert.equal(readFileSync(file, "utf8"), before);
+  });
+
+  it("generates auth.token once, keeping the rest of the file", () => {
+    writeFileSync(file, "# my comment\ntools: cli\n");
+    ensureAuthToken(file);
+    const token = readSettings(file).authToken;
+    assert.match(token ?? "", /^[A-Za-z0-9]{43}$/);
+    assert.match(readFileSync(file, "utf8"), /# my comment\ntools: cli\n/);
+    assert.equal(statSync(file).mode & 0o777, 0o600);
+    ensureAuthToken(file);
+    assert.equal(readSettings(file).authToken, token);
   });
 });

@@ -407,7 +407,7 @@ export function SettingsPage() {
               )}
               <SettingsField
                 label="Auth token"
-                description="Used by botdepot attach --connect."
+                description="Used by botdepot attach --connect. Clear it and restart to generate a new one."
                 control={(ids) => (
                   <div {...stylex.props(styles.inputBox)}>
                     <TextInput

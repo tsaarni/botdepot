@@ -41,7 +41,7 @@ When a change affects what connected agents write or submit, update the guide in
 
 ## Security boundaries
 
-- Single listener (`--listen` > `BOTDEPOT_LISTEN` > `config.yaml` `listen.address` > `127.0.0.1:5173`), plain HTTP/WS by default (`listen.insecure: true`) or HTTPS/WSS (`listen.insecure: false`) with configured or auto-generated ECDSA P-256 cert (`0600`). Auth token and `server.json` are persisted `0600`.
+- Single listener (`--listen` > `BOTDEPOT_LISTEN` > `config.yaml` `listen.address` > `127.0.0.1:5173`), plain HTTP/WS by default (`listen.insecure: true`) or HTTPS/WSS (`listen.insecure: false`) with configured or auto-generated ECDSA P-384 cert (`0600`). The auth token (`auth.token` in `config.yaml`, generated on first start) and `server.json` are persisted `0600`.
 - The web UI has no login: anyone who can reach it can prompt agents running as the server's user. Keep the settings page warning and log a warning when plain HTTP serves a non-loopback address.
 - CLI HTTPS connections verify the server's SHA-256 certificate fingerprint before sending `Authorization: Bearer`. Over plain HTTP, the CLI warns when the host is non-loopback.
 - Validate `Host` and `Origin` on `/ws/ui` and browser-facing `/api/*` routes: loopback listeners accept only loopback names (DNS-rebinding protection); network listeners accept any reached hostname with a same-origin `Origin`. Vite's `server.allowedHosts` follows the same rule.

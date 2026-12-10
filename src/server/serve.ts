@@ -3,6 +3,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
+import { configDir } from "../shared/paths.ts";
 import { loadConfig } from "./config.ts";
 import { type ListenAddress, parseListenAddress } from "./listen.ts";
 import {
@@ -13,6 +14,7 @@ import {
   resolveListener,
 } from "./listener.ts";
 import { Server } from "./server.ts";
+import { ensureAuthToken } from "./settings-file.ts";
 import { removeServerConfig, writeServerConfig } from "./store.ts";
 
 const MIME_TYPES: Record<string, string> = {
@@ -38,13 +40,11 @@ export interface ServeArgs {
   /** `--listen <host[:port]>`, over `BOTDEPOT_LISTEN` and `listen.address`. */
   listen?: ListenAddress;
   configDir?: string;
-  rotateCredentials: boolean;
 }
 
 export function parseServeArgs(argv: string[]): ServeArgs {
   let listen: ListenAddress | undefined;
   let configDir: string | undefined;
-  let rotateCredentials = false;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -60,14 +60,12 @@ export function parseServeArgs(argv: string[]): ServeArgs {
       configDir = value;
     } else if (arg.startsWith("--config-dir=")) {
       configDir = arg.slice("--config-dir=".length);
-    } else if (arg === "--rotate-credentials") {
-      rotateCredentials = true;
     } else {
       throw new Error(`Unknown option: ${arg}`);
     }
   }
 
-  return { listen, configDir, rotateCredentials };
+  return { listen, configDir };
 }
 
 function serveStatic(distDir: string, req: IncomingMessage, res: ServerResponse): void {
@@ -126,11 +124,9 @@ export async function runServe(argv: string[]): Promise<void> {
     throw new Error(`Missing built SPA at ${indexHtml}. Run \`pnpm build\` first.`);
   }
 
+  ensureAuthToken(path.join(configDir(), "config.yaml"));
   const config = loadConfig();
-  const setup = resolveListener(config, {
-    override: parsedArgs.listen,
-    rotate: parsedArgs.rotateCredentials,
-  });
+  const setup = resolveListener(config, { override: parsedArgs.listen });
   const backend = new Server(setup.token, config);
   const pid = process.pid;
 
