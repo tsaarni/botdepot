@@ -4,7 +4,7 @@ What the Claude Code ACP adapter supports, for BotDepot as an ACP client. Launch
 
 - Read: github.com/agentclientprotocol/claude-agent-acp at `e28b50d` (2026-11-27), package 0.113.0, built on `@anthropic-ai/claude-agent-sdk` 0.3.331 and `@agentclientprotocol/sdk` 2.12.0. Paths such as `v1/acp-agent.ts:1909` are relative to the repo's `src/`.
 - BotDepot speaks ACP protocol 1, so it gets the v1 agent (`src/v1/`), which this file describes; section 0 notes how v2 differs.
-- Static code read on 2026-11-29; nothing was run. "CONFIRMED" means read in code, "INFERRED" means reasoned from code.
+- Static code read on 2026-11-29; rows marked "Live" or "Probed" and section 7 were run. "CONFIRMED" means read in code, "INFERRED" means reasoned from code.
 
 ## Summary for BotDepot
 
@@ -25,6 +25,8 @@ What the Claude Code ACP adapter supports, for BotDepot as an ACP client. Launch
 | Permissions | `allow_once`, `allow_always` (when safe), `reject_once`; never `reject_always` |
 | System prompt | `sessionCapabilities.systemPrompt` with `override`; `systemPrompt {mode, content}` on new, load, resume, and fork, taken from each request and not stored (BotDepot sends `append`) |
 | MCP | stdio, http, sse, and `acp` (servers the client serves over ACP through `mcp/message`) |
+| Sub-agents | Live: only the sub-agent's tool calls reach the client, tagged `_meta.claudeCode.parentToolUseId`; its text and thoughts do not. See [Live: sub-agents and hooks](#7-live-sub-agents-and-hooks) |
+| Hooks | Live: Claude Code runs the project's `.claude/settings.json` hooks itself without a client opt-in; a `PreToolUse` deny arrives as a failed tool call |
 
 ## 0. Version routing (`serve.ts`)
 - `CLAUDE_AGENT_ACP_PROTOCOL` = auto|v1|v2 (default auto). In auto, `v2.agentProtocolRouter()` gives v2 to clients asking for protocol >= 2, v1 to everyone else (serve.ts: "a client that requests version 2 or later gets ACP v2, and every other client gets ACP v1"). C
@@ -124,3 +126,19 @@ Confirmed in code:
 - **Images / resources in prompts**: `image` blocks -> Claude image blocks (base64; URI-only images handled), `resource_link` -> `[@name](uri)` text, `resource` embedded text -> `<context ref=uri>` block, blob resources via blob-resources.ts. `/mcp:` rewriting only on first text block.
 - **Auth**: `authenticate(methodId)` only supports `gateway`/`gateway-bedrock` (validated payload, sets provider override); any other method -> -32602. Terminal login is client-run via advertised `auth.terminal` args. `logout`, `auth/status` request, `auth/status_update` + `_auth/status_update` pushes (identity probe via CLI, first push after initialize response). Missing login -> `RequestError.authRequired` on prompt/new (client re-runs auth). `providers/list|set|disable` = client-managed LLM routing (process-scoped; recreates live queries between turns). `--hide-claude-auth` guard.
 - **Errors**: -32602 invalid params (bad cwd, systemPrompt, config option, audio block, child session, unknown cursor); -32002 session not found; auth required; internal error "The Claude Agent session has ended"; startup refused if Claude Code skipped an invalid settings file (HEAD commit). `session/prompt` for a session unknown to this connection -> sessionNotFound (must load/resume first).
+
+## 7. Live: sub-agents and hooks
+
+Observed live on 2026-12-10 (package 0.117.0, mode `default`) with a plain ACP client in a scratch git repo. Project hooks in `.claude/settings.json`: `SessionStart`, `SubagentStart`, `SubagentStop`, and `PreToolUse` with matcher `*`, which returned `permissionDecision:"deny"` when the tool input contained "blocked". One prompt wrote two files and ran `ls`; a second started a sub-agent to read a file.
+
+Sub-agents:
+- The `Agent` call is a `tool_call` (kind `think`, title "Task") that completed at once with "Async agent launched successfully" in `rawOutput` and `content`: Claude Code ran the sub-agent in the background.
+- The sub-agent's `Read` arrived on the parent session as `tool_call`/`tool_call_update` with `_meta.claudeCode.parentToolUseId` set to the `Agent` call's id.
+- No `agent_message_chunk` or `agent_thought_chunk` from the sub-agent reached the client, and no chunk carried `_meta`. The parent relayed the report in its own text, within the same `session/prompt`.
+- BotDepot needs no Claude extension for this: the sub-agent's tool calls show among the parent turn's steps.
+
+Hooks:
+- Claude Code ran the hooks itself. The client sends no opt-in, and no hook request reaches the client.
+- `SessionStart` ran once. `PreToolUse` ran for every call, including `Agent` and the sub-agent's `Read`. `SubagentStart` and `SubagentStop` ran with `agent_id` and `agent_type`, and the sub-agent's `PreToolUse` carried the same `agent_id`.
+- The denied call arrives as `tool_call_update {status:"failed", rawOutput:"PreToolUse:Write hook error: <reason>"}`, with the same text in `content`. No permission request is sent for it.
+- Calls the hook did not decide followed the session mode: the first `Write` asked through `session/request_permission`, and `ls` ran without asking.

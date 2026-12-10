@@ -23,6 +23,8 @@ What Google Antigravity CLI's ACP server supports, for BotDepot as an ACP client
 | Permissions | `allow` (`allow_once`) and `deny` (`reject_once`) only |
 | MCP | stdio only (no `mcpCapabilities`) |
 | System prompt | `_meta.antigravity.systemPrompt.append` on `session/new` |
+| Sub-agents | Live: only an `invoke_subagent` tool call, which completes at once. The sub-agent runs in the background and none of its text or tool calls reach the client; the parent relays its report. See [Sub-agents](#sub-agents) |
+| Hooks | Live: agy runs user and workspace `hooks.json` hooks itself without a client opt-in; a `PreToolUse` deny arrives as a failed tool call. See [Hooks](#hooks) |
 
 ## Live findings
 
@@ -77,6 +79,25 @@ Prompt A ("write 1 to 40") was sent, then prompt B ("also write banana") 2.5 s l
 - No update marks the injection, and the injected prompt is not echoed. On `session/load` it is replayed as its own `user_message_chunk`.
 - `_session/steering` and `session/steer` return `-32601 Method not found`.
 - [C] A prompt sent while a permission or question is waiting is refused: "the running prompt is waiting for a permission or question answer; answer it or send session/cancel, then send this prompt again".
+
+### Sub-agents
+
+Observed live on 2026-12-10 (`agy` 1.5.27), prompted to start a sub-agent that reads a file:
+
+- The parent sends one `tool_call` `invoke_subagent` (`kind:"other"`, title "Run invoke_subagent", `rawInput {Prompt, Role, TypeName:"research"}`), and its `tool_call_update` goes to `completed` at once, with no `rawOutput` or `content`.
+- The sub-agent runs in the background. None of its text, thoughts or tool calls reach the client: every update is on the parent `sessionId`, and no other method arrives.
+- When the sub-agent finishes, the parent continues within the same `session/prompt` and relays the report in its own `agent_message_chunk`s.
+
+### Hooks
+
+Observed live on 2026-12-10 (`agy` 1.5.27), with workspace hooks in `<cwd>/.agents/hooks.json` (`SessionStart`, and `PreToolUse` with matcher `*` printing `{"decision":"deny"}` when the tool arguments contain "blocked"). The `hooks.json` format and payloads are documented in the binary ("Lifecycle Hooks") [C].
+
+- agy runs the hooks itself under `acp`. The client sends no opt-in, and no hook request reaches the client.
+- `SessionStart` ran twice per ACP session, with the same `conversationId`.
+- The denied call arrives as `tool_call_update {status:"failed", rawOutput:"tool call denied by pre-tool hook: <reason>"}`, with the same text in `content`. No permission request is sent for it.
+- A `PreToolUse` hook that prints `{}` denies the call too, with an empty reason. Hooks must print `{"decision":"allow"}` to let a call through.
+- `allow` does not skip the client's permission request. For an allowed call that asks permission, `PreToolUse` ran twice, around `session/request_permission`.
+- Every payload carries `lastUserInput`, so a hook that matches on the whole payload also matches words in the user's prompt.
 
 ### Cancel
 
@@ -172,7 +193,7 @@ Permission resolution: resolveToolPermission, autoApprovesWrite, settingsProvide
 clientCapabilities effects: terminal -> ClientAuthCapabilities.SupportsTerminal (auth method `terminal-login` shown only to terminal-capable clients); elicitation.form -> elicitation/create. No evidence of fs/readTextFile client calls (agent uses own FS) or session.cursors/plan; `callClient` generic exists.
 
 ### Subagents
-Child streams: session.childStream, WatchChild, sendChildStepUpdatesForGen, watchKnownSubagents, CancelSubagent. Child steps are surfaced as tool calls/updates under the parent session; turn stays open until non-daemon background tasks/subagents finish (1.5.15). /swarm preview (message board) and /teamwork exist as slash commands (changelog 1.5.5: swarms).
+Child streams: session.childStream, WatchChild, sendChildStepUpdatesForGen, watchKnownSubagents, CancelSubagent. Child steps are surfaced as tool calls/updates under the parent session (not seen live: see [Sub-agents](#sub-agents) under Live findings); turn stays open until non-daemon background tasks/subagents finish (1.5.15). /swarm preview (message board) and /teamwork exist as slash commands (changelog 1.5.5: swarms).
 
 ### Auth
 Methods (literals): `oauth-business`, `gemini-api-key` (GOOGLE_API_KEY/GEMINI_API_KEY; "Gemini API key"), `agent-platform` (Vertex), `terminal-login`, gateway ("AI API Gateway", `_meta.gateway`), consumer OAuth. `agy acp --login` for headless Google sign-in. Errors: "Authentication required", "Unsupported authentication method %q; this agent supports %q". Logout handler exists. Failed turns report specific error (1.5.9).

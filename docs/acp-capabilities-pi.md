@@ -4,7 +4,7 @@ What the Pi ACP adapter supports, for BotDepot as an ACP client. Launch: `botdep
 
 - Read: `@openma/pi-acp@0.1.9` (github.com/openma-ai/pi-acp), source recovered from the npm tarball's source maps. Paths such as `acp/agent.ts:356` are relative to the package's `src/`.
 - Pi itself: `@earendil-works/pi-coding-agent` 1.7.0 (peer range `>=1.3.0 <2`), runs in-process through Pi's SDK (`createAgentSessionRuntime`, `SessionManager`); it does not spawn `pi --mode rpc`.
-- Static code read on 2026-11-29; nothing was run. "CONFIRMED" means read in code, "INFERRED" means reasoned from code.
+- Static code read on 2026-11-29; section 7 was run live. "CONFIRMED" means read in code, "INFERRED" means reasoned from code.
 - The other Pi adapter, `pi-acp` (github.com/svkozak/pi-acp, spawns `pi --mode rpc`), supports only `session/list`, `session/load` (text-only replay), and `session/delete`. Prefer `@openma/pi-acp`.
 
 ## Summary for BotDepot
@@ -23,6 +23,8 @@ What the Pi ACP adapter supports, for BotDepot as an ACP client. Launch: `botdep
 | Permissions | None for tools; Pi has no approval step |
 | Modes, plans | No `modes`, no `plan` updates |
 | MCP | stdio and http; tools are deferred behind `tool_search` |
+| Sub-agents | None built in; only through an extension tool. Live with Pi's example `subagent` extension: one tool call whose `content` streams the sub-agent's progress, with the report in `rawOutput`. See [Live: sub-agents and hooks](#7-live-sub-agents-and-hooks) |
+| Hooks | No hooks file; extensions subscribe to events. A `tool_call` handler returning `{block:true, reason}` arrives as a failed tool call |
 
 ## 1. initialize (acp/agent.ts:322-389)
 Response (CONFIRMED):
@@ -160,6 +162,24 @@ INFERRED / unknowns:
 - Errors map: `invalidParams` -32602 (unknown session, bad cwd/params, unknown config, model switch mid-turn), `internalError` -32603, `authRequired` -32000, methodNotFound for unknown ext.
 - Misc: startup banner message on new session; session titles from pi names; `delegation` and cwd trust (`.pi/` project resources need `_pi/trust_project`, a stored decision, or `--trust-projects`) - untrusted projects emit a diagnostic warning in `_meta.pi.diagnostics`.
 
+## 7. Live: sub-agents and hooks
+
+Observed live on 2026-12-10 (`@openma/pi-acp` 0.1.9, Pi 1.9.0) with a plain ACP client in a scratch git repo.
+
+Pi has no sub-agents or hooks of its own (Pi's README: it "skips features like sub-agents"). Both come from extensions. The probe used two project-local extensions in `.pi/extensions/`, loaded after `_pi/trust_project {remember:false}`:
+- A hook extension: `pi.on("session_start")` logged, and `pi.on("tool_call")` returned `{block:true, reason}` when the tool input contained "blocked".
+- A copy of Pi's example `examples/extensions/subagent`, with a project agent `reader` in `.pi/agents/reader.md`.
+
+Hooks:
+- `session_start` ran once, with `reason:"reload"`: trusting the project reloads the extensions after the session started.
+- `tool_call` ran before every tool call. The blocked `write` arrives as `tool_call_update {status:"failed", rawOutput:{content:[{type:"text", text:"<reason>"}]}}`, with the reason in `content`. Pi sends no permission request; the model was told and carried on.
+
+Sub-agents:
+- The example spawns a separate `pi --mode json -p --no-session` process for each sub-agent. Unchanged, it fails under the adapter: it re-runs `process.argv[1]`, which is the adapter script, and that rejects `--mode` ("Subagent exited with code 2"). The probe patched it to always run `pi`.
+- The parent sends one `tool_call` "subagent" with `_meta.pi.extension` set to the extension's path. Its `tool_call_update`s stream the sub-agent's progress as replacement text in `content` ("(running...)", then the report), and the completing update has the report in `rawOutput.content` and the full child transcript in `rawOutput.details.results[].messages`.
+- None of the sub-agent's own tool calls, thoughts or message chunks reach the client: they stay inside the child process. The parent relays the report in its own text.
+- The child `pi` process did not load the project's hook extension: `remember:false` trusts the project only in the adapter's process [I].
+
 ## Gaps / not verified
-- Runtime behaviour (nothing was executed). Exact SDK 1.4 wire naming of `session/fork` (code uses `unstable_forkSession`) and of capabilities like `auth.logout` in the SDK schema not checked.
+- Runtime behaviour, except sub-agents and hooks (section 7). Exact SDK 1.4 wire naming of `session/fork` (code uses `unstable_forkSession`) and of capabilities like `auth.logout` in the SDK schema not checked.
 - Pi version actually installed by users can be anywhere in >=1.3.0 <2; steering code read against 1.7.0.
