@@ -1,7 +1,11 @@
 /** Unit tests for file link href and line-range parsing. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { parseFileLinkHref, parseLineRange } from "../../../src/web/file-links.ts";
+import {
+  parseFileLinkHref,
+  parseLineRange,
+  resolveLinkFromFile,
+} from "../../../src/web/file-links.ts";
 
 describe("parseFileLinkHref", () => {
   it("parses file:// URLs with line ranges", () => {
@@ -43,5 +47,22 @@ describe("parseLineRange", () => {
     assert.deepEqual(parseLineRange("L42"), { startLine: 42, endLine: 42 });
     assert.deepEqual(parseLineRange(7), { startLine: 7, endLine: 7 });
     assert.deepEqual(parseLineRange(undefined), {});
+  });
+});
+
+describe("resolveLinkFromFile", () => {
+  it("resolves relative links from the linking file's directory", () => {
+    const from = "/home/me/app/docs/guide.md";
+    assert.deepEqual(resolveLinkFromFile({ path: "notes.txt", startLine: 3 }, from), {
+      path: "/home/me/app/docs/notes.txt",
+      startLine: 3,
+    });
+    assert.equal(resolveLinkFromFile({ path: "./a.md" }, from).path, "/home/me/app/docs/a.md");
+    assert.equal(
+      resolveLinkFromFile({ path: "../README.md" }, from).path,
+      "/home/me/app/docs/../README.md",
+    );
+    assert.equal(resolveLinkFromFile({ path: "/etc/hosts" }, from).path, "/etc/hosts");
+    assert.equal(resolveLinkFromFile({ path: "~/x.md" }, from).path, "~/x.md");
   });
 });

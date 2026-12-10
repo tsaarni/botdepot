@@ -1,6 +1,6 @@
 /** Shared server-side Shiki highlighter (dual-theme structured tokens) and unified diff builder. */
 import path from "node:path";
-import { structuredPatch } from "diff";
+import { parsePatch, structuredPatch } from "diff";
 import {
   type BundledLanguage,
   bundledLanguages,
@@ -298,54 +298,11 @@ export async function computeHighlightedDiff(
     if (newStr.length > 0) newTokens = extractShikiLines(newStr, highlighter, lang);
   }
 
-  let additions = 0;
-  let deletions = 0;
-
-  const hunks: DiffHunk[] = patch.hunks.map((h) => {
-    let oldLine = h.oldStart;
-    let newLine = h.newStart;
-    const lines: DiffLine[] = [];
-
-    for (const raw of h.lines) {
-      if (raw.startsWith("\\")) continue; // "\ No newline at end of file"
-      const prefix = raw[0];
-      const text = raw.slice(1);
-      if (prefix === "+") {
-        additions += 1;
-        lines.push({
-          type: "add",
-          newLine,
-          tokens: newTokens?.[newLine - 1] ?? plainTokens(text),
-        });
-        newLine += 1;
-      } else if (prefix === "-") {
-        deletions += 1;
-        lines.push({
-          type: "remove",
-          oldLine,
-          tokens: oldTokens?.[oldLine - 1] ?? plainTokens(text),
-        });
-        oldLine += 1;
-      } else {
-        lines.push({
-          type: "context",
-          oldLine,
-          newLine,
-          tokens: newTokens?.[newLine - 1] ?? oldTokens?.[oldLine - 1] ?? plainTokens(text),
-        });
-        oldLine += 1;
-        newLine += 1;
-      }
-    }
-
-    return {
-      oldStart: h.oldStart,
-      oldLines: h.oldLines,
-      newStart: h.newStart,
-      newLines: h.newLines,
-      lines,
-    };
-  });
+  const { hunks, additions, deletions } = buildDiffHunks(
+    patch.hunks,
+    (line) => oldTokens?.[line - 1],
+    (line) => newTokens?.[line - 1],
+  );
 
   return {
     path: filePath,
@@ -355,4 +312,118 @@ export async function computeHighlightedDiff(
     hunks,
     isNewFile,
   };
+}
+
+interface PatchHunk {
+  oldStart: number;
+  oldLines: number;
+  newStart: number;
+  newLines: number;
+  lines: string[];
+}
+
+/** Turn unified-diff hunks into `DiffHunk`s, taking each line's tokens by its old or new line number. */
+function buildDiffHunks(
+  patchHunks: PatchHunk[],
+  oldTokensAt: (line: number) => HighlightToken[] | undefined,
+  newTokensAt: (line: number) => HighlightToken[] | undefined,
+): { hunks: DiffHunk[]; additions: number; deletions: number } {
+  let additions = 0;
+  let deletions = 0;
+  const hunks = patchHunks.map((h) => {
+    let oldLine = h.oldStart;
+    let newLine = h.newStart;
+    const lines: DiffLine[] = [];
+    for (const raw of h.lines) {
+      if (raw.startsWith("\\")) continue; // "\ No newline at end of file"
+      const prefix = raw[0];
+      const text = raw.slice(1);
+      if (prefix === "+") {
+        additions += 1;
+        lines.push({ type: "add", newLine, tokens: newTokensAt(newLine) ?? plainTokens(text) });
+        newLine += 1;
+      } else if (prefix === "-") {
+        deletions += 1;
+        lines.push({ type: "remove", oldLine, tokens: oldTokensAt(oldLine) ?? plainTokens(text) });
+        oldLine += 1;
+      } else {
+        lines.push({
+          type: "context",
+          oldLine,
+          newLine,
+          tokens: newTokensAt(newLine) ?? oldTokensAt(oldLine) ?? plainTokens(text),
+        });
+        oldLine += 1;
+        newLine += 1;
+      }
+    }
+    return {
+      oldStart: h.oldStart,
+      oldLines: h.oldLines,
+      newStart: h.newStart,
+      newLines: h.newLines,
+      lines,
+    };
+  });
+  return { hunks, additions, deletions };
+}
+
+/** A patch file name without git's `a/` or `b/` prefix; `undefined` for `/dev/null`. */
+function patchFileName(name: string | undefined): string | undefined {
+  if (!name || name === "/dev/null") return undefined;
+  return name.replace(/^[ab]\//, "");
+}
+
+/**
+ * Parse a unified diff or git patch into one highlighted diff per changed file. Each side's lines
+ * are highlighted hunk by hunk, since the rest of the file is unknown. Returns an empty list
+ * when the text holds no hunks.
+ */
+export async function highlightPatch(text: string): Promise<HighlightedDiffResponse[]> {
+  let parsed: ReturnType<typeof parsePatch>;
+  try {
+    parsed = parsePatch(text.replace(/\r\n/g, "\n"));
+  } catch {
+    return [];
+  }
+  const canHighlight = text.length <= MAX_HIGHLIGHT_BYTES;
+  const highlighter = canHighlight ? await getHighlighter() : null;
+  const files: HighlightedDiffResponse[] = [];
+  for (const file of parsed) {
+    if (file.hunks.length === 0) continue;
+    const filePath = patchFileName(file.newFileName) ?? patchFileName(file.oldFileName) ?? "patch";
+    const lang = await ensureLanguage(detectLanguage(filePath));
+    const oldTokens = new Map<number, HighlightToken[]>();
+    const newTokens = new Map<number, HighlightToken[]>();
+    if (highlighter && lang !== "text") {
+      for (const h of file.hunks) {
+        const oldSide: string[] = [];
+        const newSide: string[] = [];
+        for (const raw of h.lines) {
+          if (raw[0] === "-" || raw[0] === " ") oldSide.push(raw.slice(1));
+          if (raw[0] === "+" || raw[0] === " ") newSide.push(raw.slice(1));
+        }
+        extractShikiLines(oldSide.join("\n"), highlighter, lang).forEach((tokens, i) => {
+          oldTokens.set(h.oldStart + i, tokens);
+        });
+        extractShikiLines(newSide.join("\n"), highlighter, lang).forEach((tokens, i) => {
+          newTokens.set(h.newStart + i, tokens);
+        });
+      }
+    }
+    const { hunks, additions, deletions } = buildDiffHunks(
+      file.hunks,
+      (line) => oldTokens.get(line),
+      (line) => newTokens.get(line),
+    );
+    files.push({
+      path: filePath,
+      language: lang,
+      additions,
+      deletions,
+      hunks,
+      isNewFile: file.oldFileName === "/dev/null",
+    });
+  }
+  return files;
 }

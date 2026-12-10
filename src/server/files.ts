@@ -2,7 +2,8 @@
 import path from "node:path";
 import type { FileViewResponse } from "../protocol/rest-api.ts";
 import { MAX_HOST_FILE_BYTES } from "../shared/host-fs.ts";
-import { detectLanguage, highlightCodeLines } from "./highlight.ts";
+import { delimitedToMarkdown } from "./delimited-table.ts";
+import { detectLanguage, highlightCodeLines, highlightPatch } from "./highlight.ts";
 import type { SessionFileProvider } from "./host-rpc.ts";
 import { compilePlainMarkdownBlocks } from "./mdx.ts";
 
@@ -31,6 +32,8 @@ const MEDIA_MIME: Record<string, string> = {
 };
 
 const MARKDOWN_EXTS = new Set([".md", ".mdx", ".markdown"]);
+const TABLE_DELIMITERS: Record<string, string> = { ".csv": ",", ".tsv": "\t" };
+const PATCH_EXTS = new Set([".diff", ".patch"]);
 const HTML_EXTS = new Set([".html", ".htm"]);
 
 /**
@@ -156,18 +159,39 @@ export async function loadSessionFileView(
     };
   }
 
-  const text = buf.toString("utf8");
-  const isExcerpt = query.startLine !== undefined || query.endLine !== undefined;
+  return textFileView(
+    readRes.resolvedPath,
+    readRes.displayPath,
+    buf.toString("utf8"),
+    rawUrl,
+    query,
+  );
+}
 
-  if (!isExcerpt && MARKDOWN_EXTS.has(ext)) {
+/**
+ * The view of a text file, picked by extension for the whole file: Markdown, CSV/TSV as a table,
+ * a patch as diffs, and HTML (when `rawUrl` can show it inline); else highlighted code.
+ */
+async function textFileView(
+  filePath: string,
+  displayPath: string,
+  text: string,
+  rawUrl: string | undefined,
+  query: Omit<FileViewQuery, "path">,
+): Promise<FileViewResponse> {
+  const ext = path.extname(filePath).toLowerCase();
+  const isExcerpt = query.startLine !== undefined || query.endLine !== undefined;
+  const delimiter = TABLE_DELIMITERS[ext];
+
+  if (!isExcerpt && delimiter) {
     const [highlighted, compiledBlocks] = await Promise.all([
-      highlightCodeLines(text, detectLanguage(readRes.resolvedPath)),
-      compilePlainMarkdownBlocks(text),
+      highlightCodeLines(text, detectLanguage(filePath)),
+      compilePlainMarkdownBlocks(delimitedToMarkdown(text, delimiter)),
     ]);
     return {
       kind: "markdown",
-      path: readRes.resolvedPath,
-      displayPath: readRes.displayPath,
+      path: filePath,
+      displayPath,
       totalLines: highlighted.totalLines,
       truncated: highlighted.truncated,
       lines: highlighted.lines,
@@ -175,12 +199,46 @@ export async function loadSessionFileView(
     };
   }
 
-  if (!isExcerpt && HTML_EXTS.has(ext)) {
-    const highlighted = await highlightCodeLines(text, detectLanguage(readRes.resolvedPath));
+  if (!isExcerpt && PATCH_EXTS.has(ext)) {
+    const [highlighted, files] = await Promise.all([
+      highlightCodeLines(text, detectLanguage(filePath)),
+      highlightPatch(text),
+    ]);
+    if (files.length > 0) {
+      return {
+        kind: "patch",
+        path: filePath,
+        displayPath,
+        totalLines: highlighted.totalLines,
+        truncated: highlighted.truncated,
+        lines: highlighted.lines,
+        files,
+      };
+    }
+  }
+
+  if (!isExcerpt && MARKDOWN_EXTS.has(ext)) {
+    const [highlighted, compiledBlocks] = await Promise.all([
+      highlightCodeLines(text, detectLanguage(filePath)),
+      compilePlainMarkdownBlocks(text),
+    ]);
+    return {
+      kind: "markdown",
+      path: filePath,
+      displayPath: displayPath,
+      totalLines: highlighted.totalLines,
+      truncated: highlighted.truncated,
+      lines: highlighted.lines,
+      compiledBlocks,
+    };
+  }
+
+  if (!isExcerpt && rawUrl && HTML_EXTS.has(ext)) {
+    const highlighted = await highlightCodeLines(text, detectLanguage(filePath));
     return {
       kind: "html",
-      path: readRes.resolvedPath,
-      displayPath: readRes.displayPath,
+      path: filePath,
+      displayPath: displayPath,
       totalLines: highlighted.totalLines,
       truncated: highlighted.truncated,
       lines: highlighted.lines,
@@ -188,15 +246,15 @@ export async function loadSessionFileView(
     };
   }
 
-  const highlighted = await highlightCodeLines(text, detectLanguage(readRes.resolvedPath), {
+  const highlighted = await highlightCodeLines(text, detectLanguage(filePath), {
     startLine: query.startLine,
     endLine: query.endLine,
   });
 
   return {
     kind: "code",
-    path: readRes.resolvedPath,
-    displayPath: readRes.displayPath,
+    path: filePath,
+    displayPath: displayPath,
     language: highlighted.language,
     totalLines: highlighted.totalLines,
     startLine: highlighted.startLine,
@@ -205,6 +263,31 @@ export async function loadSessionFileView(
     lines: highlighted.lines,
     raw: highlighted.sliceText,
   };
+}
+
+/**
+ * The view of a file artifact's stored copy, under its file name: a text view, or `binary` with
+ * `rawUrl` (the artifact's data URL) for binary or oversized data.
+ */
+export function loadArtifactFileView(
+  fileName: string,
+  data: Uint8Array,
+  rawUrl: string,
+  query: Omit<FileViewQuery, "path">,
+): Promise<FileViewResponse> {
+  const buf = toBuffer(data);
+  if (buf.length > MAX_TEXT_READ_BYTES || isProbablyBinary(buf)) {
+    return Promise.resolve({
+      kind: "binary",
+      path: fileName,
+      displayPath: fileName,
+      mimeType: "application/octet-stream",
+      size: buf.length,
+      rawUrl,
+    });
+  }
+  // A generic file artifact downloads from `rawUrl`, so HTML shows as source here.
+  return textFileView(fileName, fileName, buf.toString("utf8"), undefined, query);
 }
 
 export interface RawFilePayload {

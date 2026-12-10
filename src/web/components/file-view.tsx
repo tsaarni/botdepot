@@ -1,4 +1,4 @@
-/** Multi-kind host file renderer: source, Markdown and HTML preview, image, PDF, media, directory, and binary. */
+/** Multi-kind file renderer: source, Markdown, table, patch, and HTML preview, image, PDF, media, directory, and binary. */
 import * as stylex from "@stylexjs/stylex";
 import { memo } from "react";
 import type { FileViewResponse } from "../../protocol/rest-api.ts";
@@ -8,13 +8,14 @@ import type { FileTarget } from "../file-links.ts";
 import { PlainMarkdownBlocks } from "../mdx-renderer.tsx";
 import { focus } from "../style/focus.ts";
 import { fontSize, lineHeight, radius, sizes, space, theme } from "../style/theme.stylex.ts";
+import { DiffCard } from "./diff-view.tsx";
 import { SourceView } from "./source-view.tsx";
 
 export interface FileViewProps {
   view: FileViewResponse;
   highlightStart?: number;
   highlightEnd?: number;
-  /** Preview or source for kinds that have both (`markdown`, `html`). */
+  /** Preview or source for kinds that have both (`markdown`, `patch`, `html`). */
   mode?: "preview" | "source";
   onOpenFile?: (target: FileTarget) => void;
 }
@@ -54,6 +55,33 @@ export const FileView = memo(function FileView({
       return mode === "preview" ? (
         <div {...stylex.props(styles.markdownPreview)}>
           <PlainMarkdownBlocks blocks={view.compiledBlocks} />
+        </div>
+      ) : (
+        <SourceView
+          lines={view.lines}
+          highlightStart={highlightStart}
+          highlightEnd={highlightEnd}
+          autoScrollToHighlight
+        />
+      );
+
+    case "patch":
+      return mode === "preview" ? (
+        <div {...stylex.props(styles.patchList)}>
+          {view.files.map((diff, index) => (
+            <DiffCard
+              // A patch may change one path in several sections.
+              // biome-ignore lint/suspicious/noArrayIndexKey: the list is fixed for this view
+              key={`${diff.path}:${index}`}
+              path={diff.path}
+              diff={diff}
+              onOpen={
+                onOpenFile
+                  ? () => onOpenFile({ path: diff.path, startLine: diff.hunks[0]?.newStart })
+                  : undefined
+              }
+            />
+          ))}
         </div>
       ) : (
         <SourceView
@@ -148,6 +176,13 @@ export const FileView = memo(function FileView({
 });
 
 const styles = stylex.create({
+  patchList: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space.md,
+    paddingBlock: space.md,
+    paddingInline: space.md,
+  },
   truncationBanner: {
     paddingBlock: space.xs,
     paddingInline: space.md,

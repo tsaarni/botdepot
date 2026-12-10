@@ -4,7 +4,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
-import { loadSessionFileView, loadSessionRawFile } from "../../../src/server/files.ts";
+import {
+  loadArtifactFileView,
+  loadSessionFileView,
+  loadSessionRawFile,
+} from "../../../src/server/files.ts";
 import { computeHighlightedDiff, highlightCodeLines } from "../../../src/server/highlight.ts";
 import type { SessionFileProvider } from "../../../src/server/host-rpc.ts";
 import { compileBlock } from "../../../src/server/mdx.ts";
@@ -159,6 +163,30 @@ describe("host-fs RPC", () => {
     const rawHtml = await loadSessionRawFile(provider, "page.html");
     assert.equal(rawHtml.inlineAllowed, true);
     assert.equal(rawHtml.mimeType, "text/html");
+  });
+});
+
+describe("loadArtifactFileView", () => {
+  const view = (name: string, text: string) =>
+    loadArtifactFileView(name, Buffer.from(text), "/data", {});
+
+  it("previews CSV as a table, patches as per-file diffs, and HTML as source", async () => {
+    const csv = await view("t.csv", 'a,b\n1,"x, y"\n');
+    assert.equal(csv.kind, "markdown");
+    assert.match(csv.compiledBlocks[0]?.code ?? "", /_components\.table/);
+
+    const patch = await view(
+      "fix.patch",
+      "diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1,2 +1,2 @@\n-const a = 1;\n+const a = 2;\n const b = 3;\n",
+    );
+    assert.equal(patch.kind, "patch");
+    assert.equal(patch.files[0]?.path, "src/a.ts");
+    assert.equal(patch.files[0]?.additions, 1);
+    assert.ok(patch.files[0]?.hunks[0]?.lines.some((l) => l.tokens.some((t) => t.dark)));
+
+    assert.equal((await view("not-a.diff", "just text\n")).kind, "code");
+    assert.equal((await view("page.html", "<div>hi</div>")).kind, "code");
+    assert.equal((await view("blob.bin", "\0\0\0")).kind, "binary");
   });
 });
 

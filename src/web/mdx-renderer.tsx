@@ -8,6 +8,7 @@ import {
   createContext,
   createElement,
   isValidElement,
+  type MouseEvent,
   memo,
   type ReactNode,
   useContext,
@@ -34,7 +35,11 @@ import { SourceView } from "./components/source-view.tsx";
 import { AppIcon } from "./controls/app-icon.tsx";
 import { IconAction } from "./controls/icon-action.tsx";
 import { DiagramFigure, Step } from "./diagram/diagram.tsx";
-import { parseFileLinkHref, useFileViewer } from "./file-viewer-context.tsx";
+import {
+  type FileViewerContextValue,
+  parseFileLinkHref,
+  useFileViewer,
+} from "./file-viewer-context.tsx";
 import { Blockquote } from "./prose/blockquote.tsx";
 import { Breakout } from "./prose/breakout.tsx";
 import type { Breakout as FlowBreakout } from "./prose/flow.tsx";
@@ -168,7 +173,8 @@ const FILE_CARD_ICONS: Partial<Record<ArtifactEntry["kind"], "page" | "globe" | 
 
 /**
  * A file artifact's stored copy: inline for images and media, a card for PDFs, HTML pages, and
- * other files. An HTML page opens in its own tab, away from BotDepot's styles.
+ * other files. An HTML page opens in its own tab, away from BotDepot's styles; other files open
+ * in the file side panel.
  */
 function FileArtifact({ entry, caption }: { entry: ArtifactEntry; caption?: string }) {
   const viewer = useFileViewer();
@@ -217,13 +223,12 @@ function FileArtifact({ entry, caption }: { entry: ArtifactEntry; caption?: stri
       href={url}
       target="_blank"
       rel="noreferrer"
+      onClick={openInPanel(viewer, entry)}
       {...stylex.props(styles.artifactBlock, styles.fileCard)}
     >
       <AppIcon name={FILE_CARD_ICONS[entry.kind] ?? "file"} size={16} />
       <span {...stylex.props(styles.fileCardName)}>{label ?? entry.file.name}</span>
-      <span {...stylex.props(styles.fileCardMeta)}>
-        {formatBytes(entry.file.size)} · {entry.kind === "file" ? "Download" : "Open"}
-      </span>
+      <span {...stylex.props(styles.fileCardMeta)}>{formatBytes(entry.file.size)} · Open</span>
     </a>
   );
 }
@@ -262,7 +267,24 @@ function ProseParagraph({ children, ...props }: ComponentProps<"p">) {
   );
 }
 
-/** A link to `artifact:<id>`: opens or downloads a file artifact's stored copy. */
+/**
+ * Click handler that shows a generic file artifact's stored copy in the file side panel; other
+ * kinds, and modified clicks, follow the link's own `href`.
+ */
+function openInPanel(
+  viewer: FileViewerContextValue,
+  entry: ArtifactEntry,
+): ((ev: MouseEvent<HTMLAnchorElement>) => void) | undefined {
+  const file = entry.file;
+  if (entry.kind !== "file" || !file) return undefined;
+  return (ev) => {
+    if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+    ev.preventDefault();
+    viewer.openFile({ path: file.name, artifactId: entry.id });
+  };
+}
+
+/** A link to `artifact:<id>`: opens a file artifact's stored copy in the side panel or a new tab. */
 function ArtifactLink({ id, children }: { id: string; children?: ReactNode }) {
   const viewer = useFileViewer();
   const entry = useArtifact(id);
@@ -272,6 +294,7 @@ function ArtifactLink({ id, children }: { id: string; children?: ReactNode }) {
       href={artifactDataUrl(viewer.sessionId, entry)}
       target="_blank"
       rel="noreferrer"
+      onClick={openInPanel(viewer, entry)}
       {...stylex.props(styles.a)}
     >
       {children}

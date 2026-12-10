@@ -101,8 +101,9 @@ The [Dock](#ui:dock) lies over the bottom of the timeline behind a compact singl
 
 ## File Viewer
 
-Clicking any workspace file link (such as `[app.tsx](src/web/app.tsx#L10-L20)`) or an excerpt's open button opens the side-by-side [File viewer](#ui:file-viewer):
+Clicking any workspace file link (such as `[app.tsx](src/web/app.tsx#L10-L20)`), an excerpt's open button, or a submitted file other than an image, media, PDF, or HTML page opens the side-by-side [File viewer](#ui:file-viewer):
 
 - Displays syntax-highlighted files scrolled to the linked line range, or inline diffs from tool edits.
-- Markdown and HTML files open as a rendered preview; switch to the highlighted text with **Source**. HTML previews show the page's own inline styles but run no scripts and load no external images, fonts, or stylesheets.
+- Markdown and HTML files open as a rendered preview, CSV and TSV files as a table (first 1000 rows), and `.diff` or `.patch` files as one diff per changed file; switch to the highlighted text with **Source**. A submitted HTML file that is not a full page shows as source. HTML previews show the page's own inline styles but run no scripts and load no external images, fonts, or stylesheets.
+- Links inside a previewed Markdown file open in the viewer too; relative links start from that file's folder.
 - Drag the left edge to resize, expand it to full width, or press `Esc` to close.

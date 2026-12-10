@@ -45,14 +45,35 @@ export const DiffView = memo(function DiffView({ path, oldText, newText }: DiffV
   }, [viewer, path, oldText, newText]);
 
   const firstChangedLine = diff?.hunks[0]?.newStart;
+  return (
+    <DiffCard
+      path={path}
+      diff={diff}
+      status={error ?? (diff ? undefined : "Highlighting diff…")}
+      onOpen={viewer ? () => viewer.openFile({ path, startLine: firstChangedLine }) : undefined}
+    />
+  );
+});
 
+export interface DiffCardProps {
+  path: string;
+  /** The highlighted diff; `null` or absent while it loads or when `status` reports an error. */
+  diff?: HighlightedDiffResponse | null;
+  /** A loading or error line shown instead of the hunks. */
+  status?: string;
+  /** Opens `path`; without it the path is plain text. */
+  onOpen?: () => void;
+}
+
+/** A bordered diff of one file: path and change stats, then highlighted hunks. */
+export const DiffCard = memo(function DiffCard({ path, diff, status, onOpen }: DiffCardProps) {
   return (
     <div {...stylex.props(styles.wrap)}>
       <div {...stylex.props(styles.header)}>
         <button
           type="button"
-          onClick={() => viewer?.openFile({ path, startLine: firstChangedLine })}
-          disabled={!viewer}
+          onClick={onOpen}
+          disabled={!onOpen}
           title={`Open ${path}`}
           {...stylex.props(styles.pathButton, focus.ring)}
         >
@@ -69,14 +90,13 @@ export const DiffView = memo(function DiffView({ path, oldText, newText }: DiffV
         )}
       </div>
 
-      {error && <div {...stylex.props(styles.status)}>{error}</div>}
-      {!error && !diff && <div {...stylex.props(styles.status)}>Highlighting diff…</div>}
+      {status && <div {...stylex.props(styles.status)}>{status}</div>}
 
-      {diff && diff.hunks.length === 0 && (
+      {!status && diff && diff.hunks.length === 0 && (
         <div {...stylex.props(styles.status)}>No line changes</div>
       )}
 
-      {diff && diff.hunks.length > 0 && (
+      {!status && diff && diff.hunks.length > 0 && (
         <div {...stylex.props(styles.body)}>
           {diff.hunks.map((hunk) => (
             <div key={`${hunk.oldStart}:${hunk.newStart}`}>

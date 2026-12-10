@@ -1,12 +1,19 @@
 /** Resizable right-side split pane (full-width on small screens) wrapping `<FileView />`. */
 import * as stylex from "@stylexjs/stylex";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FileViewResponse } from "../../protocol/rest-api.ts";
 import { FileView, formatBytes } from "../components/file-view.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
-import type { FileTarget } from "../file-viewer-context.tsx";
-import { fetchSessionFile } from "../file-viewer-context.tsx";
+import { resolveLinkFromFile } from "../file-links.ts";
+import {
+  type FileTarget,
+  FileViewerContext,
+  type FileViewerContextValue,
+  fetchArtifactView,
+  fetchSessionDiff,
+  fetchSessionFile,
+} from "../file-viewer-context.tsx";
 import { browserPreferences, createStoredValue, useStoredValue } from "../stored-value.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
@@ -62,7 +69,10 @@ export const FileDrawer = memo(function FileDrawer({
     const ctrl = new AbortController();
     setLoading(true);
     setError(null);
-    fetchSessionFile(sessionId, target.path, undefined, ctrl.signal)
+    const load = target.artifactId
+      ? fetchArtifactView(sessionId, target.artifactId, ctrl.signal)
+      : fetchSessionFile(sessionId, target.path, undefined, ctrl.signal);
+    load
       .then((res) => {
         if (!ctrl.signal.aborted) {
           setView(res);
@@ -78,7 +88,7 @@ export const FileDrawer = memo(function FileDrawer({
         }
       });
     return () => ctrl.abort();
-  }, [sessionId, target.path, target.startLine, reloadTick]);
+  }, [sessionId, target.path, target.artifactId, target.startLine, reloadTick]);
 
   // Escape restores split view first when expanded, otherwise closes the drawer.
   useEffect(() => {
@@ -113,6 +123,26 @@ export const FileDrawer = memo(function FileDrawer({
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
   }, []);
+
+  const viewPath = view?.path;
+  const openFromView = useCallback(
+    (next: FileTarget) =>
+      onOpenFile({
+        ...(viewPath ? resolveLinkFromFile(next, viewPath) : next),
+        ...(target.sessionId && !next.sessionId ? { sessionId: target.sessionId } : {}),
+      }),
+    [onOpenFile, viewPath, target.sessionId],
+  );
+  // Links in a Markdown preview open in this drawer instead of navigating the browser to the path.
+  const viewerContext = useMemo<FileViewerContextValue>(
+    () => ({
+      sessionId,
+      openFile: openFromView,
+      fetchFile: (filePath, range, signal) => fetchSessionFile(sessionId, filePath, range, signal),
+      fetchDiff: (req, signal) => fetchSessionDiff(sessionId, req, signal),
+    }),
+    [sessionId, openFromView],
+  );
 
   const displayPath = view?.displayPath ?? target.path;
   const lineRange =
@@ -163,7 +193,7 @@ export const FileDrawer = memo(function FileDrawer({
         </div>
 
         <div {...stylex.props(styles.actions)}>
-          {(view?.kind === "markdown" || view?.kind === "html") && (
+          {(view?.kind === "markdown" || view?.kind === "html" || view?.kind === "patch") && (
             <div {...stylex.props(styles.segmented)}>
               <button
                 type="button"
@@ -238,18 +268,15 @@ export const FileDrawer = memo(function FileDrawer({
         {loading && !view && <div {...stylex.props(styles.status)}>Loading…</div>}
         {error && <div {...stylex.props(styles.errorBox)}>{error}</div>}
         {view && (
-          <FileView
-            view={view}
-            highlightStart={target.startLine}
-            highlightEnd={target.endLine}
-            mode={mode}
-            onOpenFile={(next) =>
-              onOpenFile({
-                ...next,
-                ...(target.sessionId && !next.sessionId ? { sessionId: target.sessionId } : {}),
-              })
-            }
-          />
+          <FileViewerContext value={viewerContext}>
+            <FileView
+              view={view}
+              highlightStart={target.startLine}
+              highlightEnd={target.endLine}
+              mode={mode}
+              onOpenFile={openFromView}
+            />
+          </FileViewerContext>
         )}
       </div>
     </aside>

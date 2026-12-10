@@ -37,7 +37,7 @@ import {
 import { AgentPreferences } from "./agent-preferences.ts";
 import { type AppConfig, defaultConfig, loadConfig } from "./config.ts";
 import { copyTitle } from "./copy-title.ts";
-import { loadSessionFileView, loadSessionRawFile } from "./files.ts";
+import { loadArtifactFileView, loadSessionFileView, loadSessionRawFile } from "./files.ts";
 import { sessionGuestCallbacks } from "./guest-callbacks.ts";
 import { Guests } from "./guests.ts";
 import type { ManualRuntimeContext } from "./guides.ts";
@@ -419,6 +419,30 @@ export class Server {
         res.setHeader(name, value);
       }
       res.end(data);
+      return true;
+    }
+
+    // GET /api/sessions/:sessionId/artifacts/:id/view?start=...&end=...
+    const artifactView = /^\/api\/sessions\/([^/]+)\/artifacts\/([^/]+)\/view$/.exec(url.pathname);
+    if (artifactView && method === "GET") {
+      if (!authedAgent && !isAllowedUiJsonRequest(req, listenHost)) {
+        sendJson(res, 403, { error: "Forbidden" });
+        return true;
+      }
+      const sessionId = decodeURIComponent(artifactView[1]);
+      const id = decodeURIComponent(artifactView[2]);
+      const entry = this.sessions.get(sessionId)?.getArtifact(id);
+      const data = entry?.file ? readArtifactData(sessionId, id) : null;
+      if (!entry?.file || !data) {
+        sendJson(res, 404, { error: "Artifact not found" });
+        return true;
+      }
+      const rawUrl = `/api/sessions/${encodeURIComponent(sessionId)}/artifacts/${encodeURIComponent(id)}/data?rev=${entry.rev}`;
+      const view = await loadArtifactFileView(entry.file.name, data, rawUrl, {
+        startLine: parsePositiveInt(url.searchParams.get("start")),
+        endLine: parsePositiveInt(url.searchParams.get("end")),
+      });
+      sendJson(res, 200, view);
       return true;
     }
 

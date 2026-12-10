@@ -61,6 +61,16 @@ export type FileViewResponse =
       compiledBlocks: CompiledBlock[];
     }
   | {
+      /** A unified diff or git patch, previewed as one diff per changed file. */
+      kind: "patch";
+      path: string;
+      displayPath: string;
+      totalLines: number;
+      truncated: boolean;
+      lines: HighlightedLine[];
+      files: HighlightedDiffResponse[];
+    }
+  | {
       kind: "html";
       path: string;
       displayPath: string;

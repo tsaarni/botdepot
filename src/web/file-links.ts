@@ -6,6 +6,8 @@ export interface FileTarget {
   endLine?: number;
   /** Session whose host/cwd owns this file (set when opening a file from a guest message). */
   sessionId?: string;
+  /** A file artifact whose stored copy to show; `path` is then its file name. */
+  artifactId?: string;
 }
 
 /**
@@ -71,4 +73,16 @@ export function parseLineRange(spec: string | number | undefined): {
   const startLine = Number.parseInt(match[1], 10);
   const endLine = match[2] ? Number.parseInt(match[2], 10) : startLine;
   return { startLine, endLine: Math.max(startLine, endLine) };
+}
+
+/**
+ * Resolve a link found inside the host file at `fromFile` (an absolute path) the way Markdown
+ * readers do: relative paths start from that file's directory; absolute, `~`, and `file:` paths
+ * stay as they are.
+ */
+export function resolveLinkFromFile(target: FileTarget, fromFile: string): FileTarget {
+  const { path } = target;
+  if (path.startsWith("/") || path.startsWith("~") || /^file:/i.test(path)) return target;
+  const dir = fromFile.slice(0, fromFile.lastIndexOf("/") + 1);
+  return { ...target, path: `${dir}${path.replace(/^\.\//, "")}` };
 }

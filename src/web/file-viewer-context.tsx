@@ -57,6 +57,21 @@ export async function fetchSessionFile(
   return data;
 }
 
+/** Fetch the view of a file artifact's stored copy; throws with the server's message on failure. */
+export async function fetchArtifactView(
+  sessionId: string,
+  artifactId: string,
+  signal?: AbortSignal,
+): Promise<FileViewResponse> {
+  const res = await fetch(
+    `/api/sessions/${encodeURIComponent(sessionId)}/artifacts/${encodeURIComponent(artifactId)}/view`,
+    { headers: { "X-Botdepot-UI": "1" }, signal },
+  );
+  const data = (await res.json()) as FileViewResponse & { error?: string };
+  if (!res.ok) throw new Error(data.error || `Failed to load artifact (${res.status})`);
+  return data;
+}
+
 export async function fetchSessionDiff(
   sessionId: string,
   req: { path: string; oldText?: string | null; newText: string },

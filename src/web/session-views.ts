@@ -44,11 +44,13 @@ function parseFileTarget(raw: unknown): FileTarget | undefined {
   if (!isObject(raw) || typeof raw.path !== "string") return undefined;
   const line = (v: unknown) => (typeof v === "number" ? v : undefined);
   const sessionId = typeof raw.sessionId === "string" ? raw.sessionId : undefined;
+  const artifactId = typeof raw.artifactId === "string" ? raw.artifactId : undefined;
   return {
     path: raw.path,
     startLine: line(raw.startLine),
     endLine: line(raw.endLine),
     ...(sessionId ? { sessionId } : {}),
+    ...(artifactId ? { artifactId } : {}),
   };
 }
 
