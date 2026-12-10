@@ -160,7 +160,10 @@ export class SteerNoteFilter {
 export const kiroExtension: AgentExtension = {
   id: "kiro",
   // §1 clientCapabilities: `approveForMeOption` adds the `approveForMe` config option.
-  clientMeta: { kiro: { approveForMeOption: true } },
+  // `hooks: { enabled, v2 }` lets Kiro run the agent's own hooks (agentSpawn, preToolUse, ...)
+  // itself. Without `v2` Kiro asks the client for hooks through `_kiro/hooks/list`, which
+  // BotDepot does not answer; without `hooks` Kiro runs no agent hooks at all.
+  clientMeta: { kiro: { approveForMeOption: true, hooks: { enabled: true, v2: true } } },
   match(init) {
     return kiroMeta(init.agentCapabilities?._meta) !== undefined;
   },

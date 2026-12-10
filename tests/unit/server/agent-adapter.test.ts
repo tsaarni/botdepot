@@ -173,7 +173,7 @@ describe("connectAcpAgent with Kiro", () => {
     const steering = { steering: [{ name: "botdepot", inclusion: "always", content: "orient" }] };
     assert.deepEqual(seen.clientMeta, {
       "github.com/copilot": { interactive: true },
-      kiro: { approveForMeOption: true },
+      kiro: { approveForMeOption: true, hooks: { enabled: true, v2: true } },
     });
     assert.deepEqual(seen.newMeta, { kiro: steering });
     assert.deepEqual(adapter.features, {

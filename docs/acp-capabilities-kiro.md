@@ -176,7 +176,11 @@ Brief shapes:
   - `_kiro/userInput {sessionId,toolCallId,question,options}` → `{action,answer}`. Requires client `userInput`. Without it, KAS falls back to `session/request_permission` with allow_once options.
   - `_kiro/secret/{get,store,delete}`
   - `_kiro/terminal/write {sessionId,terminalId,input}`
-  - `_kiro/hooks/{list,executeHook,sessionStart}` (client hooks)
+  - `_kiro/hooks/{list,executeHook,sessionStart}`: client-run hooks, sent with `hooks:{enabled:true}` but without `v2` (read in the 3.9.0 bundle, `createAcpHooksProvider`, `createAcpPreToolUseHookExecutor`, `executeRunCommandHook`). Kiro then registers no profile hooks (`registerAgentProfileHooks` needs `v2Hooks`), and the client supplies and runs them:
+    - `_kiro/hooks/list {trigger,sessionId,toolId?,toolTags?}` → `{hooks:[{id,name,approved?,action:{type:"runCommand",command,timeout?}|{type:"askAgent",prompt}}]}`. Sent before and after every tool call (`preToolUse`, `postToolUse`) and at other triggers.
+    - `_kiro/hooks/sessionStart {trigger,sessionId}` → `{results}`: results the client already computed.
+    - `_kiro/hooks/executeHook {hookId,hookName,command,sessionId,userPrompt,operationId,timeout?}` → `{output?,exitCode,cancelled?}`. For `preToolUse`, `userPrompt` is the tool input as JSON. A hook without `approved` first asks through `session/request_permission` (`kind:"hook_approval"`, Allow/Deny).
+    - A failed `list` or `executeHook` request skips the hook (fail-open). A `preToolUse` result does not block the call: its output and exit code go to the model as a message.
   - `_kiro/fs/*`, `_kiro/search/*`
   - `_kiro/tool/{get_diagnostics,semantic_rename,smart_relocate}`, `_kiro/workspace/{active_file,currently_open_files}` (IDE helpers)
 
@@ -502,6 +506,10 @@ Probed with a plain ACP client and through BotDepot, on `claude-haiku-5.5`. **[L
   - The parent's own updates have no `agentSubtaskId`.
   - The stream was the same with and without `clientCapabilities._meta.kiro.subagentSessions: true`. No child session or extra method appeared.
   - Kiro stores the sub-agent transcript separately (`sub-executions/<subSessionId>.jsonl`, `sub_agent_start`/`sub_agent_complete` in the parent's `messages.jsonl`).
+- Agent hooks (Kiro CLI 3.10.1, 2026-12-10): a workspace agent with `agentSpawn` and `preToolUse` hooks (`write` and `shell` matchers; the hook exits 2 for a path containing "blocked"), selected with `session/set_config_option {configId:"mode"}`, prompted to write two files and run one command. `clientCapabilities._meta.kiro.hooks`:
+  - absent: no hook runs, and both files are written.
+  - `{enabled:true}`: Kiro sends `_kiro/hooks/list` and `_kiro/hooks/sessionStart` to the client (client-run hooks). When the client answers `-32601`, no hook runs and both files are written.
+  - `{enabled:true,v2:true}`: Kiro runs the hooks itself and sends no `_kiro/hooks/*` request. `agentSpawn` fires once, `preToolUse` fires for each of the three calls, and exit 2 blocks the second write.
 
 ### Modes, permissions and MCP tools [L]
 
@@ -545,6 +553,7 @@ Client MCP servers and custom agents [L]:
 | Kiro | BotDepot |
 |---|---|
 | `approveForMeOption` opt-in | `clientMeta`; the option shows in the composer's session settings when Kiro offers it (needs `KIRO_TRUST_CLASSIFIER_MODE=enforce`, which the built-in `kiro` agent sets) |
+| `hooks: { enabled: true, v2: true }` opt-in | `clientMeta`; Kiro runs the agent's own hooks (`agentSpawn`, `preToolUse`, ...) itself. A hook that exits with code 2 blocks the tool call, so hooks with relative paths need their files under the session's `cwd` |
 | `thinking` config option category (not an ACP category) | `configOptions` hook maps it to `model_config`, so it shows with the model |
 | `trustClassifierApproved` | `ToolCallState.autoApproved`, an "Approved for you" icon |
 | `consent.scopes` / `consent.scope` | `PermissionRequest.scopes`, the "Remember “always” for" choice |
