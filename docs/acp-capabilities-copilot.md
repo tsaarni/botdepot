@@ -20,6 +20,7 @@ What GitHub Copilot CLI's ACP server supports, for BotDepot as an ACP client. La
 | Usage | `usage_update {used, size}` before each model call; `PromptResponse.usage` with token counts, cumulative over the process's session. No cost |
 | Plans | `plan` updates when the agent records todos (seen in plan mode, through BotDepot: "Plan 0/2"). Plan mode also writes `plan.md` under `~/.copilot/session-state/<id>/` with the edit tool and reports its path as an `Info:` chunk |
 | Modes | `…/session-modes#agent`, `#plan`, `#autopilot` (full URL ids); `session/set_mode` and the `mode` config option both work. In `#autopilot`, Copilot ends turns with a `Task completion` tool call and an echoed summary chunk |
+| Sub-agents | Live: streamed on the parent session, tagged `_meta["github.com/copilot"].agentId`; the report also lands in the sub-agent call's `content`. See [Sub-agents](#sub-agents) |
 | Config options | `mode`, `model` (30 models, `_meta.copilotUsage` multipliers), `reasoning_effort` (category `thought_level`, only for models that support it), `allow_all` (category `permissions`: `off`, `auto`, `on`), `contextTier` for eligible models [D] |
 | Permissions | `allow_once`, `allow_always` (only when session-wide approval is allowed [D]), `reject_once` |
 | Elicitation | `elicitation/create` form mode for `ask_user`, only when the client advertises `elicitation.form` [D]. No URL mode |
@@ -75,6 +76,15 @@ Observed through BotDepot on 2026-12-08 (`copilot` 1.0.122):
 - In `…/session-modes#autopilot`, Copilot keeps the model in an autonomous loop until it calls an internal `task_complete` tool.
 - Over ACP, that call arrives as `tool_call` with `title: "Task completion"`, `kind: "other"`, and no `rawInput`, completes within a few milliseconds, and is followed by an `agent_message_chunk` echoing `task_complete`'s `summary` argument.
 - When the model already wrote its full reply (such as MDX with `<Diagram />`) before calling `task_complete`, the `Task completion` tool call would split the turn and fold the real reply away behind the terse summary. BotDepot's Copilot extension hides `Task completion` calls and suppresses the echoed summary when the turn already produced a reply after the last real tool call (keeping the summary when no earlier reply exists).
+
+### Sub-agents
+
+Observed live on 2026-12-10 (`copilot` 1.0.124), one synchronous sub-agent:
+
+- The sub-agent call is a `tool_call` with `kind: "other"`, `title` = its description, `rawInput {description, prompt, agent_type, name, mode: "sync"}`, and no `_meta`. Its completing `tool_call_update` holds the sub-agent's report in `content` and in `rawOutput {content, detailedContent}`.
+- Between that call's start and completion, the sub-agent's own `tool_call`/`tool_call_update` and `agent_message_chunk`s arrive on the parent's `sessionId` with `_meta["github.com/copilot"].agentId: <uuid>` and their own `messageId`. The report thus arrives twice: as tagged message chunks and in the sub-agent call's `content`. No thoughts were streamed, so whether they carry the tag is not known.
+- The parent's own updates have no `agentId`. Nothing on the sub-agent call names the `agentId`, so parallel sub-agents cannot be matched to their calls [I].
+- BotDepot's Copilot extension drops tagged `agent_message_chunk`s and `agent_thought_chunk`s. BotDepot has no sub-agent view: the sub-agent's tool calls show among the parent turn's steps.
 
 ### Steering (second prompt during a turn)
 

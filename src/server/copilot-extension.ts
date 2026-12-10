@@ -1,11 +1,12 @@
 /**
  * The GitHub Copilot CLI (`copilot --acp`) extension: marks BotDepot as a person-driven client,
- * turns Copilot's `Info:` status chunks into notices, and hides autopilot's `Task completion`
- * loop-control tool call (and its redundant summary echo). See `docs/acp-capabilities-copilot.md`.
+ * turns Copilot's `Info:` status chunks into notices, hides autopilot's `Task completion`
+ * loop-control tool call (and its redundant summary echo), and hides sub-agent text. See
+ * `docs/acp-capabilities-copilot.md`.
  */
 import type * as acp from "@agentclientprotocol/sdk/unstable";
 import type { AgentEvent } from "./agent-adapter.ts";
-import type { AgentExtension } from "./agent-extension.ts";
+import { type AgentExtension, record } from "./agent-extension.ts";
 
 /** `Info:` and the notice text after it, if any. */
 const INFO = /^Info:(?:\s+([\s\S]*))?$/;
@@ -68,6 +69,16 @@ export const copilotExtension: AgentExtension = {
 
     return {
       sessionUpdate(acpSessionId, update) {
+        // A sub-agent's text streams on this session tagged `_meta["github.com/copilot"].agentId`.
+        // BotDepot has no sub-agent view: its replies and thoughts are dropped (the sub-agent
+        // tool call's `content` holds its report), and its tool calls show among this agent's steps.
+        if (
+          (update.sessionUpdate === "agent_message_chunk" ||
+            update.sessionUpdate === "agent_thought_chunk") &&
+          record(record(update._meta)?.["github.com/copilot"])?.agentId !== undefined
+        ) {
+          return [];
+        }
         const state = turnFor(acpSessionId);
         if (update.sessionUpdate === "tool_call") {
           if (isTaskCompletion(update)) {

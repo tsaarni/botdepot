@@ -117,3 +117,20 @@ describe("copilotExtension", () => {
     assert.equal(h.sessionUpdate?.("s1", chunk("All tests pass.", "m2")), undefined);
   });
 });
+
+describe("copilotExtension sub-agents", () => {
+  it("drops a sub-agent's replies and thoughts and keeps this agent's own", () => {
+    const h = copilotExtension.open(initResponse, conn);
+    const sub = { _meta: { "github.com/copilot": { agentId: "a1" } } };
+    assert.deepEqual(h.sessionUpdate?.("s1", { ...chunk("capture-probe"), ...sub }), []);
+    assert.deepEqual(
+      h.sessionUpdate?.("s1", {
+        sessionUpdate: "agent_thought_chunk",
+        content: { type: "text", text: "Running it" },
+        ...sub,
+      } as acp.SessionUpdate),
+      [],
+    );
+    assert.equal(h.sessionUpdate?.("s1", chunk("The output was `capture-probe`.")), undefined);
+  });
+});
