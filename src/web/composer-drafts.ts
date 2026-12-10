@@ -70,7 +70,7 @@ function isPromptReference(value: unknown): value is PromptReference {
   return (
     value.kind === "diagram" &&
     typeof value.diagramId === "string" &&
-    typeof value.elementId === "string" &&
+    (value.elementId === undefined || typeof value.elementId === "string") &&
     typeof value.label === "string"
   );
 }

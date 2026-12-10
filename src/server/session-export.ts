@@ -351,7 +351,8 @@ function formatReferences(refs: PromptReference[] | undefined): string {
   const blocks: string[] = [];
   for (const ref of refs) {
     if (ref.kind === "diagram") {
-      blocks.push(`> *Referenced diagram \`${ref.diagramId}\` (${ref.label})*`);
+      const label = ref.label === ref.diagramId ? "" : ` (${ref.label})`;
+      blocks.push(`> *Referenced diagram \`${ref.diagramId}\`${label}*`);
     } else {
       const quoted = ref.text
         .trim()

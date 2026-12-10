@@ -84,6 +84,21 @@ describe("formatPromptWithReferences", () => {
     );
   });
 
+  it("formats a whole-diagram reference with its caption", () => {
+    const refs: PromptReference[] = [
+      { kind: "diagram", diagramId: "request-flow", label: "How requests reach auth." },
+      { kind: "diagram", diagramId: "request-flow", label: "request-flow" },
+    ];
+    assert.equal(
+      formatPromptWithReferences("Why?", refs, makeDiagramArtifacts()),
+      [
+        '[Referenced diagram: id="request-flow" (rev 2), whole diagram caption="How requests reach auth."]',
+        '[Referenced diagram: id="request-flow" (rev 2), whole diagram]',
+        "Why?",
+      ].join("\n\n"),
+    );
+  });
+
   it("falls back gracefully when a diagram or element is not found", () => {
     const refs: PromptReference[] = [
       { kind: "diagram", diagramId: "missing", elementId: "box-1", label: "Box 1" },

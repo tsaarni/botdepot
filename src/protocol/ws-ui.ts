@@ -341,9 +341,9 @@ export type PromptReference =
       kind: "diagram";
       /** Artifact id, e.g. "request-flow". */
       diagramId: string;
-      /** Element id in the diagram, e.g. "auth-service". */
-      elementId: string;
-      /** Human label shown in the chip. */
+      /** Element id in the diagram, e.g. "auth-service"; absent when the whole diagram is referenced. */
+      elementId?: string;
+      /** Human label shown in the chip: the element's title, or the caption for a whole diagram. */
       label: string;
       /** Timeline item containing the diagram, for click-to-jump. */
       itemId?: string;

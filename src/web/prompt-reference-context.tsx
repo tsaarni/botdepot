@@ -134,13 +134,17 @@ export function jumpToReferenceInTimeline(ref: PromptReference): void {
 
   const findTarget = (): Element | null => {
     if (ref.kind === "diagram") {
+      const selector =
+        ref.elementId === undefined
+          ? `figure[data-figure-id="${CSS.escape(ref.diagramId)}"]`
+          : `[data-element-id="${CSS.escape(ref.elementId)}"]`;
       if (ref.itemId) {
         const scoped = scroller.querySelector(
-          `[data-item-id="${CSS.escape(ref.itemId)}"] [data-element-id="${CSS.escape(ref.elementId)}"]`,
+          `[data-item-id="${CSS.escape(ref.itemId)}"] ${selector}`,
         );
         if (scoped) return scoped;
       }
-      return scroller.querySelector(`[data-element-id="${CSS.escape(ref.elementId)}"]`);
+      return scroller.querySelector(selector);
     }
     if (ref.itemId) {
       return scroller.querySelector(`[data-item-id="${CSS.escape(ref.itemId)}"]`);

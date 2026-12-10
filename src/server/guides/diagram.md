@@ -15,7 +15,7 @@ Other guides: `diagram-sequences` (messages over time), `diagram-timelines` (wha
 2. Fix every error and warning in `diagnostics` (overlap, crossing, crowded label, unknown icon) and resubmit with the same `id`; a broken revision never replaces a working one. A message states the fix with its numbers, such as how far to move a shape, a `viaX` or `viaY` route, or how many units to cut; apply it as given.
 3. Put the reference on its own line in the reply.
 
-The `id` is the figure's title: unique in the session, in short lowercase words with dashes (`checkout-flow` shows as "Checkout flow"). Name the figure by it in prose. To change a figure later, resubmit its `id`: it updates in every reply that shows it, so avoid placing its reference again. A new figure needs a new `id`.
+The `id` is the figure's title, shown above it: unique in the session, in short lowercase words with dashes (`checkout-flow` shows as "Checkout flow"). Name the figure by it in prose. The user refers to a figure or one of its elements by these ids. To change a figure later, resubmit its `id`: it updates in every reply that shows it, so avoid placing its reference again. A new figure needs a new `id`.
 
 ```js
 (d) => {

@@ -1,4 +1,4 @@
-/** Format attached chat quotes and diagram element picks into clear plain-text context for ACP prompts. */
+/** Format attached chat quotes and diagram or diagram element picks into clear plain-text context for ACP prompts. */
 import type { CompiledDiagram } from "../diagram/drawing.ts";
 import type { ArtifactEntry, PromptReference } from "../protocol/ws-ui.ts";
 import { escapeFrameTags, formatPost } from "../shared/team-frame.ts";
@@ -35,6 +35,10 @@ function formatDiagramReference(
       ? lookupForeign(ref.fromSessionId, ref.diagramId)
       : undefined) ?? artifacts.get(ref.diagramId);
   const revPart = entry ? ` (rev ${entry.rev})` : "";
+  if (ref.elementId === undefined) {
+    const caption = ref.label === ref.diagramId ? "" : ` caption="${ref.label}"`;
+    return `[Referenced diagram: id="${ref.diagramId}"${revPart}, whole diagram${caption}]`;
+  }
   if (entry && isCompiledDiagram(entry.compiled)) {
     const diagram = entry.compiled;
     const node = diagram.nodes.find((n) => n.id === ref.elementId);

@@ -20,12 +20,13 @@ import {
   stepOnlyElements,
 } from "../../diagram/drawing.ts";
 import { isDiagnosticCode } from "../../document/diagnostic.ts";
-import type { ArtifactDiagnostic } from "../../protocol/ws-ui.ts";
+import type { ArtifactDiagnostic, PromptReference } from "../../protocol/ws-ui.ts";
 import { Diagnostics } from "../components/figure-diagnostics.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { figureTitle } from "../figure-title.ts";
 import { useFileViewer } from "../file-viewer-context.tsx";
 import { usePromptReferences } from "../prompt-reference-context.tsx";
+import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {
   fontSize,
@@ -117,23 +118,29 @@ export function DiagramFigure({
     const next = about.find((i) => active === undefined || i > active) ?? about[0];
     if (next !== undefined) setActive(next);
   };
-  const offerElement = (target: EventTarget, point?: { left: number; top: number }) => {
-    if (!canSelectElements || !id || !promptRefs) return;
-    const selection = window.getSelection();
-    if (selection && !selection.isCollapsed) return;
-    const el = target instanceof Element ? target.closest<SVGElement>("[data-element-id]") : null;
-    const elementId = el?.dataset.elementId;
-    if (!el || !elementId) return;
-    const elLabel = el.dataset.title || elementId;
+  /** A reference to the element `target`, or to the whole diagram when it is absent. */
+  const reference = (
+    el: Element,
+    target: { elementId: string; label: string } | undefined,
+  ): PromptReference | undefined => {
+    if (!canSelectElements || !id || !promptRefs) return undefined;
     const itemId = el.closest<HTMLElement>("[data-item-id]")?.dataset.itemId;
-    const ref = {
-      kind: "diagram" as const,
+    return {
+      kind: "diagram",
       diagramId: id,
-      elementId,
-      label: elLabel,
+      ...(target ?? { label: caption ?? id }),
       ...(itemId ? { itemId } : {}),
       ...(viewer?.sessionId ? { fromSessionId: viewer.sessionId } : {}),
     };
+  };
+  /** Offer the Quote pill for the element `el`. */
+  const offer = (
+    el: Element,
+    target: { elementId: string; label: string },
+    point?: { left: number; top: number },
+  ) => {
+    const ref = reference(el, target);
+    if (!ref || !promptRefs) return;
     if (promptRefs.offerReference) {
       const rect = el.getBoundingClientRect();
       const anchor = point ?? { left: rect.left + rect.width / 2, top: rect.top };
@@ -141,6 +148,14 @@ export function DiagramFigure({
     } else {
       promptRefs.attachReference(ref);
     }
+  };
+  const offerElement = (target: EventTarget, point?: { left: number; top: number }) => {
+    const selection = window.getSelection();
+    if (selection && !selection.isCollapsed) return;
+    const el = target instanceof Element ? target.closest<SVGElement>("[data-element-id]") : null;
+    const elementId = el?.dataset.elementId;
+    if (!el || !elementId) return;
+    offer(el, { elementId, label: el.dataset.title || elementId }, point);
   };
   const go = (step: number | undefined) =>
     setActive(step === undefined ? undefined : Math.max(0, Math.min(steps.length - 1, step)));
@@ -170,15 +185,29 @@ export function DiagramFigure({
   );
 
   return (
-    <figure data-anchor={id?.toLowerCase()} {...stylex.props(styles.figure)}>
+    <figure data-anchor={id?.toLowerCase()} data-figure-id={id} {...stylex.props(styles.figure)}>
       {id && (
         <div {...stylex.props(styles.header)}>
-          <span {...stylex.props(styles.title)} title={id}>
-            {figureTitle(id)}
-          </span>
+          {canSelectElements ? (
+            <button
+              type="button"
+              title={`Add figure ${id} to the prompt`}
+              onClick={(event) => {
+                const ref = reference(event.currentTarget, undefined);
+                if (ref) promptRefs?.attachReference(ref);
+              }}
+              {...stylex.props(styles.title, styles.titleLink, focus.ring)}
+            >
+              {figureTitle(id)}
+            </button>
+          ) : (
+            <span title={id} {...stylex.props(styles.title)}>
+              {figureTitle(id)}
+            </span>
+          )}
           {failedRevision !== undefined ? (
             <span {...stylex.props(styles.revision, styles.failed)}>
-              <AppIcon name="warning" />
+              <AppIcon name="warning" size={12} />
               Revision {failedRevision} failed
             </span>
           ) : (
@@ -254,10 +283,16 @@ const styles = stylex.create({
     borderRadius: radius.lg,
     overflow: "hidden",
   },
+  body: {
+    padding: space.lg,
+    overflowX: "auto",
+    "--figure-bg": theme.surface,
+  },
+  /** The title names the figure the way the user and the agent refer to it; the revision sits at the card's right edge. */
   header: {
     display: "flex",
     justifyContent: "space-between",
-    alignItems: "center",
+    alignItems: "baseline",
     gap: space.md,
     marginBottom: space.sm,
     fontFamily: theme.sans,
@@ -272,21 +307,19 @@ const styles = stylex.create({
     fontWeight: fontWeight.semibold,
     color: theme.text,
   },
-  revision: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: space.xs,
-    flexShrink: 0,
-    fontSize: fontSize.xs,
-    color: theme.textMuted,
-  },
-  failed: {
-    color: theme.warning,
-  },
-  body: {
-    padding: space.lg,
-    overflowX: "auto",
-    "--figure-bg": theme.surface,
+  /** Keeps the title color and underlines on hover: clicking adds the figure as a chip to the prompt. */
+  titleLink: {
+    paddingBlock: 0,
+    paddingInline: 0,
+    borderWidth: 0,
+    borderRadius: radius.sm,
+    backgroundColor: "transparent",
+    fontFamily: "inherit",
+    lineHeight: "inherit",
+    textAlign: "start",
+    color: theme.text,
+    textDecoration: { default: "none", ":hover": "underline" },
+    cursor: "pointer",
   },
   caption: {
     maxWidth: sizes.textWidth,
@@ -294,5 +327,17 @@ const styles = stylex.create({
     fontSize: fontSize.sm,
     lineHeight: lineHeight.normal,
     color: theme.textMuted,
+  },
+  revision: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.xs,
+    flexShrink: 0,
+    whiteSpace: "nowrap",
+    fontSize: fontSize.xs,
+    color: theme.textMuted,
+  },
+  failed: {
+    color: theme.warning,
   },
 });

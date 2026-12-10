@@ -2,7 +2,6 @@
 import * as stylex from "@stylexjs/stylex";
 import type { PromptReference } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
-import { figureTitle } from "../figure-title.ts";
 import { usePromptReferences } from "../prompt-reference-context.tsx";
 import { referenceKey } from "../prompt-references.ts";
 import { focus } from "../style/focus.ts";
@@ -19,7 +18,7 @@ export interface ReferenceChipsProps {
 
 function chipLabel(ref: PromptReference): string {
   if (ref.kind === "diagram") {
-    return `${figureTitle(ref.diagramId)} › ${ref.label}`;
+    return ref.elementId === undefined ? ref.diagramId : `${ref.diagramId} › ${ref.label}`;
   }
   if (ref.wholeReply && ref.author) {
     // The author carries the agent in parentheses for the prompt; the chip needs only the sender.
@@ -32,7 +31,7 @@ function chipLabel(ref: PromptReference): string {
 
 function chipTitle(ref: PromptReference): string {
   if (ref.kind === "diagram") {
-    return `diagram:${ref.diagramId}#${ref.elementId}`;
+    return `diagram:${ref.diagramId}${ref.elementId === undefined ? "" : `#${ref.elementId}`}`;
   }
   return ref.text;
 }
