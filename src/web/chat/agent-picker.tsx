@@ -1,4 +1,4 @@
-/** `AgentPicker`, the start screen's dropdown of agents to start, each with its logo. */
+/** `AgentPicker`, the start screen's dropdown of agents to start, and `AgentOptions`, its list. */
 import * as stylex from "@stylexjs/stylex";
 import { type KeyboardEvent, useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { LaunchAgent } from "../../protocol/ws-ui.ts";
@@ -71,7 +71,7 @@ export function AgentPicker({
 }
 
 /** The agents as a listbox; it takes focus on the selected agent, and ↑/↓/Home/End move it. */
-function AgentOptions({
+export function AgentOptions({
   agents,
   agentId,
   onPick,

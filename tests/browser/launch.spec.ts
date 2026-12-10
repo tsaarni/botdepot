@@ -1,10 +1,12 @@
-/** End-to-end browser test for launching an agent from the start screen, terminating it, and launching it again. */
+/** End-to-end browser test for launching an agent from the start screen and the drawer, terminating it, and launching it again. */
+import path from "node:path";
 import { expect } from "@playwright/test";
 import { test } from "./test.ts";
 
 const repoDir = process.cwd();
+const repoDirName = path.basename(repoDir);
 
-test("the launch form completes a directory, starts the agent there, and launches it again after terminating", async ({
+test("the launch form completes a directory, starts the agent there, launches it again after terminating, and starts another from the folder heading", async ({
   page,
 }) => {
   await page.goto("/");
@@ -41,4 +43,15 @@ test("the launch form completes a directory, starts the agent there, and launche
   const card = page.getByRole("region", { name: "Session ended" });
   await card.getByRole("button", { name: /^Launch / }).click();
   await expect(page.getByText("Continued the agent's earlier conversation.")).toBeVisible();
+
+  // The folder heading's New session starts the only configured agent at once and opens it.
+  const firstUrl = page.url();
+  await page.getByRole("button", { name: "Open sessions" }).click();
+  const nav = page.getByRole("navigation", { name: "Sessions" });
+  await nav.getByRole("button", { name: "By directory" }).click();
+  await nav.getByRole("button", { name: new RegExp(`^${repoDirName}`) }).hover();
+  await nav.getByRole("button", { name: `New session in ${repoDirName}` }).click();
+  await expect(page).not.toHaveURL(firstUrl);
+  await expect(page).toHaveURL(/\/s\/[0-9a-f]+$/);
+  await expect(nav).toBeHidden();
 });

@@ -503,6 +503,8 @@ export function App() {
                 onCopySession={copySession}
                 onTerminateSession={terminateSession}
                 launchAgents={launchAgents}
+                launchHostname={launchHostname}
+                onLaunch={launchSession}
                 onContinueSession={continueSession}
                 onClearEnded={handleClearEnded}
               />

@@ -13,12 +13,18 @@ export interface PickerPopoverProps {
    * `below-start` down from a page control.
    */
   placement: "above-start" | "below-end" | "below-start";
+  /** Size to the content, up to the usual width, for short lists in narrow places such as the drawer. */
+  fit?: boolean;
   children: ReactNode;
 }
 
-export function PickerPopover({ name, label, placement, children }: PickerPopoverProps) {
+export function PickerPopover({ name, label, placement, fit, children }: PickerPopoverProps) {
   return (
-    <div role="dialog" aria-label={label} {...styled(name, styles.pane, placements[placement])}>
+    <div
+      role="dialog"
+      aria-label={label}
+      {...styled(name, styles.pane, fit && styles.fit, placements[placement])}
+    >
       {children}
     </div>
   );
@@ -48,6 +54,10 @@ const styles = stylex.create({
     animationName: menuEnter,
     animationDuration: duration.fast,
     animationTimingFunction: "ease-out",
+  },
+  fit: {
+    width: "max-content",
+    maxWidth: `min(${sizes.popoverWidth}, 86vw)`,
   },
   above: {
     left: 0,

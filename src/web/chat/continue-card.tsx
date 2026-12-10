@@ -9,6 +9,7 @@ import { AppIcon } from "../controls/app-icon.tsx";
 import { KeyHints } from "../controls/key-hints.tsx";
 import { SplitButton } from "../controls/split-button.tsx";
 import { fontSize, lineHeight, space, theme } from "../style/theme.stylex.ts";
+import { usePendingTask } from "../use-pending-task.ts";
 import { useRequestKeys } from "../use-request-keys.ts";
 import { CommandLine } from "./command-line.tsx";
 import { DockCard, type DockCardTone } from "./dock-card.tsx";
@@ -54,23 +55,13 @@ export function ContinueCard({
   launchAgentName,
   onLaunch,
 }: ContinueCardProps) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = usePendingTask();
   const [showCommand, setShowCommand] = useState(false);
   const state = cardState(failed, awaitingAgent);
   const canLaunch = Boolean(launchAgentName && onLaunch);
 
   function launch() {
-    if (!onLaunch || busy) return;
-    setBusy(true);
-    setError(null);
-    onLaunch().then(
-      () => setBusy(false),
-      (err: unknown) => {
-        setBusy(false);
-        setError(err instanceof Error ? err.message : String(err));
-      },
-    );
+    if (onLaunch) run(onLaunch);
   }
 
   function copyCommand() {

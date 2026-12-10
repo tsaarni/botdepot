@@ -5,6 +5,7 @@ import type { LaunchAgent, SessionInfo } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { ConfirmPopover, type ConfirmRequest } from "../controls/confirm-popover.tsx";
+import { matchingAgent } from "../matching-agent.ts";
 import {
   formatShortRelative,
   isSessionUnread,
@@ -36,6 +37,7 @@ import {
   when,
 } from "../style/theme.stylex.ts";
 import { AgentLogo } from "./agent-logo.tsx";
+import { FolderLaunch } from "./folder-launch.tsx";
 import { PresenceDot } from "./presence-dot.tsx";
 import { SessionActions } from "./session-actions.tsx";
 import { SessionCard } from "./session-card.tsx";
@@ -43,6 +45,11 @@ import { SessionCard } from "./session-card.tsx";
 /** Action slots per drawer row: Continue or Terminate, then `⋯` for the rest. */
 /** Put on each session row, so hovering anywhere over it shows its action buttons. */
 const sessionRowHost = stylex.defaultMarker();
+/** Put on each folder or day heading, so hovering it shows its action buttons. */
+const groupHeadingHost = stylex.defaultMarker();
+/** A heading's action is in use: its agent list or confirmation is open, or a start is pending. */
+const GROUP_ACTION_IN_USE =
+  ':has(.session-group-actions [aria-expanded="true"], .session-group-actions [aria-busy="true"])';
 const DRAWER_ACTION_BUDGET = 2;
 /** The action buttons' width: `DRAWER_ACTION_BUDGET` buttons and the space around them. */
 const actionsWidth = `calc(${sizes.controlSmall} * 2 + ${space.xs} * 2)`;
@@ -59,8 +66,12 @@ export interface SidebarProps {
   onCopySession: (id: string) => void;
   /** End a live session's agent and keep the session. */
   onTerminateSession: (id: string) => void;
-  /** Agents this browser may launch, for continuing ended sessions. */
+  /** Agents this browser may launch, for continuing ended sessions and starting new ones; empty when launching is off. */
   launchAgents: LaunchAgent[];
+  /** The server host, the only one whose folders offer New session. */
+  launchHostname?: string;
+  /** Start `agentId` in `cwd`; resolves with the new session's id. */
+  onLaunch: (agentId: string, cwd: string) => Promise<string>;
   /** Restart an ended session's configured agent in its directory. */
   onContinueSession: (id: string) => Promise<string>;
   onClearEnded: () => void;
@@ -106,6 +117,16 @@ function deleteGroupPrompt(
   };
 }
 
+/** The agent of the folder's most recently active session that this browser can launch. */
+function folderAgent(agents: LaunchAgent[], sessions: SessionInfo[]): string | undefined {
+  const newestFirst = [...sessions].sort((a, b) => b.updatedAt - a.updatedAt);
+  for (const s of newestFirst) {
+    const agent = matchingAgent(agents, s);
+    if (agent) return agent.id;
+  }
+  return undefined;
+}
+
 /** `Team · @reviewer` for a host, `Guest in @coder` for a guest, both joined for a session that is both. */
 function teamLabel(s: SessionInfo): string {
   const parts: string[] = [];
@@ -123,6 +144,8 @@ export const Sidebar = memo(function Sidebar({
   onCopySession,
   onTerminateSession,
   launchAgents,
+  launchHostname,
+  onLaunch,
   onContinueSession,
   onClearEnded,
 }: SidebarProps) {
@@ -154,7 +177,8 @@ export const Sidebar = memo(function Sidebar({
   }, []);
 
   function onNavKeyDown(ev: React.KeyboardEvent<HTMLElement>) {
-    if (ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+    // The folder agent list moves its own focus with the arrow keys.
+    if (ev.defaultPrevented || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
     if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp" && ev.key !== "Home" && ev.key !== "End") {
       return;
     }
@@ -188,8 +212,6 @@ export const Sidebar = memo(function Sidebar({
     showCard(null);
     setConfirm((current) => (current?.key === request.key ? null : request));
   };
-  /** The group under the pointer or focus, which shows its Delete button. */
-  const [hoveredGroup, setHoveredGroup] = useState<string | null>(null);
   const sort = useStoredValue(drawerSort);
   const collapsedKeys = useStoredValue(drawerCollapsed);
   const collapsed = useMemo(() => new Set(collapsedKeys), [collapsedKeys]);
@@ -334,7 +356,6 @@ export const Sidebar = memo(function Sidebar({
           // A click on the hover card moves focus to it; the card stays.
           if (next instanceof Element && next.closest(".session-card")) return;
           showCard(null);
-          setHoveredGroup(null);
         }}
         {...styled("sessions-nav", styles.drawer)}
       >
@@ -386,20 +407,17 @@ export const Sidebar = memo(function Sidebar({
             // A collapsed group still shows the sessions that wait for the user.
             const pinned = group.sessions.filter((s) => waitsForUser(s.status));
             const folded = group.sessions.filter((s) => !waitsForUser(s.status));
-            const groupActions =
-              hoveredGroup === group.key || confirm?.key === `group:${group.key}`;
+            // Groups share one host and directory; the server starts agents only on its own host.
+            const first = group.sessions[0];
+            const canLaunch =
+              sort === "directory" && launchAgents.length > 0 && first.hostname === launchHostname;
             return (
               <section
                 key={group.key}
                 aria-label={group.title || group.label}
                 {...stylex.props(styles.group)}
               >
-                <h3
-                  onMouseEnter={() => setHoveredGroup(group.key)}
-                  onMouseLeave={() => setHoveredGroup(null)}
-                  onFocus={() => setHoveredGroup(group.key)}
-                  {...styled("session-group-heading", styles.heading)}
-                >
+                <h3 {...styled("session-group-heading", groupHeadingHost, styles.heading)}>
                   <button
                     type="button"
                     aria-expanded={!isCollapsed}
@@ -412,13 +430,21 @@ export const Sidebar = memo(function Sidebar({
                     </span>
                     <span {...stylex.props(styles.folderName)}>{group.label}</span>
                     <span {...stylex.props(styles.folderPath)}>{group.detail}</span>
-                    {!groupActions && (
-                      <span {...stylex.props(styles.count)}>{group.sessions.length}</span>
-                    )}
+                    <span {...stylex.props(styles.count)}>{group.sessions.length}</span>
                   </button>
-                  {groupActions && (
+                  <span {...styled("session-group-actions", styles.groupActions)}>
+                    {canLaunch && (
+                      <FolderLaunch
+                        agents={launchAgents}
+                        agentId={folderAgent(launchAgents, group.sessions)}
+                        label={group.label}
+                        onLaunch={(agentId) => onLaunch(agentId, first.cwd)}
+                        onLaunched={onSelectSession}
+                      />
+                    )}
                     <button
                       type="button"
+                      aria-expanded={confirm?.key === `group:${group.key}`}
                       aria-label={`Delete ${group.sessions.length} sessions in ${group.label}`}
                       title={`Delete ${group.sessions.length} sessions`}
                       onClick={(ev) =>
@@ -434,7 +460,7 @@ export const Sidebar = memo(function Sidebar({
                     >
                       <AppIcon name="trash" />
                     </button>
-                  )}
+                  </span>
                 </h3>
                 <div
                   inert={isCollapsed}
@@ -634,7 +660,15 @@ const styles = stylex.create({
     color: theme.textMuted,
     fontSize: fontSize.xs,
   },
+  /** Hidden while the heading's actions show in its place; always shown on touch screens. */
   count: {
+    display: {
+      default: "inline",
+      [stylex.when.ancestor(":hover", groupHeadingHost)]: "none",
+      [stylex.when.ancestor(":has(:focus-visible)", groupHeadingHost)]: "none",
+      [stylex.when.ancestor(GROUP_ACTION_IN_USE, groupHeadingHost)]: "none",
+      [when.noHover]: "inline",
+    },
     flexShrink: 0,
     color: theme.textMuted,
     fontSize: fontSize.xs,
@@ -868,6 +902,18 @@ const styles = stylex.create({
     transitionProperty: "opacity",
     transitionDuration: duration.fast,
     transitionTimingFunction: "ease-out",
+  },
+  /** A heading's New session and Delete buttons, shown while it is hovered, focused, or in use. */
+  groupActions: {
+    display: {
+      default: "none",
+      [stylex.when.ancestor(":hover", groupHeadingHost)]: "inline-flex",
+      [stylex.when.ancestor(":has(:focus-visible)", groupHeadingHost)]: "inline-flex",
+      ':has([aria-expanded="true"], [aria-busy="true"])': "inline-flex",
+      [when.noHover]: "inline-flex",
+    },
+    alignItems: "center",
+    flexShrink: 0,
   },
   /** Raised while focused, so the session row under it does not cover the ring's lower edge. */
   deleteBtn: {

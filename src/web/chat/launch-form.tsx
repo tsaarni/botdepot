@@ -7,6 +7,7 @@ import { Button } from "../controls/button.tsx";
 import type { RecentDir } from "../recent-dirs.ts";
 import { styled } from "../style/styled.ts";
 import { fontSize, fontWeight, space, theme } from "../style/theme.stylex.ts";
+import { usePendingTask } from "../use-pending-task.ts";
 import { DirectoryInput } from "./directory-input.tsx";
 
 export interface LaunchFormProps {
@@ -25,25 +26,10 @@ export function LaunchForm({ agent, recentDirs, onLaunch, onLaunched }: LaunchFo
   // arrive after the form mounts.
   const [editedDir, setDir] = useState<string | null>(null);
   const dir = editedDir ?? defaultDir(recentDirs);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = usePendingTask();
   const dirId = useId();
 
-  const launch = () => {
-    if (busy) return;
-    setBusy(true);
-    setError(null);
-    onLaunch(agent.id, dir).then(
-      (sessionId) => {
-        setBusy(false);
-        onLaunched(sessionId);
-      },
-      (err: unknown) => {
-        setBusy(false);
-        setError(err instanceof Error ? err.message : String(err));
-      },
-    );
-  };
+  const launch = () => run(() => onLaunch(agent.id, dir), onLaunched);
 
   return (
     <form
