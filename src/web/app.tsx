@@ -648,6 +648,8 @@ const styles = stylex.create({
     color: theme.textBody,
   },
   appSlot: {
+    containerName: "app",
+    containerType: "inline-size",
     display: "flex",
     flexDirection: "column",
     minWidth: 0,

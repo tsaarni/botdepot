@@ -370,6 +370,8 @@ export const when = stylex.defineConsts({
   narrow: "@container reading (max-width: 600px)",
   /** The window is too small to show the chat beside the page. */
   smallScreen: "@media (max-width: 760px)",
+  /** The app column, the window minus an open file panel, is too narrow for header and picker labels. */
+  narrowApp: "@container app (max-width: 760px)",
   noHover: "@media (hover: none)",
   forcedColors: "@media (forced-colors: active)",
   print: "@media print",

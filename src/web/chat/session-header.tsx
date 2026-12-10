@@ -368,7 +368,7 @@ function TeamPill({
 /** Share of the context window above which the gauge turns to the warning color. */
 const CONTEXT_WARNING = 0.8;
 
-/** The session's cost so far in the agent's unit (USD, Kiro credits); the text hides on small screens. */
+/** The session's cost so far in the agent's unit (USD, Kiro credits); the text hides in a narrow app column. */
 function CostChip({ cost }: { cost: NonNullable<UsageInfo["cost"]> }) {
   const label = costLabel(cost);
   return (
@@ -479,11 +479,11 @@ const styles = stylex.create({
     color: theme.accent,
   },
   brandName: {
-    display: { default: "inline", [when.smallScreen]: "none" },
+    display: { default: "inline", [when.narrowApp]: "none" },
   },
-  /** Agent, directory, and pill labels give way to the title on a small screen. */
+  /** Agent, directory, and pill labels give way to the title in a narrow app column. */
   wideOnly: {
-    display: { default: "inline", [when.smallScreen]: "none" },
+    display: { default: "inline", [when.narrowApp]: "none" },
   },
   middle: {
     display: "flex",
@@ -564,7 +564,7 @@ const styles = stylex.create({
   },
   /** A quiet accent pill, so a team chat is noticeable without competing with the title. */
   team: {
-    display: { default: "inline-flex", [when.smallScreen]: "none" },
+    display: { default: "inline-flex", [when.narrowApp]: "none" },
     alignItems: "center",
     gap: space.xs,
     flexShrink: 0,
@@ -599,7 +599,7 @@ const styles = stylex.create({
     color: { default: theme.textMuted, ":hover": theme.text },
   },
   metaAgent: {
-    display: { default: "inline-flex", [when.smallScreen]: "none" },
+    display: { default: "inline-flex", [when.narrowApp]: "none" },
     alignItems: "center",
     gap: space.xs,
     color: theme.textMuted,
@@ -703,6 +703,6 @@ const styles = stylex.create({
     backgroundColor: theme.warning,
   },
   gaugeText: {
-    display: { default: "inline", [when.smallScreen]: "none" },
+    display: { default: "inline", [when.narrowApp]: "none" },
   },
 });

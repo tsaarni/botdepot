@@ -26,7 +26,7 @@ export interface PickerTriggerProps {
   /** Names the option and its values, for screen readers and the tooltip. */
   ariaLabel: string;
   open: boolean;
-  /** Show only the icon on a small screen. */
+  /** Show only the icon in a narrow app column. */
   iconOnlyWhenSmall?: boolean;
   buttonRef: RefObject<HTMLButtonElement | null>;
   onClick: () => void;
@@ -111,6 +111,6 @@ const styles = stylex.create({
     whiteSpace: "nowrap",
   },
   hiddenWhenSmall: {
-    display: { default: "inline", [when.smallScreen]: "none" },
+    display: { default: "inline", [when.narrowApp]: "none" },
   },
 });
