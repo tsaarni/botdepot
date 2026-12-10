@@ -19,6 +19,10 @@ describe("detectFile", () => {
       [bytes([0x1a, 0x45, 0xdf, 0xa3, 0]), "video", "video/webm"],
       [bytes("OggS", [0]), "audio", "audio/ogg"],
       [bytes("ID3", [4, 0]), "audio", "audio/mpeg"],
+      [bytes([0xff, 0xfb, 0x90, 0x44]), "audio", "audio/mpeg"],
+      [bytes([0xff, 0xf3, 0x64, 0xc4]), "audio", "audio/mpeg"],
+      [bytes([0xff, 0xf1, 0x50, 0x80]), "audio", "audio/aac"],
+      [bytes([0xff, 0xff, 0xff, 0xff]), "file", "application/octet-stream"],
       [bytes("%PDF-1.7\n"), "pdf", "application/pdf"],
     ];
     for (const [data, kind, mimeType] of cases) {

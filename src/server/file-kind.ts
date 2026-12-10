@@ -48,9 +48,29 @@ const SIGNATURES: Signature[] = [
   { offset: 0, bytes: ascii("OggS"), detected: { kind: "audio", mimeType: "audio/ogg" } },
   { offset: 0, bytes: ascii("fLaC"), detected: { kind: "audio", mimeType: "audio/flac" } },
   { offset: 0, bytes: ascii("ID3"), detected: { kind: "audio", mimeType: "audio/mpeg" } },
-  { offset: 0, bytes: [0xff, 0xfb], detected: { kind: "audio", mimeType: "audio/mpeg" } },
   { offset: 0, bytes: ascii("%PDF-"), detected: { kind: "pdf", mimeType: "application/pdf" } },
 ];
+
+/**
+ * Raw MPEG audio and AAC streams without an ID3 tag, by their first frame header: 11 sync bits,
+ * then the layer (`00` marks AAC's ADTS header), a valid bitrate, and a valid sample rate.
+ */
+function audioFrame(data: Uint8Array): DetectedFile | undefined {
+  if (data.length < 4 || data[0] !== 0xff || (data[1] & 0xe0) !== 0xe0) return undefined;
+  const layer = (data[1] >> 1) & 0x03;
+  if (layer === 0) {
+    // ADTS: MPEG-4 or MPEG-2 AAC, sampling frequency index below 13.
+    const sampleRate = (data[2] >> 2) & 0x0f;
+    return (data[1] & 0xf6) === 0xf0 && sampleRate < 13
+      ? { kind: "audio", mimeType: "audio/aac" }
+      : undefined;
+  }
+  const version = (data[1] >> 3) & 0x03;
+  const bitrate = data[2] >> 4;
+  const sampleRate = (data[2] >> 2) & 0x03;
+  if (version === 1 || bitrate === 0x0f || sampleRate === 0x03) return undefined;
+  return { kind: "audio", mimeType: "audio/mpeg" };
+}
 
 function matches(data: Uint8Array, { offset, bytes }: Signature): boolean {
   if (data.length < offset + bytes.length) return false;
@@ -75,6 +95,8 @@ export function detectFile(data: Uint8Array): DetectedFile {
   for (const signature of SIGNATURES) {
     if (matches(data, signature)) return signature.detected;
   }
+  const frame = audioFrame(data);
+  if (frame) return frame;
   const start = textStart(data);
   if (/^(<!DOCTYPE svg[^>]*>\s*)?<svg[\s>]/i.test(start)) {
     return { kind: "image", mimeType: "image/svg+xml" };
