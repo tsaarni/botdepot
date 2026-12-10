@@ -21,6 +21,7 @@ What GitHub Copilot CLI's ACP server supports, for BotDepot as an ACP client. La
 | Plans | `plan` updates when the agent records todos (seen in plan mode, through BotDepot: "Plan 0/2"). Plan mode also writes `plan.md` under `~/.copilot/session-state/<id>/` with the edit tool and reports its path as an `Info:` chunk |
 | Modes | `…/session-modes#agent`, `#plan`, `#autopilot` (full URL ids); `session/set_mode` and the `mode` config option both work. In `#autopilot`, Copilot ends turns with a `Task completion` tool call and an echoed summary chunk |
 | Sub-agents | Live: streamed on the parent session, tagged `_meta["github.com/copilot"].agentId`; the report also lands in the sub-agent call's `content`. See [Sub-agents](#sub-agents) |
+| Hooks | Live: Copilot runs user and repository hooks itself without a client opt-in; a `preToolUse` deny arrives as a failed tool call. See [Hooks](#hooks) |
 | Config options | `mode`, `model` (30 models, `_meta.copilotUsage` multipliers), `reasoning_effort` (category `thought_level`, only for models that support it), `allow_all` (category `permissions`: `off`, `auto`, `on`), `contextTier` for eligible models [D] |
 | Permissions | `allow_once`, `allow_always` (only when session-wide approval is allowed [D]), `reject_once` |
 | Elicitation | `elicitation/create` form mode for `ask_user`, only when the client advertises `elicitation.form` [D]. No URL mode |
@@ -85,6 +86,15 @@ Observed live on 2026-12-10 (`copilot` 1.0.124), one synchronous sub-agent:
 - Between that call's start and completion, the sub-agent's own `tool_call`/`tool_call_update` and `agent_message_chunk`s arrive on the parent's `sessionId` with `_meta["github.com/copilot"].agentId: <uuid>` and their own `messageId`. The report thus arrives twice: as tagged message chunks and in the sub-agent call's `content`. No thoughts were streamed, so whether they carry the tag is not known.
 - The parent's own updates have no `agentId`. Nothing on the sub-agent call names the `agentId`, so parallel sub-agents cannot be matched to their calls [I].
 - BotDepot's Copilot extension drops tagged `agent_message_chunk`s and `agent_thought_chunk`s. BotDepot has no sub-agent view: the sub-agent's tool calls show among the parent turn's steps.
+
+### Hooks
+
+Observed live on 2026-12-10 (`copilot` 1.0.124, `claude-haiku-4.5`) through BotDepot's `connectAcpAgent`, with repository hooks in `.github/hooks/probe.json` (`sessionStart`, and `preToolUse` printing `{"permissionDecision":"deny"}` for a path containing "blocked"). Hook files, events and the hook response format are in `copilot help hooks` [D].
+
+- Copilot runs the hooks itself under `--acp`. The client sends no opt-in, and no hook request reaches the client.
+- `sessionStart` ran once, and `preToolUse` ran for each of the three tool calls (`create`, `create`, `bash`).
+- The denied call arrives as `tool_call_update {status:"failed", rawOutput:{message:"Denied by preToolUse hook: <reason>", code:"denied"}}`. No permission request is sent for it.
+- Repository hooks ran in a folder missing from Copilot's trusted folders, with `COPILOT_ALLOW_ALL` unset. So folder trust seems not to gate them under `--acp` [I]; only one folder was tested.
 
 ### Steering (second prompt during a turn)
 
