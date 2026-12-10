@@ -17,29 +17,41 @@ Open [Settings](#ui:settings-button) from the [More menu](#ui:session-action) in
 
 ## Files & Directories
 
-BotDepot keeps configuration and state in two directories. The live section of the `manual` guide shows the paths this server uses.
+The live section of the `manual` guide shows the directories this server uses. Files are created owner-only (`0600`, directories `0700`).
 
-**Config directory**, resolved in priority order: `--config-dir <dir>` server flag, `BOTDEPOT_CONFIG_DIR`, `$XDG_CONFIG_HOME/botdepot`, default `~/.config/botdepot`.
+**Config directory:** `--config-dir <dir>`, else `BOTDEPOT_CONFIG_DIR`, else `$XDG_CONFIG_HOME/botdepot` (default `~/.config/botdepot`).
 
 | File | Contents |
 |---|---|
-| `config.yaml` | Settings page values: listener, TLS, auth token, agents, tool channel, instructions, team chat limits, and web UI preferences. Read at startup and written when the settings page saves. |
-| `auth.json` | Auto-generated server token (`0600`), used when `auth.token` is not set. |
-| `tls/cert.pem`, `tls/key.pem` | Auto-generated ECDSA P-256 certificate and key (`0600`), used for HTTPS when `listen.tls` is not set. |
-| `server.json` | Discovery file (`0600`) with the active URL, token, and certificate fingerprint. Written while the server runs and removed when it stops. |
+| `config.yaml` | Everything on the Settings page. Read at startup, written on save. |
+| `auth.json` | Generated server token, used when `auth.token` is not set. |
+| `tls/cert.pem`, `tls/key.pem` | Generated ECDSA P-256 certificate and key, used for HTTPS when `listen.tls` is not set. |
+| `server.json` | Discovery file: URL, token, and certificate fingerprint. Exists while the server runs. |
 
-A client attaching an agent looks for `server.json` in `.botdepot/server.json` in its working directory or any parent directory first, then in the config directory.
-
-**State directory**, resolved in priority order: `BOTDEPOT_STATE_DIR`, `$XDG_STATE_HOME/botdepot`, default `~/.local/state/botdepot`.
+**State directory:** `BOTDEPOT_STATE_DIR`, else `$XDG_STATE_HOME/botdepot` (default `~/.local/state/botdepot`).
 
 | Path | Contents |
 |---|---|
-| `sessions/<session-id>/session.jsonl` | Append-only session transcript, used to restore the session list and timeline after a restart. |
-| `sessions/<session-id>/artifacts/` | One JSON file per submitted diagram or other artifact, and a `.data` copy of each submitted file. |
-| `sessions/<session-id>/attachments/` | Images and files attached to prompts. |
-| `agent-preferences.json` | Per-agent default model and option values pinned in the session pickers. |
+| `sessions/<id>/session.jsonl` | Session transcript, which restores the session after a restart. |
+| `sessions/<id>/artifacts/` | Submitted diagrams and files. |
+| `sessions/<id>/attachments/` | Files attached to prompts. |
+| `agent-preferences.json` | Per-agent defaults pinned in the session pickers. |
+| `host-id` | On a machine running `attach`: its host ID, generated when the OS has none. |
 
-Deleting a session removes its `sessions/<session-id>/` directory. Files and directories are created with owner-only permissions.
+Deleting a session removes `sessions/<id>/`.
+
+**Browser:** `localStorage` keeps drafts, read state, the sessions drawer's sort and folding, fold and wrap choices, the file viewer width, and the Start screen tab. `sessionStorage` keeps each tab's place in every session.
+
+**Finding the server:** `attach` and the `botdepot` tool commands use the first of:
+
+1. `--connect` and `--auth` (or `BOTDEPOT_CONNECT` and `BOTDEPOT_AUTH`), without reading any file.
+2. `server.json` in `--config-dir` (or `BOTDEPOT_CONFIG_DIR`) when set.
+3. `.botdepot/server.json` in the working directory or a parent.
+4. `server.json` in the default config directory.
+
+`attach` passes the server it found to the agent it starts, so the agent's tool commands reach the same server.
+
+**Regenerating credentials:** `serve --rotate-credentials` replaces `auth.json` and the generated certificate. It never edits `config.yaml`.
 
 ## Listener & TLS
 
@@ -51,17 +63,16 @@ BotDepot serves a single listener, configured in priority order:
 4. Default: `127.0.0.1:5173`
 
 - **Plain HTTP/WS (`listen.insecure: true`)** is the default for local loopback use. Serving plain HTTP on a non-loopback address logs a warning because tokens travel unencrypted.
-- **HTTPS/WSS (`listen.insecure: false`)** uses either custom `listen.tls.cert` / `listen.tls.key` files or an auto-generated persisted ECDSA P-256 certificate (`tls/cert.pem`, `tls/key.pem`, mode `0600`).
+- **HTTPS/WSS (`listen.insecure: false`)** uses either custom `listen.tls.cert` / `listen.tls.key` files or the generated certificate in the config directory.
 
-## Authentication & Discovery
+## Authentication
 
-- The server token comes from `auth.token` in `config.yaml` or is auto-generated and saved in `auth.json` (`0600`).
-- `server.json` (`0600`) stores the active URL, token, and TLS certificate SHA-256 fingerprint so local `botdepot attach` works without flags.
+The server token is `auth.token` in `config.yaml`, or a generated one in `auth.json`. Clients send it as a bearer token; the web UI has no login (see **Security Model**).
 
 ## Launching vs. Attaching Agents
 
 - **Launching from the UI:** Controlled by `launch.enabled` (default `true`). Built-in and custom agents in `config.yaml` (`agents.<id>`) appear in the Start screen's agent list (reached via the [BotDepot button](#ui:brand-button)), each with its logo. The selected agent is the one both the launch form and the attach command start.
-- **Attaching locally:** In any project directory, run `npx botdepot@<version> attach -- <agent-command>` with the server's version, as the start page shows it. It reads `server.json` automatically. To resume an ended session, run `attach --continue [session-id] -- <agent-command>` (omitting the ID resumes the newest ended session).
+- **Attaching locally:** In any project directory, run `npx botdepot@<version> attach -- <agent-command>` with the server's version, as the start page shows it. It finds the server as described in **Files & Directories**. To resume an ended session, run `attach --continue [session-id] -- <agent-command>` (omitting the ID resumes the newest ended session).
 - **Attaching from another machine:** Copy the attach command from the Start screen:
   - Over HTTPS: `attach --connect https://<host>:<port> --auth <token>.<fingerprint> -- <agent-command>`. The CLI verifies the server's SHA-256 certificate fingerprint before sending the bearer token.
   - Over plain HTTP: `attach --connect http://<host>:<port> --auth <token> -- <agent-command>`. The CLI warns if the host is not loopback.

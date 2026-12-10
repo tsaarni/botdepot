@@ -51,9 +51,11 @@ Open the [Sessions drawer](#ui:sessions-drawer) with the top-left button or `⌘
 
 Click the [BotDepot button](#ui:brand-button) to open the Start screen (`/`):
 
-- **Launch an agent** — choose a configured agent and working directory (with recent directory suggestions and `Tab` path completion) to start a local session, when `launch.enabled` is on.
-- **Recent sessions** — jump back into active sessions or continue ended ones with the play button (when the agent supports session restore). Each session also has copy, terminate, or delete buttons, the same actions as in the sessions drawer.
-- **Attach manually** — copy the `npx botdepot@<version> attach` command (including `--connect` and `--auth` when needed) to connect a CLI agent from any terminal or remote host.
+- **Settings** — opens the Settings page.
+- **Recent sessions** — the six latest sessions. Click one to open it. Each row also has copy, continue (on an ended session, when the agent supports restore), terminate, and delete buttons. `↑` / `↓` move into the list when no text field has focus.
+- **New session** — pick an agent, then choose how to start it:
+  - **On the server host** — the server starts the agent in the **Directory** you give (recent directories and `Tab` completion), which defaults to the latest session's directory. Press **Launch** or `Enter`. This tab shows when `launch.enabled` is on.
+  - **From a terminal** — copy the `npx botdepot@<version> attach` command and run it in any terminal. **This machine** finds the server through its local discovery file; **Connect string** adds `--connect` and `--auth` for another host.
 
 ## Conversation Timeline
 
