@@ -130,6 +130,37 @@ function isExcludedFromQuote(el: Element | null): boolean {
   );
 }
 
+/**
+ * Narrows a selection range to the text it covers inside `frame`, outside excluded chrome.
+ * Dragging past a message's last sentence ends the selection in the meta row below it, so its
+ * endpoints alone cannot decide quotability. Returns `null` when no quotable text is selected.
+ */
+function quotableRange(range: Range, frame: Element): Range | null {
+  const common = range.commonAncestorContainer;
+  const root = frame.contains(common) ? common : frame;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    acceptNode: (node) => {
+      if (!range.intersectsNode(node)) return NodeFilter.FILTER_REJECT;
+      if (node instanceof Element) {
+        return isExcludedFromQuote(node) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+      }
+      if (isExcludedFromQuote(node.parentElement)) return NodeFilter.FILTER_REJECT;
+      return node.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+    },
+  });
+  const first = walker.nextNode();
+  if (!first) return null;
+  let last = first;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) last = node;
+  const clipped = document.createRange();
+  clipped.setStart(first, first === range.startContainer ? range.startOffset : 0);
+  clipped.setEnd(
+    last,
+    last === range.endContainer ? range.endOffset : (last.textContent?.length ?? 0),
+  );
+  return clipped;
+}
+
 function parseQuoteSource(raw: string | undefined): QuoteSource {
   if (raw === "prompt" || raw === "thought" || raw === "tool") return raw;
   return "reply";
@@ -418,25 +449,14 @@ export const Timeline = memo(function Timeline({
         setPendingQuote((prev) => (prev?.clearSelection ? null : prev));
         return;
       }
-      const anchorEl = elementOfNode(sel.anchorNode);
-      const focusEl = elementOfNode(sel.focusNode);
-      if (
-        !anchorEl ||
-        !focusEl ||
-        !frame.contains(anchorEl) ||
-        !frame.contains(focusEl) ||
-        isExcludedFromQuote(anchorEl) ||
-        isExcludedFromQuote(focusEl)
-      ) {
+      const range = quotableRange(sel.getRangeAt(0), frame);
+      const anchorEl = elementOfNode(range?.startContainer ?? null);
+      const raw = range?.toString().trim();
+      if (!range || !anchorEl || !raw) {
         setPendingQuote((prev) => (prev?.clearSelection ? null : prev));
         return;
       }
-      const raw = sel.toString().trim();
-      if (!raw) {
-        setPendingQuote((prev) => (prev?.clearSelection ? null : prev));
-        return;
-      }
-      const rect = sel.getRangeAt(0).getBoundingClientRect();
+      const rect = range.getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) {
         setPendingQuote((prev) => (prev?.clearSelection ? null : prev));
         return;
