@@ -1,7 +1,7 @@
 /**
  * Shell-style path completion: split a typed path at its last `/`, match the names in that
- * directory, and apply Tab. The launch form completes server directories with it and the composer
- * completes `@` mentions of workspace files.
+ * directory, and apply Tab. The launch form completes server directories with it, and the composer
+ * completes bare paths and `@` guest handles.
  */
 import { fuzzyMatch } from "./fuzzy-match.ts";
 
@@ -37,14 +37,6 @@ export interface PathCompletion {
 export function completionParent(input: string): string | undefined {
   const slash = input.lastIndexOf("/");
   return slash < 0 ? undefined : input.slice(0, slash + 1);
-}
-
-/**
- * The directory to list for a mention: the typed parent, which the server resolves against the
- * session's directory (absolute and `~` paths as given), or `.` for a bare name.
- */
-export function mentionDir(input: string): string {
-  return completionParent(input) ?? ".";
 }
 
 /** The text an entry completes to: directories end in `/`. */

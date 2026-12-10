@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   findTrigger,
-  isLeadingMention,
   leadingMentionHandles,
   triggerKey,
 } from "../../../src/web/completion-trigger.ts";
@@ -20,7 +19,8 @@ describe("findTrigger", () => {
   });
 
   it("finds a mention after whitespace or at the start, up to the caret", () => {
-    assert.deepEqual(findTrigger("@", 1), { kind: "mention", start: 0, end: 1, query: "" });
+    assert.equal(findTrigger("@", 1), null);
+    assert.deepEqual(findTrigger("@r", 2), { kind: "mention", start: 0, end: 2, query: "r" });
     assert.deepEqual(findTrigger("see @src/we", 11), {
       kind: "mention",
       start: 4,
@@ -102,13 +102,9 @@ describe("findTrigger", () => {
   });
 });
 
-describe("leading mention helpers", () => {
-  it("recognizes leading mentions at position 0 or after another linked guest", () => {
+describe("leadingMentionHandles", () => {
+  it("finds linked guests mentioned at the start of the prompt", () => {
     const linked = new Set(["reviewer", "frontend"]);
-    assert.equal(isLeadingMention("@r", 0, linked), true);
-    assert.equal(isLeadingMention("@reviewer @f", 10, linked), true);
-    assert.equal(isLeadingMention("Check @r", 6, linked), false);
-    assert.equal(isLeadingMention("@other @r", 7, linked), false);
     assert.deepEqual(leadingMentionHandles("@reviewer @frontend Check", linked), [
       "reviewer",
       "frontend",

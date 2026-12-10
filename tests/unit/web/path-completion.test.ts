@@ -5,7 +5,6 @@ import { fuzzyMatch } from "../../../src/web/fuzzy-match.ts";
 import {
   completePath,
   completionParent,
-  mentionDir,
   type PathEntry,
   tabCompletion,
 } from "../../../src/web/path-completion.ts";
@@ -18,17 +17,6 @@ describe("completionParent", () => {
     assert.equal(completionParent("~/hob"), "~/");
     assert.equal(completionParent("/usr/lo"), "/usr/");
     assert.equal(completionParent("~"), undefined);
-  });
-});
-
-describe("mentionDir", () => {
-  it("lists the session directory for a bare name and the typed parent otherwise", () => {
-    assert.equal(mentionDir(""), ".");
-    assert.equal(mentionDir("REA"), ".");
-    assert.equal(mentionDir("src/we"), "src/");
-    assert.equal(mentionDir("~/no"), "~/");
-    assert.equal(mentionDir("../x"), "../");
-    assert.equal(mentionDir("/etc/ho"), "/etc/");
   });
 });
 

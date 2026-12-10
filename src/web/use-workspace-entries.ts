@@ -1,4 +1,4 @@
-/** Hook that lists a directory in a session's workspace for `@` mention completion. */
+/** Hook that lists a directory in a session's workspace for bare path completion. */
 import { useEffect, useState } from "react";
 import { fetchSessionFile } from "./file-viewer-context.tsx";
 import type { PathEntry } from "./path-completion.ts";

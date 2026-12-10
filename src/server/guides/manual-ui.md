@@ -51,7 +51,7 @@ Open the [Sessions drawer](#ui:sessions-drawer) with the top-left button or `⌘
 
 Click the [BotDepot button](#ui:brand-button) to open the Start screen (`/`):
 
-- **Launch an agent** — choose a configured agent and working directory (with recent directory suggestions and path completion that matches names the same way as `@` mentions) to start a local session, when `launch.enabled` is on.
+- **Launch an agent** — choose a configured agent and working directory (with recent directory suggestions and `Tab` path completion) to start a local session, when `launch.enabled` is on.
 - **Recent sessions** — jump back into active sessions or continue ended ones with the play button (when the agent supports session restore). Each session also has copy, terminate, or delete buttons, the same actions as in the sessions drawer.
 - **Attach manually** — copy the `npx botdepot@<version> attach` command (including `--connect` and `--auth` when needed) to connect a CLI agent from any terminal or remote host.
 
@@ -81,13 +81,11 @@ The [Dock](#ui:dock) lies over the bottom of the timeline behind a compact singl
 - **Compact mode** — start typing or pasting anywhere outside a text field to focus the prompt and send without expanding the Dock. While a draft waits and focus is on the page, `Backspace` and `Delete` edit it and `Enter` sends it.
 - **Expanded mode** — click the [Composer](#ui:composer), press `⌘J` / `Ctrl+J`, or attach a reference to expand the full Dock. Click the chevron in the Composer's top-right corner or press `⌘J` / `Ctrl+J` to minimize it again (`Esc` only leaves the prompt); a click elsewhere on the page leaves it open (your draft stays in the compact bar when it minimizes).
 - **Composer features:**
-  - **`@` mentions** — `@` opens completion; the path is sent as plain text, not attached.
-    - At the start of a prompt (or after another leading `@name`), linked guests appear in a **Guests** section above workspace files, and a quiet route hint (`To @name · Agent`) appears in the composer footer. Prompts starting with `@name` go straight to that guest without waiting on the host agent. The host agent is not woken, but it reads the prompt and the guest's answer to you as context with your next prompt, so you can follow up with "do what @reviewer suggested".
-    - Lists the session's directory; type `dir/` to go deeper, or start with `/`, `~/`, or `../` to leave it.
-    - Matches names by prefix first, then anywhere, then by letters in order (`yap` finds `yet-another-app`).
-    - **Recent** shows paths you picked from this menu and sent before, from any directory on the same host (stored in this browser).
-    - `Tab` completes the highlighted row, the sole match, or the longest shared prefix; `Enter` inserts a row only when you highlight one with the arrow keys (otherwise `Enter` sends the prompt).
-  - **Bare path completion** — typing `./`, `../`, `~/`, or `/` and pressing `Tab` completes workspace or host paths like a shell, opening the completion menu when multiple entries match.
+  - **Tab completion** — press `Tab` after a word at the start of the prompt or after a space:
+    - `@` and at least one letter completes a team chat guest's `@name`.
+    - `./`, `../`, `~/`, or `/` completes workspace or host paths.
+    - `Tab` completes the sole match or the longest shared prefix, and opens a menu when several match. Names match by prefix first, then anywhere, then by letters in order (`yap` finds `yet-another-app`). In the menu, `Enter` inserts a row only after you highlight it with the arrow keys; otherwise it sends the prompt.
+  - **`@name` routing** — a prompt starting with `@name` shows a route hint (`To @name · Agent`) in the composer footer and goes straight to that guest without waiting on the host agent. The host agent is not woken, but it reads the prompt and the guest's answer to you as context with your next prompt, so you can follow up with "do what @reviewer suggested".
   - Type `/` at the start of a prompt for slash commands: `/invite @name` links another live session as a guest under its own name (with session completion after `/invite `), `/uninvite @name` removes a guest, `/clear` starts a new conversation, and `/compact` summarizes when the agent supports it.
   - Drag-and-drop or paste files/images when the agent accepts attachments.
   - **Model, Mode, and Session settings pickers:**

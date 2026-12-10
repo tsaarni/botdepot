@@ -597,8 +597,6 @@ export function App() {
                             commands={active.availableCommands}
                             guests={active.guests}
                             getSessions={getSessions}
-                            displayCwd={active.displayCwd}
-                            hostname={active.hostname}
                             queuedPrompts={active.queuedPrompts}
                             history={active.promptHistory}
                             canSteer={active.features?.canSteer ?? false}

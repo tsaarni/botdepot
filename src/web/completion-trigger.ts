@@ -27,7 +27,7 @@ export type CompletionTrigger =
       start: number;
       /** Index where the completed text ends: the caret. */
       end: number;
-      /** The text between `@` and `end`. */
+      /** The text between `@` and `end`, at least one character. */
       query: string;
     }
   | {
@@ -43,7 +43,8 @@ export type CompletionTrigger =
 /**
  * The trigger at `caret` in `text`, or `null` for none. A command is a draft that is only `/word`
  * with the caret at its end; a command argument is `/invite <query>` or `/uninvite <query>`;
- * a mention is `@` and the non-space text before the caret, at the start of the text or after whitespace.
+ * a mention is `@` and at least one non-space character before the caret, at the start of the
+ * text or after whitespace.
  */
 export function findTrigger(text: string, caret: number): CompletionTrigger | null {
   const command = /^\/([^/\s]*)$/.exec(text);
@@ -62,7 +63,7 @@ export function findTrigger(text: string, caret: number): CompletionTrigger | nu
       query,
     };
   }
-  const mention = /(?:^|\s)@(\S*)$/.exec(before);
+  const mention = /(?:^|\s)@(\S+)$/.exec(before);
   if (mention && !/^\S/.test(text.slice(caret))) {
     const query = mention[1];
     return { kind: "mention", start: caret - query.length - 1, end: caret, query };
@@ -73,24 +74,6 @@ export function findTrigger(text: string, caret: number): CompletionTrigger | nu
     return { kind: "path", start: caret - query.length, end: caret, query };
   }
   return null;
-}
-
-/**
- * True when an `@` mention at `triggerStart` is at the start of the prompt or preceded only by
- * other linked `@<handle>` mentions, so guest completion should appear.
- */
-export function isLeadingMention(
-  text: string,
-  triggerStart: number,
-  linkedHandles: Iterable<string>,
-): boolean {
-  const prefix = text.slice(0, triggerStart).trim();
-  if (!prefix) return true;
-  const known = linkedHandles instanceof Set ? linkedHandles : new Set(linkedHandles);
-  for (const token of prefix.split(/\s+/)) {
-    if (!token.startsWith("@") || !known.has(token.slice(1))) return false;
-  }
-  return true;
 }
 
 /** Leading `@<handle>` mentions in `text` that match `linkedHandles`, in order without duplicates. */

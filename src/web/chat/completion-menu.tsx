@@ -1,4 +1,4 @@
-/** Popup listbox of completion candidates for a text field: slash commands, `@` mentions, and directories. */
+/** Popup listbox of completion candidates for a text field: slash commands, sessions, `@` guests, and paths. */
 import * as stylex from "@stylexjs/stylex";
 import { Fragment, useLayoutEffect, useRef } from "react";
 import { type Candidate, labelRuns } from "../completion.ts";

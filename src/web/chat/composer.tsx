@@ -31,7 +31,6 @@ import { type Candidate, completionAction, menuKey } from "../completion.ts";
 import {
   type CompletionTrigger,
   findTrigger,
-  isLeadingMention,
   leadingMentionHandles,
   triggerKey,
 } from "../completion-trigger.ts";
@@ -46,8 +45,8 @@ import { continueList } from "../list-continuation.ts";
 import { htmlListToMarkdown } from "../paste-list.ts";
 import {
   completePath,
+  completionParent,
   entryText,
-  mentionDir,
   type PathEntry,
   tabCompletion,
 } from "../path-completion.ts";
@@ -58,15 +57,6 @@ import {
   stepHistory,
 } from "../prompt-history.ts";
 import { mergeReferences, referenceKey } from "../prompt-references.ts";
-import {
-  matchRecentFiles,
-  mentionPath,
-  mentionText,
-  type RecentFile,
-  recentFiles,
-  sentMentions,
-  useRecentFiles,
-} from "../recent-files.ts";
 import { waitsForUser } from "../seen-sessions.ts";
 import { sessionPrompt } from "../session-prompt.ts";
 import { completeCommand, matchCommands, pendingInputHint } from "../slash-commands.ts";
@@ -108,10 +98,6 @@ export interface ComposerProps {
   queuedPrompts: QueuedPrompt[];
   /** The session's sent prompts, oldest first, recalled with ↑/↓. */
   history: string[];
-  /** The session's directory, as `SessionInfo.displayCwd`. */
-  displayCwd: string;
-  /** The session's host, as `SessionInfo.hostname`; its recent files show in the mention menu. */
-  hostname?: string;
   /** The agent accepts messages into a running turn. */
   canSteer: boolean;
   /** MIME types the agent accepts as prompt attachments; empty hides attach controls. */
@@ -145,16 +131,8 @@ export interface ComposerProps {
 
 const MAX_TEXTAREA_HEIGHT = 200;
 
-/** A row of the mention menu: a linked guest, a recent file, or an entry of the listed directory. */
-type MentionRow =
-  | { kind: "guest"; guest: TeamMember }
-  | { kind: "recent"; file: RecentFile }
-  | { kind: "entry"; entry: PathEntry };
-
-/** How many workspace entries the mention menu lists; the rest show as "N more". */
-const MENTION_LIMIT = 50;
-/** How many recent files the mention menu lists above the workspace entries. */
-const RECENT_LIMIT = 8;
+/** How many guests or directory entries the menu lists; the rest show as "N more". */
+const PATH_LIMIT = 50;
 
 /** The modifier that, with Enter, steers: ⌘ on Apple platforms, Ctrl elsewhere. */
 const STEER_MODIFIER = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
@@ -179,8 +157,6 @@ export const Composer = memo(function Composer({
   getSessions,
   queuedPrompts,
   history,
-  displayCwd,
-  hostname,
   canSteer,
   acceptedAttachmentTypes,
   onSend,
@@ -211,8 +187,6 @@ export const Composer = memo(function Composer({
   const [stash, setStash] = useState("");
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  /** Mentions picked from the menu for this draft; those still in it are recorded on send. */
-  const pickedMentions = useRef(new Set<string>());
   const menuId = useId();
 
   // A draft loaded on mount (a restored draft or a prompt to edit) puts the caret at its end.
@@ -258,8 +232,8 @@ export const Composer = memo(function Composer({
       </>
     ) : null;
 
-  /** Start offset of a bare `./`/`../`/`~/` path whose popup was opened by Tab on ambiguity. */
-  const [pathMenuStart, setPathMenuStart] = useState<number | null>(null);
+  /** Start offset of an `@` mention or bare path whose popup was opened by Tab on ambiguity. */
+  const [tabMenuStart, setTabMenuStart] = useState<number | null>(null);
   const trigger = findTrigger(draft, caret);
   const commandMatches = trigger?.kind === "command" ? matchCommands(commands, trigger.query) : [];
   const inviteMatches =
@@ -281,33 +255,20 @@ export const Composer = memo(function Composer({
           return !q || fuzzyMatch(g.name, q) !== null;
         })
       : [];
-  const isFileTrigger = trigger?.kind === "mention" || trigger?.kind === "path";
-  const mentionListDir = isFileTrigger ? mentionDir(trigger.query) : undefined;
-  const entries = useWorkspaceEntries(sessionId, mentionListDir);
-  const mention =
-    isFileTrigger && mentionListDir !== undefined ? completePath(trigger.query, entries) : null;
-  const recent = useRecentFiles(hostname);
-  const mentionQuery = trigger?.kind === "mention" ? trigger.query : "";
-  const guestMatches =
-    trigger?.kind === "mention" && isLeadingMention(draft, trigger.start, linkedHandleSet)
-      ? linkedGuests.filter((g) => !mentionQuery || fuzzyMatch(g.name, mentionQuery) !== null)
-      : [];
-  const recentShown =
+  const pathListDir = trigger?.kind === "path" ? completionParent(trigger.query) : undefined;
+  const entries = useWorkspaceEntries(sessionId, pathListDir);
+  /** Mentions and bare paths complete the same way: guest handles or the listed directory. */
+  const isTabTrigger = trigger?.kind === "mention" || trigger?.kind === "path";
+  const entryCompletion =
     trigger?.kind === "mention"
-      ? matchRecentFiles(recent, displayCwd, mentionQuery).slice(0, RECENT_LIMIT)
-      : [];
-  const recentTexts = new Set(recentShown.map((f) => mentionText(displayCwd, f.path)));
-  const entriesListed = mention?.matches.slice(0, MENTION_LIMIT) ?? [];
-  const entriesShown = entriesListed.filter(
-    (entry) => !recentTexts.has(`${mention?.parent ?? ""}${entryText(entry)}`),
-  );
-  /** The mention rows in menu order: linked guests (when leading), recent files, then directory entries. */
-  const mentionRows: MentionRow[] = [
-    ...guestMatches.map((guest) => ({ kind: "guest" as const, guest })),
-    ...recentShown.map((file) => ({ kind: "recent" as const, file })),
-    ...entriesShown.map((entry) => ({ kind: "entry" as const, entry })),
-  ];
-  const hasGroupedMentions = guestMatches.length > 0 || recentShown.length > 0;
+      ? completePath(
+          trigger.query,
+          linkedGuests.map((g) => ({ name: g.name, isDir: false })),
+        )
+      : trigger?.kind === "path" && pathListDir !== undefined
+        ? completePath(trigger.query, entries)
+        : null;
+  const entriesShown = entryCompletion?.matches.slice(0, PATH_LIMIT) ?? [];
   const candidates: Candidate[] =
     trigger?.kind === "command_arg"
       ? trigger.command === "invite"
@@ -323,48 +284,39 @@ export const Composer = memo(function Composer({
             detail: g.agentName ?? "",
             agent: g.agentName ?? "",
           }))
-      : isFileTrigger
-        ? mentionRows.map((row) =>
-            row.kind === "guest"
-              ? {
-                  key: `guest:${row.guest.sessionId}`,
-                  label: `@${row.guest.name}`,
-                  detail: row.guest.agentName ?? "",
-                  agent: row.guest.agentName ?? "",
-                  group: "Guests",
-                }
-              : row.kind === "recent"
-                ? {
-                    key: `recent:${row.file.path}`,
-                    label: mentionText(displayCwd, row.file.path),
-                    matched: fuzzyMatch(mentionText(displayCwd, row.file.path), mentionQuery)
-                      ?.positions,
-                    icon: "clock" as const,
-                    group: "Recent",
-                  }
-                : {
-                    key: row.entry.name,
-                    label: entryText(row.entry),
-                    matched: fuzzyMatch(row.entry.name, mention?.partial ?? "")?.positions,
-                    icon: row.entry.isDir ? ("folder" as const) : ("file" as const),
-                    group: hasGroupedMentions ? "Files" : undefined,
-                  },
-          )
-        : commandMatches.map((command) => ({
-            key: command.name,
-            label: `/${command.name}`,
-            hint: command.inputHint,
-            detail: command.description,
-            tag: command.builtin ? "BotDepot" : undefined,
-          }));
-  // File mentions and bare paths start with no row active, so Tab completes like a shell.
+      : trigger?.kind === "mention"
+        ? entriesShown.map((entry) => {
+            const agentName = guestsByHandle.get(entry.name)?.agentName ?? "";
+            return {
+              key: entry.name,
+              label: `@${entry.name}`,
+              matched: fuzzyMatch(entry.name, trigger.query)?.positions.map((p) => p + 1),
+              detail: agentName,
+              agent: agentName,
+            };
+          })
+        : trigger?.kind === "path"
+          ? entriesShown.map((entry) => ({
+              key: entry.name,
+              label: entryText(entry),
+              matched: fuzzyMatch(entry.name, entryCompletion?.partial ?? "")?.positions,
+              icon: entry.isDir ? ("folder" as const) : ("file" as const),
+            }))
+          : commandMatches.map((command) => ({
+              key: command.name,
+              label: `/${command.name}`,
+              hint: command.inputHint,
+              detail: command.description,
+              tag: command.builtin ? "BotDepot" : undefined,
+            }));
+  // Mentions and bare paths start with no row active, so Tab completes like a shell.
   const menu = useCompletionMenu(
     triggerKey(trigger),
     candidates.length,
-    isFileTrigger ? -1 : 0,
+    isTabTrigger ? -1 : 0,
     true,
   );
-  const showMenu = menu.open && (trigger?.kind !== "path" || pathMenuStart === trigger.start);
+  const showMenu = menu.open && (!isTabTrigger || tabMenuStart === trigger?.start);
 
   /** Replace the draft programmatically; the caret goes to its end. */
   function updateDraft(text: string) {
@@ -417,11 +369,6 @@ export const Composer = memo(function Composer({
     nextReferences?: PromptReference[],
   ) {
     onSend(text, steer, nextAttachments, nextReferences);
-    const mentioned = sentMentions(text, pickedMentions.current).flatMap(
-      (m) => mentionPath(displayCwd, m) ?? [],
-    );
-    if (hostname) recentFiles.record(hostname, mentioned);
-    pickedMentions.current.clear();
     updateDraft("");
     setAttachments([]);
     // A sent edit brings back the draft it replaced.
@@ -541,45 +488,20 @@ export const Composer = memo(function Composer({
   }
 
   /**
-   * Complete the mention or bare path at `t` with `entry` in full, or with Tab's prefix rule when
-   * omitted. A file ends the completion with a space; a directory keeps it open for its entries.
+   * Complete the `@` mention or bare path at `t` with `entry` in full, or with Tab's prefix rule
+   * when omitted. A guest or file ends the completion with a space; a directory keeps it open.
    */
-  function completeMention(t: CompletionTrigger, entry?: PathEntry): boolean {
-    if (!mention) return false;
+  function completeEntry(t: CompletionTrigger, entry?: PathEntry): boolean {
+    if (!entryCompletion) return false;
     const result = entry
-      ? { text: `${mention.parent}${entryText(entry)}`, entry }
-      : tabCompletion(mention);
+      ? { text: `${entryCompletion.parent}${entryText(entry)}`, entry }
+      : tabCompletion(entryCompletion);
     if (!result) return false;
-    if (result.entry) pickedMentions.current.add(result.text);
     const done = result.entry && !result.entry.isDir ? " " : "";
     const replaceStart = t.kind === "mention" ? t.start + 1 : t.start;
     replaceDraft(replaceStart, t.end, `${result.text}${done}`);
-    if (done) setPathMenuStart(null);
+    if (done) setTabMenuStart(null);
     return true;
-  }
-
-  /** Insert a recent file's mention text; a file ends the mention, a directory keeps it open. */
-  function completeRecent(t: CompletionTrigger, file: RecentFile) {
-    const text = mentionText(displayCwd, file.path);
-    pickedMentions.current.add(text);
-    replaceDraft(t.start + 1, t.end, text.endsWith("/") ? text : `${text} `);
-  }
-
-  /** Complete the highlighted row, the sole row in the menu, or Tab's prefix completion. */
-  function completeMentionRow(t: CompletionTrigger, index: number | undefined) {
-    const row =
-      index !== undefined
-        ? mentionRows[index]
-        : mentionRows.length === 1
-          ? mentionRows[0]
-          : undefined;
-    if (row?.kind === "guest") {
-      replaceDraft(t.start + 1, t.end, `${row.guest.name} `);
-    } else if (row?.kind === "recent") {
-      completeRecent(t, row.file);
-    } else {
-      completeMention(t, row?.entry);
-    }
   }
 
   function completeCommandArg(
@@ -597,7 +519,7 @@ export const Composer = memo(function Composer({
 
   function pick(index: number) {
     if (!trigger) return;
-    if (trigger.kind === "mention" || trigger.kind === "path") completeMentionRow(trigger, index);
+    if (isTabTrigger) completeEntry(trigger, entriesShown[index]);
     else if (trigger.kind === "command_arg") completeCommandArg(trigger, index);
     else pickCommand(commandMatches[index]);
   }
@@ -614,8 +536,15 @@ export const Composer = memo(function Composer({
         menu.move(-1);
         break;
       case "complete":
-        if (trigger.kind === "mention" || trigger.kind === "path") {
-          completeMentionRow(trigger, chosen);
+        if (isTabTrigger) {
+          completeEntry(
+            trigger,
+            chosen !== undefined
+              ? entriesShown[chosen]
+              : entriesShown.length === 1
+                ? entriesShown[0]
+                : undefined,
+          );
         } else if (trigger.kind === "command_arg") {
           completeCommandArg(trigger, chosen ?? 0);
         } else {
@@ -628,7 +557,7 @@ export const Composer = memo(function Composer({
         break;
       case "dismiss":
         e.stopPropagation();
-        setPathMenuStart(null);
+        setTabMenuStart(null);
         menu.dismiss();
         break;
       default:
@@ -663,9 +592,10 @@ export const Composer = memo(function Composer({
     setDraft(value);
     composerDrafts.saveText(sessionId, value);
     setCaret(nextCaret);
-    if (pathMenuStart !== null) {
+    if (tabMenuStart !== null) {
       const next = findTrigger(value, nextCaret);
-      if (next?.kind !== "path" || next.start !== pathMenuStart) setPathMenuStart(null);
+      const nextIsTab = next?.kind === "mention" || next?.kind === "path";
+      if (!nextIsTab || next.start !== tabMenuStart) setTabMenuStart(null);
     }
     setHistoryCursor(null);
     syncTextareaHeight(e.target);
@@ -674,7 +604,8 @@ export const Composer = memo(function Composer({
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (showMenu && onMenuKeyDown(e)) return;
     if (
-      trigger?.kind === "path" &&
+      isTabTrigger &&
+      trigger &&
       !showMenu &&
       completionAction(menuKey(e)) === "complete" &&
       candidates.length > 0
@@ -682,9 +613,9 @@ export const Composer = memo(function Composer({
       e.preventDefault();
       const completed =
         entriesShown.length === 1
-          ? completeMention(trigger, entriesShown[0])
-          : completeMention(trigger);
-      if (!completed) setPathMenuStart(trigger.start);
+          ? completeEntry(trigger, entriesShown[0])
+          : completeEntry(trigger);
+      if (!completed) setTabMenuStart(trigger.start);
       return;
     }
     if (handleLineEditingKey(e)) return;
@@ -713,15 +644,16 @@ export const Composer = memo(function Composer({
     onHistoryKeyDown(e);
   }
 
-  const menuLabel = isFileTrigger
-    ? guestMatches.length > 0
-      ? "Guests & Files"
-      : "Files"
-    : trigger?.kind === "command_arg"
-      ? trigger.command === "invite"
-        ? "Invite session"
-        : "Uninvite guest"
-      : "Commands";
+  const menuLabel =
+    trigger?.kind === "mention"
+      ? "Guests"
+      : trigger?.kind === "path"
+        ? "Files"
+        : trigger?.kind === "command_arg"
+          ? trigger.command === "invite"
+            ? "Invite session"
+            : "Uninvite guest"
+          : "Commands";
   const minimizeButton =
     !compact && onMinimize ? (
       <IconAction
@@ -752,13 +684,13 @@ export const Composer = memo(function Composer({
               label={menuLabel}
               heading={{
                 title: menuLabel,
-                keys: isFileTrigger
+                keys: isTabTrigger
                   ? "Tab complete · Enter insert · Esc close"
                   : "Tab complete · Enter run · Esc close",
               }}
               candidates={candidates}
               activeIndex={menu.active}
-              more={(mention?.matches.length ?? 0) - entriesListed.length}
+              more={(entryCompletion?.matches.length ?? 0) - entriesShown.length}
               placement="above"
               onHover={menu.setActive}
               onPick={pick}
