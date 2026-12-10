@@ -133,6 +133,23 @@ describe("kiroExtension", () => {
     ]);
   });
 
+  it("drops a sub-agent's replies and thoughts and keeps this agent's own", () => {
+    const hooks = open();
+    const chunk = (sessionUpdate: string, text: string, kiro: Record<string, unknown>) =>
+      hooks.sessionUpdate?.("s1", {
+        sessionUpdate,
+        content: { type: "text", text },
+        _meta: { kiro },
+      } as acp.SessionUpdate);
+    const sub = { agentSubtaskId: "a1", executionId: "e1" };
+    assert.deepEqual(chunk("agent_thought_chunk", "Checking the repo", sub), []);
+    assert.deepEqual(chunk("agent_message_chunk", "The command printed `x`.", sub), []);
+    assert.equal(chunk("agent_thought_chunk", "Keep it short", { executionId: "e1" }), undefined);
+    assert.deepEqual(chunk("agent_message_chunk", "The sub-agent ran it.", { executionId: "e1" }), [
+      { type: "agent_message_delta", text: "The sub-agent ran it." },
+    ]);
+  });
+
   it("marks tool calls Approve for me let through", () => {
     const hooks = open();
     assert.deepEqual(hooks.toolCall?.({ _meta: { kiro: { trustClassifierApproved: true } } }), {

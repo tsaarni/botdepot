@@ -1,6 +1,7 @@
 /**
  * The Kiro CLI (V3 engine) extension: Approve for me, rewind by message id, context and credit
- * usage, remembered permission scopes, compaction, and steer notes. See `docs/acp-capabilities-kiro.md`.
+ * usage, remembered permission scopes, compaction, steer notes, and hiding sub-agent text. See
+ * `docs/acp-capabilities-kiro.md`.
  */
 import type { PermissionScope, ToolCallState } from "../protocol/ws-ui.ts";
 import type { AgentEvent } from "./agent-adapter.ts";
@@ -208,6 +209,17 @@ export const kiroExtension: AgentExtension = {
       // §3 session/load: `noReplay` skips the replay, `requireExisting` refuses an unknown id.
       reopenMeta: { kiro: { noReplay: true, requireExisting: true } },
       sessionUpdate(acpSessionId, update) {
+        // §9 sub-agents: a sub-agent's text streams on this session tagged with its
+        // `agentSubtaskId`. BotDepot has no sub-agent view: its replies and thoughts are dropped
+        // (the sub-agent tool call's `rawOutput` holds its report), and its tool calls show among
+        // this agent's steps.
+        if (
+          (update.sessionUpdate === "agent_message_chunk" ||
+            update.sessionUpdate === "agent_thought_chunk") &&
+          kiroMeta(update._meta)?.agentSubtaskId !== undefined
+        ) {
+          return [];
+        }
         if (update.sessionUpdate === "agent_message_chunk") {
           if (update.content.type !== "text") return undefined;
           let filter = noteFilters.get(acpSessionId);

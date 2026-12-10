@@ -433,7 +433,7 @@ Prompt `_meta.kiro` read: `displayText`, `userMessageTag`, `outputStyle`, `works
 
 ## 7. Other client-relevant behavior
 - Auth order: host-callback, then `KIRO_API_KEY`, then `--auth=acp-callback` (`_kiro/auth/getAccessToken`), then machine token file, then `tokenPath`, then `~/.aws/sso/cache/kiro-auth-token.json`. When credentials are absent, `session/prompt` fails with `SignInRequiredError`.
-- Subagents run as tool_calls with `agentSubtaskId`. With client `subagentSessions` they are child sessions (`session/list filter.subagentOf`).
+- Subagents run as tool_calls with `agentSubtaskId`, and their own updates stream on the parent session (see §9). The client `subagentSessions` opt-in did not change that stream [L]; it may only affect `session/list filter.subagentOf` [I].
 - Background jobs: `_kiro/job/update` notifications and `_kiro/job/*` requests. `autoMoveToBackground` is advertised.
 - Multiple clients can attach. User chunks are echoed to other subscribers, and `_kiro/sessions/changed` reports the session roster.
 - Rate limits: `_kiro/error/rate_limit` plus an error agent_message_chunk.
@@ -496,6 +496,12 @@ Probed with a plain ACP client and through BotDepot, on `claude-haiku-5.5`. **[L
   - `_meta.kiro` has `command`, `consent{capability,resource,askType,triggeringResource,workspaceRoot,scopes:["session","workspace","user"]}`, `consentRound`, `askId`, `askKind:"tool_call_approval"`.
 - Answering `always-accept` with `_meta.kiro.consent.scope:"session"` is applied: the following `interaction_resolved` reports `consentOutcome{scope:"session",applied:true}`. Without a scope, a plain `accept` reports `{scope:"invocation",applied:false}`.
 - `_kiro/session/compact {sessionId}` returns `{success:true}` and sends `summarization_completed` and a fresh `context_usage` (`summarizationThreshold: 80`).
+- Sub-agents (Kiro CLI 3.10.1, 2026-12-10): everything a sub-agent does arrives on the parent's `sessionId`, between its start and end updates:
+  - The sub-agent call is a `tool_call` "Sub-agent: <name>" with `_meta.kiro{kind:"agent-subtask",agentSubtaskId}`. Its completing `tool_call_update` has the sub-agent's final report in `rawOutput`.
+  - The sub-agent's `tool_call`/`tool_call_update`, `agent_thought_chunk`, `agent_message_chunk` and `steering_inclusion` carry the same `_meta.kiro.agentSubtaskId`. Its final report thus arrives twice: as tagged message chunks and in `rawOutput`.
+  - The parent's own updates have no `agentSubtaskId`.
+  - The stream was the same with and without `clientCapabilities._meta.kiro.subagentSessions: true`. No child session or extra method appeared.
+  - Kiro stores the sub-agent transcript separately (`sub-executions/<subSessionId>.jsonl`, `sub_agent_start`/`sub_agent_complete` in the parent's `messages.jsonl`).
 
 ### Modes, permissions and MCP tools [L]
 
@@ -549,5 +555,6 @@ Client MCP servers and custom agents [L]:
 | `_kiro/session/compact` | `/compact` (`canCompact`) |
 | `noReplay`, `requireExisting` | `reopenMeta` on `session/load` |
 | `_session/steer` | steer route `steer-ext` |
+| `agentSubtaskId` on `agent_message_chunk` / `agent_thought_chunk` | dropped; the sub-agent tool call's `rawOutput` holds the report. The sub-agent's own tool calls stay in the parent turn's steps |
 
-Not used yet: `_kiro/userInput` (without the `userInput` opt-in Kiro asks through `session/request_permission`, which BotDepot shows), `_kiro/mcp/elicitation`, jobs, checkpoints, workflows, specs, memory, the steering feedback kinds, and `_kiro/session/history`.
+Not used yet: `_kiro/userInput` (without the `userInput` opt-in Kiro asks through `session/request_permission`, which BotDepot shows), `_kiro/mcp/elicitation`, jobs, checkpoints, workflows, specs, memory, the steering feedback kinds, `_kiro/session/history`, and sub-agent streams (no nested view; see the `agentSubtaskId` row above).
