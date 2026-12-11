@@ -137,7 +137,9 @@ function isExcludedFromQuote(el: Element | null): boolean {
  */
 function quotableRange(range: Range, frame: Element): Range | null {
   const common = range.commonAncestorContainer;
-  const root = frame.contains(common) ? common : frame;
+  // A TreeWalker never yields its root, so a selection inside one text node walks from its parent.
+  const container = common.nodeType === Node.TEXT_NODE ? common.parentNode : common;
+  const root = container && frame.contains(container) ? container : frame;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
     acceptNode: (node) => {
       if (!range.intersectsNode(node)) return NodeFilter.FILTER_REJECT;

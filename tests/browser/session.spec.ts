@@ -432,8 +432,23 @@ test("group chat: /invite, @guest routing, Quote chips, send_message, and /uninv
     // In a team, the session's own reply sits in a run headed by its name.
     await expect(page.locator(".team-run").last().locator(".run-header")).toContainText("@coder");
 
-    // Click Quote on Coder's reply, then address @reviewer.
+    // Selecting a word inside one text node offers the Quote pill.
     const coderReply = page.locator(".agent-reply").last();
+    await coderReply.evaluate((el) => {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      const node = walker.nextNode();
+      if (!node?.textContent) throw new Error("reply has no text");
+      const range = document.createRange();
+      range.setStart(node, 0);
+      range.setEnd(node, Math.min(5, node.textContent.length));
+      window.getSelection()?.removeAllRanges();
+      window.getSelection()?.addRange(range);
+    });
+    await expect(page.locator(".quote-pill")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => window.getSelection()?.removeAllRanges());
+
+    // Click Quote on Coder's reply, then address @reviewer.
     await coderReply.hover();
     await coderReply.getByRole("button", { name: "Quote" }).click();
     await expect(page.locator(".composer-references")).toContainText("@coder's reply");
