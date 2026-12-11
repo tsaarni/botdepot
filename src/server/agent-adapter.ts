@@ -326,7 +326,7 @@ export async function connectAcpAgent(
     })
     .onRequest(acp.methods.client.session.requestPermission, async ({ params }) => {
       const decision = await callbacks.onPermissionRequest({
-        title: permissionTitle(params.toolCall?.title, params.toolCall?.rawInput),
+        title: params.toolCall?.title ?? "Permission requested",
         kind: params.toolCall?.kind ?? undefined,
         rawInput: params.toolCall?.rawInput,
         ...commandField(params.toolCall?.rawInput),
@@ -1255,21 +1255,14 @@ export function normalizeElicitationRequest(
   return undefined;
 }
 
-function nonEmptyString(value: unknown): string | undefined {
-  return typeof value === "string" && value.length > 0 ? value : undefined;
-}
-
 /**
- * The shell command in a tool's raw input, as `{ command }`. ACP has no command field; agents
- * name it `command` (Kiro, Claude Code, Pi, Copilot), `CommandLine` (agy), or `cmd`.
+ * The shell command in a tool's raw input, as `{ command }`. ACP has no command field; most agents
+ * name it `command`, and an extension reads any other name.
  */
 export function commandField(rawInput: unknown): { command?: string } {
-  const input = record(rawInput);
-  for (const value of [input?.command, input?.CommandLine, input?.cmd]) {
-    const command = typeof value === "string" ? value.trim() : "";
-    if (command) return { command };
-  }
-  return {};
+  const value = record(rawInput)?.command;
+  const command = typeof value === "string" ? value.trim() : "";
+  return command ? { command } : {};
 }
 
 /**
@@ -1283,20 +1276,4 @@ export function isPromptEchoTitle(title: string, sentPrompt: string): boolean {
     .replace(/\s*(?:\.\.\.|…)$/, "")
     .trimEnd();
   return prefix.length > 0 && normalize(sentPrompt).startsWith(prefix);
-}
-
-/** Include an MCP server name from `rawInput` in the permission title when the agent omitted it. */
-export function permissionTitle(rawTitle: string | null | undefined, rawInput: unknown): string {
-  const title = rawTitle ?? "Permission requested";
-  const input = record(rawInput);
-  const server =
-    nonEmptyString(input?.ServerName) ??
-    nonEmptyString(input?.serverName) ??
-    nonEmptyString(input?.server_name);
-  if (!server || title.includes(server)) return title;
-  const tool =
-    nonEmptyString(input?.ToolName) ??
-    nonEmptyString(input?.toolName) ??
-    nonEmptyString(input?.tool_name);
-  return tool ? `MCP Tool ${server}/${tool}` : `${title} (${server})`;
 }

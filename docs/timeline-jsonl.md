@@ -158,7 +158,7 @@ The `toolCall` object on `tool_call` records starts from ACP `ToolCall` (`toolCa
 
 | Field | Type | Meaning |
 |---|---|---|
-| `command` | string (optional) | Shell command extracted from `rawInput` (`command`, `CommandLine`, or `cmd`). |
+| `command` | string (optional) | Shell command extracted from `rawInput` (`command`, or the agent's own name for it, such as agy's `CommandLine`). |
 | `search` | object (optional) | Object with `query` (string) and optional `scope` (glob or path string), extracted by an agent extension for search calls. |
 | `autoApproved` | `true` (optional) | Present when the agent's own reviewer approved the call without asking the user. |
 | `startedAt` | number (optional) | Unix epoch milliseconds when the tool call first appeared. |

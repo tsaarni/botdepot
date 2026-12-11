@@ -13,7 +13,6 @@ import {
   commandField,
   connectAcpAgent,
   isPromptEchoTitle,
-  permissionTitle,
 } from "../../../src/server/agent-adapter.ts";
 import type {
   AgentTransport,
@@ -595,33 +594,10 @@ describe("connectAcpAgent elicitation", () => {
 });
 
 describe("commandField", () => {
-  it("reads the command under the key each agent uses", () => {
+  it("reads a trimmed `command` from raw input", () => {
     assert.deepEqual(commandField({ command: " git status " }), { command: "git status" });
-    assert.deepEqual(commandField({ CommandLine: "ls -la" }), { command: "ls -la" });
-    assert.deepEqual(commandField({ cmd: "pwd" }), { command: "pwd" });
     assert.deepEqual(commandField({ command: "  " }), {});
     assert.deepEqual(commandField("echo hi"), {});
-  });
-});
-
-describe("permissionTitle", () => {
-  it("includes MCP server name from rawInput when absent from the title", () => {
-    assert.equal(
-      permissionTitle("MCP Tool navigate_page", {
-        ServerName: "chrome-devtools",
-        ToolName: "navigate_page",
-      }),
-      "MCP Tool chrome-devtools/navigate_page",
-    );
-    assert.equal(
-      permissionTitle("MCP Tool chrome-devtools/navigate_page", {
-        ServerName: "chrome-devtools",
-        ToolName: "navigate_page",
-      }),
-      "MCP Tool chrome-devtools/navigate_page",
-    );
-    assert.equal(permissionTitle("Run command", { serverName: "db" }), "Run command (db)");
-    assert.equal(permissionTitle(undefined, undefined), "Permission requested");
   });
 });
 
