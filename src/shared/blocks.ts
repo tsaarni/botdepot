@@ -19,6 +19,38 @@ function escapeFrameTagsOutsideCode(line: string): string {
   return line.replace(frameTag, (match, ticks?: string) => (ticks ? match : "&lt;"));
 }
 
+/** Where a scan of a JSX opening tag is: its `{}` depth and the quote of an open string. */
+interface TagScan {
+  depth: number;
+  quote: string | null;
+}
+
+/**
+ * Scans one line of a JSX opening tag, which may hold `{expressions}` across lines, such as a
+ * `draw` function with `=>` and blank lines. Returns the index after the tag's `>`, or -1 when the
+ * tag goes on to the next line.
+ */
+function scanOpeningTag(line: string, scan: TagScan): number {
+  for (let i = 0; i < line.length; i += 1) {
+    const c = line[i];
+    if (scan.quote) {
+      if (c === "\\" && scan.depth > 0) i += 1;
+      else if (c === scan.quote) scan.quote = null;
+    } else if (c === '"' || c === "'" || (c === "`" && scan.depth > 0)) {
+      scan.quote = c;
+    } else if (c === "/" && line[i + 1] === "/" && scan.depth > 0) {
+      return -1;
+    } else if (c === "{") {
+      scan.depth += 1;
+    } else if (c === "}") {
+      scan.depth -= 1;
+    } else if (c === ">" && scan.depth === 0) {
+      return i + 1;
+    }
+  }
+  return -1;
+}
+
 /**
  * Splits Markdown into top-level blocks at blank lines, keeping fenced code, `$$` display
  * math, JSX components, and lists (with their indented tables, code, and paragraphs) whole.
@@ -32,6 +64,8 @@ export function splitMarkdownBlocks(input: string): string[] {
   let fenceChar: "`" | "~" | null = null;
   let fenceLen = 0;
   let openJsxTag: string | null = null;
+  /** A component's opening tag that started at `current[start]` and has not ended yet. */
+  let openingTag: (TagScan & { name: string; start: number }) | null = null;
   let inMath = false;
   /** A blank line was seen; it ends the block unless the next line continues a list. */
   let blankPending = false;
@@ -40,6 +74,30 @@ export function splitMarkdownBlocks(input: string): string[] {
     const joined = current.join("\n").trim();
     if (joined) blocks.push(joined);
     current = [];
+  };
+
+  /**
+   * Adds a line of `openingTag`. When the tag ends, a component alone on its lines becomes its own
+   * block, or waits for its closing tag; a tag with text after it, such as an inline `<Icon />`,
+   * stays in the paragraph.
+   */
+  const continueOpeningTag = (line: string) => {
+    if (!openingTag) return;
+    current.push(line);
+    const end = scanOpeningTag(line, openingTag);
+    if (end < 0) return;
+    const { name, start } = openingTag;
+    openingTag = null;
+    const rest = line.slice(end);
+    if (rest.trim() && !rest.includes(`</${name}>`)) {
+      current[current.length - 1] = escapeFrameTagsOutsideCode(line);
+      return;
+    }
+    const tagLines = current.splice(start);
+    flush();
+    current = tagLines;
+    if (rest.trim() || line.slice(0, end).trimEnd().endsWith("/>")) flush();
+    else openJsxTag = name;
   };
 
   for (const line of lines) {
@@ -57,6 +115,18 @@ export function splitMarkdownBlocks(input: string): string[] {
       current.push(line);
       if (line.includes("$$")) inMath = false;
       continue;
+    }
+
+    if (openingTag && (line.trim() || openingTag.depth > 0)) {
+      continueOpeningTag(line);
+      continue;
+    }
+    if (openingTag) {
+      // Only an `{expression}` spans a blank line, so this was text such as `<Ctrl` in a paragraph.
+      for (let i = openingTag.start; i < current.length; i += 1) {
+        current[i] = escapeFrameTagsOutsideCode(current[i]);
+      }
+      openingTag = null;
     }
 
     if (openJsxTag) {
@@ -95,17 +165,10 @@ export function splitMarkdownBlocks(input: string): string[] {
       continue;
     }
 
-    if (/^\s*<[A-Z][A-Za-z0-9]*\b[^>]*\/>\s*$/.test(line)) {
-      flush();
-      blocks.push(line.trim());
-      continue;
-    }
-
-    const jsxOpen = /^\s*<([A-Z][A-Za-z0-9]*)\b[^>]*>\s*$/.exec(line);
-    if (jsxOpen && !line.includes(`</${jsxOpen[1]}>`)) {
-      flush();
-      openJsxTag = jsxOpen[1];
-      current.push(line);
+    const jsxOpen = /^\s*<([A-Z][A-Za-z0-9]*)\b/.exec(line);
+    if (jsxOpen) {
+      openingTag = { name: jsxOpen[1], start: current.length, depth: 0, quote: null };
+      continueOpeningTag(line);
       continue;
     }
 

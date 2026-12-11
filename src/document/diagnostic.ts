@@ -196,6 +196,10 @@ export const diagnosticCodes = {
     meaning: "An element it does not hold overlaps an enclosure.",
   },
   ACCENT_OVERUSED: { severity: "warning", meaning: "Too many elements are accented to stand out." },
+  TOO_MANY_DIAGNOSTICS: {
+    severity: "warning",
+    meaning: "The collision checks stopped after 100 problems, so more may follow.",
+  },
   TOO_MANY_CATEGORIES: {
     severity: "warning",
     meaning: "More categories than colors; the rest are drawn muted.",
@@ -233,7 +237,7 @@ export interface Diagnostic {
   origin: DiagnosticOrigin;
   code: DiagnosticCode;
   message: string;
-  /** The file it is in, relative to the project directory, when known. */
+  /** The file it is in, relative to the project folder, when known. */
   source?: string;
   /** The line in that file, when known. */
   line?: number;

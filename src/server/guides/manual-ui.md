@@ -105,5 +105,6 @@ Clicking any workspace file link (such as `[app.tsx](src/web/app.tsx#L10-L20)`),
 
 - Displays syntax-highlighted files scrolled to the linked line range, or inline diffs from tool edits.
 - Markdown and HTML files open as a rendered preview, CSV and TSV files as a table (first 1000 rows), and `.diff` or `.patch` files as one diff per changed file; switch to the highlighted text with **Source**. A submitted HTML file that is not a full page shows as source. HTML previews show the page's own inline styles but run no scripts and load no external images, fonts, or stylesheets.
+- An `.mdx` file also renders the reply components, such as `<Diagram>`, `<Excerpt>`, `<FileTree>`, `<Columns>`, alerts, and math. A `<Diagram draw={(d) => ...}>` draws the diagram from the file's own code, in a sandbox on the server with no access to files, the network, or other programs. A file's diagrams get 1 second each, 3 seconds in total, and 256 MB of memory; past that, a diagram shows an error. Imports, exports, other `{expressions}`, and other HTML or JSX tags are dropped (their text stays).
 - Links inside a previewed Markdown file open in the viewer too; relative links start from that file's folder.
 - Drag the left edge to resize, expand it to full width, or press `Esc` to close.

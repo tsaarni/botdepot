@@ -6,11 +6,28 @@ import { createElement, type ReactNode } from "react";
 import * as jsxRuntime from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { FileTreeEntry } from "../../../src/document/page-module.ts";
-import { compileBlock, splitMarkdownBlocks } from "../../../src/server/mdx.ts";
+import {
+  compileBlock,
+  compileFileMarkdownBlocks,
+  splitMarkdownBlocks,
+} from "../../../src/server/mdx.ts";
 
 let capturedEntries: FileTreeEntry[] | undefined;
 let capturedLabels: string[] | undefined;
 let capturedLang: string | undefined;
+let excerptProps: Record<string, unknown> | undefined;
+
+function StubExcerpt(props: Record<string, unknown>) {
+  excerptProps = props;
+  return null;
+}
+
+let diagramProps: Record<string, unknown> | undefined;
+
+function StubDiagram(props: Record<string, unknown>) {
+  diagramProps = props;
+  return null;
+}
 
 function StubFileTree({ entries }: { entries?: FileTreeEntry[] }) {
   capturedEntries = entries;
@@ -192,4 +209,68 @@ test("Math compiles to MathML inline and as a display block, and prices stay tex
     assert.match(html, /^<math display="block" class="tml-display"[^>]*><mfrac>/);
     assert.doesNotMatch(html, /<pre/);
   }
+});
+
+/** Render a compiled block and return the props its `<Diagram>` got. */
+function diagramPropsOf(block: { code: string } | undefined): Record<string, unknown> | undefined {
+  diagramProps = undefined;
+  const { default: Content } = runSync(block?.code ?? "", {
+    ...jsxRuntime,
+    baseUrl: import.meta.url,
+  });
+  renderToStaticMarkup(createElement(Content, { components: { Diagram: StubDiagram } }));
+  return diagramProps;
+}
+
+test("File MDX keeps components with literal attributes and drops code and raw HTML", async () => {
+  const source = [
+    'import x from "y"',
+    "export const leak = 1",
+    "",
+    'Text {alert(1)} <iframe srcDoc="<script>1</script>">kept</iframe>',
+    "",
+    '<Excerpt path="a.ts" lines={evil()} {...spread} highlight="2" />',
+    "",
+    '<Diagram id="d" drawn="forged" draw={(d) => { d.box("A") }} />',
+  ].join("\n");
+  const blocks = await compileFileMarkdownBlocks(source, "mdx");
+  const code = blocks.map((b) => b.code).join("\n");
+  assert.ok(blocks.every((b) => b.format === "mdx"));
+  assert.doesNotMatch(code, /alert|evil|spread|iframe|srcDoc|leak|from "y"|forged|d\.box/);
+
+  const html = blocks
+    .map((b) => {
+      const { default: Content } = runSync(b.code, { ...jsxRuntime, baseUrl: import.meta.url });
+      return renderToStaticMarkup(
+        createElement(Content, { components: { Excerpt: StubExcerpt, Diagram: StubDiagram } }),
+      );
+    })
+    .join("");
+  assert.match(html, /<p>Text {2}kept<\/p>/);
+  assert.deepEqual(excerptProps, { path: "a.ts", highlight: "2" });
+  assert.equal(diagramProps?.id, "d");
+  const drawn = diagramProps?.drawn as { compiled: { nodes: unknown[] }; diagnostics: unknown[] };
+  assert.deepEqual(drawn.diagnostics, []);
+  assert.equal(drawn.compiled.nodes.length, 1);
+});
+
+test("File MDX draws in a sandbox without Node and stops a draw that loops", async () => {
+  const blocks = await compileFileMarkdownBlocks(
+    [
+      '<Diagram id="escape" draw={(d) => { d.constructor.constructor("return process")() }} />',
+      "",
+      '<Diagram id="loop" draw={(d) => { for (;;) {} }} />',
+      "",
+      '<Diagram draw={(d) => { d.box("A") }} />',
+    ].join("\n"),
+    "mdx",
+  );
+  type Drawn = { compiled: unknown; diagnostics: { message: string }[] };
+  const [escaped, loop, untitled] = blocks.map(diagramPropsOf);
+  const message = (props?: Record<string, unknown>) =>
+    (props?.drawn as Drawn | undefined)?.diagnostics[0]?.message;
+  assert.match(message(escaped) ?? "", /^draw uses process, which it does not define/);
+  assert.equal(message(loop), "draw did not finish in 1 second. Check its loops.");
+  assert.equal(untitled?.id, "diagram");
+  assert.ok((untitled?.drawn as Drawn | undefined)?.compiled);
 });

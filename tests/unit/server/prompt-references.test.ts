@@ -8,8 +8,7 @@ import {
   formatPromptWithReferences,
 } from "../../../src/server/prompt-references.ts";
 
-function makeDiagramArtifacts(): Map<string, ArtifactEntry> {
-  const source = `(d) => {
+const source = `(d) => {
     const gw = d.box("API Gateway", { id: "api-gateway" });
     const auth = d.box("Auth Service", { id: "auth-service" });
     d.row([gw, auth], { gap: 72 });
@@ -21,8 +20,10 @@ function makeDiagramArtifacts(): Map<string, ArtifactEntry> {
     });
     d.arrow(gw, auth, "verify");
   }`;
-  const res = compileArtifact("diagram", source);
-  assert.equal(res.ok, true);
+const res = await compileArtifact("diagram", source);
+assert.equal(res.ok, true);
+
+function makeDiagramArtifacts(): Map<string, ArtifactEntry> {
   const entry: ArtifactEntry = {
     kind: "diagram",
     id: "request-flow",

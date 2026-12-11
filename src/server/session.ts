@@ -584,17 +584,18 @@ export class Session {
   }
 
   /** Compile `source` as a `kind` artifact `id`; a failed compile keeps the last good revision. */
-  submitSource(
+  async submitSource(
     kind: SourceArtifactKind,
     id: string,
     source: string,
     caption?: string,
-  ): SubmitArtifactResult {
+  ): Promise<SubmitArtifactResult> {
     const invalid = invalidArtifactId(id);
     if (invalid) return invalid;
+    const compiled = await compileArtifact(kind, source);
+    // Read the revision after compiling, since another submit of `id` may have finished meanwhile.
     const prev = this.artifacts.get(id);
     const rev = nextArtifactRev(prev);
-    const compiled = compileArtifact(kind, source);
     if (!compiled.ok) return this.failArtifact(id, rev, compiled.diagnostics, caption, kind);
     if (prev?.file) removeArtifactData(this.id, id);
     return this.storeArtifact({

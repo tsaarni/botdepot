@@ -29,6 +29,26 @@ describe("splitMarkdownBlocks", () => {
     assert.equal(blocks[3], "Closing line.");
   });
 
+  it("keeps a component whose opening tag spans blank lines in an expression, not text like <Ctrl", () => {
+    const diagram = [
+      '<Diagram id="x" draw={(d) => {',
+      '  const a = d.box("A > B {") // it\'s a box',
+      "",
+      "  d.box(`B`)",
+      "}}>",
+      '  <Step focus="a">One.</Step>',
+      "</Diagram>",
+    ].join("\n");
+    const inline = '<Icon name="check" /> Done.';
+    const unclosed = "<Ctrl opens it";
+    assert.deepEqual(
+      splitMarkdownBlocks(
+        ["Intro.", "", diagram, "", inline, "Next line.", "", unclosed, "", "Last."].join("\n"),
+      ),
+      ["Intro.", diagram, `${inline}\nNext line.`, unclosed, "Last."],
+    );
+  });
+
   it("keeps $$ display math whole across blank lines", () => {
     const md = [
       "Before.",

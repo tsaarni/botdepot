@@ -20,7 +20,12 @@ import Markdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { CompiledDiagram } from "../diagram/drawing.ts";
 import type { HighlightedLine } from "../protocol/rest-api.ts";
-import type { ArtifactEntry, CompiledBlock, SessionStatus } from "../protocol/ws-ui.ts";
+import type {
+  ArtifactDiagnostic,
+  ArtifactEntry,
+  CompiledBlock,
+  SessionStatus,
+} from "../protocol/ws-ui.ts";
 import { splitMarkdownBlocks } from "../shared/blocks.ts";
 import { parseUiSpotHref } from "../shared/ui-spots.ts";
 import { headingSlug } from "./anchors.ts";
@@ -59,11 +64,19 @@ import { jumpToAnchor } from "./timeline-jump.ts";
 import { useUiSpotlight } from "./ui-spotlight.tsx";
 import { useWrap } from "./wrap-preference.ts";
 
+/** A diagram drawn from a file's own `draw`: its drawing (null when it failed) and diagnostics. */
+interface InlineDrawing {
+  compiled: unknown;
+  diagnostics: ArtifactDiagnostic[];
+}
+
 interface DiagramSlotProps {
   id: string;
   caption?: string;
   build?: boolean;
   debug?: boolean;
+  /** The server drew this diagram from the `draw` in an `.mdx` file; absent for an artifact. */
+  drawn?: InlineDrawing;
   children?: ReactNode;
 }
 
@@ -92,7 +105,42 @@ const emptyFailedDiagram: CompiledDiagram = {
   icons: {},
 };
 
-function DiagramSlot({ id, caption, build, debug, children }: DiagramSlotProps) {
+function DiagramSlot(props: DiagramSlotProps) {
+  return props.drawn ? (
+    <InlineDiagram {...props} drawn={props.drawn} />
+  ) : (
+    <ArtifactDiagram {...props} />
+  );
+}
+
+/** A diagram the file draws itself; it has no revisions. */
+function InlineDiagram({
+  id,
+  caption,
+  build,
+  debug,
+  drawn,
+  children,
+}: DiagramSlotProps & { drawn: InlineDrawing }) {
+  const drawing = isCompiledDiagram(drawn.compiled) ? drawn.compiled : undefined;
+  return (
+    <WideBlock>
+      <DiagramFigure
+        drawing={drawing ?? emptyFailedDiagram}
+        id={id}
+        caption={caption}
+        revision={1}
+        build={build}
+        debug={debug}
+        diagnostics={drawn.diagnostics}
+      >
+        {drawing && children}
+      </DiagramFigure>
+    </WideBlock>
+  );
+}
+
+function ArtifactDiagram({ id, caption, build, debug, children }: DiagramSlotProps) {
   const isStreaming = useContext(StreamingContext);
   const entry = useArtifact(id);
 
@@ -717,13 +765,7 @@ class BlockErrorBoundary extends Component<
   }
 }
 
-const CompiledMdxBlock = memo(function CompiledMdxBlock({
-  block,
-  plainOnly = false,
-}: {
-  block: CompiledBlock;
-  plainOnly?: boolean;
-}) {
+const CompiledMdxBlock = memo(function CompiledMdxBlock({ block }: { block: CompiledBlock }) {
   const Content = useMemo(() => {
     try {
       const mod = runSync(block.code, { ...jsxRuntime, baseUrl: import.meta.url });
@@ -747,7 +789,7 @@ const CompiledMdxBlock = memo(function CompiledMdxBlock({
 
   return (
     <BlockErrorBoundary fallback={block.source}>
-      <Content components={plainOnly ? proseComponents : mdxComponents} />
+      <Content components={mdxComponents} />
     </BlockErrorBoundary>
   );
 });
@@ -767,8 +809,11 @@ export const CompactMarkdown = memo(function CompactMarkdown({ text }: { text: s
   );
 });
 
-/** Render precompiled plain-Markdown blocks (used for safe `.md`/`.mdx` preview in `FileDrawer`). */
-export const PlainMarkdownBlocks = memo(function PlainMarkdownBlocks({
+/**
+ * Render precompiled file blocks (`.md`, `.mdx`, and tables) in `FileDrawer`; the server has
+ * stripped code from them.
+ */
+export const FileMarkdownBlocks = memo(function FileMarkdownBlocks({
   blocks,
 }: {
   blocks: CompiledBlock[];
@@ -776,7 +821,7 @@ export const PlainMarkdownBlocks = memo(function PlainMarkdownBlocks({
   return (
     <div {...styled("prose", styles.prose)}>
       {blocks.map((block) => (
-        <CompiledMdxBlock key={block.key} block={block} plainOnly />
+        <CompiledMdxBlock key={block.key} block={block} />
       ))}
     </div>
   );

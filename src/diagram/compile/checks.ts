@@ -36,6 +36,7 @@ import {
 } from "../geometry.ts";
 import { clearance, enclosure } from "../metrics.ts";
 import type { Scene } from "../scene.ts";
+import { SpatialIndex } from "./spatial-index.ts";
 import type { Report } from "./text.ts";
 
 /**
@@ -131,16 +132,21 @@ export function validate(scene: Scene, drawn: Drawn, reroute: Reroute, report: R
       accented,
     );
 
-  for (let i = 0; i < nodes.length; i++)
-    for (let j = i + 1; j < nodes.length; j++) {
-      const a = nodes[i] as CompiledNode;
-      const b = nodes[j] as CompiledNode;
-      if (a.passive || b.passive || (a.stepOnly && b.stepOnly)) continue;
-      const marks = a.shape === "mark" && b.shape === "mark" && a.parent === b.parent;
-      if ((a.parent || b.parent) && !marks) continue;
-      const message = nodeOverlap(a, b);
-      if (message) report("NODE_OVERLAP", message, [a.id, b.id]);
-    }
+  const nodeIndex = new SpatialIndex(nodes.map(rectsOf));
+  for (const [i, j] of nodeIndex.pairs()) {
+    const a = nodes[i] as CompiledNode;
+    const b = nodes[j] as CompiledNode;
+    if (a.passive || b.passive || (a.stepOnly && b.stepOnly)) continue;
+    const marks = a.shape === "mark" && b.shape === "mark" && a.parent === b.parent;
+    if ((a.parent || b.parent) && !marks) continue;
+    const message = nodeOverlap(a, b);
+    if (message) report("NODE_OVERLAP", message, [a.id, b.id]);
+  }
+
+  const titles = enclosures.map((e) =>
+    e.titleRect ? inflate(e.titleRect, enclosure.titleClearance + 1) : undefined,
+  );
+  const titleIndex = new SpatialIndex(titles.map((t) => (t ? [t] : [])));
 
   const endOf = (p: PointLike) => {
     const el = elementOf(p);
@@ -148,7 +154,7 @@ export function validate(scene: Scene, drawn: Drawn, reroute: Reroute, report: R
     if (el instanceof Node && el.membership) ids.add(el.membership.parent.id);
     return ids;
   };
-  const routing = new Map<string, { edge: Edge; blockers: Rect[] }>();
+  const routing = new Map<string, { edge: Edge; blocked: Blocked }>();
   scene.edges.forEach((edge, k) => {
     const compiled = edges[k];
     if (!compiled || compiled.passive) return;
@@ -157,7 +163,7 @@ export function validate(scene: Scene, drawn: Drawn, reroute: Reroute, report: R
     const self = elementOf(edge.from) !== undefined && elementOf(edge.from) === elementOf(edge.to);
     const last = compiled.points.length - 2;
     const bent = typeof edge.route === "object" && "bend" in edge.route && edge.route.bend !== 0;
-    const checked = nodes.filter((node) => {
+    const accepts = (node: CompiledNode) => {
       if (node.shape === "mark" || node.passive) return false;
       if (compiled.stepOnly && node.stepOnly) return false;
       if (node.parent === undefined) return true;
@@ -165,16 +171,23 @@ export function validate(scene: Scene, drawn: Drawn, reroute: Reroute, report: R
         const el = elementOf(p);
         return el instanceof Node && el.membership?.parent.id === node.parent;
       });
-    });
-    const blockers = [
-      ...checked.flatMap(rectsOf),
-      ...enclosures.flatMap((e) =>
-        e.titleRect && !(compiled.stepOnly && e.stepOnly)
-          ? [inflate(e.titleRect, enclosure.titleClearance + 1)]
-          : [],
-      ),
-    ];
-    routing.set(compiled.id, { edge, blockers });
+    };
+    const blocked: Blocked = (a, b) => {
+      const hits = (rect: Rect | undefined) => rect !== undefined && segmentHitsRect(a, b, rect);
+      const box = pointsBounds([a, b]) ?? zero;
+      const node = (n: number) => nodes[n] as CompiledNode;
+      return (
+        nodeIndex.near(box).some((n) => accepts(node(n)) && rectsOf(node(n)).some(hits)) ||
+        titleIndex
+          .near(box)
+          .some((k) => !(compiled.stepOnly && enclosures[k]?.stepOnly) && hits(titles[k]))
+      );
+    };
+    routing.set(compiled.id, { edge, blocked });
+    const checked = nodeIndex
+      .near(pointsBounds(compiled.points) ?? zero)
+      .map((n) => nodes[n] as CompiledNode)
+      .filter(accepts);
     for (const node of checked) {
       const own = from.has(node.id) || to.has(node.id);
       const touches = (i: number) =>
@@ -191,7 +204,7 @@ export function validate(scene: Scene, drawn: Drawn, reroute: Reroute, report: R
             "EDGE_NODE_INTERSECTION",
             own && !touches(i)
               ? `${compiled.id} runs through its own end ${node.id}. Use a straight route or another route form.`
-              : `${compiled.id} ${legName(compiled, i)} crosses ${node.id} (${spanOf(rect)}). ${routeHint(edge, compiled, i, rect, blockers, reroute, `move ${node.id}`)}`,
+              : `${compiled.id} ${legName(compiled, i)} crosses ${node.id} (${spanOf(rect)}). ${routeHint(edge, compiled, i, rect, blocked, reroute, `move ${node.id}`)}`,
             [compiled.id, node.id],
           );
           break;
@@ -201,8 +214,10 @@ export function validate(scene: Scene, drawn: Drawn, reroute: Reroute, report: R
   });
 
   const labels = edges.flatMap((e) => e.labels.map((l) => ({ edge: e, label: l })));
+  const edgeIndex = new SpatialIndex(edges.map((e) => [pointsBounds(e.points) ?? zero]));
   for (const { edge, label } of labels) {
-    for (const node of nodes) {
+    for (const n of nodeIndex.near(label.rect)) {
+      const node = nodes[n] as CompiledNode;
       if (node.passive || (edge.stepOnly && node.stepOnly)) continue;
       const o = rectsOf(node)
         .map((r) => overlap(r, label.rect))
@@ -214,7 +229,8 @@ export function validate(scene: Scene, drawn: Drawn, reroute: Reroute, report: R
           [edge.id, node.id],
         );
     }
-    for (const other of edges) {
+    for (const k of edgeIndex.near(label.rect)) {
+      const other = edges[k] as CompiledEdge;
       if (other === edge || other.passive || (other.stepOnly && edge.stepOnly)) continue;
       for (let i = 0; i < other.points.length - 1; i++)
         if (segmentHitsRect(other.points[i] as Vec, other.points[i + 1] as Vec, label.rect)) {
@@ -227,19 +243,19 @@ export function validate(scene: Scene, drawn: Drawn, reroute: Reroute, report: R
         }
     }
   }
-  for (let i = 0; i < labels.length; i++)
-    for (let j = i + 1; j < labels.length; j++) {
-      const a = labels[i];
-      const b = labels[j];
-      if (!a || !b || (a.edge.stepOnly && b.edge.stepOnly)) continue;
-      const o = overlap(a.label.rect, b.label.rect);
-      if (o)
-        report(
-          "LABEL_OVERLAP",
-          `Labels "${textOf(a.label)}" (${a.edge.id}) and "${textOf(b.label)}" (${b.edge.id}) overlap by ${sizeOf(o)}. Move "${textOf(b.label)}" ${moveText(clearingMove(a.label.rect, b.label.rect, clearance.label))}, or "${textOf(a.label)}" the other way, ${moveLabel}.`,
-          [a.edge.id, b.edge.id],
-        );
-    }
+  const labelIndex = new SpatialIndex(labels.map(({ label }) => [label.rect]));
+  for (const [i, j] of labelIndex.pairs()) {
+    const a = labels[i];
+    const b = labels[j];
+    if (!a || !b || (a.edge.stepOnly && b.edge.stepOnly)) continue;
+    const o = overlap(a.label.rect, b.label.rect);
+    if (o)
+      report(
+        "LABEL_OVERLAP",
+        `Labels "${textOf(a.label)}" (${a.edge.id}) and "${textOf(b.label)}" (${b.edge.id}) overlap by ${sizeOf(o)}. Move "${textOf(b.label)}" ${moveText(clearingMove(a.label.rect, b.label.rect, clearance.label))}, or "${textOf(a.label)}" the other way, ${moveLabel}.`,
+        [a.edge.id, b.edge.id],
+      );
+  }
 
   const apart = (e: CompiledEnclosure) => (other: { stepOnly?: true }) =>
     !(e.stepOnly && other.stepOnly);
@@ -251,22 +267,32 @@ export function validate(scene: Scene, drawn: Drawn, reroute: Reroute, report: R
           edge,
           i,
           title,
-          known.blockers,
+          known.blocked,
           reroute,
           "move the title with titleCorner",
         )
       : undefined;
   };
-  for (const e of enclosures)
-    for (const [message, ids] of titleCrossings(e, edges.filter(apart(e)), titleHint))
+  const near = <T>(items: T[], index: SpatialIndex, rect: Rect | undefined) =>
+    rect ? index.near(rect).map((k) => items[k] as T) : [];
+  enclosures.forEach((e, k) => {
+    const crossing = near(edges, edgeIndex, titles[k]).filter(apart(e));
+    for (const [message, ids] of titleCrossings(e, crossing, titleHint))
       report("ENCLOSURE_TITLE_CROSSED", message, ids);
+  });
   scene.enclosures.forEach((e, k) => {
     const compiled = enclosures[k];
     if (!compiled) return;
     const members = new Set(memberIds(e));
-    for (const [message, ids] of intrusions(compiled, members, nodes.filter(apart(compiled))))
+    const close = near(nodes, nodeIndex, compiled.rect).filter(apart(compiled));
+    for (const [message, ids] of intrusions(compiled, members, close))
       report("ENCLOSURE_INTRUSION", message, ids);
   });
+}
+
+/** The smallest rectangle around a route's points, or undefined for none. */
+function pointsBounds(points: Vec[]): Rect | undefined {
+  return union(points.map((p) => ({ ...p, width: 0, height: 0 })));
 }
 
 /** The rectangles a node paints: its shape, and its label when the label sits outside it. */
@@ -330,14 +356,14 @@ const hintSteps = [0, 1, 2, 3, 4];
 
 /**
  * The fix for an edge whose `leg` crosses `obstacle`: a `viaX` or `viaY` route that clears it and
- * every blocker, or the route form to change, then `other`, the fix that moves the obstacle.
+ * is not `blocked`, or the route form to change, then `other`, the fix that moves the obstacle.
  */
 function routeHint(
   edge: Edge,
   compiled: CompiledEdge,
   leg: number,
   obstacle: Rect,
-  blockers: Rect[],
+  blocked: Blocked,
   reroute: Reroute,
   other: string,
 ): string {
@@ -352,11 +378,9 @@ function routeHint(
     points
       .slice(1)
       .every(
-        (b, k) =>
-          !segmentHitsRect(points[k] as Vec, b, wide) &&
-          blockers.every((rect) => !segmentHitsRect(points[k] as Vec, b, rect)),
+        (b, k) => !segmentHitsRect(points[k] as Vec, b, wide) && !blocked(points[k] as Vec, b),
       );
-  const mid = union(compiled.points.map((p) => ({ ...p, width: 0, height: 0 }))) ?? obstacle;
+  const mid = pointsBounds(compiled.points) ?? obstacle;
   const sides = (low: number, high: number, center: number) =>
     [
       [Math.floor(low - g), -1],
@@ -398,6 +422,9 @@ export function nodeOverlap(a: CompiledNode, b: CompiledNode): string | undefine
   const move = moveText(clearingMove(boundsOf(a), boundsOf(b), clearance.shape));
   return `${a.id} and ${b.id} overlap by ${sizeOf(o)}. Move ${b.id} ${move}, or ${a.id} the other way, to leave a ${clearance.shape}-unit gap.`;
 }
+
+/** Whether a segment from `a` to `b` hits a shape or title an edge must keep clear of. */
+type Blocked = (a: Vec, b: Vec) => boolean;
 
 /** The fix for an edge whose `leg` crosses an enclosure title, when one is known. */
 export type TitleHint = (edge: CompiledEdge, leg: number, title: Rect) => string | undefined;
@@ -463,23 +490,20 @@ const sharedLimit = 4;
  * back. A fork or a merge reads well: shared from the start or to the end, with both going on.
  */
 export function checkOverlaps(edges: CompiledEdge[], routes: Vec[][], report: Report) {
-  const boxes = routes.map((route) =>
-    inflate(union(route.map((p) => ({ ...p, width: 0, height: 0 }))) ?? zero, collinear),
-  );
-  for (let i = 0; i < edges.length; i++)
-    for (let j = i + 1; j < edges.length; j++) {
-      const a = edges[i] as CompiledEdge;
-      const b = edges[j] as CompiledEdge;
-      if (a.passive || b.passive || (a.stepOnly && b.stepOnly)) continue;
-      if (!touching(boxes[i] ?? zero, boxes[j] ?? zero)) continue;
-      const shared = sharedStretch(routes[i] ?? [], routes[j] ?? []);
-      if (shared > sharedLimit)
-        report(
-          "EDGE_OVERLAP",
-          `${a.id} and ${b.id} run on top of each other for ${round(shared)} units, so they read as one line. Give one the route { bend: units }, attach one at a port(), or draw one edge with tail: "filled". Edges in one gutter can run apart, such as at g.gutterX(0).offset(8, 0).`,
-          [a.id, b.id],
-        );
-    }
+  const boxes = edges.map((_, i) => inflate(pointsBounds(routes[i] ?? []) ?? zero, collinear));
+  for (const [i, j] of new SpatialIndex(boxes.map((box) => [box])).pairs()) {
+    const a = edges[i] as CompiledEdge;
+    const b = edges[j] as CompiledEdge;
+    if (a.passive || b.passive || (a.stepOnly && b.stepOnly)) continue;
+    if (!touching(boxes[i] ?? zero, boxes[j] ?? zero)) continue;
+    const shared = sharedStretch(routes[i] ?? [], routes[j] ?? []);
+    if (shared > sharedLimit)
+      report(
+        "EDGE_OVERLAP",
+        `${a.id} and ${b.id} run on top of each other for ${round(shared)} units, so they read as one line. Give one the route { bend: units }, attach one at a port(), or draw one edge with tail: "filled". Edges in one gutter can run apart, such as at g.gutterX(0).offset(8, 0).`,
+        [a.id, b.id],
+      );
+  }
 }
 
 /** The longest stretch two routes share that is neither a fork nor a merge, or 0. */

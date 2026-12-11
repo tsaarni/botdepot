@@ -78,7 +78,7 @@ describe("file artifacts", () => {
   it("changes kind when an id is resubmitted as another kind, and drops the stored copy", async () => {
     const session = makeSession("files-2");
     await session.submitFile("thing", "shot.png");
-    const asDiagram = session.submitSource("diagram", "thing", DRAW);
+    const asDiagram = await session.submitSource("diagram", "thing", DRAW);
     assert.equal(asDiagram.ok, true);
     assert.equal(asDiagram.kind, "diagram");
     assert.equal(asDiagram.rev, 2);
@@ -111,11 +111,11 @@ describe("file artifacts", () => {
     }
   });
 
-  it("loads the newest entry when one id has entries under two file names", () => {
+  it("loads the newest entry when one id has entries under two file names", async () => {
     const dir = artifactsDir("files-5");
     const base = { kind: "diagram" as const, id: "flow", diagnostics: [] };
     const session = makeSession("files-5");
-    session.submitSource("diagram", "flow", DRAW);
+    await session.submitSource("diagram", "flow", DRAW);
     writeFileSync(
       path.join(dir, "diagram-flow.json"),
       JSON.stringify({ ...base, rev: 9, updatedAt: 1 }),
@@ -155,7 +155,7 @@ describe("file artifacts", () => {
   });
   it("saves a diagram as an SVG or PNG picture and refuses what has no picture", async () => {
     const session = makeSession("files-pictures");
-    session.submitSource("diagram", "flow", DRAW);
+    await session.submitSource("diagram", "flow", DRAW);
     await session.submitFile("shot", "shot.png");
 
     const svg = await session.savePicture("flow", "docs/flow-dark.svg", "dark");
@@ -170,7 +170,7 @@ describe("file artifacts", () => {
     assert.match(png.text, /light PNG, 300 × \d+ px/);
     assert.equal(readFileSync(path.join(workspace, "flow.PNG")).subarray(1, 4).toString(), "PNG");
 
-    session.submitSource("diagram", "flow", "(d) => { d.nothing() }");
+    await session.submitSource("diagram", "flow", "(d) => { d.nothing() }");
     const stale = await session.savePicture("flow", "flow.svg", "light");
     assert.match(stale.text, /This is revision 1; revision 2 failed to compile\./);
 

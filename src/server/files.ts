@@ -5,7 +5,7 @@ import { MAX_HOST_FILE_BYTES } from "../shared/host-fs.ts";
 import { delimitedToMarkdown } from "./delimited-table.ts";
 import { detectLanguage, highlightCodeLines, highlightPatch } from "./highlight.ts";
 import type { SessionFileProvider } from "./host-rpc.ts";
-import { compilePlainMarkdownBlocks } from "./mdx.ts";
+import { compileFileMarkdownBlocks } from "./mdx.ts";
 
 const MAX_TEXT_READ_BYTES = 1024 * 1024;
 
@@ -169,8 +169,9 @@ export async function loadSessionFileView(
 }
 
 /**
- * The view of a text file, picked by extension for the whole file: Markdown, CSV/TSV as a table,
- * a patch as diffs, and HTML (when `rawUrl` can show it inline); else highlighted code.
+ * The view of a text file, picked by extension for the whole file: Markdown (with MDX components
+ * in `.mdx`), CSV/TSV as a table, a patch as diffs, and HTML (when `rawUrl` can show it inline);
+ * else highlighted code.
  */
 async function textFileView(
   filePath: string,
@@ -186,7 +187,7 @@ async function textFileView(
   if (!isExcerpt && delimiter) {
     const [highlighted, compiledBlocks] = await Promise.all([
       highlightCodeLines(text, detectLanguage(filePath)),
-      compilePlainMarkdownBlocks(delimitedToMarkdown(text, delimiter)),
+      compileFileMarkdownBlocks(delimitedToMarkdown(text, delimiter), "md"),
     ]);
     return {
       kind: "markdown",
@@ -220,7 +221,7 @@ async function textFileView(
   if (!isExcerpt && MARKDOWN_EXTS.has(ext)) {
     const [highlighted, compiledBlocks] = await Promise.all([
       highlightCodeLines(text, detectLanguage(filePath)),
-      compilePlainMarkdownBlocks(text),
+      compileFileMarkdownBlocks(text, ext === ".mdx" ? "mdx" : "md"),
     ]);
     return {
       kind: "markdown",

@@ -133,10 +133,29 @@ export function compile(
     };
   }
 
-  validate(scene, { nodes, edges, enclosures, frames }, reroute, report);
-  checkOverlaps(edges, routes, report);
+  const checked: Report = (...args) => {
+    if (diagnostics.length >= maxDiagnostics) throw new ChecksStopped();
+    report(...args);
+  };
+  try {
+    validate(scene, { nodes, edges, enclosures, frames }, reroute, checked);
+    checkOverlaps(edges, routes, checked);
+  } catch (error) {
+    if (!(error instanceof ChecksStopped)) throw error;
+    report(
+      "TOO_MANY_DIAGNOSTICS",
+      `The checks stopped after ${maxDiagnostics} problems. Fix these, and compile again for the rest.`,
+      [],
+    );
+  }
   return finish(true);
 }
+
+/** The diagnostics after which the collision checks stop, since nobody acts on more at once. */
+const maxDiagnostics = 100;
+
+/** Thrown by the collision checks' report once the drawing has `maxDiagnostics`. */
+class ChecksStopped extends Error {}
 
 /** What a compiled edge paints: its points, its heads, and its labels. */
 function inkOf({ compiled }: { compiled: CompiledEdge }): Rect[] {

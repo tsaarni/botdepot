@@ -18,7 +18,7 @@ function makeStubSession(
   return {
     id: "sess-1",
     calls,
-    submitSource(kind, id, source, caption) {
+    async submitSource(kind, id, source, caption) {
       calls.push({ method: "submitSource", kind, id, source, caption });
       return {
         ok: true,

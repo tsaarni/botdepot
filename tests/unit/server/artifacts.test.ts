@@ -5,8 +5,8 @@ import type { CompiledDiagram } from "../../../src/diagram/drawing.ts";
 import { compileArtifact } from "../../../src/server/artifacts.ts";
 
 describe("compileArtifact", () => {
-  it("compiles a valid yapparatus draw function with icons and categories", () => {
-    const res = compileArtifact(
+  it("compiles a valid yapparatus draw function with icons and categories", async () => {
+    const res = await compileArtifact(
       "diagram",
       `(d) => {
         const client = d.icon("monitor", "Browser", { id: "client" });
@@ -27,14 +27,14 @@ describe("compileArtifact", () => {
     assert.equal(compiled.legend[0]?.name, "Storage");
   });
 
-  it("rejects raw SVG input with DRAW_FAILED", () => {
-    const res = compileArtifact("diagram", '<svg viewBox="0 0 100 100"></svg>');
+  it("rejects raw SVG input with DRAW_FAILED", async () => {
+    const res = await compileArtifact("diagram", '<svg viewBox="0 0 100 100"></svg>');
     assert.equal(res.ok, false);
     assert.equal(res.diagnostics[0]?.code, "DRAW_FAILED");
   });
 
-  it("reports UNKNOWN_ICON for invalid Lucide icon names", () => {
-    const res = compileArtifact(
+  it("reports UNKNOWN_ICON for invalid Lucide icon names", async () => {
+    const res = await compileArtifact(
       "diagram",
       `(d) => { const a = d.icon("not-a-real-icon", "X"); d.row([a]); }`,
     );

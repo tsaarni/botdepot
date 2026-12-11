@@ -14,7 +14,7 @@ export interface ToolSessionTarget {
     id: string,
     source: string,
     caption?: string,
-  ): SubmitArtifactResult;
+  ): Promise<SubmitArtifactResult>;
   submitFile(id: string, path: string, caption?: string): Promise<SubmitArtifactResult>;
   savePicture(
     id: string,
@@ -142,12 +142,12 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
       source: z.string().describe("The source text, such as a diagram's draw function."),
       caption: captionSchema,
     },
-    execute(ctx, { id, kind, source, caption }) {
+    async execute(ctx, { id, kind, source, caption }) {
       if (!ctx.session) return NO_SESSION_RESULT;
       const trimmedId = id.trim();
       return formatSubmitReport(
         trimmedId,
-        ctx.session.submitSource(kind, trimmedId, source, caption),
+        await ctx.session.submitSource(kind, trimmedId, source, caption),
       );
     },
   }),
@@ -156,7 +156,7 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
     name: "submit_artifact_file",
     title: "Submit Artifact File",
     description:
-      "Submit or update an artifact from a file in the workspace, such as a screenshot, video, audio, PDF, or single-file HTML mockup. The server stores a copy and detects its kind from the content. On success, put the returned Reference on its own line in your reply.",
+      "Submit or update an artifact from a file in the workspace, such as a screenshot, video, audio, PDF, single-file HTML mockup, or `.mdx` document. The server stores a copy and detects its kind from the content. On success, put the returned Reference on its own line in your reply.",
     autoApprove: true,
     inputSchema: {
       id: idSchema,

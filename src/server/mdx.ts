@@ -8,6 +8,7 @@ import temml from "temml";
 import { alertKinds, type FileTreeEntry } from "../document/page-module.ts";
 import type { CompiledBlock } from "../protocol/ws-ui.ts";
 import { splitMarkdownBlocks } from "../shared/blocks.ts";
+import { type DrawDiagram, withDiagramSandbox } from "./diagram-sandbox.ts";
 import { highlightCodeLines } from "./highlight.ts";
 import { lucideIcons } from "./lucide-icons.ts";
 
@@ -366,10 +367,82 @@ function blockCacheKey(index: number, source: string): string {
   return `${index}:${digest}`;
 }
 
+/** Component names the web renderer maps for MDX (`mdxComponents` in `src/web/mdx-renderer.tsx`). */
+const MDX_COMPONENTS = new Set([
+  "Icon",
+  "SessionStatus",
+  "Diagram",
+  "Step",
+  "Excerpt",
+  "FileTree",
+  "Columns",
+  "Panel",
+]);
+
+/** The source of a `<Diagram draw={(d) => ...}>` expression, or undefined when it has none. */
+function drawSource(node: HastNode): string | undefined {
+  const draw = node.attributes?.find((a) => a.type === "mdxJsxAttribute" && a.name === "draw");
+  return draw && typeof draw.value === "object" && draw.value ? draw.value.value : undefined;
+}
+
+/**
+ * Remark plugin for MDX read from files: drops `import`/`export` and `{expressions}`, keeps only
+ * literal attributes, and unwraps every element other than a BotDepot component, so a file renders
+ * no raw HTML. A `<Diagram draw={...}>` gets `drawn`, the result of drawing it with `draw`, and
+ * the `id` "diagram" when it has none.
+ */
+function remarkFileMdx(draw: DrawDiagram) {
+  const clean = (node: HastNode, diagrams: { node: HastNode; source: string }[]) => {
+    if (!node.children) return;
+    node.children = node.children.flatMap((child) => {
+      if (
+        child.type === "mdxjsEsm" ||
+        child.type === "mdxFlowExpression" ||
+        child.type === "mdxTextExpression"
+      ) {
+        return [];
+      }
+      clean(child, diagrams);
+      if (child.type === "mdxJsxFlowElement" || child.type === "mdxJsxTextElement") {
+        if (!child.name || !MDX_COMPONENTS.has(child.name)) return child.children ?? [];
+        const source = child.name === "Diagram" ? drawSource(child) : undefined;
+        child.attributes = (child.attributes ?? []).filter(
+          (a) =>
+            a.type === "mdxJsxAttribute" &&
+            a.name !== "drawn" &&
+            (a.value === null || typeof a.value === "string"),
+        );
+        if (source !== undefined) diagrams.push({ node: child, source });
+      }
+      return [child];
+    });
+  };
+  return async (tree: HastNode) => {
+    const diagrams: { node: HastNode; source: string }[] = [];
+    clean(tree, diagrams);
+    await Promise.all(
+      diagrams.map(async ({ node, source }) => {
+        const { compiled, diagnostics } = await draw(source);
+        node.attributes ??= [];
+        if (!literalAttribute(node, "id")) {
+          node.attributes.push({ type: "mdxJsxAttribute", name: "id", value: "diagram" });
+        }
+        node.attributes.push(
+          compiledAttribute("drawn", { compiled: compiled ?? null, diagnostics }),
+        );
+      }),
+    );
+  };
+}
+
+/**
+ * Compile one Markdown block to a function body. `plainMarkdownOnly` compiles it as Markdown;
+ * `fileMdx` sanitizes MDX from a file with `remarkFileMdx`. A block that fails as MDX falls back to Markdown.
+ */
 export async function compileBlock(
   source: string,
   index: number,
-  opts?: { plainMarkdownOnly?: boolean },
+  opts?: { plainMarkdownOnly?: boolean; fileMdx?: { draw: DrawDiagram } },
 ): Promise<CompiledBlock> {
   const key = blockCacheKey(index, source);
   if (!opts?.plainMarkdownOnly) {
@@ -377,7 +450,9 @@ export async function compileBlock(
       const file = await compile(source, {
         outputFormat: "function-body",
         format: "mdx",
-        remarkPlugins,
+        remarkPlugins: opts?.fileMdx
+          ? [...(remarkPlugins ?? []), [remarkFileMdx, opts.fileMdx.draw]]
+          : remarkPlugins,
         rehypePlugins: [rehypeComponents, rehypeAlerts, rehypeMath, rehypeShiki],
         development: false,
       });
@@ -420,10 +495,22 @@ export async function compileMarkdownBlocks(
   return compiled;
 }
 
-/** Compile arbitrary disk Markdown/MDX files strictly as plain Markdown (no JSX/JS execution). */
-export async function compilePlainMarkdownBlocks(markdown: string): Promise<CompiledBlock[]> {
+/**
+ * Compile a Markdown or MDX file for preview. `mdx` keeps BotDepot components with literal
+ * attributes, drops code and raw HTML (`remarkFileMdx`), and draws diagrams in the QuickJS
+ * sandbox; `md` compiles as plain Markdown.
+ */
+export function compileFileMarkdownBlocks(
+  markdown: string,
+  format: "md" | "mdx",
+): Promise<CompiledBlock[]> {
   const rawBlocks = splitMarkdownBlocks(markdown);
-  return Promise.all(
-    rawBlocks.map((source, i) => compileBlock(source, i, { plainMarkdownOnly: true })),
+  if (format === "md") {
+    return Promise.all(
+      rawBlocks.map((source, i) => compileBlock(source, i, { plainMarkdownOnly: true })),
+    );
+  }
+  return withDiagramSandbox((draw) =>
+    Promise.all(rawBlocks.map((source, i) => compileBlock(source, i, { fileMdx: { draw } }))),
   );
 }

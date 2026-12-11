@@ -5,7 +5,7 @@ import type { FileViewResponse } from "../../protocol/rest-api.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import type { FileTarget } from "../file-links.ts";
-import { PlainMarkdownBlocks } from "../mdx-renderer.tsx";
+import { FileMarkdownBlocks } from "../mdx-renderer.tsx";
 import { focus } from "../style/focus.ts";
 import { fontSize, lineHeight, radius, sizes, space, theme } from "../style/theme.stylex.ts";
 import { DiffCard } from "./diff-view.tsx";
@@ -54,7 +54,7 @@ export const FileView = memo(function FileView({
     case "markdown":
       return mode === "preview" ? (
         <div {...stylex.props(styles.markdownPreview)}>
-          <PlainMarkdownBlocks blocks={view.compiledBlocks} />
+          <FileMarkdownBlocks blocks={view.compiledBlocks} />
         </div>
       ) : (
         <SourceView

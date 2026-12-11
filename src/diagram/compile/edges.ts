@@ -176,7 +176,20 @@ export function createEdges(
     return { compiled: { ...base, ...heads, labels, ariaLabel }, route };
   }
 
+  const rerouted = new Map<Edge, Map<string, { points: Vec[]; fits: boolean }>>();
+
   function reroute(edge: Edge, route: Route): { points: Vec[]; fits: boolean } {
+    const known = rerouted.get(edge) ?? new Map<string, { points: Vec[]; fits: boolean }>();
+    rerouted.set(edge, known);
+    const key = JSON.stringify(route);
+    const found = known.get(key);
+    if (found) return found;
+    const result = rerouteOnce(edge, route);
+    known.set(key, result);
+    return result;
+  }
+
+  function rerouteOnce(edge: Edge, route: Route): { points: Vec[]; fits: boolean } {
     const raw = routed(edge, endElement(edge.from), endElement(edge.to), route);
     const points = dedupe(raw);
     const n = points.length;
