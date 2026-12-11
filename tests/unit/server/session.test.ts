@@ -1218,53 +1218,56 @@ describe("Session steering", () => {
     assert.ok(Math.abs((session.data().usage?.cost?.amount ?? 0) - 0.0035) < 1e-9);
   });
 
-  it("drops large rawOutput when structured content already carries the tool output", () => {
-    const session = new Session({
-      id: "u-tool",
-      cwd: "/tmp",
-      command: "pi",
-      args: [],
-      emit: () => {},
-    });
-    const emit = session as unknown as { handleAgentEvent(e: unknown): void };
-    const big = "x".repeat(2000);
-    emit.handleAgentEvent({
-      type: "tool_call",
-      toolCall: {
-        toolCallId: "t1",
-        title: "bash",
-        status: "completed",
-        content: [{ type: "content", content: { type: "text", text: big } }],
-        rawOutput: { content: [{ type: "text", text: big }], structuredContent: { output: big } },
-      },
-    });
-    emit.handleAgentEvent({
-      type: "tool_call",
-      toolCall: {
-        toolCallId: "t2",
-        title: "bash",
-        status: "completed",
-        content: [{ type: "content", content: { type: "text", text: "ok" } }],
-        rawOutput: { exit_code: 0 },
-      },
-    });
-    emit.handleAgentEvent({
-      type: "tool_call",
-      toolCall: {
-        toolCallId: "t3",
-        title: "bash",
-        status: "failed",
-        rawOutput: { error: big },
-      },
-    });
-    const tools = session
-      .data()
-      .items.filter((i) => i.kind === "tool_call")
-      .map((i) => i.toolCall);
-    assert.equal(tools[0]?.rawOutput, undefined);
-    assert.deepEqual(tools[1]?.rawOutput, { exit_code: 0 });
-    assert.deepEqual(tools[2]?.rawOutput, { error: big });
-  });
+  it(
+    "drops large rawOutput when structured content already carries the tool output",
+    withStateDir(async () => {
+      const session = new Session({
+        id: "u-tool",
+        cwd: "/tmp",
+        command: "pi",
+        args: [],
+        emit: () => {},
+      });
+      const emit = session as unknown as { handleAgentEvent(e: unknown): void };
+      const big = "x".repeat(2000);
+      emit.handleAgentEvent({
+        type: "tool_call",
+        toolCall: {
+          toolCallId: "t1",
+          title: "bash",
+          status: "completed",
+          content: [{ type: "content", content: { type: "text", text: big } }],
+          rawOutput: { content: [{ type: "text", text: big }], structuredContent: { output: big } },
+        },
+      });
+      emit.handleAgentEvent({
+        type: "tool_call",
+        toolCall: {
+          toolCallId: "t2",
+          title: "bash",
+          status: "completed",
+          content: [{ type: "content", content: { type: "text", text: "ok" } }],
+          rawOutput: { exit_code: 0 },
+        },
+      });
+      emit.handleAgentEvent({
+        type: "tool_call",
+        toolCall: {
+          toolCallId: "t3",
+          title: "bash",
+          status: "failed",
+          rawOutput: { error: big },
+        },
+      });
+      const tools = session
+        .data()
+        .items.filter((i) => i.kind === "tool_call")
+        .map((i) => i.toolCall);
+      assert.equal(tools[0]?.rawOutput, undefined);
+      assert.deepEqual(tools[1]?.rawOutput, { exit_code: 0 });
+      assert.deepEqual(tools[2]?.rawOutput, { error: big });
+    }),
+  );
 
   it(
     "keeps pre-steer agent items above pending steers and logs steers at delivery order",
