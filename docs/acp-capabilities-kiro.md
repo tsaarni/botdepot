@@ -6,6 +6,7 @@ What Kiro CLI's ACP server supports, for BotDepot as an ACP client. Launch: `bot
 - Architecture: the Rust `kiro-cli` binary embeds the V3 engine "KAS" (`@kiro/agent` 0.66.145, a Node/Bun bundle). On first V3 start the CLI unpacks it to a runtime dir (`KIRO_RUNTIME_DIR`), then relays ACP stdio to `node_modules/@kiro/agent/dist/server/acp-server.js` (`crates/chat-cli/src/cli/kas_acp_relay`).
 - Method: static reading of the minified bundle (18 MB, no source maps; offsets below are byte offsets into `acp-server.js`) and strings in the Rust binary, plus the Kiro docs (kiro.dev/docs/cli/acp/, kiro.dev/docs/cli/v3/acp-migration/, kiro.dev/docs/cli/agent-harness/, updated 2026-11-24). On 2026-11-29. **[C]** = confirmed in code, **[I]** = inferred.
 - Observed live (logged out only): the Rust relay answers `initialize` itself before login with `loadSession:false`, empty `sessionCapabilities`, `agentInfo {name:"Kiro CLI Agent", version:"3.7.1"}`, and one auth method `kiro-login` ("Run 'kiro-cli login' in a terminal, then reconnect"). Every other method, including unknown ones, returns `-32000 Authentication required` until `kiro-cli login` or `KIRO_API_KEY`. So read capabilities from the `initialize` sent after login; the pre-login answer is a stub.
+- BotDepot timelines: 21 Kiro sessions (`kiro-cli acp --agent-engine v3`, Linux, 2026-12-02 to 2026-12-11; Kiro's own logs on 2026-12-11 show 3.10.2). They hold what BotDepot persisted after normalizing ACP, not raw traffic. **[T]** = observed there (§9).
 
 ## Engines
 
@@ -212,7 +213,7 @@ Params read [C]:
 - Errors: a duplicate id with exclusive create gives `InvalidClientError -32600 "Session already exists"`.
 - [C] Client steering (`gwt`): each `steering` item is `{name (min 1, unique), inclusion: "always"|"fileMatch"|"manual", fileMatchPattern?, content (max 1e6)}`, at most 100; invalid or duplicate items are dropped with a warning. They join the session's steering documents, and `always` ones go into the system prompt ("# Additional Instructions"). They are kept in the live session state only: `session/load` takes them from its own `_meta.kiro.steering`, and `session/fork` ignores them. Checked in KAS 3.7.1 on Linux, 2026-11-30.
 - [L] `config_option_update` for the new session (its default model and mode) can arrive before the `session/new` response. A BotDepot log showed the defaults recorded 35 ms before the response; a client that reapplies its own values must not treat this update as the user's choice.
-- [L] Kiro titles a new session from its first prompt, so text prepended to that prompt shows briefly as the title.
+- [L] Kiro titles a new session from its first prompt, so text prepended to that prompt shows briefly as the title. [T] Two titles arrive per new session: the prompt's first line, capitalized and cut to 50 characters, within about 40 ms of the prompt, then a short generated title about 1 s later.
 
 Response [C] (@17766483):
 ```
@@ -237,7 +238,7 @@ configOption ids (`buildConfigOptions` @17631458; all `type:"select"`):
 | `memoryReflection` | — | on/off (when memory is configured) |
 | `autopilot` | — | on (Autopilot) / off (Supervised); off adds a "Review changes" request after file changes, tool permissions are unaffected (§9) |
 | `workflowLaunch` | — | when-asked/large-tasks/delegate-all (when offered) |
-| session messaging setting | — | on/off |
+| `sessionToolsMessaging` [T] | — | on/off |
 | `codeReviewLaunch` | — | when-asked/before-pr/autofix |
 | `contentCollection` | — | enabled/disabled |
 | `approveForMe` | — | files/on/off (only with client `approveForMeOption` and `KIRO_TRUST_CLASSIFIER_MODE=enforce`) |
@@ -472,7 +473,7 @@ Not listed in `extensionMethods`, but handled.
 - The `LiveSteeringHook` (`iCs` @9262179) drains unread steering at the start of every MODEL_INVOKE. That is after the previous step's tool results and before the next model call, so steering never splits a tool call.
 - At turn end, unread steering loops the turn back through MODEL_INVOKE. The steer is answered in the same turn.
 - Each consumed steer emits `session_info_update kind:"steering_injected"{messageId,content,notificationSeverity?,notification?}`, once per messageId.
-- KAS persists a synthetic user row with `syntheticUserMessageReason:"steering-injection"` and `steeringConsumedIds`.
+- KAS persists a synthetic user row with `syntheticUserMessageReason:"steering-injection"` and `steeringConsumedIds`. [L] In Kiro's `messages.jsonl` (2026-12-11) its text wraps the steer in `<user_message …>` and asks the model to end its work with a note in the exact format `[STEERING steer-<id>: <what it did or why it did not apply>]`. [T] Replies carry such paragraphs: BotDepot stored a note on 15 of 32 delivered steers.
 - On replay, steered messages show as `user_message_chunk` with `_meta.kiro.source:"steer"`.
 
 ### Cancel
@@ -548,6 +549,53 @@ Client MCP servers and custom agents [L]:
       - botdepot/*
       effect: allow
   ```
+
+### Observed in BotDepot timelines (2026-12-02 to 2026-12-11) [T]
+
+21 sessions and about 4,970 tool calls. Every session's recorded config was `claude-opus-5.5` with `approveForMe: on` and `autopilot: on`. The records show final tool call states after BotDepot's normalization, not permission requests or raw `_meta`.
+
+Session and config:
+- ACP session ids look like `sess_<uuid>`.
+- The offered config options were exactly `mode` (`kiro`, the user's `chat.defaultAgent`), `model`, `effortLevel` (`medium`), `memoryReflection` (`off`), `autopilot`, `sessionToolsMessaging` (`off`), `contentCollection` (`disabled`) and `approveForMe`. `thinking`, `workflowLaunch` and `codeReviewLaunch` were not offered.
+- Every rewind point is the previous turn's `turn_end` id, `<uuid>-turn-end`. BotDepot rewound 10 times by forking at one.
+- `context_usage` gave context shares from 0.008 to 0.53. `session_usage` gave credits on 934 of 961 usage records; the 27 others had context only.
+
+Tool calls (`kind`, title, `rawInput` keys; `?` = sometimes absent):
+
+| Tool | kind | Title | rawInput | Result |
+|---|---|---|---|---|
+| shell | execute | `description`, else "Run Command" | `command`, `run_in_background`, `description?`, `cwd?`, `timeout?` | text content `Output:\n…\n\nExit Code: N`; `rawOutput` absent or `{exitCode,message,output}` |
+| read | read | "Read File" | `path`, `offset`, `limit` | text content, plus `image` content for images; `rawOutput` absent or `{message}` |
+| replace | edit | "Replace in File" | `path`, `oldStr`, `newStr`, `replace_all` | `diff` content; `rawOutput {message:"Replaced text in <path>…"}` |
+| write | edit | "Write File", "Append to File" | `path`, `text` | `diff` content (`oldText` always present, empty for a new file); `rawOutput {message}` |
+| delete | delete | "Delete File" | `targetFile`, `explanation` | text content, `rawOutput {message}` |
+| grep | search | "Grep Search" | `query`, `includePattern?`, `excludePattern?`, `explanation?` | text content |
+| file search | search | "File Search" | `query`, `explanation?` | text content |
+| list directory | search | "List Directory" | `path`, `depth`, `explanation` (either may be null) | text content |
+| MCP tool | other | `@<server>/<tool>` | the tool's arguments | text content; `rawOutput {response,imageBase64Urls,message}`, `{message,response}` on failure |
+| load a deferred tool | other | "Tool Load" | `id:"tool::<server>::<tool>"` | text content with JSON `{loaded:[{tool_id,resource_identity,…}]}` |
+| call a deferred tool | other | "Tool Call" | `tool_id`, `arguments` | seen only failing: "Tool … has not been loaded yet. Load the schema with load_resource(…)" |
+| skill | other | "Loaded skill: <name>" | `id:"skill::<name>"` | text content starting "Skill directory: <path>" |
+| sub-agent | other | "Sub-agent: <name>" | `name`, `prompt`, `explanation` | no content; `rawOutput` is the report string |
+| config refresh | other | "Fetching your cloud config" | none | no content; `rawOutput {kind:"upToDate"}` |
+
+- Kinds seen: execute, read, edit, delete, search, other. No move, fetch, think or switch_mode.
+- Locations (read, edit, delete) carry `path` only, no `line`. Content items were only `diff`, `content` text and `content` image; no `terminal` (BotDepot does not advertise `terminal`).
+- Tool call ids: `run_command_<model id>` for shell, `invoke_subagent_<model id>` for sub-agents, the model's id (`toolu_bdrk_…`) for other tools, a UUID for "Fetching your cloud config". Kiro's own log (`~/.kiro/logs/*/kiro.log`, 2026-12-11) names the tool ids `run_command`, `read_file`, `fs_write`, `str_replace`, `grep_search`, `list_directory`, `invoke_sub_agent`, and `mcp_<server>_<tool>` for MCP tools.
+- Final statuses were only `completed` (4,787) and `failed` (180); no call ended `cancelled`. A call cancelled before it ran ends `failed` with text "This tool call was cancelled before it ran.", often with no `kind` and the title "Run Command" or "Tool Call". An interrupted call ends `failed` with "This tool was interrupted before it reported a result, so it may or may not have taken effect". A cancelled sub-agent ends `failed` with "Sub-agent execution was cancelled".
+- A shell command denied by an agent permission rule ends `failed` with the text `Blocked by a permission rule (deny shell matching "…"); the user did not reject it. Source: agent-profile. Triggered by: "…"` and `Exit Code: -1`.
+- `trustClassifierApproved` (BotDepot `autoApproved`) appeared on execute and edit calls only, never on read or search calls.
+
+### Observed live (Kiro CLI 3.10.2, 2026-12-11) [L]
+
+Probed with `pnpm acp-probe` over `ssh precision 'bash -lc "kiro-cli acp --agent-engine v3"'`, model `claude-haiku-4.5`, `effortLevel: low`, no client `_meta` opt-ins.
+- `initialize` has no `agentInfo`. `sessionCapabilities` is `{close, delete, fork, list}`.
+- `session/new` config options: `mode` (`vibe`, `spec`, `quick-spec`, `bug-fix`, `plan`, `autonomous`, `semantic_reviewer`, `kiro-sandbox`, `kiro`, plus the user's agents), `model` (`auto`, `claude-opus-5.5` … `claude-haiku-4.5`), `effortLevel` (`low` … `max`), `memoryReflection`, `autopilot`, `sessionToolsMessaging`, `contentCollection`. No `approveForMe` without the opt-in.
+- The first prompt runs a "Fetching your cloud config" tool call (kind `other`) before any model output.
+- Shell: the `tool_call` title is the model's description ("Create probe file"); the permission request's `toolCall.title` is the command (`touch /tmp/acp-probe-kiro.txt`). Options `accept`, `always-accept`, `reject`, `always-reject`; `_meta.kiro.consent` `{capability:"shell", resource:<command>, askType:"implicit", …}`.
+- MCP: the `tool_call` and the permission request are titled `@<server>/<tool>`, kind `other`; `tool_call._meta.kiro.serverName` names the server. The permission request has `_meta.kiro.mcpTool {version:1, identity:{serverName, toolName}}`, `toolId: "mcp_<server>_<tool>"`, and `consent.resource: "<server>/<tool>"`.
+- An enterprise `ask` rule for MCP shows in the permission request: `consent {askType:"explicit", matchedRule:{capability:"mcp", effect:"ask"}, source:"enterprise-management", scope:"organization", alwaysAllowUnavailableReason:"managed_rule"}`, `agentManagesTrust: true`, and options `accept`, `reject`, `always-reject` (no `always-accept`).
+- A failed MCP call ends `failed` with `rawOutput {response, message:"MCP tool error: …"}` and the message as a text `content` item.
 
 ### How BotDepot uses it (`src/server/kiro-extension.ts`)
 | Kiro | BotDepot |

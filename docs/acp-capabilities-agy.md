@@ -13,12 +13,13 @@ What Google Antigravity CLI's ACP server supports, for BotDepot as an ACP client
 | `session/resume` | Live: no replay; returns the same shape as load |
 | `session/close` | Live: `{}`; the session stays on disk, loadable, and listed |
 | `session/list` | Live: all sessions (584 here); ignores `cwd`; no `nextCursor` |
-| `session/fork`, `session/delete` | No (`-32601`) |
+| `session/fork` | 1.5.18: no (`-32601`). 1.5.29 Live: yes; advertised in `sessionCapabilities.fork`, returns `{sessionId, models, modes, configOptions, _meta}` |
+| `session/delete` | No (`-32601`) |
 | `/clear` | No. Sent as text it is an ordinary prompt; context is kept |
 | `/compact` | Yes; ends the turn with only a `usage_update`, no message |
 | Steering | Yes: a second `session/prompt` during a turn is injected into the running turn. No steering extension method |
 | Usage | `usage_update {used, size}` after each model call; `PromptResponse.usage` with token counts. No account quota/credits over ACP (only `_meta.antigravity.tier` on `session/new`); out-of-band `agy -p "/usage" --output-format json` works |
-| Plans | No `plan` updates |
+| Plans | No `plan` updates. The model's step list arrives as an `update_steps` tool call instead (timelines) |
 | Modes | `default`, `accept-edits`, `auto`, `plan` (`session/set_mode` works) |
 | Permissions | `allow` (`allow_once`) and `deny` (`reject_once`) only |
 | MCP | stdio only (no `mcpCapabilities`) |
@@ -47,6 +48,7 @@ The response is the same whether the client sends no capabilities or `fs`, `term
 - Capability keys appear in both camelCase and snake_case (`load_session`, `session_capabilities`).
 - No `mcpCapabilities` field, so only stdio MCP servers work.
 - No top-level `_meta.steering`, although steering works (see below).
+- 1.5.29 Live (2026-12-11, `pnpm acp-probe`): `sessionCapabilities` is `{resume, close, load, list, additionalDirectories, fork}`, each also repeated under a snake_case key (`session_capabilities`, `load_session`, `mcp_capabilities`). `promptCapabilities` adds `audio: true`. `_meta.antigravity` has `tier`, `systemPrompt.append`, `autoReview`. `agentInfo` `{name:"Antigravity ACP Server", version:"1.5.29"}`. `session/fork` after one prompt returned a new `sessionId` with the same models, modes, and config options.
 
 ### session/new
 
@@ -61,12 +63,13 @@ The response is the same whether the client sends no capabilities or `fs`, `term
 | `mode` | `mode` | `default`, `accept-edits`, `auto`, `plan` |
 
 - `session/set_config_option` works and is followed by `config_option_update`. `session/set_mode` returns `{}`.
+- Observed in BotDepot timelines (2026-12-04 to 2026-12-11): config values `model` `gemini-4-neon`, `gemini-4-carbon`, `claude-opus-5-5`, `claude-sonnet-5-5`; `thought_level` `medium`; `mode` `auto`. Usage records carry only context `used`/`size` (no cost). `size` is `1048576` on Gemini models and `1000000` after switching to `claude-opus-5-5` (session `ebe40ea4`).
 
 ### A turn with a tool call
 
 Order of updates: `session_info_update` (title) → `agent_message_chunk` → `usage_update` → `tool_call` (`in_progress`) → permission request → `tool_call_update` (`pending`, then `in_progress`, then `completed` with `rawOutput`) → `agent_message_chunk` → `usage_update` → `session/prompt` result.
 
-- Tool call fields: `toolCallId`, `name` (for example `run_command`), `args`, `status`, `kind` (`execute`), `title` (the command line), `rawInput` (`{CommandLine, WaitMsBeforeAsync, toolSummary}`), and `rawOutput` (`{output}`) on completion. No `locations` and no `content` for shell commands.
+- Tool call fields: `toolCallId`, `name` (for example `run_command`), `args`, `status`, `kind` (`execute`), `title` (the command line), `rawInput` (`{CommandLine, WaitMsBeforeAsync, toolSummary}`), and `rawOutput` on completion. No `locations` for shell commands. In this 1.5.18 probe `rawOutput` was `{output}` with no `content`; 1.5.29 Live sends `rawOutput {output, exit_code}` and one text `content` item with the same text (`Command exited with code 0.\n\nCommand output:\n…`), as do BotDepot timelines from 2026-12-04 on (see [Tool calls in BotDepot timelines](#tool-calls-in-botdepot-timelines)).
 - `session/request_permission` carries the full tool call and two options: `{optionId:"allow", kind:"allow_once"}` and `{optionId:"deny", kind:"reject_once"}`. No `allow_always`. Two requests arrived for the same `toolCallId` in each tool turn.
 - `session/prompt` result: `{stopReason:"end_turn", usage:{inputTokens, outputTokens, cachedReadTokens, cachedWriteTokens, thoughtTokens, totalTokens}}`.
 
@@ -78,7 +81,28 @@ Prompt A ("write 1 to 40") was sent, then prompt B ("also write banana") 2.5 s l
 - When B supersedes A (`Lease.Superseded`), A's `session/prompt` can resolve early with `stopReason: "end_turn"` and no `usage`, while B's `session/prompt` stays open until the turn actually finishes (returning `stopReason: "end_turn"` and the turn's `usage`). The client must keep the turn active until all in-flight `session/prompt` requests settle.
 - No update marks the injection, and the injected prompt is not echoed. On `session/load` it is replayed as its own `user_message_chunk`.
 - `_session/steering` and `session/steer` return `-32601 Method not found`.
+- BotDepot timelines (2026-12-04 to 2026-12-11) hold 17 steered prompts, all `delivered`, none with a steer note.
 - [C] A prompt sent while a permission or question is waiting is refused: "the running prompt is waiting for a permission or question answer; answer it or send session/cancel, then send this prompt again".
+
+### Tool calls in BotDepot timelines
+
+Observed in 8 BotDepot session timelines from 2026-12-04 to 2026-12-11 (2017 tool calls). Timelines hold the merged final state of each call, so they show no update order. BotDepot drops `rawOutput` over 1 KiB when `content` carries the output, so a missing `rawOutput` below may be BotDepot's.
+
+- `toolCallId` is `call_<digits>`. Kinds seen: `read`, `edit`, `execute`, `search`, `other`. Statuses seen: `completed`, `failed`, and `in_progress` for calls never finished.
+- `read`: title `File <path>`, with the path relative to the session `cwd` (`../` for paths outside). `rawInput` is `{Path}`, `{Path, StartLine, EndLine}`, or `{Path, StartLine}`. One `locations` entry with the absolute `path` and no `line`. `content` is one text item starting `Showing lines <a>-<b> of <n>` followed by numbered lines (`Showing binary file of type image/png` for images); `rawOutput`, when kept, is the same string.
+- `edit`: title `File <path>` as for `read`. `rawInput` is `{Path, Target, Replacement}`, `{Path, Edits}`, `{Path, Content, Overwrite}`, `{Path, Content}`, or `{Path, Content, Append}`. One `diff` item (`oldText` is `null` for a new file) and one path-only location. `rawOutput` is `{}`.
+- `execute`: title is `rawInput.CommandLine` verbatim. `rawInput` is `{CommandLine, WaitMsBeforeAsync, toolSummary}`, plus `BypassSandbox: true` on some calls. `rawOutput` is `{exit_code, output}`, and `content` is one text item equal to `output` (`Command exited with code <n>.\n\nCommand output:\n...`). A non-zero exit code still ends `completed`. Long output is cut, with a note pointing to a file under `~/.gemini/antigravity-cli/brain/<id>/.system_generated/steps/<n>/output.txt`.
+- `search`: title `"<query>" on Web`, `rawInput` `{query}` or `{query, domain}`, no `content`, `rawOutput`, or `locations`. BotDepot derives no `search` field for agy.
+- `other`, titled `Run <tool>`:
+  - `update_steps`: `rawInput {steps: [{title, status}]}` with statuses `pending`, `in_progress`, and `done`; no output. This is agy's step list (no ACP `plan` update).
+  - `manage_task`: `rawInput {Action, TaskId}` with `Action` `status` or `kill` and `TaskId` `<conversation-id>/task-<n>`; no output except an error string on failure.
+  - `invoke_subagent`: 3 more calls with the shape described in [Sub-agents](#sub-agents).
+- MCP tools, two shapes:
+  - 2026-12-04 to 2026-12-08: kind `other`, title `Run mcp_<server>_<tool>` (for example `Run mcp_botdepot_send_message`), `rawInput` is the tool arguments plus `toolSummary`.
+  - From 2026-12-09 (session `7eb4b503`, 2 calls; 1.5.29 Live): kind `execute`, title `MCP Tool <tool>` (no server), `rawInput {ServerName, ToolName, Arguments}`. `Arguments` was a JSON string in the timeline and an object in the 1.5.29 probe. The permission request carries the same tool call (also with `name:"call_mcp_tool"` and `args`). Before the call, agy reads the tool schema from `~/.gemini/antigravity-cli/mcp/<server>/<tool>.json` with a `read` tool call.
+  - In both, `rawOutput` is the result text and `content` one text item with the same text.
+- A failed call (`read` of a missing file, `edit` whose `Target` does not match, MCP error) has `rawOutput` set to the error string and the same text in `content`.
+- No call has `autoApproved`, including sessions in `auto` mode.
 
 ### Sub-agents
 
@@ -176,7 +200,7 @@ Cheapest candidate to pick when probing: a "Flash (Low)" entry (e.g. Gemini 3.5 
 - list: backed by ListConversations over local store (race with startup listing fixed 1.5.10); live shows it ignores cwd (583 sessions). Paging: ListSessionsResult has `nextCursor` tag (inferred cursor paging).
 - Persistence: `~/.gemini/antigravity-cli/conversations` (SQLite trajectory DB, WAL; tables trajectory_meta, steps, gen metadata); all conversations kept (1.5.17-ish: no 500 pruning). Auth state: `acp-auth-state.json`. App data dir env ANTIGRAVITY_APP_DATA_DIR. Settings: `~/.gemini/config/config.json`, settings.json. Advisory banner when same conversation open in other CLI instance (no hard lock; concurrent-writer warning only).
 - Capacity: `checkSessionCapacity` / `maxConcurrentSessions` tag exist (limit not recovered).
-- fork: internal ForkConversation/`/fork` exist in the TUI/language server but no ACP handler -> inferred methodNotFound (-32601). Same for delete.
+- fork: in 1.5.18 no ACP handler (methodNotFound -32601); 1.5.29 handles `session/fork` (see summary). delete: no handler.
 
 ### Steering / mid-turn - confirmed by changelog + symbols
 Changelog 1.5.0: "steering a running turn by sending another prompt". Symbols: session.Lease.Steer, State.WaitForSteer, State.FinishSteer, session.SteerResult, AcquireTurn/YieldTurn/HoldOwnedTurn, MarkOwnInput/IsOwnInput.

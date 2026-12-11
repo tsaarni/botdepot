@@ -3,7 +3,7 @@
 What GitHub Copilot CLI's ACP server supports, for BotDepot as an ACP client. Launch: `botdepot attach -- copilot --acp`.
 
 - Read: `copilot` 1.0.122 (macOS arm64, Homebrew). The ACP server is native code in the binary; the bundled JS (`~/.copilot/pkg/<platform>/<version>/cli-main.js`) holds the TUI only. The source is closed.
-- Method, on 2026-12-07: live probes over stdio with model `claude-haiku-4.5`, in an empty scratch directory with two files; plus `copilot help acp`, `copilot help environment`, `copilot help config`, and the bundled `changelog.json`. **Live** = observed on the wire, **[D]** = documented in `copilot help` or the changelog, **[I]** = inferred.
+- Method, on 2026-12-07: live probes over stdio with model `claude-haiku-4.5`, in an empty scratch directory with two files; plus `copilot help acp`, `copilot help environment`, `copilot help config`, and the bundled `changelog.json`. **Live** = observed on the wire, **[D]** = documented in `copilot help` or the changelog, **[I]** = inferred, **[T]** = seen in two BotDepot session timelines (`session.jsonl`) from 2026-12-08 to 2026-12-10, which record tool calls, config values, and usage after BotDepot's normalization; the Copilot version is not recorded there.
 - Sign-in: the same as the terminal CLI (`copilot login`, or `COPILOT_GITHUB_TOKEN`/`GH_TOKEN`/`GITHUB_TOKEN`, or a BYOK provider). Without one, `session/new` fails [D].
 
 ## Summary for BotDepot
@@ -15,9 +15,9 @@ What GitHub Copilot CLI's ACP server supports, for BotDepot as an ACP client. La
 | `session/close` | Live: `{}`; later requests on the session fail with `-32602 Session ... not found` |
 | `session/list` | Live: paged (`nextCursor`), honors `cwd` |
 | `/clear` | No such command |
-| `/compact` | Yes, as prompt text; reports "Compacted conversation history ..." as an `agent_message_chunk` without `messageId` |
+| `/compact` | Yes, as prompt text; reports "Compacted conversation history ..." as an `agent_message_chunk` without `messageId` (Live again on 1.0.124). BotDepot's `canCompact` is `false` because it has no compact hook for Copilot; `/compact` still reaches Copilot as an advertised slash command |
 | Steering | A second `session/prompt` during a turn **aborts and restarts** the turn with both prompts. Already streamed text stays; the restarted turn streams a full new answer. No steering extension method |
-| Usage | `usage_update {used, size}` before each model call; `PromptResponse.usage` with token counts, cumulative over the process's session. No cost |
+| Usage | `usage_update {used, size}` before each model call; `PromptResponse.usage` with token counts, cumulative over the process's session. No cost. [T] `size` was 872000 with `claude-haiku-5.5` (`contextTier: long_context`) and 922000 with `mai-code-2-flash` |
 | Plans | `plan` updates when the agent records todos (seen in plan mode, through BotDepot: "Plan 0/2"). Plan mode also writes `plan.md` under `~/.copilot/session-state/<id>/` with the edit tool and reports its path as an `Info:` chunk |
 | Modes | `…/session-modes#agent`, `#plan`, `#autopilot` (full URL ids); `session/set_mode` and the `mode` config option both work. In `#autopilot`, Copilot ends turns with a `Task completion` tool call and an echoed summary chunk |
 | Sub-agents | Live: streamed on the parent session, tagged `_meta["github.com/copilot"].agentId`; the report also lands in the sub-agent call's `content`. See [Sub-agents](#sub-agents) |
@@ -53,22 +53,32 @@ What GitHub Copilot CLI's ACP server supports, for BotDepot as an ACP client. La
 
 - Returns `{sessionId, models, modes, configOptions}`, then `available_commands_update` (built-in commands such as `compact`, `context`, `model`, `plan`, `usage`, plus the user's skills), then `config_option_update`.
 - `session/set_config_option` returns the full `configOptions` and also sends `config_option_update`. Choosing a model without effort levels drops `reasoning_effort` from the list; setting it then fails with `-32602 This model does not support reasoning_effort configuration.`
+- [T] A new session started with `model: claude-sonnet-5.5`, `reasoning_effort: medium`, `allow_all: off`. `contextTier` (value `long_context`) appeared only after switching to `claude-haiku-5.5`, not with `claude-sonnet-5.5` or `mai-code-2-flash`. All three `allow_all` values (`off`, `auto`, `on`) were recorded.
+- Live (1.0.124, 2026-12-11): Copilot couples `allow_all` to `mode`. `session/set_config_option` `mode=#autopilot` returns `allow_all: on` in its result and in the `config_option_update`; `mode=#agent` returns `allow_all: off`.
 
 ### A turn with tool calls
 
 Order: `session_info_update` (title = prompt text) → `usage_update` → `agent_thought_chunk`s → `tool_call` (`pending`) → `tool_call_update` (streamed `content`, then `completed` with `content` and `rawOutput`) → `usage_update` → `agent_message_chunk`s → `session/prompt` result.
 
 - Shell: `kind: "execute"`, `title` = command line, `rawInput: {command, description}`. Output streams as `tool_call_update.content` text, final text ends with `<shellId: N completed with exit code N>`.
+  - [T] `rawOutput: {content, detailedContent, contents: [{type: "shell_exit", shellId, exitCode, cwd, outputPreview}], structuredContent: {shellId}}`.
 - Read: `kind: "read"`, `title: "Viewing <path>"`, `rawInput: {path}`, `locations`. `rawOutput.detailedContent` holds a pseudo-diff of the file.
+  - [T] `rawInput` also has `view_range: [start, end]` for a partial read. A long path in the title is cut from the left (`Viewing ...arni/hobby/botdepot/src/server/agent-adapter.ts`). The file text is only in `rawOutput {content, detailedContent}`; there are no `content` items. A file over the size limit still completes, with `rawOutput.content` "File too large to read at once (90.0 KB). Consider using the rg tool to search within the file, or view with view_range to read specific sections."
+- [T] File search: `kind: "read"`, `title: "Finding files matching <glob>"`, `rawInput: {pattern, paths}` (`paths` a single directory string), `locations: [{path: <directory>}]`, and a text `content` item starting `[glob: N path(s) under <dir>; grouped by directory]`.
+- [T] Text search: `title: "Searching for '<pattern>'"` (pattern cut at about 26 characters with `...`), `kind: "read"` with `claude-haiku-5.5` and `"other"` with `mai-code-2-flash`, `rawInput: {pattern, paths: [...], output_mode, ...}` with grep-style flags such as `-n`, `-i`, `-C`, and `head_limit`. `locations` lists the searched paths; a text `content` item starts `[grep content: N matches across M file(s) ...]`.
+- [T] Tool search: `kind: "search"`, `title: "tool_search_tool"`, `rawInput: {pattern, limit}` where `pattern` names tools (`botdepot-get_guide|botdepot-submit_artifact_source`), `rawOutput: {content, detailedContent, toolReferences: [<tool names>]}`. The model calls it to load MCP tools before their first use. BotDepot derives no `search` object from it.
 - Edit and create: `kind: "edit"`, `content: [{type: "diff", path, oldText, newText}]` on the `tool_call` and the completing update.
+  - [T] Create: `title: "Creating <path>"` (long paths cut from the left like reads), `rawInput: {path, file_text}`, `locations: [{path}]`, diff `oldText: ""`, `rawOutput: {content: "Created file <path> with N characters", detailedContent: <git-style diff>}`.
+- [T] `toolCallId` follows the model's provider: `toolu_...` with Claude models, `call_...` with `mai-code-2-flash`. Several tool calls of one step start in the same millisecond and run in parallel.
 - `session/request_permission`: its `toolCall` has its own `title` ("Edit file", "Create file") and `rawInput: {fileName, diff}`, different from the `tool_call` it gates. Options: `{optionId:"allow_once",kind:"allow_once"}`, `{optionId:"allow_always",kind:"allow_always"}`, `{optionId:"reject_once",kind:"reject_once"}`.
 - On reject: `tool_call_update {status:"failed", rawOutput:{code:"rejected"}}`, then the notice chunk "Info: Operation cancelled by user", and the turn ends with `end_turn`.
-- `agent_message_chunk` and `agent_thought_chunk` carry `messageId`. Copilot's own notices are `agent_message_chunk`s **without** `messageId`, such as `Info: Operation cancelled by user`, `Info: <path of plan.md>`, and `Compacted conversation history and removed 16 messages and 1,092 tokens.`
+- `agent_message_chunk` and `agent_thought_chunk` carry `messageId`. Copilot's own notices are `agent_message_chunk`s **without** `messageId`, such as `Info: Operation cancelled by user`, `Info: <path of plan.md>`, `Info: <path>` for a file the edit tool creates under `~/.copilot/session-state/<id>/files/` in agent mode [T] (sent just before the create `tool_call`), and `Compacted conversation history and removed 16 messages and 1,092 tokens.`
 
 ### Slash command output and MCP tools
 
 - `/context`, `/usage`, and `/rename` answer at once without a model call. Each output is one `agent_message_chunk` without `messageId` and without an `Info: ` prefix, often multi-line (`/context` draws a text chart). `/rename Probe five` also sends `session_info_update {title: "Probe five"}`.
 - An MCP tool from a stdio server named `botdepot`: the `tool_call` has `title: "botdepot-get_guide"`, `kind: "read"`, `rawInput` = the tool arguments. The permission request has `title: "get_guide"`, `kind: "other"`, the same `rawInput`, and no server name, with the usual three options.
+- [T] MCP tool calls are titled `<server>-<tool>`. `kind` was `read` for `get_guide` and `other` for `send_message`, `submit_artifact_source`, `submit_artifact_file`, and `save_picture`. `rawOutput` is `{content, detailedContent, contents: [{type: "text", text}]}` and the result text is also a `content` item. A call with a `path` argument carries `locations: [{path}]`. A tool error ends `failed` with `rawOutput: {message: "MCP server 'botdepot': <error text>", code: "failure"}` and no `content`.
 
 ### Autopilot mode (`Task completion`)
 
