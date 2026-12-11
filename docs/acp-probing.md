@@ -44,7 +44,7 @@ Use the cheapest model and the lowest effort that answers the question. Most que
 
 | Agent | Command | Cheapest settings | Notes |
 |---|---|---|---|
-| agy | `agy acp` | `--set thought_level=low` (models: `gemini-4-neon` default, carbon, hydrogen; no cost in usage) | Google login in `agy`. Mode `default` asks for shell and MCP |
+| agy | `agy acp` | `--set model=gemini-4-hydrogen --set thought_level=low` (Hydrogen is the free-tier model and uses the least quota; the default `gemini-4-neon` and `gemini-4-carbon` cost more; usage reports no cost) | Google login in `agy`. Mode `default` asks for shell and MCP |
 | Kiro | `kiro-cli acp --agent-engine v3`; on precision: `ssh precision 'bash -lc "kiro-cli acp --agent-engine v3"'` | `--set model=claude-haiku-4.5 --set effortLevel=low` | Needs `kiro-cli login`. Loads MCP servers from the user's agent profile; the enterprise profile can force `ask` for MCP. Use `--cwd /tmp` (remote path) over ssh |
 | Claude Code | `npx -y @agentclientprotocol/claude-agent-acp` | `--set model=haiku --set effort=low` | Uses the `claude` login. Default mode follows user settings (`auto` here asks nothing); `--set mode=default` to see permission requests |
 | Copilot | `copilot --acp` | `--set model=mai-code-2-flash --set reasoning_effort=low` (or `claude-haiku-4.5`) | `mode` values are URLs ending in `#agent`, `#plan`, `#autopilot` (`https://agentclientprotocol.com/protocol/session-modes#…`). Autopilot also sets `allow_all: on` |
@@ -64,7 +64,7 @@ pnpm acp-probe --echo-mcp --set model=haiku --set mode=default \
   -- npx -y @agentclientprotocol/claude-agent-acp
 
 # Fork after one turn
-pnpm acp-probe --cwd "$d" --step 'prompt:Reply OK.' --step "call:session/fork:{\"cwd\":\"$d\",\"mcpServers\":[]}" -- agy acp
+pnpm acp-probe --cwd "$d" --set model=gemini-4-hydrogen --step 'prompt:Reply OK.' --step "call:session/fork:{\"cwd\":\"$d\",\"mcpServers\":[]}" -- agy acp
 ```
 
 Prompts should name the exact actions and end with "reply DONE" so the turn stays short and predictable.
