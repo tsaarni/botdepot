@@ -44,6 +44,34 @@ describe("resolveAgentExtension", () => {
     assert.equal(resolveAgentExtension(res).id, "copilot");
   });
 
+  it("picks claude-code by `agentInfo.name` and names the MCP tool of a permission request", () => {
+    const res = {
+      ...init({ loadSession: true }),
+      agentInfo: { name: "@agentclientprotocol/claude-agent-acp", version: "0.117.1" },
+    };
+    const ext = resolveAgentExtension(res);
+    assert.equal(ext.id, "claude-code");
+    // Shaped like the 0.117.1 request in docs/acp-capabilities-claude-code.md.
+    const params = (claudeCode: Record<string, unknown>) =>
+      ({
+        sessionId: "s1",
+        toolCall: { toolCallId: "c1", title: "probe: echo", _meta: { claudeCode } },
+        options: [],
+      }) as unknown as acp.RequestPermissionRequest;
+    const hooks = ext.open(res, conn);
+    const mcpServer = { name: "my tools", source: "dynamic" };
+    assert.deepEqual(
+      hooks.permissionPrompt?.(params({ toolName: "mcp__my_tools__echo", mcpServer })),
+      {
+        mcpTool: { server: "my tools", name: "echo" },
+      },
+    );
+    assert.deepEqual(hooks.permissionPrompt?.(params({ toolName: "mcp__probe__echo" })), {
+      mcpTool: { server: "probe", name: "echo" },
+    });
+    assert.deepEqual(hooks.permissionPrompt?.(params({ toolName: "Bash" })), {});
+  });
+
   it("falls back to standard ACP only", () => {
     const res = init({});
     const ext = resolveAgentExtension(res);

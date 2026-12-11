@@ -30,11 +30,12 @@ describe("antigravityExtension", () => {
     });
   });
 
-  it("names the MCP server in a permission title", () => {
+  it("names the MCP tool and its server in a permission request", () => {
     const title = (input: unknown) =>
       hooks.permissionPrompt?.(permission("MCP Tool navigate_page", input));
     assert.deepEqual(title({ ServerName: "chrome-devtools", ToolName: "navigate_page" }), {
       title: "MCP Tool chrome-devtools/navigate_page",
+      mcpTool: { server: "chrome-devtools", name: "navigate_page" },
     });
     assert.deepEqual(title({ ServerName: "chrome-devtools" }), {});
   });

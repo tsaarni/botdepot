@@ -57,6 +57,22 @@ Deleting a session removes `sessions/<id>/`.
 
 Local clients pick up the change from `server.json`; remote agents need the new attach command from the Start screen.
 
+## Permission Rules
+
+`permissions.allow` in `config.yaml` lists MCP tools BotDepot allows without showing you the permission prompt. Each entry is `tool: server/name`, where `*` matches any characters within the server or tool name:
+
+```yaml
+permissions:
+  allow:
+    - tool: mcpuppet/*
+    - tool: github/get_*
+```
+
+- A matching request is answered with the agent's "allow once" option, so the agent remembers nothing.
+- Only requests the agent sends are covered: tools the agent runs without asking never reach BotDepot.
+- The agent must name the tool's MCP server: Kiro, Claude Code, and Antigravity do; Copilot does not, so its prompts always show. Pi never asks.
+- Rules are edited by hand (not on the Settings page) and apply to sessions started afterwards.
+
 ## Listener & TLS
 
 BotDepot serves a single listener, configured in priority order:

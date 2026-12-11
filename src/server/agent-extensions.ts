@@ -2,6 +2,7 @@
 import type * as acp from "@agentclientprotocol/sdk/unstable";
 import type { AgentExtension } from "./agent-extension.ts";
 import { antigravityExtension } from "./antigravity-extension.ts";
+import { claudeCodeExtension } from "./claude-code-extension.ts";
 import { copilotExtension } from "./copilot-extension.ts";
 import { kiroExtension } from "./kiro-extension.ts";
 import { piExtension } from "./pi-extension.ts";
@@ -15,6 +16,7 @@ const genericExtension: AgentExtension = {
 
 const extensions: readonly AgentExtension[] = [
   antigravityExtension,
+  claudeCodeExtension,
   copilotExtension,
   kiroExtension,
   piExtension,

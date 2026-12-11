@@ -60,6 +60,7 @@ import { type GuestSessionRef, type Guests, parseLeadingMentions } from "./guest
 import type { HostRpcClient, SessionFileProvider } from "./host-rpc.ts";
 import { LocalFileProvider } from "./local-file-provider.ts";
 import { compileMarkdownBlocks } from "./mdx.ts";
+import { mcpAllowPolicy, type PermissionPolicy } from "./permission-policy.ts";
 import { diagramPictureFile } from "./picture.ts";
 import { type PictureFile, pictureFormatOf } from "./picture-file.ts";
 import { ProcessAgentTransport, type ProcessExit, type ProcessSpec } from "./process-transport.ts";
@@ -266,6 +267,8 @@ export class Session {
   private plans = new Map<string, Plan>();
   private sessionHeaderWritten = false;
   private readonly config: AppConfig;
+  /** Answer permission requests before the user sees them. */
+  private readonly permissionPolicies: readonly PermissionPolicy[];
   private readonly agentPreferences?: AgentPreferences;
   private toolCalls = new Map<string, ToolCallState>();
   private promptHistory: string[] = [];
@@ -303,6 +306,7 @@ export class Session {
     this.hostCommand = init.hostCommand;
     this.hostArgs = init.hostArgs;
     this.config = init.config ?? defaultConfig;
+    this.permissionPolicies = [mcpAllowPolicy(this.config.permissions.allow)];
     this.agentPreferences = init.agentPreferences;
     const explicitTitle = init.title?.trim();
     this.title = explicitTitle || path.basename(init.cwd) || init.cwd;
@@ -1956,6 +1960,12 @@ export class Session {
       if (allowOption) {
         return Promise.resolve({ outcome: "selected", optionId: allowOption.optionId });
       }
+    }
+
+    const allowed = this.permissionPolicies.some((policy) => policy(req) === "allow");
+    const allowOnce = allowed && req.options.find((o) => o.kind === "allow_once");
+    if (allowOnce) {
+      return Promise.resolve({ outcome: "selected", optionId: allowOnce.optionId });
     }
 
     const requestId = randomUUID();

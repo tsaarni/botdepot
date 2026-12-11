@@ -604,6 +604,7 @@ Probed with `pnpm acp-probe` over `ssh precision 'bash -lc "kiro-cli acp --agent
 | `hooks: { enabled: true, v2: true }` opt-in | `clientMeta`; Kiro runs the agent's own hooks (`agentSpawn`, `preToolUse`, ...) itself. A hook that exits with code 2 blocks the tool call, so hooks with relative paths need their files under the session's `cwd` |
 | `thinking` config option category (not an ACP category) | `configOptions` hook maps it to `model_config`, so it shows with the model |
 | `trustClassifierApproved` | `ToolCallState.autoApproved`, an "Approved for you" icon |
+| Permission request `_meta.kiro.mcpTool.identity` | `AgentPermissionPrompt.mcpTool`, matched by `permissions.allow` rules |
 | `consent.scopes` / `consent.scope` | `PermissionRequest.scopes`, the "Remember “always” for" choice |
 | `_meta.kiro.command` | `rawInput.command` on the permission card when `rawInput` is absent |
 | `user_message_id_assigned`, `turn_end`, fork by `messageId` | Rewind points and `forkParams` |

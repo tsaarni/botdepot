@@ -2,6 +2,8 @@
  * The Antigravity (`agy`) extension: instructions as an appended system prompt, prompt-folding
  * steering, and agy's own tool input names.
  */
+
+import type { AgentPermissionPrompt } from "./agent-adapter.ts";
 import { type AgentExtension, record } from "./agent-extension.ts";
 
 export const antigravityExtension: AgentExtension = {
@@ -25,7 +27,7 @@ export const antigravityExtension: AgentExtension = {
       permissionPrompt(params) {
         return {
           ...commandLine(params.toolCall?.rawInput),
-          ...mcpTitle(params.toolCall?.rawInput),
+          ...mcpToolFields(params.toolCall?.rawInput),
         };
       },
     };
@@ -40,14 +42,14 @@ function commandLine(rawInput: unknown): { command?: string } {
 }
 
 /**
- * agy titles an MCP permission request `MCP Tool <tool>` and puts the server in `rawInput`; title it
- * `MCP Tool <server>/<tool>` so the user sees which server asks.
+ * agy titles an MCP permission request `MCP Tool <tool>` and puts the server in `rawInput`: name the
+ * tool for policies, and title it `MCP Tool <server>/<tool>` so the user sees which server asks.
  */
-function mcpTitle(rawInput: unknown): { title?: string } {
+function mcpToolFields(rawInput: unknown): Partial<AgentPermissionPrompt> {
   const input = record(rawInput);
   const server = input?.ServerName;
-  const tool = input?.ToolName;
-  return typeof server === "string" && server && typeof tool === "string" && tool
-    ? { title: `MCP Tool ${server}/${tool}` }
+  const name = input?.ToolName;
+  return typeof server === "string" && server && typeof name === "string" && name
+    ? { title: `MCP Tool ${server}/${name}`, mcpTool: { server, name } }
     : {};
 }

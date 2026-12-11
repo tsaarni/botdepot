@@ -212,6 +212,24 @@ describe("kiroExtension", () => {
     );
   });
 
+  it("names the MCP tool of a permission request from `mcpTool.identity`", () => {
+    // Shaped like what Kiro CLI 3.10.2 sent (docs/acp-capabilities-kiro.md §9).
+    const params = {
+      sessionId: "s1",
+      toolCall: { toolCallId: "c1", status: "pending", title: "@mcpuppet/search" },
+      options: [],
+      _meta: {
+        kiro: {
+          toolId: "mcp_mcpuppet_search",
+          mcpTool: { version: 1, identity: { serverName: "mcpuppet", toolName: "search" } },
+        },
+      },
+    } as unknown as acp.RequestPermissionRequest;
+    assert.deepEqual(open().permissionPrompt?.(params), {
+      mcpTool: { server: "mcpuppet", name: "search" },
+    });
+  });
+
   it("compacts with `_kiro/session/compact` and reports a busy agent", async () => {
     const sent: Array<[string, unknown]> = [];
     let success = true;

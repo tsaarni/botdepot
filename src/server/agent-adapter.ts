@@ -91,6 +91,8 @@ export interface AgentPermissionPrompt {
   options: PermissionOption[];
   /** Where an "always" answer can be remembered, when the agent lets the user choose. */
   scopes?: PermissionScope[];
+  /** The MCP tool the request is for, when the agent's extension can name its server. */
+  mcpTool?: { server: string; name: string };
   /** The tool call the request is for, which may also appear in the timeline. */
   toolCallId?: string;
   /** The request's own diff or output preview, when the agent sends one. */

@@ -12,6 +12,7 @@ import type {
   SteerOutcome,
 } from "../../../src/server/agent-adapter.ts";
 import { AgentPreferences } from "../../../src/server/agent-preferences.ts";
+import { appConfigSchema } from "../../../src/server/config.ts";
 import { Session } from "../../../src/server/session.ts";
 import {
   appendSessionLog,
@@ -701,6 +702,43 @@ describe("Session agent extension data", () => {
       const [req2] = session.listPermissionRequests();
       session.respondToPermission(req2.requestId, "always", "user");
       assert.deepEqual(await second, { outcome: "selected", optionId: "always" });
+    }),
+  );
+
+  it(
+    "allows an MCP tool's permission request by config rule and asks for others",
+    withStateDir(async () => {
+      const session = new Session({
+        id: "p3",
+        cwd: "/tmp",
+        command: "x",
+        args: [],
+        config: appConfigSchema.parse({ permissions: { allow: [{ tool: "mcpuppet/*" }] } }),
+        emit: () => {},
+      });
+      await session.startAdapter(countingAdapter().adapter);
+      const internals = session as unknown as {
+        handlePermissionRequest(r: unknown): Promise<unknown>;
+      };
+      const options = [
+        { optionId: "accept", name: "Allow", kind: "allow_once" },
+        { optionId: "reject", name: "Deny", kind: "reject_once" },
+      ];
+      assert.deepEqual(
+        await internals.handlePermissionRequest({
+          title: "@mcpuppet/fetch_url",
+          mcpTool: { server: "mcpuppet", name: "fetch_url" },
+          options,
+        }),
+        { outcome: "selected", optionId: "accept" },
+      );
+
+      void internals.handlePermissionRequest({
+        title: "@github/create_issue",
+        mcpTool: { server: "github", name: "create_issue" },
+        options,
+      });
+      assert.equal(session.listPermissionRequests().length, 1);
     }),
   );
 

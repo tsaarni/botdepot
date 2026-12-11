@@ -108,6 +108,23 @@ export const appConfigSchema = z.object({
       workSteps: z.enum(["folded", "steps", "tools"]).default("steps"),
     })
     .default({ colorScheme: "system", lineEditing: "readline", workSteps: "steps" }),
+  /** Permission requests BotDepot answers without asking the user. */
+  permissions: z
+    .object({
+      /** MCP tools to allow, as `server/name` patterns where `*` matches within one part. */
+      allow: z
+        .array(
+          z
+            .object({
+              tool: z
+                .string()
+                .regex(/^[^/]+\/[^/]+$/, "permissions.allow[].tool must be server/name"),
+            })
+            .strict(),
+        )
+        .default([]),
+    })
+    .default({ allow: [] }),
   /** Team chat limits per host chat, counted from the user's last prompt there. `0` turns one off. */
   teamChat: z
     .object({

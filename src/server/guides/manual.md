@@ -13,7 +13,7 @@ Read the matching sub-guide before answering detailed questions:
 
 - `manual-ui` — Top bar, sessions drawer, start screen, conversation timeline, turn rail, dock, composer, plan bar, and file viewer.
 - `manual-shortcuts` — All keyboard shortcuts (global navigation, composer, readline editing, agent requests, settings).
-- `manual-settings` — Settings page, `config.yaml`, config and state file locations, launching vs. attaching local or remote agents, TLS/auth, and security boundaries.
+- `manual-settings` — Settings page, `config.yaml`, config and state file locations, permission rules, launching vs. attaching local or remote agents, TLS/auth, and security boundaries.
 
 For conceptual questions (architecture, session lifecycle, or how remote attach authenticates), you can also draw a diagram (read guide `diagram`).
 

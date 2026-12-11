@@ -255,9 +255,14 @@ export const kiroExtension: AgentExtension = {
         const scopes = SCOPES.filter((s) => offered.includes(s));
         // The request's tool call carries the command only as its title.
         const command = typeof meta?.command === "string" ? meta.command.trim() : "";
+        // §9 (3.10.2): an MCP tool's request names it in `mcpTool.identity`.
+        const identity = record(record(meta?.mcpTool)?.identity);
+        const server = nonEmpty(identity?.serverName);
+        const name = nonEmpty(identity?.toolName);
         return {
           ...(scopes.length > 0 ? { scopes } : {}),
           ...(params.toolCall?.rawInput === undefined && command ? { command } : {}),
+          ...(server && name ? { mcpTool: { server, name } } : {}),
         };
       },
       permissionResponseMeta(decision) {
