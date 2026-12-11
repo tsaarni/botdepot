@@ -146,12 +146,20 @@ export interface ResolvedAttachment {
 }
 
 const IMAGE_MIME_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
-const CONTEXT_MIME_TYPES = ["text/plain", "text/markdown", "application/pdf"];
+const TEXT_RESOURCE_MIME_TYPES = ["text/plain", "text/markdown"];
+const BLOB_RESOURCE_MIME_TYPES = ["application/pdf"];
 
-function acceptedAttachmentTypesFrom(caps: acp.PromptCapabilities | undefined): string[] {
+/** The attachment MIME types an agent takes, from its prompt capabilities. */
+export function acceptedAttachmentTypesFrom(
+  caps: acp.PromptCapabilities | undefined,
+  textResourcesOnly: boolean,
+): string[] {
   const types: string[] = [];
   if (caps?.image) types.push(...IMAGE_MIME_TYPES);
-  if (caps?.embeddedContext) types.push(...CONTEXT_MIME_TYPES);
+  if (caps?.embeddedContext) {
+    types.push(...TEXT_RESOURCE_MIME_TYPES);
+    if (!textResourcesOnly) types.push(...BLOB_RESOURCE_MIME_TYPES);
+  }
   return types;
 }
 
@@ -422,6 +430,7 @@ export async function connectAcpAgent(
     canCompact: hooks.compact !== undefined,
     acceptedAttachmentTypes: acceptedAttachmentTypesFrom(
       initRes.agentCapabilities?.promptCapabilities,
+      hooks.textResourcesOnly === true,
     ),
   };
 

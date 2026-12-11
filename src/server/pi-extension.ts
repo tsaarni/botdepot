@@ -37,6 +37,8 @@ export const piExtension: AgentExtension = {
       reportsSteerDelivery: true,
       // §4: `usage_update.cost.amount` is per assistant message, not cumulative session cost.
       costIsPerMessage: true,
+      // docs/acp-capabilities-pi.md §6: a PDF `blob` resource fails the prompt with -32602.
+      textResourcesOnly: true,
       sessionUpdate(acpSessionId, update) {
         if (update.sessionUpdate === "session_info_update") {
           const meta = piMeta(update._meta);

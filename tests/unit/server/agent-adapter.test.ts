@@ -10,6 +10,7 @@ import {
   type AgentElicitationPrompt,
   type AgentEvent,
   type AgentPermissionPrompt,
+  acceptedAttachmentTypesFrom,
   commandField,
   connectAcpAgent,
   isPromptEchoTitle,
@@ -590,6 +591,18 @@ describe("connectAcpAgent elicitation", () => {
     assert.deepEqual(urlRes, { action: "accept" });
     assert.deepEqual(completed, ["e-1"]);
     adapter.close();
+  });
+});
+
+describe("acceptedAttachmentTypesFrom", () => {
+  it("offers PDFs only to agents that take binary resources", () => {
+    const caps = { image: false, embeddedContext: true };
+    assert.deepEqual(acceptedAttachmentTypesFrom(caps, false), [
+      "text/plain",
+      "text/markdown",
+      "application/pdf",
+    ]);
+    assert.deepEqual(acceptedAttachmentTypesFrom(caps, true), ["text/plain", "text/markdown"]);
   });
 });
 

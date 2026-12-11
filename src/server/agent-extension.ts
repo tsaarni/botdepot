@@ -75,6 +75,8 @@ export interface AgentHooks {
   readonly reportsSteerDelivery?: boolean;
   /** `usage_update.cost.amount` is per LLM call rather than cumulative for the session (Pi). */
   readonly costIsPerMessage?: boolean;
+  /** `embeddedContext` covers text resources only; a `blob` resource fails the prompt (Pi). */
+  readonly textResourcesOnly?: boolean;
   /**
    * The `session/fork` params that cut at `point`, for agents that fork by their own position ids
    * instead of ACP cursors. Replaces the standard `cursorId` param.
