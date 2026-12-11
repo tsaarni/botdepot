@@ -191,7 +191,7 @@ export function DiagramFigure({
           {canSelectElements ? (
             <button
               type="button"
-              title={`Add figure ${id} to the prompt`}
+              title={`${id}: add to the prompt`}
               onClick={(event) => {
                 const ref = reference(event.currentTarget, undefined);
                 if (ref) promptRefs?.attachReference(ref);
@@ -304,10 +304,10 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
     fontSize: fontSize.sm,
-    fontWeight: fontWeight.semibold,
+    fontWeight: fontWeight.regular,
     color: theme.text,
   },
-  /** Keeps the title color and underlines on hover: clicking adds the figure as a chip to the prompt. */
+  /** Looks like the plain title; clicking adds the figure as a chip to the prompt. */
   titleLink: {
     paddingBlock: 0,
     paddingInline: 0,
@@ -317,8 +317,6 @@ const styles = stylex.create({
     fontFamily: "inherit",
     lineHeight: "inherit",
     textAlign: "start",
-    color: theme.text,
-    textDecoration: { default: "none", ":hover": "underline" },
     cursor: "pointer",
   },
   caption: {
