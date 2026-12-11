@@ -44,6 +44,7 @@
     "test:browser": "playwright test",
     "attach": "node src/cli/index.ts attach",
     "mock-agent": "node scripts/mock-agent.ts",
+    "acp-probe": "node scripts/acp-probe.ts",
     "eval:team-chat": "node scripts/team-chat-eval.ts",
     "prepack": "pnpm build"
   },
