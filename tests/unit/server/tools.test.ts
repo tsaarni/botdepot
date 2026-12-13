@@ -7,7 +7,7 @@ import {
   describeTools,
   executeTool,
   formatSubmitReport,
-  isAutoApprovedToolTitle,
+  isAutoApprovedToolRequest,
   type ToolSessionTarget,
 } from "../../../src/server/tools.ts";
 
@@ -153,14 +153,32 @@ describe("server tool registry", () => {
     assert.equal(captionParam?.required, false);
   });
 
-  it("matches auto-approved tool names in permission titles and rejects unrelated titles", () => {
+  it("auto-approves BotDepot's tools by MCP server and name, else by a title that names them", () => {
+    const byTitle = (title: string, kind?: string) => isAutoApprovedToolRequest({ title, kind });
     for (const tool of BOTDEPOT_TOOLS) {
-      assert.equal(isAutoApprovedToolTitle(tool.name), tool.autoApprove);
-      assert.equal(isAutoApprovedToolTitle(`mcp_botdepot_${tool.name}`), tool.autoApprove);
-      assert.equal(isAutoApprovedToolTitle(`botdepot:${tool.name}`), tool.autoApprove);
+      assert.equal(byTitle(tool.name), tool.autoApprove);
+      assert.equal(byTitle(`mcp_botdepot_${tool.name}`), tool.autoApprove);
+      assert.equal(byTitle(`botdepot:${tool.name}`), tool.autoApprove);
+      assert.equal(byTitle(tool.name, "execute"), false);
+      // agy 1.5.29+ asks for MCP calls with kind `execute` and names the tool.
+      assert.equal(
+        isAutoApprovedToolRequest({
+          title: `MCP Tool botdepot/${tool.name}`,
+          kind: "execute",
+          mcpTool: { server: "botdepot", name: tool.name },
+        }),
+        tool.autoApprove,
+      );
     }
-    assert.equal(isAutoApprovedToolTitle("run_command"), false);
-    assert.equal(isAutoApprovedToolTitle("my_get_guideline"), false);
+    assert.equal(byTitle("run_command"), false);
+    assert.equal(byTitle("my_get_guideline"), false);
+    assert.equal(
+      isAutoApprovedToolRequest({
+        title: "MCP Tool other/send_message",
+        mcpTool: { server: "other", name: "send_message" },
+      }),
+      false,
+    );
   });
 
   it("save_picture asks before writing, trims the id, and defaults to the light theme", async () => {
@@ -195,7 +213,7 @@ describe("server tool registry", () => {
     const tool = BOTDEPOT_TOOLS.find((t) => t.name === "send_message");
     assert.ok(tool);
     assert.equal(tool.autoApprove, true);
-    assert.equal(isAutoApprovedToolTitle("send_message"), true);
+    assert.equal(isAutoApprovedToolRequest({ title: "send_message" }), true);
 
     const noSession = await executeTool("send_message", {}, { to: "user", message: "hi" });
     assert.equal(noSession?.isError, true);

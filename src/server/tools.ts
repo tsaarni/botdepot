@@ -2,6 +2,7 @@
 import { z } from "zod";
 import type { ToolDescriptor } from "../protocol/rest-api.ts";
 import type { SourceArtifactKind } from "../protocol/ws-ui.ts";
+import type { AgentPermissionPrompt } from "./agent-adapter.ts";
 import type { SubmitArtifactResult } from "./artifacts.ts";
 import { getGuide, listGuides, type ManualRuntimeContext } from "./guides.ts";
 import { pictureWidth } from "./picture-file.ts";
@@ -289,7 +290,23 @@ const AUTO_APPROVE_TOOL_RE =
     ? new RegExp(`(?:^|[\\s_:./-])(${AUTO_APPROVE_TOOL_NAMES.join("|")})(?:$|[\\s_:./-])`, "i")
     : null;
 
-/** Whether a permission-prompt title names an auto-approved BotDepot tool. */
-export function isAutoApprovedToolTitle(title: string): boolean {
-  return AUTO_APPROVE_TOOL_RE ? AUTO_APPROVE_TOOL_RE.test(title) : false;
+/** The name of BotDepot's own MCP server in every agent session. */
+export const BOTDEPOT_MCP_SERVER = "botdepot";
+
+/**
+ * Whether a permission request runs one of BotDepot's auto-approved tools. A request that names
+ * its MCP tool matches by server and tool whatever its kind (agy reports MCP calls as `execute`);
+ * otherwise the title must name the tool, and kinds that run commands or change files never match.
+ */
+export function isAutoApprovedToolRequest(
+  req: Pick<AgentPermissionPrompt, "title" | "kind" | "mcpTool">,
+): boolean {
+  if (req.mcpTool) {
+    return (
+      req.mcpTool.server === BOTDEPOT_MCP_SERVER &&
+      AUTO_APPROVE_TOOL_NAMES.includes(req.mcpTool.name)
+    );
+  }
+  if (req.kind === "execute" || req.kind === "edit" || req.kind === "delete") return false;
+  return AUTO_APPROVE_TOOL_RE ? AUTO_APPROVE_TOOL_RE.test(req.title) : false;
 }

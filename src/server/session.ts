@@ -83,7 +83,7 @@ import {
 import { TeamContext } from "./team-context.ts";
 import type { PictureTheme } from "./theme-values.ts";
 import { toolCallTarget } from "./tool-call-target.ts";
-import { isAutoApprovedToolTitle } from "./tools.ts";
+import { isAutoApprovedToolRequest } from "./tools.ts";
 
 /** Largest file an agent may submit as an artifact. */
 const MAX_ARTIFACT_FILE_BYTES = 10 * 1024 * 1024;
@@ -2039,7 +2039,7 @@ export class Session {
   }
 
   private handlePermissionRequest(req: AgentPermissionPrompt): Promise<PermissionDecision> {
-    if (isOwnMcpToolCall(req)) {
+    if (isAutoApprovedToolRequest(req)) {
       const allowOption =
         req.options.find((o) => o.kind === "allow_once") ??
         req.options.find((o) => o.kind === "allow_always") ??
@@ -2645,13 +2645,6 @@ function compactToolOutput(tc: ToolCallState): ToolCallState {
 
 function isTerminalToolStatus(status: string): boolean {
   return status === "completed" || status === "failed" || status === "cancelled";
-}
-
-function isOwnMcpToolCall(req: AgentPermissionPrompt): boolean {
-  if (req.kind === "execute" || req.kind === "edit" || req.kind === "delete") {
-    return false;
-  }
-  return isAutoApprovedToolTitle(req.title);
 }
 
 /** Whether a prompt invokes the slash command `name`, with or without arguments. */

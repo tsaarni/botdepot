@@ -67,7 +67,13 @@ import {
   writeArtifactData,
   writeAttachment,
 } from "./store.ts";
-import { BOTDEPOT_TOOLS, describeTools, executeTool, type ToolContext } from "./tools.ts";
+import {
+  BOTDEPOT_MCP_SERVER,
+  BOTDEPOT_TOOLS,
+  describeTools,
+  executeTool,
+  type ToolContext,
+} from "./tools.ts";
 
 interface UiClientState {
   subscribedSessionId: string | null;
@@ -678,7 +684,7 @@ export class Server {
     }
     return [
       {
-        name: "botdepot",
+        name: BOTDEPOT_MCP_SERVER,
         command,
         args: [cliEntry, "mcp"],
         env,

@@ -101,6 +101,7 @@ Observed in 8 BotDepot session timelines from 2026-12-04 to 2026-12-11 (2017 too
   - 2026-12-04 to 2026-12-08: kind `other`, title `Run mcp_<server>_<tool>` (for example `Run mcp_botdepot_send_message`), `rawInput` is the tool arguments plus `toolSummary`.
   - From 2026-12-09 (session `7eb4b503`, 2 calls; 1.5.29 Live): kind `execute`, title `MCP Tool <tool>` (no server), `rawInput {ServerName, ToolName, Arguments}`. `Arguments` was a JSON string in the timeline and an object in the 1.5.29 probe. The permission request carries the same tool call (also with `name:"call_mcp_tool"` and `args`). Before the call, agy reads the tool schema from `~/.gemini/antigravity-cli/mcp/<server>/<tool>.json` with a `read` tool call.
   - In both, `rawOutput` is the result text and `content` one text item with the same text.
+  - BotDepot auto-approves its own tools by `ServerName` and `ToolName` (`isAutoApprovedToolRequest`), since the `execute` kind alone looks like a shell command.
 - A failed call (`read` of a missing file, `edit` whose `Target` does not match, MCP error) has `rawOutput` set to the error string and the same text in `content`.
 - No call has `autoApproved`, including sessions in `auto` mode.
 
