@@ -425,24 +425,35 @@ function formatStepsBlock(steps: TimelineItem[]): string {
 
 interface ExportTurn {
   userMessage?: Extract<TimelineItem, { kind: "user_message" }>;
+  /** Work the agent did on its own after a turn ended, without a prompt. */
+  background: boolean;
   steps: TimelineItem[];
   finalMessage?: Extract<TimelineItem, { kind: "agent_message" }>;
   notices: Extract<TimelineItem, { kind: "notice" }>[];
 }
 
-/** Group timeline items into turns matching the UI's fold semantics (final message after last tool call). */
+/**
+ * Group timeline items into turns matching the UI's fold semantics (final message after last tool
+ * call). Agent items after a `turn_end` and before the next prompt form a background turn.
+ */
 function groupForExport(items: TimelineItem[]): ExportTurn[] {
   const raw: Array<{
     userMessage?: Extract<TimelineItem, { kind: "user_message" }>;
+    background: boolean;
+    ended: boolean;
     rest: TimelineItem[];
   }> = [];
 
   for (const item of items) {
+    const current = raw.at(-1);
     if (item.kind === "user_message") {
-      raw.push({ userMessage: item, rest: [] });
+      raw.push({ userMessage: item, background: false, ended: false, rest: [] });
+    } else if (item.kind === "turn_end") {
+      if (current) current.ended = true;
+    } else if (!current || (current.ended && item.kind !== "notice")) {
+      raw.push({ background: Boolean(current), ended: false, rest: [item] });
     } else {
-      if (raw.length === 0) raw.push({ rest: [] });
-      raw[raw.length - 1].rest.push(item);
+      current.rest.push(item);
     }
   }
 
@@ -468,7 +479,7 @@ function groupForExport(items: TimelineItem[]): ExportTurn[] {
       finalIndex >= 0
         ? [...nonNotices.slice(0, finalIndex), ...nonNotices.slice(finalIndex + 1)]
         : nonNotices;
-    return { userMessage: r.userMessage, steps, finalMessage, notices };
+    return { userMessage: r.userMessage, background: r.background, steps, finalMessage, notices };
   });
 }
 
@@ -514,6 +525,7 @@ export async function exportSessionMarkdown(
       if (atts) parts.push(atts);
       sections.push(parts.join("\n\n"));
     }
+    if (turn.background) sections.push("## Background activity");
 
     if (options.includeSteps && turn.steps.length > 0) {
       const stepsBlock = formatStepsBlock(turn.steps);

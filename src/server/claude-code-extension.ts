@@ -1,6 +1,7 @@
 /**
  * The Claude Code (`@agentclientprotocol/claude-agent-acp`) extension: the MCP tool a permission
- * request is for. See `docs/acp-capabilities-claude-code.md`.
+ * request is for, and the end of work Claude Code takes up on its own. See
+ * `docs/acp-capabilities-claude-code.md`.
  */
 import { type AgentExtension, record } from "./agent-extension.ts";
 
@@ -11,6 +12,14 @@ export const claudeCodeExtension: AgentExtension = {
   },
   open() {
     return {
+      endsBackgroundTurn(update) {
+        // Claude Code tags the `usage_update` that closes each model cycle with `_claude/origin`,
+        // also a cycle it starts after a background task finished.
+        return (
+          update.sessionUpdate === "usage_update" &&
+          record(update._meta)?.["_claude/origin"] !== undefined
+        );
+      },
       permissionPrompt(params) {
         // An MCP tool's `toolName` is `mcp__<server>__<tool>`, the server ending at the first `__`
         // and with characters outside `[A-Za-z0-9_-]` replaced; `mcpServer.name` is the real name.

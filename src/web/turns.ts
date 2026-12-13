@@ -20,6 +20,8 @@ export interface Turn {
   userMessage?: Extract<TimelineItem, { kind: "user_message" }>;
   /** A message from another session's agent that woke this session's agent and opens the turn. */
   incoming?: AgentMessageItem;
+  /** Work the agent did on its own after a turn ended, without a prompt. */
+  background?: true;
   /** Messages this session's agent sent to another session during the turn, shown outside the fold. */
   sent: AgentMessageItem[];
   /** Thoughts, tool calls, and intermediate narration before the final reply. */
@@ -423,6 +425,8 @@ export function agentMessageRole(item: AgentMessageItem, sessionId: string): Age
  *   answers when nothing else came in between.
  * - The agent's items after a `@guest` prompt or a `note` go back to its open turn, since those
  *   never woke it.
+ * - A `turn_end` closes the agent's open turn. Agent items after it, before anything wakes the
+ *   agent again, open a `background` turn: work the agent did on its own.
  * - `sent` messages and `notice` items stay visible outside the fold.
  * - The trailing `agent_message` (if nothing follows it) is the turn's `finalMessage`, except while
  *   a multi-step turn is still active, when it stays in `steps` until the turn finishes so
@@ -440,13 +444,12 @@ export function groupTimelineIntoTurns(
     incoming?: AgentMessageItem;
     /** Holds only another agent's `note` or answers a `@guest` prompt: never this agent's turn. */
     guestOnly: boolean;
+    /** A `turn_end` closed it. */
+    ended?: true;
+    background?: true;
     rest: TimelineItem[];
   }
   const rawTurns: RawTurn[] = [];
-  const isOpen = (t: RawTurn) => {
-    const last = t.rest.findLast((r) => r.kind !== "notice");
-    return !(last?.kind === "agent_message" && last.completedAt !== undefined);
-  };
 
   for (const item of items) {
     const role = item.kind === "agent_message" ? agentMessageRole(item, sessionId) : undefined;
@@ -469,22 +472,36 @@ export function groupTimelineIntoTurns(
       } else {
         rawTurns.push({ id: `guest-${item.id}`, guestOnly: true, rest: [item] });
       }
-    } else {
+    } else if (item.kind === "turn_end") {
+      // One `turn_end` also closes the turns that steered prompts opened inside it.
+      for (const t of rawTurns) if (!t.guestOnly) t.ended = true;
+    } else if (item.kind === "notice") {
       const current = rawTurns.at(-1);
-      if (current?.guestOnly && item.kind !== "notice") {
-        // A `@guest` prompt or a guest note can land while this agent's turn still runs.
-        const open = rawTurns.findLast((t) => !t.guestOnly && isOpen(t));
-        if (open) open.rest.push(item);
-        else rawTurns.push({ id: `orphan-${item.id}`, guestOnly: false, rest: [item] });
-        continue;
+      if (current) current.rest.push(item);
+      else rawTurns.push({ id: `orphan-${item.id}`, guestOnly: false, rest: [item] });
+    } else {
+      // A `@guest` prompt or a guest note can land while this agent's turn still runs.
+      const current = rawTurns.at(-1);
+      const target = current?.guestOnly
+        ? rawTurns.findLast((t) => !t.guestOnly && !t.ended)
+        : current;
+      if (target && !target.ended) {
+        target.rest.push(item);
+      } else if (rawTurns.some((t) => t.ended)) {
+        rawTurns.push({
+          id: `background-${item.id}`,
+          guestOnly: false,
+          background: true,
+          rest: [item],
+        });
+      } else {
+        rawTurns.push({ id: `orphan-${item.id}`, guestOnly: false, rest: [item] });
       }
-      if (!current) rawTurns.push({ id: `orphan-${item.id}`, guestOnly: false, rest: [] });
-      rawTurns[rawTurns.length - 1].rest.push(item);
     }
   }
 
   let activeTurnIdx = -1;
-  if (isSessionBusy) activeTurnIdx = rawTurns.findLastIndex((t) => !t.guestOnly);
+  if (isSessionBusy) activeTurnIdx = rawTurns.findLastIndex((t) => !t.guestOnly && !t.ended);
 
   return rawTurns.map((raw, idx) => {
     const isActive = idx === activeTurnIdx;
@@ -582,6 +599,7 @@ export function groupTimelineIntoTurns(
       id: raw.id,
       userMessage: raw.userMessage,
       ...(raw.incoming ? { incoming: raw.incoming } : {}),
+      ...(raw.background ? { background: true as const } : {}),
       sent,
       steps,
       finalMessage,

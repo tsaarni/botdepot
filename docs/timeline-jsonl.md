@@ -33,7 +33,7 @@ Every record in `session.jsonl` has:
 | `type` | string | Record discriminator. |
 | `ts` | number | Unix epoch timestamp in milliseconds. |
 
-Timeline item records (`user_message`, `agent_thought`, `agent_message`, `tool_call`, `notice`) also carry:
+Timeline item records (`user_message`, `agent_thought`, `agent_message`, `tool_call`, `notice`, `turn_end`) also carry:
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -75,6 +75,7 @@ ACP concepts referenced by this format:
 | `agent_message` | `id`, `text`, `ts` | `completedAt`, `from` | A Markdown/MDX reply block or a post relayed from a guest session in a [team chat](team-chat-protocol.md). `completedAt` is Unix ms when streaming ended; `from` identifies the sending session. |
 | `tool_call` | `id`, `toolCall`, `ts` | | A tool call (`id` is `tool:<toolCallId>`) with its merged tool call object. |
 | `notice` | `id`, `severity`, `message`, `ts` | | A BotDepot or agent status notice outside conversation turns. `severity` is `"info"`, `"warning"`, or `"error"`. |
+| `turn_end` | `id`, `ts` | `stopReason` | The agent's turn ended: its prompt settled, or work it did on its own without a prompt stopped. `stopReason` is the ACP stop reason (`"end_turn"`, `"max_tokens"`, `"max_turn_requests"`, `"refusal"`, `"cancelled"`), absent when the prompt failed. Not shown as an item. |
 
 ### History and rewind mutations
 
@@ -194,6 +195,7 @@ Because `session.jsonl` is append-only, later records update or supersede earlie
 - **Complete snapshots and upserts:** Timeline item records hold complete text and merged tool state (never streaming deltas). A later record with an existing `id` replaces that item in place, keeping its original position and (for `user_message`) its original `ts`.
 - **Last-write-wins metadata:** `agent`, `config`, `usage`, and `acp_session` replace earlier values. The effective title is the last `session_info.title`, else the last path segment of `cwd`.
 - **History mutations:** `rewind` removes the `user_message` matching `itemId`, every timeline item after it, their rewind points, and `usage`. `clear` removes all earlier timeline items, rewind points, and `usage`. `compact` removes all rewind points while keeping timeline items. `rewind_point` is ignored if `itemId` does not match a present `user_message`.
+- **Turns:** a turn ends at its `turn_end`. Agent items after a `turn_end` and before the next `user_message` (or a message that wakes the agent) are work the agent did on its own, shown as a background turn. Logs written before `turn_end` existed group turns by prompts only.
 - **Fork handoff:** `fork_source` applies only until an `acp_session` record appears.
 - **Steered prompts:** Legacy `steered: true` is equivalent to `steered: "delivered"`. A `user_message` still in `steered: "pending"` at end of file is treated as `"dropped"`.
 - **Team guests:** `guest_invite` adds `guestSessionId` to the session's active guest set and `guest_uninvite` removes it.

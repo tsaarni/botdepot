@@ -138,6 +138,101 @@ describe("groupTimelineIntoTurns", () => {
     assert.equal(settledTool[0]?.finalMessage, undefined);
   });
 
+  it("keeps the reply of an ended turn and puts later work the agent did on its own in a background turn", () => {
+    const tool = (id: string, ts: number): TimelineItem => ({
+      kind: "tool_call",
+      id: `tool:${id}`,
+      toolCall: { toolCallId: id, title: "cat out.txt", kind: "execute", status: "completed" },
+      timestamp: ts,
+    });
+    const items: TimelineItem[] = [
+      { kind: "user_message", id: "u1", text: "run it in the background", timestamp: 1000 },
+      tool("bash", 1100),
+      { kind: "agent_message", id: "m1", text: "Started.", timestamp: 1200, completedAt: 1300 },
+      { kind: "turn_end", id: "e1", stopReason: "end_turn", timestamp: 1300 },
+      // A notice, such as a compaction, stays with the ended turn.
+      { kind: "notice", id: "n1", severity: "info", message: "Compacted.", timestamp: 1400 },
+      tool("read", 5000),
+      { kind: "agent_message", id: "m2", text: "It finished.", timestamp: 5100 },
+    ];
+
+    // Busy before the first background item arrives: the ended turn stays settled.
+    const starting = groupTimelineIntoTurns(items.slice(0, 5), true, "s1");
+    assert.equal(starting[0]?.isActive, false);
+    assert.equal(starting[0]?.finalMessage?.id, "m1");
+
+    const running = groupTimelineIntoTurns(items, true, "s1");
+    assert.equal(running.length, 2);
+    assert.equal(running[0]?.finalMessage?.id, "m1");
+    assert.deepEqual(
+      running[0]?.notices.map((n) => n.id),
+      ["n1"],
+    );
+    assert.equal(running[0]?.isActive, false);
+    assert.equal(running[1]?.background, true);
+    assert.equal(running[1]?.isActive, true);
+    assert.equal(running[1]?.finalMessage, undefined);
+
+    const settled = groupTimelineIntoTurns(
+      [...items, { kind: "turn_end", id: "e2", stopReason: "end_turn", timestamp: 5200 }],
+      false,
+      "s1",
+    );
+    assert.equal(settled[1]?.finalMessage?.id, "m2");
+    assert.deepEqual(
+      settled[1]?.steps.map((s) => s.id),
+      ["tool:read"],
+    );
+
+    // A steered prompt opens a turn inside the running one; the one `turn_end` closes both, so
+    // later work after a guest note does not land in the first.
+    const steered = groupTimelineIntoTurns(
+      [
+        { kind: "user_message", id: "u1", text: "go", timestamp: 1000 },
+        tool("a", 1100),
+        {
+          kind: "user_message",
+          id: "u2",
+          text: "also this",
+          steered: "delivered",
+          timestamp: 1200,
+        },
+        { kind: "agent_message", id: "m1", text: "Done.", timestamp: 1300, completedAt: 1300 },
+        { kind: "turn_end", id: "e1", stopReason: "end_turn", timestamp: 1300 },
+        {
+          kind: "user_message",
+          id: "g",
+          text: "@rev look",
+          toGuests: ["rev"],
+          timestamp: 1400,
+        },
+        tool("b", 2000),
+      ],
+      false,
+      "s1",
+    );
+    assert.deepEqual(
+      steered.map((t) => [t.userMessage?.id ?? "background", t.steps.map((s) => s.id)]),
+      [
+        ["u1", ["tool:a"]],
+        ["u2", []],
+        ["g", []],
+        ["background", ["tool:b"]],
+      ],
+    );
+
+    // The next prompt opens its own turn.
+    const next = groupTimelineIntoTurns(
+      [...items, { kind: "user_message", id: "u2", text: "thanks", timestamp: 6000 }],
+      false,
+      "s1",
+    );
+    assert.deepEqual(
+      next.map((t) => t.userMessage?.id ?? "background"),
+      ["u1", "background", "u2"],
+    );
+  });
+
   it("keeps a trailing message in steps while a multi-step turn is still active", () => {
     const items: TimelineItem[] = [
       { kind: "user_message", id: "u1", text: "Fix it", timestamp: 1000 },

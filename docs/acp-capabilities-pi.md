@@ -18,7 +18,7 @@ What the Pi ACP adapter supports, for BotDepot as an ACP client. Launch: `botdep
 | `session/fork` | Whole session, or inclusive up to one assistant message through `_meta.jetbrains.air.fork` |
 | Session cursors (`cursor_update`) | No |
 | `/clear`, `/new` | No; a new session (`session/new`) is the way to clear context |
-| `/compact` | Built-in slash command; emits `compaction_update` |
+| `/compact` | Built-in slash command; emits `compaction_update`, which BotDepot shows as a notice once completed or failed |
 | Slash commands | `available_commands_update` with built-ins, extension commands, prompt templates, and `skill:<name>`; built-ins run without a model turn |
 | Steering | Yes: `_session/steering` extension method, or a second `session/prompt` during a turn. Reported only as `session_info_update` `_meta.pi.event: "queue"` snapshots |
 | Usage | `usage_update {used, size, cost?}`; `PromptResponse.usage` with token counts. No account quota or rate-limit reporting |

@@ -425,7 +425,20 @@ export type TimelineItem =
       severity: NoticeSeverity;
       message: string;
       timestamp: number;
-    };
+    }
+  /**
+   * The agent's turn ended: its prompt settled, or work it did on its own without a prompt
+   * stopped. Agent items after it and before the next prompt are such background work.
+   */
+  | { kind: "turn_end"; id: string; stopReason?: TurnStopReason; timestamp: number };
+
+/** Why a turn ended (ACP `StopReason`); absent when the turn ended without one, as on an error. */
+export type TurnStopReason =
+  | "end_turn"
+  | "max_tokens"
+  | "max_turn_requests"
+  | "refusal"
+  | "cancelled";
 
 /**
  * What the user can do with this agent; the UI shows or hides controls by these flags.

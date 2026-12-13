@@ -98,6 +98,12 @@ export interface AgentHooks {
   endAgentMessage?(acpSessionId: string): AgentEvent[];
   /** Called once when a prompt turn finishes so the extension can reset per-turn state. */
   endTurn?(acpSessionId: string): void;
+  /**
+   * Whether `update` closes work the agent started on its own while no prompt was in flight, such
+   * as after a background command finished. Present when the agent marks that end; only then does
+   * the session show such work as running.
+   */
+  endsBackgroundTurn?(update: acp.SessionUpdate): boolean;
   /** Fields read from a `tool_call` or `tool_call_update`, such as its `_meta` or `rawInput`. */
   toolCall?(update: ToolCallUpdateFields): Partial<ToolCallState>;
   /** Fields read from a `session/request_permission` request. */

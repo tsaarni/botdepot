@@ -16,6 +16,7 @@ import type {
   ToolCallContentItem,
   ToolCallLocation,
   ToolCallState,
+  TurnStopReason,
   UsageInfo,
 } from "../protocol/ws-ui.ts";
 import {
@@ -59,6 +60,26 @@ export type AgentEvent =
   | { type: "steer_note"; id: string; text: string }
   /** A status line from the agent that is not part of its reply. */
   | { type: "notice"; severity: NoticeSeverity; message: string };
+
+/** Whether a prompt is in flight and whether the agent works on its own without one. */
+interface TurnTracker {
+  inFlightPrompts: number;
+  background: boolean;
+}
+
+const STOP_REASONS = new Set<string>([
+  "end_turn",
+  "max_tokens",
+  "max_turn_requests",
+  "refusal",
+  "cancelled",
+]);
+
+function turnStopReason(value: unknown): TurnStopReason | undefined {
+  return typeof value === "string" && STOP_REASONS.has(value)
+    ? (value as TurnStopReason)
+    : undefined;
+}
 
 /** `session/update` kinds that end the reply block before them. */
 const TURN_CONTENT = new Set<acp.SessionUpdate["sessionUpdate"]>([
@@ -121,8 +142,17 @@ export type AgentElicitationPrompt =
 
 export interface AgentAdapterCallbacks {
   onEvent(event: AgentEvent): void;
-  /** Explicit turn lifecycle signal: v1 emits "idle" when session/prompt settles; v2 emits from StateUpdate. */
-  onTurnState(state: "running" | "idle"): void;
+  /**
+   * A prompt turn starts (`running`) or settles (`idle`); v1 settles when the last in-flight
+   * `session/prompt` resolves, with its stop reason (undefined when the prompt failed).
+   */
+  onTurnState(state: "running" | "idle", stopReason?: TurnStopReason): void;
+  /**
+   * The agent started (`true`) or stopped work it took up on its own while no prompt was in flight.
+   * Reported only for agents whose extension marks the end (`AgentHooks.endsBackgroundTurn`). A
+   * prompt ends such work without a report: the caller closes it before sending one.
+   */
+  onBackgroundTurn(active: boolean, stopReason?: TurnStopReason): void;
   onPermissionRequest(req: AgentPermissionPrompt): Promise<PermissionDecision>;
   onElicitationRequest(req: AgentElicitationPrompt): Promise<ElicitationResponse>;
   onElicitationComplete(elicitationId: string): void;
@@ -303,36 +333,67 @@ export async function connectAcpAgent(
   /** A session being reopened with `session/load`; its history replay is dropped. */
   let replayingSessionId: string | undefined;
   const cursors = new CursorTracker();
+  const turns: TurnTracker = { inFlightPrompts: 0, background: false };
   /** Set once `initialize` has answered; no session updates arrive before that. */
   let hooks: AgentHooks = {};
+
+  /** Forward a turn event, first reporting work the agent starts without a prompt. */
+  const emitTurnEvent = (event: AgentEvent) => {
+    if (
+      hooks.endsBackgroundTurn &&
+      !turns.background &&
+      turns.inFlightPrompts === 0 &&
+      (event.type === "agent_message_delta" ||
+        event.type === "agent_thought_delta" ||
+        event.type === "tool_call")
+    ) {
+      turns.background = true;
+      callbacks.onBackgroundTurn(true);
+    }
+    callbacks.onEvent(event);
+  };
+
+  const handleUpdate = (sessionId: string, update: acp.SessionUpdate) => {
+    if (TURN_CONTENT.has(update.sessionUpdate)) {
+      for (const event of hooks.endAgentMessage?.(sessionId) ?? []) {
+        callbacks.onEvent(event);
+      }
+    }
+    const extended = hooks.sessionUpdate?.(sessionId, update);
+    if (extended) {
+      for (const event of extended) emitTurnEvent(event);
+      return;
+    }
+    if (update.sessionUpdate === "cursor_update") {
+      const point = cursors.update(sessionId, update);
+      if (point) callbacks.onEvent({ type: "rewind_point", point });
+      return;
+    }
+    if (update.sessionUpdate === "session_info_update" && update.title) {
+      const sent = instructedPrompts.get(sessionId);
+      if (sent !== undefined && isPromptEchoTitle(update.title, sent)) return;
+    }
+    const event = normalizeSessionUpdate(update, hooks);
+    if (event) emitTurnEvent(event);
+  };
 
   const app = acp
     .client({ name: "botdepot" })
     .onNotification(acp.methods.client.session.update, ({ params }) => {
       if (retiredSessionIds.has(params.sessionId) || params.sessionId === replayingSessionId)
         return;
-      const { update } = params;
-      if (TURN_CONTENT.has(update.sessionUpdate)) {
+      handleUpdate(params.sessionId, params.update);
+      if (
+        turns.background &&
+        turns.inFlightPrompts === 0 &&
+        hooks.endsBackgroundTurn?.(params.update)
+      ) {
+        turns.background = false;
         for (const event of hooks.endAgentMessage?.(params.sessionId) ?? []) {
           callbacks.onEvent(event);
         }
+        callbacks.onBackgroundTurn(false, "end_turn");
       }
-      const extended = hooks.sessionUpdate?.(params.sessionId, update);
-      if (extended) {
-        for (const event of extended) callbacks.onEvent(event);
-        return;
-      }
-      if (update.sessionUpdate === "cursor_update") {
-        const point = cursors.update(params.sessionId, update);
-        if (point) callbacks.onEvent({ type: "rewind_point", point });
-        return;
-      }
-      if (update.sessionUpdate === "session_info_update" && update.title) {
-        const sent = instructedPrompts.get(params.sessionId);
-        if (sent !== undefined && isPromptEchoTitle(update.title, sent)) return;
-      }
-      const event = normalizeSessionUpdate(update, hooks);
-      if (event) callbacks.onEvent(event);
     })
     .onRequest(acp.methods.client.session.requestPermission, async ({ params }) => {
       const decision = await callbacks.onPermissionRequest({
@@ -398,9 +459,10 @@ export async function connectAcpAgent(
   const initRes = await conn.agent.request(acp.methods.agent.initialize, {
     protocolVersion: acp.PROTOCOL_VERSION,
     clientInfo: { name: "botdepot", version: "0.1.0" },
-    // `session.cursors` asks for `cursor_update`, which marks where `session/fork` can cut.
+    // `session.cursors` asks for `cursor_update`, which marks where `session/fork` can cut;
+    // `session.compaction` for `compaction_update` in place of Claude Code's "Compact conversation" tool call.
     clientCapabilities: {
-      session: { cursors: {} },
+      session: { cursors: {}, compaction: {} },
       elicitation: { form: {}, url: {} },
       _meta: clientCapabilityMeta(),
     },
@@ -565,6 +627,7 @@ export async function connectAcpAgent(
     canClose: Boolean(initRes.agentCapabilities?.sessionCapabilities?.close),
     retiredSessionIds,
     instructedPrompts,
+    turns,
     callbacks,
   });
 }
@@ -590,6 +653,7 @@ interface AcpV1AdapterInit {
   canClose: boolean;
   retiredSessionIds: Set<string>;
   instructedPrompts: Map<string, string>;
+  turns: TurnTracker;
   callbacks: AgentAdapterCallbacks;
 }
 
@@ -614,8 +678,8 @@ class AcpV1Adapter implements AgentAdapter {
   private readonly retiredSessionIds: Set<string>;
   private readonly instructedPrompts: Map<string, string>;
   private readonly steerRoute: SteerRoute | undefined;
+  private readonly turns: TurnTracker;
   private pendingInstructions?: string;
-  private inFlightPrompts = 0;
   private cancelling = false;
 
   get acpSessionId(): string {
@@ -640,6 +704,7 @@ class AcpV1Adapter implements AgentAdapter {
     this.canClose = init.canClose;
     this.retiredSessionIds = init.retiredSessionIds;
     this.instructedPrompts = init.instructedPrompts;
+    this.turns = init.turns;
     this.callbacks = init.callbacks;
   }
 
@@ -671,7 +736,8 @@ class AcpV1Adapter implements AgentAdapter {
     }
     this.currentAcpSessionId = res.sessionId;
     this.instructedPrompts.delete(previous);
-    this.inFlightPrompts = 0;
+    this.turns.inFlightPrompts = 0;
+    this.turns.background = false;
     this.cancelling = false;
     if (this.canClose) {
       this.conn.agent
@@ -686,7 +752,9 @@ class AcpV1Adapter implements AgentAdapter {
     this.cancelling = false;
     const point = this.hooks.rewindPoint?.(sessionId);
     if (point) this.callbacks.onEvent({ type: "rewind_point", point });
-    this.inFlightPrompts++;
+    // The caller closed any work the agent did on its own; the prompt takes it over.
+    this.turns.background = false;
+    this.turns.inFlightPrompts++;
     this.callbacks.onTurnState("running");
     let outgoing = text;
     if (this.pendingInstructions && !text.trimStart().startsWith("/")) {
@@ -696,17 +764,19 @@ class AcpV1Adapter implements AgentAdapter {
       this.instructedPrompts.set(sessionId, outgoing);
     }
     const prompt = buildPromptBlocks(outgoing, attachments);
+    let stopReason: TurnStopReason | undefined;
     try {
-      await this.conn.agent.request(acp.methods.agent.session.prompt, {
+      const res = await this.conn.agent.request(acp.methods.agent.session.prompt, {
         sessionId,
         prompt,
       });
+      stopReason = turnStopReason(res.stopReason);
     } catch (err) {
       if (!this.cancelling && sessionId === this.currentAcpSessionId) {
         this.callbacks.onError(err instanceof Error ? err.message : String(err));
       }
     } finally {
-      this.finishPrompt(sessionId);
+      this.finishPrompt(sessionId, stopReason);
     }
   }
 
@@ -742,35 +812,35 @@ class AcpV1Adapter implements AgentAdapter {
         // The agent may supersede and resolve the earlier `session/prompt` while this steering
         // request owns the rest of the turn, so count all in-flight prompts and end the turn only
         // once the last one settles.
-        this.inFlightPrompts++;
-        this.conn.agent
-          .request(acp.methods.agent.session.prompt, { sessionId, prompt })
-          .catch((err) => {
+        this.turns.inFlightPrompts++;
+        this.conn.agent.request(acp.methods.agent.session.prompt, { sessionId, prompt }).then(
+          (res) => this.finishPrompt(sessionId, turnStopReason(res.stopReason)),
+          (err) => {
             if (!this.cancelling && sessionId === this.currentAcpSessionId) {
               this.callbacks.onError(
                 `Steering failed: ${err instanceof Error ? err.message : String(err)}`,
               );
             }
-          })
-          .finally(() => {
-            this.finishPrompt(sessionId);
-          });
+            this.finishPrompt(sessionId, undefined);
+          },
+        );
         return "delivered";
       case undefined:
         throw new Error("the agent does not support steering");
     }
   }
 
-  private finishPrompt(sessionId: string): void {
+  private finishPrompt(sessionId: string, stopReason: TurnStopReason | undefined): void {
     if (sessionId !== this.currentAcpSessionId) return;
-    this.inFlightPrompts = Math.max(0, this.inFlightPrompts - 1);
-    if (this.inFlightPrompts === 0) {
+    this.turns.inFlightPrompts = Math.max(0, this.turns.inFlightPrompts - 1);
+    if (this.turns.inFlightPrompts === 0) {
       this.cancelling = false;
       for (const event of this.hooks.endAgentMessage?.(sessionId) ?? []) {
         this.callbacks.onEvent(event);
       }
       this.hooks.endTurn?.(sessionId);
-      this.callbacks.onTurnState("idle");
+      // With several prompts in flight (steering), the one settling last ends the turn.
+      this.callbacks.onTurnState("idle", stopReason);
     }
   }
 
@@ -786,6 +856,12 @@ class AcpV1Adapter implements AgentAdapter {
         sessionId: this.currentAcpSessionId,
       });
     } catch {}
+    // Work the agent took up on its own reports no end once interrupted, so close it here.
+    if (this.turns.background && this.turns.inFlightPrompts === 0) {
+      this.turns.background = false;
+      this.cancelling = false;
+      this.callbacks.onBackgroundTurn(false, "cancelled");
+    }
   }
 
   async setConfigOption(configId: string, value: string): Promise<void> {
@@ -948,6 +1024,22 @@ function normalizeSessionUpdate(update: acp.SessionUpdate, hooks: AgentHooks): A
       };
     case "session_info_update":
       return update.title ? { type: "session_info", title: update.title } : null;
+    case "compaction_update":
+      if (update.status === "completed") {
+        return {
+          type: "notice",
+          severity: "info",
+          message: "The agent compacted the conversation. It now sees a summary of it.",
+        };
+      }
+      if (update.status === "failed") {
+        return {
+          type: "notice",
+          severity: "warning",
+          message: `The agent could not compact the conversation${update.error ? `: ${update.error}` : "."}`,
+        };
+      }
+      return null;
     case "usage_update":
       if (typeof update.used === "number" && typeof update.size === "number") {
         const { used, size } = update;

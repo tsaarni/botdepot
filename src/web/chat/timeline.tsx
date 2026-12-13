@@ -1117,6 +1117,16 @@ const TurnView = memo(function TurnView({
           </article>
         ))}
 
+      {turn.background && (
+        <p
+          title="The agent continued without a prompt, for example after a background command finished"
+          {...styled("background-label", styles.backgroundLabel)}
+        >
+          <AppIcon name="clock" />
+          Background activity
+        </p>
+      )}
+
       {turn.incoming &&
         (self && incomingFrom ? (
           <TeamRun
@@ -1451,6 +1461,16 @@ const styles = stylex.create({
     gap: space.xxs,
     flexShrink: 0,
     paddingBottom: space.sm,
+    color: theme.textMuted,
+    fontSize: fontSize.xs,
+    lineHeight: lineHeight.normal,
+  },
+  /** Heads a turn the agent started on its own: no prompt opens it. */
+  backgroundLabel: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.xs,
+    marginBlock: 0,
     color: theme.textMuted,
     fontSize: fontSize.xs,
     lineHeight: lineHeight.normal,

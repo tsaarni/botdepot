@@ -159,6 +159,7 @@ describe("connectAcpAgent with Kiro", () => {
       {
         onEvent: (e) => events.push(e),
         onTurnState: () => {},
+        onBackgroundTurn: () => {},
         onPermissionRequest: async (req) => {
           prompts.push(req);
           return { outcome: "selected", optionId: "always-accept", scope: "workspace" };
@@ -273,6 +274,7 @@ describe("connectAcpAgent with Kiro", () => {
       {
         onEvent: () => {},
         onTurnState: () => {},
+        onBackgroundTurn: () => {},
         onPermissionRequest: async () => ({ outcome: "cancelled" }),
         onElicitationRequest: async () => ({ action: "cancel" }),
         onElicitationComplete: () => {},
@@ -315,6 +317,7 @@ describe("connectAcpAgent instructions", () => {
   const callbacks = {
     onEvent: () => {},
     onTurnState: () => {},
+    onBackgroundTurn: () => {},
     onPermissionRequest: async () => ({ outcome: "cancelled" as const }),
     onElicitationRequest: async () => ({ action: "cancel" as const }),
     onElicitationComplete: () => {},
@@ -426,6 +429,7 @@ describe("connectAcpAgent with concurrent-prompt steering", () => {
       {
         onEvent: () => {},
         onTurnState: (s) => states.push(s),
+        onBackgroundTurn: () => {},
         onPermissionRequest: async () => ({ outcome: "cancelled" }),
         onElicitationRequest: async () => ({ action: "cancel" }),
         onElicitationComplete: () => {},
@@ -487,6 +491,7 @@ describe("connectAcpAgent with concurrent-prompt steering", () => {
       {
         onEvent: () => {},
         onTurnState: (s) => states.push(s),
+        onBackgroundTurn: () => {},
         onPermissionRequest: async () => ({ outcome: "cancelled" }),
         onElicitationRequest: async () => ({ action: "cancel" }),
         onElicitationComplete: () => {},
@@ -564,6 +569,7 @@ describe("connectAcpAgent elicitation", () => {
       {
         onEvent: () => {},
         onTurnState: () => {},
+        onBackgroundTurn: () => {},
         onPermissionRequest: async () => ({ outcome: "cancelled" }),
         onElicitationRequest: async (req) => {
           received.push(req);
@@ -631,5 +637,97 @@ describe("isPromptEchoTitle", () => {
     assert.equal(isPromptEchoTitle("Rename a.txt", sent), false);
     assert.equal(isPromptEchoTitle("...", sent), false);
     assert.equal(isPromptEchoTitle(" ", sent), false);
+  });
+});
+
+describe("connectAcpAgent with Claude Code", () => {
+  it("reports the prompt's stop reason and work Claude Code does on its own until its closing usage", async () => {
+    let seenCaps: acp.ClientCapabilities | undefined;
+    let notify: ((update: acp.SessionUpdate) => Promise<void>) | undefined;
+    const transport = inProcessAgent((app) => {
+      app
+        .onRequest(acp.methods.agent.initialize, ({ params }) => {
+          seenCaps = params.clientCapabilities;
+          return {
+            protocolVersion: 1,
+            agentInfo: { name: "@agentclientprotocol/claude-agent-acp", version: "0.117.1" },
+          };
+        })
+        .onRequest(acp.methods.agent.session.new, () => ({ sessionId: "s1" }))
+        .onRequest(acp.methods.agent.session.prompt, async ({ params, client }) => {
+          notify = (update) =>
+            client.notify(acp.methods.client.session.update, {
+              sessionId: params.sessionId,
+              update,
+            });
+          await notify({
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: "STARTED" },
+          });
+          return { stopReason: "end_turn" };
+        })
+        .onNotification(acp.methods.agent.session.cancel, () => {});
+    });
+
+    const log: string[] = [];
+    const settled = deferred();
+    const adapter = await connectAcpAgent(
+      transport,
+      { cwd: "/tmp", command: "claude" },
+      {
+        onEvent: (e) => {
+          if (e.type === "agent_message_delta") log.push(`text ${e.text}`);
+          if (e.type === "notice") log.push(`notice ${e.message}`);
+          if (e.type === "usage") log.push("usage");
+        },
+        onTurnState: (s, stopReason) => log.push(`turn ${s}${stopReason ? ` ${stopReason}` : ""}`),
+        onBackgroundTurn: (active, stopReason) => {
+          log.push(`background ${active}${stopReason ? ` ${stopReason}` : ""}`);
+          if (!active) settled.resolve();
+        },
+        onPermissionRequest: async () => ({ outcome: "cancelled" }),
+        onElicitationRequest: async () => ({ action: "cancel" }),
+        onElicitationComplete: () => {},
+        onError: (msg) => assert.fail(msg),
+        onDisconnect: () => {},
+      },
+    );
+    assert.deepEqual(seenCaps?.session?.compaction, {});
+
+    await adapter.sendPrompt("start a background command");
+    const later = notify;
+    assert.ok(later);
+    // A late update of an earlier tool call and a compaction notice open no background work.
+    await later({ sessionUpdate: "tool_call_update", toolCallId: "bash-1", status: "completed" });
+    await later({ sessionUpdate: "compaction_update", compactionId: "c1", status: "completed" });
+    await later({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "REPORT" },
+    });
+    await later({
+      sessionUpdate: "usage_update",
+      used: 10,
+      size: 100,
+      _meta: { "_claude/origin": { kind: "task-notification" } },
+    });
+    await settled.promise;
+    assert.deepEqual(log, [
+      "turn running",
+      "text STARTED",
+      "turn idle end_turn",
+      "notice The agent compacted the conversation. It now sees a summary of it.",
+      "background true",
+      "text REPORT",
+      "usage",
+      "background false end_turn",
+    ]);
+
+    // Stop ends work Claude Code does on its own, since its interrupted cycle may report no end.
+    log.length = 0;
+    await later({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "…" } });
+    await new Promise((r) => setTimeout(r, 20));
+    await adapter.cancel();
+    assert.deepEqual(log, ["background true", "background false cancelled"]);
+    adapter.close();
   });
 });

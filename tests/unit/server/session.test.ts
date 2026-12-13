@@ -606,6 +606,53 @@ describe("Session compaction", () => {
   );
 });
 
+describe("Session background turns", () => {
+  it(
+    "ends the prompt's turn, shows work the agent does on its own as running, and sends a new prompt at once",
+    withStateDir(async () => {
+      const session = new Session({
+        id: "bg1",
+        cwd: "/tmp",
+        command: "x",
+        args: [],
+        emit: () => {},
+      });
+      const { adapter, calls } = countingAdapter();
+      await session.startAdapter(adapter);
+      const internals = session as unknown as {
+        handleAgentEvent(e: unknown): void;
+        handleTurnState(s: "idle", end?: { stopReason?: string }): Promise<void>;
+        startBackgroundTurn(): void;
+      };
+      await session.sendPrompt("run it in the background");
+      internals.handleAgentEvent({ type: "agent_message_delta", text: "Started." });
+      await internals.handleTurnState("idle", { stopReason: "end_turn" });
+      assert.equal(session.info().status, "idle");
+
+      internals.startBackgroundTurn();
+      assert.equal(session.info().status, "running");
+      internals.handleAgentEvent({ type: "agent_message_delta", text: "It finished." });
+
+      // A prompt is not queued behind the agent's own work: it takes the work over.
+      await session.sendPrompt("thanks");
+      assert.deepEqual(calls.prompts, ["run it in the background", "thanks"]);
+      const kinds = (items: { kind: string }[]) => items.map((i) => i.kind);
+      const expected = [
+        "user_message",
+        "agent_message",
+        "turn_end",
+        "agent_message",
+        "turn_end",
+        "user_message",
+      ];
+      assert.deepEqual(kinds(session.data().items), expected);
+      const replayed = replaySessionLog(readFileSync(sessionLogPath("bg1"), "utf8"));
+      assert.deepEqual(kinds(replayed?.data.items ?? []), expected);
+      assert.equal(replayed?.data.items.find((i) => i.kind === "turn_end")?.stopReason, "end_turn");
+    }),
+  );
+});
+
 describe("Session agent extension data", () => {
   it(
     "merges partial usage updates and persists the merged usage",

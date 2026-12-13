@@ -35,6 +35,7 @@ import type {
   ToolCallContentItem,
   ToolCallLocation,
   ToolCallState,
+  TurnStopReason,
   UsageInfo,
 } from "../protocol/ws-ui.ts";
 import { HostFsError, tildePath } from "../shared/host-fs.ts";
@@ -252,7 +253,10 @@ export class Session {
 
   private activeAssistantId?: string;
   private activeThoughtId?: string;
+  /** A prompt turn runs (or `/compact`, `/clear`, rewind, or the agent's start holds the session). */
   private turnActive = false;
+  /** The agent works on its own without a prompt; see `AgentAdapterCallbacks.onBackgroundTurn`. */
+  private backgroundActive = false;
   /** Steered `user_message` ids still buffered by the agent, in send order. */
   private pendingSteers: string[] = [];
   /** Steer ids whose `adapter.steer()` has not resolved yet, in send order. */
@@ -806,7 +810,9 @@ export class Session {
       },
       onResumed: () => {
         if (this.status === "disconnected") {
-          const restored = this.statusBeforeDisconnect ?? (this.turnActive ? "running" : "idle");
+          const restored =
+            this.statusBeforeDisconnect ??
+            (this.turnActive || this.backgroundActive ? "running" : "idle");
           this.statusBeforeDisconnect = undefined;
           this.setStatus(restored);
         }
@@ -864,7 +870,12 @@ export class Session {
         },
         {
           onEvent: (ev) => this.handleAgentEvent(ev),
-          onTurnState: (state) => void this.handleTurnState(state),
+          onTurnState: (state, stopReason) =>
+            void this.handleTurnState(state, state === "idle" ? { stopReason } : undefined),
+          onBackgroundTurn: (active, stopReason) => {
+            if (active) this.startBackgroundTurn();
+            else void this.endBackgroundTurn(stopReason);
+          },
           onPermissionRequest: (req) => this.handlePermissionRequest(req),
           onElicitationRequest: (req) => this.handleElicitationRequest(req),
           onElicitationComplete: (id) => this.handleElicitationComplete(id),
@@ -1082,6 +1093,7 @@ export class Session {
       return;
     }
 
+    this.closeBackgroundTurn();
     if (!refs) {
       const builtin = this.builtinCommands().find((c) => isCommand(trimmed, c.name));
       if (builtin === CLEAR_COMMAND) {
@@ -1156,6 +1168,7 @@ export class Session {
   ): Promise<void> {
     const run = async () => {
       if (!this.adapter || this.status === "ended" || this.status === "error") return;
+      this.closeBackgroundTurn();
       if (recordInTimeline) {
         const now = Date.now();
         this.appendGuestMessage({
@@ -1213,6 +1226,7 @@ export class Session {
       if (!this.adapter || this.status === "ended" || this.status === "error") return;
       const { refs, resolved } = this.resolveAttachments(attachments);
       const promptRefs = references?.length ? references : undefined;
+      this.closeBackgroundTurn();
       this.turnActive = true;
       this.activeAssistantId = undefined;
       this.activeThoughtId = undefined;
@@ -1593,7 +1607,14 @@ export class Session {
     const adapter = this.adapter;
     const point = this.rewindPoints.get(itemId);
     const index = this.items.findIndex((i) => i.id === itemId);
-    if (!adapter || !point || index < 0 || this.turnActive || this.hasPendingInteraction()) {
+    if (
+      !adapter ||
+      !point ||
+      index < 0 ||
+      this.turnActive ||
+      this.backgroundActive ||
+      this.hasPendingInteraction()
+    ) {
       return false;
     }
     this.turnActive = true;
@@ -1770,6 +1791,14 @@ export class Session {
             ts: item.timestamp,
           });
           break;
+        case "turn_end":
+          records.push({
+            type: "turn_end",
+            id: item.id,
+            ...(item.stopReason ? { stopReason: item.stopReason } : {}),
+            ts: item.timestamp,
+          });
+          break;
       }
     }
     records.push({ type: "config", values: this.configValues, ts });
@@ -1915,7 +1944,14 @@ export class Session {
     this.hostClient = undefined;
   }
 
-  private async handleTurnState(state: "running" | "idle"): Promise<void> {
+  /**
+   * Follow the turn lifecycle. `end` is set when the agent's prompt settled, which records a
+   * `turn_end`; the session's own holds (start, `/compact`, `/clear`, rewind) end without one.
+   */
+  private async handleTurnState(
+    state: "running" | "idle",
+    end?: { stopReason?: TurnStopReason },
+  ): Promise<void> {
     if (state === "running") {
       this.turnActive = true;
       if (this.status === "idle") this.setStatus("running");
@@ -1926,11 +1962,62 @@ export class Session {
     this.dropPendingSteers();
     this.clearPermissionRequests();
     this.clearElicitationRequests();
-    await this.flushActiveBlocks();
+    // Logs the open blocks before its first await, so they stay before the `turn_end`.
+    const flushed = this.flushActiveBlocks();
+    if (end) this.pushTurnEnd(end.stopReason);
+    await flushed;
     for (const reply of this.pendingGuestReplies.splice(0)) {
       this.appendGuestMessage(reply);
     }
+    this.runNextPrompt();
+  }
 
+  /** Mark the session running while the agent works on its own without a prompt. */
+  private startBackgroundTurn(): void {
+    if (this.status === "ended" || this.status === "error") return;
+    this.backgroundActive = true;
+    if (this.status === "idle") this.setStatus("running");
+  }
+
+  /**
+   * Close work the agent did on its own with a `turn_end`, before a prompt takes it over. Does
+   * nothing without such work. Resolves once the closed reply is compiled.
+   */
+  private closeBackgroundTurn(stopReason?: TurnStopReason): Promise<void> {
+    if (!this.backgroundActive) return Promise.resolve();
+    this.backgroundActive = false;
+    const flushed = this.flushActiveBlocks();
+    this.pushTurnEnd(stopReason);
+    return flushed;
+  }
+
+  /** The agent finished, or Stop ended, work it did on its own: close it and run what waits. */
+  private async endBackgroundTurn(stopReason: TurnStopReason | undefined): Promise<void> {
+    if (!this.backgroundActive) return;
+    this.clearPermissionRequests();
+    this.clearElicitationRequests();
+    await this.closeBackgroundTurn(stopReason);
+    if (!this.turnActive && !this.backgroundActive) this.runNextPrompt();
+  }
+
+  private pushTurnEnd(stopReason: TurnStopReason | undefined): void {
+    const item: TimelineItem = {
+      kind: "turn_end",
+      id: randomUUID(),
+      ...(stopReason ? { stopReason } : {}),
+      timestamp: Date.now(),
+    };
+    this.pushItem(item);
+    this.logRecord({
+      type: "turn_end",
+      id: item.id,
+      ...(stopReason ? { stopReason } : {}),
+      ts: item.timestamp,
+    });
+  }
+
+  /** Start the next waiting prompt, or settle the session as idle when none waits. */
+  private runNextPrompt(): void {
     const nextIncoming = this.pendingIncomingPrompts.shift();
     if (nextIncoming && this.status !== "ended" && this.status !== "error" && this.adapter) {
       void nextIncoming();
@@ -2026,7 +2113,7 @@ export class Session {
     } else if (this.elicitationRequests.size > 0) {
       this.setStatus("waiting_input");
     } else if (this.status === "waiting_permission" || this.status === "waiting_input") {
-      this.setStatus(this.turnActive ? "running" : "idle");
+      this.setStatus(this.turnActive || this.backgroundActive ? "running" : "idle");
     }
   }
 
@@ -2239,6 +2326,7 @@ export class Session {
 
   private onDisconnect(): void {
     this.turnActive = false;
+    this.backgroundActive = false;
     this.dropPendingSteers();
     this.dequeuePrompt();
     this.clearPermissionRequests();

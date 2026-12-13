@@ -18,7 +18,7 @@ What the Claude Code ACP adapter supports, for BotDepot as an ACP client. Launch
 | Session cursors (`cursor_update`) | Yes, only when the client declares `clientCapabilities.session.cursors`; stable across replays. Live (probed 0.113.0): sent as the prompt is taken in, `cursorId` `before:<prompt uuid>`, anchored `after` the previous `agent_message`; none for the first prompt or the first after a resume without replay. Needs the SDK's `/unstable` entry point, whose schema includes `cursor_update` |
 | Rewind in place | `_session/rewind`, JetBrains AIR clients only; other clients rewind with `session/fork` at a cursor |
 | `/clear` | Not advertised, but the text `/clear` works: Claude Code resets the conversation (`conversation_reset`) and keeps the ACP session id |
-| `/compact` | Advertised; plus idle compaction before the prompt cache expires. `compaction_update` when the client declares `session.compaction` |
+| `/compact` | Advertised; plus idle compaction before the prompt cache expires. `compaction_update` when the client declares `session.compaction`, which BotDepot does: a completed or failed compaction shows as a notice |
 | Slash commands | `available_commands_update` from Claude Code's `supportedCommands()` minus terminal-only ones (`clear`, `cost`, `login`, `logout`, `todos`, ...); prompts are sent as text |
 | Steering | Yes: `_session/steering` (`injected` / `startedNewTurn` / `promptRequired`). A second plain `session/prompt` is queued FIFO, not injected, with no notification |
 | Usage | `usage_update {used, size, cost, _meta{"_claude/rateLimit"?}}`; `PromptResponse.usage` with token counts (`_meta.quota` is per-turn token/model spend, not account quota); `/usage` returns formatted Markdown with subscription rate limits |
@@ -27,7 +27,8 @@ What the Claude Code ACP adapter supports, for BotDepot as an ACP client. Launch
 | Permissions | `allow_once`, `allow_always` (when safe), `reject_once`; never `reject_always` |
 | System prompt | `sessionCapabilities.systemPrompt` with `override`; `systemPrompt {mode, content}` on new, load, resume, and fork, taken from each request and not stored (BotDepot sends `append`) |
 | MCP | stdio, http, sse, and `acp` (servers the client serves over ACP through `mcp/message`) |
-| Sub-agents | Live: only the sub-agent's tool calls reach the client, tagged `_meta.claudeCode.parentToolUseId`; its text and thoughts do not. See [Live: sub-agents and hooks](#7-live-sub-agents-and-hooks) |
+| Sub-agents | Live: only the sub-agent's tool calls reach the client, tagged `_meta.claudeCode.parentToolUseId`; its text and thoughts do not, for background and foreground sub-agents. A foreground sub-agent reports through a `SubagentHandback` tool call. See [Live: sub-agents and hooks](#7-live-sub-agents-and-hooks) |
+| Work without a prompt | Live: after a turn ends, Claude Code starts model cycles on its own, for example when a background command finishes, and streams them with no `session/prompt` in flight. The cycle's closing `usage_update` carries `_meta["_claude/origin"]`. See [Live: work after the turn](#8-live-work-after-the-turn) |
 | Hooks | Live: Claude Code runs the project's `.claude/settings.json` hooks itself without a client opt-in; a `PreToolUse` deny arrives as a failed tool call |
 
 ## 0. Version routing (`serve.ts`)
@@ -106,7 +107,7 @@ Unstable/RFD (capability gated): `cursor_update`, `compaction_update`, `compacti
 - `available_commands_update` (:9930, slash-commands.ts): `query.supportedCommands()` minus terminal-bound commands and UNSUPPORTED (`clear, cost, keybindings-help, login, logout, output-style:new, release-notes, todos`), `mcp` replaced by adapter's `/mcp`; MCP prompts renamed `mcp:server:cmd`; adds `/remote-control` and `/plugin` (adapter commands) unless Claude offers them; input hint from `argumentHint`; names with whitespace/dupes dropped. Sent after setup response and on changes (skills refresh).
 - Prompt beginning with "/": converted by `promptToClaude` (only `/mcp:server:cmd args` rewritten to `/server:cmd (MCP) args`) and sent to Claude Code as a user message; Claude Code executes the slash command. Adapter intercepts `/remote-control`, `/plugin`, `/mcp ...`, `/usage` (structured markdown). `LOCAL_ONLY_COMMANDS = /context, /heapdump, /extra-usage` (no user echo, result without replay, message-filters.ts:13). `/clear` is hidden from the list but works as text -> SDK `conversation_reset` (acp-agent.ts:7546): clears plan, tasks, subagents, titles, prompt suggestion.
 - Compaction: `/compact` is an ordinary command; progress shown as `compaction_update {compactionId, status in_progress|completed|failed|cancelled,...}` + `compaction_summary_chunk` (client has session.compaction) else a synthetic "Compact conversation" tool_call. Summary from PostCompact hook. Idle compaction (idle-compaction.ts): adapter sends its own `/compact` as turn origin `idleCompaction` shortly (0.9h default) before the 1h prompt cache expires, when context >= ~200k tokens (min floor 100k); disabled by settings `idleCompaction`/DISABLE_COMPACT; disarmed by prompts/cancel.
-  - Observed (BotDepot declares no `session.compaction`): the synthetic tool call has title "Compact conversation", kind `think`, a UUID `toolCallId` (not `toolu_*`), no `rawInput`, no `content`, and `rawOutput {trigger: "automatic"|"idle", preTokens, postTokens, durationMs}`. Both triggers appeared without the user sending `/compact` (`e11a7733`, `f8711c57`).
+  - Observed before BotDepot declared `session.compaction` (2026-12-13): the synthetic tool call has title "Compact conversation", kind `think`, a UUID `toolCallId` (not `toolu_*`), no `rawInput`, no `content`, and `rawOutput {trigger: "automatic"|"idle", preTokens, postTokens, durationMs}`. Both triggers appeared without the user sending `/compact` (`e11a7733`, `f8711c57`).
 
 ## 5. STEERING / mid-turn messages (most important)
 Confirmed in code:
@@ -164,3 +165,28 @@ Hooks:
 - `SessionStart` ran once. `PreToolUse` ran for every call, including `Agent` and the sub-agent's `Read`. `SubagentStart` and `SubagentStop` ran with `agent_id` and `agent_type`, and the sub-agent's `PreToolUse` carried the same `agent_id`.
 - The denied call arrives as `tool_call_update {status:"failed", rawOutput:"PreToolUse:Write hook error: <reason>"}`, with the same text in `content`. No permission request is sent for it.
 - Calls the hook did not decide followed the session mode: the first `Write` asked through `session/request_permission`, and `ls` ran without asking.
+
+Foreground sub-agent (probed 2026-12-13, package 0.117.1, BotDepot's client capabilities, model `haiku`): the prompt asked for one sub-agent in the foreground that first writes `SUBAGENT-START` as text, reads a file, and writes a summary starting `SUBAGENT-SAYS`.
+- The `Agent` call is a `tool_call` (kind `think`, title "Task", then the `description`). It completes after the sub-agent ends, not at once.
+- The sub-agent's `Read` and a `SubagentHandback` tool call arrive tagged `_meta.claudeCode.parentToolUseId`. `SubagentHandback`'s `rawInput.message` holds the sub-agent's report.
+- The sub-agent's transcript (`~/.claude/projects/<cwd>/<session>/subagents/agent-*.jsonl`) has both text blocks, but no `agent_message_chunk` or `agent_thought_chunk` from the sub-agent reached the client. The parent's text that followed was untagged.
+- The adapter forwards sub-agent text only to clients that declare `clientCapabilities._meta["subagent-transcript"]: true` (`acp-agent.js` `forwardsSubagentText`).
+
+## 8. Live: work after the turn
+
+Probed 2026-12-13 (package 0.117.1, BotDepot's client capabilities, model `haiku`). The prompt started `sleep 20; echo BG-FINISHED` with `run_in_background` and asked for a reply when it finished. Times are ms from the start:
+
+| ms | Update |
+|---|---|
+| 5485 | `agent_message_chunk` "STARTED" |
+| 5494 | `usage_update` with `_meta["_claude/origin"] = {kind: "human"}` |
+| 5495 | `session/prompt` returns `end_turn` |
+| 25592 | `agent_message_chunk` "BG-REPORT: …", with no prompt in flight |
+| 25703 | `usage_update` with `_meta["_claude/origin"] = {kind: "task-notification", producer: "session-task", runId}` |
+
+- Claude Code starts such a model cycle on its own after a background command or task finishes, a scheduled wakeup fires, and similar (`result-end.js` `AUTONOMOUS_RESULT_ORIGINS`: `task-notification`, `peer`, `coordinator`, `observer`, …). The adapter calls it an autonomous cycle and tells the client nothing of its start. Its result, like every model cycle's, ends with a `usage_update` that carries `_claude/origin`, but only when the cycle produced assistant usage (`acp-agent.js`, `if (lastAssistantTotalUsage !== null)`).
+- Idle compaction ran the same way before BotDepot declared `session.compaction`: a "Compact conversation" tool call with `rawOutput.trigger: "idle"`, about an hour after the last reply.
+- A prompt sent during such a cycle takes the cycle over: its result settles the prompt.
+- JetBrains AIR clients that declare `_meta.jetbrains.air {version: 1, capabilities: ["asyncTasks"]}` also get `async_task_spawned {taskType: "turn", name: "Claude is working", description: "Background command … completed (exit code 0)"}` and a closing `async_task_state_update {state: "completed"}`, plus `async_task_*` for each background command (probed). BotDepot does not declare it: any AIR `_meta` makes the adapter treat the client as AIR, which changes tool call reports in about 110 places (for example `rawInput` is left out).
+
+BotDepot: the extension's `endsBackgroundTurn` reports a `usage_update` with `_claude/origin` as the end of such work. The adapter reports the start at the first message, thought, or new tool call with no prompt in flight; the session shows as working and the timeline puts the work in a background turn. Stop, or a new prompt, also ends it.

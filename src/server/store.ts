@@ -23,6 +23,7 @@ import type {
   SteerStatus,
   TimelineItem,
   ToolCallState,
+  TurnStopReason,
   UsageInfo,
 } from "../protocol/ws-ui.ts";
 import { configDir, serverConfigPath, sessionsDir } from "../shared/paths.ts";
@@ -78,6 +79,8 @@ export type SessionLogRecord =
     }
   | { type: "tool_call"; id: string; toolCall: ToolCallState; ts: number }
   | { type: "notice"; id: string; severity: NoticeSeverity; message: string; ts: number }
+  /** The agent's turn ended; see the `turn_end` timeline item. */
+  | { type: "turn_end"; id: string; stopReason?: TurnStopReason; ts: number }
   /** `/clear`: replay drops every earlier timeline item and the usage. */
   | { type: "clear"; ts: number }
   /** The agent can fork just before the prompt `itemId`; `point` is the adapter's, opaque here. */
@@ -435,6 +438,14 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
           id: rec.id,
           severity: rec.severity,
           message: rec.message,
+          timestamp: rec.ts,
+        });
+        break;
+      case "turn_end":
+        itemsById.set(rec.id, {
+          kind: "turn_end",
+          id: rec.id,
+          ...(rec.stopReason ? { stopReason: rec.stopReason } : {}),
           timestamp: rec.ts,
         });
         break;

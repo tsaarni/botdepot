@@ -37,8 +37,10 @@ export function railStops(turns: Turn[]): RailStop[] {
     const prompt = opener?.text.trim().split("\n")[0];
     return {
       turnId: turn.id,
-      label: prompt || (index === 0 ? "Session start" : "Agent message"),
-      timestamp: opener?.timestamp,
+      label:
+        prompt ||
+        (turn.background ? "Background activity" : index === 0 ? "Session start" : "Agent message"),
+      timestamp: opener?.timestamp ?? (turn.background ? turn.stats.startTs : undefined),
       mark: markOf(turn),
     };
   });
