@@ -1174,6 +1174,13 @@ const styles = stylex.create({
     overflowAnchor: "auto",
     scrollbarWidth: "thin",
     minHeight: 0,
+    // Whatever scrolls into view, by focus or `scrollIntoView`, stops clear of the edges and of the
+    // dock lying over the bottom, so its focus ring or highlight shows whole.
+    scrollPaddingTop: space.md,
+    scrollPaddingBottom: {
+      default: `calc(var(--dock-cover, ${space.xl4}) + ${space.md})`,
+      [when.noHover]: space.md,
+    },
   },
   inner: {
     width: "100%",
