@@ -17,6 +17,7 @@ import { FileView, formatBytes } from "../components/file-view.tsx";
 import type { LineRange } from "../components/source-view.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
+import { fileChanges } from "../file-changes.ts";
 import { type FileMark, resolveLinkFromFile, targetRange } from "../file-links.ts";
 import {
   type FileTarget,
@@ -47,6 +48,10 @@ export interface FileDrawerProps {
   sessionId: string;
   target: FileTarget;
   onOpenFile: (target: FileTarget) => void;
+  /** Go back to the previously opened place; unset when there is none. */
+  onBack?: () => void;
+  /** Go forward to the place left by going back; unset when there is none. */
+  onForward?: () => void;
   onClose: () => void;
   /** Attach quoted lines to the composer; unset when the session takes no new prompts. */
   onQuote?: (ref: PromptReference) => void;
@@ -75,6 +80,8 @@ export const FileDrawer = memo(function FileDrawer({
   sessionId,
   target,
   onOpenFile,
+  onBack,
+  onForward,
   onClose,
   onQuote,
 }: FileDrawerProps) {
@@ -94,6 +101,8 @@ export const FileDrawer = memo(function FileDrawer({
   /** Where the reader last released the pointer in the body, in px from its left edge. */
   const [releaseX, setReleaseX] = useState<number | null>(null);
   const [pillTop, setPillTop] = useState<number | null>(null);
+  /** The place the shown view was loaded for, so a reload of it keeps the selection and mode. */
+  const loadedPlaceRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (reloadTick < 0) return;
@@ -103,13 +112,17 @@ export const FileDrawer = memo(function FileDrawer({
     const load = target.artifactId
       ? fetchArtifactView(sessionId, target.artifactId, ctrl.signal)
       : fetchSessionFile(sessionId, target.path, undefined, ctrl.signal);
+    const place = `${target.artifactId ?? target.path}#${target.startLine ?? ""}`;
     load
       .then((res) => {
         if (!ctrl.signal.aborted) {
           setView(res);
-          setSelection(null);
           setLoading(false);
-          setMode(target.startLine !== undefined ? "source" : "preview");
+          if (loadedPlaceRef.current !== place) {
+            loadedPlaceRef.current = place;
+            setSelection(null);
+            setMode(target.startLine !== undefined ? "source" : "preview");
+          }
         }
       })
       .catch((err) => {
@@ -270,6 +283,18 @@ export const FileDrawer = memo(function FileDrawer({
   }, []);
 
   const viewPath = view?.path;
+
+  // Reload the open file each time the agent may have changed it.
+  useEffect(() => {
+    if (!viewPath || target.artifactId) return;
+    let seen = fileChanges.version(sessionId, viewPath);
+    return fileChanges.subscribe(() => {
+      const now = fileChanges.version(sessionId, viewPath);
+      if (now === seen) return;
+      seen = now;
+      setReloadTick((n) => n + 1);
+    });
+  }, [sessionId, viewPath, target.artifactId]);
   const openFromView = useCallback(
     (next: FileTarget) =>
       onOpenFile({
@@ -310,6 +335,13 @@ export const FileDrawer = memo(function FileDrawer({
       aria-label={`File viewer: ${displayPath}`}
       data-ui-spot="file-viewer"
       data-expanded={expanded ? "true" : undefined}
+      onMouseUp={(ev) => {
+        // The mouse's own back and forward buttons move through the viewer's history.
+        const move = ev.button === 3 ? onBack : ev.button === 4 ? onForward : undefined;
+        if (!move) return;
+        ev.preventDefault();
+        move();
+      }}
       style={expanded || width === null ? undefined : { width }}
       {...styled("file-drawer", styles.pane, expanded && styles.paneExpanded)}
     >
@@ -324,6 +356,26 @@ export const FileDrawer = memo(function FileDrawer({
 
       <header {...stylex.props(styles.header)}>
         <div {...stylex.props(styles.titleWrap)}>
+          <Button
+            variant="icon"
+            size="small"
+            onClick={onBack}
+            disabled={!onBack}
+            title="Back"
+            aria-label="Back"
+          >
+            <AppIcon name="back" size={14} />
+          </Button>
+          <Button
+            variant="icon"
+            size="small"
+            onClick={onForward}
+            disabled={!onForward}
+            title="Forward"
+            aria-label="Forward"
+          >
+            <AppIcon name="forward" size={14} />
+          </Button>
           <AppIcon name={view?.kind === "directory" ? "folder" : "file"} size={14} />
           <span title={view?.path ?? target.path} {...stylex.props(styles.title)}>
             {displayPath}

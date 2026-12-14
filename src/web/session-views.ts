@@ -1,9 +1,11 @@
 /**
  * Where the reader is in each session, kept in this tab across session switches and reloads:
- * the timeline's scroll position, the dock, the turn rail's Return target, and the open file.
+ * the timeline's scroll position, the dock, the turn rail's Return target, and the open file with
+ * its back and forward history.
  * A new tab or a restarted browser starts each session at its latest content.
  */
 import { useSyncExternalStore } from "react";
+import type { FileHistory } from "./file-history.ts";
 import { type FileMark, type FileTarget, parseMarkKind } from "./file-links.ts";
 import type { ScrollAnchor } from "./scroll-anchor.ts";
 import { createStoredValue, isObject, parseRecord, tabViews } from "./stored-value.ts";
@@ -22,6 +24,7 @@ export interface SessionView {
   dockOpen?: boolean;
   railReturn?: RailReturn;
   openFile?: FileTarget;
+  fileHistory?: FileHistory;
 }
 
 const EMPTY_VIEW: SessionView = {};
@@ -84,6 +87,18 @@ function parseFileTarget(raw: unknown): FileTarget | undefined {
   };
 }
 
+function parseTargets(raw: unknown): FileTarget[] {
+  return Array.isArray(raw)
+    ? raw.map(parseFileTarget).filter((t): t is FileTarget => t !== undefined)
+    : [];
+}
+
+function parseFileHistory(raw: unknown): FileHistory | undefined {
+  if (!isObject(raw)) return undefined;
+  const history = { back: parseTargets(raw.back), forward: parseTargets(raw.forward) };
+  return history.back.length > 0 || history.forward.length > 0 ? history : undefined;
+}
+
 function parseView(raw: unknown): SessionView | undefined {
   if (!isObject(raw)) return undefined;
   const view: SessionView = {
@@ -91,6 +106,7 @@ function parseView(raw: unknown): SessionView | undefined {
     dockOpen: typeof raw.dockOpen === "boolean" ? raw.dockOpen : undefined,
     railReturn: parseRailReturn(raw.railReturn),
     openFile: parseFileTarget(raw.openFile),
+    fileHistory: parseFileHistory(raw.fileHistory),
   };
   return Object.values(view).some((v) => v !== undefined) ? view : undefined;
 }

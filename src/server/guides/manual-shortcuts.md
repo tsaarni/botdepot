@@ -14,6 +14,7 @@ Shortcuts adapt to the browser platform: `⌘` on macOS, `Ctrl` on Linux and Win
 | `⌘⇧E` / `Ctrl+Shift+E` | Toggle the [Sessions drawer](#ui:sessions-drawer) |
 | `⌘J` / `Ctrl+J` | Expand or minimize the [Dock](#ui:dock) |
 | Browser Back / Forward | Navigate between previously visited sessions, the Start screen, and Settings |
+| Mouse back / forward buttons over the file viewer | Move through the places opened in the viewer |
 | `Esc` | Close the Sessions drawer, File viewer, or popovers (in the File viewer, clear a line selection first); with none of those open and focus outside text fields, stop the running turn |
 | `Q` | Quote the lines selected in the [File viewer](#ui:file-viewer) into the prompt, outside text fields |
 | `↑` / `↓`, `Home` / `End` | Move between items in an open menu, such as `⋯` or **More**; a menu starts on its first item, and `Tab` closes it |

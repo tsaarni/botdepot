@@ -23,6 +23,7 @@ import { StartScreen } from "./chat/start-screen.tsx";
 import { Timeline } from "./chat/timeline.tsx";
 import { composerDrafts, useDraftEditing } from "./composer-drafts.ts";
 import { continueCommand } from "./continue-command.ts";
+import { openPlace, stepBack, stepForward } from "./file-history.ts";
 import {
   type FileTarget,
   FileViewerContext,
@@ -33,7 +34,12 @@ import { matchingAgent } from "./matching-agent.ts";
 import { jumpToReferenceInTimeline, PromptReferenceContext } from "./prompt-reference-context.tsx";
 import { mergeReferences } from "./prompt-references.ts";
 import { isSessionUnread, useSeenSessions, waitsForUser } from "./seen-sessions.ts";
-import { forgetSessionViews, updateSessionView, useSessionView } from "./session-views.ts";
+import {
+  forgetSessionViews,
+  sessionView,
+  updateSessionView,
+  useSessionView,
+} from "./session-views.ts";
 import { styled } from "./style/styled.ts";
 import {
   fontSize,
@@ -258,16 +264,32 @@ export function App() {
     : undefined;
 
   const openFileTarget = useSessionView(activeId, "openFile");
+  const fileHistory = useSessionView(activeId, "fileHistory");
 
   const openFile = useCallback(
     (target: FileTarget) => {
-      if (activeId) updateSessionView(activeId, { openFile: target });
+      if (!activeId) return;
+      const view = sessionView(activeId);
+      updateSessionView(activeId, openPlace(view.openFile, view.fileHistory, target));
     },
     [activeId],
   );
 
+  const moveInFileHistory = useCallback(
+    (step: typeof stepBack) => {
+      if (!activeId) return;
+      const view = sessionView(activeId);
+      const next = view.openFile && step(view.openFile, view.fileHistory);
+      if (next) updateSessionView(activeId, next);
+    },
+    [activeId],
+  );
+  const fileBack = useCallback(() => moveInFileHistory(stepBack), [moveInFileHistory]);
+  const fileForward = useCallback(() => moveInFileHistory(stepForward), [moveInFileHistory]);
+
+  // Closing the viewer forgets where it has been.
   const closeFile = useCallback(() => {
-    if (activeId) updateSessionView(activeId, { openFile: undefined });
+    if (activeId) updateSessionView(activeId, { openFile: undefined, fileHistory: undefined });
   }, [activeId]);
 
   const openSettings = useCallback(() => {
@@ -649,6 +671,8 @@ export function App() {
             sessionId={openFileTarget.sessionId ?? active.id}
             target={openFileTarget}
             onOpenFile={openFile}
+            onBack={fileHistory?.back.length ? fileBack : undefined}
+            onForward={fileHistory?.forward.length ? fileForward : undefined}
             onClose={closeFile}
             onQuote={canAttachReferences ? attachReference : undefined}
           />

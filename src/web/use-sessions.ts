@@ -14,6 +14,7 @@ import type {
 } from "../protocol/ws-ui.ts";
 import { applyColorScheme } from "./appearance.ts";
 import { artifactStore } from "./artifact-store.ts";
+import { changedPaths, fileChanges } from "./file-changes.ts";
 import { setLineEditing } from "./line-editor.ts";
 import { applyWorkStepsDefault } from "./step-folding.ts";
 
@@ -175,6 +176,9 @@ export function useSessions(selectedSessionId: string | null) {
             break;
           case "timeline.upsert":
             flushDeltas();
+            if (msg.item.kind === "tool_call") {
+              fileChanges.add(msg.sessionId, changedPaths(msg.item.toolCall));
+            }
             setSession((prev) => {
               if (!prev || prev.id !== msg.sessionId) return prev;
               const idx = prev.items.findIndex((i) => i.id === msg.item.id);
