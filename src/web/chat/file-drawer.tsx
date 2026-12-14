@@ -13,6 +13,7 @@ import {
 import type { FileViewResponse } from "../../protocol/rest-api.ts";
 import type { PromptReference } from "../../protocol/ws-ui.ts";
 import { hoveredCodeLink } from "../code-links.ts";
+import { activeWalkthrough } from "../code-walkthrough.ts";
 import { FileView, formatBytes } from "../components/file-view.tsx";
 import type { LineRange } from "../components/source-view.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
@@ -26,6 +27,7 @@ import {
   fetchArtifactView,
   fetchSessionDiff,
   fetchSessionFile,
+  type OpenFileOptions,
 } from "../file-viewer-context.tsx";
 import { lineQuote, selectedLineRange } from "../line-quote.ts";
 import { browserPreferences, createStoredValue, useStoredValue } from "../stored-value.ts";
@@ -47,7 +49,7 @@ import { QuotePill } from "./quote-pill.tsx";
 export interface FileDrawerProps {
   sessionId: string;
   target: FileTarget;
-  onOpenFile: (target: FileTarget) => void;
+  onOpenFile: (target: FileTarget, options?: OpenFileOptions) => void;
   /** Go back to the previously opened place; unset when there is none. */
   onBack?: () => void;
   /** Go forward to the place left by going back; unset when there is none. */
@@ -153,7 +155,15 @@ export const FileDrawer = memo(function FileDrawer({
   const showHighlight = !coversFile;
 
   const hovered = useSyncExternalStore(hoveredCodeLink.subscribe, hoveredCodeLink.get);
-  const activeRange = useMemo(() => targetRange(target), [target]);
+  const walkthrough = useSyncExternalStore(activeWalkthrough.subscribe, activeWalkthrough.get);
+  const stepPlace = walkthrough?.place;
+  // A walkthrough step fills its own place in the file it shows and fades the other marks.
+  const stepFocus = stepPlace?.target.path === target.path;
+  const activeRanges = useMemo(() => {
+    if (stepFocus && stepPlace) return stepPlace.range ? [stepPlace.range] : [];
+    const range = targetRange(target);
+    return range ? [range] : [];
+  }, [stepFocus, stepPlace, target]);
   const hoverRange = hovered && hovered.path === target.path ? hovered : null;
   const openMark = useCallback(
     (mark: FileMark) =>
@@ -296,11 +306,14 @@ export const FileDrawer = memo(function FileDrawer({
     });
   }, [sessionId, viewPath, target.artifactId]);
   const openFromView = useCallback(
-    (next: FileTarget) =>
-      onOpenFile({
-        ...(viewPath ? resolveLinkFromFile(next, viewPath) : next),
-        ...(target.sessionId && !next.sessionId ? { sessionId: target.sessionId } : {}),
-      }),
+    (next: FileTarget, options?: OpenFileOptions) =>
+      onOpenFile(
+        {
+          ...(viewPath ? resolveLinkFromFile(next, viewPath) : next),
+          ...(target.sessionId && !next.sessionId ? { sessionId: target.sessionId } : {}),
+        },
+        options,
+      ),
     [onOpenFile, viewPath, target.sessionId],
   );
   // Links in a Markdown preview open in this drawer instead of navigating the browser to the path.
@@ -390,6 +403,33 @@ export const FileDrawer = memo(function FileDrawer({
         </div>
 
         <div {...stylex.props(styles.actions)}>
+          {walkthrough && (
+            <fieldset aria-label="Walkthrough" {...stylex.props(styles.stepper)}>
+              <Button
+                variant="icon"
+                size="small"
+                onClick={() => walkthrough.go(walkthrough.step - 1)}
+                disabled={walkthrough.step === 0}
+                title="Previous step"
+                aria-label="Previous step"
+              >
+                <AppIcon name="previous" size={14} />
+              </Button>
+              <span {...stylex.props(styles.stepCount)}>
+                {walkthrough.step + 1}/{walkthrough.count}
+              </span>
+              <Button
+                variant="icon"
+                size="small"
+                onClick={() => walkthrough.go(walkthrough.step + 1)}
+                disabled={walkthrough.step === walkthrough.count - 1}
+                title="Next step"
+                aria-label="Next step"
+              >
+                <AppIcon name="next" size={14} />
+              </Button>
+            </fieldset>
+          )}
           {(view?.kind === "markdown" || view?.kind === "html" || view?.kind === "patch") && (
             <div {...stylex.props(styles.segmented)}>
               <button
@@ -478,7 +518,8 @@ export const FileDrawer = memo(function FileDrawer({
               marks={target.marks}
               hoverRange={hoverRange}
               onOpenMark={openMark}
-              activeRange={activeRange}
+              activeRanges={activeRanges}
+              fadeInactive={stepFocus}
             />
           </FileViewerContext>
         )}
@@ -587,6 +628,22 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space.xs,
     flexShrink: 0,
+  },
+  stepper: {
+    display: "inline-flex",
+    alignItems: "center",
+    marginBlock: 0,
+    marginInline: 0,
+    paddingBlock: 0,
+    paddingInline: 0,
+    borderWidth: 0,
+  },
+  stepCount: {
+    minWidth: 28,
+    color: theme.textMuted,
+    fontSize: fontSize.xs,
+    textAlign: "center",
+    fontVariantNumeric: "tabular-nums",
   },
   segmented: {
     display: "inline-flex",

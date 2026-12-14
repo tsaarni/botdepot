@@ -34,6 +34,7 @@ import File from "~icons/lucide/file";
 import FileCode from "~icons/lucide/file-code";
 import Page from "~icons/lucide/file-text";
 import Folder from "~icons/lucide/folder";
+import Walkthrough from "~icons/lucide/footprints";
 import Gauge from "~icons/lucide/gauge";
 import Branch from "~icons/lucide/git-branch";
 import Globe from "~icons/lucide/globe";
@@ -175,6 +176,7 @@ const appIcons = {
   tool: Tool,
   trash: Trash,
   up: Up,
+  walkthrough: Walkthrough,
   warning: Warning,
   wrap: Wrap,
 };

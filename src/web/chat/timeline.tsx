@@ -626,8 +626,8 @@ function ScopedFileViewer({ sessionId, children }: { sessionId: string; children
     if (!parent) return null;
     return {
       sessionId,
-      openFile: (target: Parameters<typeof parent.openFile>[0]) =>
-        parent.openFile({ ...target, sessionId }),
+      openFile: (...[target, options]: Parameters<typeof parent.openFile>) =>
+        parent.openFile({ ...target, sessionId }, options),
       fetchFile: (
         filePath: string,
         range?: { startLine?: number; endLine?: number },

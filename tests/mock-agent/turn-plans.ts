@@ -86,6 +86,7 @@ export const mockCommands: MockCommand[] = [
   { name: "compaction", description: "Compact the conversation in the middle of a turn" },
   { name: "diff", description: "File link, excerpt, and an edit with a diff" },
   { name: "markdown", description: "Alert, file tree, and columns components" },
+  { name: "steps", description: "A <Steps> walkthrough that drives the file viewer" },
   { name: "title", description: "Rename the session", inputHint: "title" },
   { name: "error", description: "Fail this prompt" },
   { name: "crash", description: "Exit the agent process" },
@@ -324,6 +325,23 @@ export function planTurn(text: string, turn: number, speed: MockSpeed): MockStep
             "> [!NOTE]\n> Vendored alert callout from yapparatus.\n\n" +
             "<FileTree>\n\n- src/\n  - **server/** backend handlers\n    - mdx.ts MDX compiler\n  - ...\n- package.json\n\n</FileTree>\n\n" +
             '<Columns>\n<Panel label="Before">\n\n```ts\nconst user = await db.get(id);\n```\n\n</Panel>\n<Panel label="After">\n\n```ts\nconst user = await cache.get(id) ?? (await db.get(id));\n```\n\n</Panel>\n</Columns>\n',
+        },
+      ];
+    case "steps":
+      return [
+        ...steps,
+        {
+          type: "message",
+          text:
+            "### Walkthrough Demo\n\nHow a reply's code links reach the file viewer:\n\n" +
+            "<Steps>\n\n" +
+            "1. Each finished reply goes through [numberCodeLinks](src/web/code-links.ts#L45-L66) once. It numbers every link with a line range in order of first appearance, so the reply and the file viewer agree on the numbers.\n" +
+            "2. Before matching links, it drops [code blocks and spans](src/web/code-links.ts#L22-L38). A link shown as an example in code gets no number.\n" +
+            "3. Each link's target becomes a [CodeRange](src/web/file-links.ts#L21-L26): lines, and characters when the link has columns.\n" +
+            '4. [targetRange](src/web/file-links.ts#L38-L46 "question") reads that range from the parsed link. Should a range covering the whole file still count as a mark?\n' +
+            "5. Two links to the same place share a number, which [sameCodeRange](src/web/file-links.ts#L28C17-L28C29) decides by comparing lines and columns.\n" +
+            "6. The file viewer finally fills [the step's place](src/web/chat/file-drawer.tsx#L158-L167) and fades the other marks, which is what you are looking at now.\n\n" +
+            "</Steps>\n",
         },
       ];
     case "title":

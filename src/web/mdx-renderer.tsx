@@ -33,9 +33,10 @@ import { headingSlug } from "./anchors.ts";
 import { artifactDataUrl, parseArtifactHref } from "./artifact-links.ts";
 import { useArtifact } from "./artifact-store.ts";
 import { PresenceDot } from "./chat/presence-dot.tsx";
-import { type CodeMark, hoveredCodeLink, numberCodeLinks } from "./code-links.ts";
+import { CodeMarksContext, hoveredCodeLink, numberCodeLinks } from "./code-links.ts";
 import { Columns, Panel } from "./components/alternatives.tsx";
 import { CodeMarkBadge } from "./components/code-mark-badge.tsx";
+import { CodeSteps } from "./components/code-steps.tsx";
 import { Excerpt } from "./components/excerpt.tsx";
 import { FileTree } from "./components/file-tree.tsx";
 import { formatBytes } from "./components/file-view.tsx";
@@ -356,9 +357,6 @@ function ArtifactLink({ id, children }: { id: string; children?: ReactNode }) {
 
 /** True inside a tab or column panel, whose container already sizes and spaces the block. */
 const NestedBlockContext = createContext(false);
-
-/** The numbered code links of the reply being rendered; empty outside replies. */
-const CodeMarksContext = createContext<readonly CodeMark[]>([]);
 
 /**
  * A wide block in the reply: it sits on the breakout track and snaps its width with `Breakout`.
@@ -760,6 +758,7 @@ const mdxComponents = {
   SessionStatus: ProseSessionStatus,
   Diagram: DiagramSlot,
   Step,
+  Steps: CodeSteps,
   Excerpt: BreakoutExcerpt,
   FileTree: BreakoutFileTree,
   Columns: BreakoutColumns,

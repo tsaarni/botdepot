@@ -28,8 +28,10 @@ export interface FileViewProps {
   hoverRange?: CodeRange | null;
   /** Called when the reader picks one of several marks starting on a line. */
   onOpenMark?: (mark: FileMark) => void;
-  /** The place the view was opened at; its mark is drawn solid. */
-  activeRange?: CodeRange | null;
+  /** Marks drawn solid: the place the view was opened at, or the places of a walkthrough step. */
+  activeRanges?: readonly CodeRange[];
+  /** Fade the marks not in `activeRanges`, while a walkthrough step points at its own place. */
+  fadeInactive?: boolean;
 }
 
 export function formatBytes(bytes: number): string {
@@ -50,7 +52,8 @@ export const FileView = memo(function FileView({
   marks,
   hoverRange,
   onOpenMark,
-  activeRange,
+  activeRanges,
+  fadeInactive,
 }: FileViewProps) {
   switch (view.kind) {
     case "code":
@@ -72,7 +75,8 @@ export const FileView = memo(function FileView({
             marks={marks}
             hoverRange={hoverRange}
             onOpenMark={onOpenMark}
-            activeRange={activeRange}
+            activeRanges={activeRanges}
+            fadeInactive={fadeInactive}
           />
         </>
       );
@@ -94,7 +98,8 @@ export const FileView = memo(function FileView({
           marks={marks}
           hoverRange={hoverRange}
           onOpenMark={onOpenMark}
-          activeRange={activeRange}
+          activeRanges={activeRanges}
+          fadeInactive={fadeInactive}
         />
       );
 
@@ -128,7 +133,8 @@ export const FileView = memo(function FileView({
           marks={marks}
           hoverRange={hoverRange}
           onOpenMark={onOpenMark}
-          activeRange={activeRange}
+          activeRanges={activeRanges}
+          fadeInactive={fadeInactive}
         />
       );
 
@@ -153,7 +159,8 @@ export const FileView = memo(function FileView({
           marks={marks}
           hoverRange={hoverRange}
           onOpenMark={onOpenMark}
-          activeRange={activeRange}
+          activeRanges={activeRanges}
+          fadeInactive={fadeInactive}
         />
       );
 

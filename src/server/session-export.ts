@@ -315,7 +315,10 @@ async function rewriteMdxSegment(
     },
   );
 
-  // 6. <Icon ... /> and <SessionStatus ... />
+  // 6. <Steps> -> keep inner list
+  text = text.replace(/<Steps\b[^>]*>([\s\S]*?)<\/Steps>/g, (_, inner: string) => inner.trim());
+
+  // 7. <Icon ... /> and <SessionStatus ... />
   text = text.replace(/<Icon\b[^>]*\/>/g, "");
   text = text.replace(/<SessionStatus\b([^>]*)\/>/g, (_, rawAttrs: string) => {
     const status = parseAttrs(rawAttrs).status;

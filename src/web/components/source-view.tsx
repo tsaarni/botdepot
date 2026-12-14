@@ -75,13 +75,15 @@ export interface SourceViewProps {
   marks?: readonly FileMark[];
   /** The place the reader points at elsewhere, such as a hovered code link, shown with a soft tint. */
   hoverRange?: CodeRange | null;
-  /** The place the view was opened at; its mark is drawn solid. */
-  activeRange?: CodeRange | null;
+  /** Marks drawn solid: the place the view was opened at, or the places of a walkthrough step. */
+  activeRanges?: readonly CodeRange[];
+  /** Fade the marks not in `activeRanges`, while a walkthrough step points at its own place. */
+  fadeInactive?: boolean;
   /** Called when the reader picks one of several marks starting on a line. */
   onOpenMark?: (mark: FileMark) => void;
 }
 
-/** Where the active character mark's number floats, in px inside the view's content. */
+/** Where an active character mark's number floats, in px inside the view's content. */
 interface FloatingMark {
   mark: FileMark;
   left: number;
@@ -103,11 +105,12 @@ export const SourceView = memo(function SourceView({
   revealKey,
   marks,
   hoverRange,
-  activeRange,
+  activeRanges,
+  fadeInactive = false,
   onOpenMark,
 }: SourceViewProps) {
   const rootRef = useRef<HTMLDivElement>(null);
-  const [floating, setFloating] = useState<FloatingMark | null>(null);
+  const [floating, setFloating] = useState<FloatingMark[]>([]);
   // A mark the reader points at in a line's mark row; it stands in for the hovered code link.
   const [preview, setPreview] = useState<FileMark | null>(null);
   // A preview left over from another set of marks, when the row unmounted under the pointer.
@@ -122,36 +125,42 @@ export const SourceView = memo(function SourceView({
     return out;
   }, [lines]);
 
-  // One mark is drawn solid at a time: the one pointed at, else the opened one.
-  const solidRange = pointRange ?? activeRange;
-  const isActiveMark = (m: FileMark) => !!solidRange && sameCodeRange(m, solidRange);
+  // The mark pointed at is drawn solid alone; otherwise the active ones are.
+  const isActiveRange = (m: CodeRange) => !!activeRanges?.some((r) => sameCodeRange(m, r));
+  const isActiveMark = (m: FileMark) =>
+    pointRange ? sameCodeRange(m, pointRange) : isActiveRange(m);
 
-  // Underline the characters of marks with columns, and float the solid one's number above its
+  // Underline the characters of marks with columns, and float each solid one's number above its
   // first character.
   // biome-ignore lint/correctness/useExhaustiveDependencies: isActiveMark derives from the ranges listed
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root || !marks?.length) {
-      setFloating(null);
+      setFloating([]);
       return;
     }
     const cleanup = paintCodeMarks(root, marks, isActiveMark);
-    const active = marks.find((m) => m.startColumn !== undefined && isActiveMark(m));
-    const box = active && columnRange(root, active)?.getClientRects()[0];
-    if (active && box) {
-      const rootBox = root.getBoundingClientRect();
-      const above = box.top - rootBox.top + root.scrollTop - FLOAT_SIZE - FLOAT_GAP;
-      setFloating({
-        mark: active,
-        left: box.left - rootBox.left + root.scrollLeft,
-        // On the line above the characters, or below them when the first line has no room.
-        top: above >= 0 ? above : box.bottom - rootBox.top + root.scrollTop + FLOAT_GAP,
-      });
-    } else {
-      setFloating(null);
-    }
+    const rootBox = root.getBoundingClientRect();
+    setFloating(
+      marks.flatMap((mark) => {
+        const box =
+          mark.startColumn !== undefined &&
+          isActiveMark(mark) &&
+          columnRange(root, mark)?.getClientRects()[0];
+        if (!box) return [];
+        const above = box.top - rootBox.top + root.scrollTop - FLOAT_SIZE - FLOAT_GAP;
+        return [
+          {
+            mark,
+            left: box.left - rootBox.left + root.scrollLeft,
+            // On the line above the characters, or below them when the first line has no room.
+            top: above >= 0 ? above : box.bottom - rootBox.top + root.scrollTop + FLOAT_GAP,
+          },
+        ];
+      }),
+    );
     return cleanup;
-  }, [marks, lines, solidRange]);
+  }, [marks, lines, pointRange, activeRanges]);
 
   useEffect(() => {
     if (!autoScrollToHighlight || highlightStart === undefined || lines.length === 0) return;
@@ -227,6 +236,12 @@ export const SourceView = memo(function SourceView({
                 (m) => m.endLine > m.startLine && inRange(line.lineNumber, m),
               );
               const barMark = covering?.find(isActiveMark) ?? covering?.[0];
+              // While a walkthrough step points at its own places, the other marks step back.
+              const faded =
+                fadeInactive &&
+                (starting.length > 0 || !!barMark) &&
+                !starting.some(isActiveRange) &&
+                !(barMark && isActiveRange(barMark));
               return (
                 <div
                   key={line.lineNumber}
@@ -247,6 +262,7 @@ export const SourceView = memo(function SourceView({
                       style={barMark ? markColorVars(barMark.kind) : undefined}
                       {...stylex.props(
                         styles.markCell,
+                        faded && styles.markCellFaded,
                         barMark && styles.markBar,
                         barMark?.startLine === line.lineNumber && styles.markBarStart,
                         barMark?.endLine === line.lineNumber && styles.markBarEnd,
@@ -300,14 +316,11 @@ export const SourceView = memo(function SourceView({
           </div>
         );
       })}
-      {floating && (
-        <span
-          style={{ left: floating.left, top: floating.top }}
-          {...stylex.props(styles.floatingMark)}
-        >
-          <CodeMarkBadge number={floating.mark.number} kind={floating.mark.kind} active />
+      {floating.map(({ mark, left, top }) => (
+        <span key={`${mark.number}`} style={{ left, top }} {...stylex.props(styles.floatingMark)}>
+          <CodeMarkBadge number={mark.number} kind={mark.kind} active />
         </span>
-      )}
+      ))}
     </div>
   );
 });
@@ -392,6 +405,9 @@ const styles = stylex.create({
       borderBottomLeftRadius: 1,
       borderBottomRightRadius: 1,
     },
+  },
+  markCellFaded: {
+    opacity: 0.35,
   },
   markBarActive: {
     "::before": {

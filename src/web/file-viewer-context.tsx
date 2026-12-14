@@ -5,9 +5,14 @@ import type { FileTarget } from "./file-links.ts";
 
 export { type FileTarget, parseFileLinkHref, parseLineRange } from "./file-links.ts";
 
+/** `history: false` shows a place without adding a back or forward entry, as walkthrough steps do. */
+export interface OpenFileOptions {
+  history?: boolean;
+}
+
 export interface FileViewerContextValue {
   sessionId: string;
-  openFile: (target: FileTarget) => void;
+  openFile: (target: FileTarget, options?: OpenFileOptions) => void;
   fetchFile: (
     filePath: string,
     range?: { startLine?: number; endLine?: number },

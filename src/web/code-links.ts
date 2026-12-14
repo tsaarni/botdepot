@@ -1,4 +1,5 @@
 /** Numbering of the code links in a reply, and the reader's hovered code link. */
+import { createContext } from "react";
 import {
   type CodeRange,
   type FileMark,
@@ -63,6 +64,9 @@ export function numberCodeLinks(markdown: string): CodeMark[] {
   }
   return marks;
 }
+
+/** The numbered code links of the reply being rendered; empty outside replies. */
+export const CodeMarksContext = createContext<readonly CodeMark[]>([]);
 
 type Listener = () => void;
 

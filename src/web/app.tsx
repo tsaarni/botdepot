@@ -29,6 +29,7 @@ import {
   FileViewerContext,
   fetchSessionDiff,
   fetchSessionFile,
+  type OpenFileOptions,
 } from "./file-viewer-context.tsx";
 import { matchingAgent } from "./matching-agent.ts";
 import { jumpToReferenceInTimeline, PromptReferenceContext } from "./prompt-reference-context.tsx";
@@ -267,8 +268,12 @@ export function App() {
   const fileHistory = useSessionView(activeId, "fileHistory");
 
   const openFile = useCallback(
-    (target: FileTarget) => {
+    (target: FileTarget, options?: OpenFileOptions) => {
       if (!activeId) return;
+      if (options?.history === false) {
+        updateSessionView(activeId, { openFile: target });
+        return;
+      }
       const view = sessionView(activeId);
       updateSessionView(activeId, openPlace(view.openFile, view.fileHistory, target));
     },

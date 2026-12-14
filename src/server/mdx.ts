@@ -373,6 +373,7 @@ const MDX_COMPONENTS = new Set([
   "SessionStatus",
   "Diagram",
   "Step",
+  "Steps",
   "Excerpt",
   "FileTree",
   "Columns",
