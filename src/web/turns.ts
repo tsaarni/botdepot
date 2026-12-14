@@ -22,9 +22,9 @@ export interface Turn {
   incoming?: AgentMessageItem;
   /** Work the agent did on its own after a turn ended, without a prompt. */
   background?: true;
-  /** Messages this session's agent sent to another session during the turn, shown outside the fold. */
+  /** Messages this session's agent sent to another session during the turn, also kept in `steps`. */
   sent: AgentMessageItem[];
-  /** Thoughts, tool calls, and intermediate narration before the final reply. */
+  /** Thoughts, tool calls, intermediate narration, and sent messages before the final reply, in order. */
   steps: TimelineItem[];
   /** The trailing assistant reply after the last tool call, shown prominently outside the fold. */
   finalMessage?: Extract<TimelineItem, { kind: "agent_message" }>;
@@ -84,24 +84,32 @@ export type StepText = Extract<TimelineItem, { kind: "agent_thought" | "agent_me
 /** A thought or narration shown unfolded, followed by the tool calls the agent made after it. */
 export interface StepSegment {
   id: string;
-  /** Missing when tool calls come before any text in the turn. */
+  /** Missing when tool calls come before any text in the turn, and on a `sent` segment. */
   lead?: StepText;
+  /** A message the agent sent to another session; such a segment holds no tool calls. */
+  sent?: AgentMessageItem;
   tools: ToolCallTimelineItem[];
 }
 
 /**
- * Split a turn's steps at each thought or narration, so the timeline shows what the agent
- * said or thought and folds only the tool calls that followed it.
+ * Split a turn's steps at each thought, narration, or sent message (one of `sent`), so the
+ * timeline shows what the agent said, thought, or sent, and folds only the tool calls that
+ * followed it.
  */
-export function segmentSteps(steps: TimelineItem[]): StepSegment[] {
+export function segmentSteps(
+  steps: TimelineItem[],
+  sent: readonly AgentMessageItem[],
+): StepSegment[] {
   const segments: StepSegment[] = [];
   for (const item of steps) {
-    if (item.kind === "agent_thought" || item.kind === "agent_message") {
+    if (item.kind === "agent_message" && sent.includes(item)) {
+      segments.push({ id: item.id, sent: item, tools: [] });
+    } else if (item.kind === "agent_thought" || item.kind === "agent_message") {
       if (!item.text.trim()) continue;
       segments.push({ id: item.id, lead: item, tools: [] });
     } else if (item.kind === "tool_call") {
       let current = segments[segments.length - 1];
-      if (!current) {
+      if (!current || current.sent) {
         current = { id: `tools-${item.id}`, tools: [] };
         segments.push(current);
       }
@@ -505,58 +513,35 @@ export function groupTimelineIntoTurns(
 
   return rawTurns.map((raw, idx) => {
     const isActive = idx === activeTurnIdx;
-    const notices: Extract<TimelineItem, { kind: "notice" }>[] = [];
-    const nonNotices: TimelineItem[] = [];
-
-    const sent: AgentMessageItem[] = [];
-    for (const item of raw.rest) {
-      if (item.kind === "notice") notices.push(item);
-      else if (item.kind === "agent_message" && agentMessageRole(item, sessionId) === "sent") {
-        sent.push(item);
-      } else nonNotices.push(item);
-    }
+    const notices = raw.rest.filter((item) => item.kind === "notice");
+    const isSent = (item: TimelineItem) =>
+      item.kind === "agent_message" && agentMessageRole(item, sessionId) === "sent";
+    const sent = raw.rest.filter((item): item is AgentMessageItem => isSent(item));
     // A delivered message shows as its sent step, so its tool call would repeat it. Failed or
     // running calls stay, as does every call when no message was recorded.
-    if (sent.length > 0) {
-      for (let i = nonNotices.length - 1; i >= 0; i--) {
-        const item = nonNotices[i];
-        if (
+    const items = raw.rest.filter(
+      (item) =>
+        item.kind !== "notice" &&
+        !(
+          sent.length > 0 &&
           item.kind === "tool_call" &&
           item.toolCall.status === "completed" &&
           isSendMessageCall(item.toolCall)
-        ) {
-          nonNotices.splice(i, 1);
-        }
-      }
-    }
+        ),
+    );
+    // Sent messages stay among the steps in order but never become the reply.
+    const own = items.filter((item) => !isSent(item));
 
-    let finalMessage: Extract<TimelineItem, { kind: "agent_message" }> | undefined;
-    let finalIndex = -1;
-    const last = nonNotices[nonNotices.length - 1];
-    const hasEarlierSteps = nonNotices.length > 1;
+    let finalMessage: AgentMessageItem | undefined;
     if (isActive) {
-      if (last && last.kind === "agent_message" && !hasEarlierSteps) {
-        finalMessage = last;
-        finalIndex = nonNotices.length - 1;
-      }
+      if (own.length === 1 && own[0].kind === "agent_message") finalMessage = own[0];
     } else {
       // A settled turn may end with a trailing thought after the reply (e.g. Copilot before
       // `task_complete`); promote that reply as long as no tool call followed it.
-      for (let i = nonNotices.length - 1; i >= 0; i--) {
-        const item = nonNotices[i];
-        if (item.kind === "agent_thought") continue;
-        if (item.kind === "agent_message") {
-          finalMessage = item;
-          finalIndex = i;
-        }
-        break;
-      }
+      const reply = own.findLast((item) => item.kind !== "agent_thought");
+      if (reply?.kind === "agent_message") finalMessage = reply;
     }
-
-    const steps =
-      finalIndex >= 0
-        ? [...nonNotices.slice(0, finalIndex), ...nonNotices.slice(finalIndex + 1)]
-        : nonNotices;
+    const steps = items.filter((item) => item !== finalMessage);
 
     let toolCount = 0;
     let failedToolCount = 0;
@@ -578,7 +563,7 @@ export function groupTimelineIntoTurns(
     }
 
     if (isActive && !activeLabel) {
-      const latest = steps[steps.length - 1];
+      const latest = own.findLast((item) => item !== finalMessage);
       if (latest?.kind === "agent_thought") {
         activeLabel = "Thinking…";
       } else if (latest?.kind === "agent_message" || finalMessage) {

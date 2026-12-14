@@ -54,7 +54,6 @@ import {
 } from "../turns.ts";
 import { MessageMeta, messageMetaHost } from "./message-meta.tsx";
 import { ReferenceChips } from "./reference-chips.tsx";
-import { SentStep } from "./sent-step.tsx";
 import { TurnRail } from "./turn-rail.tsx";
 import { TurnSteps } from "./turn-steps.tsx";
 
@@ -1013,16 +1012,13 @@ const TurnView = memo(function TurnView({
   );
   const canEdit = Boolean(prompt?.rewindable && !prompt.toGuests?.length && !prompt.fromSession);
   const ownReply = !isForeignReply && reply;
-  const hasOwnContent = showSteps || turn.sent.length > 0 || Boolean(ownReply);
-  const ownTs = (turn.steps[0] ?? turn.sent[0] ?? (ownReply ? finalMsg : undefined))?.timestamp;
+  const hasOwnContent = showSteps || Boolean(ownReply);
+  const ownTs = (turn.steps[0] ?? (ownReply ? finalMsg : undefined))?.timestamp;
   const ownContent = (
     <>
-      {(showSteps || turn.sent.length > 0) && (
+      {showSteps && (
         <div {...styled("agent-steps", styles.agentSteps)}>
-          {showSteps && <TurnSteps turn={turn} />}
-          {turn.sent.map((message) => (
-            <SentStep key={message.id} item={message} userName={userName} />
-          ))}
+          <TurnSteps turn={turn} userName={userName} />
         </div>
       )}
       {ownReply}

@@ -363,7 +363,14 @@ describe("segmentSteps", () => {
     timestamp: 0,
   });
 
-  it("starts a segment at each thought or narration and attaches the tool calls after it", () => {
+  it("starts a segment at each thought, narration, or sent message and attaches the tool calls after it", () => {
+    const sent: TimelineItem & { kind: "agent_message" } = {
+      kind: "agent_message",
+      id: "s1",
+      text: "Ready for review.",
+      timestamp: 0,
+      from: { sessionId: "coder", name: "@coder", to: "@reviewer" },
+    };
     const steps: TimelineItem[] = [
       tool("t0", "read"),
       { kind: "agent_thought", id: "th1", text: "plan", timestamp: 0 },
@@ -373,15 +380,20 @@ describe("segmentSteps", () => {
       { kind: "agent_message", id: "m2", text: "Now the tests.", timestamp: 0 },
       { kind: "agent_thought", id: "th2", text: "check", timestamp: 0 },
       tool("t3", "execute"),
+      sent,
+      tool("t4", "execute"),
     ];
-    const segments = segmentSteps(steps);
+    const segments = segmentSteps(steps, [sent]);
     assert.deepEqual(
-      segments.map((s) => [s.lead?.id, s.tools.map((t) => t.id)]),
+      segments.map((s) => [s.lead?.id ?? s.sent?.id, s.tools.map((t) => t.id)]),
       [
         [undefined, ["t0"]],
         ["th1", ["t1", "t2"]],
         ["m2", []],
         ["th2", ["t3"]],
+        // A sent message keeps its place and takes no tool calls.
+        ["s1", []],
+        [undefined, ["t4"]],
       ],
     );
   });
@@ -644,7 +656,13 @@ describe("groupTimelineIntoTurns in group chats", () => {
         final: t.finalMessage?.id,
       })),
       [
-        { prompt: "u1", incoming: undefined, sent: ["s1"], steps: ["t1", "m2", "m3"], final: "a1" },
+        {
+          prompt: "u1",
+          incoming: undefined,
+          sent: ["s1"],
+          steps: ["t1", "m2", "m3", "s1"],
+          final: "a1",
+        },
         { prompt: undefined, incoming: "w1", sent: [], steps: ["t2"], final: "a2" },
       ],
     );

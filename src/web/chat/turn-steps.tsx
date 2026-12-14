@@ -34,44 +34,73 @@ import {
   toolDisplayTitle,
   toolSubject,
 } from "../turns.ts";
+import { SentStep } from "./sent-step.tsx";
 import { ToolCard } from "./tool-card.tsx";
 
 /**
- * A turn's thoughts and narration with their folded tool calls, and a live status while it runs.
- * When the reader folds work steps, the whole trace hides under one summary line per turn.
+ * A turn's thoughts, narration, and sent messages with their folded tool calls, and a live status
+ * while it runs. When the reader folds work steps, the trace hides under one summary line per turn
+ * and the sent messages follow that line. `userName` is as for `SentStep`.
  */
-export const TurnSteps = memo(function TurnSteps({ turn }: { turn: Turn }) {
+export const TurnSteps = memo(function TurnSteps({
+  turn,
+  userName,
+}: {
+  turn: Turn;
+  userName: string;
+}) {
   const mode = useStepsMode();
   /** A turn that ended on a failure with no reply opens its tool calls, so the error is in view. */
   const openFailures = !turn.isActive && !turn.finalMessage && turn.stats.failedToolCount > 0;
   const openTools = mode === "tools";
-  const trace = <Trace key={mode} turn={turn} openFailures={openFailures} openTools={openTools} />;
+  const trace = (
+    <Trace
+      key={mode}
+      turn={turn}
+      userName={userName}
+      openFailures={openFailures}
+      openTools={openTools}
+    />
+  );
   if (mode !== "folded") return trace;
+  // Every sent message is also a step, so more steps than messages means other work to fold.
+  const hasWork = turn.isActive || turn.steps.length > turn.sent.length;
   return (
-    <Disclosure
-      variant="inline"
-      toggleStyle={styles.foldedLine}
-      defaultExpanded={openFailures}
-      leading={
-        turn.isActive ? <span {...stylex.props(styles.liveDot)} aria-hidden="true" /> : undefined
-      }
-      summary={<FoldedSummary turn={turn} />}
-    >
-      {trace}
-    </Disclosure>
+    <>
+      {hasWork && (
+        <Disclosure
+          variant="inline"
+          toggleStyle={styles.foldedLine}
+          defaultExpanded={openFailures}
+          leading={
+            turn.isActive ? (
+              <span {...stylex.props(styles.liveDot)} aria-hidden="true" />
+            ) : undefined
+          }
+          summary={<FoldedSummary turn={turn} />}
+        >
+          {trace}
+        </Disclosure>
+      )}
+      {turn.sent.map((message) => (
+        <SentStep key={message.id} item={message} userName={userName} />
+      ))}
+    </>
   );
 });
 
 function Trace({
   turn,
+  userName,
   openFailures,
   openTools,
 }: {
   turn: Turn;
+  userName: string;
   openFailures: boolean;
   openTools: boolean;
 }) {
-  const segments = useMemo(() => segmentSteps(turn.steps), [turn.steps]);
+  const segments = useMemo(() => segmentSteps(turn.steps, turn.sent), [turn.steps, turn.sent]);
 
   return (
     <div {...stylex.props(styles.steps)}>
@@ -79,6 +108,7 @@ function Trace({
         <Segment
           key={segment.id}
           segment={segment}
+          userName={userName}
           isLast={index === segments.length - 1 && !turn.isActive}
           alone={segments.length === 1 && !turn.isActive}
           openFailures={openFailures}
@@ -136,19 +166,21 @@ function useNow(live: boolean): number {
 
 const Segment = memo(function Segment({
   segment,
+  userName,
   isLast,
   alone,
   openFailures,
   openTools,
 }: {
   segment: StepSegment;
+  userName: string;
   isLast: boolean;
   /** The turn's only step: a lone marker would connect nothing, so the step has none. */
   alone: boolean;
   openFailures: boolean;
   openTools: boolean;
 }) {
-  const { lead, tools } = segment;
+  const { lead, sent, tools } = segment;
   const marker = lead?.kind === "agent_message" ? "narration" : lead ? "thought" : "tools";
   return (
     <div
@@ -160,6 +192,7 @@ const Segment = memo(function Segment({
     >
       {!alone && <Marker kind={marker} />}
       <div {...stylex.props(styles.segmentBody)}>
+        {sent && <SentStep item={sent} userName={userName} />}
         {lead?.kind === "agent_thought" && (
           <div data-item-id={lead.id} data-quote-source="thought">
             <Thought text={lead.text.trim()} />
