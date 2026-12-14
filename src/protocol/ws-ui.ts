@@ -358,7 +358,13 @@ export type PromptReference =
       /** First and last quoted line, 1-based and inclusive. */
       startLine: number;
       endLine: number;
-      /** The quoted lines as the user saw them (capped). */
+      /**
+       * The first character on `startLine` and the last on `endLine`, 1-based and inclusive, when
+       * part of a line is quoted; unset for whole lines.
+       */
+      startColumn?: number;
+      endColumn?: number;
+      /** The quoted text as the user saw it (capped). */
       text: string;
       /** Session whose host owns the file when quoted from a guest's file. */
       fromSessionId?: string;

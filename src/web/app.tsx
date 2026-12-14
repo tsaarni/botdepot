@@ -371,6 +371,9 @@ export function App() {
         path: ref.path,
         startLine: ref.startLine,
         endLine: ref.endLine,
+        ...(ref.startColumn !== undefined && ref.endColumn !== undefined
+          ? { startColumn: ref.startColumn, endColumn: ref.endColumn }
+          : {}),
         ...(ref.fromSessionId ? { sessionId: ref.fromSessionId } : {}),
       });
     },

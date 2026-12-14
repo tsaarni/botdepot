@@ -7,7 +7,7 @@ export function referenceKey(ref: PromptReference): string {
     case "quote":
       return `quote:${ref.itemId ?? ""}:${ref.text}`;
     case "lines":
-      return `lines:${ref.fromSessionId ?? ""}:${ref.path}:${ref.startLine}-${ref.endLine}`;
+      return `lines:${ref.fromSessionId ?? ""}:${ref.path}:${ref.startLine}:${ref.startColumn ?? ""}-${ref.endLine}:${ref.endColumn ?? ""}`;
     case "diagram":
       return `diagram:${ref.fromSessionId ?? ""}:${ref.diagramId}:${ref.elementId ?? ""}`;
   }

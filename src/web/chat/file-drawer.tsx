@@ -15,11 +15,10 @@ import type { PromptReference } from "../../protocol/ws-ui.ts";
 import { hoveredCodeLink } from "../code-links.ts";
 import { activeWalkthrough } from "../code-walkthrough.ts";
 import { FileView, formatBytes } from "../components/file-view.tsx";
-import type { LineRange } from "../components/source-view.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { fileChanges } from "../file-changes.ts";
-import { type FileMark, resolveLinkFromFile, targetRange } from "../file-links.ts";
+import { type CodeRange, type FileMark, resolveLinkFromFile, targetRange } from "../file-links.ts";
 import {
   type FileTarget,
   FileViewerContext,
@@ -29,7 +28,7 @@ import {
   fetchSessionFile,
   type OpenFileOptions,
 } from "../file-viewer-context.tsx";
-import { lineQuote, selectedLineRange } from "../line-quote.ts";
+import { lineQuote, selectedCodeRange } from "../line-quote.ts";
 import { browserPreferences, createStoredValue, useStoredValue } from "../stored-value.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
@@ -67,7 +66,13 @@ const PILL_HALF_WIDTH = 48;
 /** Pill center when the reader selected without releasing over the body (keyboard or `Q`). */
 const PILL_DEFAULT_X = 140;
 
-function selectionLabel({ startLine, endLine }: LineRange): string {
+/** `L12`, `L12–14`, or with columns `L12:5–20` and `L12:5–14:3`. */
+function selectionLabel({ startLine, endLine, startColumn, endColumn }: CodeRange): string {
+  if (startColumn !== undefined && endColumn !== undefined) {
+    return startLine === endLine
+      ? `L${startLine}:${startColumn}–${endColumn}`
+      : `L${startLine}:${startColumn}–${endLine}:${endColumn}`;
+  }
   return startLine === endLine ? `L${startLine}` : `L${startLine}–${endLine}`;
 }
 
@@ -105,7 +110,7 @@ export const FileDrawer = memo(function FileDrawer({
   const [dragWidth, setDragWidth] = useState<number | null>(null);
   const width = dragWidth ?? storedWidth;
   const draggingRef = useRef(false);
-  const [selection, setSelection] = useState<LineRange | null>(null);
+  const [selection, setSelection] = useState<CodeRange | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   /** Where the reader last released the pointer in the body, in px from its left edge. */
   const [releaseX, setReleaseX] = useState<number | null>(null);
@@ -194,8 +199,8 @@ export const FileDrawer = memo(function FileDrawer({
     setSelection(null);
   }, [onQuote, view, sourceLines, selection, target.sessionId]);
 
-  // On release, text selected in the source view snaps to the whole lines it touches, since
-  // whole lines are what Quote sends. A plain click in the code clears the selection.
+  // On release, text selected in the source view becomes the lines or exact characters Quote
+  // sends, kept as a tint in place of the browser's selection. A plain click clears it.
   const snapTextSelection = (ev: React.PointerEvent) => {
     if (!canQuote || (ev.target instanceof Element && ev.target.closest(".quote-pill"))) return;
     const body = bodyRef.current;
@@ -212,10 +217,10 @@ export const FileDrawer = memo(function FileDrawer({
     }
     const range = sel.getRangeAt(0);
     if (!body?.contains(range.commonAncestorContainer)) return;
-    const lines = selectedLineRange(range);
-    if (!lines) return;
+    const picked = selectedCodeRange(range);
+    if (!picked) return;
     sel.removeAllRanges();
-    setSelection(lines);
+    setSelection(picked);
   };
 
   // Measure where the Quote pill goes: above the first selected line, or below the last one

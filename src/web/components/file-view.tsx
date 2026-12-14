@@ -18,8 +18,8 @@ export interface FileViewProps {
   /** Preview or source for kinds that have both (`markdown`, `patch`, `html`). */
   mode?: "preview" | "source";
   onOpenFile?: (target: FileTarget) => void;
-  /** Selected lines in the source view, and the handler that makes line numbers selectable. */
-  selection?: LineRange | null;
+  /** Selected lines or characters in the source view, and the handler that makes line numbers selectable. */
+  selection?: CodeRange | null;
   onSelectLines?: (range: LineRange) => void;
   /** Each new value scrolls to the highlighted lines again and flashes them. */
   revealKey?: unknown;

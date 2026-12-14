@@ -173,6 +173,34 @@ describe("quoted file lines", () => {
         "[Quoted line 7 of /repo/src/a.ts]\n```\nconst a = 1;\n```\n\nWhy?",
     );
   });
+
+  it("names the columns of characters quoted from part of a line", () => {
+    const refs: PromptReference[] = [
+      {
+        kind: "lines",
+        path: "/a.ts",
+        startLine: 7,
+        endLine: 7,
+        startColumn: 7,
+        endColumn: 11,
+        text: "a = 1",
+      },
+      {
+        kind: "lines",
+        path: "/a.ts",
+        startLine: 2,
+        endLine: 3,
+        startColumn: 5,
+        endColumn: 2,
+        text: "x\ny;",
+      },
+    ];
+    assert.equal(
+      formatPromptWithReferences("", refs, new Map()),
+      "[Quoted line 7, columns 7-11 of /a.ts]\n```\na = 1\n```\n\n" +
+        "[Quoted line 2 column 5 to line 3 column 2 of /a.ts]\n```\nx\ny;\n```",
+    );
+  });
 });
 
 describe("formatGuestUserPrompt", () => {

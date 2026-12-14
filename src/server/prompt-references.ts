@@ -79,12 +79,17 @@ function formatQuoteReference(ref: Extract<PromptReference, { kind: "quote" }>):
   return `[Quoted from ${ref.author ?? SOURCE_LABELS[ref.source]}]\n${quoted}`;
 }
 
-/** Lines quoted from a file, fenced with more backticks than any run inside the text. */
+/** Lines or characters quoted from a file, fenced with more backticks than any run inside the text. */
 export function formatLinesReference(ref: Extract<PromptReference, { kind: "lines" }>): string {
-  const range =
-    ref.startLine === ref.endLine
-      ? `line ${ref.startLine}`
-      : `lines ${ref.startLine}-${ref.endLine}`;
+  const { startLine, endLine, startColumn, endColumn } = ref;
+  const columns = startColumn !== undefined && endColumn !== undefined;
+  const range = !columns
+    ? startLine === endLine
+      ? `line ${startLine}`
+      : `lines ${startLine}-${endLine}`
+    : startLine === endLine
+      ? `line ${startLine}, columns ${startColumn}-${endColumn}`
+      : `line ${startLine} column ${startColumn} to line ${endLine} column ${endColumn}`;
   const longestRun = Math.max(0, ...(ref.text.match(/`+/g) ?? []).map((run) => run.length));
   const fence = "`".repeat(Math.max(3, longestRun + 1));
   return `[Quoted ${range} of ${ref.path}]\n${fence}\n${ref.text}\n${fence}`;

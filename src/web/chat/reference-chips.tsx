@@ -16,12 +16,19 @@ export interface ReferenceChipsProps {
   inBubble?: boolean;
 }
 
-/** `server.ts:42-57`, or `server.ts:42` for one line. */
+/**
+ * `server.ts:42-57`, or `server.ts:42` for one line; with columns `server.ts:42:5-20`, or
+ * `server.ts:42:5-44:3` across lines.
+ */
 function linesLabel(ref: Extract<PromptReference, { kind: "lines" }>): string {
   const name = ref.path.slice(ref.path.lastIndexOf("/") + 1);
-  return ref.startLine === ref.endLine
-    ? `${name}:${ref.startLine}`
-    : `${name}:${ref.startLine}-${ref.endLine}`;
+  const { startLine, endLine, startColumn, endColumn } = ref;
+  if (startColumn !== undefined && endColumn !== undefined) {
+    return startLine === endLine
+      ? `${name}:${startLine}:${startColumn}-${endColumn}`
+      : `${name}:${startLine}:${startColumn}-${endLine}:${endColumn}`;
+  }
+  return startLine === endLine ? `${name}:${startLine}` : `${name}:${startLine}-${endLine}`;
 }
 
 const chipIcons = { quote: "quote", lines: "fileCode", diagram: "shapes" } as const;
@@ -41,7 +48,12 @@ function chipLabel(ref: PromptReference): string {
 }
 
 function chipTitle(ref: PromptReference): string {
-  if (ref.kind === "lines") return `${ref.path}#L${ref.startLine}-L${ref.endLine}`;
+  if (ref.kind === "lines") {
+    const { startLine, endLine, startColumn, endColumn } = ref;
+    return startColumn !== undefined && endColumn !== undefined
+      ? `${ref.path}#L${startLine}C${startColumn}-L${endLine}C${endColumn}`
+      : `${ref.path}#L${startLine}-L${endLine}`;
+  }
   if (ref.kind === "diagram") {
     return `diagram:${ref.diagramId}${ref.elementId === undefined ? "" : `#${ref.elementId}`}`;
   }

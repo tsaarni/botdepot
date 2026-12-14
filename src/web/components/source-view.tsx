@@ -15,6 +15,7 @@ import {
 } from "react";
 import type { HighlightedLine, HighlightToken } from "../../protocol/rest-api.ts";
 import { columnRange, paintCodeMarks } from "../code-mark-highlights.ts";
+import { paintCodeTint } from "../code-tints.ts";
 import { type CodeRange, type FileMark, sameCodeRange } from "../file-links.ts";
 import { fontSize, lineHeight, space, theme } from "../style/theme.stylex.ts";
 import { CodeMarkBadge, markColorVars } from "./code-mark-badge.tsx";
@@ -65,8 +66,8 @@ export interface SourceViewProps {
   showLineNumbers?: boolean;
   /** Wrap long lines at the view's edge instead of scrolling sideways. */
   wrap?: boolean;
-  /** Lines the reader selected, shown with a selection tint. */
-  selection?: LineRange | null;
+  /** Lines or characters the reader selected, shown with a selection tint. */
+  selection?: CodeRange | null;
   /** Called when the reader clicks, shift-clicks, or drags over line numbers. */
   onSelectLines?: (range: LineRange) => void;
   /** Each new value scrolls to the highlighted lines again and flashes them. */
@@ -162,6 +163,22 @@ export const SourceView = memo(function SourceView({
     return cleanup;
   }, [marks, lines, pointRange, activeRanges]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: new lines replace the text the tint covers
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root || !selection) return;
+    return paintCodeTint(root, [selection], "selection");
+  }, [selection, lines]);
+
+  // An opened place with columns that no mark draws, such as a quote reopened from its chip.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: new lines replace the text the tint covers
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const loose = activeRanges?.filter((r) => !marks?.some((m) => sameCodeRange(m, r)));
+    if (!root || !loose?.length) return;
+    return paintCodeTint(root, loose, "place");
+  }, [activeRanges, marks, lines]);
+
   useEffect(() => {
     if (!autoScrollToHighlight || highlightStart === undefined || lines.length === 0) return;
     firstHighlightRef.current?.scrollIntoView({ block: "center" });
@@ -229,6 +246,8 @@ export const SourceView = memo(function SourceView({
                 line.lineNumber <= hiEnd;
               const isFirstHighlight = isHighlighted && line.lineNumber === highlightStart;
               const isSelected = inRange(line.lineNumber, selection);
+              // Characters are tinted by a highlight; only whole selected lines tint the row.
+              const isRowSelected = isSelected && selection?.startColumn === undefined;
               const isHovered = inRange(line.lineNumber, pointRange);
               const starting = marks?.filter((m) => m.startLine === line.lineNumber) ?? [];
               // The bar segment drawn on this row: an active mark's bar wins over others.
@@ -254,7 +273,7 @@ export const SourceView = memo(function SourceView({
                     !showLineNumbers && styles.rowNoGutter,
                     isHighlighted && styles.rowHighlighted,
                     isHovered && styles.rowHovered,
-                    isSelected && styles.rowSelected,
+                    isRowSelected && styles.rowSelected,
                   )}
                 >
                   {marks && (

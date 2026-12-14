@@ -26,6 +26,35 @@ describe("lineQuote", () => {
     assert.equal(lineQuote("/r/a.ts", shown("a"), { startLine: 5, endLine: 6 }), null);
   });
 
+  it("cuts the first and last line at the columns of a character range", () => {
+    const lines = shown("const a = 1;", "let b = 2;");
+    assert.deepEqual(
+      lineQuote("/r/a.ts", lines, { startLine: 1, endLine: 1, startColumn: 7, endColumn: 11 }),
+      {
+        kind: "lines",
+        path: "/r/a.ts",
+        startLine: 1,
+        endLine: 1,
+        startColumn: 7,
+        endColumn: 11,
+        text: "a = 1",
+      },
+    );
+    assert.equal(
+      lineQuote("/r/a.ts", lines, { startLine: 1, endLine: 2, startColumn: 11, endColumn: 5 })
+        ?.text,
+      "1;\nlet b",
+    );
+    // A range clamped to the shown lines quotes them whole.
+    const clamped = lineQuote("/r/a.ts", lines, {
+      startLine: 1,
+      endLine: 9,
+      startColumn: 3,
+      endColumn: 2,
+    });
+    assert.equal(clamped?.startColumn, undefined);
+  });
+
   it("truncates long quotes", () => {
     const ref = lineQuote("/r/a.ts", shown("x".repeat(5000)), { startLine: 1, endLine: 1 });
     assert.ok(ref?.text.endsWith("… (truncated)"));

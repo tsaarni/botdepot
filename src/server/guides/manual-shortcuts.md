@@ -16,7 +16,7 @@ Shortcuts adapt to the browser platform: `⌘` on macOS, `Ctrl` on Linux and Win
 | Browser Back / Forward | Navigate between previously visited sessions, the Start screen, and Settings |
 | Mouse back / forward buttons over the file viewer | Move through the places opened in the viewer |
 | `Esc` | Close the Sessions drawer, File viewer, or popovers (in the File viewer, clear a line selection first); with none of those open and focus outside text fields, stop the running turn |
-| `Q` | Quote the lines selected in the [File viewer](#ui:file-viewer) into the prompt, outside text fields |
+| `Q` | Quote the lines or characters selected in the [File viewer](#ui:file-viewer) into the prompt, outside text fields |
 | `↑` / `↓`, `Home` / `End` | Move between items in an open menu, such as `⋯` or **More**; a menu starts on its first item, and `Tab` closes it |
 | Any printable key (except Space) | Focus the [Composer](#ui:composer) directly when not in a text field or overlay (`Space` still scrolls the timeline) |
 | `⌘V` / `Ctrl+V` | Paste text or attachments into the [Composer](#ui:composer) from anywhere on the page outside text fields |
