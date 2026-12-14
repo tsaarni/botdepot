@@ -52,6 +52,8 @@ Shortcuts adapt to the browser platform: `⌘` on macOS, `Ctrl` on Linux and Win
 | Scroll, with focus on the page | `Home` / `End`, arrows, `Space` / `Shift+Space`, `PageUp` / `PageDown` | Same, with `fn` for `Home` / `End` / `PageUp` / `PageDown` |
 | Previous / next prompt, with focus on the page | `Alt+↑` / `Alt+↓` | `⌥↑` / `⌥↓` |
 | Back to the composer | Type any character | Type any character |
+| Previous / next step of a code walkthrough, outside the composer | `←` / `→` | `←` / `→` |
+| End a code walkthrough | `Esc` | `Esc` |
 
 ## Readline Line Editing (in text fields)
 

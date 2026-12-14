@@ -16,6 +16,10 @@ describe("stepPlace", () => {
       [1, 3],
     );
     assert.deepEqual(place?.range, { startLine: 6, endLine: 6, startColumn: 3, endColumn: 8 });
+    assert.equal(
+      stepPlace(["src/b.ts#L9"], numberCodeLinks('[b](src/b.ts#L9 "bug")'))?.kind,
+      "bug",
+    );
   });
 
   it("shows nothing for a step without file links", () => {

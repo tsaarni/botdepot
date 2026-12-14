@@ -1,12 +1,22 @@
 /** A reply's `<Steps>` walkthrough that drives the file viewer, and the place each step shows. */
+import type { ReactNode } from "react";
 import type { CodeMark } from "./code-links.ts";
-import { type CodeRange, type FileTarget, parseFileLinkHref, targetRange } from "./file-links.ts";
+import {
+  type CodeRange,
+  type FileTarget,
+  type MarkKind,
+  parseFileLinkHref,
+  sameCodeRange,
+  targetRange,
+} from "./file-links.ts";
 
 /** Where the file viewer goes for a step: the place of its link, with the reply's marks in that file. */
 export interface StepPlace {
   target: FileTarget;
   /** The link's lines or characters; unset for a link to a whole file. */
   range?: CodeRange;
+  /** The kind of the link's mark, if it has one. */
+  kind?: MarkKind;
 }
 
 /**
@@ -20,9 +30,11 @@ export function stepPlace(hrefs: readonly string[], marks: readonly CodeMark[]):
   const fileMarks = marks
     .filter((m) => m.path === target.path)
     .map(({ path: _path, ...mark }) => mark);
+  const kind = range && fileMarks.find((m) => sameCodeRange(m, range))?.kind;
   return {
     target: fileMarks.length ? { ...target, marks: fileMarks } : target,
     ...(range ? { range } : {}),
+    ...(kind ? { kind } : {}),
   };
 }
 
@@ -33,6 +45,8 @@ export interface CodeWalkthrough {
   /** 0-based. */
   step: number;
   count: number;
+  /** The step's text, as the reply renders it. */
+  content: ReactNode;
   /** The place the step shows; unset when the step links to no file. */
   place?: StepPlace;
   /** Go to step `step`, or end the walkthrough with `undefined`. */

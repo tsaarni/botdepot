@@ -45,6 +45,7 @@ import {
   when,
 } from "../style/theme.stylex.ts";
 import { QuotePill } from "./quote-pill.tsx";
+import { WalkthroughCard } from "./walkthrough-card.tsx";
 
 export interface FileDrawerProps {
   sessionId: string;
@@ -88,10 +89,16 @@ export const FileDrawer = memo(function FileDrawer({
   onQuote,
 }: FileDrawerProps) {
   const [view, setView] = useState<FileViewResponse | null>(null);
+  // The file `view` shows; until a newly opened file loads, the old one stays without marks.
+  const [viewFile, setViewFile] = useState<string | null>(null);
+  const file = target.artifactId ?? target.path;
+  const viewIsCurrent = viewFile === file;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
-  const [mode, setMode] = useState<"preview" | "source">("preview");
+  const [mode, setMode] = useState<"preview" | "source">(
+    target.startLine !== undefined ? "source" : "preview",
+  );
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const storedWidth = useStoredValue(drawerWidth);
@@ -103,8 +110,14 @@ export const FileDrawer = memo(function FileDrawer({
   /** Where the reader last released the pointer in the body, in px from its left edge. */
   const [releaseX, setReleaseX] = useState<number | null>(null);
   const [pillTop, setPillTop] = useState<number | null>(null);
-  /** The place the shown view was loaded for, so a reload of it keeps the selection and mode. */
-  const loadedPlaceRef = useRef<string | null>(null);
+  // A new place clears the selection and picks the mode; a reload of the same place keeps them.
+  const place = `${file}#${target.startLine ?? ""}`;
+  const [shownPlace, setShownPlace] = useState(place);
+  if (shownPlace !== place) {
+    setShownPlace(place);
+    setSelection(null);
+    setMode(target.startLine !== undefined ? "source" : "preview");
+  }
 
   useEffect(() => {
     if (reloadTick < 0) return;
@@ -114,17 +127,12 @@ export const FileDrawer = memo(function FileDrawer({
     const load = target.artifactId
       ? fetchArtifactView(sessionId, target.artifactId, ctrl.signal)
       : fetchSessionFile(sessionId, target.path, undefined, ctrl.signal);
-    const place = `${target.artifactId ?? target.path}#${target.startLine ?? ""}`;
     load
       .then((res) => {
         if (!ctrl.signal.aborted) {
           setView(res);
+          setViewFile(file);
           setLoading(false);
-          if (loadedPlaceRef.current !== place) {
-            loadedPlaceRef.current = place;
-            setSelection(null);
-            setMode(target.startLine !== undefined ? "source" : "preview");
-          }
         }
       })
       .catch((err) => {
@@ -135,7 +143,7 @@ export const FileDrawer = memo(function FileDrawer({
         }
       });
     return () => ctrl.abort();
-  }, [sessionId, target.path, target.artifactId, target.startLine, reloadTick]);
+  }, [sessionId, file, target.path, target.artifactId, reloadTick]);
 
   const sourceLines =
     view?.kind === "code" ||
@@ -403,33 +411,6 @@ export const FileDrawer = memo(function FileDrawer({
         </div>
 
         <div {...stylex.props(styles.actions)}>
-          {walkthrough && (
-            <fieldset aria-label="Walkthrough" {...stylex.props(styles.stepper)}>
-              <Button
-                variant="icon"
-                size="small"
-                onClick={() => walkthrough.go(walkthrough.step - 1)}
-                disabled={walkthrough.step === 0}
-                title="Previous step"
-                aria-label="Previous step"
-              >
-                <AppIcon name="previous" size={14} />
-              </Button>
-              <span {...stylex.props(styles.stepCount)}>
-                {walkthrough.step + 1}/{walkthrough.count}
-              </span>
-              <Button
-                variant="icon"
-                size="small"
-                onClick={() => walkthrough.go(walkthrough.step + 1)}
-                disabled={walkthrough.step === walkthrough.count - 1}
-                title="Next step"
-                aria-label="Next step"
-              >
-                <AppIcon name="next" size={14} />
-              </Button>
-            </fieldset>
-          )}
           {(view?.kind === "markdown" || view?.kind === "html" || view?.kind === "patch") && (
             <div {...stylex.props(styles.segmented)}>
               <button
@@ -508,17 +489,18 @@ export const FileDrawer = memo(function FileDrawer({
           <FileViewerContext value={viewerContext}>
             <FileView
               view={view}
-              highlightStart={showHighlight ? target.startLine : undefined}
-              highlightEnd={showHighlight ? target.endLine : undefined}
+              highlightStart={showHighlight && viewIsCurrent ? target.startLine : undefined}
+              highlightEnd={showHighlight && viewIsCurrent ? target.endLine : undefined}
               mode={mode}
               onOpenFile={openFromView}
               selection={canQuote ? selection : null}
               onSelectLines={canQuote ? setSelection : undefined}
               revealKey={target}
-              marks={target.marks}
-              hoverRange={hoverRange}
+              // An empty list keeps the mark column, so the code does not shift while the file loads.
+              marks={viewIsCurrent || !target.marks ? target.marks : []}
+              hoverRange={viewIsCurrent ? hoverRange : null}
               onOpenMark={openMark}
-              activeRanges={activeRanges}
+              activeRanges={viewIsCurrent ? activeRanges : undefined}
               fadeInactive={stepFocus}
             />
           </FileViewerContext>
@@ -532,6 +514,7 @@ export const FileDrawer = memo(function FileDrawer({
           />
         )}
       </div>
+      {walkthrough && <WalkthroughCard walkthrough={walkthrough} />}
     </aside>
   );
 });
@@ -628,22 +611,6 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space.xs,
     flexShrink: 0,
-  },
-  stepper: {
-    display: "inline-flex",
-    alignItems: "center",
-    marginBlock: 0,
-    marginInline: 0,
-    paddingBlock: 0,
-    paddingInline: 0,
-    borderWidth: 0,
-  },
-  stepCount: {
-    minWidth: 28,
-    color: theme.textMuted,
-    fontSize: fontSize.xs,
-    textAlign: "center",
-    fontVariantNumeric: "tabular-nums",
   },
   segmented: {
     display: "inline-flex",

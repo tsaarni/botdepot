@@ -3,28 +3,20 @@ import * as stylex from "@stylexjs/stylex";
 import {
   Children,
   isValidElement,
-  type KeyboardEvent,
+  type MouseEvent,
   type ReactNode,
   useContext,
   useEffect,
   useId,
-  useState,
+  useSyncExternalStore,
 } from "react";
 import { CodeMarksContext } from "../code-links.ts";
 import { activeWalkthrough, stepPlace } from "../code-walkthrough.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
-import { useFileViewer } from "../file-viewer-context.tsx";
+import { parseFileLinkHref, useFileViewer } from "../file-viewer-context.tsx";
 import { styled } from "../style/styled.ts";
-import {
-  fontSize,
-  fontWeight,
-  lineHeight,
-  radius,
-  space,
-  theme,
-  when,
-} from "../style/theme.stylex.ts";
+import { duration, radius, space, theme } from "../style/theme.stylex.ts";
 
 type ElementProps = { href?: unknown; children?: ReactNode };
 
@@ -52,172 +44,99 @@ function listItems(node: ReactNode): ReactNode[] {
 }
 
 /**
- * A card showing one item of the numbered list inside at a time, like a diagram's steps. Stepping
- * opens the file viewer at the step's link with its mark filled and the others faded, without
- * adding back or forward entries. The card keeps the height of its longest step.
+ * The numbered list inside, read as a walkthrough: "Step through", or a click on a step's link,
+ * opens the file viewer at that step's link with its mark filled and the step's text in a card
+ * over the code. The current item is highlighted. Steps do not add back or forward entries.
  */
 export function CodeSteps({ children }: { children?: ReactNode }) {
   const owner = useId();
   const viewer = useFileViewer();
   const marks = useContext(CodeMarksContext);
   const steps = listItems(children);
-  // The step on screen; until the reader starts, the first one, and the viewer is left alone.
-  const [active, setActive] = useState<number | undefined>(undefined);
-  const shown = active ?? 0;
+  const walkthrough = useSyncExternalStore(activeWalkthrough.subscribe, activeWalkthrough.get);
+  const active = walkthrough?.owner === owner ? walkthrough.step : undefined;
 
   // The viewer stops following a walkthrough that leaves the page.
   useEffect(() => () => activeWalkthrough.end(owner), [owner]);
 
   const go = (step: number | undefined) => {
     if (step === undefined || !steps.length) {
-      setActive(undefined);
       activeWalkthrough.end(owner);
       return;
     }
     const next = Math.max(0, Math.min(steps.length - 1, step));
-    setActive(next);
-    const place = stepPlace(linkHrefs(steps[next]), marks) ?? undefined;
+    // Going to the step already shown, as past either end, leaves the viewer as it is.
+    const shown = activeWalkthrough.get();
+    if (shown?.owner === owner && shown.step === next) return;
+    const content = steps[next];
+    const place = stepPlace(linkHrefs(content), marks) ?? undefined;
     if (place && viewer) viewer.openFile(place.target, { history: false });
     activeWalkthrough.set({
       owner,
       step: next,
       count: steps.length,
+      content,
       ...(place ? { place } : {}),
       go,
     });
   };
 
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "Escape" && active !== undefined) go(undefined);
-    else if (event.key === "ArrowRight") go(active === undefined ? 0 : active + 1);
-    else if (event.key === "ArrowLeft" && active !== undefined) go(active - 1);
-    else return;
+  // A click on a step's file link starts or moves the walkthrough there instead of only opening it.
+  const onStepClick = (event: MouseEvent, i: number) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+    if (!link || !parseFileLinkHref(link.getAttribute("href") ?? undefined)) return;
     event.preventDefault();
+    event.stopPropagation();
+    go(i);
   };
 
   if (!steps.length) return <>{children}</>;
 
   return (
-    <section aria-label="Walkthrough" onKeyDown={onKeyDown} {...styled("code-steps", styles.card)}>
-      <header {...stylex.props(styles.header)}>
-        <span {...stylex.props(styles.title)}>
-          <AppIcon name="walkthrough" size={14} />
-          Walkthrough
-        </span>
-        <span {...stylex.props(styles.controls)}>
-          <Button
-            variant="icon"
-            size="small"
-            aria-label="Previous step"
-            title="Previous step (←)"
-            disabled={!active}
-            onClick={() => go(shown - 1)}
-          >
-            <AppIcon name="previous" size={14} />
-          </Button>
-          <span {...stylex.props(styles.count)}>
-            {active === undefined
-              ? `${steps.length} steps`
-              : `Step ${active + 1} of ${steps.length}`}
-          </span>
-          <Button
-            variant="icon"
-            size="small"
-            aria-label={active === undefined ? "Start walkthrough" : "Next step"}
-            title={active === undefined ? "Start walkthrough (→)" : "Next step (→)"}
-            disabled={active === steps.length - 1}
-            onClick={() => go(active === undefined ? 0 : active + 1)}
-          >
-            <AppIcon name="next" size={14} />
-          </Button>
-          <Button
-            variant="icon"
-            size="small"
-            aria-label="End walkthrough"
-            title="End walkthrough (Esc)"
-            disabled={active === undefined}
-            onClick={() => go(undefined)}
-          >
-            <AppIcon name="close" size={14} />
-          </Button>
-        </span>
-      </header>
-      <ol aria-live="polite" {...stylex.props(styles.steps)}>
+    <div {...styled("code-steps", styles.steps)}>
+      <ol {...stylex.props(styles.list)}>
         {steps.map((content, i) => (
           <li
             // biome-ignore lint/suspicious/noArrayIndexKey: Steps are positional.
             key={i}
-            {...stylex.props(styles.step, i !== shown && styles.stepHidden)}
+            aria-current={active === i ? "step" : undefined}
+            onClickCapture={(event) => onStepClick(event, i)}
+            {...stylex.props(styles.step, active === i && styles.stepActive)}
           >
             {content}
           </li>
         ))}
       </ol>
-    </section>
+      <Button size="small" variant="ghost" onClick={() => go(active === undefined ? 0 : undefined)}>
+        <AppIcon name="walkthrough" size={14} />
+        {active === undefined ? "Step through" : "End walkthrough"}
+      </Button>
+    </div>
   );
 }
 
 const styles = stylex.create({
   // Sits in the reply's text column, like a paragraph.
-  card: {
+  steps: {
     gridColumn: "text-start / text-end",
     minWidth: 0,
-    marginBlock: space.md,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: theme.border,
-    borderInlineStartWidth: 3,
-    borderInlineStartColor: theme.accent,
-    borderRadius: radius.lg,
-    backgroundColor: theme.surface,
-    overflow: "hidden",
+    marginBottom: space.md,
   },
-  header: {
-    display: "flex",
-    alignItems: "center",
-    gap: space.sm,
-    minHeight: 36,
-    paddingInlineStart: space.md,
-    paddingInlineEnd: space.xs,
-    fontSize: fontSize.xs,
-    lineHeight: lineHeight.tight,
-  },
-  title: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: space.xs,
-    color: theme.textMuted,
-    fontWeight: fontWeight.medium,
-    textTransform: "uppercase",
-    letterSpacing: "0.06em",
-  },
-  controls: {
-    display: { default: "inline-flex", [when.print]: "none" },
-    alignItems: "center",
-    marginInlineStart: "auto",
-  },
-  count: {
-    minWidth: 76,
-    color: theme.textMuted,
-    textAlign: "center",
-    fontVariantNumeric: "tabular-nums",
-  },
-  // Every step sits in one grid cell, so the card is as tall as the longest and never jumps.
-  steps: {
-    display: { default: "grid", [when.print]: "block" },
+  list: {
     marginBlock: 0,
-    paddingTop: 0,
-    paddingBottom: space.md,
-    paddingInlineStart: { default: space.md, [when.print]: space.xl },
-    paddingInlineEnd: space.md,
-    listStyleType: { default: "none", [when.print]: "decimal" },
-    color: theme.text,
+    paddingInlineStart: space.lg,
   },
+  // The highlight spreads past the text with a shadow, so the list keeps its layout.
   step: {
-    gridArea: "1 / 1",
-    minWidth: 0,
+    borderRadius: radius.sm,
+    transitionProperty: "background-color, box-shadow",
+    transitionDuration: duration.fast,
+    transitionTimingFunction: "ease-out",
   },
-  stepHidden: {
-    visibility: { default: "hidden", [when.print]: "visible" },
+  stepActive: {
+    backgroundColor: theme.accentSurface,
+    boxShadow: `0 0 0 ${space.xs} ${theme.accentSurface}`,
+    color: theme.text,
   },
 });

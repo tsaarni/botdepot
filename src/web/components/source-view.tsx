@@ -71,7 +71,7 @@ export interface SourceViewProps {
   onSelectLines?: (range: LineRange) => void;
   /** Each new value scrolls to the highlighted lines again and flashes them. */
   revealKey?: unknown;
-  /** Numbered places, shown in a column before the line numbers. */
+  /** Numbered places, shown in a column before the line numbers; an empty list keeps the column. */
   marks?: readonly FileMark[];
   /** The place the reader points at elsewhere, such as a hovered code link, shown with a soft tint. */
   hoverRange?: CodeRange | null;
@@ -257,7 +257,7 @@ export const SourceView = memo(function SourceView({
                     isSelected && styles.rowSelected,
                   )}
                 >
-                  {marks && marks.length > 0 && (
+                  {marks && (
                     <span
                       style={barMark ? markColorVars(barMark.kind) : undefined}
                       {...stylex.props(
