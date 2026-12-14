@@ -138,6 +138,60 @@ describe("groupTimelineIntoTurns", () => {
     assert.equal(settledTool[0]?.finalMessage, undefined);
   });
 
+  it("keeps a notice in turn order unless it closes a settled turn", () => {
+    const tool = (id: string, ts: number): TimelineItem => ({
+      kind: "tool_call",
+      id: `tool:${id}`,
+      toolCall: { toolCallId: id, title: "ls", kind: "execute", status: "completed" },
+      timestamp: ts,
+    });
+    const notice = (id: string, ts: number): TimelineItem => ({
+      kind: "notice",
+      id,
+      severity: "info",
+      message: "Compacted.",
+      timestamp: ts,
+    });
+    const items: TimelineItem[] = [
+      { kind: "user_message", id: "u1", text: "go", timestamp: 1000 },
+      tool("a", 1100),
+      notice("n1", 1200),
+      tool("b", 1300),
+    ];
+
+    // The running turn keeps the notice among its steps, above the live status.
+    const running = groupTimelineIntoTurns(items, true, "s1")[0];
+    assert.deepEqual(
+      running?.steps.map((s) => s.id),
+      ["tool:a", "n1", "tool:b"],
+    );
+    assert.deepEqual(running?.notices, []);
+    assert.deepEqual(
+      segmentSteps(running?.steps ?? [], []).map((s) => s.id),
+      ["tools-tool:a", "n1", "tools-tool:b"],
+    );
+
+    // Settled, a notice before the reply stays a step and one after it follows the reply.
+    const settled = groupTimelineIntoTurns(
+      [
+        ...items,
+        { kind: "agent_message", id: "m1", text: "Done.", timestamp: 1400, completedAt: 1500 },
+        notice("n2", 1600),
+      ],
+      false,
+      "s1",
+    )[0];
+    assert.equal(settled?.finalMessage?.id, "m1");
+    assert.deepEqual(
+      settled?.steps.map((s) => s.id),
+      ["tool:a", "n1", "tool:b"],
+    );
+    assert.deepEqual(
+      settled?.notices.map((n) => n.id),
+      ["n2"],
+    );
+  });
+
   it("keeps the reply of an ended turn and puts later work the agent did on its own in a background turn", () => {
     const tool = (id: string, ts: number): TimelineItem => ({
       kind: "tool_call",

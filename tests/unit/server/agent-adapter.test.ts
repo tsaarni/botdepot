@@ -700,6 +700,8 @@ describe("connectAcpAgent with Claude Code", () => {
     // A late update of an earlier tool call and a compaction notice open no background work.
     await later({ sessionUpdate: "tool_call_update", toolCallId: "bash-1", status: "completed" });
     await later({ sessionUpdate: "compaction_update", compactionId: "c1", status: "completed" });
+    // Claude Code may repeat a compaction's end to add metadata; it is still one notice.
+    await later({ sessionUpdate: "compaction_update", compactionId: "c1", status: "completed" });
     await later({
       sessionUpdate: "agent_message_chunk",
       content: { type: "text", text: "REPORT" },

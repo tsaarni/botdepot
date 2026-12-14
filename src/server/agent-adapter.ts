@@ -333,6 +333,8 @@ export async function connectAcpAgent(
   /** A session being reopened with `session/load`; its history replay is dropped. */
   let replayingSessionId: string | undefined;
   const cursors = new CursorTracker();
+  /** Compactions that already reported their end; Claude Code may repeat it to add metadata. */
+  const endedCompactions = new Set<string>();
   const turns: TurnTracker = { inFlightPrompts: 0, background: false };
   /** Set once `initialize` has answered; no session updates arrive before that. */
   let hooks: AgentHooks = {};
@@ -368,6 +370,14 @@ export async function connectAcpAgent(
       const point = cursors.update(sessionId, update);
       if (point) callbacks.onEvent({ type: "rewind_point", point });
       return;
+    }
+    if (
+      update.sessionUpdate === "compaction_update" &&
+      ["completed", "failed", "cancelled"].includes(update.status)
+    ) {
+      const key = `${sessionId}\0${update.compactionId}`;
+      if (endedCompactions.has(key)) return;
+      endedCompactions.add(key);
     }
     if (update.sessionUpdate === "session_info_update" && update.title) {
       const sent = instructedPrompts.get(sessionId);

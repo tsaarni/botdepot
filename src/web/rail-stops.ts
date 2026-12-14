@@ -1,4 +1,5 @@
 /** Pure model of the turn rail: one stop per turn with its label and mark, and the rail's geometry. */
+import type { TimelineItem } from "../protocol/ws-ui.ts";
 import type { Turn } from "./turns.ts";
 
 /** What a stop's dot shows besides an ordinary turn, in order of priority. */
@@ -19,7 +20,8 @@ export const RAIL_MAX_HEIGHT_PX = 480;
 
 function markOf(turn: Turn): RailMark | undefined {
   if (turn.isActive) return "running";
-  if (turn.stats.failedToolCount > 0 || turn.notices.some((n) => n.severity === "error")) {
+  const isError = (item: TimelineItem) => item.kind === "notice" && item.severity === "error";
+  if (turn.stats.failedToolCount > 0 || turn.notices.some(isError) || turn.steps.some(isError)) {
     return "error";
   }
   const edits = turn.steps.some(

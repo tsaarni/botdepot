@@ -53,6 +53,7 @@ import {
   turnDurationMs,
 } from "../turns.ts";
 import { MessageMeta, messageMetaHost } from "./message-meta.tsx";
+import { Notice } from "./notice.tsx";
 import { ReferenceChips } from "./reference-chips.tsx";
 import { TurnRail } from "./turn-rail.tsx";
 import { TurnSteps } from "./turn-steps.tsx";
@@ -599,12 +600,6 @@ export const Timeline = memo(function Timeline({
     </div>
   );
 });
-
-const noticeIcons: Record<"info" | "warning" | "error", AppIconName> = {
-  info: "note",
-  warning: "warning",
-  error: "caution",
-};
 
 const steerMarks: Record<
   "pending" | "delivered" | "dropped",
@@ -1160,38 +1155,9 @@ const TurnView = memo(function TurnView({
           reply
         ))}
 
-      {turn.notices.map((notice) => {
-        const isError = notice.severity === "error";
-        return (
-          <div
-            key={notice.id}
-            data-severity={notice.severity}
-            {...styled("notice", isError ? styles.noticeError : styles.notice)}
-          >
-            <span
-              aria-hidden="true"
-              {...stylex.props(
-                styles.noticeIcon,
-                notice.severity === "warning" && styles.noticeIconWarning,
-              )}
-            >
-              <AppIcon name={noticeIcons[notice.severity]} />
-            </span>
-            <span {...stylex.props(styles.noticeText)}>
-              {notice.message}
-              {!isError && (
-                <time
-                  dateTime={new Date(notice.timestamp).toISOString()}
-                  {...stylex.props(styles.noticeTime)}
-                >
-                  {" · "}
-                  {clockTime(notice.timestamp)}
-                </time>
-              )}
-            </span>
-          </div>
-        );
-      })}
+      {turn.notices.map((notice) => (
+        <Notice key={notice.id} notice={notice} />
+      ))}
     </section>
   );
 });
@@ -1606,55 +1572,5 @@ const styles = stylex.create({
     fontWeight: fontWeight.medium,
     boxShadow: theme.shadowRaised,
     cursor: "pointer",
-  },
-  /** A status event: a quiet chip as wide as its text, so it never reads as content. */
-  notice: {
-    display: "flex",
-    alignItems: "flex-start",
-    alignSelf: "flex-start",
-    gap: space.xs,
-    maxWidth: `min(100%, ${sizes.textWidth})`,
-    paddingBlock: space.xs,
-    paddingInline: space.md,
-    borderRadius: radius.lg,
-    backgroundColor: theme.surfaceRaised,
-    color: theme.textMuted,
-    fontSize: fontSize.xs,
-    lineHeight: lineHeight.normal,
-  },
-  /** A failure keeps a box: it needs attention. */
-  noticeError: {
-    display: "flex",
-    alignItems: "flex-start",
-    gap: space.sm,
-    width: sizes.textWidth,
-    maxWidth: "100%",
-    paddingBlock: space.sm,
-    paddingInline: space.md,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: theme.errorBorder,
-    borderRadius: radius.md,
-    backgroundColor: theme.errorSurface,
-    color: theme.error,
-    fontSize: fontSize.sm,
-    lineHeight: lineHeight.normal,
-  },
-  noticeText: {
-    minWidth: 0,
-    whiteSpace: "pre-wrap",
-    overflowWrap: "anywhere",
-  },
-  noticeTime: {
-    whiteSpace: "nowrap",
-  },
-  /** Centers the icon on the first line of text. */
-  noticeIcon: {
-    display: "inline-flex",
-    flexShrink: 0,
-    paddingTop: space.xxs,
-  },
-  noticeIconWarning: {
-    color: theme.warning,
   },
 });

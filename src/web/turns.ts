@@ -14,6 +14,7 @@ export interface TurnStats {
 }
 
 type AgentMessageItem = Extract<TimelineItem, { kind: "agent_message" }>;
+type NoticeItem = Extract<TimelineItem, { kind: "notice" }>;
 
 export interface Turn {
   id: string;
@@ -24,12 +25,18 @@ export interface Turn {
   background?: true;
   /** Messages this session's agent sent to another session during the turn, also kept in `steps`. */
   sent: AgentMessageItem[];
-  /** Thoughts, tool calls, intermediate narration, and sent messages before the final reply, in order. */
+  /**
+   * Thoughts, tool calls, intermediate narration, sent messages, and notices before the final
+   * reply, in order.
+   */
   steps: TimelineItem[];
   /** The trailing assistant reply after the last tool call, shown prominently outside the fold. */
   finalMessage?: Extract<TimelineItem, { kind: "agent_message" }>;
-  /** Session or turn notices (info, warning, error), kept visible outside the fold. */
-  notices: Extract<TimelineItem, { kind: "notice" }>[];
+  /**
+   * Notices (info, warning, error) after everything else in a settled turn, shown after its reply.
+   * Earlier notices, and every notice of the active turn, stay in `steps`.
+   */
+  notices: NoticeItem[];
   isActive: boolean;
   stats: TurnStats;
 }
@@ -84,16 +91,18 @@ export type StepText = Extract<TimelineItem, { kind: "agent_thought" | "agent_me
 /** A thought or narration shown unfolded, followed by the tool calls the agent made after it. */
 export interface StepSegment {
   id: string;
-  /** Missing when tool calls come before any text in the turn, and on a `sent` segment. */
+  /** Missing when tool calls come before any text in the turn, and on a `sent` or `notice` segment. */
   lead?: StepText;
   /** A message the agent sent to another session; such a segment holds no tool calls. */
   sent?: AgentMessageItem;
+  /** A notice in the middle of the turn; such a segment holds no tool calls. */
+  notice?: NoticeItem;
   tools: ToolCallTimelineItem[];
 }
 
 /**
- * Split a turn's steps at each thought, narration, or sent message (one of `sent`), so the
- * timeline shows what the agent said, thought, or sent, and folds only the tool calls that
+ * Split a turn's steps at each thought, narration, sent message (one of `sent`), or notice, so
+ * the timeline shows what the agent said, thought, or sent, and folds only the tool calls that
  * followed it.
  */
 export function segmentSteps(
@@ -104,12 +113,14 @@ export function segmentSteps(
   for (const item of steps) {
     if (item.kind === "agent_message" && sent.includes(item)) {
       segments.push({ id: item.id, sent: item, tools: [] });
+    } else if (item.kind === "notice") {
+      segments.push({ id: item.id, notice: item, tools: [] });
     } else if (item.kind === "agent_thought" || item.kind === "agent_message") {
       if (!item.text.trim()) continue;
       segments.push({ id: item.id, lead: item, tools: [] });
     } else if (item.kind === "tool_call") {
       let current = segments[segments.length - 1];
-      if (!current || current.sent) {
+      if (!current || current.sent || current.notice) {
         current = { id: `tools-${item.id}`, tools: [] };
         segments.push(current);
       }
@@ -513,22 +524,19 @@ export function groupTimelineIntoTurns(
 
   return rawTurns.map((raw, idx) => {
     const isActive = idx === activeTurnIdx;
-    const notices = raw.rest.filter((item) => item.kind === "notice");
     const isSent = (item: TimelineItem) =>
       item.kind === "agent_message" && agentMessageRole(item, sessionId) === "sent";
     const sent = raw.rest.filter((item): item is AgentMessageItem => isSent(item));
     // A delivered message shows as its sent step, so its tool call would repeat it. Failed or
     // running calls stay, as does every call when no message was recorded.
-    const items = raw.rest.filter(
-      (item) =>
-        item.kind !== "notice" &&
-        !(
-          sent.length > 0 &&
-          item.kind === "tool_call" &&
-          item.toolCall.status === "completed" &&
-          isSendMessageCall(item.toolCall)
-        ),
-    );
+    const isShown = (item: TimelineItem) =>
+      !(
+        sent.length > 0 &&
+        item.kind === "tool_call" &&
+        item.toolCall.status === "completed" &&
+        isSendMessageCall(item.toolCall)
+      );
+    const items = raw.rest.filter((item) => item.kind !== "notice" && isShown(item));
     // Sent messages stay among the steps in order but never become the reply.
     const own = items.filter((item) => !isSent(item));
 
@@ -541,7 +549,16 @@ export function groupTimelineIntoTurns(
       const reply = own.findLast((item) => item.kind !== "agent_thought");
       if (reply?.kind === "agent_message") finalMessage = reply;
     }
-    const steps = items.filter((item) => item !== finalMessage);
+    // A notice stays in turn order among the steps, unless it closes a settled turn.
+    const lastIndex = raw.rest.findLastIndex((item) => item.kind !== "notice" && isShown(item));
+    const closes = (index: number) => !isActive && index > lastIndex;
+    const notices = raw.rest.filter(
+      (item, index): item is NoticeItem => item.kind === "notice" && closes(index),
+    );
+    const steps = raw.rest.filter(
+      (item, index) =>
+        item !== finalMessage && (item.kind === "notice" ? !closes(index) : isShown(item)),
+    );
 
     let toolCount = 0;
     let failedToolCount = 0;
