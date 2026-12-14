@@ -550,6 +550,24 @@ class TurnRunner {
       case "plan":
         await this.plan(step.entries);
         return;
+      case "compaction": {
+        const id = `compaction-${Date.now()}`;
+        for (const line of step.summary.split(/(?<=\n)/)) {
+          await this.update({
+            sessionUpdate: "compaction_summary_chunk",
+            compactionId: id,
+            content: { type: "text", text: line },
+          });
+        }
+        for (let i = 0; i < 2; i++) {
+          await this.update({
+            sessionUpdate: "compaction_update",
+            compactionId: id,
+            status: "completed",
+          });
+        }
+        return;
+      }
       case "usage":
         await this.update({
           sessionUpdate: "usage_update",

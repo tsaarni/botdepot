@@ -47,6 +47,8 @@ export type MockStep =
   /** Shows a plan and completes its entries one by one. */
   | { type: "plan"; entries: string[] }
   | { type: "usage"; used: number; size: number; costUsd: number }
+  /** Compacts the conversation, streaming `summary` and reporting the end twice like Claude Code. */
+  | { type: "compaction"; summary: string }
   /** Waits until a steer arrives (answered, then the turn goes on) or the turn is cancelled. */
   | { type: "await-steer" }
   /** Streams "Tick n." until the turn is cancelled, answering steers as they come. */
@@ -81,6 +83,7 @@ export const mockCommands: MockCommand[] = [
     inputHint: "step count",
   },
   { name: "usage", description: "Report context usage and cost", inputHint: "percent" },
+  { name: "compaction", description: "Compact the conversation in the middle of a turn" },
   { name: "diff", description: "File link, excerpt, and an edit with a diff" },
   { name: "markdown", description: "Alert, file tree, and columns components" },
   { name: "title", description: "Rename the session", inputHint: "title" },
@@ -246,6 +249,15 @@ export function planTurn(text: string, turn: number, speed: MockSpeed): MockStep
         { type: "message", text: `Ran ${n} tool calls.\n` },
       ];
     }
+    case "compaction":
+      return [
+        ...steps,
+        { type: "message", text: "Reading the project before compacting.\n" },
+        { type: "tool", call: toolCall(0, 2) },
+        { type: "compaction", summary: COMPACTION_SUMMARY },
+        { type: "tool", call: toolCall(1, 2) },
+        { type: "message", text: "Went on working after the compaction.\n" },
+      ];
     case "permission":
       return [
         ...steps,
@@ -368,6 +380,14 @@ function echo(prompt: string, turn: number, speed: MockSpeed): MockStep[] {
 }
 
 /** The i-th of n tool calls: reads and a search, an edit, a command, and a failure last when n > 4. */
+const COMPACTION_SUMMARY = `## Task
+The user asked for a mock compaction in the middle of a turn.
+
+## Progress
+- Read the project files.
+- Next: run the remaining tool call and reply.
+`;
+
 function toolCall(i: number, n: number): MockToolCall {
   if (n > 4 && i === n - 1) {
     return {

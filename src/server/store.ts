@@ -78,7 +78,14 @@ export type SessionLogRecord =
       from?: AgentMessageFrom;
     }
   | { type: "tool_call"; id: string; toolCall: ToolCallState; ts: number }
-  | { type: "notice"; id: string; severity: NoticeSeverity; message: string; ts: number }
+  | {
+      type: "notice";
+      id: string;
+      severity: NoticeSeverity;
+      message: string;
+      details?: string;
+      ts: number;
+    }
   /** The agent's turn ended; see the `turn_end` timeline item. */
   | { type: "turn_end"; id: string; stopReason?: TurnStopReason; ts: number }
   /** `/clear`: replay drops every earlier timeline item and the usage. */
@@ -438,6 +445,7 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
           id: rec.id,
           severity: rec.severity,
           message: rec.message,
+          ...(rec.details ? { details: rec.details } : {}),
           timestamp: rec.ts,
         });
         break;

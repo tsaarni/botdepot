@@ -59,7 +59,13 @@ export type AgentEvent =
   /** The agent's own note on how it handled a steered message (by steer id). */
   | { type: "steer_note"; id: string; text: string }
   /** A status line from the agent that is not part of its reply. */
-  | { type: "notice"; severity: NoticeSeverity; message: string };
+  | {
+      type: "notice";
+      severity: NoticeSeverity;
+      message: string;
+      /** Markdown the reader can open under the notice, such as a compaction's summary. */
+      details?: string;
+    };
 
 /** Whether a prompt is in flight and whether the agent works on its own without one. */
 interface TurnTracker {
@@ -333,8 +339,7 @@ export async function connectAcpAgent(
   /** A session being reopened with `session/load`; its history replay is dropped. */
   let replayingSessionId: string | undefined;
   const cursors = new CursorTracker();
-  /** Compactions that already reported their end; Claude Code may repeat it to add metadata. */
-  const endedCompactions = new Set<string>();
+  const compactions = new CompactionTracker();
   const turns: TurnTracker = { inFlightPrompts: 0, background: false };
   /** Set once `initialize` has answered; no session updates arrive before that. */
   let hooks: AgentHooks = {};
@@ -372,12 +377,12 @@ export async function connectAcpAgent(
       return;
     }
     if (
-      update.sessionUpdate === "compaction_update" &&
-      ["completed", "failed", "cancelled"].includes(update.status)
+      update.sessionUpdate === "compaction_update" ||
+      update.sessionUpdate === "compaction_summary_chunk"
     ) {
-      const key = `${sessionId}\0${update.compactionId}`;
-      if (endedCompactions.has(key)) return;
-      endedCompactions.add(key);
+      const event = compactions.update(sessionId, update);
+      if (event) emitTurnEvent(event);
+      return;
     }
     if (update.sessionUpdate === "session_info_update" && update.title) {
       const sent = instructedPrompts.get(sessionId);
@@ -933,6 +938,60 @@ class CursorTracker {
   }
 }
 
+/**
+ * Follows compactions and reports each one's end once as a notice, with the summary the agent kept
+ * as its details. The summary streams as chunks; a `summary` on the update replaces them. Claude
+ * Code may repeat an end to add metadata.
+ */
+class CompactionTracker {
+  /** The summary so far per open compaction; a missing entry once the compaction ended. */
+  private readonly summaries = new Map<string, string>();
+  private readonly ended = new Set<string>();
+
+  update(
+    sessionId: string,
+    update:
+      | ({ sessionUpdate: "compaction_update" } & acp.CompactionUpdate)
+      | ({ sessionUpdate: "compaction_summary_chunk" } & acp.CompactionSummaryChunk),
+  ): AgentEvent | null {
+    const key = `${sessionId}\0${update.compactionId}`;
+    if (this.ended.has(key)) return null;
+    if (update.sessionUpdate === "compaction_summary_chunk") {
+      this.summaries.set(key, (this.summaries.get(key) ?? "") + extractTextContent(update.content));
+      return null;
+    }
+    if (update.summary) {
+      this.summaries.set(key, update.summary.map(extractTextContent).join(""));
+    }
+    if (
+      update.status !== "completed" &&
+      update.status !== "failed" &&
+      update.status !== "cancelled"
+    ) {
+      return null;
+    }
+    this.ended.add(key);
+    const summary = this.summaries.get(key)?.trim();
+    this.summaries.delete(key);
+    if (update.status === "completed") {
+      return {
+        type: "notice",
+        severity: "info",
+        message: "The agent compacted the conversation. It now sees a summary of it.",
+        ...(summary ? { details: summary } : {}),
+      };
+    }
+    if (update.status === "failed") {
+      return {
+        type: "notice",
+        severity: "warning",
+        message: `The agent could not compact the conversation${update.error ? `: ${update.error}` : "."}`,
+      };
+    }
+    return null;
+  }
+}
+
 function normalizeSessionUpdate(update: acp.SessionUpdate, hooks: AgentHooks): AgentEvent | null {
   switch (update.sessionUpdate) {
     case "agent_message_chunk": {
@@ -1034,22 +1093,6 @@ function normalizeSessionUpdate(update: acp.SessionUpdate, hooks: AgentHooks): A
       };
     case "session_info_update":
       return update.title ? { type: "session_info", title: update.title } : null;
-    case "compaction_update":
-      if (update.status === "completed") {
-        return {
-          type: "notice",
-          severity: "info",
-          message: "The agent compacted the conversation. It now sees a summary of it.",
-        };
-      }
-      if (update.status === "failed") {
-        return {
-          type: "notice",
-          severity: "warning",
-          message: `The agent could not compact the conversation${update.error ? `: ${update.error}` : "."}`,
-        };
-      }
-      return null;
     case "usage_update":
       if (typeof update.used === "number" && typeof update.size === "number") {
         const { used, size } = update;

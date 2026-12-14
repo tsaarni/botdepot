@@ -74,7 +74,7 @@ ACP concepts referenced by this format:
 | `agent_thought` | `id`, `text`, `ts` | | A reasoning block from the agent. |
 | `agent_message` | `id`, `text`, `ts` | `completedAt`, `from` | A Markdown/MDX reply block or a post relayed from a guest session in a [team chat](team-chat-protocol.md). `completedAt` is Unix ms when streaming ended; `from` identifies the sending session. |
 | `tool_call` | `id`, `toolCall`, `ts` | | A tool call (`id` is `tool:<toolCallId>`) with its merged tool call object. |
-| `notice` | `id`, `severity`, `message`, `ts` | | A BotDepot or agent status notice outside conversation turns. `severity` is `"info"`, `"warning"`, or `"error"`. |
+| `notice` | `id`, `severity`, `message`, `ts` | `details` | A BotDepot or agent status notice, not part of a reply. `severity` is `"info"`, `"warning"`, or `"error"`. `details` is Markdown the reader can open under it, such as the summary a compaction kept. |
 | `turn_end` | `id`, `ts` | `stopReason` | The agent's turn ended: its prompt settled, or work it did on its own without a prompt stopped. `stopReason` is the ACP stop reason (`"end_turn"`, `"max_tokens"`, `"max_turn_requests"`, `"refusal"`, `"cancelled"`), absent when the prompt failed. Not shown as an item. |
 
 ### History and rewind mutations

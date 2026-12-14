@@ -424,6 +424,8 @@ export type TimelineItem =
       id: string;
       severity: NoticeSeverity;
       message: string;
+      /** Markdown the reader can open under the notice, such as a compaction's summary. */
+      details?: string;
       timestamp: number;
     }
   /**

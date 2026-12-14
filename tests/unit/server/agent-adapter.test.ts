@@ -677,7 +677,7 @@ describe("connectAcpAgent with Claude Code", () => {
       {
         onEvent: (e) => {
           if (e.type === "agent_message_delta") log.push(`text ${e.text}`);
-          if (e.type === "notice") log.push(`notice ${e.message}`);
+          if (e.type === "notice") log.push(`notice ${e.message} | ${e.details}`);
           if (e.type === "usage") log.push("usage");
         },
         onTurnState: (s, stopReason) => log.push(`turn ${s}${stopReason ? ` ${stopReason}` : ""}`),
@@ -699,6 +699,14 @@ describe("connectAcpAgent with Claude Code", () => {
     assert.ok(later);
     // A late update of an earlier tool call and a compaction notice open no background work.
     await later({ sessionUpdate: "tool_call_update", toolCallId: "bash-1", status: "completed" });
+    // The summary streams as chunks and becomes the notice's details.
+    for (const text of ["Kept: ", "the plan."]) {
+      await later({
+        sessionUpdate: "compaction_summary_chunk",
+        compactionId: "c1",
+        content: { type: "text", text },
+      });
+    }
     await later({ sessionUpdate: "compaction_update", compactionId: "c1", status: "completed" });
     // Claude Code may repeat a compaction's end to add metadata; it is still one notice.
     await later({ sessionUpdate: "compaction_update", compactionId: "c1", status: "completed" });
@@ -717,7 +725,7 @@ describe("connectAcpAgent with Claude Code", () => {
       "turn running",
       "text STARTED",
       "turn idle end_turn",
-      "notice The agent compacted the conversation. It now sees a summary of it.",
+      "notice The agent compacted the conversation. It now sees a summary of it. | Kept: the plan.",
       "background true",
       "text REPORT",
       "usage",

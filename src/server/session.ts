@@ -1788,6 +1788,7 @@ export class Session {
             id: item.id,
             severity: item.severity,
             message: item.message,
+            ...(item.details ? { details: item.details } : {}),
             ts: item.timestamp,
           });
           break;
@@ -2153,7 +2154,7 @@ export class Session {
         // Close the open blocks first, so later deltas start new ones and the log keeps the order.
         this.finalizeActiveAssistant();
         this.flushActiveThought();
-        this.pushNotice(event.severity, event.message);
+        this.pushNotice(event.severity, event.message, event.details);
         return;
       }
       case "steer_queue": {
@@ -2529,12 +2530,13 @@ export class Session {
     return target ? { ...item, toolCall: { ...item.toolCall, target } } : item;
   }
 
-  private pushNotice(severity: NoticeSeverity, message: string): void {
+  private pushNotice(severity: NoticeSeverity, message: string, details?: string): void {
     const item: TimelineItem = {
       kind: "notice",
       id: randomUUID(),
       severity,
       message,
+      ...(details ? { details } : {}),
       timestamp: Date.now(),
     };
     this.pushItem(item);
@@ -2543,6 +2545,7 @@ export class Session {
       id: item.id,
       severity: item.severity,
       message: item.message,
+      ...(details ? { details } : {}),
       ts: item.timestamp,
     });
   }
