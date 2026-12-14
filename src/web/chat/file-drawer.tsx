@@ -17,7 +17,7 @@ import { FileView, formatBytes } from "../components/file-view.tsx";
 import type { LineRange } from "../components/source-view.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
-import { resolveLinkFromFile } from "../file-links.ts";
+import { type FileMark, resolveLinkFromFile, targetRange } from "../file-links.ts";
 import {
   type FileTarget,
   FileViewerContext,
@@ -140,7 +140,19 @@ export const FileDrawer = memo(function FileDrawer({
   const showHighlight = !coversFile;
 
   const hovered = useSyncExternalStore(hoveredCodeLink.subscribe, hoveredCodeLink.get);
+  const activeRange = useMemo(() => targetRange(target), [target]);
   const hoverRange = hovered && hovered.path === target.path ? hovered : null;
+  const openMark = useCallback(
+    (mark: FileMark) =>
+      onOpenFile({
+        ...target,
+        startLine: mark.startLine,
+        endLine: mark.endLine,
+        startColumn: mark.startColumn,
+        endColumn: mark.endColumn,
+      }),
+    [onOpenFile, target],
+  );
 
   const quoteSelection = useCallback(() => {
     if (!onQuote || !view || !sourceLines || !selection) return;
@@ -413,6 +425,8 @@ export const FileDrawer = memo(function FileDrawer({
               revealKey={target}
               marks={target.marks}
               hoverRange={hoverRange}
+              onOpenMark={openMark}
+              activeRange={activeRange}
             />
           </FileViewerContext>
         )}

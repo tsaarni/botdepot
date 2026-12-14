@@ -1,5 +1,11 @@
 /** Numbering of the code links in a reply, and the reader's hovered code link. */
-import { type FileMark, parseFileLinkHref, parseMarkKind } from "./file-links.ts";
+import {
+  type CodeRange,
+  type FileMark,
+  parseFileLinkHref,
+  parseMarkKind,
+  targetRange,
+} from "./file-links.ts";
 
 /** A numbered place in a file that a reply links to. */
 export interface CodeMark extends FileMark {
@@ -7,8 +13,8 @@ export interface CodeMark extends FileMark {
   path: string;
 }
 
-function codeLinkKey(path: string, startLine: number, endLine: number): string {
-  return `${path}#${startLine}-${endLine}`;
+function codeLinkKey(path: string, range: CodeRange): string {
+  return `${path}#${range.startLine}:${range.startColumn ?? ""}-${range.endLine}:${range.endColumn ?? ""}`;
 }
 
 /** `markdown` without fenced code blocks and inline code spans. */
@@ -42,17 +48,16 @@ export function numberCodeLinks(markdown: string): CodeMark[] {
   const link = /\]\(\s*(?:<([^>]*)>|([^)\s]+))(?:\s+(?:"([^"]*)"|'([^']*)'|\(([^)]*)\)))?\s*\)/g;
   for (const match of prose.matchAll(link)) {
     const target = parseFileLinkHref(match[1] ?? match[2]);
-    if (target?.startLine === undefined) continue;
-    const endLine = target.endLine ?? target.startLine;
-    const key = codeLinkKey(target.path, target.startLine, endLine);
+    const range = target && targetRange(target);
+    if (!target || !range) continue;
+    const key = codeLinkKey(target.path, range);
     if (seen.has(key)) continue;
     seen.add(key);
     const kind = parseMarkKind(match[3] ?? match[4] ?? match[5]);
     marks.push({
       number: marks.length + 1,
       path: target.path,
-      startLine: target.startLine,
-      endLine,
+      ...range,
       ...(kind ? { kind } : {}),
     });
   }

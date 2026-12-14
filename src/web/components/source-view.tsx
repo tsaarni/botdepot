@@ -8,13 +8,17 @@ import {
   memo,
   type PointerEvent as ReactPointerEvent,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
+  useState,
 } from "react";
 import type { HighlightedLine, HighlightToken } from "../../protocol/rest-api.ts";
-import type { FileMark } from "../file-links.ts";
-import { duration, fontSize, lineHeight, space, theme } from "../style/theme.stylex.ts";
+import { columnRange, paintCodeMarks } from "../code-mark-highlights.ts";
+import { type CodeRange, type FileMark, sameCodeRange } from "../file-links.ts";
+import { fontSize, lineHeight, space, theme } from "../style/theme.stylex.ts";
 import { CodeMarkBadge, markColorVars } from "./code-mark-badge.tsx";
+import { CodeMarkGroup } from "./code-mark-group.tsx";
 
 const CHUNK_SIZE = 50;
 
@@ -49,6 +53,9 @@ function orderedRange(a: number, b: number): LineRange {
 }
 
 const FLASH_MS = 1200;
+/** The floating badge's height and its gap from the marked characters, in px. */
+const FLOAT_SIZE = 18;
+const FLOAT_GAP = 1;
 
 export interface SourceViewProps {
   lines: HighlightedLine[];
@@ -66,8 +73,19 @@ export interface SourceViewProps {
   revealKey?: unknown;
   /** Numbered places, shown in a column before the line numbers. */
   marks?: readonly FileMark[];
-  /** Lines the reader points at elsewhere, such as a hovered code link, shown with a soft tint. */
-  hoverRange?: LineRange | null;
+  /** The place the reader points at elsewhere, such as a hovered code link, shown with a soft tint. */
+  hoverRange?: CodeRange | null;
+  /** The place the view was opened at; its mark is drawn solid. */
+  activeRange?: CodeRange | null;
+  /** Called when the reader picks one of several marks starting on a line. */
+  onOpenMark?: (mark: FileMark) => void;
+}
+
+/** Where the active character mark's number floats, in px inside the view's content. */
+interface FloatingMark {
+  mark: FileMark;
+  left: number;
+  top: number;
 }
 
 const inRange = (line: number, range: LineRange | null | undefined) =>
@@ -85,8 +103,15 @@ export const SourceView = memo(function SourceView({
   revealKey,
   marks,
   hoverRange,
+  activeRange,
+  onOpenMark,
 }: SourceViewProps) {
   const rootRef = useRef<HTMLDivElement>(null);
+  const [floating, setFloating] = useState<FloatingMark | null>(null);
+  // A mark the reader points at in a line's mark row; it stands in for the hovered code link.
+  const [preview, setPreview] = useState<FileMark | null>(null);
+  // A preview left over from another set of marks, when the row unmounted under the pointer.
+  const pointRange = (preview && marks?.includes(preview) ? preview : null) ?? hoverRange;
   const firstHighlightRef = useRef<HTMLDivElement>(null);
 
   const chunks = useMemo(() => {
@@ -96,6 +121,37 @@ export const SourceView = memo(function SourceView({
     }
     return out;
   }, [lines]);
+
+  // One mark is drawn solid at a time: the one pointed at, else the opened one.
+  const solidRange = pointRange ?? activeRange;
+  const isActiveMark = (m: FileMark) => !!solidRange && sameCodeRange(m, solidRange);
+
+  // Underline the characters of marks with columns, and float the solid one's number above its
+  // first character.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: isActiveMark derives from the ranges listed
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root || !marks?.length) {
+      setFloating(null);
+      return;
+    }
+    const cleanup = paintCodeMarks(root, marks, isActiveMark);
+    const active = marks.find((m) => m.startColumn !== undefined && isActiveMark(m));
+    const box = active && columnRange(root, active)?.getClientRects()[0];
+    if (active && box) {
+      const rootBox = root.getBoundingClientRect();
+      const above = box.top - rootBox.top + root.scrollTop - FLOAT_SIZE - FLOAT_GAP;
+      setFloating({
+        mark: active,
+        left: box.left - rootBox.left + root.scrollLeft,
+        // On the line above the characters, or below them when the first line has no room.
+        top: above >= 0 ? above : box.bottom - rootBox.top + root.scrollTop + FLOAT_GAP,
+      });
+    } else {
+      setFloating(null);
+    }
+    return cleanup;
+  }, [marks, lines, solidRange]);
 
   useEffect(() => {
     if (!autoScrollToHighlight || highlightStart === undefined || lines.length === 0) return;
@@ -164,11 +220,8 @@ export const SourceView = memo(function SourceView({
                 line.lineNumber <= hiEnd;
               const isFirstHighlight = isHighlighted && line.lineNumber === highlightStart;
               const isSelected = inRange(line.lineNumber, selection);
-              const isHovered = inRange(line.lineNumber, hoverRange);
-              const isActiveMark = (m: FileMark) =>
-                (m.startLine === hoverRange?.startLine && m.endLine === hoverRange.endLine) ||
-                (m.startLine === highlightStart && m.endLine === hiEnd);
-              const startingMark = marks?.find((m) => m.startLine === line.lineNumber);
+              const isHovered = inRange(line.lineNumber, pointRange);
+              const starting = marks?.filter((m) => m.startLine === line.lineNumber) ?? [];
               // The bar segment drawn on this row: an active mark's bar wins over others.
               const covering = marks?.filter(
                 (m) => m.endLine > m.startLine && inRange(line.lineNumber, m),
@@ -200,12 +253,21 @@ export const SourceView = memo(function SourceView({
                         barMark && isActiveMark(barMark) && styles.markBarActive,
                       )}
                     >
-                      {startingMark && (
-                        <CodeMarkBadge
-                          number={startingMark.number}
-                          kind={startingMark.kind}
-                          active={isActiveMark(startingMark)}
+                      {starting.length > 1 ? (
+                        <CodeMarkGroup
+                          marks={starting}
+                          isActive={isActiveMark}
+                          onPreview={setPreview}
+                          onOpen={onOpenMark}
                         />
+                      ) : (
+                        starting[0] && (
+                          <CodeMarkBadge
+                            number={starting[0].number}
+                            kind={starting[0].kind}
+                            active={isActiveMark(starting[0])}
+                          />
+                        )
                       )}
                     </span>
                   )}
@@ -226,7 +288,10 @@ export const SourceView = memo(function SourceView({
                       {line.lineNumber}
                     </span>
                   )}
-                  <span {...stylex.props(styles.code, wrap && styles.codeWrapped)}>
+                  <span
+                    data-line-code=""
+                    {...stylex.props(styles.code, wrap && styles.codeWrapped)}
+                  >
                     {renderTokens(line.tokens)}
                   </span>
                 </div>
@@ -235,6 +300,14 @@ export const SourceView = memo(function SourceView({
           </div>
         );
       })}
+      {floating && (
+        <span
+          style={{ left: floating.left, top: floating.top }}
+          {...stylex.props(styles.floatingMark)}
+        >
+          <CodeMarkBadge number={floating.mark.number} kind={floating.mark.kind} active />
+        </span>
+      )}
     </div>
   );
 });
@@ -246,6 +319,7 @@ const flashFade = stylex.keyframes({
 
 const styles = stylex.create({
   root: {
+    position: "relative",
     fontFamily: theme.mono,
     fontSize: fontSize.xs,
     lineHeight: lineHeight.normal,
@@ -286,9 +360,11 @@ const styles = stylex.create({
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    width: 22,
+    // Wide enough for a stacked badge, and fixed so the code never shifts between mark sets.
+    width: 32,
     flexShrink: 0,
-    zIndex: 0,
+    // Raised while hovered so a line's open mark row covers the rows around it.
+    zIndex: { default: 0, ":hover": 2 },
   },
   markBar: {
     "::before": {
@@ -300,9 +376,6 @@ const styles = stylex.create({
       width: 2,
       marginLeft: -1,
       backgroundColor: "color-mix(in srgb, var(--mark) 35%, transparent)",
-      transitionProperty: "background-color",
-      transitionDuration: duration.fast,
-      transitionTimingFunction: "ease-out",
       zIndex: -1,
     },
   },
@@ -324,6 +397,13 @@ const styles = stylex.create({
     "::before": {
       backgroundColor: "var(--mark)",
     },
+  },
+  // Hangs from the mark's first character on the line above, never over the marked text.
+  floatingMark: {
+    position: "absolute",
+    zIndex: 1,
+    display: "flex",
+    pointerEvents: "none",
   },
   rowSelected: {
     backgroundColor: `color-mix(in srgb, ${theme.accent} 35%, ${theme.canvas})`,

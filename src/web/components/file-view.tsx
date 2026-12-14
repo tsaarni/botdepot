@@ -4,7 +4,7 @@ import { memo } from "react";
 import type { FileViewResponse } from "../../protocol/rest-api.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
-import type { FileMark, FileTarget } from "../file-links.ts";
+import type { CodeRange, FileMark, FileTarget } from "../file-links.ts";
 import { FileMarkdownBlocks } from "../mdx-renderer.tsx";
 import { focus } from "../style/focus.ts";
 import { fontSize, lineHeight, radius, sizes, space, theme } from "../style/theme.stylex.ts";
@@ -25,7 +25,11 @@ export interface FileViewProps {
   revealKey?: unknown;
   /** Numbered places in the source view, and the lines a hovered code link points at. */
   marks?: readonly FileMark[];
-  hoverRange?: LineRange | null;
+  hoverRange?: CodeRange | null;
+  /** Called when the reader picks one of several marks starting on a line. */
+  onOpenMark?: (mark: FileMark) => void;
+  /** The place the view was opened at; its mark is drawn solid. */
+  activeRange?: CodeRange | null;
 }
 
 export function formatBytes(bytes: number): string {
@@ -45,6 +49,8 @@ export const FileView = memo(function FileView({
   revealKey,
   marks,
   hoverRange,
+  onOpenMark,
+  activeRange,
 }: FileViewProps) {
   switch (view.kind) {
     case "code":
@@ -65,6 +71,8 @@ export const FileView = memo(function FileView({
             revealKey={revealKey}
             marks={marks}
             hoverRange={hoverRange}
+            onOpenMark={onOpenMark}
+            activeRange={activeRange}
           />
         </>
       );
@@ -85,6 +93,8 @@ export const FileView = memo(function FileView({
           revealKey={revealKey}
           marks={marks}
           hoverRange={hoverRange}
+          onOpenMark={onOpenMark}
+          activeRange={activeRange}
         />
       );
 
@@ -117,6 +127,8 @@ export const FileView = memo(function FileView({
           revealKey={revealKey}
           marks={marks}
           hoverRange={hoverRange}
+          onOpenMark={onOpenMark}
+          activeRange={activeRange}
         />
       );
 
@@ -140,6 +152,8 @@ export const FileView = memo(function FileView({
           revealKey={revealKey}
           marks={marks}
           hoverRange={hoverRange}
+          onOpenMark={onOpenMark}
+          activeRange={activeRange}
         />
       );
 

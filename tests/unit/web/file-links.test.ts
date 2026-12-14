@@ -8,6 +8,23 @@ import {
 } from "../../../src/web/file-links.ts";
 
 describe("parseFileLinkHref", () => {
+  it("parses GitHub character ranges and drops columns given on one end only", () => {
+    assert.deepEqual(parseFileLinkHref("src/a.ts#L6C24-L6C44"), {
+      path: "src/a.ts",
+      startLine: 6,
+      endLine: 6,
+      startColumn: 24,
+      endColumn: 44,
+    });
+    assert.deepEqual(parseFileLinkHref("src/a.ts#L6C24-L8C3")?.endColumn, 3);
+    assert.deepEqual(parseFileLinkHref("src/a.ts#L6C24-L6"), {
+      path: "src/a.ts",
+      startLine: 6,
+      endLine: 6,
+    });
+    assert.equal(parseFileLinkHref("src/a.ts#L6C30-L6C10")?.startColumn, undefined);
+  });
+
   it("parses file:// URLs with line ranges", () => {
     assert.deepEqual(parseFileLinkHref("file:///Users/me/app/src/a.ts#L10-L25"), {
       path: "file:///Users/me/app/src/a.ts",

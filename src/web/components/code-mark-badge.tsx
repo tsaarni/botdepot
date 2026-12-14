@@ -2,8 +2,8 @@
 import * as stylex from "@stylexjs/stylex";
 import type { CSSProperties } from "react";
 import { AppIcon, type AppIconName } from "../controls/app-icon.tsx";
-import type { MarkKind } from "../file-links.ts";
-import { duration, fontSize, fontWeight, radius, theme } from "../style/theme.stylex.ts";
+import type { FileMark, MarkKind } from "../file-links.ts";
+import { fontSize, fontWeight, radius, theme } from "../style/theme.stylex.ts";
 
 const kindColors: Record<MarkKind | "plain", { mark: string; text: string }> = {
   plain: { mark: theme.accent, text: theme.accentStrong },
@@ -26,6 +26,16 @@ const kindLabels: Record<MarkKind, string> = {
   suggestion: "Suggestion",
   nit: "Nit",
 };
+
+/** The color a mark of `kind` is drawn in (accent when unset). */
+export function markColor(kind: MarkKind | undefined): string {
+  return kindColors[kind ?? "plain"].mark;
+}
+
+/** The mark's name for tooltips, such as "Bug 3" or "2". */
+export function markLabel(mark: Pick<FileMark, "number" | "kind">): string {
+  return mark.kind ? `${kindLabels[mark.kind]} ${mark.number}` : String(mark.number);
+}
 
 /**
  * CSS variables `--mark` and `--mark-text` with the colors of a mark of `kind` (accent when
@@ -54,7 +64,7 @@ export function CodeMarkBadge({
   return (
     <span
       aria-hidden="true"
-      title={kind ? `${kindLabels[kind]} ${number}` : undefined}
+      title={kind ? markLabel({ number, kind }) : undefined}
       style={markColorVars(kind)}
       {...stylex.props(
         styles.badge,
@@ -62,7 +72,11 @@ export function CodeMarkBadge({
         active && (inline ? styles.inlineActive : styles.gutterActive),
       )}
     >
-      {inline && kind && <AppIcon name={kindIcons[kind]} size={13} />}
+      {inline && kind && (
+        <span {...stylex.props(styles.inlineIcon)}>
+          <AppIcon name={kindIcons[kind]} size={13} />
+        </span>
+      )}
       {number}
     </span>
   );
@@ -82,35 +96,40 @@ const styles = stylex.create({
     fontVariantNumeric: "tabular-nums",
     letterSpacing: "-0.02em",
     userSelect: "none",
-    transitionProperty: "background-color, border-color, color",
-    transitionDuration: duration.fast,
-    transitionTimingFunction: "ease-out",
   },
   // Outlined on the canvas so the range bar below it reads as one bracket.
   gutter: {
-    minWidth: 15,
-    height: 15,
-    paddingInline: 3,
+    minWidth: 18,
+    height: 18,
+    paddingInline: 4,
     borderWidth: 1,
     borderStyle: "solid",
     borderColor: "color-mix(in srgb, var(--mark) 55%, transparent)",
     backgroundColor: theme.canvas,
     color: "var(--mark-text)",
-    fontSize: 9,
+    fontSize: 11,
   },
   gutterActive: {
     borderColor: "var(--mark)",
     backgroundColor: "var(--mark)",
     color: theme.canvas,
   },
+  // Laid out as text so the number, not the icon, sets the baseline it shares with the prose.
   inline: {
+    display: "inline-block",
     minWidth: 20,
     height: 20,
     paddingInline: 6,
-    gap: 3,
+    lineHeight: "20px",
+    textAlign: "center",
     backgroundColor: "color-mix(in srgb, var(--mark) 18%, transparent)",
     color: "var(--mark-text)",
     fontSize: fontSize.xs,
+  },
+  inlineIcon: {
+    display: "inline-flex",
+    marginInlineEnd: 3,
+    verticalAlign: "-2.5px",
   },
   inlineActive: {
     backgroundColor: "var(--mark)",

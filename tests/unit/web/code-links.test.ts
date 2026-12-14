@@ -32,4 +32,17 @@ describe("numberCodeLinks", () => {
       ["bug", "question", "nit", undefined],
     );
   });
+
+  it("numbers character ranges on one line apart", () => {
+    const marks = numberCodeLinks(
+      "[a](x.ts#L2C1-L2C4) [b](x.ts#L2C6-L2C9) [a again](x.ts#L2C1-L2C4)",
+    );
+    assert.deepEqual(
+      marks.map((m) => [m.number, m.startColumn, m.endColumn]),
+      [
+        [1, 1, 4],
+        [2, 6, 9],
+      ],
+    );
+  });
 });

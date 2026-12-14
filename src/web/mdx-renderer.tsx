@@ -43,6 +43,7 @@ import { SourceView } from "./components/source-view.tsx";
 import { AppIcon } from "./controls/app-icon.tsx";
 import { IconAction } from "./controls/icon-action.tsx";
 import { DiagramFigure, Step } from "./diagram/diagram.tsx";
+import { sameCodeRange, targetRange } from "./file-links.ts";
 import {
   type FileViewerContextValue,
   parseFileLinkHref,
@@ -431,15 +432,9 @@ function ProseLink({ href, children, ...rest }: ComponentProps<"a">) {
   const fileTarget = parseFileLinkHref(href);
 
   if (fileTarget && viewer) {
+    const range = targetRange(fileTarget);
     const mark =
-      fileTarget.startLine === undefined
-        ? undefined
-        : codeMarks.find(
-            (m) =>
-              m.path === fileTarget.path &&
-              m.startLine === fileTarget.startLine &&
-              m.endLine === (fileTarget.endLine ?? fileTarget.startLine),
-          );
+      range && codeMarks.find((m) => m.path === fileTarget.path && sameCodeRange(m, range));
     // The viewer shows every numbered place in the same file from this reply.
     const marks = mark
       ? codeMarks

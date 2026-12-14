@@ -40,6 +40,13 @@ function parseRailReturn(raw: unknown): RailReturn | undefined {
   return { ...anchor, atEnd: raw.atEnd, time, label };
 }
 
+/** Both columns when both are numbers, else none. */
+function columns(raw: Record<string, unknown>): { startColumn?: number; endColumn?: number } {
+  return typeof raw.startColumn === "number" && typeof raw.endColumn === "number"
+    ? { startColumn: raw.startColumn, endColumn: raw.endColumn }
+    : {};
+}
+
 function isFileMark(raw: unknown): raw is Omit<FileMark, "kind"> & { kind?: string } {
   return (
     isObject(raw) &&
@@ -61,6 +68,7 @@ function parseFileTarget(raw: unknown): FileTarget | undefined {
           number: m.number,
           startLine: m.startLine,
           endLine: m.endLine,
+          ...columns(m),
           ...(kind ? { kind } : {}),
         };
       })
@@ -69,6 +77,7 @@ function parseFileTarget(raw: unknown): FileTarget | undefined {
     path: raw.path,
     startLine: line(raw.startLine),
     endLine: line(raw.endLine),
+    ...columns(raw),
     ...(marks.length > 0 ? { marks } : {}),
     ...(sessionId ? { sessionId } : {}),
     ...(artifactId ? { artifactId } : {}),
