@@ -1217,9 +1217,11 @@ const styles = stylex.create({
     gap: space.md,
     minWidth: 0,
   },
+  /** `contentVisibility` clips paint to the turn's box; the margin keeps focus rings at its edges whole. */
   turnSettled: {
     contentVisibility: "auto",
     containIntrinsicSize: "auto 200px",
+    overflowClipMargin: space.sm,
   },
   /** Space above each new prompt, added to the previous reply's hover row, so the user can find where a request starts. */
   turnDivided: {
