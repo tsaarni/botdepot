@@ -7,7 +7,8 @@ import { CodeMarkBadge, markColorVars, markLabel } from "./code-mark-badge.tsx";
 export interface QuietMarkProps {
   /** Every mark starting on the line, in number order; one or more. */
   starting: readonly FileMark[];
-  isActive: (mark: FileMark) => boolean;
+  /** The mark among `starting` drawn solid, if any. */
+  active?: FileMark;
   onPreview: (mark: FileMark | null) => void;
   onOpen?: (mark: FileMark) => void;
 }
@@ -16,8 +17,7 @@ export interface QuietMarkProps {
  * Shows the number only for the mark the reader opened or points at, so nested and neighboring
  * marks never pile up numbers. Pointing at the dot previews the line's first mark.
  */
-export function QuietMark({ starting, isActive, onPreview, onOpen }: QuietMarkProps) {
-  const active = starting.find(isActive);
+export function QuietMark({ starting, active, onPreview, onOpen }: QuietMarkProps) {
   const first = starting[0];
   // One element in both states, so leaving it ends a preview that turned the dot into a number.
   return (

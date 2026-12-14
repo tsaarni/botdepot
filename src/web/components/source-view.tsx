@@ -7,6 +7,8 @@ import {
   type CSSProperties,
   memo,
   type PointerEvent as ReactPointerEvent,
+  type Ref,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -53,7 +55,6 @@ function orderedRange(a: number, b: number): LineRange {
   return { startLine: Math.min(a, b), endLine: Math.max(a, b) };
 }
 
-const FLASH_MS = 1200;
 export interface SourceViewProps {
   lines: HighlightedLine[];
   highlightStart?: number;
@@ -66,7 +67,7 @@ export interface SourceViewProps {
   selection?: CodeRange | null;
   /** Called when the reader clicks, shift-clicks, or drags over line numbers. */
   onSelectLines?: (range: LineRange) => void;
-  /** Each new value scrolls to the highlighted lines again and flashes them. */
+  /** Each new value scrolls to the highlighted lines again. */
   revealKey?: unknown;
   /** Numbered places, shown in a column before the line numbers; an empty list keeps the column. */
   marks?: readonly FileMark[];
@@ -148,20 +149,9 @@ export const SourceView = memo(function SourceView({
     firstHighlightRef.current?.scrollIntoView({ block: "center" });
   }, [autoScrollToHighlight, highlightStart, lines.length]);
 
-  // Restart the flash animation on the highlighted rows each time the reveal key changes.
   useEffect(() => {
-    const root = rootRef.current;
-    if (revealKey === undefined || highlightStart === undefined || !root) return;
+    if (revealKey === undefined || highlightStart === undefined) return;
     firstHighlightRef.current?.scrollIntoView({ block: "center" });
-    const classes = stylex.props(styles.rowFlash).className?.split(" ").filter(Boolean) ?? [];
-    const rows = [...root.querySelectorAll<HTMLElement>("[data-highlighted]")];
-    for (const row of rows) row.classList.remove(...classes);
-    void root.offsetWidth;
-    for (const row of rows) row.classList.add(...classes);
-    const timer = window.setTimeout(() => {
-      for (const row of rows) row.classList.remove(...classes);
-    }, FLASH_MS);
-    return () => window.clearTimeout(timer);
   }, [revealKey, highlightStart]);
 
   // Click selects a line, shift-click extends from the current selection, and dragging over
@@ -192,6 +182,22 @@ export const SourceView = memo(function SourceView({
 
   const hiEnd = highlightEnd ?? highlightStart;
 
+  // Rows are memoized, so they get stable handlers that call the latest ones.
+  const latest = useRef({ startGutterSelect, onOpenMark });
+  useLayoutEffect(() => {
+    latest.current = { startGutterSelect, onOpenMark };
+  });
+  const onGutterDown = useCallback(
+    (ev: ReactPointerEvent, lineNumber: number) => latest.current.startGutterSelect(ev, lineNumber),
+    [],
+  );
+  const openMark = useCallback((mark: FileMark) => latest.current.onOpenMark?.(mark), []);
+  const marksByLine = useMemo(() => {
+    const out = new Map<number, FileMark[]>();
+    for (const m of marks ?? []) out.set(m.startLine, [...(out.get(m.startLine) ?? []), m]);
+    return out;
+  }, [marks]);
+
   return (
     <div ref={rootRef} {...stylex.props(styles.root)}>
       {chunks.map((chunk) => {
@@ -203,89 +209,46 @@ export const SourceView = memo(function SourceView({
             {...stylex.props(styles.chunk, useContentVis && styles.chunkVirtualized)}
           >
             {chunk.map((line) => {
-              const isHighlighted =
+              const n = line.lineNumber;
+              const highlighted =
                 highlightStart !== undefined &&
                 hiEnd !== undefined &&
-                line.lineNumber >= highlightStart &&
-                line.lineNumber <= hiEnd;
-              const isFirstHighlight = isHighlighted && line.lineNumber === highlightStart;
-              const isSelected = inRange(line.lineNumber, selection);
-              // Characters are tinted by a highlight; only whole selected lines tint the row.
-              const isRowSelected = isSelected && selection?.startColumn === undefined;
-              const isHovered = inRange(line.lineNumber, pointRange);
-              const starting = marks?.filter((m) => m.startLine === line.lineNumber) ?? [];
+                n >= highlightStart &&
+                n <= hiEnd;
+              const selected = inRange(n, selection);
+              const starting = marksByLine.get(n) ?? NO_MARKS;
               // The bar segment drawn on this row: an active mark's bar wins over others.
-              const covering = marks?.filter(
-                (m) => m.endLine > m.startLine && inRange(line.lineNumber, m),
-              );
+              const covering = marks?.filter((m) => m.endLine > m.startLine && inRange(n, m));
               const barMark = covering?.find(isActiveMark) ?? covering?.[0];
-              // While a walkthrough step points at its own places, the other marks step back.
-              const faded =
-                fadeInactive &&
-                (starting.length > 0 || !!barMark) &&
-                !starting.some(isActiveRange) &&
-                !(barMark && isActiveRange(barMark));
               return (
-                <div
-                  key={line.lineNumber}
-                  ref={isFirstHighlight ? firstHighlightRef : undefined}
-                  data-line={line.lineNumber}
-                  data-highlighted={isHighlighted ? "" : undefined}
-                  {...stylex.props(
-                    styles.row,
-                    wrap && styles.rowWrapped,
-                    !showLineNumbers && styles.rowNoGutter,
-                    isHighlighted && styles.rowHighlighted,
-                    isHovered && styles.rowHovered,
-                    isRowSelected && styles.rowSelected,
-                  )}
-                >
-                  {marks && (
-                    <span
-                      style={barMark ? markColorVars(barMark.kind) : undefined}
-                      {...stylex.props(
-                        styles.markCell,
-                        faded && styles.markCellFaded,
-                        barMark && styles.markBar,
-                        barMark?.startLine === line.lineNumber && styles.markBarStart,
-                        barMark?.endLine === line.lineNumber && styles.markBarEnd,
-                        barMark && isActiveMark(barMark) && styles.markBarActive,
-                      )}
-                    >
-                      {starting.length > 0 && (
-                        <QuietMark
-                          starting={starting}
-                          isActive={isActiveMark}
-                          onPreview={setPreview}
-                          onOpen={onOpenMark}
-                        />
-                      )}
-                    </span>
-                  )}
-                  {showLineNumbers && (
-                    <span
-                      aria-hidden="true"
-                      data-line-gutter=""
-                      onPointerDown={
-                        onSelectLines ? (ev) => startGutterSelect(ev, line.lineNumber) : undefined
-                      }
-                      {...stylex.props(
-                        styles.gutter,
-                        onSelectLines && styles.gutterSelectable,
-                        isHighlighted && styles.gutterHighlighted,
-                        isSelected && styles.gutterSelected,
-                      )}
-                    >
-                      {line.lineNumber}
-                    </span>
-                  )}
-                  <span
-                    data-line-code=""
-                    {...stylex.props(styles.code, wrap && styles.codeWrapped)}
-                  >
-                    {renderTokens(line.tokens)}
-                  </span>
-                </div>
+                <SourceRow
+                  key={n}
+                  line={line}
+                  rowRef={highlighted && n === highlightStart ? firstHighlightRef : undefined}
+                  highlighted={highlighted}
+                  hovered={inRange(n, pointRange)}
+                  selected={selected}
+                  // Characters are tinted by a highlight; only whole selected lines tint the row.
+                  rowSelected={selected && selection?.startColumn === undefined}
+                  wrap={wrap}
+                  showLineNumbers={showLineNumbers}
+                  selectable={!!onSelectLines}
+                  markColumn={!!marks}
+                  starting={starting}
+                  activeStart={starting.find(isActiveMark)}
+                  barMark={barMark}
+                  barActive={!!barMark && isActiveMark(barMark)}
+                  // While a walkthrough step points at its own places, the other marks step back.
+                  faded={
+                    fadeInactive &&
+                    (starting.length > 0 || !!barMark) &&
+                    !starting.some(isActiveRange) &&
+                    !(barMark && isActiveRange(barMark))
+                  }
+                  onGutterDown={onGutterDown}
+                  onPreview={setPreview}
+                  onOpenMark={openMark}
+                />
               );
             })}
           </div>
@@ -295,9 +258,107 @@ export const SourceView = memo(function SourceView({
   );
 });
 
-const flashFade = stylex.keyframes({
-  from: { backgroundColor: `color-mix(in srgb, ${theme.accent} 45%, ${theme.canvas})` },
-  to: { backgroundColor: `color-mix(in srgb, ${theme.accent} 10%, transparent)` },
+const NO_MARKS: readonly FileMark[] = [];
+
+interface SourceRowProps {
+  line: HighlightedLine;
+  rowRef?: Ref<HTMLDivElement>;
+  highlighted: boolean;
+  hovered: boolean;
+  selected: boolean;
+  rowSelected: boolean;
+  wrap: boolean;
+  showLineNumbers: boolean;
+  selectable: boolean;
+  markColumn: boolean;
+  starting: readonly FileMark[];
+  activeStart?: FileMark;
+  barMark?: FileMark;
+  barActive: boolean;
+  faded: boolean;
+  onGutterDown: (ev: ReactPointerEvent, lineNumber: number) => void;
+  onPreview: (mark: FileMark | null) => void;
+  onOpenMark: (mark: FileMark) => void;
+}
+
+/** One line; memoized on plain values so a new highlight or mark re-renders only the rows it changes. */
+const SourceRow = memo(function SourceRow({
+  line,
+  rowRef,
+  highlighted,
+  hovered,
+  selected,
+  rowSelected,
+  wrap,
+  showLineNumbers,
+  selectable,
+  markColumn,
+  starting,
+  activeStart,
+  barMark,
+  barActive,
+  faded,
+  onGutterDown,
+  onPreview,
+  onOpenMark,
+}: SourceRowProps) {
+  const n = line.lineNumber;
+  return (
+    <div
+      ref={rowRef}
+      data-line={n}
+      data-highlighted={highlighted ? "" : undefined}
+      {...stylex.props(
+        styles.row,
+        wrap && styles.rowWrapped,
+        !showLineNumbers && styles.rowNoGutter,
+        highlighted && styles.rowHighlighted,
+        hovered && styles.rowHovered,
+        rowSelected && styles.rowSelected,
+      )}
+    >
+      {markColumn && (
+        <span
+          style={barMark ? markColorVars(barMark.kind) : undefined}
+          {...stylex.props(
+            styles.markCell,
+            faded && styles.markCellFaded,
+            barMark && styles.markBar,
+            barMark?.startLine === n && styles.markBarStart,
+            barMark?.endLine === n && styles.markBarEnd,
+            barActive && styles.markBarActive,
+          )}
+        >
+          {starting.length > 0 && (
+            <QuietMark
+              starting={starting}
+              active={activeStart}
+              onPreview={onPreview}
+              onOpen={onOpenMark}
+            />
+          )}
+        </span>
+      )}
+      {showLineNumbers && (
+        <span
+          aria-hidden="true"
+          data-line-gutter=""
+          onPointerDown={selectable ? (ev) => onGutterDown(ev, n) : undefined}
+          {...stylex.props(
+            styles.gutter,
+            selectable && styles.gutterSelectable,
+            highlighted && styles.gutterHighlighted,
+            selected && styles.gutterSelected,
+          )}
+        >
+          {n}
+        </span>
+      )}
+      <span data-line-code="" {...stylex.props(styles.code, wrap && styles.codeWrapped)}>
+        {renderTokens(line.tokens)}
+      </span>
+    </div>
+  );
 });
 
 const styles = stylex.create({
@@ -386,11 +447,6 @@ const styles = stylex.create({
   },
   rowSelected: {
     backgroundColor: `color-mix(in srgb, ${theme.accent} 35%, ${theme.canvas})`,
-  },
-  rowFlash: {
-    animationName: flashFade,
-    animationDuration: `${FLASH_MS}ms`,
-    animationTimingFunction: "ease-out",
   },
   gutter: {
     width: 48,
