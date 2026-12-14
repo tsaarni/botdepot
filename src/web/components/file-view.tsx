@@ -4,7 +4,7 @@ import { memo } from "react";
 import type { FileViewResponse } from "../../protocol/rest-api.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
-import type { FileTarget } from "../file-links.ts";
+import type { FileMark, FileTarget } from "../file-links.ts";
 import { FileMarkdownBlocks } from "../mdx-renderer.tsx";
 import { focus } from "../style/focus.ts";
 import { fontSize, lineHeight, radius, sizes, space, theme } from "../style/theme.stylex.ts";
@@ -23,6 +23,9 @@ export interface FileViewProps {
   onSelectLines?: (range: LineRange) => void;
   /** Each new value scrolls to the highlighted lines again and flashes them. */
   revealKey?: unknown;
+  /** Numbered places in the source view, and the lines a hovered code link points at. */
+  marks?: readonly FileMark[];
+  hoverRange?: LineRange | null;
 }
 
 export function formatBytes(bytes: number): string {
@@ -40,6 +43,8 @@ export const FileView = memo(function FileView({
   selection,
   onSelectLines,
   revealKey,
+  marks,
+  hoverRange,
 }: FileViewProps) {
   switch (view.kind) {
     case "code":
@@ -58,6 +63,8 @@ export const FileView = memo(function FileView({
             selection={selection}
             onSelectLines={onSelectLines}
             revealKey={revealKey}
+            marks={marks}
+            hoverRange={hoverRange}
           />
         </>
       );
@@ -76,6 +83,8 @@ export const FileView = memo(function FileView({
           selection={selection}
           onSelectLines={onSelectLines}
           revealKey={revealKey}
+          marks={marks}
+          hoverRange={hoverRange}
         />
       );
 
@@ -106,6 +115,8 @@ export const FileView = memo(function FileView({
           selection={selection}
           onSelectLines={onSelectLines}
           revealKey={revealKey}
+          marks={marks}
+          hoverRange={hoverRange}
         />
       );
 
@@ -127,6 +138,8 @@ export const FileView = memo(function FileView({
           selection={selection}
           onSelectLines={onSelectLines}
           revealKey={revealKey}
+          marks={marks}
+          hoverRange={hoverRange}
         />
       );
 

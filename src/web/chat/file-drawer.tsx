@@ -1,8 +1,18 @@
 /** Resizable right-side split pane (full-width on small screens) wrapping `<FileView />`. */
 import * as stylex from "@stylexjs/stylex";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { FileViewResponse } from "../../protocol/rest-api.ts";
 import type { PromptReference } from "../../protocol/ws-ui.ts";
+import { hoveredCodeLink } from "../code-links.ts";
 import { FileView, formatBytes } from "../components/file-view.tsx";
 import type { LineRange } from "../components/source-view.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
@@ -119,6 +129,18 @@ export const FileDrawer = memo(function FileDrawer({
       ? view.lines
       : undefined;
   const canQuote = Boolean(onQuote && sourceLines);
+
+  // A range over the whole file marks nothing.
+  const lastLine = sourceLines?.at(-1)?.lineNumber;
+  const coversFile =
+    target.startLine !== undefined &&
+    lastLine !== undefined &&
+    target.startLine <= 1 &&
+    (target.endLine ?? target.startLine) >= lastLine;
+  const showHighlight = !coversFile;
+
+  const hovered = useSyncExternalStore(hoveredCodeLink.subscribe, hoveredCodeLink.get);
+  const hoverRange = hovered && hovered.path === target.path ? hovered : null;
 
   const quoteSelection = useCallback(() => {
     if (!onQuote || !view || !sourceLines || !selection) return;
@@ -382,13 +404,15 @@ export const FileDrawer = memo(function FileDrawer({
           <FileViewerContext value={viewerContext}>
             <FileView
               view={view}
-              highlightStart={target.startLine}
-              highlightEnd={target.endLine}
+              highlightStart={showHighlight ? target.startLine : undefined}
+              highlightEnd={showHighlight ? target.endLine : undefined}
               mode={mode}
               onOpenFile={openFromView}
               selection={canQuote ? selection : null}
               onSelectLines={canQuote ? setSelection : undefined}
               revealKey={target}
+              marks={target.marks}
+              hoverRange={hoverRange}
             />
           </FileViewerContext>
         )}

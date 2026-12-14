@@ -5,6 +5,7 @@ import Move from "~icons/lucide/arrow-right-left";
 import Send from "~icons/lucide/arrow-up";
 import Bot from "~icons/lucide/bot";
 import Think from "~icons/lucide/brain";
+import Bug from "~icons/lucide/bug";
 import Check from "~icons/lucide/check";
 import Down from "~icons/lucide/chevron-down";
 import Previous from "~icons/lucide/chevron-left";
@@ -17,6 +18,7 @@ import Done from "~icons/lucide/circle-check";
 import Pending from "~icons/lucide/circle-dashed";
 import Active from "~icons/lucide/circle-dot";
 import Input from "~icons/lucide/circle-help";
+import Question from "~icons/lucide/circle-help";
 import Failed from "~icons/lucide/circle-x";
 import Clock from "~icons/lucide/clock";
 import Cost from "~icons/lucide/coins";
@@ -25,6 +27,7 @@ import Steer from "~icons/lucide/corner-down-right";
 import Download from "~icons/lucide/download";
 import More from "~icons/lucide/ellipsis";
 import External from "~icons/lucide/external-link";
+import Feather from "~icons/lucide/feather";
 import File from "~icons/lucide/file";
 import FileCode from "~icons/lucide/file-code";
 import Page from "~icons/lucide/file-text";
@@ -108,7 +111,10 @@ const appIcons = {
   expandAll: ExpandAll,
   external: External,
   failed: Failed,
+  bug: Bug,
+  feather: Feather,
   file: File,
+  question: Question,
   fileCode: FileCode,
   folder: Folder,
   gauge: Gauge,

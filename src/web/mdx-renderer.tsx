@@ -14,6 +14,7 @@ import {
   useContext,
   useMemo,
   useState,
+  useSyncExternalStore,
 } from "react";
 import * as jsxRuntime from "react/jsx-runtime";
 import Markdown, { defaultUrlTransform } from "react-markdown";
@@ -32,7 +33,9 @@ import { headingSlug } from "./anchors.ts";
 import { artifactDataUrl, parseArtifactHref } from "./artifact-links.ts";
 import { useArtifact } from "./artifact-store.ts";
 import { PresenceDot } from "./chat/presence-dot.tsx";
+import { type CodeMark, hoveredCodeLink, numberCodeLinks } from "./code-links.ts";
 import { Columns, Panel } from "./components/alternatives.tsx";
+import { CodeMarkBadge } from "./components/code-mark-badge.tsx";
 import { Excerpt } from "./components/excerpt.tsx";
 import { FileTree } from "./components/file-tree.tsx";
 import { formatBytes } from "./components/file-view.tsx";
@@ -353,6 +356,9 @@ function ArtifactLink({ id, children }: { id: string; children?: ReactNode }) {
 /** True inside a tab or column panel, whose container already sizes and spaces the block. */
 const NestedBlockContext = createContext(false);
 
+/** The numbered code links of the reply being rendered; empty outside replies. */
+const CodeMarksContext = createContext<readonly CodeMark[]>([]);
+
 /**
  * A wide block in the reply: it sits on the breakout track and snaps its width with `Breakout`.
  * Inside a tab or column panel it fills the panel instead, directly under the tab strip.
@@ -375,6 +381,8 @@ function transformMarkdownUrl(url: string): string {
 
 function ProseLink({ href, children, ...rest }: ComponentProps<"a">) {
   const viewer = useFileViewer();
+  const codeMarks = useContext(CodeMarksContext);
+  const hovered = useSyncExternalStore(hoveredCodeLink.subscribe, hoveredCodeLink.get);
   const spotlight = useUiSpotlight();
   const trimmedHref = href?.trim();
   const uiSpot = parseUiSpotHref(trimmedHref);
@@ -423,18 +431,42 @@ function ProseLink({ href, children, ...rest }: ComponentProps<"a">) {
   const fileTarget = parseFileLinkHref(href);
 
   if (fileTarget && viewer) {
+    const mark =
+      fileTarget.startLine === undefined
+        ? undefined
+        : codeMarks.find(
+            (m) =>
+              m.path === fileTarget.path &&
+              m.startLine === fileTarget.startLine &&
+              m.endLine === (fileTarget.endLine ?? fileTarget.startLine),
+          );
+    // The viewer shows every numbered place in the same file from this reply.
+    const marks = mark
+      ? codeMarks
+          .filter((m) => m.path === fileTarget.path)
+          .map(({ path: _path, ...fileMark }) => fileMark)
+      : undefined;
     return (
       <a
         {...rest}
         href={href}
+        onMouseEnter={mark ? () => hoveredCodeLink.set(mark) : undefined}
+        onMouseLeave={mark ? () => hoveredCodeLink.set(null) : undefined}
+        onFocus={mark ? () => hoveredCodeLink.set(mark) : undefined}
+        onBlur={mark ? () => hoveredCodeLink.set(null) : undefined}
         onClick={(ev) => {
           if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
           ev.preventDefault();
-          viewer.openFile(fileTarget);
+          viewer.openFile(marks ? { ...fileTarget, marks } : fileTarget);
         }}
         {...stylex.props(styles.a)}
       >
         {children}
+        {mark && (
+          <span {...stylex.props(styles.codeMark)}>
+            <CodeMarkBadge number={mark.number} kind={mark.kind} inline active={hovered === mark} />
+          </span>
+        )}
       </a>
     );
   }
@@ -844,6 +876,7 @@ export const AssistantMessage = memo(function AssistantMessage({
 }) {
   const compiled = blocks ?? [];
   const rawBlocks = useMemo(() => splitMarkdownBlocks(text), [text]);
+  const codeMarks = useMemo(() => numberCodeLinks(text), [text]);
   const inlineLead = lead != null && isParagraphBlock(rawBlocks[0]) ? lead : null;
   // An inline lead starts only the first block, so an uncompiled first block renders apart.
   const leadFromTrailing = inlineLead != null && compiled.length === 0;
@@ -865,22 +898,24 @@ export const AssistantMessage = memo(function AssistantMessage({
 
   return (
     <StreamingContext value={isStreaming}>
-      <div {...styled("prose", styles.prose)}>
-        {lead != null && !inlineLead && <div {...stylex.props(styles.leadLine)}>{lead}</div>}
-        {compiled.map((block, i) =>
-          i === 0 && inlineLead ? (
-            <LeadContext key={block.key} value={inlineLead}>
-              <CompiledMdxBlock block={block} />
-            </LeadContext>
-          ) : (
-            <CompiledMdxBlock key={block.key} block={block} />
-          ),
-        )}
-        {leadFromTrailing && (
-          <LeadContext value={inlineLead}>{markdown(rawBlocks[0] ?? "")}</LeadContext>
-        )}
-        {trailingText && markdown(trailingText)}
-      </div>
+      <CodeMarksContext value={codeMarks}>
+        <div {...styled("prose", styles.prose)}>
+          {lead != null && !inlineLead && <div {...stylex.props(styles.leadLine)}>{lead}</div>}
+          {compiled.map((block, i) =>
+            i === 0 && inlineLead ? (
+              <LeadContext key={block.key} value={inlineLead}>
+                <CompiledMdxBlock block={block} />
+              </LeadContext>
+            ) : (
+              <CompiledMdxBlock key={block.key} block={block} />
+            ),
+          )}
+          {leadFromTrailing && (
+            <LeadContext value={inlineLead}>{markdown(rawBlocks[0] ?? "")}</LeadContext>
+          )}
+          {trailingText && markdown(trailingText)}
+        </div>
+      </CodeMarksContext>
     </StreamingContext>
   );
 });
@@ -999,6 +1034,12 @@ const styles = stylex.create({
   a: {
     color: theme.accentStrong,
     textDecoration: { default: "none", ":hover": "underline" },
+  },
+  // Baseline alignment puts the badge's number on the text's baseline.
+  codeMark: {
+    display: "inline-flex",
+    marginInlineStart: 4,
+    verticalAlign: "baseline",
   },
   image: {
     maxWidth: "100%",

@@ -58,6 +58,7 @@ Replies render as GitHub Flavored Markdown plus the MDX components below. Keep g
 ## Links
 
 - File links such as `[timeline.tsx](src/web/chat/timeline.tsx#L38-L55)` or `[README.md](file:///abs/path/README.md)` open the file viewer at that line.
+- Links with a line range are numbered in the reply and in the file viewer. A link title of `"bug"`, `"question"`, `"suggestion"`, or `"nit"` marks what the link points out: `[the off-by-one](src/a.ts#L42-L50 "bug")` shows its number in red with a bug icon. Other titles stay plain tooltips.
 - `[Auth flow](#auth-flow)` jumps to an earlier heading by its lowercase dash-separated slug; with duplicates, the most recent one above wins.
 - `[Request flow](#request-flow)` jumps to a submitted diagram, and `[Auth Service](#request-flow--auth-service)` to an element in it, with a brief highlight.
 - `[the Dock](#ui:dock)` outlines a UI landmark on hover and flashes it on click; guide `manual` lists the spot IDs.

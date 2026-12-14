@@ -12,7 +12,9 @@ import {
   useRef,
 } from "react";
 import type { HighlightedLine, HighlightToken } from "../../protocol/rest-api.ts";
-import { fontSize, lineHeight, space, theme } from "../style/theme.stylex.ts";
+import type { FileMark } from "../file-links.ts";
+import { duration, fontSize, lineHeight, space, theme } from "../style/theme.stylex.ts";
+import { CodeMarkBadge, markColorVars } from "./code-mark-badge.tsx";
 
 const CHUNK_SIZE = 50;
 
@@ -62,7 +64,14 @@ export interface SourceViewProps {
   onSelectLines?: (range: LineRange) => void;
   /** Each new value scrolls to the highlighted lines again and flashes them. */
   revealKey?: unknown;
+  /** Numbered places, shown in a column before the line numbers. */
+  marks?: readonly FileMark[];
+  /** Lines the reader points at elsewhere, such as a hovered code link, shown with a soft tint. */
+  hoverRange?: LineRange | null;
 }
+
+const inRange = (line: number, range: LineRange | null | undefined) =>
+  !!range && line >= range.startLine && line <= range.endLine;
 
 export const SourceView = memo(function SourceView({
   lines,
@@ -74,6 +83,8 @@ export const SourceView = memo(function SourceView({
   selection,
   onSelectLines,
   revealKey,
+  marks,
+  hoverRange,
 }: SourceViewProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const firstHighlightRef = useRef<HTMLDivElement>(null);
@@ -152,10 +163,17 @@ export const SourceView = memo(function SourceView({
                 line.lineNumber >= highlightStart &&
                 line.lineNumber <= hiEnd;
               const isFirstHighlight = isHighlighted && line.lineNumber === highlightStart;
-              const isSelected =
-                !!selection &&
-                line.lineNumber >= selection.startLine &&
-                line.lineNumber <= selection.endLine;
+              const isSelected = inRange(line.lineNumber, selection);
+              const isHovered = inRange(line.lineNumber, hoverRange);
+              const isActiveMark = (m: FileMark) =>
+                (m.startLine === hoverRange?.startLine && m.endLine === hoverRange.endLine) ||
+                (m.startLine === highlightStart && m.endLine === hiEnd);
+              const startingMark = marks?.find((m) => m.startLine === line.lineNumber);
+              // The bar segment drawn on this row: an active mark's bar wins over others.
+              const covering = marks?.filter(
+                (m) => m.endLine > m.startLine && inRange(line.lineNumber, m),
+              );
+              const barMark = covering?.find(isActiveMark) ?? covering?.[0];
               return (
                 <div
                   key={line.lineNumber}
@@ -167,9 +185,30 @@ export const SourceView = memo(function SourceView({
                     wrap && styles.rowWrapped,
                     !showLineNumbers && styles.rowNoGutter,
                     isHighlighted && styles.rowHighlighted,
+                    isHovered && styles.rowHovered,
                     isSelected && styles.rowSelected,
                   )}
                 >
+                  {marks && marks.length > 0 && (
+                    <span
+                      style={barMark ? markColorVars(barMark.kind) : undefined}
+                      {...stylex.props(
+                        styles.markCell,
+                        barMark && styles.markBar,
+                        barMark?.startLine === line.lineNumber && styles.markBarStart,
+                        barMark?.endLine === line.lineNumber && styles.markBarEnd,
+                        barMark && isActiveMark(barMark) && styles.markBarActive,
+                      )}
+                    >
+                      {startingMark && (
+                        <CodeMarkBadge
+                          number={startingMark.number}
+                          kind={startingMark.kind}
+                          active={isActiveMark(startingMark)}
+                        />
+                      )}
+                    </span>
+                  )}
                   {showLineNumbers && (
                     <span
                       aria-hidden="true"
@@ -236,7 +275,55 @@ const styles = stylex.create({
   // selection color so it stands out over them.
   rowHighlighted: {
     backgroundColor: `color-mix(in srgb, ${theme.accent} 10%, transparent)`,
-    boxShadow: `inset 3px 0 0 ${theme.accent}`,
+  },
+  rowHovered: {
+    backgroundColor: `color-mix(in srgb, ${theme.accent} 14%, transparent)`,
+  },
+  // A slim rounded bar down a multi-line mark's lines, starting under its badge, so the
+  // number and its range read as one bracket.
+  markCell: {
+    position: "relative",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: 22,
+    flexShrink: 0,
+    zIndex: 0,
+  },
+  markBar: {
+    "::before": {
+      content: '""',
+      position: "absolute",
+      top: 0,
+      bottom: 0,
+      left: "50%",
+      width: 2,
+      marginLeft: -1,
+      backgroundColor: "color-mix(in srgb, var(--mark) 35%, transparent)",
+      transitionProperty: "background-color",
+      transitionDuration: duration.fast,
+      transitionTimingFunction: "ease-out",
+      zIndex: -1,
+    },
+  },
+  markBarStart: {
+    "::before": {
+      top: "calc(50% + 10px)",
+      borderTopLeftRadius: 1,
+      borderTopRightRadius: 1,
+    },
+  },
+  markBarEnd: {
+    "::before": {
+      bottom: 3,
+      borderBottomLeftRadius: 1,
+      borderBottomRightRadius: 1,
+    },
+  },
+  markBarActive: {
+    "::before": {
+      backgroundColor: "var(--mark)",
+    },
   },
   rowSelected: {
     backgroundColor: `color-mix(in srgb, ${theme.accent} 35%, ${theme.canvas})`,

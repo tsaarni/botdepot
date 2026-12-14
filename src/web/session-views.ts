@@ -4,7 +4,7 @@
  * A new tab or a restarted browser starts each session at its latest content.
  */
 import { useSyncExternalStore } from "react";
-import type { FileTarget } from "./file-links.ts";
+import { type FileMark, type FileTarget, parseMarkKind } from "./file-links.ts";
 import type { ScrollAnchor } from "./scroll-anchor.ts";
 import { createStoredValue, isObject, parseRecord, tabViews } from "./stored-value.ts";
 
@@ -40,15 +40,36 @@ function parseRailReturn(raw: unknown): RailReturn | undefined {
   return { ...anchor, atEnd: raw.atEnd, time, label };
 }
 
+function isFileMark(raw: unknown): raw is Omit<FileMark, "kind"> & { kind?: string } {
+  return (
+    isObject(raw) &&
+    typeof raw.number === "number" &&
+    typeof raw.startLine === "number" &&
+    typeof raw.endLine === "number"
+  );
+}
+
 function parseFileTarget(raw: unknown): FileTarget | undefined {
   if (!isObject(raw) || typeof raw.path !== "string") return undefined;
   const line = (v: unknown) => (typeof v === "number" ? v : undefined);
   const sessionId = typeof raw.sessionId === "string" ? raw.sessionId : undefined;
   const artifactId = typeof raw.artifactId === "string" ? raw.artifactId : undefined;
+  const marks = Array.isArray(raw.marks)
+    ? raw.marks.filter(isFileMark).map((m) => {
+        const kind = parseMarkKind(m.kind);
+        return {
+          number: m.number,
+          startLine: m.startLine,
+          endLine: m.endLine,
+          ...(kind ? { kind } : {}),
+        };
+      })
+    : [];
   return {
     path: raw.path,
     startLine: line(raw.startLine),
     endLine: line(raw.endLine),
+    ...(marks.length > 0 ? { marks } : {}),
     ...(sessionId ? { sessionId } : {}),
     ...(artifactId ? { artifactId } : {}),
   };

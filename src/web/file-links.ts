@@ -1,9 +1,30 @@
 /** Pure parsers for host file links (`file://`, workspace paths, `#L10-L25`) and excerpt line ranges. */
 
+/** What a code link points out, from its Markdown title (`[x](a.ts#L3 "bug")`). */
+export type MarkKind = "bug" | "question" | "suggestion" | "nit";
+
+const MARK_KINDS: readonly string[] = ["bug", "question", "suggestion", "nit"];
+
+/** The kind a link title names, ignoring case and surrounding space; `undefined` for any other title. */
+export function parseMarkKind(title: string | undefined): MarkKind | undefined {
+  const kind = title?.trim().toLowerCase();
+  return kind && MARK_KINDS.includes(kind) ? (kind as MarkKind) : undefined;
+}
+
+/** A numbered place in a file: lines a reply links to, shown with its number in the file viewer. */
+export interface FileMark {
+  number: number;
+  startLine: number;
+  endLine: number;
+  kind?: MarkKind;
+}
+
 export interface FileTarget {
   path: string;
   startLine?: number;
   endLine?: number;
+  /** Numbered places in this file from the reply the file was opened from. */
+  marks?: FileMark[];
   /** Session whose host/cwd owns this file (set when opening a file from a guest message). */
   sessionId?: string;
   /** A file artifact whose stored copy to show; `path` is then its file name. */
