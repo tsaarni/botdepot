@@ -67,6 +67,14 @@ function isPromptReference(value: unknown): value is PromptReference {
   if (value.kind === "quote") {
     return typeof value.text === "string" && typeof value.source === "string";
   }
+  if (value.kind === "lines") {
+    return (
+      typeof value.path === "string" &&
+      typeof value.startLine === "number" &&
+      typeof value.endLine === "number" &&
+      typeof value.text === "string"
+    );
+  }
   return (
     value.kind === "diagram" &&
     typeof value.diagramId === "string" &&

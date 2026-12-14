@@ -1,4 +1,4 @@
-/** Unit tests for formatting attached chat quotes and diagram element references for ACP prompts. */
+/** Unit tests for formatting attached chat quotes, file lines, and diagram element references for ACP prompts. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ArtifactEntry, PromptReference } from "../../../src/protocol/ws-ui.ts";
@@ -151,6 +151,26 @@ describe("formatPromptWithReferences", () => {
     assert.equal(
       formatPromptWithReferences("Check edge cases.", refs, new Map()),
       "[Quoted from @coder]\n> Done.\n> More text\n\nCheck edge cases.",
+    );
+  });
+});
+
+describe("quoted file lines", () => {
+  it("fences the lines with more backticks than the text holds", () => {
+    const refs: PromptReference[] = [
+      {
+        kind: "lines",
+        path: "/repo/README.md",
+        startLine: 3,
+        endLine: 5,
+        text: "Run:\n```sh\npnpm dev",
+      },
+      { kind: "lines", path: "/repo/src/a.ts", startLine: 7, endLine: 7, text: "const a = 1;" },
+    ];
+    assert.equal(
+      formatPromptWithReferences("Why?", refs, new Map()),
+      "[Quoted lines 3-5 of /repo/README.md]\n````\nRun:\n```sh\npnpm dev\n````\n\n" +
+        "[Quoted line 7 of /repo/src/a.ts]\n```\nconst a = 1;\n```\n\nWhy?",
     );
   });
 });

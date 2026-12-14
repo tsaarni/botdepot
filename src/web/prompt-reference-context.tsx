@@ -1,4 +1,4 @@
-/** Context for attaching chat text quotes and diagram elements to the prompt and jumping back to them. */
+/** Context for attaching chat quotes, file lines, and diagram elements to the prompt and jumping back to them. */
 import * as stylex from "@stylexjs/stylex";
 import { createContext, useContext } from "react";
 import type { PromptReference } from "../protocol/ws-ui.ts";
@@ -17,7 +17,10 @@ export interface PromptReferenceContextValue {
   attachReference: (ref: PromptReference) => void;
   /** Show the floating Quote pill at viewport coordinates `(left, top)` to attach `ref`. */
   offerReference?: (ref: PromptReference, anchor: { left: number; top: number }) => void;
-  /** Scroll the timeline to the referenced diagram element or message and flash it. */
+  /**
+   * Show what `ref` points to and flash it: a diagram element or message in the timeline, or
+   * quoted lines in the file drawer.
+   */
   jumpToReference: (ref: PromptReference) => void;
 }
 
@@ -128,7 +131,7 @@ function flashRange(range: Range, fallbackEl: HTMLElement): void {
 }
 
 /** Scroll `.timeline-scroller` directly (never `scrollIntoView`) to reveal `ref`, then flash it. */
-export function jumpToReferenceInTimeline(ref: PromptReference): void {
+export function jumpToReferenceInTimeline(ref: Exclude<PromptReference, { kind: "lines" }>): void {
   const scroller = document.querySelector<HTMLElement>(".timeline-scroller");
   if (!scroller) return;
 

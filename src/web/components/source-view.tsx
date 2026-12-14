@@ -1,6 +1,16 @@
-/** Dual-theme Shiki text/source viewer with optional line numbers, highlights, and chunked `content-visibility`. */
+/**
+ * Dual-theme Shiki text/source viewer with optional line numbers, highlights, line selection, and
+ * chunked `content-visibility`.
+ */
 import * as stylex from "@stylexjs/stylex";
-import { type CSSProperties, memo, useEffect, useMemo, useRef } from "react";
+import {
+  type CSSProperties,
+  memo,
+  type PointerEvent as ReactPointerEvent,
+  useEffect,
+  useMemo,
+  useRef,
+} from "react";
 import type { HighlightedLine, HighlightToken } from "../../protocol/rest-api.ts";
 import { fontSize, lineHeight, space, theme } from "../style/theme.stylex.ts";
 
@@ -26,6 +36,18 @@ export function renderTokens(tokens: HighlightToken[]) {
   });
 }
 
+/** An inclusive, 1-based range of lines; `startLine <= endLine`. */
+export interface LineRange {
+  startLine: number;
+  endLine: number;
+}
+
+function orderedRange(a: number, b: number): LineRange {
+  return { startLine: Math.min(a, b), endLine: Math.max(a, b) };
+}
+
+const FLASH_MS = 1200;
+
 export interface SourceViewProps {
   lines: HighlightedLine[];
   highlightStart?: number;
@@ -34,6 +56,12 @@ export interface SourceViewProps {
   showLineNumbers?: boolean;
   /** Wrap long lines at the view's edge instead of scrolling sideways. */
   wrap?: boolean;
+  /** Lines the reader selected, shown with a selection tint. */
+  selection?: LineRange | null;
+  /** Called when the reader clicks, shift-clicks, or drags over line numbers. */
+  onSelectLines?: (range: LineRange) => void;
+  /** Each new value scrolls to the highlighted lines again and flashes them. */
+  revealKey?: unknown;
 }
 
 export const SourceView = memo(function SourceView({
@@ -43,7 +71,11 @@ export const SourceView = memo(function SourceView({
   autoScrollToHighlight = false,
   showLineNumbers = true,
   wrap = false,
+  selection,
+  onSelectLines,
+  revealKey,
 }: SourceViewProps) {
+  const rootRef = useRef<HTMLDivElement>(null);
   const firstHighlightRef = useRef<HTMLDivElement>(null);
 
   const chunks = useMemo(() => {
@@ -59,10 +91,52 @@ export const SourceView = memo(function SourceView({
     firstHighlightRef.current?.scrollIntoView({ block: "center" });
   }, [autoScrollToHighlight, highlightStart, lines.length]);
 
+  // Restart the flash animation on the highlighted rows each time the reveal key changes.
+  useEffect(() => {
+    const root = rootRef.current;
+    if (revealKey === undefined || highlightStart === undefined || !root) return;
+    firstHighlightRef.current?.scrollIntoView({ block: "center" });
+    const classes = stylex.props(styles.rowFlash).className?.split(" ").filter(Boolean) ?? [];
+    const rows = [...root.querySelectorAll<HTMLElement>("[data-highlighted]")];
+    for (const row of rows) row.classList.remove(...classes);
+    void root.offsetWidth;
+    for (const row of rows) row.classList.add(...classes);
+    const timer = window.setTimeout(() => {
+      for (const row of rows) row.classList.remove(...classes);
+    }, FLASH_MS);
+    return () => window.clearTimeout(timer);
+  }, [revealKey, highlightStart]);
+
+  // Click selects a line, shift-click extends from the current selection, and dragging over
+  // the gutter extends to the line under the pointer.
+  const startGutterSelect = (ev: ReactPointerEvent, lineNumber: number) => {
+    if (!onSelectLines || ev.button !== 0) return;
+    ev.preventDefault();
+    window.getSelection()?.removeAllRanges();
+    const anchor = ev.shiftKey && selection ? selection.startLine : lineNumber;
+    onSelectLines(orderedRange(anchor, lineNumber));
+    let last = lineNumber;
+    const onMove = (moveEv: PointerEvent) => {
+      const row = document
+        .elementFromPoint(moveEv.clientX, moveEv.clientY)
+        ?.closest<HTMLElement>("[data-line]");
+      const line = row && rootRef.current?.contains(row) ? Number(row.dataset.line) : last;
+      if (line === last) return;
+      last = line;
+      onSelectLines(orderedRange(anchor, line));
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
+
   const hiEnd = highlightEnd ?? highlightStart;
 
   return (
-    <div {...stylex.props(styles.root)}>
+    <div ref={rootRef} {...stylex.props(styles.root)}>
       {chunks.map((chunk) => {
         const chunkKey = chunk[0]?.lineNumber ?? 0;
         const useContentVis = lines.length > CHUNK_SIZE * 2;
@@ -78,21 +152,37 @@ export const SourceView = memo(function SourceView({
                 line.lineNumber >= highlightStart &&
                 line.lineNumber <= hiEnd;
               const isFirstHighlight = isHighlighted && line.lineNumber === highlightStart;
+              const isSelected =
+                !!selection &&
+                line.lineNumber >= selection.startLine &&
+                line.lineNumber <= selection.endLine;
               return (
                 <div
                   key={line.lineNumber}
                   ref={isFirstHighlight ? firstHighlightRef : undefined}
+                  data-line={line.lineNumber}
+                  data-highlighted={isHighlighted ? "" : undefined}
                   {...stylex.props(
                     styles.row,
                     wrap && styles.rowWrapped,
                     !showLineNumbers && styles.rowNoGutter,
                     isHighlighted && styles.rowHighlighted,
+                    isSelected && styles.rowSelected,
                   )}
                 >
                   {showLineNumbers && (
                     <span
                       aria-hidden="true"
-                      {...stylex.props(styles.gutter, isHighlighted && styles.gutterHighlighted)}
+                      data-line-gutter=""
+                      onPointerDown={
+                        onSelectLines ? (ev) => startGutterSelect(ev, line.lineNumber) : undefined
+                      }
+                      {...stylex.props(
+                        styles.gutter,
+                        onSelectLines && styles.gutterSelectable,
+                        isHighlighted && styles.gutterHighlighted,
+                        isSelected && styles.gutterSelected,
+                      )}
                     >
                       {line.lineNumber}
                     </span>
@@ -108,6 +198,11 @@ export const SourceView = memo(function SourceView({
       })}
     </div>
   );
+});
+
+const flashFade = stylex.keyframes({
+  from: { backgroundColor: `color-mix(in srgb, ${theme.accent} 45%, ${theme.canvas})` },
+  to: { backgroundColor: `color-mix(in srgb, ${theme.accent} 10%, transparent)` },
 });
 
 const styles = stylex.create({
@@ -137,9 +232,19 @@ const styles = stylex.create({
   rowNoGutter: {
     paddingInlineStart: space.md,
   },
+  // Lines a link points to stay quiet; the reader's own selection uses the page's text
+  // selection color so it stands out over them.
   rowHighlighted: {
-    backgroundColor: theme.accentSurface,
+    backgroundColor: `color-mix(in srgb, ${theme.accent} 10%, transparent)`,
     boxShadow: `inset 3px 0 0 ${theme.accent}`,
+  },
+  rowSelected: {
+    backgroundColor: `color-mix(in srgb, ${theme.accent} 35%, ${theme.canvas})`,
+  },
+  rowFlash: {
+    animationName: flashFade,
+    animationDuration: `${FLASH_MS}ms`,
+    animationTimingFunction: "ease-out",
   },
   gutter: {
     width: 48,
@@ -149,6 +254,14 @@ const styles = stylex.create({
     opacity: 0.65,
     userSelect: "none",
     flexShrink: 0,
+  },
+  gutterSelectable: {
+    cursor: "pointer",
+    color: { default: theme.textMuted, ":hover": theme.text },
+  },
+  gutterSelected: {
+    color: theme.text,
+    opacity: 1,
   },
   gutterHighlighted: {
     color: theme.accentStrong,

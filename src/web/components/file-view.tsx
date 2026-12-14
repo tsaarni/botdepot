@@ -9,7 +9,7 @@ import { FileMarkdownBlocks } from "../mdx-renderer.tsx";
 import { focus } from "../style/focus.ts";
 import { fontSize, lineHeight, radius, sizes, space, theme } from "../style/theme.stylex.ts";
 import { DiffCard } from "./diff-view.tsx";
-import { SourceView } from "./source-view.tsx";
+import { type LineRange, SourceView } from "./source-view.tsx";
 
 export interface FileViewProps {
   view: FileViewResponse;
@@ -18,6 +18,11 @@ export interface FileViewProps {
   /** Preview or source for kinds that have both (`markdown`, `patch`, `html`). */
   mode?: "preview" | "source";
   onOpenFile?: (target: FileTarget) => void;
+  /** Selected lines in the source view, and the handler that makes line numbers selectable. */
+  selection?: LineRange | null;
+  onSelectLines?: (range: LineRange) => void;
+  /** Each new value scrolls to the highlighted lines again and flashes them. */
+  revealKey?: unknown;
 }
 
 export function formatBytes(bytes: number): string {
@@ -32,6 +37,9 @@ export const FileView = memo(function FileView({
   highlightEnd,
   mode = "preview",
   onOpenFile,
+  selection,
+  onSelectLines,
+  revealKey,
 }: FileViewProps) {
   switch (view.kind) {
     case "code":
@@ -47,6 +55,9 @@ export const FileView = memo(function FileView({
             highlightStart={highlightStart}
             highlightEnd={highlightEnd}
             autoScrollToHighlight
+            selection={selection}
+            onSelectLines={onSelectLines}
+            revealKey={revealKey}
           />
         </>
       );
@@ -62,6 +73,9 @@ export const FileView = memo(function FileView({
           highlightStart={highlightStart}
           highlightEnd={highlightEnd}
           autoScrollToHighlight
+          selection={selection}
+          onSelectLines={onSelectLines}
+          revealKey={revealKey}
         />
       );
 
@@ -89,6 +103,9 @@ export const FileView = memo(function FileView({
           highlightStart={highlightStart}
           highlightEnd={highlightEnd}
           autoScrollToHighlight
+          selection={selection}
+          onSelectLines={onSelectLines}
+          revealKey={revealKey}
         />
       );
 
@@ -107,6 +124,9 @@ export const FileView = memo(function FileView({
           highlightStart={highlightStart}
           highlightEnd={highlightEnd}
           autoScrollToHighlight
+          selection={selection}
+          onSelectLines={onSelectLines}
+          revealKey={revealKey}
         />
       );
 

@@ -1,4 +1,4 @@
-/** Clickable reference chips for attached diagram elements and chat quotes, used in Composer and sent bubbles. */
+/** Clickable reference chips for attached diagram elements, chat quotes, and file lines, used in Composer and sent bubbles. */
 import * as stylex from "@stylexjs/stylex";
 import type { PromptReference } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
@@ -16,7 +16,18 @@ export interface ReferenceChipsProps {
   inBubble?: boolean;
 }
 
+/** `server.ts:42-57`, or `server.ts:42` for one line. */
+function linesLabel(ref: Extract<PromptReference, { kind: "lines" }>): string {
+  const name = ref.path.slice(ref.path.lastIndexOf("/") + 1);
+  return ref.startLine === ref.endLine
+    ? `${name}:${ref.startLine}`
+    : `${name}:${ref.startLine}-${ref.endLine}`;
+}
+
+const chipIcons = { quote: "quote", lines: "fileCode", diagram: "shapes" } as const;
+
 function chipLabel(ref: PromptReference): string {
+  if (ref.kind === "lines") return linesLabel(ref);
   if (ref.kind === "diagram") {
     return ref.elementId === undefined ? ref.diagramId : `${ref.diagramId} › ${ref.label}`;
   }
@@ -30,6 +41,7 @@ function chipLabel(ref: PromptReference): string {
 }
 
 function chipTitle(ref: PromptReference): string {
+  if (ref.kind === "lines") return `${ref.path}#L${ref.startLine}-L${ref.endLine}`;
   if (ref.kind === "diagram") {
     return `diagram:${ref.diagramId}${ref.elementId === undefined ? "" : `#${ref.elementId}`}`;
   }
@@ -59,7 +71,7 @@ export function ReferenceChips({ references, onRemove, inBubble = false }: Refer
                 focus.ring,
               )}
             >
-              <AppIcon name={ref.kind === "diagram" ? "shapes" : "quote"} size={13} />
+              <AppIcon name={chipIcons[ref.kind]} size={13} />
               <span {...stylex.props(styles.label)}>{label}</span>
             </button>
             {onRemove && (

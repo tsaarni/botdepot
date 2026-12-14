@@ -1,4 +1,4 @@
-/** Format attached chat quotes and diagram or diagram element picks into clear plain-text context for ACP prompts. */
+/** Format attached chat quotes, quoted file lines, and diagram or diagram element picks into clear plain-text context for ACP prompts. */
 import type { CompiledDiagram } from "../diagram/drawing.ts";
 import type { ArtifactEntry, PromptReference } from "../protocol/ws-ui.ts";
 import { escapeFrameTags, formatPost } from "../shared/team-frame.ts";
@@ -79,6 +79,32 @@ function formatQuoteReference(ref: Extract<PromptReference, { kind: "quote" }>):
   return `[Quoted from ${ref.author ?? SOURCE_LABELS[ref.source]}]\n${quoted}`;
 }
 
+/** Lines quoted from a file, fenced with more backticks than any run inside the text. */
+export function formatLinesReference(ref: Extract<PromptReference, { kind: "lines" }>): string {
+  const range =
+    ref.startLine === ref.endLine
+      ? `line ${ref.startLine}`
+      : `lines ${ref.startLine}-${ref.endLine}`;
+  const longestRun = Math.max(0, ...(ref.text.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = "`".repeat(Math.max(3, longestRun + 1));
+  return `[Quoted ${range} of ${ref.path}]\n${fence}\n${ref.text}\n${fence}`;
+}
+
+function formatReference(
+  ref: PromptReference,
+  artifacts: Map<string, ArtifactEntry>,
+  lookupForeign?: ForeignArtifactLookup,
+): string {
+  switch (ref.kind) {
+    case "diagram":
+      return formatDiagramReference(ref, artifacts, lookupForeign);
+    case "lines":
+      return formatLinesReference(ref);
+    case "quote":
+      return formatQuoteReference(ref);
+  }
+}
+
 /**
  * Attach formatted reference headers to `text` for the ACP agent. Quotes and diagram labels may
  * hold agent-written text, so team chat frame tags in them are escaped. When `text` starts with a `/slash` command, keep the command on the first line so ACP
@@ -91,11 +117,7 @@ export function formatPromptWithReferences(
   lookupForeign?: ForeignArtifactLookup,
 ): string {
   if (!references?.length) return text;
-  const blocks = references.map((ref) =>
-    ref.kind === "diagram"
-      ? formatDiagramReference(ref, artifacts, lookupForeign)
-      : formatQuoteReference(ref),
-  );
+  const blocks = references.map((ref) => formatReference(ref, artifacts, lookupForeign));
   const header = escapeFrameTags(blocks.join("\n\n"));
   if (!text) return header;
   if (text.startsWith("/")) {

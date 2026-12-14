@@ -3,9 +3,14 @@ import type { PromptReference } from "../protocol/ws-ui.ts";
 
 /** A key that is equal for references with the same content. */
 export function referenceKey(ref: PromptReference): string {
-  return ref.kind === "quote"
-    ? `quote:${ref.itemId ?? ""}:${ref.text}`
-    : `diagram:${ref.fromSessionId ?? ""}:${ref.diagramId}:${ref.elementId ?? ""}`;
+  switch (ref.kind) {
+    case "quote":
+      return `quote:${ref.itemId ?? ""}:${ref.text}`;
+    case "lines":
+      return `lines:${ref.fromSessionId ?? ""}:${ref.path}:${ref.startLine}-${ref.endLine}`;
+    case "diagram":
+      return `diagram:${ref.fromSessionId ?? ""}:${ref.diagramId}:${ref.elementId ?? ""}`;
+  }
 }
 
 /** `first` followed by the references of `second` that `first` does not already hold. */

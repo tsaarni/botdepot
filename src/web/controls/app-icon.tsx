@@ -26,6 +26,7 @@ import Download from "~icons/lucide/download";
 import More from "~icons/lucide/ellipsis";
 import External from "~icons/lucide/external-link";
 import File from "~icons/lucide/file";
+import FileCode from "~icons/lucide/file-code";
 import Page from "~icons/lucide/file-text";
 import Folder from "~icons/lucide/folder";
 import Gauge from "~icons/lucide/gauge";
@@ -108,6 +109,7 @@ const appIcons = {
   external: External,
   failed: Failed,
   file: File,
+  fileCode: FileCode,
   folder: Folder,
   gauge: Gauge,
   globe: Globe,

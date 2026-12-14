@@ -12,6 +12,7 @@ import { detectLanguage } from "./highlight.ts";
 import type { SessionFileProvider } from "./host-rpc.ts";
 import { diagramPictureFile } from "./picture.ts";
 import type { PictureFormat } from "./picture-file.ts";
+import { formatLinesReference } from "./prompt-references.ts";
 import { readArtifactData, readAttachment } from "./store.ts";
 import type { PictureTheme } from "./theme-values.ts";
 import { createZip, type ZipEntry } from "./zip.ts";
@@ -353,6 +354,8 @@ function formatReferences(refs: PromptReference[] | undefined): string {
     if (ref.kind === "diagram") {
       const label = ref.label === ref.diagramId ? "" : ` (${ref.label})`;
       blocks.push(`> *Referenced diagram \`${ref.diagramId}\`${label}*`);
+    } else if (ref.kind === "lines") {
+      blocks.push(formatLinesReference(ref));
     } else {
       const quoted = ref.text
         .trim()

@@ -333,13 +333,30 @@ export function App() {
     active && active.status !== "ended" && active.status !== "error",
   );
 
+  // Quoted file lines live in the file drawer; everything else in the timeline.
+  const jumpToReference = useCallback(
+    (ref: PromptReference) => {
+      if (ref.kind !== "lines") {
+        jumpToReferenceInTimeline(ref);
+        return;
+      }
+      openFile({
+        path: ref.path,
+        startLine: ref.startLine,
+        endLine: ref.endLine,
+        ...(ref.fromSessionId ? { sessionId: ref.fromSessionId } : {}),
+      });
+    },
+    [openFile],
+  );
+
   const promptReferenceContext = useMemo(
     () => ({
       canAttach: canAttachReferences,
       attachReference,
-      jumpToReference: jumpToReferenceInTimeline,
+      jumpToReference,
     }),
-    [canAttachReferences, attachReference],
+    [canAttachReferences, attachReference, jumpToReference],
   );
 
   const handleRename = useCallback(
@@ -633,6 +650,7 @@ export function App() {
             target={openFileTarget}
             onOpenFile={openFile}
             onClose={closeFile}
+            onQuote={canAttachReferences ? attachReference : undefined}
           />
         )}
       </div>

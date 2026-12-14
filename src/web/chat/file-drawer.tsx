@@ -1,8 +1,10 @@
 /** Resizable right-side split pane (full-width on small screens) wrapping `<FileView />`. */
 import * as stylex from "@stylexjs/stylex";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FileViewResponse } from "../../protocol/rest-api.ts";
+import type { PromptReference } from "../../protocol/ws-ui.ts";
 import { FileView, formatBytes } from "../components/file-view.tsx";
+import type { LineRange } from "../components/source-view.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { resolveLinkFromFile } from "../file-links.ts";
@@ -14,6 +16,7 @@ import {
   fetchSessionDiff,
   fetchSessionFile,
 } from "../file-viewer-context.tsx";
+import { lineQuote, selectedLineRange } from "../line-quote.ts";
 import { browserPreferences, createStoredValue, useStoredValue } from "../stored-value.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
@@ -28,15 +31,27 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
+import { QuotePill } from "./quote-pill.tsx";
 
 export interface FileDrawerProps {
   sessionId: string;
   target: FileTarget;
   onOpenFile: (target: FileTarget) => void;
   onClose: () => void;
+  /** Attach quoted lines to the composer; unset when the session takes no new prompts. */
+  onQuote?: (ref: PromptReference) => void;
 }
 
 const MIN_WIDTH = 340;
+const PILL_HEIGHT = 28;
+const PILL_GAP = 6;
+const PILL_HALF_WIDTH = 48;
+/** Pill center when the reader selected without releasing over the body (keyboard or `Q`). */
+const PILL_DEFAULT_X = 140;
+
+function selectionLabel({ startLine, endLine }: LineRange): string {
+  return startLine === endLine ? `L${startLine}` : `L${startLine}–${endLine}`;
+}
 
 /** The width the reader dragged the drawer to, kept in this browser; null for the default. */
 const drawerWidth = createStoredValue<number | null>(
@@ -51,6 +66,7 @@ export const FileDrawer = memo(function FileDrawer({
   target,
   onOpenFile,
   onClose,
+  onQuote,
 }: FileDrawerProps) {
   const [view, setView] = useState<FileViewResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -63,6 +79,11 @@ export const FileDrawer = memo(function FileDrawer({
   const [dragWidth, setDragWidth] = useState<number | null>(null);
   const width = dragWidth ?? storedWidth;
   const draggingRef = useRef(false);
+  const [selection, setSelection] = useState<LineRange | null>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  /** Where the reader last released the pointer in the body, in px from its left edge. */
+  const [releaseX, setReleaseX] = useState<number | null>(null);
+  const [pillTop, setPillTop] = useState<number | null>(null);
 
   useEffect(() => {
     if (reloadTick < 0) return;
@@ -76,6 +97,7 @@ export const FileDrawer = memo(function FileDrawer({
       .then((res) => {
         if (!ctrl.signal.aborted) {
           setView(res);
+          setSelection(null);
           setLoading(false);
           setMode(target.startLine !== undefined ? "source" : "preview");
         }
@@ -90,17 +112,106 @@ export const FileDrawer = memo(function FileDrawer({
     return () => ctrl.abort();
   }, [sessionId, target.path, target.artifactId, target.startLine, reloadTick]);
 
-  // Escape restores split view first when expanded, otherwise closes the drawer.
+  const sourceLines =
+    view?.kind === "code" ||
+    ((view?.kind === "markdown" || view?.kind === "html" || view?.kind === "patch") &&
+      mode === "source")
+      ? view.lines
+      : undefined;
+  const canQuote = Boolean(onQuote && sourceLines);
+
+  const quoteSelection = useCallback(() => {
+    if (!onQuote || !view || !sourceLines || !selection) return;
+    const ref = lineQuote(view.path, sourceLines, selection, target.sessionId);
+    if (!ref) return;
+    onQuote(ref);
+    window.getSelection()?.removeAllRanges();
+    setSelection(null);
+  }, [onQuote, view, sourceLines, selection, target.sessionId]);
+
+  // On release, text selected in the source view snaps to the whole lines it touches, since
+  // whole lines are what Quote sends. A plain click in the code clears the selection.
+  const snapTextSelection = (ev: React.PointerEvent) => {
+    if (!canQuote || (ev.target instanceof Element && ev.target.closest(".quote-pill"))) return;
+    const body = bodyRef.current;
+    if (body) {
+      const box = body.getBoundingClientRect();
+      const half = PILL_HALF_WIDTH;
+      setReleaseX(Math.min(Math.max(ev.clientX - box.left, half), box.width - half));
+    }
+    if (ev.target instanceof Element && ev.target.closest("[data-line-gutter]")) return;
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+      setSelection(null);
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    if (!body?.contains(range.commonAncestorContainer)) return;
+    const lines = selectedLineRange(range);
+    if (!lines) return;
+    sel.removeAllRanges();
+    setSelection(lines);
+  };
+
+  // Measure where the Quote pill goes: above the first selected line, or below the last one
+  // when the selection starts at the top of the file.
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!selection || !body) {
+      setPillTop(null);
+      return;
+    }
+    const rowTop = (line: number) => {
+      const row = body.querySelector<HTMLElement>(`[data-line="${line}"]`);
+      if (!row) return null;
+      return row.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
+    };
+    const first = rowTop(selection.startLine);
+    if (first === null) {
+      setPillTop(null);
+      return;
+    }
+    if (first >= PILL_HEIGHT + PILL_GAP) {
+      setPillTop(first - PILL_HEIGHT - PILL_GAP);
+      return;
+    }
+    const lastRow = body.querySelector<HTMLElement>(`[data-line="${selection.endLine}"]`);
+    const last = rowTop(selection.endLine) ?? first;
+    setPillTop(last + (lastRow?.offsetHeight ?? 0) + PILL_GAP);
+  }, [selection]);
+
+  // Q quotes the selected lines unless the reader is typing. It listens in the capture phase so
+  // the Dock's type-to-focus does not take the key into the prompt first.
+  useEffect(() => {
+    if (!selection || !canQuote) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      const typing =
+        ev.target instanceof HTMLElement &&
+        (ev.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName));
+      if (ev.key !== "q" || typing || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      quoteSelection();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [selection, canQuote, quoteSelection]);
+
+  // Escape clears a line selection first, then restores split view when expanded, then closes
+  // the drawer.
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
       if (ev.defaultPrevented || ev.key !== "Escape") return;
       ev.preventDefault();
-      if (expanded) setExpanded(false);
+      if (selection) {
+        window.getSelection()?.removeAllRanges();
+        setSelection(null);
+      } else if (expanded) setExpanded(false);
       else onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [expanded, onClose]);
+  }, [expanded, onClose, selection]);
 
   const startResize = useCallback((ev: React.PointerEvent) => {
     ev.preventDefault();
@@ -264,7 +375,7 @@ export const FileDrawer = memo(function FileDrawer({
         </div>
       </header>
 
-      <div {...stylex.props(styles.body)}>
+      <div ref={bodyRef} onPointerUp={snapTextSelection} {...stylex.props(styles.body)}>
         {loading && !view && <div {...stylex.props(styles.status)}>Loading…</div>}
         {error && <div {...stylex.props(styles.errorBox)}>{error}</div>}
         {view && (
@@ -275,8 +386,19 @@ export const FileDrawer = memo(function FileDrawer({
               highlightEnd={target.endLine}
               mode={mode}
               onOpenFile={openFromView}
+              selection={canQuote ? selection : null}
+              onSelectLines={canQuote ? setSelection : undefined}
+              revealKey={target}
             />
           </FileViewerContext>
+        )}
+        {canQuote && selection && pillTop !== null && (
+          <QuotePill
+            top={pillTop}
+            left={releaseX ?? PILL_DEFAULT_X}
+            title={`Quote ${selectionLabel(selection)} into the prompt (Q)`}
+            onQuote={quoteSelection}
+          />
         )}
       </div>
     </aside>
@@ -401,6 +523,7 @@ const styles = stylex.create({
     fontWeight: fontWeight.medium,
   },
   body: {
+    position: "relative",
     flex: 1,
     minHeight: 0,
     overflowY: "auto",

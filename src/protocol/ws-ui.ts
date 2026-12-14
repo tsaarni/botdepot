@@ -318,7 +318,8 @@ export interface PromptAttachment {
 }
 
 /**
- * Text quoted from the chat or an element picked from a diagram, attached to a prompt.
+ * Text quoted from the chat, lines quoted from a file, or an element picked from a diagram,
+ * attached to a prompt.
  * A reference has no id: its content identifies it.
  */
 export type PromptReference =
@@ -348,6 +349,18 @@ export type PromptReference =
       /** Timeline item containing the diagram, for click-to-jump. */
       itemId?: string;
       /** Session id owning the diagram when picked from a guest message. */
+      fromSessionId?: string;
+    }
+  | {
+      kind: "lines";
+      /** Absolute path of the file on the session's host. */
+      path: string;
+      /** First and last quoted line, 1-based and inclusive. */
+      startLine: number;
+      endLine: number;
+      /** The quoted lines as the user saw them (capped). */
+      text: string;
+      /** Session whose host owns the file when quoted from a guest's file. */
       fromSessionId?: string;
     };
 

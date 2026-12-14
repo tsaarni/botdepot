@@ -54,6 +54,7 @@ import {
 } from "../turns.ts";
 import { MessageMeta, messageMetaHost } from "./message-meta.tsx";
 import { Notice } from "./notice.tsx";
+import { QuotePill } from "./quote-pill.tsx";
 import { ReferenceChips } from "./reference-chips.tsx";
 import { TurnRail } from "./turn-rail.tsx";
 import { TurnSteps } from "./turn-steps.tsx";
@@ -572,16 +573,12 @@ export const Timeline = memo(function Timeline({
       <TurnRail sessionId={sessionId} turns={turns} scrollerRef={scrollerRef} />
 
       {canQuote && pendingQuote && (
-        <button
-          type="button"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={attachPendingQuote}
-          style={{ top: pendingQuote.top, left: pendingQuote.left }}
-          {...styled("quote-pill", styles.quotePill, focus.ring)}
-        >
-          <AppIcon name="quote" size={13} />
-          Quote
-        </button>
+        <QuotePill
+          fixed
+          top={pendingQuote.top}
+          left={pendingQuote.left}
+          onQuote={attachPendingQuote}
+        />
       )}
 
       {!isPinned && (
@@ -1550,27 +1547,5 @@ const styles = stylex.create({
     cursor: "pointer",
     transitionProperty: "background-color, border-color, color",
     transitionDuration: duration.fast,
-  },
-  quotePill: {
-    position: "fixed",
-    transform: "translateX(-50%)",
-    zIndex: layer.popover,
-    display: "inline-flex",
-    alignItems: "center",
-    gap: space.xs,
-    height: 28,
-    paddingBlock: 0,
-    paddingInline: space.sm,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: { default: theme.borderControl, ":hover": theme.borderStrong },
-    borderRadius: radius.full,
-    backgroundColor: { default: theme.surface, ":hover": theme.surfaceHover },
-    color: { default: theme.textBody, ":hover": theme.text },
-    fontFamily: "inherit",
-    fontSize: fontSize.xs,
-    fontWeight: fontWeight.medium,
-    boxShadow: theme.shadowRaised,
-    cursor: "pointer",
   },
 });
