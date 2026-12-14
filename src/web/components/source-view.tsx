@@ -14,12 +14,12 @@ import {
   useState,
 } from "react";
 import type { HighlightedLine, HighlightToken } from "../../protocol/rest-api.ts";
-import { columnRange, paintCodeMarks } from "../code-mark-highlights.ts";
+import { paintCodeMarks } from "../code-mark-highlights.ts";
 import { paintCodeTint } from "../code-tints.ts";
 import { type CodeRange, type FileMark, sameCodeRange } from "../file-links.ts";
 import { fontSize, lineHeight, space, theme } from "../style/theme.stylex.ts";
-import { CodeMarkBadge, markColorVars } from "./code-mark-badge.tsx";
-import { CodeMarkGroup } from "./code-mark-group.tsx";
+import { markColorVars } from "./code-mark-badge.tsx";
+import { QuietMark } from "./quiet-mark.tsx";
 
 const CHUNK_SIZE = 50;
 
@@ -54,10 +54,6 @@ function orderedRange(a: number, b: number): LineRange {
 }
 
 const FLASH_MS = 1200;
-/** The floating badge's height and its gap from the marked characters, in px. */
-const FLOAT_SIZE = 18;
-const FLOAT_GAP = 1;
-
 export interface SourceViewProps {
   lines: HighlightedLine[];
   highlightStart?: number;
@@ -84,13 +80,6 @@ export interface SourceViewProps {
   onOpenMark?: (mark: FileMark) => void;
 }
 
-/** Where an active character mark's number floats, in px inside the view's content. */
-interface FloatingMark {
-  mark: FileMark;
-  left: number;
-  top: number;
-}
-
 const inRange = (line: number, range: LineRange | null | undefined) =>
   !!range && line >= range.startLine && line <= range.endLine;
 
@@ -111,7 +100,6 @@ export const SourceView = memo(function SourceView({
   onOpenMark,
 }: SourceViewProps) {
   const rootRef = useRef<HTMLDivElement>(null);
-  const [floating, setFloating] = useState<FloatingMark[]>([]);
   // A mark the reader points at in a line's mark row; it stands in for the hovered code link.
   const [preview, setPreview] = useState<FileMark | null>(null);
   // A preview left over from another set of marks, when the row unmounted under the pointer.
@@ -131,36 +119,12 @@ export const SourceView = memo(function SourceView({
   const isActiveMark = (m: FileMark) =>
     pointRange ? sameCodeRange(m, pointRange) : isActiveRange(m);
 
-  // Underline the characters of marks with columns, and float each solid one's number above its
-  // first character.
+  // Underline the characters of marks with columns.
   // biome-ignore lint/correctness/useExhaustiveDependencies: isActiveMark derives from the ranges listed
   useLayoutEffect(() => {
     const root = rootRef.current;
-    if (!root || !marks?.length) {
-      setFloating([]);
-      return;
-    }
-    const cleanup = paintCodeMarks(root, marks, isActiveMark);
-    const rootBox = root.getBoundingClientRect();
-    setFloating(
-      marks.flatMap((mark) => {
-        const box =
-          mark.startColumn !== undefined &&
-          isActiveMark(mark) &&
-          columnRange(root, mark)?.getClientRects()[0];
-        if (!box) return [];
-        const above = box.top - rootBox.top + root.scrollTop - FLOAT_SIZE - FLOAT_GAP;
-        return [
-          {
-            mark,
-            left: box.left - rootBox.left + root.scrollLeft,
-            // On the line above the characters, or below them when the first line has no room.
-            top: above >= 0 ? above : box.bottom - rootBox.top + root.scrollTop + FLOAT_GAP,
-          },
-        ];
-      }),
-    );
-    return cleanup;
+    if (!root || !marks?.length) return;
+    return paintCodeMarks(root, marks, isActiveMark);
   }, [marks, lines, pointRange, activeRanges]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: new lines replace the text the tint covers
@@ -288,21 +252,13 @@ export const SourceView = memo(function SourceView({
                         barMark && isActiveMark(barMark) && styles.markBarActive,
                       )}
                     >
-                      {starting.length > 1 ? (
-                        <CodeMarkGroup
-                          marks={starting}
+                      {starting.length > 0 && (
+                        <QuietMark
+                          starting={starting}
                           isActive={isActiveMark}
                           onPreview={setPreview}
                           onOpen={onOpenMark}
                         />
-                      ) : (
-                        starting[0] && (
-                          <CodeMarkBadge
-                            number={starting[0].number}
-                            kind={starting[0].kind}
-                            active={isActiveMark(starting[0])}
-                          />
-                        )
                       )}
                     </span>
                   )}
@@ -335,11 +291,6 @@ export const SourceView = memo(function SourceView({
           </div>
         );
       })}
-      {floating.map(({ mark, left, top }) => (
-        <span key={`${mark.number}`} style={{ left, top }} {...stylex.props(styles.floatingMark)}>
-          <CodeMarkBadge number={mark.number} kind={mark.kind} active />
-        </span>
-      ))}
     </div>
   );
 });
@@ -432,13 +383,6 @@ const styles = stylex.create({
     "::before": {
       backgroundColor: "var(--mark)",
     },
-  },
-  // Hangs from the mark's first character on the line above, never over the marked text.
-  floatingMark: {
-    position: "absolute",
-    zIndex: 1,
-    display: "flex",
-    pointerEvents: "none",
   },
   rowSelected: {
     backgroundColor: `color-mix(in srgb, ${theme.accent} 35%, ${theme.canvas})`,

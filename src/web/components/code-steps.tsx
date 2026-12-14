@@ -5,27 +5,27 @@ import {
   isValidElement,
   type MouseEvent,
   type ReactNode,
-  useContext,
   useEffect,
   useId,
   useSyncExternalStore,
 } from "react";
-import { CodeMarksContext } from "../code-links.ts";
-import { activeWalkthrough, stepPlace } from "../code-walkthrough.ts";
+import { activeWalkthrough, type StepLink, stepPlaces } from "../code-walkthrough.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { parseFileLinkHref, useFileViewer } from "../file-viewer-context.tsx";
 import { styled } from "../style/styled.ts";
 import { duration, radius, space, theme } from "../style/theme.stylex.ts";
 
-type ElementProps = { href?: unknown; children?: ReactNode };
+type ElementProps = { href?: unknown; title?: unknown; children?: ReactNode };
 
-/** The `href` of every link in `node`, in document order. */
-function linkHrefs(node: ReactNode): string[] {
+/** Every link in `node`, in document order. */
+function stepLinks(node: ReactNode): StepLink[] {
   return Children.toArray(node).flatMap((child) => {
     if (!isValidElement<ElementProps>(child)) return [];
-    const own = typeof child.props.href === "string" ? [child.props.href] : [];
-    return [...own, ...linkHrefs(child.props.children)];
+    const { href, title } = child.props;
+    const own =
+      typeof href === "string" ? [{ href, ...(typeof title === "string" ? { title } : {}) }] : [];
+    return [...own, ...stepLinks(child.props.children)];
   });
 }
 
@@ -51,7 +51,6 @@ function listItems(node: ReactNode): ReactNode[] {
 export function CodeSteps({ children }: { children?: ReactNode }) {
   const owner = useId();
   const viewer = useFileViewer();
-  const marks = useContext(CodeMarksContext);
   const steps = listItems(children);
   const walkthrough = useSyncExternalStore(activeWalkthrough.subscribe, activeWalkthrough.get);
   const active = walkthrough?.owner === owner ? walkthrough.step : undefined;
@@ -69,7 +68,7 @@ export function CodeSteps({ children }: { children?: ReactNode }) {
     const shown = activeWalkthrough.get();
     if (shown?.owner === owner && shown.step === next) return;
     const content = steps[next];
-    const place = stepPlace(linkHrefs(content), marks) ?? undefined;
+    const place = stepPlaces(steps.map(stepLinks))[next] ?? undefined;
     if (place && viewer) viewer.openFile(place.target, { history: false });
     activeWalkthrough.set({
       owner,

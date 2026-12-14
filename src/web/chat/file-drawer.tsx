@@ -12,7 +12,6 @@ import {
 } from "react";
 import type { FileViewResponse } from "../../protocol/rest-api.ts";
 import type { PromptReference } from "../../protocol/ws-ui.ts";
-import { hoveredCodeLink } from "../code-links.ts";
 import { activeWalkthrough } from "../code-walkthrough.ts";
 import { FileView, formatBytes } from "../components/file-view.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
@@ -28,6 +27,7 @@ import {
   fetchSessionFile,
   type OpenFileOptions,
 } from "../file-viewer-context.tsx";
+import { hoveredCodeLink } from "../hovered-code-link.ts";
 import { lineQuote, selectedCodeRange } from "../line-quote.ts";
 import { browserPreferences, createStoredValue, useStoredValue } from "../stored-value.ts";
 import { focus } from "../style/focus.ts";
@@ -178,16 +178,19 @@ export const FileDrawer = memo(function FileDrawer({
     return range ? [range] : [];
   }, [stepFocus, stepPlace, target]);
   const hoverRange = hovered && hovered.path === target.path ? hovered : null;
+  // Marks are walkthrough steps, so during a walkthrough a mark goes to its step.
   const openMark = useCallback(
     (mark: FileMark) =>
-      onOpenFile({
-        ...target,
-        startLine: mark.startLine,
-        endLine: mark.endLine,
-        startColumn: mark.startColumn,
-        endColumn: mark.endColumn,
-      }),
-    [onOpenFile, target],
+      walkthrough && stepFocus
+        ? walkthrough.go(mark.number - 1)
+        : onOpenFile({
+            ...target,
+            startLine: mark.startLine,
+            endLine: mark.endLine,
+            startColumn: mark.startColumn,
+            endColumn: mark.endColumn,
+          }),
+    [onOpenFile, target, walkthrough, stepFocus],
   );
 
   const quoteSelection = useCallback(() => {

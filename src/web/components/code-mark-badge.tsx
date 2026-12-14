@@ -1,9 +1,8 @@
 /** The small round number that ties a reply's code link to its place in the file viewer. */
 import * as stylex from "@stylexjs/stylex";
 import type { CSSProperties } from "react";
-import { AppIcon, type AppIconName } from "../controls/app-icon.tsx";
 import type { FileMark, MarkKind } from "../file-links.ts";
-import { fontSize, fontWeight, radius, theme } from "../style/theme.stylex.ts";
+import { fontWeight, radius, theme } from "../style/theme.stylex.ts";
 
 const kindColors: Record<MarkKind | "plain", { mark: string; text: string }> = {
   plain: { mark: theme.accent, text: theme.accentStrong },
@@ -11,13 +10,6 @@ const kindColors: Record<MarkKind | "plain", { mark: string; text: string }> = {
   question: { mark: theme.warning, text: theme.warning },
   suggestion: { mark: theme.success, text: theme.success },
   nit: { mark: theme.textMuted, text: theme.textBody },
-};
-
-const kindIcons: Record<MarkKind, AppIconName> = {
-  bug: "bug",
-  question: "question",
-  suggestion: "tip",
-  nit: "feather",
 };
 
 const kindLabels: Record<MarkKind, string> = {
@@ -51,32 +43,16 @@ export interface CodeMarkBadgeProps {
   kind?: MarkKind;
   /** Solid, for the place the reader opened or hovers. */
   active?: boolean;
-  /** Borderless with the kind's icon, to sit after link text in prose. */
-  inline?: boolean;
 }
 
-export function CodeMarkBadge({
-  number,
-  kind,
-  active = false,
-  inline = false,
-}: CodeMarkBadgeProps) {
+export function CodeMarkBadge({ number, kind, active = false }: CodeMarkBadgeProps) {
   return (
     <span
       aria-hidden="true"
       title={kind ? markLabel({ number, kind }) : undefined}
       style={markColorVars(kind)}
-      {...stylex.props(
-        styles.badge,
-        inline ? styles.inline : styles.gutter,
-        active && (inline ? styles.inlineActive : styles.gutterActive),
-      )}
+      {...stylex.props(styles.badge, styles.gutter, active && styles.gutterActive)}
     >
-      {inline && kind && (
-        <span {...stylex.props(styles.inlineIcon)}>
-          <AppIcon name={kindIcons[kind]} size={13} />
-        </span>
-      )}
       {number}
     </span>
   );
@@ -111,27 +87,6 @@ const styles = stylex.create({
   },
   gutterActive: {
     borderColor: "var(--mark)",
-    backgroundColor: "var(--mark)",
-    color: theme.canvas,
-  },
-  // Laid out as text so the number, not the icon, sets the baseline it shares with the prose.
-  inline: {
-    display: "inline-block",
-    minWidth: 20,
-    height: 20,
-    paddingInline: 6,
-    lineHeight: "20px",
-    textAlign: "center",
-    backgroundColor: "color-mix(in srgb, var(--mark) 18%, transparent)",
-    color: "var(--mark-text)",
-    fontSize: fontSize.xs,
-  },
-  inlineIcon: {
-    display: "inline-flex",
-    marginInlineEnd: 3,
-    verticalAlign: "-2.5px",
-  },
-  inlineActive: {
     backgroundColor: "var(--mark)",
     color: theme.canvas,
   },

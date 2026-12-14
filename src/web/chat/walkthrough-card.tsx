@@ -67,9 +67,6 @@ export function WalkthroughCard({ walkthrough }: { walkthrough: CodeWalkthrough 
             />
           ))}
         </span>
-        <span {...stylex.props(styles.count)}>
-          {step + 1} of {count}
-        </span>
         <span {...stylex.props(styles.nav)}>
           <Button size="small" disabled={step === 0} onClick={() => go(step - 1)}>
             <AppIcon name="previous" size={14} />
@@ -171,9 +168,7 @@ const styles = stylex.create({
     width: 16,
     backgroundColor: theme.accent,
   },
-  count: {
-    fontVariantNumeric: "tabular-nums",
-  },
+
   nav: {
     display: "inline-flex",
     gap: space.xs,

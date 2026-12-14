@@ -333,14 +333,14 @@ export function planTurn(text: string, turn: number, speed: MockSpeed): MockStep
         {
           type: "message",
           text:
-            "### Walkthrough Demo\n\nHow a reply's code links reach the file viewer:\n\n" +
+            "### Walkthrough Demo\n\nHow a `<Steps>` list reaches the [file viewer](src/web/chat/file-drawer.tsx#L1-L10):\n\n" +
             "<Steps>\n\n" +
-            "1. Each finished reply goes through [numberCodeLinks](src/web/code-links.ts#L45-L66) once. It numbers every link with a line range in order of first appearance, so the reply and the file viewer agree on the numbers.\n" +
-            "2. Before matching links, it drops [code blocks and spans](src/web/code-links.ts#L22-L38). A link shown as an example in code gets no number.\n" +
+            "1. [stepLinks](src/web/components/code-steps.tsx#L21-L30) collects every link in a step, with its title, in document order.\n" +
+            "2. [stepPlaces](src/web/code-walkthrough.ts#L27-L64) takes each step's first file link and numbers the places by step, so the list, the file viewer, and the card agree.\n" +
             "3. Each link's target becomes a [CodeRange](src/web/file-links.ts#L21-L26): lines, and characters when the link has columns.\n" +
-            '4. [targetRange](src/web/file-links.ts#L38-L46 "question") reads that range from the parsed link. Should a range covering the whole file still count as a mark?\n' +
-            "5. Two links to the same place share a number, which [sameCodeRange](src/web/file-links.ts#L28C17-L28C29) decides by comparing lines and columns.\n" +
-            "6. The file viewer finally fills [the step's place](src/web/chat/file-drawer.tsx#L158-L167) and fades the other marks, which is what you are looking at now.\n\n" +
+            '4. [targetRange](src/web/file-links.ts#L38-L46 "question") reads that range from the parsed link. Should a range covering the whole file still count as a place?\n' +
+            "5. The viewer finds the open step's mark with [sameCodeRange](src/web/file-links.ts#L28C17-L28C29), comparing lines and columns.\n" +
+            "6. The file viewer finally fills [the step's place](src/web/chat/file-drawer.tsx#L172-L180) and fades the other marks, which is what you are looking at now.\n\n" +
             "</Steps>\n",
         },
       ];

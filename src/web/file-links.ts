@@ -45,7 +45,7 @@ export function targetRange(target: FileTarget): CodeRange | null {
   };
 }
 
-/** A numbered place in a file that a reply links to, shown with its number in the file viewer. */
+/** A walkthrough step's place in a file, shown with its step number in the file viewer. */
 export interface FileMark extends CodeRange {
   number: number;
   kind?: MarkKind;
