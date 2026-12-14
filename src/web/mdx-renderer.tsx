@@ -33,11 +33,15 @@ import { artifactDataUrl, parseArtifactHref } from "./artifact-links.ts";
 import { useArtifact } from "./artifact-store.ts";
 import { PresenceDot } from "./chat/presence-dot.tsx";
 import { Columns, Panel } from "./components/alternatives.tsx";
-import { CodeSteps } from "./components/code-steps.tsx";
 import { Excerpt } from "./components/excerpt.tsx";
 import { FileTree } from "./components/file-tree.tsx";
 import { formatBytes } from "./components/file-view.tsx";
 import { SourceView } from "./components/source-view.tsx";
+import {
+  WalkthroughLinkContext,
+  WalkthroughList,
+  walkthroughSteps,
+} from "./components/walkthrough-list.tsx";
 import { AppIcon } from "./controls/app-icon.tsx";
 import { IconAction } from "./controls/icon-action.tsx";
 import { DiagramFigure, Step } from "./diagram/diagram.tsx";
@@ -379,6 +383,7 @@ function transformMarkdownUrl(url: string): string {
 function ProseLink({ href, children, ...rest }: ComponentProps<"a">) {
   const viewer = useFileViewer();
   const spotlight = useUiSpotlight();
+  const walkthroughHref = useContext(WalkthroughLinkContext);
   const trimmedHref = href?.trim();
   const uiSpot = parseUiSpotHref(trimmedHref);
   const artifactId = parseArtifactHref(trimmedHref);
@@ -426,6 +431,7 @@ function ProseLink({ href, children, ...rest }: ComponentProps<"a">) {
   const fileTarget = parseFileLinkHref(href);
 
   if (fileTarget && viewer) {
+    const current = walkthroughHref !== undefined && walkthroughHref === href;
     const range = targetRange(fileTarget);
     const place = range ? { path: fileTarget.path, ...range } : null;
     return (
@@ -441,7 +447,8 @@ function ProseLink({ href, children, ...rest }: ComponentProps<"a">) {
           ev.preventDefault();
           viewer.openFile(fileTarget);
         }}
-        {...stylex.props(styles.a)}
+        aria-current={current ? "location" : undefined}
+        {...stylex.props(styles.a, current && styles.aCurrent)}
       >
         {children}
       </a>
@@ -625,7 +632,7 @@ const proseComponents = {
   a: ProseLink,
   img: ProseImage,
   ul: (props: ComponentProps<"ul">) => <ul {...props} {...stylex.props(styles.list)} />,
-  ol: (props: ComponentProps<"ol">) => <ol {...props} {...stylex.props(styles.list)} />,
+  ol: ProseOrderedList,
   blockquote: ProseBlockquote,
   code: (props: ComponentProps<"code">) => <code {...props} {...stylex.props(styles.code)} />,
   pre: FencedCodeBlock,
@@ -736,13 +743,21 @@ function ProseSessionStatus({ status }: { status?: string }) {
   );
 }
 
+/** A numbered list; one whose every item links to lines in a file becomes a walkthrough once the reply is complete. */
+function ProseOrderedList(props: ComponentProps<"ol">) {
+  const isStreaming = useContext(StreamingContext);
+  const steps = isStreaming ? null : walkthroughSteps(props.children);
+  if (steps)
+    return <WalkthroughList steps={steps} {...(props.start ? { start: props.start } : {})} />;
+  return <ol {...props} {...stylex.props(styles.list)} />;
+}
+
 const mdxComponents = {
   ...proseComponents,
   Icon: ProseIcon,
   SessionStatus: ProseSessionStatus,
   Diagram: DiagramSlot,
   Step,
-  Steps: CodeSteps,
   Excerpt: BreakoutExcerpt,
   FileTree: BreakoutFileTree,
   Columns: BreakoutColumns,
@@ -1010,7 +1025,11 @@ const styles = stylex.create({
     color: theme.accentStrong,
     textDecoration: { default: "none", ":hover": "underline" },
   },
-  // Baseline alignment puts the badge's number on the text's baseline.
+  // A walkthrough's current link, inside its highlighted item.
+  aCurrent: {
+    textDecoration: "underline 2px",
+    textUnderlineOffset: "3px",
+  },
   image: {
     maxWidth: "100%",
     height: "auto",

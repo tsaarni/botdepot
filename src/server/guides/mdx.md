@@ -12,14 +12,10 @@ Replies render as GitHub Flavored Markdown plus the MDX components below. Keep g
 - `<Diagram id="..." />` — on its own line with blank lines around it. Steps, `build`, and `caption` are in guide `diagram`.
 - Artifacts — after submitting a file as an artifact, `![caption](artifact:<id>)` on its own line shows it: an image inline, a video or audio file with a player, a PDF, an HTML page, or another file as a card. A PDF opens in a new tab; any other file opens in the file side panel, which previews Markdown, renders an `.mdx` file with the components on this page, shows CSV and TSV as a table and `.diff` or `.patch` files as diffs, and shows other text with syntax highlighting. An HTML page, such as a mockup or proof of concept, opens in its own tab, sandboxed: it runs its scripts and loads from `https:` CDNs, but must be one file, since relative links to other files do not load, and has no `localStorage` or cookies. For a long document, such as a report or a design write-up, write an `.mdx` file and submit it; it can use every component here with literal attribute values, and `<Diagram id="..." draw={(d) => { ... }}>` draws a diagram in the file with the draw function of guide `diagram`; `import`, `export`, other `{expressions}`, and other HTML tags are dropped. `[text](artifact:<id>)` links to it inside a sentence. The reply shows the copy kept when the file was submitted; resubmitting the `id` updates it in every reply. `![caption](artifact:<id>)` also shows a diagram, without steps.
 - `<Excerpt path lines highlight caption />` — `path` is relative to the session directory or absolute; `lines` and `highlight` take `N` or `N-M`; `caption` is optional. The excerpt is read from the session's host and opens the full file in the viewer.
-- `<Steps>` — a code walkthrough: a numbered list inside it, one step per item: one or two sentences that explain one code link. The reply shows the list as written; the reader can step through it, and each step opens the file viewer at its link with the step's number on it and the step's text in a card over the code. A link title of `"bug"`, `"question"`, `"suggestion"`, or `"nit"` colors the step's number by what it points out, as in `[the off-by-one](src/a.ts#L42-L50 "bug")`. Order the items in the order to read the code, and put blank lines inside the tags:
+- Walkthroughs — a numbered list whose every item links to lines in a file becomes a walkthrough. Write one or two sentences per item that explain its code links. The reply shows the list as written; the reader can step from one line link to the next, in reading order, and each opens the file viewer at its place with its item's number on it. A link title of `"bug"`, `"question"`, `"suggestion"`, or `"nit"` colors that number by what it points out, as in `[the off-by-one](src/a.ts#L42-L50 "bug")`. Order the items in the order to read the code:
   ```mdx
-  <Steps>
-
-  1. The reply is scanned by [numberCodeLinks](src/web/code-links.ts#L45-L66).
-  2. Each link becomes a [CodeRange](src/web/file-links.ts#L21-L26).
-
-  </Steps>
+  1. The reply is parsed by [parseReply](src/a.ts#L45-L66).
+  2. Each link becomes a [CodeRange](src/b.ts#L21-L26), compared with [sameRange](src/b.ts#L28-L35).
   ```
 - `<FileTree>` — put a blank line after `<FileTree>` and before `</FileTree>`. A trailing `/` or a nested list marks a directory, `**name**` highlights an entry, `...` marks omitted entries, and words after the name become a comment:
   ```mdx

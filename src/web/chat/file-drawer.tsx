@@ -17,7 +17,13 @@ import { FileView, formatBytes } from "../components/file-view.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { fileChanges } from "../file-changes.ts";
-import { type CodeRange, type FileMark, resolveLinkFromFile, targetRange } from "../file-links.ts";
+import {
+  type CodeRange,
+  type FileMark,
+  resolveLinkFromFile,
+  sameCodeRange,
+  targetRange,
+} from "../file-links.ts";
 import {
   type FileTarget,
   FileViewerContext,
@@ -44,7 +50,6 @@ import {
   when,
 } from "../style/theme.stylex.ts";
 import { QuotePill } from "./quote-pill.tsx";
-import { WalkthroughCard } from "./walkthrough-card.tsx";
 
 export interface FileDrawerProps {
   sessionId: string;
@@ -169,20 +174,24 @@ export const FileDrawer = memo(function FileDrawer({
 
   const hovered = useSyncExternalStore(hoveredCodeLink.subscribe, hoveredCodeLink.get);
   const walkthrough = useSyncExternalStore(activeWalkthrough.subscribe, activeWalkthrough.get);
-  const stepPlace = walkthrough?.place;
+  const stepPlace = walkthrough?.stops[walkthrough.stop];
   // A walkthrough step fills its own place in the file it shows and fades the other marks.
   const stepFocus = stepPlace?.target.path === target.path;
   const activeRanges = useMemo(() => {
-    if (stepFocus && stepPlace) return stepPlace.range ? [stepPlace.range] : [];
+    if (stepFocus && stepPlace) return [stepPlace.range];
     const range = targetRange(target);
     return range ? [range] : [];
   }, [stepFocus, stepPlace, target]);
   const hoverRange = hovered && hovered.path === target.path ? hovered : null;
-  // Marks are walkthrough steps, so during a walkthrough a mark goes to its step.
+  // Marks are walkthrough stops, so during a walkthrough a mark goes to its stop.
   const openMark = useCallback(
     (mark: FileMark) =>
       walkthrough && stepFocus
-        ? walkthrough.go(mark.number - 1)
+        ? walkthrough.go(
+            walkthrough.stops.findIndex(
+              (stop) => stop.target.path === target.path && sameCodeRange(stop.range, mark),
+            ),
+          )
         : onOpenFile({
             ...target,
             startLine: mark.startLine,
@@ -522,7 +531,6 @@ export const FileDrawer = memo(function FileDrawer({
           />
         )}
       </div>
-      {walkthrough && <WalkthroughCard walkthrough={walkthrough} />}
     </aside>
   );
 });

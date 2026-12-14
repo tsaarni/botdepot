@@ -86,7 +86,7 @@ export const mockCommands: MockCommand[] = [
   { name: "compaction", description: "Compact the conversation in the middle of a turn" },
   { name: "diff", description: "File link, excerpt, and an edit with a diff" },
   { name: "markdown", description: "Alert, file tree, and columns components" },
-  { name: "steps", description: "A <Steps> walkthrough that drives the file viewer" },
+  { name: "steps", description: "A numbered-list walkthrough that steps the file viewer" },
   { name: "title", description: "Rename the session", inputHint: "title" },
   { name: "error", description: "Fail this prompt" },
   { name: "crash", description: "Exit the agent process" },
@@ -333,15 +333,13 @@ export function planTurn(text: string, turn: number, speed: MockSpeed): MockStep
         {
           type: "message",
           text:
-            "### Walkthrough Demo\n\nHow a `<Steps>` list reaches the [file viewer](src/web/chat/file-drawer.tsx#L1-L10):\n\n" +
-            "<Steps>\n\n" +
-            "1. [stepLinks](src/web/components/code-steps.tsx#L21-L30) collects every link in a step, with its title, in document order.\n" +
-            "2. [stepPlaces](src/web/code-walkthrough.ts#L27-L64) takes each step's first file link and numbers the places by step, so the list, the file viewer, and the card agree.\n" +
+            "### Walkthrough Demo\n\nHow a numbered list of code links reaches the [file viewer](src/web/chat/file-drawer.tsx#L1-L10):\n\n" +
+            "1. [stepLinks](src/web/components/walkthrough-list.tsx#L31-L39) collects every link in an item, with its title, in document order.\n" +
+            "2. [walkthroughStops](src/web/code-walkthrough.ts#L34-L59) keeps the links to lines and numbers their marks by item, and [isWalkthrough](src/web/code-walkthrough.ts#L62-L66) checks that every item has one.\n" +
             "3. Each link's target becomes a [CodeRange](src/web/file-links.ts#L21-L26): lines, and characters when the link has columns.\n" +
-            '4. [targetRange](src/web/file-links.ts#L38-L46 "question") reads that range from the parsed link. Should a range covering the whole file still count as a place?\n' +
-            "5. The viewer finds the open step's mark with [sameCodeRange](src/web/file-links.ts#L28C17-L28C29), comparing lines and columns.\n" +
-            "6. The file viewer finally fills [the step's place](src/web/chat/file-drawer.tsx#L172-L180) and fades the other marks, which is what you are looking at now.\n\n" +
-            "</Steps>\n",
+            '4. [targetRange](src/web/file-links.ts#L38-L46 "question") reads that range from the parsed link. Should a range covering the whole file still count as a stop?\n' +
+            "5. The viewer finds the current stop's mark with [sameCodeRange](src/web/file-links.ts#L28C17-L28C29), comparing lines and columns.\n" +
+            "6. The file viewer fills [the current stop](src/web/chat/file-drawer.tsx#L177-L184) and lets [a dot](src/web/chat/file-drawer.tsx#L186-L202) go to its stop.\n",
         },
       ];
     case "title":

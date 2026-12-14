@@ -1,5 +1,4 @@
-/** A reply's `<Steps>` walkthrough that drives the file viewer, and the place each step shows. */
-import type { ReactNode } from "react";
+/** A reply's numbered-list walkthrough that steps the file viewer from one line link to the next. */
 import {
   type CodeRange,
   type FileMark,
@@ -16,66 +15,65 @@ export interface StepLink {
   title?: string;
 }
 
-/** Where the file viewer goes for a step: the place of its link, with the steps' marks in that file. */
-export interface StepPlace {
+/** A place a walkthrough stops at: one link to lines in a file, with every stop's mark in that file. */
+export interface WalkthroughStop {
+  /** The list item it is in, 0-based. */
+  item: number;
+  /** The link as the reply writes it. */
+  href: string;
   target: FileTarget;
-  /** The link's lines or characters; unset for a link to a whole file. */
-  range?: CodeRange;
+  range: CodeRange;
   /** The kind its link title names, such as `"bug"`. */
   kind?: MarkKind;
 }
 
 /**
- * The place each step shows: its first file link, or `null` when it links to no file. Every
- * step's place with lines becomes a mark numbered by its step, so the file viewer shows the
- * walkthrough's other places in the same file.
+ * Every link to lines in a file in a numbered list, in reading order, with `links` holding each
+ * item's links. Each stop's mark is numbered by its item, so the stops of one item share a number.
  */
-export function stepPlaces(steps: readonly (readonly StepLink[])[]): (StepPlace | null)[] {
-  const firsts = steps.map((links) => {
-    for (const link of links) {
+export function walkthroughStops(links: readonly (readonly StepLink[])[]): WalkthroughStop[] {
+  const stops = links.flatMap((itemLinks, item) =>
+    itemLinks.flatMap((link) => {
       const target = parseFileLinkHref(link.href);
-      if (target) return { target, range: targetRange(target), kind: parseMarkKind(link.title) };
-    }
-    return null;
-  });
-  const marks = firsts.flatMap((first, i): (FileMark & { path: string })[] =>
-    first?.range
-      ? [
-          {
-            number: i + 1,
-            path: first.target.path,
-            ...first.range,
-            ...(first.kind ? { kind: first.kind } : {}),
-          },
-        ]
-      : [],
+      const range = target && targetRange(target);
+      if (!target || !range) return [];
+      const kind = parseMarkKind(link.title);
+      return [{ item, href: link.href, target, range, ...(kind ? { kind } : {}) }];
+    }),
   );
-  return firsts.map((first) => {
-    if (!first) return null;
-    const fileMarks = marks
-      .filter((m) => m.path === first.target.path)
-      .map(({ path: _path, ...mark }) => mark);
-    return {
-      target: fileMarks.length ? { ...first.target, marks: fileMarks } : first.target,
-      ...(first.range ? { range: first.range } : {}),
-      ...(first.kind ? { kind: first.kind } : {}),
-    };
-  });
+  const marks = stops.map((stop) => ({
+    path: stop.target.path,
+    mark: {
+      number: stop.item + 1,
+      ...stop.range,
+      ...(stop.kind ? { kind: stop.kind } : {}),
+    } satisfies FileMark,
+  }));
+  return stops.map((stop) => ({
+    ...stop,
+    target: {
+      ...stop.target,
+      marks: marks.filter((m) => m.path === stop.target.path).map((m) => m.mark),
+    },
+  }));
 }
 
-/** The walkthrough on its active step, as the file viewer shows and steps it. */
+/** Whether a numbered list with these links per item is a walkthrough: two or more items, each linking to lines in a file. */
+export function isWalkthrough(links: readonly (readonly StepLink[])[]): boolean {
+  if (links.length < 2) return false;
+  const items = new Set(walkthroughStops(links).map((stop) => stop.item));
+  return items.size === links.length;
+}
+
+/** The walkthrough at its current stop, as the file viewer shows and steps it. */
 export interface CodeWalkthrough {
-  /** The `<Steps>` block that owns it. */
+  /** The list that owns it. */
   owner: string;
-  /** 0-based. */
-  step: number;
-  count: number;
-  /** The step's text, as the reply renders it. */
-  content: ReactNode;
-  /** The place the step shows; unset when the step links to no file. */
-  place?: StepPlace;
-  /** Go to step `step`, or end the walkthrough with `undefined`. */
-  go: (step: number | undefined) => void;
+  stops: readonly WalkthroughStop[];
+  /** Index into `stops`. */
+  stop: number;
+  /** Go to stop `stop`, or end the walkthrough with `undefined`. */
+  go: (stop: number | undefined) => void;
 }
 
 type Listener = () => void;
@@ -89,7 +87,7 @@ function publish(next: CodeWalkthrough | null) {
   for (const listener of listeners) listener();
 }
 
-/** The walkthrough on an active step, at most one at a time; `null` for none. */
+/** The active walkthrough, at most one at a time; `null` for none. */
 export const activeWalkthrough = {
   get: (): CodeWalkthrough | null => current,
   set: (walkthrough: CodeWalkthrough) => publish(walkthrough),

@@ -1,29 +1,50 @@
-/** Unit tests for where a `<Steps>` walkthrough step shows the file viewer. */
+/** Unit tests for which lists are walkthroughs and where each stop shows the file viewer. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { stepPlaces } from "../../../src/web/code-walkthrough.ts";
+import { isWalkthrough, walkthroughStops } from "../../../src/web/code-walkthrough.ts";
 
-describe("stepPlaces", () => {
-  const places = stepPlaces([
-    [{ href: "src/a.ts#L1-L4" }],
-    [{ href: "https://x.dev" }, { href: "src/b.ts#L9", title: "bug" }],
-    [{ href: "#heading" }],
-    [{ href: "src/a.ts#L6C3-L6C8" }, { href: "src/b.ts#L2" }],
+describe("walkthroughStops", () => {
+  const stops = walkthroughStops([
+    [{ href: "src/a.ts#L1-L4" }, { href: "https://x.dev" }, { href: "src/b.ts#L9", title: "bug" }],
+    [{ href: "#heading" }, { href: "src/a.ts" }],
+    [{ href: "src/a.ts#L6C3-L6C8" }],
   ]);
 
-  it("opens each step's first file link, with the steps in that file numbered by step", () => {
-    const place = places[3];
-    assert.equal(place?.target.path, "src/a.ts");
-    assert.deepEqual(place?.range, { startLine: 6, endLine: 6, startColumn: 3, endColumn: 8 });
+  it("stops at every link to lines, in reading order, numbered by item", () => {
     assert.deepEqual(
-      place?.target.marks?.map((m) => m.number),
-      [1, 4],
+      stops.map((s) => [s.item, s.href]),
+      [
+        [0, "src/a.ts#L1-L4"],
+        [0, "src/b.ts#L9"],
+        [2, "src/a.ts#L6C3-L6C8"],
+      ],
     );
-    assert.equal(places[1]?.kind, "bug");
-    assert.equal(places[1]?.target.marks?.[0]?.kind, "bug");
+    assert.deepEqual(stops[2]?.range, { startLine: 6, endLine: 6, startColumn: 3, endColumn: 8 });
+    assert.equal(stops[1]?.kind, "bug");
   });
 
-  it("shows nothing for a step without file links", () => {
-    assert.equal(places[2], null);
+  it("marks every stop in the same file", () => {
+    assert.deepEqual(
+      stops[0]?.target.marks?.map((m) => [m.number, m.startLine]),
+      [
+        [1, 1],
+        [3, 6],
+      ],
+    );
+    assert.deepEqual(stops[1]?.target.marks, [
+      { number: 1, startLine: 9, endLine: 9, kind: "bug" },
+    ]);
+  });
+});
+
+describe("isWalkthrough", () => {
+  it("needs two or more items that each link to lines in a file", () => {
+    assert.equal(
+      isWalkthrough([[{ href: "a.ts#L1" }], [{ href: "b.ts" }, { href: "b.ts#L2" }]]),
+      true,
+    );
+    assert.equal(isWalkthrough([[{ href: "a.ts#L1" }]]), false);
+    assert.equal(isWalkthrough([[{ href: "a.ts#L1" }], [{ href: "b.ts" }]]), false);
+    assert.equal(isWalkthrough([[{ href: "a.ts#L1" }], []]), false);
   });
 });
