@@ -61,7 +61,7 @@ describe("settings file", () => {
       ...readSettings(file),
       agents: [{ id: "claude" }, { id: "goose", name: "Goose", command: "goose", env: { A: "1" } }],
       prompts: {
-        instructions: { enabled: false, template: "Mine.\n{{#cli}}\nRun `botdepot`.\n{{/cli}}" },
+        instructions: { enabled: false, additions: "Mine.\nAlso this." },
       },
       tools: "cli",
       ui: { colorScheme: "light", lineEditing: "browser", workSteps: "tools" },
@@ -117,14 +117,6 @@ describe("settings file", () => {
       }),
     );
     assert.throws(() => writeSettings(file, { ...base, authToken: "short" }));
-    assert.throws(
-      () =>
-        writeSettings(file, {
-          ...base,
-          prompts: { instructions: { enabled: true, template: "{{#tools}}\nx" } },
-        }),
-      /prompts\.instructions\.template: \{\{#tools\}\} needs a matching marker/,
-    );
     assert.throws(
       () =>
         writeSettings(file, {

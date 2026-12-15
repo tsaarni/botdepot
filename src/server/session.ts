@@ -860,7 +860,7 @@ export class Session {
           cwd: this.cwd,
           command: this.command,
           instructions: this.config.prompts.instructions.enabled
-            ? agentInstructions(this.config.tools, this.config.prompts.instructions.template)
+            ? agentInstructions(this.config.tools, this.config.prompts.instructions.additions)
             : undefined,
           getMcpServers: getMcpServers
             ? (supportsHttp) => getMcpServers(this.id, supportsHttp)

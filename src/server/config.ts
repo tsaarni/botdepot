@@ -6,7 +6,6 @@ import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { TOKEN_RE } from "../protocol/connect.ts";
 import { configDir } from "../shared/paths.ts";
-import { checkInstructionsTemplate } from "./prompts.ts";
 
 export const listenTlsSchema = z
   .object({
@@ -61,26 +60,8 @@ export const appConfigSchema = z.object({
       instructions: z
         .object({
           enabled: z.boolean().default(true),
-          /**
-           * The user's own instructions template, which replaces the shipped
-           * `prompts/instructions.md`. `{{#mcp}}` and `{{#cli}}` blocks apply only to that tool channel.
-           */
-          template: z
-            .string()
-            .trim()
-            .min(1)
-            .optional()
-            .superRefine((template, ctx) => {
-              if (template === undefined) return;
-              try {
-                checkInstructionsTemplate(template);
-              } catch (err) {
-                ctx.addIssue({
-                  code: "custom",
-                  message: `prompts.instructions.template: ${String(err instanceof Error ? err.message : err)}`,
-                });
-              }
-            }),
+          /** The user's own text, sent after BotDepot's instructions. Empty sends none. */
+          additions: z.string().trim().optional(),
         })
         .default({ enabled: true }),
     })

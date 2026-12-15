@@ -46,7 +46,7 @@ import { resolveHomePath } from "./home-path.ts";
 import { HostRpcClient } from "./host-rpc.ts";
 import { isLoopbackHost, stripHostBrackets } from "./listen.ts";
 import { handleMcpHttpRequest } from "./mcp.ts";
-import { promptTemplate } from "./prompts.ts";
+import { agentInstructions } from "./prompts.ts";
 import { Session } from "./session.ts";
 import { exportSessionMarkdown } from "./session-export.ts";
 import { newSessionId } from "./session-id.ts";
@@ -186,7 +186,7 @@ export class Server {
       settings: readSettings(file),
       builtinAgents: Object.entries(builtinAgents).map(([id, agent]) => ({ id, ...agent })),
       displayPath: tildePath(file, os.homedir()),
-      defaultInstructions: promptTemplate("instructions"),
+      builtinInstructions: { mcp: agentInstructions("mcp"), cli: agentInstructions("cli") },
       restartNeeded:
         JSON.stringify([saved.listen, saved.auth]) !==
         JSON.stringify([this.startConfig.listen, this.startConfig.auth]),

@@ -18,8 +18,8 @@ export interface AgentDraft {
 export interface SettingsDraft {
   agents: AgentDraft[];
   instructions: boolean;
-  /** The user's own instructions template; `null` uses BotDepot's. */
-  instructionsTemplate: string | null;
+  /** The user's own text sent after BotDepot's instructions; empty adds none. */
+  instructionsAdditions: string;
   tools: Settings["tools"];
   listenAddress: string;
   tlsCert: string;
@@ -61,7 +61,7 @@ export function draftFromSettings(settings: Settings): SettingsDraft {
       env: joinEnv(agent.env ?? {}),
     })),
     instructions: settings.prompts.instructions.enabled,
-    instructionsTemplate: settings.prompts.instructions.template ?? null,
+    instructionsAdditions: settings.prompts.instructions.additions ?? "",
     tools: settings.tools,
     listenAddress: settings.listen.address ?? "",
     tlsCert: settings.listen.tlsCert ?? "",
@@ -93,8 +93,8 @@ export function settingsFromDraft(draft: SettingsDraft): Settings {
     prompts: {
       instructions: {
         enabled: draft.instructions,
-        ...(text(draft.instructionsTemplate ?? "")
-          ? { template: draft.instructionsTemplate?.trim() }
+        ...(text(draft.instructionsAdditions)
+          ? { additions: text(draft.instructionsAdditions) }
           : {}),
       },
     },

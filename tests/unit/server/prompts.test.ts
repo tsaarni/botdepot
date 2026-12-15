@@ -15,7 +15,8 @@ test("a template keeps the blocks whose flag is set and rejects stray or unknown
   assert.equal(renderTemplate(template, { x: true, y: false }), "a\nb\nd");
   assert.throws(() => renderTemplate(template, { x: true }), /Unknown block \{\{#y\}\}/);
   assert.throws(() => renderTemplate("{{#x}}\nb", { x: true }), /needs a matching marker/);
-  assert.equal(agentInstructions("cli", "Mine.\n{{#mcp}}\nMCP\n{{/mcp}}"), "Mine.");
+  assert.equal(agentInstructions("cli", " \n"), agentInstructions("cli"));
+  assert.equal(agentInstructions("cli", "Mine.\n"), `${agentInstructions("cli")}\n\nMine.`);
 });
 
 test("the instructions name MCP tools or botdepot commands, and the guides name neither", () => {

@@ -24,7 +24,7 @@ const settingsSchema = z.object({
     }),
   ),
   prompts: z.object({
-    instructions: z.object({ enabled: z.boolean(), template: z.string().optional() }),
+    instructions: z.object({ enabled: z.boolean(), additions: z.string().optional() }),
   }),
   tools: z.enum(["mcp", "cli"]),
   launch: z.boolean(),
@@ -128,10 +128,10 @@ function teamChatSection(teamChat: Settings["teamChat"]): Record<string, unknown
 
 /** The `prompts` section without its defaults, or `undefined` when every value is the default. */
 function promptsSection(prompts: Settings["prompts"]): Record<string, unknown> | undefined {
-  const template = prompts.instructions.template?.trim();
+  const additions = prompts.instructions.additions?.trim();
   const instructions = {
     ...(prompts.instructions.enabled ? {} : { enabled: false }),
-    ...(template ? { template: `${template}\n` } : {}),
+    ...(additions ? { additions: `${additions}\n` } : {}),
   };
   return Object.keys(instructions).length > 0 ? { instructions } : undefined;
 }
@@ -150,8 +150,8 @@ function settingsOf(config: AppConfig): Settings {
     prompts: {
       instructions: {
         enabled: config.prompts.instructions.enabled,
-        ...(config.prompts.instructions.template
-          ? { template: config.prompts.instructions.template }
+        ...(config.prompts.instructions.additions
+          ? { additions: config.prompts.instructions.additions }
           : {}),
       },
     },

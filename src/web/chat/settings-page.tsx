@@ -33,6 +33,7 @@ import {
   theme,
 } from "../style/theme.stylex.ts";
 import { AgentList } from "./agent-list.tsx";
+import { InstructionsField } from "./instructions-field.tsx";
 import { SettingsField } from "./settings-field.tsx";
 import { SettingsSection } from "./settings-section.tsx";
 
@@ -49,7 +50,7 @@ async function requestSettings(init?: RequestInit): Promise<SettingsResponse> {
 interface Loaded {
   builtinAgents: BuiltinAgentInfo[];
   displayPath: string;
-  defaultInstructions: string;
+  builtinInstructions: SettingsResponse["builtinInstructions"];
   restartNeeded: boolean;
   /** The draft as last loaded or saved, to tell whether there are unsaved changes. */
   saved: SettingsDraft;
@@ -209,6 +210,19 @@ export function SettingsPage() {
               description="How connected agents learn to send diagrams and files here."
             >
               <SettingsField
+                label="Agents submit artifacts with"
+                description={chosenDescription(TOOL_CHOICES, draft.tools)}
+                control={(ids) => (
+                  <Segmented
+                    labelledBy={ids.label}
+                    describedBy={ids.description}
+                    value={draft.tools}
+                    choices={TOOL_CHOICES}
+                    onPick={(value) => update({ tools: value === "cli" ? "cli" : "mcp" })}
+                  />
+                )}
+              />
+              <SettingsField
                 label="Send agent instructions"
                 description="Each new session starts with instructions on diagrams, MDX, and submitting artifacts."
                 control={(ids) => (
@@ -223,24 +237,11 @@ export function SettingsPage() {
               />
               {draft.instructions && (
                 <InstructionsField
-                  template={draft.instructionsTemplate}
-                  defaultTemplate={loaded.defaultInstructions}
-                  onChange={(instructionsTemplate) => update({ instructionsTemplate })}
+                  builtin={loaded.builtinInstructions[draft.tools]}
+                  additions={draft.instructionsAdditions}
+                  onChange={(instructionsAdditions) => update({ instructionsAdditions })}
                 />
               )}
-              <SettingsField
-                label="Agents submit artifacts with"
-                description={chosenDescription(TOOL_CHOICES, draft.tools)}
-                control={(ids) => (
-                  <Segmented
-                    labelledBy={ids.label}
-                    describedBy={ids.description}
-                    value={draft.tools}
-                    choices={TOOL_CHOICES}
-                    onPick={(value) => update({ tools: value === "cli" ? "cli" : "mcp" })}
-                  />
-                )}
-              />
             </SettingsSection>
 
             <SettingsSection
@@ -459,67 +460,6 @@ export function SettingsPage() {
   );
 }
 
-/**
- * The agent instructions: BotDepot's, or the user's own copy, which replaces it. Customize starts
- * the copy from BotDepot's text; Reset drops it.
- */
-function InstructionsField({
-  template,
-  defaultTemplate,
-  onChange,
-}: {
-  template: string | null;
-  defaultTemplate: string;
-  onChange: (template: string | null) => void;
-}) {
-  if (template === null) {
-    return (
-      <SettingsField
-        label="Agent instructions"
-        description="BotDepot's own. Customize it to edit a copy that replaces it."
-        control={() => (
-          <Button onClick={() => onChange(defaultTemplate)}>
-            <AppIcon name="edit" />
-            Customize
-          </Button>
-        )}
-      />
-    );
-  }
-  return (
-    <SettingsField
-      label="Agent instructions"
-      description={
-        <>
-          Your copy replaces BotDepot's. Lines between{" "}
-          <code {...stylex.props(styles.code)}>{"{{#mcp}}"}</code> and{" "}
-          <code {...stylex.props(styles.code)}>{"{{/mcp}}"}</code>, or the same with{" "}
-          <code {...stylex.props(styles.code)}>cli</code>, apply only to that tool channel.
-        </>
-      }
-      layout="wide"
-      control={(ids) => (
-        <div {...stylex.props(styles.promptEditor)}>
-          <TextInput
-            id={ids.control}
-            describedBy={ids.description}
-            value={template}
-            mono
-            multiline
-            onChange={onChange}
-          />
-          <div>
-            <Button variant="ghost" onClick={() => onChange(null)}>
-              <AppIcon name="rewind" />
-              Reset to default
-            </Button>
-          </div>
-        </div>
-      )}
-    />
-  );
-}
-
 /** The description of the chosen value, shown under the setting's name. */
 function chosenDescription(
   choices: readonly ConfigOptionChoice[],
@@ -639,11 +579,6 @@ const styles = stylex.create({
     fontFamily: theme.mono,
     fontSize: fontSize.sm,
     color: theme.text,
-  },
-  promptEditor: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space.sm,
   },
   inputBox: {
     width: "min(100%, 240px)",

@@ -29,7 +29,7 @@ function loadPrompts(dir: string): Map<string, string> {
 const PROMPTS = loadPrompts(PROMPTS_DIR);
 
 /** The shipped template `name`, unrendered. */
-export function promptTemplate(name: string): string {
+function promptTemplate(name: string): string {
   const text = PROMPTS.get(name);
   if (text === undefined) throw new Error(`No prompt "${name}" in ${PROMPTS_DIR}`);
   return text;
@@ -57,17 +57,13 @@ function instructionsFlags(tools: ToolChannel): Record<string, boolean> {
 }
 
 /**
- * The instructions for connected agents, from the user's `template` or the shipped one. `tools`
- * keeps the `{{#mcp}}` or the `{{#cli}}` blocks.
+ * The instructions for connected agents: BotDepot's shipped ones for the `tools` channel, followed
+ * by the user's `additions` when set.
  */
-export function agentInstructions(tools: ToolChannel, template?: string): string {
-  return renderTemplate(template ?? promptTemplate("instructions"), instructionsFlags(tools));
-}
-
-/** Throws when `template` does not render for either tool channel. */
-export function checkInstructionsTemplate(template: string): void {
-  agentInstructions("mcp", template);
-  agentInstructions("cli", template);
+export function agentInstructions(tools: ToolChannel, additions?: string): string {
+  const own = renderTemplate(promptTemplate("instructions"), instructionsFlags(tools));
+  const extra = additions?.trim();
+  return extra ? `${own}\n\n${extra}` : own;
 }
 
 /** The team chat introduction an agent gets once per conversation, naming it `self` (without `@`). */
