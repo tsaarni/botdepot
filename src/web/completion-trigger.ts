@@ -1,4 +1,4 @@
-/** Find what the composer completes at the caret: a `/command`, `/invite`/`/uninvite` argument, or `@` mention. */
+/** Find what the composer completes at the caret: a `/command`, `/invite`/`/uninvite` argument, `@` mention, or path. */
 
 /** The span of text being completed, up to the caret, and the query text. */
 export type CompletionTrigger =
@@ -27,24 +27,24 @@ export type CompletionTrigger =
       start: number;
       /** Index where the completed text ends: the caret. */
       end: number;
-      /** The text between `@` and `end`, at least one character. */
+      /** The text between `@` and `end`; empty right after `@`. */
       query: string;
     }
   | {
       kind: "path";
-      /** Index where `./`, `../`, `~/`, or `/` starts. */
+      /** Index where the word starts. */
       start: number;
       /** Index where the completed text ends: the caret. */
       end: number;
-      /** The path typed so far, including `./`, `../`, `~/`, or `/`. */
+      /** The word typed so far: a path relative to the session directory, or starting with `~/` or `/`. */
       query: string;
     };
 
 /**
  * The trigger at `caret` in `text`, or `null` for none. A command is a draft that is only `/word`
  * with the caret at its end; a command argument is `/invite <query>` or `/uninvite <query>`;
- * a mention is `@` and at least one non-space character before the caret, at the start of the
- * text or after whitespace.
+ * a mention is `@` and any non-space characters before the caret, at the start of the text or
+ * after whitespace. Any other word ending at the caret is a path, except a URL.
  */
 export function findTrigger(text: string, caret: number): CompletionTrigger | null {
   const command = /^\/([^/\s]*)$/.exec(text);
@@ -63,14 +63,14 @@ export function findTrigger(text: string, caret: number): CompletionTrigger | nu
       query,
     };
   }
-  const mention = /(?:^|\s)@(\S+)$/.exec(before);
+  const mention = /(?:^|\s)@(\S*)$/.exec(before);
   if (mention && !/^\S/.test(text.slice(caret))) {
     const query = mention[1];
     return { kind: "mention", start: caret - query.length - 1, end: caret, query };
   }
-  const barePath = /(?:^|\s)((?:\.\.?|~)?\/\S*)$/.exec(before);
-  if (barePath && !/^\S/.test(text.slice(caret))) {
-    const query = barePath[1];
+  const word = /(?:^|\s)([^\s@]\S*)$/.exec(before);
+  if (word && !word[1].includes("://") && !/^\S/.test(text.slice(caret))) {
+    const query = word[1];
     return { kind: "path", start: caret - query.length, end: caret, query };
   }
   return null;

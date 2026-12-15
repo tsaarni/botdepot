@@ -13,13 +13,13 @@ describe("findTrigger", () => {
     assert.deepEqual(findTrigger("/re", 3), { kind: "command", start: 0, end: 3, query: "re" });
     assert.equal(findTrigger("/re", 1), null);
     assert.equal(findTrigger("/review ", 8), null);
-    assert.equal(findTrigger("/review x", 9), null);
+    assert.equal(findTrigger("/review x", 9)?.kind, "path");
     assert.equal(findTrigger("hello /re", 9)?.kind, "path");
     assert.equal(findTrigger("", 0), null);
   });
 
   it("finds a mention after whitespace or at the start, up to the caret", () => {
-    assert.equal(findTrigger("@", 1), null);
+    assert.deepEqual(findTrigger("@", 1), { kind: "mention", start: 0, end: 1, query: "" });
     assert.deepEqual(findTrigger("@r", 2), { kind: "mention", start: 0, end: 2, query: "r" });
     assert.deepEqual(findTrigger("see @src/we", 11), {
       kind: "mention",
@@ -36,9 +36,9 @@ describe("findTrigger", () => {
   });
 
   it("ignores an @ inside a word and a caret in the middle of a word", () => {
-    assert.equal(findTrigger("me@host", 7), null);
+    assert.equal(findTrigger("me@host", 7)?.kind, "path");
     assert.equal(findTrigger("@src more", 2), null);
-    assert.equal(findTrigger("@src more", 9), null);
+    assert.equal(findTrigger("@src more", 9)?.kind, "path");
   });
 
   it("finds command_arg triggers for /invite and /uninvite", () => {
@@ -63,10 +63,10 @@ describe("findTrigger", () => {
       end: 12,
       query: "@r",
     });
-    assert.equal(findTrigger("/invite c3f901a4 reviewer", 25), null);
+    assert.equal(findTrigger("/invite c3f901a4 reviewer", 25)?.kind, "path");
   });
 
-  it("finds bare path triggers for ./, ../, ~/, and / while keeping leading /command", () => {
+  it("finds path triggers for any word at the caret while keeping leading /command", () => {
     assert.deepEqual(findTrigger("see ./src/we", 12), {
       kind: "path",
       start: 4,
@@ -97,8 +97,20 @@ describe("findTrigger", () => {
       end: 9,
       query: "/tmp/load",
     });
-    assert.equal(findTrigger("https://example.com", 19), null);
-    assert.equal(findTrigger("foo./bar", 8), null);
+    assert.deepEqual(findTrigger("open src/we", 11), {
+      kind: "path",
+      start: 5,
+      end: 11,
+      query: "src/we",
+    });
+    assert.deepEqual(findTrigger("read pack", 9), {
+      kind: "path",
+      start: 5,
+      end: 9,
+      query: "pack",
+    });
+    assert.equal(findTrigger("see https://example.com", 23), null);
+    assert.equal(findTrigger("read ", 5), null);
   });
 });
 

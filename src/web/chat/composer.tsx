@@ -255,7 +255,8 @@ export const Composer = memo(function Composer({
           return !q || fuzzyMatch(g.name, q) !== null;
         })
       : [];
-  const pathListDir = trigger?.kind === "path" ? completionParent(trigger.query) : undefined;
+  const pathListDir =
+    trigger?.kind === "path" ? (completionParent(trigger.query) ?? "./") : undefined;
   const entries = useWorkspaceEntries(sessionId, pathListDir);
   /** Mentions and bare paths complete the same way: guest handles or the listed directory. */
   const isTabTrigger = trigger?.kind === "mention" || trigger?.kind === "path";
@@ -309,6 +310,14 @@ export const Composer = memo(function Composer({
               detail: command.description,
               tag: command.builtin ? "BotDepot" : undefined,
             }));
+  /**
+   * Tab completes a word without `/` only when a name starts with it, so after other prose Tab
+   * still moves focus.
+   */
+  const tabTakes =
+    trigger?.kind === "path" && !trigger.query.includes("/")
+      ? (entryCompletion?.prefixed.length ?? 0) > 0
+      : candidates.length > 0;
   // Mentions and bare paths start with no row active, so Tab completes like a shell.
   const menu = useCompletionMenu(
     triggerKey(trigger),
@@ -608,14 +617,18 @@ export const Composer = memo(function Composer({
       trigger &&
       !showMenu &&
       completionAction(menuKey(e)) === "complete" &&
-      candidates.length > 0
+      tabTakes
     ) {
       e.preventDefault();
       const completed =
         entriesShown.length === 1
           ? completeEntry(trigger, entriesShown[0])
           : completeEntry(trigger);
-      if (!completed) setTabMenuStart(trigger.start);
+      if (!completed) {
+        // Reopen a menu closed by Esc, history recall, or a restored draft.
+        menu.dismiss(null);
+        setTabMenuStart(trigger.start);
+      }
       return;
     }
     if (handleLineEditingKey(e)) return;

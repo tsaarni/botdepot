@@ -29,7 +29,11 @@ export function useWorkspaceEntries(sessionId: string, dir: string | undefined):
         setLoaded({ key: cacheKey, entries });
       })
       .catch(() => {
-        // Aborted by a newer directory, a missing directory, or the host is offline: no entries.
+        // A missing directory (often a prose word with `/`) or an offline host lists nothing
+        // until the listing goes stale, so typing does not retry it on every change.
+        if (controller.signal.aborted) return;
+        cache.set(cacheKey, { entries: [], at: Date.now() });
+        setLoaded({ key: cacheKey, entries: [] });
       });
     return () => controller.abort();
   }, [sessionId, dir, cacheKey]);
