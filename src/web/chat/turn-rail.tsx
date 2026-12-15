@@ -20,6 +20,7 @@ import {
   type WheelEvent,
 } from "react";
 import { AppIcon } from "../controls/app-icon.tsx";
+import { isEditableTarget } from "../editable-target.ts";
 import { adjacentStop, railGap, railStops, stopIndexAt } from "../rail-stops.ts";
 import { anchorDistance, readScrollAnchor, turnElement } from "../scroll-anchor.ts";
 import { type RailReturn, sessionView, updateSessionView } from "../session-views.ts";
@@ -208,10 +209,7 @@ export const TurnRail = memo(function TurnRail({ sessionId, turns, scrollerRef }
   useEffect(() => {
     function onKeyDown(e: globalThis.KeyboardEvent) {
       if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
-      const target = e.target as HTMLElement | null;
-      if (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName ?? "")) {
-        return;
-      }
+      if (isEditableTarget(e.target)) return;
       const scroller = scrollerRef.current;
       if (!scroller || stops.length === 0) return;
       e.preventDefault();

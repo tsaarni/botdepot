@@ -1,37 +1,22 @@
 /** Multi-kind file renderer: source, Markdown, table, patch, and HTML preview, image, PDF, media, directory, and binary. */
 import * as stylex from "@stylexjs/stylex";
 import { memo } from "react";
-import type { FileViewResponse } from "../../protocol/rest-api.ts";
+import type { FileViewResponse, HighlightedLine } from "../../protocol/rest-api.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
-import type { CodeRange, FileMark, FileTarget } from "../file-links.ts";
+import type { FileTarget } from "../file-links.ts";
 import { FileMarkdownBlocks } from "../mdx-renderer.tsx";
 import { focus } from "../style/focus.ts";
 import { fontSize, lineHeight, radius, sizes, space, theme } from "../style/theme.stylex.ts";
 import { DiffCard } from "./diff-view.tsx";
-import { type LineRange, SourceView } from "./source-view.tsx";
+import { SourceView, type SourceViewProps } from "./source-view.tsx";
 
-export interface FileViewProps {
+/** The view to show; every `SourceView` prop applies to the kinds shown as source. */
+export interface FileViewProps extends Omit<SourceViewProps, "lines" | "autoScrollToHighlight"> {
   view: FileViewResponse;
-  highlightStart?: number;
-  highlightEnd?: number;
   /** Preview or source for kinds that have both (`markdown`, `patch`, `html`). */
   mode?: "preview" | "source";
   onOpenFile?: (target: FileTarget) => void;
-  /** Selected lines or characters in the source view, and the handler that makes line numbers selectable. */
-  selection?: CodeRange | null;
-  onSelectLines?: (range: LineRange) => void;
-  /** Each new value scrolls to the highlighted lines again and flashes them. */
-  revealKey?: unknown;
-  /** Numbered places in the source view, and the lines a hovered code link points at. */
-  marks?: readonly FileMark[];
-  hoverRange?: CodeRange | null;
-  /** Called when the reader picks one of several marks starting on a line. */
-  onOpenMark?: (mark: FileMark) => void;
-  /** Marks drawn solid: the place the view was opened at, or the places of a walkthrough step. */
-  activeRanges?: readonly CodeRange[];
-  /** Fade the marks not in `activeRanges`, while a walkthrough step points at its own place. */
-  fadeInactive?: boolean;
 }
 
 export function formatBytes(bytes: number): string {
@@ -42,19 +27,13 @@ export function formatBytes(bytes: number): string {
 
 export const FileView = memo(function FileView({
   view,
-  highlightStart,
-  highlightEnd,
   mode = "preview",
   onOpenFile,
-  selection,
-  onSelectLines,
-  revealKey,
-  marks,
-  hoverRange,
-  onOpenMark,
-  activeRanges,
-  fadeInactive,
+  ...sourceProps
 }: FileViewProps) {
+  const source = (lines: HighlightedLine[]) => (
+    <SourceView lines={lines} autoScrollToHighlight {...sourceProps} />
+  );
   switch (view.kind) {
     case "code":
       return (
@@ -64,20 +43,7 @@ export const FileView = memo(function FileView({
               Showing first {view.lines.length} of {view.totalLines} lines.
             </div>
           )}
-          <SourceView
-            lines={view.lines}
-            highlightStart={highlightStart}
-            highlightEnd={highlightEnd}
-            autoScrollToHighlight
-            selection={selection}
-            onSelectLines={onSelectLines}
-            revealKey={revealKey}
-            marks={marks}
-            hoverRange={hoverRange}
-            onOpenMark={onOpenMark}
-            activeRanges={activeRanges}
-            fadeInactive={fadeInactive}
-          />
+          {source(view.lines)}
         </>
       );
 
@@ -87,20 +53,7 @@ export const FileView = memo(function FileView({
           <FileMarkdownBlocks blocks={view.compiledBlocks} />
         </div>
       ) : (
-        <SourceView
-          lines={view.lines}
-          highlightStart={highlightStart}
-          highlightEnd={highlightEnd}
-          autoScrollToHighlight
-          selection={selection}
-          onSelectLines={onSelectLines}
-          revealKey={revealKey}
-          marks={marks}
-          hoverRange={hoverRange}
-          onOpenMark={onOpenMark}
-          activeRanges={activeRanges}
-          fadeInactive={fadeInactive}
-        />
+        source(view.lines)
       );
 
     case "patch":
@@ -122,20 +75,7 @@ export const FileView = memo(function FileView({
           ))}
         </div>
       ) : (
-        <SourceView
-          lines={view.lines}
-          highlightStart={highlightStart}
-          highlightEnd={highlightEnd}
-          autoScrollToHighlight
-          selection={selection}
-          onSelectLines={onSelectLines}
-          revealKey={revealKey}
-          marks={marks}
-          hoverRange={hoverRange}
-          onOpenMark={onOpenMark}
-          activeRanges={activeRanges}
-          fadeInactive={fadeInactive}
-        />
+        source(view.lines)
       );
 
     case "html":
@@ -148,20 +88,7 @@ export const FileView = memo(function FileView({
           {...stylex.props(styles.frame)}
         />
       ) : (
-        <SourceView
-          lines={view.lines}
-          highlightStart={highlightStart}
-          highlightEnd={highlightEnd}
-          autoScrollToHighlight
-          selection={selection}
-          onSelectLines={onSelectLines}
-          revealKey={revealKey}
-          marks={marks}
-          hoverRange={hoverRange}
-          onOpenMark={onOpenMark}
-          activeRanges={activeRanges}
-          fadeInactive={fadeInactive}
-        />
+        source(view.lines)
       );
 
     case "image":

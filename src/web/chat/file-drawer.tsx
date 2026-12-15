@@ -15,6 +15,7 @@ import type { PromptReference } from "../../protocol/ws-ui.ts";
 import { FileView, formatBytes } from "../components/file-view.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
+import { isEditableTarget } from "../editable-target.ts";
 import { fileChanges } from "../file-changes.ts";
 import {
   type CodeRange,
@@ -267,10 +268,8 @@ export const FileDrawer = memo(function FileDrawer({
   useEffect(() => {
     if (!selection || !canQuote) return;
     const onKeyDown = (ev: KeyboardEvent) => {
-      const typing =
-        ev.target instanceof HTMLElement &&
-        (ev.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName));
-      if (ev.key !== "q" || typing || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      if (ev.key !== "q" || isEditableTarget(ev.target) || ev.metaKey || ev.ctrlKey || ev.altKey)
+        return;
       ev.preventDefault();
       ev.stopPropagation();
       quoteSelection();

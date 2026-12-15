@@ -28,6 +28,7 @@ import {
   type WheelEvent,
 } from "react";
 import { coverChanged, type DockRoom, initialDockRoom, promptSent } from "../dock-room.ts";
+import { isEditableTarget } from "../editable-target.ts";
 import { sessionView, updateSessionView } from "../session-views.ts";
 import { styled } from "../style/styled.ts";
 import { layer, space, theme, when } from "../style/theme.stylex.ts";
@@ -66,13 +67,6 @@ function canScrollWithin(target: Element, root: Element, deltaY: number): boolea
 
 /** True when a key event types into an editable element, so the dock must not take it. */
 const IS_MAC = typeof navigator !== "undefined" && /mac/i.test(navigator.platform);
-
-function isEditableTarget(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLElement &&
-    (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
-  );
-}
 
 /**
  * True when a key or paste event lands on the page rather than a text field, a form, an

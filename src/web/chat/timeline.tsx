@@ -18,6 +18,7 @@ import type {
 } from "../../protocol/ws-ui.ts";
 import { attachmentUrl } from "../attachments.ts";
 import { AppIcon, type AppIconName } from "../controls/app-icon.tsx";
+import { isEditableTarget } from "../editable-target.ts";
 import {
   FileViewerContext,
   fetchSessionDiff,
@@ -73,13 +74,6 @@ const PAGE_OVERLAP_PX = 48;
 const LINE_STEP_PX = 40;
 /** How long after the last scroll event the timeline saves where the reader is, in ms. */
 const SAVE_DELAY_MS = 200;
-
-function isEditableTarget(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLElement &&
-    (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
-  );
-}
 
 /**
  * Whether the timeline takes a plain scrolling key itself. PageUp and PageDown page it from the

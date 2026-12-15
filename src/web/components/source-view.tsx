@@ -16,11 +16,10 @@ import {
   useState,
 } from "react";
 import type { HighlightedLine, HighlightToken } from "../../protocol/rest-api.ts";
-import { paintCodeMarks } from "../code-mark-highlights.ts";
-import { paintCodeTint } from "../code-tints.ts";
+import { paintCodeHighlights } from "../code-highlights.ts";
 import { type CodeRange, type FileMark, sameCodeRange } from "../file-links.ts";
+import { markColorVars } from "../mark-kinds.ts";
 import { fontSize, lineHeight, space, theme } from "../style/theme.stylex.ts";
-import { markColorVars } from "./code-mark-badge.tsx";
 import { QuietMark } from "./quiet-mark.tsx";
 
 const CHUNK_SIZE = 50;
@@ -120,29 +119,22 @@ export const SourceView = memo(function SourceView({
   const isActiveMark = (m: FileMark) =>
     pointRange ? sameCodeRange(m, pointRange) : isActiveRange(m);
 
-  // Underline the characters of marks with columns.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: isActiveMark derives from the ranges listed
+  // Characters: marks underlined by kind, the selection, and an opened place no mark draws.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: isActiveMark derives from the ranges listed; new lines replace the text
   useLayoutEffect(() => {
     const root = rootRef.current;
-    if (!root || !marks?.length) return;
-    return paintCodeMarks(root, marks, isActiveMark);
-  }, [marks, lines, pointRange, activeRanges]);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: new lines replace the text the tint covers
-  useLayoutEffect(() => {
-    const root = rootRef.current;
-    if (!root || !selection) return;
-    return paintCodeTint(root, [selection], "selection");
-  }, [selection, lines]);
-
-  // An opened place with columns that no mark draws, such as a quote reopened from its chip.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: new lines replace the text the tint covers
-  useLayoutEffect(() => {
-    const root = rootRef.current;
-    const loose = activeRanges?.filter((r) => !marks?.some((m) => sameCodeRange(m, r)));
-    if (!root || !loose?.length) return;
-    return paintCodeTint(root, loose, "place");
-  }, [activeRanges, marks, lines]);
+    if (!root) return;
+    return paintCodeHighlights(root, [
+      ...(marks ?? []).map((m) => ({
+        range: m,
+        style: { kind: m.kind, active: isActiveMark(m) },
+      })),
+      ...(selection ? [{ range: selection, style: "selection" as const }] : []),
+      ...(activeRanges ?? [])
+        .filter((r) => !marks?.some((m) => sameCodeRange(m, r)))
+        .map((range) => ({ range, style: "place" as const })),
+    ]);
+  }, [marks, lines, pointRange, activeRanges, selection]);
 
   useEffect(() => {
     if (!autoScrollToHighlight || highlightStart === undefined || lines.length === 0) return;

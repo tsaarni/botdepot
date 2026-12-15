@@ -15,6 +15,7 @@ import {
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { KeyHints } from "../controls/key-hints.tsx";
+import { isEditableTarget } from "../editable-target.ts";
 import { useFileViewer } from "../file-viewer-context.tsx";
 import {
   activeWalkthrough,
@@ -75,10 +76,8 @@ export function WalkthroughList({ steps, start }: { steps: ReactNode[]; start?: 
     const onKeyDown = (ev: KeyboardEvent) => {
       const shown = activeWalkthrough.get();
       if (shown?.owner !== owner) return;
-      const typing =
-        ev.target instanceof HTMLElement &&
-        (ev.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName));
-      if (typing || ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey) return;
+      if (isEditableTarget(ev.target) || ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey)
+        return;
       if (ev.key === "ArrowRight") shown.go(shown.stop + 1);
       else if (ev.key === "ArrowLeft") shown.go(shown.stop - 1);
       else if (ev.key === "Escape") shown.go(undefined);
