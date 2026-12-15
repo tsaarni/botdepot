@@ -19,7 +19,6 @@ import type {
 const DARK_THEME = "github-dark-default";
 const LIGHT_THEME = "github-light-default";
 const MAX_HIGHLIGHT_BYTES = 512 * 1024;
-const MAX_HIGHLIGHT_LINES = 5000;
 const MAX_DIFF_HIGHLIGHT_LINES = 2000;
 
 let highlighterPromise: Promise<Highlighter> | null = null;
@@ -203,8 +202,6 @@ export interface HighlightCodeOptions {
   startLine?: number;
   /** 1-based inclusive end line (for excerpts). */
   endLine?: number;
-  /** Maximum lines to return when reading a full file. */
-  maxLines?: number;
 }
 
 export interface HighlightCodeResult {
@@ -212,11 +209,14 @@ export interface HighlightCodeResult {
   totalLines: number;
   startLine: number;
   endLine: number;
-  truncated: boolean;
   lines: HighlightedLine[];
   sliceText: string;
 }
 
+/**
+ * Highlighted lines of `code`, or of lines `startLine`..`endLine` of it. Text over
+ * `MAX_HIGHLIGHT_BYTES` comes back as plain tokens.
+ */
 export async function highlightCodeLines(
   code: string,
   requestedLang: string,
@@ -224,20 +224,16 @@ export async function highlightCodeLines(
 ): Promise<HighlightCodeResult> {
   const allLines = splitLines(code);
   const totalLines = allLines.length;
-  const maxLines = opts.maxLines ?? MAX_HIGHLIGHT_LINES;
 
   const startLine = Math.max(1, Math.min(opts.startLine ?? 1, Math.max(1, totalLines)));
-  const requestedEnd = opts.endLine ?? totalLines;
-  const cappedEnd = Math.min(totalLines, requestedEnd, startLine + maxLines - 1);
-  const truncated = cappedEnd < Math.min(totalLines, requestedEnd);
+  const endLine = Math.min(totalLines, opts.endLine ?? totalLines);
 
-  const selected = totalLines === 0 ? [] : allLines.slice(startLine - 1, cappedEnd);
+  const selected = totalLines === 0 ? [] : allLines.slice(startLine - 1, endLine);
   const sliceText = selected.join("\n");
   const lang = await ensureLanguage(requestedLang);
 
   // Highlight the full text when small enough so multi-line comments/strings stay accurate in excerpts.
-  const canHighlightFull =
-    lang !== "text" && code.length <= MAX_HIGHLIGHT_BYTES && totalLines <= MAX_HIGHLIGHT_LINES;
+  const canHighlightFull = lang !== "text" && code.length <= MAX_HIGHLIGHT_BYTES;
 
   let tokenLines: HighlightToken[][];
   if (selected.length === 0) {
@@ -245,7 +241,7 @@ export async function highlightCodeLines(
   } else if (canHighlightFull) {
     const highlighter = await getHighlighter();
     const fullTokens = extractShikiLines(allLines.join("\n"), highlighter, lang);
-    tokenLines = fullTokens.slice(startLine - 1, cappedEnd);
+    tokenLines = fullTokens.slice(startLine - 1, endLine);
   } else if (lang !== "text" && sliceText.length <= MAX_HIGHLIGHT_BYTES) {
     const highlighter = await getHighlighter();
     tokenLines = extractShikiLines(sliceText, highlighter, lang);
@@ -263,7 +259,6 @@ export async function highlightCodeLines(
     totalLines,
     startLine,
     endLine: selected.length === 0 ? startLine : startLine + selected.length - 1,
-    truncated,
     lines,
     sliceText,
   };

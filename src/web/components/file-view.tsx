@@ -34,16 +34,7 @@ export const FileView = memo(function FileView({
   const source = (lines: HighlightedLine[]) => <SourceView lines={lines} {...sourceProps} />;
   switch (view.kind) {
     case "code":
-      return (
-        <>
-          {view.truncated && (
-            <div {...stylex.props(styles.truncationBanner)}>
-              Showing first {view.lines.length} of {view.totalLines} lines.
-            </div>
-          )}
-          {source(view.lines)}
-        </>
-      );
+      return source(view.lines);
 
     case "markdown":
       return mode === "preview" ? (
@@ -161,16 +152,6 @@ const styles = stylex.create({
     gap: space.md,
     paddingBlock: space.md,
     paddingInline: space.md,
-  },
-  truncationBanner: {
-    paddingBlock: space.xs,
-    paddingInline: space.md,
-    backgroundColor: theme.warningSurface,
-    color: theme.warning,
-    fontSize: fontSize.xs,
-    borderBottomWidth: 1,
-    borderBottomStyle: "solid",
-    borderBottomColor: theme.warningBorder,
   },
   markdownPreview: {
     width: "100%",

@@ -47,7 +47,6 @@ export type FileViewResponse =
       totalLines: number;
       startLine: number;
       endLine: number;
-      truncated: boolean;
       lines: HighlightedLine[];
       raw?: string;
     }
@@ -56,7 +55,6 @@ export type FileViewResponse =
       path: string;
       displayPath: string;
       totalLines: number;
-      truncated: boolean;
       lines: HighlightedLine[];
       compiledBlocks: CompiledBlock[];
     }
@@ -66,7 +64,6 @@ export type FileViewResponse =
       path: string;
       displayPath: string;
       totalLines: number;
-      truncated: boolean;
       lines: HighlightedLine[];
       files: HighlightedDiffResponse[];
     }
@@ -75,7 +72,6 @@ export type FileViewResponse =
       path: string;
       displayPath: string;
       totalLines: number;
-      truncated: boolean;
       lines: HighlightedLine[];
       rawUrl: string;
     }

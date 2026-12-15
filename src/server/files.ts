@@ -194,7 +194,6 @@ async function textFileView(
       path: filePath,
       displayPath,
       totalLines: highlighted.totalLines,
-      truncated: highlighted.truncated,
       lines: highlighted.lines,
       compiledBlocks,
     };
@@ -211,7 +210,6 @@ async function textFileView(
         path: filePath,
         displayPath,
         totalLines: highlighted.totalLines,
-        truncated: highlighted.truncated,
         lines: highlighted.lines,
         files,
       };
@@ -228,7 +226,6 @@ async function textFileView(
       path: filePath,
       displayPath: displayPath,
       totalLines: highlighted.totalLines,
-      truncated: highlighted.truncated,
       lines: highlighted.lines,
       compiledBlocks,
     };
@@ -241,7 +238,6 @@ async function textFileView(
       path: filePath,
       displayPath: displayPath,
       totalLines: highlighted.totalLines,
-      truncated: highlighted.truncated,
       lines: highlighted.lines,
       rawUrl,
     };
@@ -260,7 +256,6 @@ async function textFileView(
     totalLines: highlighted.totalLines,
     startLine: highlighted.startLine,
     endLine: highlighted.endLine,
-    truncated: highlighted.truncated,
     lines: highlighted.lines,
     raw: highlighted.sliceText,
   };
