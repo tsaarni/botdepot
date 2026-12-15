@@ -54,6 +54,7 @@ import {
   turnDurationMs,
 } from "../turns.ts";
 import { MessageMeta, messageMetaHost } from "./message-meta.tsx";
+import { MessageStep } from "./message-step.tsx";
 import { Notice } from "./notice.tsx";
 import { QuotePill } from "./quote-pill.tsx";
 import { ReferenceChips } from "./reference-chips.tsx";
@@ -780,16 +781,18 @@ function renderPromptText(
 }
 
 /**
- * A message from another session's agent that woke this one: a bubble in its sender's run,
- * scoped to the sender's session for files and diagrams. `canQuote` offers whole-message Quote.
+ * A message from another session's agent that woke this one: a folded step like the ones this
+ * agent sends, scoped to the sender's session for files and diagrams. `canQuote` offers Quote.
  */
 function TeamMessage({
   sessionId,
   item,
+  userName,
   canQuote,
 }: {
   sessionId: string;
   item: Extract<TimelineItem, { kind: "agent_message" }>;
+  userName: string;
   canQuote: boolean;
 }) {
   const promptRefs = usePromptReferences();
@@ -809,25 +812,27 @@ function TeamMessage({
   return (
     <article
       aria-label={from ? `Message from ${from.name}` : "Message"}
-      data-item-id={item.id}
-      data-quote-source="reply"
-      data-from-author={quoteAuthorLabel(from)}
-      data-from-session-id={from?.sessionId}
       {...styled("incoming-message", messageMetaHost, styles.agentReply)}
     >
-      <div {...styled("peer-bubble", styles.peerBubble)}>
+      <MessageStep
+        item={item}
+        direction="received"
+        userName={userName}
+        footer={
+          <MessageMeta
+            ts={item.timestamp}
+            text={item.text}
+            align="start"
+            onQuote={canQuote ? quote : undefined}
+          />
+        }
+      >
         {from && from.sessionId !== sessionId ? (
           <ScopedFileViewer sessionId={from.sessionId}>{body}</ScopedFileViewer>
         ) : (
           body
         )}
-      </div>
-      <MessageMeta
-        ts={item.timestamp}
-        text={item.text}
-        align="start"
-        onQuote={canQuote ? quote : undefined}
-      />
+      </MessageStep>
     </article>
   );
 }
@@ -887,16 +892,17 @@ const TurnView = memo(function TurnView({
   const openSender = useCallback(() => {
     if (senderSessionId) onOpenSession(senderSessionId);
   }, [onOpenSession, senderSessionId]);
-  const incomingFrom = turn.incoming?.from;
-  const openIncoming = useCallback(() => {
-    if (incomingFrom) onOpenSession(incomingFrom.sessionId);
-  }, [onOpenSession, incomingFrom]);
   const canQuote = hasGuests && Boolean(promptRefs?.canAttach);
   /** The user as a team timeline names them: `@login`, or `you` when the login is unknown. */
   const userLabel = userName === "you" ? "you" : `@${userName}`;
 
   const incoming = turn.incoming && (
-    <TeamMessage sessionId={sessionId} item={turn.incoming} canQuote={canQuote} />
+    <TeamMessage
+      sessionId={sessionId}
+      item={turn.incoming}
+      userName={userName}
+      canQuote={canQuote}
+    />
   );
   const reply = finalMsg && (
     <div
@@ -998,10 +1004,12 @@ const TurnView = memo(function TurnView({
   );
   const canEdit = Boolean(prompt?.rewindable && !prompt.toGuests?.length && !prompt.fromSession);
   const ownReply = !isForeignReply && reply;
-  const hasOwnContent = showSteps || Boolean(ownReply);
-  const ownTs = (turn.steps[0] ?? (ownReply ? finalMsg : undefined))?.timestamp;
+  // A message from another agent opens the run of this agent's answer, like its own sent ones.
+  const hasOwnContent = showSteps || Boolean(ownReply) || Boolean(incoming);
+  const ownTs = (turn.incoming ?? turn.steps[0] ?? (ownReply ? finalMsg : undefined))?.timestamp;
   const ownContent = (
     <>
+      {incoming}
       {showSteps && (
         <div {...styled("agent-steps", styles.agentSteps)}>
           <TurnSteps turn={turn} userName={userName} />
@@ -1108,20 +1116,6 @@ const TurnView = memo(function TurnView({
           Background activity
         </p>
       )}
-
-      {turn.incoming &&
-        (self && incomingFrom ? (
-          <TeamRun
-            speaker={speakerOf(incomingFrom)}
-            ts={turn.incoming.timestamp}
-            peer
-            onOpen={openIncoming}
-          >
-            {incoming}
-          </TeamRun>
-        ) : (
-          incoming
-        ))}
 
       {self
         ? hasOwnContent && (

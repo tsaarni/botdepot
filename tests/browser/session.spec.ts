@@ -484,7 +484,7 @@ test("group chat: /invite, @guest routing, Quote chips, send_message, and /uninv
     await expect(relayed.locator(".message-to")).toContainText("@reviewer");
     await expect(relayed.locator(".relayed-prompt")).toContainText("Check edge cases");
     // Its send_message to the user shows as a step in its own timeline.
-    await expect(page.locator(".sent-step")).toContainText(/Answered\s*@\S+ in\s*@coder's chat/);
+    await expect(page.locator(".message-step")).toContainText(/To @\S+ in @coder's chat/);
     await expect(page.locator(".agent-reply").first()).toContainText("Check edge cases");
     await composer.fill("Private side question");
     await composer.press("Enter");
@@ -507,13 +507,10 @@ test("group chat: /invite, @guest routing, Quote chips, send_message, and /uninv
       message: "Direct ping to coder",
     });
     expect(toCoder.isError).toBeUndefined();
-    // A message that wakes Coder sits in @reviewer's run.
-    await expect(page.locator(".team-run:has(.incoming-message) .run-header").last()).toContainText(
-      "@reviewer",
-    );
-    // The bubble does not name this session: no chip, and no route in the header.
-    await expect(page.locator(".incoming-message .message-to")).toHaveCount(0);
-    await expect(page.locator(".incoming-message").last()).toContainText("Direct ping to coder");
+    // A message that wakes Coder folds into one line in Coder's run, naming the sender.
+    const ping = page.locator(".team-run .incoming-message").last();
+    await expect(ping).toContainText(/From @reviewer\s*Direct ping to coder/);
+    await expect(ping.locator(".message-to")).toHaveCount(0);
     await expect(page.locator(".agent-reply").last()).toContainText("Direct ping to coder");
 
     // Uninvite removes the guest indicator.

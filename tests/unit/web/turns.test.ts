@@ -7,6 +7,7 @@ import {
   formatToolGroupSummary,
   groupStepEntries,
   groupTimelineIntoTurns,
+  messagePreview,
   messageRecipient,
   messageTimeLabel,
   segmentSteps,
@@ -720,6 +721,18 @@ describe("groupTimelineIntoTurns in group chats", () => {
         { prompt: undefined, incoming: "w1", sent: [], steps: ["t2"], final: "a2" },
       ],
     );
+  });
+});
+
+describe("messagePreview", () => {
+  it("takes the first line of text without Markdown or MDX", () => {
+    assert.equal(
+      messagePreview("## **Verdict:** see [a.ts](src/a.ts#L1)\nmore"),
+      "Verdict: see a.ts",
+    );
+    assert.equal(messagePreview('\n<Diagram id="x" />\n- `one` item'), "one item");
+    assert.equal(messagePreview("```ts\ncode"), "code");
+    assert.equal(messagePreview(""), "");
   });
 });
 

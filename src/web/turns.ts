@@ -395,6 +395,24 @@ export function messageRecipient(
   };
 }
 
+/**
+ * A message's first line of text as one line of plain words, for a folded message's preview:
+ * Markdown markers, link targets, and MDX tags dropped. Empty when the message has no text.
+ */
+export function messagePreview(text: string): string {
+  const line =
+    text
+      .replace(/<[^>\n]*>/g, "")
+      .split("\n")
+      .map((l) => l.trim())
+      .find((l) => l && !/^(```|---|\|)/.test(l)) ?? "";
+  return line
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^(#+|>|[-*+]|\d+[.)])\s+/, "")
+    .replace(/[*_`~]+/g, "")
+    .trim();
+}
+
 /** `send_message` as a word of its own in an MCP tool title, as BotDepot's auto-approval matches. */
 const SEND_MESSAGE_TITLE_RE = /(?:^|[\s_:./-])send_message(?:$|[\s_:./-])/i;
 const SEND_MESSAGE_COMMAND_RE = /\bbotdepot\s+tool\s+send_message\b/;

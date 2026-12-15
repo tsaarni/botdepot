@@ -34,14 +34,14 @@ import {
   toolDisplayTitle,
   toolSubject,
 } from "../turns.ts";
+import { MessageStep } from "./message-step.tsx";
 import { Notice } from "./notice.tsx";
-import { SentStep } from "./sent-step.tsx";
 import { ToolCard } from "./tool-card.tsx";
 
 /**
  * A turn's thoughts, narration, sent messages, and notices with their folded tool calls, and a live
  * status while it runs. When the reader folds work steps, the trace hides under one summary line
- * per turn and the sent messages and notices follow that line. `userName` is as for `SentStep`.
+ * per turn and the sent messages and notices follow that line. `userName` is as for `MessageStep`.
  */
 export const TurnSteps = memo(function TurnSteps({
   turn,
@@ -91,7 +91,7 @@ export const TurnSteps = memo(function TurnSteps({
           <Notice key={step.id} notice={step} />
         ) : (
           step.kind === "agent_message" && (
-            <SentStep key={step.id} item={step} userName={userName} />
+            <MessageStep key={step.id} item={step} direction="sent" userName={userName} />
           )
         ),
       )}
@@ -202,7 +202,7 @@ const Segment = memo(function Segment({
     >
       {!alone && <Marker kind={marker} />}
       <div {...stylex.props(styles.segmentBody)}>
-        {sent && <SentStep item={sent} userName={userName} />}
+        {sent && <MessageStep item={sent} direction="sent" userName={userName} />}
         {notice && <Notice notice={notice} />}
         {lead?.kind === "agent_thought" && (
           <div data-item-id={lead.id} data-quote-source="thought">
