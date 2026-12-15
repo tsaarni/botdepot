@@ -351,15 +351,19 @@ function TeamPill({
       )}
     >
       <PresenceDot status={m.status} />
-      {`@${m.name}`}
+      <span {...stylex.props(styles.teamName)}>{`@${m.name}`}</span>
     </button>
   );
   return (
     <span data-ui-spot="team-chat" {...styled("header-guests", styles.team)}>
       <AppIcon name="team" size={12} />
-      {guests.length > 0 && <span>Team ·</span>}
+      {guests.length > 0 && <span {...stylex.props(styles.teamLabel)}>Team ·</span>}
       {guests.map(member)}
-      {hosts.length > 0 && <span>{guests.length > 0 ? "· Guest in" : "Guest in"}</span>}
+      {hosts.length > 0 && (
+        <span {...stylex.props(styles.teamLabel)}>
+          {guests.length > 0 ? "· Guest in" : "Guest in"}
+        </span>
+      )}
       {hosts.map(member)}
     </span>
   );
@@ -562,12 +566,16 @@ const styles = stylex.create({
     fontSize: fontSize.xs,
     flexShrink: 0,
   },
-  /** A quiet accent pill, so a team chat is noticeable without competing with the title. */
+  /**
+   * A quiet accent pill, so a team chat is noticeable without competing with the title. In a tight
+   * header it shrinks with the title, cutting member names short, instead of running into the end.
+   */
   team: {
     display: { default: "inline-flex", [when.narrowApp]: "none" },
     alignItems: "center",
     gap: space.xs,
-    flexShrink: 0,
+    flexShrink: 1,
+    minWidth: 0,
     paddingBlock: space.xxs,
     paddingInline: space.sm,
     borderRadius: radius.full,
@@ -580,11 +588,15 @@ const styles = stylex.create({
     lineHeight: lineHeight.snug,
     whiteSpace: "nowrap",
   },
+  teamLabel: {
+    flexShrink: 0,
+  },
   /** A team member: opens its session; color-only hover. */
   teamMember: {
     display: "inline-flex",
     alignItems: "center",
     gap: space.xxs,
+    minWidth: 0,
     padding: 0,
     borderWidth: 0,
     borderRadius: radius.sm,
@@ -594,6 +606,10 @@ const styles = stylex.create({
     fontWeight: fontWeight.medium,
     color: { default: theme.accentStrong, ":hover": theme.text },
     cursor: "pointer",
+  },
+  teamName: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
   },
   teamMemberEnded: {
     color: { default: theme.textMuted, ":hover": theme.text },
