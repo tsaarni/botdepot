@@ -5,7 +5,7 @@ import {
   type BundledLanguage,
   bundledLanguages,
   createHighlighter,
-  createJavaScriptRegexEngine,
+  createOnigurumaEngine,
   type Highlighter,
 } from "shiki";
 import type {
@@ -31,8 +31,9 @@ function getHighlighter(): Promise<Highlighter> {
     highlighterPromise = createHighlighter({
       themes: [DARK_THEME, LIGHT_THEME],
       langs: [],
-      // Remove `engine` to switch to Shiki's default Oniguruma WASM engine for 100% TextMate grammar fidelity.
-      engine: createJavaScriptRegexEngine({ forgiving: true }),
+      // Oniguruma, since the JavaScript regex engine can backtrack for minutes on some grammars
+      // and block the event loop (Go grammar on a struct with a long regex in a comment).
+      engine: createOnigurumaEngine(import("shiki/wasm")),
     });
   }
   return highlighterPromise;
