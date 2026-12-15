@@ -573,12 +573,13 @@ function BreakoutColumns(props: ComponentProps<typeof Columns>) {
 }
 
 /**
- * Alerts use the shared `Blockquote`; a plain quote keeps the reply's paragraph rhythm instead of
- * the roomier document spacing.
+ * Alerts use the shared `Blockquote`, restyled from this container: it clips off their rail and
+ * lightens their tint. A plain quote keeps the reply's paragraph rhythm instead of the roomier
+ * document spacing.
  */
 function ProseBlockquote(props: ComponentProps<typeof Blockquote>) {
   return (
-    <div {...stylex.props(styles.textBlock)}>
+    <div {...stylex.props(styles.textBlock, props["data-alert"] && [styles.alert, alertTints])}>
       {props["data-alert"] ? (
         <Blockquote {...props} />
       ) : (
@@ -919,6 +920,13 @@ const iconSpin = stylex.keyframes({
   to: { transform: "rotate(360deg)" },
 });
 
+/** Lighter alert tints than the shared defaults; a tip's tint mixes from its title color and stays. */
+const alertTints = stylex.createTheme(theme, {
+  accentSurface: `color-mix(in srgb, ${theme.accent} 9%, transparent)`,
+  warningSurface: `color-mix(in srgb, ${theme.warning} 9%, transparent)`,
+  errorSurface: `color-mix(in srgb, ${theme.error} 9%, transparent)`,
+});
+
 const styles = stylex.create({
   inlineDot: {
     display: "inline-flex",
@@ -966,6 +974,12 @@ const styles = stylex.create({
   textBlock: {
     gridColumn: "text-start / text-end",
     minWidth: 0,
+  },
+  // Cuts the shared alert's 3px left rail, which curves with its corners, and keeps the rounded box.
+  // As a grid item this container holds the alert's block margins, so the clip skips them; the
+  // extra pixel hides the rail's antialiased edge.
+  alert: {
+    clipPath: `inset(${space.xl} 0 ${space.xl} 4px round ${radius.md})`,
   },
   /** A wide equation scrolls inside the text column instead of widening the reply. */
   /** Math fonts have a smaller x-height than Inter, so math reads a size small at 1em. */
