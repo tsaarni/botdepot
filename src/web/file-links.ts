@@ -45,7 +45,7 @@ export function targetRange(target: FileTarget): CodeRange | null {
   };
 }
 
-/** A walkthrough step's place in a file, shown with its step number in the file viewer. */
+/** A walkthrough stop's place in a file, shown with its list item's number in the file viewer. */
 export interface FileMark extends CodeRange {
   number: number;
   kind?: MarkKind;

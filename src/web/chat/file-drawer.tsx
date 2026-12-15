@@ -12,7 +12,6 @@ import {
 } from "react";
 import type { FileViewResponse } from "../../protocol/rest-api.ts";
 import type { PromptReference } from "../../protocol/ws-ui.ts";
-import { activeWalkthrough } from "../code-walkthrough.ts";
 import { FileView, formatBytes } from "../components/file-view.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
@@ -33,6 +32,7 @@ import {
   fetchSessionFile,
   type OpenFileOptions,
 } from "../file-viewer-context.tsx";
+import { activeWalkthrough } from "../file-walkthrough.ts";
 import { hoveredCodeLink } from "../hovered-code-link.ts";
 import { lineQuote, selectedCodeRange } from "../line-quote.ts";
 import { browserPreferences, createStoredValue, useStoredValue } from "../stored-value.ts";

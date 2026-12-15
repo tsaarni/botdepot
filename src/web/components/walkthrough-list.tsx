@@ -12,16 +12,16 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
+import { AppIcon } from "../controls/app-icon.tsx";
+import { Button } from "../controls/button.tsx";
+import { KeyHints } from "../controls/key-hints.tsx";
+import { useFileViewer } from "../file-viewer-context.tsx";
 import {
   activeWalkthrough,
   isWalkthrough,
   type StepLink,
   walkthroughStops,
-} from "../code-walkthrough.ts";
-import { AppIcon } from "../controls/app-icon.tsx";
-import { Button } from "../controls/button.tsx";
-import { KeyHints } from "../controls/key-hints.tsx";
-import { useFileViewer } from "../file-viewer-context.tsx";
+} from "../file-walkthrough.ts";
 import { styled } from "../style/styled.ts";
 import { duration, radius, space, theme } from "../style/theme.stylex.ts";
 
@@ -39,8 +39,8 @@ function stepLinks(node: ReactNode): StepLink[] {
 }
 
 /**
- * The contents of the items of a numbered list whose every item links to lines in a file, as its
- * walkthrough steps; `null` for any other list.
+ * The contents of the items of a numbered list where two or more items link to lines in a file, as
+ * its walkthrough steps; `null` for any other list.
  */
 export function walkthroughSteps(listChildren: ReactNode): ReactNode[] | null {
   const items = Children.toArray(listChildren).flatMap((item) =>
@@ -96,7 +96,7 @@ export function WalkthroughList({ steps, start }: { steps: ReactNode[]; start?: 
     if (currentItem !== undefined) items.current[currentItem]?.scrollIntoView({ block: "nearest" });
   }, [currentItem]);
 
-  const stops = walkthroughStops(steps.map(stepLinks));
+  const stops = walkthroughStops(steps.map(stepLinks), start);
   const go = (stop: number | undefined) => {
     if (stop === undefined || !stops.length) {
       activeWalkthrough.end(owner);

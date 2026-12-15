@@ -335,11 +335,12 @@ export function planTurn(text: string, turn: number, speed: MockSpeed): MockStep
           text:
             "### Walkthrough Demo\n\nHow a numbered list of code links reaches the [file viewer](src/web/chat/file-drawer.tsx#L1-L10):\n\n" +
             "1. [stepLinks](src/web/components/walkthrough-list.tsx#L31-L39) collects every link in an item, with its title, in document order.\n" +
-            "2. [walkthroughStops](src/web/code-walkthrough.ts#L34-L59) keeps the links to lines and numbers their marks by item, and [isWalkthrough](src/web/code-walkthrough.ts#L62-L66) checks that every item has one.\n" +
-            "3. Each link's target becomes a [CodeRange](src/web/file-links.ts#L21-L26): lines, and characters when the link has columns.\n" +
-            '4. [targetRange](src/web/file-links.ts#L38-L46 "question") reads that range from the parsed link. Should a range covering the whole file still count as a stop?\n' +
-            "5. The viewer finds the current stop's mark with [sameCodeRange](src/web/file-links.ts#L28C17-L28C29), comparing lines and columns.\n" +
-            "6. The file viewer fills [the current stop](src/web/chat/file-drawer.tsx#L177-L184) and lets [a dot](src/web/chat/file-drawer.tsx#L186-L202) go to its stop.\n",
+            "2. [walkthroughStops](src/web/file-walkthrough.ts#L35-L63) keeps the links to lines and numbers their marks by item, and [isWalkthrough](src/web/file-walkthrough.ts#L66-L68) checks that two or more items have one.\n" +
+            "3. Items without a line link, like this one, stay in the list; stepping skips them.\n" +
+            "4. Each link's target becomes a [CodeRange](src/web/file-links.ts#L21-L26): lines, and characters when the link has columns.\n" +
+            '5. [targetRange](src/web/file-links.ts#L38-L46 "question") reads that range from the parsed link. Should a range covering the whole file still count as a stop?\n' +
+            "6. The viewer finds the current stop's mark with [sameCodeRange](src/web/file-links.ts#L28C17-L28C29), comparing lines and columns.\n" +
+            "7. The file viewer fills [the current stop](src/web/chat/file-drawer.tsx#L177-L184) and lets [a dot](src/web/chat/file-drawer.tsx#L186-L202) go to its stop.\n",
         },
       ];
     case "title":

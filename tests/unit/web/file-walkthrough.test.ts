@@ -1,7 +1,7 @@
-/** Unit tests for which lists are walkthroughs and where each stop shows the file viewer. */
+/** Unit tests for which lists are file walkthroughs and where each stop shows the file viewer. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { isWalkthrough, walkthroughStops } from "../../../src/web/code-walkthrough.ts";
+import { isWalkthrough, walkthroughStops } from "../../../src/web/file-walkthrough.ts";
 
 describe("walkthroughStops", () => {
   const stops = walkthroughStops([
@@ -38,13 +38,17 @@ describe("walkthroughStops", () => {
 });
 
 describe("isWalkthrough", () => {
-  it("needs two or more items that each link to lines in a file", () => {
-    assert.equal(
-      isWalkthrough([[{ href: "a.ts#L1" }], [{ href: "b.ts" }, { href: "b.ts#L2" }]]),
-      true,
-    );
-    assert.equal(isWalkthrough([[{ href: "a.ts#L1" }]]), false);
+  it("needs two or more items that link to lines in a file", () => {
+    assert.equal(isWalkthrough([[{ href: "a.ts#L1" }], [], [{ href: "b.ts#L2-L3" }]]), true);
+    assert.equal(isWalkthrough([[{ href: "a.ts#L1" }, { href: "b.ts#L2" }], []]), false);
     assert.equal(isWalkthrough([[{ href: "a.ts#L1" }], [{ href: "b.ts" }]]), false);
-    assert.equal(isWalkthrough([[{ href: "a.ts#L1" }], []]), false);
   });
+});
+
+it("numbers marks from the list's start", () => {
+  const stops = walkthroughStops([[{ href: "a.ts#L1" }], [], [{ href: "a.ts#L5" }]], 3);
+  assert.deepEqual(
+    stops[0]?.target.marks?.map((m) => m.number),
+    [3, 5],
+  );
 });

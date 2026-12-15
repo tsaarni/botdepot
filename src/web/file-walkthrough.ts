@@ -1,4 +1,4 @@
-/** A reply's numbered-list walkthrough that steps the file viewer from one line link to the next. */
+/** A reply's file walkthrough: a numbered list that steps the file viewer from one line link to the next. */
 import {
   type CodeRange,
   type FileMark,
@@ -29,9 +29,13 @@ export interface WalkthroughStop {
 
 /**
  * Every link to lines in a file in a numbered list, in reading order, with `links` holding each
- * item's links. Each stop's mark is numbered by its item, so the stops of one item share a number.
+ * item's links. Each stop's mark carries its item's number as the list shows it, counting from
+ * `start` (default 1), so the stops of one item share a number and items without one leave gaps.
  */
-export function walkthroughStops(links: readonly (readonly StepLink[])[]): WalkthroughStop[] {
+export function walkthroughStops(
+  links: readonly (readonly StepLink[])[],
+  start = 1,
+): WalkthroughStop[] {
   const stops = links.flatMap((itemLinks, item) =>
     itemLinks.flatMap((link) => {
       const target = parseFileLinkHref(link.href);
@@ -44,7 +48,7 @@ export function walkthroughStops(links: readonly (readonly StepLink[])[]): Walkt
   const marks = stops.map((stop) => ({
     path: stop.target.path,
     mark: {
-      number: stop.item + 1,
+      number: start + stop.item,
       ...stop.range,
       ...(stop.kind ? { kind: stop.kind } : {}),
     } satisfies FileMark,
@@ -58,15 +62,13 @@ export function walkthroughStops(links: readonly (readonly StepLink[])[]): Walkt
   }));
 }
 
-/** Whether a numbered list with these links per item is a walkthrough: two or more items, each linking to lines in a file. */
+/** Whether a numbered list with these links per item is a walkthrough: two or more of its items link to lines in a file. */
 export function isWalkthrough(links: readonly (readonly StepLink[])[]): boolean {
-  if (links.length < 2) return false;
-  const items = new Set(walkthroughStops(links).map((stop) => stop.item));
-  return items.size === links.length;
+  return new Set(walkthroughStops(links).map((stop) => stop.item)).size >= 2;
 }
 
 /** The walkthrough at its current stop, as the file viewer shows and steps it. */
-export interface CodeWalkthrough {
+export interface FileWalkthrough {
   /** The list that owns it. */
   owner: string;
   stops: readonly WalkthroughStop[];
@@ -78,10 +80,10 @@ export interface CodeWalkthrough {
 
 type Listener = () => void;
 
-let current: CodeWalkthrough | null = null;
+let current: FileWalkthrough | null = null;
 const listeners = new Set<Listener>();
 
-function publish(next: CodeWalkthrough | null) {
+function publish(next: FileWalkthrough | null) {
   if (next === current) return;
   current = next;
   for (const listener of listeners) listener();
@@ -89,8 +91,8 @@ function publish(next: CodeWalkthrough | null) {
 
 /** The active walkthrough, at most one at a time; `null` for none. */
 export const activeWalkthrough = {
-  get: (): CodeWalkthrough | null => current,
-  set: (walkthrough: CodeWalkthrough) => publish(walkthrough),
+  get: (): FileWalkthrough | null => current,
+  set: (walkthrough: FileWalkthrough) => publish(walkthrough),
   /** End the walkthrough of `owner`, leaving another owner's alone. */
   end(owner: string) {
     if (current?.owner === owner) publish(null);

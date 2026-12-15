@@ -743,12 +743,17 @@ function ProseSessionStatus({ status }: { status?: string }) {
   );
 }
 
-/** A numbered list; one whose every item links to lines in a file becomes a walkthrough once the reply is complete. */
+/** A numbered list; one where two or more items link to lines in a file becomes a walkthrough once the reply is complete. */
 function ProseOrderedList(props: ComponentProps<"ol">) {
   const isStreaming = useContext(StreamingContext);
   const steps = isStreaming ? null : walkthroughSteps(props.children);
   if (steps)
-    return <WalkthroughList steps={steps} {...(props.start ? { start: props.start } : {})} />;
+    return (
+      <WalkthroughList
+        steps={steps}
+        {...(props.start !== undefined ? { start: props.start } : {})}
+      />
+    );
   return <ol {...props} {...stylex.props(styles.list)} />;
 }
 
