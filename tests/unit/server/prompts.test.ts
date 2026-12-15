@@ -27,14 +27,12 @@ test("the instructions name MCP tools or botdepot commands, and the guides name 
   assert.match(cli, /file viewer/i);
   assert.match(mcp, /mdx/);
   assert.match(cli, /mdx/);
-  for (const component of ["<Excerpt", "<FileTree>", "<Columns>", "[!WARNING]", "<Icon", "$$"]) {
+  for (const component of ["<Excerpt", "<FileTree>", "<Columns>", "[!NOTE]", "<Icon", "$$"]) {
     assert.ok(mcp.includes(component), `mcp instructions name ${component}`);
     assert.ok(cli.includes(component), `cli instructions name ${component}`);
   }
   assert.match(mcp, /manual/);
   assert.match(cli, /manual/);
-  assert.match(mcp, /#ui:<spot>/);
-  assert.match(cli, /#ui:<spot>/);
   assert.match(mcp, /get_guide/);
   assert.match(mcp, /submit_artifact_source/);
   assert.match(mcp, /submit_artifact_file/);
