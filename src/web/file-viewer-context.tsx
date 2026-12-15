@@ -30,6 +30,11 @@ export function useFileViewer(): FileViewerContextValue | null {
   return useContext(FileViewerContext);
 }
 
+/** The URL serving a workspace file's bytes, as an image or media source. */
+export function sessionFileUrl(sessionId: string, filePath: string): string {
+  return `/api/sessions/${encodeURIComponent(sessionId)}/file/raw?path=${encodeURIComponent(filePath)}`;
+}
+
 const diffCache = new Map<string, HighlightedDiffResponse>();
 const MAX_DIFF_CACHE = 80;
 

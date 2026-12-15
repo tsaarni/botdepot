@@ -74,7 +74,7 @@ describe("exportSessionMarkdown", () => {
     assert.doesNotMatch(md, /Thinking\.\.\./);
   });
 
-  it("bundles diagrams, steps, artifacts, attachments, excerpts, and preserves fenced code", async () => {
+  it("bundles diagrams, steps, artifacts, workspace images, attachments, excerpts, and preserves fenced code", async () => {
     const artifacts = new Map<string, ArtifactEntry>([
       [
         "flow",
@@ -132,6 +132,8 @@ describe("exportSessionMarkdown", () => {
           "",
           "![Screen](artifact:shot)",
           "",
+          "![Plot](out/plot.png)",
+          "",
           '<Excerpt path="src/a.ts" lines="2-3" caption="Core" />',
           "",
           "<Columns>",
@@ -168,14 +170,24 @@ describe("exportSessionMarkdown", () => {
           write: async () => {
             throw new Error("unused");
           },
-          read: async () => ({
-            data: new TextEncoder().encode("line1\nconst x = 1;\nconst y = 2;\nline4\n"),
-            size: 32,
-            truncated: false,
-            resolvedPath: "/app/src/a.ts",
-            displayPath: "src/a.ts",
-            mtimeMs: 1000,
-          }),
+          read: async (filePath) =>
+            filePath === "out/plot.png"
+              ? {
+                  data: new Uint8Array([5, 6]),
+                  size: 2,
+                  truncated: false,
+                  resolvedPath: "/app/out/plot.png",
+                  displayPath: "out/plot.png",
+                  mtimeMs: 1000,
+                }
+              : {
+                  data: new TextEncoder().encode("line1\nconst x = 1;\nconst y = 2;\nline4\n"),
+                  size: 32,
+                  truncated: false,
+                  resolvedPath: "/app/src/a.ts",
+                  displayPath: "src/a.ts",
+                  mtimeMs: 1000,
+                },
         },
       },
       {
@@ -205,6 +217,8 @@ describe("exportSessionMarkdown", () => {
       /!\[Request flow\]\(assets\/flow\.svg\)\n\n1\. Client calls API\.\n2\. API queries DB\./,
     );
     assert.match(md, /!\[Screen\]\(assets\/shot-home\.png\)/);
+    assert.deepEqual(files.get("assets/plot.png"), Buffer.from([5, 6]));
+    assert.match(md, /!\[Plot\]\(assets\/plot\.png\)/);
     assert.match(
       md,
       /\*\*Core\*\* \(`src\/a\.ts#L2-3`\)\n\n```typescript\nconst x = 1;\nconst y = 2;\n```/,

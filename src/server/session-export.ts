@@ -8,6 +8,7 @@ import type {
   TimelineItem,
   ToolCallState,
 } from "../protocol/ws-ui.ts";
+import { loadSessionRawFile } from "./files.ts";
 import { detectLanguage } from "./highlight.ts";
 import type { SessionFileProvider } from "./host-rpc.ts";
 import { diagramPictureFile } from "./picture.ts";
@@ -228,6 +229,11 @@ async function renderExcerpt(
   }
 }
 
+/** A path into the session's workspace rather than a URL or an artifact reference. */
+function isWorkspacePath(target: string): boolean {
+  return !/^[a-z][a-z0-9+.-]*:/i.test(target) && !target.startsWith("//");
+}
+
 async function rewriteMdxSegment(
   segment: string,
   ownerSessionId: string,
@@ -244,6 +250,20 @@ async function rewriteMdxSegment(
   const readArtifact = source.readArtifactBytes ?? readArtifactData;
 
   let text = segment;
+
+  // 0. ![alt](path) of a workspace image, copied in before later steps add their own asset paths.
+  text = await replaceAsync(text, /!\[([^\]]*)\]\(([^)\s]+)\)/g, async (m) => {
+    const target = m[2];
+    if (!isWorkspacePath(target) || !source.fileProvider) return m[0];
+    try {
+      const raw = await loadSessionRawFile(source.fileProvider, target);
+      if (!raw.mimeType.startsWith("image/")) return m[0];
+      const relPath = assets.add(`file:${raw.resolvedPath}`, raw.fileName, raw.data);
+      return `![${m[1]}](${relPath})`;
+    } catch {
+      return m[0];
+    }
+  });
 
   // 1. <Diagram id="..." ... /> or <Diagram id="..." ...>...</Diagram>
   text = await replaceAsync(

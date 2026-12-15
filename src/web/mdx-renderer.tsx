@@ -49,6 +49,7 @@ import { targetRange } from "./file-links.ts";
 import {
   type FileViewerContextValue,
   parseFileLinkHref,
+  sessionFileUrl,
   useFileViewer,
 } from "./file-viewer-context.tsx";
 import { hoveredCodeLink } from "./hovered-code-link.ts";
@@ -199,10 +200,43 @@ function ArtifactDiagram({ id, caption, build, debug, children }: DiagramSlotPro
  * A Markdown image. `![caption](artifact:<id>)` shows a session artifact by its kind: a diagram,
  * an image, a player, or a file card; any other source is an ordinary image.
  */
+/**
+ * An `artifact:` image shows the submitted copy; a path into the workspace shows the file as it is
+ * now; anything else is a plain URL.
+ */
 function ProseImage({ src, alt, ...rest }: ComponentProps<"img">) {
-  const id = parseArtifactHref(typeof src === "string" ? src : undefined);
-  if (!id) return <img {...rest} src={src} alt={alt} {...stylex.props(styles.image)} />;
-  return <ArtifactImage id={id} caption={alt || undefined} />;
+  const viewer = useFileViewer();
+  const href = typeof src === "string" ? src.trim() : undefined;
+  const id = parseArtifactHref(href);
+  if (id) return <ArtifactImage id={id} caption={alt || undefined} />;
+  if (href && viewer && !/^([a-z][a-z0-9+.-]*:|\/\/)/i.test(href)) {
+    return <WorkspaceImage sessionId={viewer.sessionId} path={href} alt={alt} />;
+  }
+  return <img {...rest} src={src} alt={alt} {...stylex.props(styles.image)} />;
+}
+
+/** A workspace image, or a note naming the path when it cannot load. */
+function WorkspaceImage({
+  sessionId,
+  path,
+  alt,
+}: {
+  sessionId: string;
+  path: string;
+  alt?: string;
+}) {
+  const [failed, setFailed] = useState(false);
+  if (failed) {
+    return <span {...stylex.props(styles.missingImage)}>{`Image not found: ${path}`}</span>;
+  }
+  return (
+    <img
+      src={sessionFileUrl(sessionId, path)}
+      alt={alt}
+      onError={() => setFailed(true)}
+      {...stylex.props(styles.image)}
+    />
+  );
 }
 
 function ArtifactImage({ id, caption }: { id: string; caption?: string }) {
@@ -1052,6 +1086,10 @@ const styles = stylex.create({
   image: {
     maxWidth: "100%",
     height: "auto",
+  },
+  missingImage: {
+    color: theme.textMuted,
+    fontSize: fontSize.sm,
   },
   artifactFigure: {
     marginBlock: space.md,

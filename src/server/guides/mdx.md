@@ -11,6 +11,7 @@ Replies render as GitHub Flavored Markdown plus the MDX components below. Keep g
 
 - `<Diagram id="..." />` — on its own line with blank lines around it. Steps, `build`, and `caption` are in guide `diagram`.
 - Artifacts — after submitting a file, `![caption](artifact:<id>)` on its own line shows it: an image inline, video or audio with a player, a diagram (without steps), any other file as a card; `[text](artifact:<id>)` links to it in a sentence. An HTML page (a mockup, a proof of concept) opens sandboxed in its own tab: scripts and `https:` CDNs work, but it must be one file (relative links do not load) and has no `localStorage` or cookies. Replies show the copy kept at submission; resubmitting the `id` updates every reply. For a long document (a report, a design write-up), submit an `.mdx` file: it can use every component here with literal attribute values, and `<Diagram id="..." draw={(d) => { ... }}>` with the draw function of guide `diagram`; `import`, `export`, other `{expressions}`, and other HTML tags are dropped.
+- Workspace images — `![alt](path/to/shot.png)`, relative to the session directory or absolute, shows the file as it is now; submit it as an artifact to keep this version.
 - `<Excerpt path lines highlight caption />` — `path` is relative to the session directory or absolute; `lines` and `highlight` take `N` or `N-M`; `caption` is optional.
 - `<FileTree>` — a directory layout from a nested list:
   ```mdx
