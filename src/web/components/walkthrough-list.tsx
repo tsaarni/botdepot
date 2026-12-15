@@ -25,6 +25,7 @@ import {
 } from "../file-walkthrough.ts";
 import { styled } from "../style/styled.ts";
 import { duration, radius, space, theme } from "../style/theme.stylex.ts";
+import { MarkNumber } from "./mark-number.tsx";
 
 type ElementProps = { href?: unknown; title?: unknown; children?: ReactNode };
 
@@ -134,11 +135,31 @@ export function WalkthroughList({ steps, start }: { steps: ReactNode[]; start?: 
             }}
             aria-current={currentItem === i ? "step" : undefined}
             onClickCapture={(event) => onItemClick(event, i)}
-            {...stylex.props(styles.step, currentItem === i && styles.stepActive)}
+            {...stylex.props(
+              styles.step,
+              currentItem === i && styles.stepActive,
+              active && currentItem !== i && styles.stepFaded,
+            )}
           >
-            <WalkthroughLinkContext value={currentItem === i ? current?.href : undefined}>
-              {content}
-            </WalkthroughLinkContext>
+            <span {...stylex.props(styles.number)}>
+              <MarkNumber
+                number={(start ?? 1) + i}
+                kind={stops.find((s) => s.item === i)?.kind}
+                tone={
+                  currentItem === i
+                    ? "solid"
+                    : stops.some((s) => s.item === i)
+                      ? "outline"
+                      : "plain"
+                }
+                size="medium"
+              />
+            </span>
+            <div {...stylex.props(styles.content)}>
+              <WalkthroughLinkContext value={currentItem === i ? current?.href : undefined}>
+                {content}
+              </WalkthroughLinkContext>
+            </div>
           </li>
         ))}
       </ol>
@@ -171,21 +192,47 @@ const styles = stylex.create({
     display: "flex",
     alignItems: "center",
     gap: space.sm,
+    marginTop: space.xs,
   },
+  // The badges replace the list's own numbers; the semantic list stays.
   list: {
+    display: "flex",
+    flexDirection: "column",
     marginBlock: 0,
-    paddingInlineStart: space.lg,
+    paddingInlineStart: 0,
+    listStyleType: "none",
   },
-  // The highlight spreads past the text with a shadow, so the list keeps its layout.
+  // Padded past the text column on both sides, so the highlight wraps the badge and the text
+  // while both keep the column's left edge.
   step: {
-    borderRadius: radius.sm,
-    transitionProperty: "background-color, box-shadow",
+    display: "flex",
+    gap: space.sm,
+    marginInline: `calc(-1 * ${space.sm})`,
+    paddingBlock: space.xs,
+    paddingInline: space.sm,
+    borderRadius: radius.md,
+    transitionProperty: "background-color, opacity",
     transitionDuration: duration.fast,
     transitionTimingFunction: "ease-out",
   },
+  // An accent bar along the left edge sets the current item apart from the faded rest.
   stepActive: {
     backgroundColor: theme.accentSurface,
-    boxShadow: `0 0 0 ${space.xs} ${theme.accentSurface}`,
+    boxShadow: `inset 3px 0 0 ${theme.accent}`,
     color: theme.text,
+  },
+  // The other items step back while a walkthrough runs; pointing at one brings it partway back.
+  stepFaded: {
+    opacity: { default: 0.45, ":hover": 0.8 },
+  },
+  // As tall as the first line of text, so the badge centers on it.
+  number: {
+    display: "flex",
+    alignItems: "center",
+    height: "1lh",
+  },
+  content: {
+    flexGrow: 1,
+    minWidth: 0,
   },
 });

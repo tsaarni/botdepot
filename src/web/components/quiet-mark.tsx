@@ -2,7 +2,8 @@
 import * as stylex from "@stylexjs/stylex";
 import type { FileMark } from "../file-links.ts";
 import { markColorVars, markLabel } from "../mark-kinds.ts";
-import { duration, fontWeight, radius, theme } from "../style/theme.stylex.ts";
+import { duration, radius } from "../style/theme.stylex.ts";
+import { MarkNumber } from "./mark-number.tsx";
 
 export interface QuietMarkProps {
   /** Every mark starting on the line, in number order; one or more. */
@@ -31,9 +32,7 @@ export function QuietMark({ starting, active, onPreview, onOpen }: QuietMarkProp
       {...stylex.props(styles.hit)}
     >
       {active ? (
-        <span aria-hidden="true" {...stylex.props(styles.number)}>
-          {active.number}
-        </span>
+        <MarkNumber number={active.number} kind={active.kind} tone="solid" size="small" />
       ) : (
         <span {...stylex.props(styles.dot)} />
       )}
@@ -61,25 +60,5 @@ const styles = stylex.create({
     transitionProperty: "transform",
     transitionDuration: duration.fast,
     transform: { default: "scale(1)", ":hover": "scale(1.35)" },
-  },
-  // A filled round number; the range bar below it reads as one bracket with it.
-  number: {
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    boxSizing: "border-box",
-    minWidth: 18,
-    height: 18,
-    paddingInline: 4,
-    borderRadius: radius.full,
-    backgroundColor: "var(--mark)",
-    color: theme.canvas,
-    fontFamily: theme.sans,
-    fontSize: 11,
-    fontWeight: fontWeight.semibold,
-    lineHeight: 1,
-    fontVariantNumeric: "tabular-nums",
-    letterSpacing: "-0.02em",
-    userSelect: "none",
   },
 });
