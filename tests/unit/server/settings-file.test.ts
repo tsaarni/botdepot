@@ -23,7 +23,7 @@ describe("settings file", () => {
       tools: "mcp",
       launch: true,
       ui: { colorScheme: "system", lineEditing: "readline", workSteps: "steps" },
-      teamChat: { posts: 16, minutes: 30 },
+      teamChat: { posts: 16, minutes: 120 },
       listen: { insecure: true },
     });
   });
@@ -91,7 +91,7 @@ describe("settings file", () => {
       tools: "mcp",
       launch: true,
       ui: { colorScheme: "system", lineEditing: "readline", workSteps: "steps" },
-      teamChat: { posts: 16, minutes: 30 },
+      teamChat: { posts: 16, minutes: 120 },
       listen: { insecure: true },
     });
     assert.equal(readFileSync(file, "utf8").trim(), "{}");

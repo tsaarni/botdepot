@@ -114,11 +114,11 @@ export const appConfigSchema = z.object({
           /** Posts that wake an agent; posts to the user do not count. */
           posts: z.number().int().min(0).default(16),
           /** Wall-clock minutes. */
-          minutes: z.number().int().min(0).default(30),
+          minutes: z.number().int().min(0).default(120),
         })
-        .default({ posts: 16, minutes: 30 }),
+        .default({ posts: 16, minutes: 120 }),
     })
-    .default({ limits: { posts: 16, minutes: 30 } }),
+    .default({ limits: { posts: 16, minutes: 120 } }),
 });
 
 export type ListenTlsConfig = Readonly<z.infer<typeof listenTlsSchema>>;
