@@ -9,7 +9,7 @@ Rules for agents working on this project.
 - `docs/acp-capabilities-<agent>.md`: ACP support matrix for agy, Kiro, Claude Code, Pi, and Copilot.
 - `docs/acp-probing.md`: how to run an agent over ACP and observe it (`pnpm acp-probe`), to verify or extend those files.
 
-When a change affects what connected agents write or submit, update the guide in `src/server/guides/` and `src/server/prompts/instructions.md`. Before finishing any change that adds, removes, or alters user-observable behavior worth knowing about (UI interactions, completion, shortcuts, settings, slash commands, CLI, or export), check and update every matching `manual*.md` guide and keep `src/shared/ui-spots.ts` and `manual.md`'s spot table in sync; skip only minor visual or internal tweaks. Guides describe operations without naming MCP tools or agent CLI commands; only `instructions.md` names them for the configured `tools` channel. `manual*.md` may name commands users run themselves (e.g. `botdepot attach`).
+When a change affects what connected agents write or submit, update the guide in `src/server/guides/` and `src/server/prompts/instructions.md`. Before finishing any change that adds, removes, or alters user-observable behavior worth knowing about (UI interactions, completion, shortcuts, settings, slash commands, CLI, or export), check and update every matching `manual*.md` guide, and link every spot in `src/shared/ui-spots.ts` from `manual.md` where its control is described; skip only minor visual or internal tweaks. Guides describe operations without naming MCP tools or agent CLI commands; only `instructions.md` names them for the configured `tools` channel. `manual*.md` may name commands users run themselves (e.g. `botdepot attach`).
 
 ## Engineering
 

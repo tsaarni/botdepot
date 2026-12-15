@@ -58,4 +58,4 @@ Replies render as GitHub Flavored Markdown plus the MDX components below. Keep g
   ```
 - `[Auth flow](#auth-flow)` jumps to an earlier heading by its lowercase dash-separated slug; with duplicates, the nearest one above wins.
 - `[Request flow](#request-flow)` jumps to a submitted diagram, and `[Auth Service](#request-flow--auth-service)` to an element in it, with a brief highlight.
-- `[the Dock](#ui:dock)` outlines a UI control on hover and flashes it on click; guide `manual` lists the spot IDs.
+- `[the Dock](#ui:dock)` outlines a UI control on hover and flashes it on click; guide `manual` links every spot ID.

@@ -8,7 +8,7 @@ import {
   parseGuide,
 } from "../../../src/server/guides.ts";
 import { lucideIcons } from "../../../src/server/lucide-icons.ts";
-import { extractUiSpotLinks, isUiSpot } from "../../../src/shared/ui-spots.ts";
+import { extractUiSpotLinks, isUiSpot, UI_SPOTS } from "../../../src/shared/ui-spots.ts";
 
 test("parseGuide splits frontmatter fields from the Markdown body", () => {
   const guide = parseGuide(
@@ -40,7 +40,6 @@ test("the shipped guides load by file name, without their frontmatter", () => {
       "manual",
       "manual-settings",
       "manual-shortcuts",
-      "manual-ui",
       "mdx",
     ],
   );
@@ -62,13 +61,18 @@ test("every <Icon name> in the shipped guides is a Lucide icon", () => {
   }
 });
 
-test("manual guides only reference valid #ui:<spot> IDs and accept runtime context", () => {
+test("guides link only valid #ui:<spot> IDs, the manual links every one, and it takes runtime context", () => {
   for (const { topic } of listGuides()) {
     const guide = getGuide(topic);
     assert.ok(guide);
     for (const spot of extractUiSpotLinks(guide.content)) {
       assert.ok(isUiSpot(spot), `Guide "${topic}" references unknown UI spot "#ui:${spot}"`);
     }
+  }
+
+  const linked = new Set(extractUiSpotLinks(getGuide("manual")?.content ?? ""));
+  for (const spot of Object.keys(UI_SPOTS)) {
+    assert.ok(linked.has(spot), `Guide "manual" never links UI spot "#ui:${spot}"`);
   }
 
   const ctx = {

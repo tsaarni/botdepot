@@ -1,57 +1,108 @@
 ---
 title: BotDepot User Manual
-summary: Overview of BotDepot features, sub-guides (UI, shortcuts, settings), and `#ui:<spot>` links to highlight parts of the interface.
+summary: BotDepot's interface area by area, with `#ui:<spot>` links that point at its controls. Shortcuts and settings have their own guides.
 ---
 
 # BotDepot User Manual
 
-BotDepot is a local web UI for ACP-compatible CLI coding agents with streaming Markdown/MDX replies, interactive diagrams, a side-by-side file viewer, multi-agent group chat via invited guests, and session management.
+BotDepot is a local web UI for ACP coding agents: streaming Markdown/MDX replies, diagrams, a side-by-side file viewer, group chat between sessions, and session management. Guide `manual-shortcuts` lists keyboard shortcuts; `manual-settings` covers the Settings page, `config.yaml`, file locations, permission rules, launching or attaching agents, TLS, and security. For conceptual questions (session lifecycle, how remote attach authenticates), draw a diagram (guide `diagram`).
 
-## Manual Sub-Guides
+Prose stays in a centered 600px column; diagrams, code, tables, diffs, and tool cards widen to the right up to 760px or 960px.
 
-Read the matching sub-guide before answering detailed questions:
+## Pointing at the UI
 
-- `manual-ui` — Top bar, sessions drawer, start screen, conversation timeline, turn rail, dock, composer, plan bar, and file viewer.
-- `manual-shortcuts` — All keyboard shortcuts (global navigation, composer, readline editing, agent requests, settings).
-- `manual-settings` — Settings page, `config.yaml`, config and state file locations, permission rules, launching vs. attaching local or remote agents, TLS/auth, and security boundaries.
+Link a control as `[the Dock](#ui:dock)`: hover outlines it; click flashes it and opens collapsed chrome (Dock, Sessions drawer, More menu). Use only spot IDs linked in this guide. For a view not on screen (Settings page, Start screen), link the control that opens it (`#ui:settings-button`, `#ui:brand-button`).
 
-For conceptual questions (architecture, session lifecycle, or how remote attach authenticates), you can also draw a diagram (read guide `diagram`).
+## Top Bar
 
-## Highlighting Parts of the UI
+The single-line [top bar](#ui:top-bar), left to right:
 
-When explaining where something lives in the interface, link to it with `#ui:<spot>` (for example, `[the Dock](#ui:dock)` or `[Sessions drawer](#ui:sessions-drawer)`).
+- **[Sessions button](#ui:sessions-toggle)** (`<Icon name="panel-left" />`) toggles the Sessions drawer (`⌘⇧E` / `Ctrl+Shift+E`). When closed, a dot flags background sessions that need you: warning for permission or input, red for error, accent for an unread reply.
+- **[BotDepot button](#ui:brand-button)** opens the Start screen (`/`).
+- **Offline badge** (`<Icon name="wifi-off" tone="error" />`) shows while reconnecting to the server.
+- **[Session title](#ui:session-title)** with the agent's logo and name and the directory (`~/…`; hover for the full path). Click the title to rename (`Enter` saves, `Esc` cancels). Names are unique and double as `@name` ("Attach reconnect" is `@attach-reconnect`); a taken title gets a number. A session in a team chat cannot be renamed (the title shows a lock).
+- **[Team chat pill](#ui:team-chat)**: `Team · @name` for the guests a session invited, `Guest in @name` for chats it joined, each with a status dot; click a name to open that session. When a linked agent ends, returns, or is deleted, a timeline notice says so; prompts and messages to an agent that is not running are refused with the reason.
+- **[Attention pill](#ui:attention-pill)** (`<Icon name="shield-question" tone="warning" />`): `N waiting for you` while other sessions wait for permission or input; click to jump to the first.
+- **[Cost chip](#ui:cost-chip)** (`<Icon name="coins" />`): cost so far in the agent's unit (USD, credits), when reported.
+- **[Context gauge](#ui:context-gauge)** (`<Icon name="gauge" />`): context window used, warning-colored at 80% or more; hover for token counts.
+- **[Tool steps toggle](#ui:steps-toggle)** cycles how work steps show: **folded** (`<Icon name="list-chevrons-up-down" />`), **steps** (`<Icon name="list-tree" />`, thoughts and narration), **tool cards** (`<Icon name="list-chevrons-down-up" />`). The browser keeps the choice; the default is set on the Settings page, and changing it there resets the choice.
+- **[More menu](#ui:session-action)** (`<Icon name="ellipsis" />`): [Settings](#ui:settings-button); [About BotDepot…](#ui:about-button) (version, GitHub link, npm update check); with a session open, [Export Markdown…](#ui:export-markdown) (`.md`, or `.zip` with an `assets/` folder for diagrams as SVG/PNG, submitted files, and attachments; options for diagram format, theme, and work steps) and [Quit agent… / Delete session…](#ui:session-terminate) (confirmed).
 
-- **Hovering or focusing** the link softly outlines the control in place (without opening collapsed chrome).
-- **Clicking** the link flashes a spotlight ring around it and, for collapsed chrome like the Dock or Sessions drawer, opens it so the user can see it immediately.
+## Sessions Drawer
 
-Available UI spot IDs:
+The [Sessions drawer](#ui:sessions-drawer) opens with the top-left button (`Esc` closes it).
 
-| Spot ID | Highlights |
-|---|---|
-| `#ui:top-bar` | The slim single-line top bar |
-| `#ui:sessions-toggle` | The sessions drawer button (with unread/permission signal dot) |
-| `#ui:brand-button` | The BotDepot home button (returns to the start screen) |
-| `#ui:session-title` | The active session title (click to rename) |
-| `#ui:attention-pill` | The background permission/input attention pill in the top bar |
-| `#ui:team-chat` | The team chat pill (`Team · @name` / `Guest in @name`) in the top bar |
-| `#ui:cost-chip` | The session cost indicator in the top bar |
-| `#ui:context-gauge` | The context window meter in the top bar |
-| `#ui:steps-toggle` | The tool-steps fold/expand toggle in the top bar |
-| `#ui:session-action` | The `⋯` More menu in the top bar |
-| `#ui:export-markdown` | Export Markdown inside the `⋯` More menu (opens the menu on click) |
-| `#ui:settings-button` | Settings inside the `⋯` More menu (opens the menu on click) |
-| `#ui:about-button` | About BotDepot inside the `⋯` More menu (opens the menu on click) |
-| `#ui:session-terminate` | Quit agent / Delete session inside the `⋯` More menu (opens the menu on click) |
-| `#ui:sessions-drawer` | The foldable Sessions drawer (opens on click) |
-| `#ui:timeline` | The conversation timeline |
-| `#ui:turn-rail` | The vertical turn scrubber rail in the timeline's right margin |
-| `#ui:dock` | The bottom Dock (expands on click) |
-| `#ui:composer` | The prompt composer inside the Dock (expands the Dock on click) |
-| `#ui:model-picker` | The Model selector and tuning settings (expands the Dock on click) |
-| `#ui:mode-picker` | The Mode selector (expands the Dock on click) |
-| `#ui:session-settings` | The Session settings button in the composer (expands the Dock on click) |
-| `#ui:plan-bar` | The agent task plan bar inside the expanded Dock |
-| `#ui:request-card` | The agent's waiting permission request or question in the Dock (outlines the Dock when none waits) |
-| `#ui:file-viewer` | The side-by-side File Viewer drawer (outlines the right-side pane where it opens if closed) |
+- Group by **recent activity** (by day; a second line shows the directory) or **directory** (alphabetical folders, one line per row unless in a team chat). Each row, here and on the Start screen, starts with the agent's logo (hover for its name). **Clear ended** removes ended sessions.
+- A folder heading shows, on hover or focus, **New session** (`<Icon name="plus" />`), which starts an agent in that folder on the server host (at once with one agent configured, else pick one; `Enter` takes the agent last used there), and Delete, which deletes every session in it. Folders on other hosts, and all folders while launching is off, have no New session.
+- Row actions, in order: copy (when supported), continue (play, ended session) or terminate (live session), delete (ended session). They replace the age on hover or focus (always on touch screens): continue or terminate as a button, the rest in a `⋯` menu.
+- Team chat sessions show `Team · @name` or `Guest in @name` with a team icon in accent color. Clicking a guest session opens its private 1-on-1 timeline.
+- **Hover card**: status dot, label, and age; title and the last prompt; agent (and model), directory, and host and OS when sessions span hosts; prompt and tool call counts, cost, and context use (warning above 80%, with token counts); start time, duration (`running for …` or `lasted …`), and session ID.
+- Browser Back and Forward move between visited sessions, the Start screen, and Settings.
 
-Use only spot IDs from this table. For views that are not currently on screen (like the Settings page or Start screen), link to their entry control (`#ui:settings-button` or `#ui:brand-button`) instead of claiming to open them directly.
+**Session status**: a dot shows what a session is doing in the drawer, the Start screen, the team chat pill, the hover card, and the composer (while the agent needs you, reconnects, or has stopped). Hover a dot for its status. When explaining them, render this table as is, so the user sees the real dots:
+
+| Dot | Status | Meaning |
+|---|---|---|
+| <SessionStatus status="idle" /> | Idle | Running and ready; you have seen its last reply. |
+| <SessionStatus status="unread" /> | Finished, unread | Finished a turn you have not opened. |
+| <SessionStatus status="connecting" /> | Connecting | Starting, not answering yet. The hollow dot pulses. |
+| <SessionStatus status="running" /> | Working | Running a turn, or working on its own (Claude Code after a background command). The dot pulses. |
+| <SessionStatus status="waiting_permission" /> | Needs permission | Blocked until you allow or reject a tool call. |
+| <SessionStatus status="waiting_input" /> | Needs input | Blocked until you answer its question. |
+| <SessionStatus status="disconnected" /> | Reconnecting | The connection dropped and is being retried. |
+| <SessionStatus status="error" /> | Error | The agent failed and stopped. |
+| <SessionStatus status="ended" /> | Ended | The agent exited; the transcript stays and it can be launched again. |
+
+## Start Screen
+
+The Start screen (`/`, from the [BotDepot button](#ui:brand-button)):
+
+- **Settings** opens the Settings page.
+- **Recent sessions**: the six latest, with copy, continue (ended, when the agent supports restore), terminate, and delete buttons. `↑` / `↓` move into the list outside text fields.
+- **New session**: pick an agent, then **On the server host** (shown when `launch.enabled` is on): the server starts it in the **Directory** you give (recent directories, `Tab` completion; defaults to the latest session's), with **Launch** or `Enter`. Or **From a terminal**: copy the `npx botdepot@<version> attach` command; **This machine** finds the server through its local discovery file, **Connect string** adds `--connect` and `--auth` for another host.
+
+## Conversation Timeline
+
+The [timeline](#ui:timeline) shows turns in order:
+
+- **Prompts** are right-aligned bubbles. Hovering a prompt or reply shows its time and Copy, plus **Quote** on replies when guests are linked and Rewind on host replies when the agent supports it. With rewind support, prompts also have **Edit** (pencil): it loads the prompt, attachments, and quotes into the composer under an **Editing** bar; sending (only while the agent is idle) rewinds to before that prompt and sends the edit, and **Cancel** restores your previous draft.
+- **Replies** stream as Markdown + MDX: highlighted code, diffs, diagrams with steps, artifacts (images, video, audio, files), excerpts, file trees, columns, and GitHub alerts.
+- **Team chat** reads like a chat program: each agent's run of messages is headed by its `@name` and time. Messages from other agents sit in left bubbles with a message icon and the sender in accent color; one to you adds `→ @name` (your login). Click a session's name to open it, or hover for its agent. A message to another agent starts with its `@name` chip. This session's own messages to others fold into steps such as "Messaged @reviewer" or, in a guest, "Answered @you in @coder's chat"; click to read them. A prompt you address to a guest shows in its timeline under your login name with `via @host`.
+- **Background activity** (`<Icon name="clock" />`): work an agent does after a turn ends (Claude Code when a background command finishes) gets its own turn, so the previous reply stays put. It shows the session as working; **Stop** ends it, and a new prompt takes it over.
+- **Notices** (a compaction, including one the agent did on its own; a linked agent ending) sit where they happened among the work steps, after the summary line when folded, or below the reply when after the turn. Click a compaction notice for the summary the agent kept.
+- **Quoting**: select text or click a diagram element and press the floating **Quote** pill, or **Quote** under a reply (with guests), to attach a reference chip. Click a diagram's title to quote the whole diagram.
+- **Wrap** (`<Icon name="text-wrap" />`) on a code block or excerpt toggles line wrapping for every block of its kind (prose or code); the browser keeps it.
+- **Where you were**: each tab keeps your place per session (scroll, Dock state, the [turn rail](#ui:turn-rail)'s Return button, the open file) across switching and reloads; a new tab opens at the latest content. The browser keeps drafts with their quotes.
+- **Permissions and questions** show as a [request card](#ui:request-card) above the composer, Dock compact or expanded; typing still works. One shows at a time, permissions first, with a `1 of 3` pager. A permission reads as a question ("Run a command?", "Edit `app.ts`?") with the command or diff, and raw input under **Details**; **Allow once** is primary, reject sits on the right. An "always" answer's arrow remembers it for **this session**, **this workspace**, or **all workspaces**. A question with one list of choices answers on a click of a numbered row; others show a form with **Answer**, **Decline** (refuse), and **Skip** (cancel).
+
+## Turn Rail
+
+The [turn rail](#ui:turn-rail) in the timeline's right margin has a tick per prompt: click or drag to scrub. Its index button lists all prompts to jump to. `Alt+Up` / `Alt+Down` step between prompts outside text fields.
+
+## Dock, Composer, and Plan Bar
+
+The [Dock](#ui:dock) lies over the timeline's bottom as a compact one-line bar (always expanded on touch screens).
+
+- **Compact**: type or paste anywhere outside a text field to write and send without expanding. While a draft waits and the page has focus, `Backspace` and `Delete` edit it and `Enter` sends it.
+- **Expanded**: click the [Composer](#ui:composer), press `⌘J` / `Ctrl+J`, or attach a reference. Minimize with the top-right chevron or `⌘J` / `Ctrl+J`; `Esc` only leaves the prompt, and clicks elsewhere keep it open. The draft stays when minimized.
+- **`Tab` completion** after a word at the prompt start or after a space: `@` plus a letter completes a guest's `@name`; `./`, `../`, `~/`, or `/` completes paths. It fills the sole match or the longest shared prefix, else opens a menu. Names match by prefix, then anywhere, then by letters in order (`yap` finds `yet-another-app`). In the menu, `Enter` inserts only a row highlighted with the arrow keys; otherwise it sends.
+- **`@name` routing**: a prompt starting with `@name` shows `To @name · Agent` and goes straight to that guest. The host agent is not woken but reads the prompt and the guest's answer with your next prompt ("do what @reviewer suggested").
+- **Slash commands** at the prompt start: `/invite @name` links a live session as a guest (completes session names), `/uninvite @name` removes one, `/clear` starts a new conversation, `/compact` summarizes (when supported).
+- Drop or paste files and images when the agent accepts attachments.
+- **[Model picker](#ui:model-picker)** (`<Icon name="sparkles" />`): searchable, grouped models; tuning settings (effort, speed, thinking) below the list keep the menu open after picking a model. **[Mode picker](#ui:mode-picker)** (`<Icon name="shield" />`): searchable modes, closes on pick. **[Session settings](#ui:session-settings)** (`<Icon name="sliders-horizontal" />`): other agent options (autopilot, auto-approve). Choices show descriptions in the footer and apply to the session; the pin (`<Icon name="pin" />`) saves or clears one as the agent's default for new sessions.
+- While the agent runs, sending queues the prompt; `⌘+Enter` / `Ctrl+Enter` steers right away when the agent supports it.
+- **Ended sessions**: a one-line card replaces the composer, Dock compact or expanded: **Session ended**, **Session failed**, or **No agent yet** (a copy), with agent and directory. If this browser may launch, **Launch** (or **Try again**) restarts the agent on the server host in the same conversation; its arrow menu has **Copy terminal command**, which copies and shows `attach --continue <id>`. Otherwise the card shows that command to run on the session's host.
+- **[Plan bar](#ui:plan-bar)**: above the composer in the expanded Dock while the agent has a task plan; shows the current step and progress, and expands to all steps.
+
+## File Viewer
+
+The side-by-side [File viewer](#ui:file-viewer) opens from a file link (such as `[app.tsx](src/web/app.tsx#L10-L20)`), an excerpt's open button, or a submitted file other than an image, media, PDF, or HTML page.
+
+- It shows highlighted files, or inline diffs from tool edits. A line link scrolls to and highlights its lines (a range covering the whole file marks nothing); a character link (`#L42C17-L42C25`) highlights those characters. Hovering a link tints its place when its file is open.
+- **File walkthroughs**: a numbered list in a reply where two or more items link to lines in a file, such as a code walkthrough. **Step through** under the list, or a line link in it, starts it: the viewer opens at that link, and its item and link are highlighted in the reply. `←` / `→` or the dots move between line links, skipping items without one; `Esc` or **End walkthrough** stops. Each line link in the open file shows as a dot before the line numbers, with a bar along its range; the current one shows its item's number and the others fade. Pointing at a dot previews its place, clicking goes there. Links marked bug, question, suggestion, or nit show their number in red, amber, green, or gray. Stepping adds no back or forward entries.
+- Markdown and HTML show as a preview, CSV and TSV as a table (first 1000 rows), `.diff` and `.patch` as one diff per file; **Source** shows the text. A submitted HTML fragment shows as source. HTML previews keep inline styles but run no scripts and load no external images, fonts, or stylesheets. Links in a Markdown preview open in the viewer, relative to that file.
+- `.mdx` files render reply components (diagrams, excerpts, file trees, columns, alerts, math). `<Diagram draw={(d) => ...}>` runs the file's code in a server sandbox without file, network, or process access, limited to 1 second per diagram, 3 seconds per file, and 256 MB; past that the diagram shows an error. Imports, exports, other `{expressions}`, and other HTML or JSX tags are dropped, keeping their text.
+- **Quoting lines**: click a line number, shift-click or drag over line numbers, or select text. A selection from line start to line end quotes whole lines; one starting or ending mid-line quotes exactly those characters. The floating **Quote** pill or `Q` attaches a chip such as `server.ts:42-57` or `server.ts:42:5-20`; `Esc` clears the selection. The agent gets the path, lines and columns, and the text as shown. Clicking the chip, in the composer or a sent prompt, opens the file there, underlining quoted characters.
+- **Back and forward**: the arrows before the file name, or the mouse's back and forward buttons, move through places opened in this session's viewer; closing the viewer forgets them.
+- The file reloads when the agent finishes editing it or runs a shell command, keeping your selection; **Reload** refetches by hand.
+- Drag the left edge to resize, expand to full width, or press `Esc` to close (the first `Esc` clears a selection).
