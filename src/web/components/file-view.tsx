@@ -12,7 +12,7 @@ import { DiffCard } from "./diff-view.tsx";
 import { SourceView, type SourceViewProps } from "./source-view.tsx";
 
 /** The view to show; every `SourceView` prop applies to the kinds shown as source. */
-export interface FileViewProps extends Omit<SourceViewProps, "lines" | "autoScrollToHighlight"> {
+export interface FileViewProps extends Omit<SourceViewProps, "lines"> {
   view: FileViewResponse;
   /** Preview or source for kinds that have both (`markdown`, `patch`, `html`). */
   mode?: "preview" | "source";
@@ -31,9 +31,7 @@ export const FileView = memo(function FileView({
   onOpenFile,
   ...sourceProps
 }: FileViewProps) {
-  const source = (lines: HighlightedLine[]) => (
-    <SourceView lines={lines} autoScrollToHighlight {...sourceProps} />
-  );
+  const source = (lines: HighlightedLine[]) => <SourceView lines={lines} {...sourceProps} />;
   switch (view.kind) {
     case "code":
       return (

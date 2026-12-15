@@ -1,6 +1,6 @@
 /** Inline `<Excerpt path="..." lines="10-30" highlight="15-18" />` card backed by the host file API. */
 import * as stylex from "@stylexjs/stylex";
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import type { FileViewResponse } from "../../protocol/rest-api.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { IconAction } from "../controls/icon-action.tsx";
@@ -21,6 +21,13 @@ export const Excerpt = memo(function Excerpt({ path, lines, highlight, caption }
   const viewer = useFileViewer();
   const { startLine, endLine } = parseLineRange(lines);
   const hi = parseLineRange(highlight);
+  const hiStart = hi.startLine;
+  const hiEnd = hi.endLine ?? hiStart;
+  // Highlighted lines, without scrolling the page to them.
+  const place = useMemo(
+    () => (hiStart !== undefined ? { startLine: hiStart, endLine: hiEnd ?? hiStart } : null),
+    [hiStart, hiEnd],
+  );
   const [view, setView] = useState<FileViewResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -120,12 +127,7 @@ export const Excerpt = memo(function Excerpt({ path, lines, highlight, caption }
 
       {view?.kind === "code" && (
         <div {...stylex.props(styles.body)}>
-          <SourceView
-            lines={view.lines}
-            highlightStart={hi.startLine}
-            highlightEnd={hi.endLine}
-            wrap={wrap}
-          />
+          <SourceView lines={view.lines} place={place} wrap={wrap} />
         </div>
       )}
 

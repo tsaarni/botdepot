@@ -56,9 +56,11 @@ function orderedRange(a: number, b: number): LineRange {
 
 export interface SourceViewProps {
   lines: HighlightedLine[];
-  highlightStart?: number;
-  highlightEnd?: number;
-  autoScrollToHighlight?: boolean;
+  /**
+   * The place the view was opened at: its rows are tinted (unless it covers every line), its
+   * characters underlined, and a mark on exactly that range drawn solid.
+   */
+  place?: CodeRange | null;
   showLineNumbers?: boolean;
   /** Wrap long lines at the view's edge instead of scrolling sideways. */
   wrap?: boolean;
@@ -66,15 +68,13 @@ export interface SourceViewProps {
   selection?: CodeRange | null;
   /** Called when the reader clicks, shift-clicks, or drags over line numbers. */
   onSelectLines?: (range: LineRange) => void;
-  /** Each new value scrolls to the highlighted lines again. */
+  /** Scrolls to `place` when set, and again for each new value; unset never scrolls. */
   revealKey?: unknown;
   /** Numbered places, shown in a column before the line numbers; an empty list keeps the column. */
   marks?: readonly FileMark[];
   /** The place the reader points at elsewhere, such as a hovered code link, shown with a soft tint. */
   hoverRange?: CodeRange | null;
-  /** Marks drawn solid: the place the view was opened at, or the places of a walkthrough step. */
-  activeRanges?: readonly CodeRange[];
-  /** Fade the marks not in `activeRanges`, while a walkthrough step points at its own place. */
+  /** Fade the marks other than the one at `place`, while it shows a walkthrough's current stop. */
   fadeInactive?: boolean;
   /** Called when the reader picks one of several marks starting on a line. */
   onOpenMark?: (mark: FileMark) => void;
@@ -85,9 +85,7 @@ const inRange = (line: number, range: LineRange | null | undefined) =>
 
 export const SourceView = memo(function SourceView({
   lines,
-  highlightStart,
-  highlightEnd,
-  autoScrollToHighlight = false,
+  place,
   showLineNumbers = true,
   wrap = false,
   selection,
@@ -95,7 +93,6 @@ export const SourceView = memo(function SourceView({
   revealKey,
   marks,
   hoverRange,
-  activeRanges,
   fadeInactive = false,
   onOpenMark,
 }: SourceViewProps) {
@@ -114,8 +111,15 @@ export const SourceView = memo(function SourceView({
     return out;
   }, [lines]);
 
-  // The mark pointed at is drawn solid alone; otherwise the active ones are.
-  const isActiveRange = (m: CodeRange) => !!activeRanges?.some((r) => sameCodeRange(m, r));
+  // A place covering every line tints no rows.
+  const lastLine = lines.at(-1)?.lineNumber;
+  const rowPlace =
+    place && !(lastLine !== undefined && place.startLine <= 1 && place.endLine >= lastLine)
+      ? place
+      : null;
+
+  // The mark pointed at is drawn solid alone; otherwise the one at `place` is.
+  const isActiveRange = (m: CodeRange) => !!place && sameCodeRange(m, place);
   const isActiveMark = (m: FileMark) =>
     pointRange ? sameCodeRange(m, pointRange) : isActiveRange(m);
 
@@ -130,21 +134,18 @@ export const SourceView = memo(function SourceView({
         style: { kind: m.kind, active: isActiveMark(m) },
       })),
       ...(selection ? [{ range: selection, style: "selection" as const }] : []),
-      ...(activeRanges ?? [])
-        .filter((r) => !marks?.some((m) => sameCodeRange(m, r)))
-        .map((range) => ({ range, style: "place" as const })),
+      ...(place && !marks?.some((m) => sameCodeRange(m, place))
+        ? [{ range: place, style: "place" as const }]
+        : []),
     ]);
-  }, [marks, lines, pointRange, activeRanges, selection]);
+  }, [marks, lines, pointRange, place, selection]);
 
+  const placeStart = rowPlace?.startLine;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new revealKey or new lines scroll again
   useEffect(() => {
-    if (!autoScrollToHighlight || highlightStart === undefined || lines.length === 0) return;
+    if (revealKey === undefined || placeStart === undefined) return;
     firstHighlightRef.current?.scrollIntoView({ block: "center" });
-  }, [autoScrollToHighlight, highlightStart, lines.length]);
-
-  useEffect(() => {
-    if (revealKey === undefined || highlightStart === undefined) return;
-    firstHighlightRef.current?.scrollIntoView({ block: "center" });
-  }, [revealKey, highlightStart]);
+  }, [revealKey, placeStart, lines.length]);
 
   // Click selects a line, shift-click extends from the current selection, and dragging over
   // the gutter extends to the line under the pointer.
@@ -171,8 +172,6 @@ export const SourceView = memo(function SourceView({
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
   };
-
-  const hiEnd = highlightEnd ?? highlightStart;
 
   // Rows are memoized, so they get stable handlers that call the latest ones.
   const latest = useRef({ startGutterSelect, onOpenMark });
@@ -202,11 +201,7 @@ export const SourceView = memo(function SourceView({
           >
             {chunk.map((line) => {
               const n = line.lineNumber;
-              const highlighted =
-                highlightStart !== undefined &&
-                hiEnd !== undefined &&
-                n >= highlightStart &&
-                n <= hiEnd;
+              const highlighted = inRange(n, rowPlace);
               const selected = inRange(n, selection);
               const starting = marksByLine.get(n) ?? NO_MARKS;
               // The bar segment drawn on this row: an active mark's bar wins over others.
@@ -216,7 +211,7 @@ export const SourceView = memo(function SourceView({
                 <SourceRow
                   key={n}
                   line={line}
-                  rowRef={highlighted && n === highlightStart ? firstHighlightRef : undefined}
+                  rowRef={highlighted && n === placeStart ? firstHighlightRef : undefined}
                   highlighted={highlighted}
                   hovered={inRange(n, pointRange)}
                   selected={selected}

@@ -164,25 +164,19 @@ export const FileDrawer = memo(function FileDrawer({
       : undefined;
   const canQuote = Boolean(onQuote && sourceLines);
 
-  // A range over the whole file marks nothing.
-  const lastLine = sourceLines?.at(-1)?.lineNumber;
-  const coversFile =
-    target.startLine !== undefined &&
-    lastLine !== undefined &&
-    target.startLine <= 1 &&
-    (target.endLine ?? target.startLine) >= lastLine;
-  const showHighlight = !coversFile;
-
   const hovered = useSyncExternalStore(hoveredCodeLink.subscribe, hoveredCodeLink.get);
   const walkthrough = useSyncExternalStore(activeWalkthrough.subscribe, activeWalkthrough.get);
   const stepPlace = walkthrough?.stops[walkthrough.stop];
-  // A walkthrough step fills its own place in the file it shows and fades the other marks.
   const stepFocus = stepPlace?.target.path === target.path;
-  const activeRanges = useMemo(() => {
-    if (stepFocus && stepPlace) return [stepPlace.range];
-    const range = targetRange(target);
-    return range ? [range] : [];
-  }, [stepFocus, stepPlace, target]);
+  // Until a newly opened file loads, the old one shows no place.
+  const shownRange = useMemo(
+    () => (viewIsCurrent ? targetRange(target) : null),
+    [viewIsCurrent, target],
+  );
+  // While the viewer shows the walkthrough's current stop, the other marks fade.
+  const showsStep = Boolean(
+    stepFocus && stepPlace && shownRange && sameCodeRange(stepPlace.range, shownRange),
+  );
   const hoverRange = hovered && hovered.path === target.path ? hovered : null;
   // Marks are walkthrough stops, so during a walkthrough a mark goes to its stop.
   const openMark = useCallback(
@@ -505,8 +499,7 @@ export const FileDrawer = memo(function FileDrawer({
           <FileViewerContext value={viewerContext}>
             <FileView
               view={view}
-              highlightStart={showHighlight && viewIsCurrent ? target.startLine : undefined}
-              highlightEnd={showHighlight && viewIsCurrent ? target.endLine : undefined}
+              place={shownRange}
               mode={mode}
               onOpenFile={openFromView}
               selection={canQuote ? selection : null}
@@ -516,8 +509,7 @@ export const FileDrawer = memo(function FileDrawer({
               marks={viewIsCurrent || !target.marks ? target.marks : []}
               hoverRange={viewIsCurrent ? hoverRange : null}
               onOpenMark={openMark}
-              activeRanges={viewIsCurrent ? activeRanges : undefined}
-              fadeInactive={stepFocus}
+              fadeInactive={showsStep}
             />
           </FileViewerContext>
         )}
