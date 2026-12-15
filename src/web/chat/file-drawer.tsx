@@ -15,6 +15,7 @@ import type { PromptReference } from "../../protocol/ws-ui.ts";
 import { FileView, formatBytes } from "../components/file-view.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
+import { ErrorBox } from "../controls/error-box.tsx";
 import { isEditableTarget } from "../editable-target.ts";
 import { fileChanges } from "../file-changes.ts";
 import {
@@ -494,7 +495,11 @@ export const FileDrawer = memo(function FileDrawer({
 
       <div ref={bodyRef} onPointerUp={snapTextSelection} {...stylex.props(styles.body)}>
         {loading && !view && <div {...stylex.props(styles.status)}>Loading…</div>}
-        {error && <div {...stylex.props(styles.errorBox)}>{error}</div>}
+        {error && (
+          <ErrorBox role="alert" style={styles.error}>
+            {error}
+          </ErrorBox>
+        )}
         {view && (
           <FileViewerContext value={viewerContext}>
             <FileView
@@ -658,15 +663,8 @@ const styles = stylex.create({
     color: theme.textMuted,
     fontSize: fontSize.xs,
   },
-  errorBox: {
+  error: {
     margin: space.md,
-    padding: space.md,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: theme.errorBorder,
-    backgroundColor: theme.errorSurface,
-    color: theme.error,
-    borderRadius: radius.md,
-    fontSize: fontSize.xs,
+    width: "auto",
   },
 });

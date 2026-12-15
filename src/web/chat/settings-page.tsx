@@ -8,6 +8,7 @@ import type { BuiltinAgentInfo, Settings, SettingsResponse } from "../../protoco
 import type { ConfigOptionChoice } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
+import { ErrorBox } from "../controls/error-box.tsx";
 import { Segmented } from "../controls/segmented.tsx";
 import { TextInput } from "../controls/text-input.tsx";
 import { Toggle } from "../controls/toggle.tsx";
@@ -533,15 +534,12 @@ function chosenDescription(
  */
 function ExposureAlert({ network }: { network: boolean }) {
   return (
-    <p role="note" {...styled("exposure-alert", styles.alert)}>
-      <AppIcon name="caution" size={16} />
-      <span>
-        <strong>No login supported yet.</strong>{" "}
-        {network
-          ? "Anyone on the network can run commands as the user running this server."
-          : "Anyone on this machine can run commands as the user running this server."}
-      </span>
-    </p>
+    <ErrorBox role="note">
+      <strong>No login supported yet.</strong>{" "}
+      {network
+        ? "Anyone on the network can run commands as the user running this server."
+        : "Anyone on this machine can run commands as the user running this server."}
+    </ErrorBox>
   );
 }
 
@@ -652,22 +650,6 @@ const styles = stylex.create({
   },
   numberBox: {
     width: "80px",
-  },
-  alert: {
-    display: "flex",
-    alignItems: "flex-start",
-    gap: space.sm,
-    margin: 0,
-    paddingBlock: space.sm,
-    paddingInline: space.md,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: theme.errorBorder,
-    borderRadius: radius.md,
-    backgroundColor: theme.errorSurface,
-    color: theme.error,
-    fontSize: fontSize.sm,
-    lineHeight: lineHeight.normal,
   },
   notice: {
     display: "flex",
