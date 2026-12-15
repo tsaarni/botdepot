@@ -8,8 +8,8 @@ export interface MarkNumberProps {
   number: number;
   /** Colors the number by what its link points out; accent when unset. */
   kind?: MarkKind;
-  /** `solid` for the current stop, `outline` for an item with stops, `plain` for one without. */
-  tone: "solid" | "outline" | "plain";
+  /** `solid` for the current stop, `plain` for any other item. */
+  tone: "solid" | "plain";
   /** `small` fits a code line in the gutter; `medium` fits reply text. */
   size: "small" | "medium";
 }
@@ -63,11 +63,6 @@ const styles = stylex.create({
     borderColor: "var(--mark)",
     backgroundColor: "var(--mark)",
     color: theme.canvas,
-  },
-  outline: {
-    borderColor: "color-mix(in srgb, var(--mark) 55%, transparent)",
-    backgroundColor: "transparent",
-    color: "var(--mark-text)",
   },
   plain: {
     borderColor: "transparent",

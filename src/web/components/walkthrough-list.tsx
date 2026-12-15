@@ -24,7 +24,7 @@ import {
   walkthroughStops,
 } from "../file-walkthrough.ts";
 import { styled } from "../style/styled.ts";
-import { duration, radius, space, theme } from "../style/theme.stylex.ts";
+import { duration, space, theme } from "../style/theme.stylex.ts";
 import { MarkNumber } from "./mark-number.tsx";
 
 type ElementProps = { href?: unknown; title?: unknown; children?: ReactNode };
@@ -135,27 +135,22 @@ export function WalkthroughList({ steps, start }: { steps: ReactNode[]; start?: 
             }}
             aria-current={currentItem === i ? "step" : undefined}
             onClickCapture={(event) => onItemClick(event, i)}
-            {...stylex.props(
-              styles.step,
-              currentItem === i && styles.stepActive,
-              active && currentItem !== i && styles.stepFaded,
-            )}
+            {...stylex.props(styles.step, currentItem === i && styles.stepActive)}
           >
-            <span {...stylex.props(styles.number)}>
-              <MarkNumber
-                number={(start ?? 1) + i}
-                kind={stops.find((s) => s.item === i)?.kind}
-                tone={
-                  currentItem === i
-                    ? "solid"
-                    : stops.some((s) => s.item === i)
-                      ? "outline"
-                      : "plain"
-                }
-                size="medium"
-              />
+            <span {...stylex.props(styles.rail)}>
+              <span {...stylex.props(styles.number)}>
+                <MarkNumber
+                  number={(start ?? 1) + i}
+                  kind={currentItem === i ? current?.kind : undefined}
+                  tone={currentItem === i ? "solid" : "plain"}
+                  size="medium"
+                />
+              </span>
+              {i < steps.length - 1 && <span {...stylex.props(styles.line)} />}
             </span>
-            <div {...stylex.props(styles.content)}>
+            <div
+              {...stylex.props(styles.content, active && currentItem !== i && styles.contentFaded)}
+            >
               <WalkthroughLinkContext value={currentItem === i ? current?.href : undefined}>
                 {content}
               </WalkthroughLinkContext>
@@ -194,7 +189,7 @@ const styles = stylex.create({
     gap: space.sm,
     marginTop: space.xs,
   },
-  // The badges replace the list's own numbers; the semantic list stays.
+  // The drawn numbers replace the list's own; the semantic list stays.
   list: {
     display: "flex",
     flexDirection: "column",
@@ -202,37 +197,43 @@ const styles = stylex.create({
     paddingInlineStart: 0,
     listStyleType: "none",
   },
-  // Padded past the text column on both sides, so the highlight wraps the badge and the text
-  // while both keep the column's left edge.
+  // Items touch, so each item's line segment runs on into the next item's number.
   step: {
     display: "flex",
     gap: space.sm,
-    marginInline: `calc(-1 * ${space.sm})`,
-    paddingBlock: space.xs,
-    paddingInline: space.sm,
-    borderRadius: radius.md,
-    transitionProperty: "background-color, opacity",
-    transitionDuration: duration.fast,
-    transitionTimingFunction: "ease-out",
   },
-  // An accent bar along the left edge sets the current item apart from the faded rest.
   stepActive: {
-    backgroundColor: theme.accentSurface,
-    boxShadow: `inset 3px 0 0 ${theme.accent}`,
     color: theme.text,
   },
-  // The other items step back while a walkthrough runs; pointing at one brings it partway back.
-  stepFaded: {
-    opacity: { default: 0.45, ":hover": 0.8 },
+  /** The number and, below it, the line joining it to the next item's number. */
+  rail: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    flexShrink: 0,
   },
-  // As tall as the first line of text, so the badge centers on it.
+  // As tall as the first line of text, so the number centers on it.
   number: {
     display: "flex",
     alignItems: "center",
     height: "1lh",
   },
+  line: {
+    flexGrow: 1,
+    width: 1,
+    marginBlock: space.xxs,
+    backgroundColor: theme.border,
+  },
   content: {
     flexGrow: 1,
     minWidth: 0,
+    paddingBottom: space.sm,
+    transitionProperty: "opacity",
+    transitionDuration: duration.fast,
+    transitionTimingFunction: "ease-out",
+  },
+  // The other items step back while a walkthrough runs; pointing at one brings it partway back.
+  contentFaded: {
+    opacity: { default: 0.45, ":hover": 0.8 },
   },
 });
