@@ -782,14 +782,15 @@ function ProseSessionStatus({ status }: { status?: string }) {
 function ProseOrderedList(props: ComponentProps<"ol">) {
   const isStreaming = useContext(StreamingContext);
   const steps = isStreaming ? null : walkthroughSteps(props.children);
-  if (steps)
-    return (
-      <WalkthroughList
-        steps={steps}
-        {...(props.start !== undefined ? { start: props.start } : {})}
-      />
-    );
-  return <ol {...props} {...stylex.props(styles.list)} />;
+  // MDX passes the `start` attribute as a string.
+  const start = props.start === undefined ? undefined : Number(props.start);
+  if (steps) return <WalkthroughList steps={steps} {...(start !== undefined ? { start } : {})} />;
+  const count = Children.toArray(props.children).filter(
+    (child) => isValidElement(child) && child.type === "li",
+  ).length;
+  // The browser draws the numbers outside the list, so the indent fits the widest one.
+  const digits = String(Math.max(1, (start ?? 1) + count - 1)).length;
+  return <ol {...props} {...stylex.props(styles.list, styles.numberedList(digits))} />;
 }
 
 const mdxComponents = {
@@ -1154,6 +1155,9 @@ const styles = stylex.create({
     marginBlock: `0 ${space.md}`,
     paddingInlineStart: space.lg,
   },
+  numberedList: (digits: number) => ({
+    paddingInlineStart: `calc(${digits}ch + ${space.lg})`,
+  }),
   code: {
     fontFamily: theme.mono,
     fontSize: "0.875em",
