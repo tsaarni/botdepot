@@ -1466,11 +1466,13 @@ export class Session {
     toGuests?: string[],
     fromSession?: PromptOrigin,
   ): void {
+    const command = !toGuests?.length && !fromSession && this.startsWithCommand(text);
     const flags = {
       ...(steered ? { steered } : {}),
       ...(attachments?.length ? { attachments } : {}),
       ...(references?.length ? { references } : {}),
       ...(toGuests?.length ? { toGuests } : {}),
+      ...(command ? { command: true as const } : {}),
       ...(fromSession ? { fromSession } : {}),
     };
     const item: TimelineItem = {
@@ -1518,8 +1520,14 @@ export class Session {
       ...(item.steered ? { steered: item.steered } : {}),
       ...(item.steerNote ? { steerNote: item.steerNote } : {}),
       ...(item.toGuests?.length ? { toGuests: item.toGuests } : {}),
+      ...(item.command ? { command: item.command } : {}),
       ...(item.fromSession ? { fromSession: item.fromSession } : {}),
     });
+  }
+
+  /** Whether `text` starts with one of the session's slash commands, so the timeline highlights it. */
+  private startsWithCommand(text: string): boolean {
+    return this.listCommands().some((c) => isCommand(text, c.name));
   }
 
   /** Stop tracking a steer whose `adapter.steer()` call has settled; returns its early status. */
@@ -1754,6 +1762,7 @@ export class Session {
             ...(item.steered ? { steered: item.steered } : {}),
             ...(item.steerNote ? { steerNote: item.steerNote } : {}),
             ...(item.toGuests?.length ? { toGuests: item.toGuests } : {}),
+            ...(item.command ? { command: item.command } : {}),
             ...(item.fromSession ? { fromSession: item.fromSession } : {}),
           });
           const rewind = this.rewindPoints.get(item.id);

@@ -34,7 +34,7 @@ describe("replaySessionLog group chat records", () => {
     else process.env.XDG_STATE_HOME = prevState;
     rmSync(tmp, { recursive: true, force: true });
   });
-  it("round-trips guest_invite, guest_uninvite, from, toGuests, and fromSession", () => {
+  it("round-trips guest_invite, guest_uninvite, from, toGuests, command, and fromSession", () => {
     const raw = toJsonl([
       BASE_SESSION,
       { type: "guest_invite", guestSessionId: "c3f901a4", ts: 1100 },
@@ -46,6 +46,7 @@ describe("replaySessionLog group chat records", () => {
         toGuests: ["reviewer"],
         ts: 1300,
       },
+      { type: "user_message", id: "u3", text: "/review guests.ts", command: true, ts: 1320 },
       {
         type: "user_message",
         id: "u2",
@@ -73,8 +74,9 @@ describe("replaySessionLog group chat records", () => {
     assert.ok(replayed);
     assert.deepEqual([...replayed.guests], ["c3f901a4"]);
 
-    assert.equal(replayed.data.items.length, 3);
-    const [u1, u2, a1] = replayed.data.items;
+    assert.equal(replayed.data.items.length, 4);
+    const [u1, u3, u2, a1] = replayed.data.items;
+    assert.equal(u3?.kind === "user_message" && u3.command, true);
     assert.equal(u1?.kind, "user_message");
     assert.deepEqual(u1.toGuests, ["reviewer"]);
     assert.equal(u2?.kind, "user_message");

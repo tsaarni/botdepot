@@ -422,6 +422,8 @@ export type TimelineItem =
       rewindable?: true;
       /** Names of the linked guests addressed by leading `@name` mentions. */
       toGuests?: string[];
+      /** The text starts with a `/name` the session offered as a slash command when it was sent. */
+      command?: true;
       /** Set on prompts arriving in a guest session from a host session. */
       fromSession?: PromptOrigin;
     }

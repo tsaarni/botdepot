@@ -621,7 +621,7 @@ function ScopedFileViewer({ sessionId, children }: { sessionId: string; children
 
 /**
  * Style leading `@<guest>` mentions inside a user bubble addressed to linked guests. A mention of
- * a guest still linked opens its session; one since uninvited stays plain.
+ * a guest still linked opens its session; one no longer linked stays plain.
  */
 function renderPromptText(
   text: string,
@@ -841,6 +841,7 @@ const TurnView = memo(function TurnView({
       )}
     </div>
   );
+  const command = prompt?.command ? /^\/\S+/.exec(prompt.text)?.[0] : undefined;
   const promptContent = prompt && (
     <>
       {prompt.references && prompt.references.length > 0 && (
@@ -881,7 +882,16 @@ const TurnView = memo(function TurnView({
         </div>
       )}
       {prompt.text && (
-        <div>{renderPromptText(prompt.text, prompt.toGuests, guestSessionIds, onOpenSession)}</div>
+        <div>
+          {command ? (
+            <>
+              <code {...styled("prompt-command", styles.promptCommand)}>{command}</code>
+              {prompt.text.slice(command.length)}
+            </>
+          ) : (
+            renderPromptText(prompt.text, prompt.toGuests, guestSessionIds, onOpenSession)
+          )}
+        </div>
       )}
     </>
   );
@@ -1100,6 +1110,15 @@ const styles = stylex.create({
     cursor: "pointer",
     transitionProperty: "background-color",
     transitionDuration: duration.fast,
+  },
+  /** A sent prompt's leading slash command: mono on the accent surface, like a mention. */
+  promptCommand: {
+    paddingInline: space.xs,
+    borderRadius: radius.sm,
+    backgroundColor: theme.accentSurface,
+    color: theme.accentStrong,
+    fontFamily: theme.mono,
+    fontSize: fontSize.sm,
   },
   guestMention: {
     display: "inline-flex",

@@ -66,6 +66,7 @@ export type SessionLogRecord =
       steered?: SteerStatus | true;
       steerNote?: string;
       toGuests?: string[];
+      command?: true;
       fromSession?: PromptOrigin;
     }
   | { type: "agent_thought"; id: string; text: string; ts: number }
@@ -360,6 +361,7 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
           ...(steered ? { steered } : {}),
           ...(rec.steerNote ? { steerNote: rec.steerNote } : {}),
           ...(rec.toGuests?.length ? { toGuests: rec.toGuests } : {}),
+          ...(rec.command ? { command: rec.command } : {}),
           ...(rec.fromSession ? { fromSession: rec.fromSession } : {}),
         });
         break;

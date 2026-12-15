@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import type { ConfigOption, ServerToUiMessage } from "../../../src/protocol/ws-ui.ts";
+import type { ConfigOption, ServerToUiMessage, TimelineItem } from "../../../src/protocol/ws-ui.ts";
 import type {
   AgentAdapter,
   RestoreOutcome,
@@ -560,6 +560,32 @@ describe("Session /compact", () => {
       const items = session.data().items;
       assert.equal(items.at(-1)?.kind, "notice");
       assert.equal(session.info().status, "idle");
+    }),
+  );
+});
+
+describe("Session prompt commands", () => {
+  it(
+    "marks a prompt that starts with one of the session's commands, also on replay",
+    withStateDir(async () => {
+      const session = new Session({
+        id: "pc1",
+        cwd: "/tmp",
+        command: "x",
+        args: [],
+        emit: () => {},
+      });
+      await session.startAdapter(countingAdapter().adapter);
+      (session as unknown as { handleAgentEvent(e: unknown): void }).handleAgentEvent({
+        type: "available_commands",
+        commands: [{ name: "review", description: "Review" }],
+      });
+      await session.sendPrompt("/review guests.ts");
+      const marked = (items: TimelineItem[]) =>
+        items.flatMap((i) => (i.kind === "user_message" ? [[i.text, i.command ?? false]] : []));
+      assert.deepEqual(marked(session.data().items), [["/review guests.ts", true]]);
+      const replayed = replaySessionLog(readFileSync(sessionLogPath("pc1"), "utf8"));
+      assert.deepEqual(marked(replayed?.data.items ?? []), [["/review guests.ts", true]]);
     }),
   );
 });
