@@ -21,6 +21,8 @@ interface Harness {
   sessions: Map<string, GuestSessionRef>;
   logs: Array<{ sessionId: string; record: SessionLogRecord }>;
   linksChanged: string[];
+  /** `onMemberChanged` calls as `[sessionId, name, change]`. */
+  members: Array<[string, string, string]>;
   delivered: Array<{ hostId: string; item: Extract<TimelineItem, { kind: "agent_message" }> }>;
   notes: Array<{
     hostId: string;
@@ -87,6 +89,7 @@ function makeHarness(limits = { posts: 3, minutes: 0 }, clock = { now: 0 }): Har
   const sent: Harness["sent"] = [];
   const woken: Harness["woken"] = [];
   const notices: Harness["notices"] = [];
+  const members: Harness["members"] = [];
   const emittedArtifacts: Harness["emittedArtifacts"] = [];
   const dispatched: Harness["dispatched"] = [];
   const copiedAttachments: Harness["copiedAttachments"] = [];
@@ -96,7 +99,7 @@ function makeHarness(limits = { posts: 3, minutes: 0 }, clock = { now: 0 }): Har
     listSessions: () => sessions.values(),
     appendLog: (sessionId, record) => logs.push({ sessionId, record }),
     onLinksChanged: (hostSessionId) => linksChanged.push(hostSessionId),
-    onMemberChanged: () => {},
+    onMemberChanged: (sessionId, name, change) => members.push([sessionId, name, change]),
     deliverGuestMessage: (hostId, item) => delivered.push({ hostId, item }),
     deliverGuestNote: (hostId, item, post) => notes.push({ hostId, item, post }),
     recordSentMessage: (senderId, item) => sent.push({ senderId, item }),
@@ -122,6 +125,7 @@ function makeHarness(limits = { posts: 3, minutes: 0 }, clock = { now: 0 }): Har
     sessions,
     logs,
     linksChanged,
+    members,
     delivered,
     notes,
     sent,
@@ -208,10 +212,46 @@ describe("Guests coordinator", () => {
     );
     assert.match(h.notices.at(-1)?.message ?? "", /@coder invited this session .* as @reviewer/);
 
-    assert.equal(h.guests.uninvite("8a1bbb12", "@reviewer").ok, true);
+    assert.deepEqual(h.guests.part("8a1bbb12", "@reviewer"), {
+      ok: true,
+      sessionId: "c3f901a4",
+      left: false,
+    });
     assert.equal(h.guests.canMessage("8a1bbb12", "c3f901a4"), false);
     assert.equal(h.guests.inTeam("c3f901a4"), false);
     assert.equal(h.logs[1]?.record.type, "guest_uninvite");
+    assert.match(h.notices.at(-1)?.message ?? "", /@coder removed this session/);
+
+    // A guest leaves its host's chat; the link is logged on the host.
+    h.guests.invite("8a1bbb12", "@reviewer");
+    assert.deepEqual(h.guests.part("c3f901a4", "coder"), {
+      ok: true,
+      sessionId: "8a1bbb12",
+      left: true,
+    });
+    assert.equal(h.guests.inTeam("8a1bbb12"), false);
+    assert.deepEqual(
+      [h.logs.at(-1)?.sessionId, h.logs.at(-1)?.record.type],
+      ["8a1bbb12", "guest_uninvite"],
+    );
+    assert.deepEqual(
+      [h.notices.at(-1)?.sessionId, h.notices.at(-1)?.message],
+      ["8a1bbb12", "@reviewer left this chat."],
+    );
+    assert.equal(h.guests.part("c3f901a4", "coder").ok, false);
+
+    // With invites both ways, parting one keeps the other, so neither agent hears "left".
+    h.guests.invite("8a1bbb12", "@reviewer");
+    h.guests.invite("c3f901a4", "@coder");
+    h.members.length = 0;
+    assert.equal(h.guests.part("8a1bbb12", "@reviewer").ok, true);
+    assert.equal(h.guests.canMessage("8a1bbb12", "c3f901a4"), true);
+    assert.deepEqual(h.members, []);
+    assert.equal(h.guests.part("8a1bbb12", "@reviewer").ok, true);
+    assert.deepEqual(h.members, [
+      ["c3f901a4", "coder", "left"],
+      ["8a1bbb12", "reviewer", "left"],
+    ]);
 
     const h2 = makeHarness();
     h2.guests.hydrate([
@@ -361,7 +401,7 @@ describe("Guests coordinator", () => {
     assert.match(post().text, /^Team limit reached: 30 minutes since/);
 
     // A prompt before the session hosted a chat leaves no stale budget behind.
-    h.guests.uninvite("8a1bbb12", "@reviewer");
+    h.guests.part("8a1bbb12", "@reviewer");
     h.guests.resetBudgets("8a1bbb12");
     clock.now += 45 * 60_000;
     h.guests.invite("8a1bbb12", "@reviewer");

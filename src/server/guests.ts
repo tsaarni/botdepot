@@ -110,7 +110,10 @@ export function parseLeadingMentions(
 
 export type InviteResult = { ok: true; guest: GuestSessionRef } | { ok: false; error: string };
 
-export type UninviteResult = { ok: true; guestSessionId: string } | { ok: false; error: string };
+/** The other session of the ended link, and whether this session left a host (else removed a guest). */
+export type PartResult =
+  | { ok: true; sessionId: string; left: boolean }
+  | { ok: false; error: string };
 
 /** Agent-waking posts and time one host chat may use between user prompts. */
 interface Budget {
@@ -265,28 +268,40 @@ export class Guests {
     return { ok: true, guest };
   }
 
-  /** Remove the guest named `guestName` (with or without `@`) from `hostId` and log `guest_uninvite`. */
-  uninvite(hostId: string, guestName: string): UninviteResult {
-    const wanted = guestName.trim().replace(/^@/, "");
-    const guestId = [...(this.outgoing.get(hostId) ?? [])].find((id) => this.nameOf(id) === wanted);
-    if (!guestId) return { ok: false, error: `No guest @${wanted} in this chat.` };
+  /**
+   * End the link between `sessionId` and the linked session named `name` (with or without `@`):
+   * a host removes its guest, a guest leaves its host's chat. Logs `guest_uninvite` on the host.
+   */
+  part(sessionId: string, name: string): PartResult {
+    const wanted = name.trim().replace(/^@/, "");
+    const byName = (id: string) => this.nameOf(id) === wanted;
+    const guestId = this.guestIdsOf(sessionId).find(byName);
+    const hostId = guestId ? sessionId : this.hostsOf(sessionId).find(byName);
+    if (!hostId) return { ok: false, error: `No @${wanted} in this session's team chats.` };
+    const leaving = guestId ?? sessionId;
+    const other = guestId ?? hostId;
 
-    this.removeLink(hostId, guestId);
+    this.removeLink(hostId, leaving);
     this.callbacks.appendLog(hostId, {
       type: "guest_uninvite",
-      guestSessionId: guestId,
+      guestSessionId: leaving,
       ts: Date.now(),
     });
     this.callbacks.onLinksChanged(hostId);
-    this.callbacks.onLinksChanged(guestId);
-    this.callbacks.onMemberChanged(hostId, this.nameOf(guestId), "left");
-    this.callbacks.onMemberChanged(guestId, this.nameOf(hostId), "left");
+    this.callbacks.onLinksChanged(leaving);
+    // A session that also invited the other one stays linked through that invite.
+    if (!this.canMessage(hostId, leaving)) {
+      this.callbacks.onMemberChanged(hostId, this.nameOf(leaving), "left");
+      this.callbacks.onMemberChanged(leaving, this.nameOf(hostId), "left");
+    }
     this.callbacks.pushNotice?.(
-      guestId,
+      other,
       "info",
-      `@${this.nameOf(hostId)} removed this session from its team chat.`,
+      guestId
+        ? `@${this.nameOf(hostId)} removed this session from its team chat.`
+        : `@${this.nameOf(leaving)} left this chat.`,
     );
-    return { ok: true, guestSessionId: guestId };
+    return { ok: true, sessionId: other, left: !guestId };
   }
 
   /** Clean up all links involving `deletedSessionId` and log `guest_uninvite` on affected hosts. */

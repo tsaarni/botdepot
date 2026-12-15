@@ -144,10 +144,10 @@ const INVITE_COMMAND: AvailableCommand = {
   builtin: true,
 };
 
-/** `/uninvite`, always owned by BotDepot. */
-const UNINVITE_COMMAND: AvailableCommand = {
-  name: "uninvite",
-  description: "Remove a linked @guest from this chat",
+/** `/part`, always owned by BotDepot. */
+const PART_COMMAND: AvailableCommand = {
+  name: "part",
+  description: "Remove a @guest from this chat, or leave a @host's chat",
   inputHint: "<@name>",
   builtin: true,
 };
@@ -523,16 +523,16 @@ export class Session {
     };
   }
 
-  /** The agent's slash commands, plus BotDepot's own (`/invite` and `/uninvite` always take precedence). */
+  /** The agent's slash commands, plus BotDepot's own (`/invite` and `/part` always take precedence). */
   listCommands(): AvailableCommand[] {
-    const ownedNames = this.guests ? new Set(["invite", "uninvite"]) : null;
+    const ownedNames = this.guests ? new Set(["invite", "part"]) : null;
     const agentCommands = ownedNames
       ? this.availableCommands.filter((c) => !ownedNames.has(c.name))
       : this.availableCommands;
     return [...agentCommands, ...this.builtinCommands()];
   }
 
-  /** BotDepot's commands the session offers: `/invite` and `/uninvite` when group chat is active, plus `/clear` and `/compact`. */
+  /** BotDepot's commands the session offers: `/invite` and `/part` when group chat is active, plus `/clear` and `/compact`. */
   private builtinCommands(): AvailableCommand[] {
     const builtins: AvailableCommand[] = [];
     if (this.adapter) {
@@ -544,7 +544,7 @@ export class Session {
       }
     }
     if (this.guests) {
-      builtins.push(INVITE_COMMAND, UNINVITE_COMMAND);
+      builtins.push(INVITE_COMMAND, PART_COMMAND);
     }
     return builtins;
   }
@@ -1036,8 +1036,8 @@ export class Session {
         this.handleInviteCommand(trimmed);
         return;
       }
-      if (!refs && isCommand(trimmed, "uninvite")) {
-        this.handleUninviteCommand(trimmed);
+      if (!refs && isCommand(trimmed, "part")) {
+        this.handlePartCommand(trimmed);
         return;
       }
       const { names, rest } = parseLeadingMentions(trimmed, this.guests.linkedNames(this.id));
@@ -1276,19 +1276,23 @@ export class Session {
     );
   }
 
-  private handleUninviteCommand(trimmed: string): void {
+  private handlePartCommand(trimmed: string): void {
     if (!this.guests) return;
-    const arg = trimmed.slice("/uninvite".length).trim().split(/\s+/)[0] ?? "";
-    if (!arg) {
-      this.pushNotice("error", "Usage: /uninvite <@name>");
+    const arg = trimmed.slice("/part".length).trim().split(/\s+/)[0] ?? "";
+    if (!arg.replace(/^@/, "")) {
+      this.pushNotice("error", "Usage: /part <@name>");
       return;
     }
-    const res = this.guests.uninvite(this.id, arg);
+    const res = this.guests.part(this.id, arg);
     if (!res.ok) {
       this.pushNotice("error", res.error);
       return;
     }
-    this.pushNotice("info", `Removed @${this.guests.nameOf(res.guestSessionId)} from this chat.`);
+    const name = `@${this.guests.nameOf(res.sessionId)}`;
+    this.pushNotice(
+      "info",
+      res.left ? `Left ${name}'s team chat.` : `Removed ${name} from this chat.`,
+    );
   }
 
   private appendGuestMessage(item: Extract<TimelineItem, { kind: "agent_message" }>): void {

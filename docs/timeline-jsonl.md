@@ -93,7 +93,7 @@ See [Team Chat over User Turns](team-chat-protocol.md) for the host and guest se
 | `type` | Required fields | Optional fields | Meaning |
 |---|---|---|---|
 | `guest_invite` | `guestSessionId`, `ts` | | Logged on the host session when `guestSessionId` joins its team chat. |
-| `guest_uninvite` | `guestSessionId`, `ts` | | Logged on the host session when `guestSessionId` leaves or is deleted. |
+| `guest_uninvite` | `guestSessionId`, `ts` | | Logged on the host session when either side runs `/part`, or `guestSessionId` is deleted. |
 
 ## Nested objects
 

@@ -93,6 +93,8 @@ export interface ComposerProps {
   commands: AvailableCommand[];
   /** Guests currently invited into this session. */
   guests?: TeamMember[];
+  /** Sessions that invited this one, which `/part` can leave. */
+  hosts?: TeamMember[];
   /** Stable getter for all known sessions, read only while `/invite ` completion is active. */
   getSessions?: () => SessionInfo[];
   queuedPrompts: QueuedPrompt[];
@@ -154,6 +156,7 @@ export const Composer = memo(function Composer({
   configDefaults,
   commands,
   guests,
+  hosts,
   getSessions,
   queuedPrompts,
   history,
@@ -247,13 +250,15 @@ export const Composer = memo(function Composer({
           return fuzzyMatch(haystack, query) !== null;
         })
       : [];
-  const uninviteMatches =
-    trigger?.kind === "command_arg" && trigger.command === "uninvite"
-      ? linkedGuests.filter((g) => {
-          const q = trigger.query.replace(/^@/, "");
-          if (q === g.name) return false;
-          return !q || fuzzyMatch(g.name, q) !== null;
-        })
+  const partMatches =
+    trigger?.kind === "command_arg" && trigger.command === "part"
+      ? [...linkedGuests, ...(hosts ?? []).filter((h) => !linkedGuestIds.has(h.sessionId))].filter(
+          (g) => {
+            const q = trigger.query.replace(/^@/, "");
+            if (q === g.name) return false;
+            return !q || fuzzyMatch(g.name, q) !== null;
+          },
+        )
       : [];
   const pathListDir =
     trigger?.kind === "path" ? (completionParent(trigger.query) ?? "./") : undefined;
@@ -279,7 +284,7 @@ export const Composer = memo(function Composer({
             detail: [s.agentName, s.displayCwd].filter(Boolean).join(" · "),
             agent: s.agentName ?? s.command,
           }))
-        : uninviteMatches.map((g) => ({
+        : partMatches.map((g) => ({
             key: g.sessionId,
             label: `@${g.name}`,
             detail: g.agentName ?? "",
@@ -522,7 +527,7 @@ export const Composer = memo(function Composer({
       if (target) replaceDraft(t.start, t.end, `@${target.name} `);
       return;
     }
-    const target = uninviteMatches[index];
+    const target = partMatches[index];
     if (target) replaceDraft(t.start, t.end, `@${target.name} `);
   }
 
@@ -665,7 +670,7 @@ export const Composer = memo(function Composer({
         : trigger?.kind === "command_arg"
           ? trigger.command === "invite"
             ? "Invite session"
-            : "Uninvite guest"
+            : "Part from chat"
           : "Commands";
   const minimizeButton =
     !compact && onMinimize ? (

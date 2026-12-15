@@ -643,6 +643,7 @@ export function App() {
                             configDefaults={active.configDefaults}
                             commands={active.availableCommands}
                             guests={active.guests}
+                            hosts={active.hosts}
                             getSessions={getSessions}
                             queuedPrompts={active.queuedPrompts}
                             history={active.promptHistory}

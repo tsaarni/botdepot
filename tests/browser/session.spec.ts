@@ -375,7 +375,7 @@ test("sessions drawer orders by time or directory, shows details, and deletes a 
   }
 });
 
-test("group chat: /invite, @guest routing, Quote chips, send_message, and /uninvite", async ({
+test("group chat: /invite, @guest routing, Quote chips, send_message, and /part", async ({
   page,
 }) => {
   const coder = await attach(["--title", "Coder"]);
@@ -505,8 +505,8 @@ test("group chat: /invite, @guest routing, Quote chips, send_message, and /uninv
     await expect(ping).toContainText(/From @reviewer\s*Direct ping to coder/);
     await expect(page.locator(".agent-reply").last()).toContainText("Direct ping to coder");
 
-    // Uninvite removes the guest indicator.
-    await composer.fill("/uninvite @reviewer");
+    // /part removes the guest indicator.
+    await composer.fill("/part @reviewer");
     await composer.press("Enter");
     await expect(page.getByText("Removed @reviewer from this chat.")).toBeVisible();
     await expect(page.locator(".header-guests")).toHaveCount(0);

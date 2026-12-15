@@ -41,7 +41,7 @@ describe("findTrigger", () => {
     assert.equal(findTrigger("@src more", 9)?.kind, "path");
   });
 
-  it("finds command_arg triggers for /invite and /uninvite", () => {
+  it("finds command_arg triggers for /invite and /part", () => {
     assert.deepEqual(findTrigger("/invite ", 8), {
       kind: "command_arg",
       command: "invite",
@@ -56,11 +56,11 @@ describe("findTrigger", () => {
       end: 11,
       query: "rev",
     });
-    assert.deepEqual(findTrigger("/uninvite @r", 12), {
+    assert.deepEqual(findTrigger("/part @r", 8), {
       kind: "command_arg",
-      command: "uninvite",
-      start: 10,
-      end: 12,
+      command: "part",
+      start: 6,
+      end: 8,
       query: "@r",
     });
     assert.equal(findTrigger("/invite c3f901a4 reviewer", 25)?.kind, "path");

@@ -395,7 +395,7 @@ describe("team context", () => {
       await idle();
 
       // A member who leaves after the intro is announced once, with the next prompt.
-      await host.sendPrompt("/uninvite @reviewer");
+      await host.sendPrompt("/part @reviewer");
       await host.sendPrompt("Carry on.");
       assert.equal(t.prompts(HOST).at(-1), '<botdepot-team-part member="@reviewer"/>\n\nCarry on.');
     }));

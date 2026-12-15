@@ -1,4 +1,4 @@
-/** Find what the composer completes at the caret: a `/command`, `/invite`/`/uninvite` argument, `@` mention, or path. */
+/** Find what the composer completes at the caret: a `/command`, `/invite`/`/part` argument, `@` mention, or path. */
 
 /** The span of text being completed, up to the caret, and the query text. */
 export type CompletionTrigger =
@@ -13,7 +13,7 @@ export type CompletionTrigger =
     }
   | {
       kind: "command_arg";
-      command: "invite" | "uninvite";
+      command: "invite" | "part";
       /** Index where the argument begins. */
       start: number;
       /** Index where the completed text ends: the caret. */
@@ -42,7 +42,7 @@ export type CompletionTrigger =
 
 /**
  * The trigger at `caret` in `text`, or `null` for none. A command is a draft that is only `/word`
- * with the caret at its end; a command argument is `/invite <query>` or `/uninvite <query>`;
+ * with the caret at its end; a command argument is `/invite <query>` or `/part <query>`;
  * a mention is `@` and any non-space characters before the caret, at the start of the text or
  * after whitespace. Any other word ending at the caret is a path, except a URL.
  */
@@ -52,12 +52,12 @@ export function findTrigger(text: string, caret: number): CompletionTrigger | nu
     return { kind: "command", start: 0, end: caret, query: command[1] };
   }
   const before = text.slice(0, caret);
-  const cmdArg = /^\/(invite|uninvite)\s+(\S*)$/.exec(before);
+  const cmdArg = /^\/(invite|part)\s+(\S*)$/.exec(before);
   if (cmdArg && !/^\S/.test(text.slice(caret))) {
     const query = cmdArg[2];
     return {
       kind: "command_arg",
-      command: cmdArg[1] as "invite" | "uninvite",
+      command: cmdArg[1] as "invite" | "part",
       start: caret - query.length,
       end: caret,
       query,
