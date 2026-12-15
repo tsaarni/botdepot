@@ -297,6 +297,10 @@ export class Session {
   private teamContext = new TeamContext();
   /** `botdepot-team-join` and `botdepot-team-part` frames for the agent, sent with its next team chat prompt. */
   private memberChanges: string[] = [];
+  /** Whether the current agent process has reached BotDepot's MCP server (`POST /api/mcp`). */
+  private mcpContacted = false;
+  /** Whether the session has shown the notice that the agent never reached the MCP server. */
+  private mcpWarned = false;
 
   constructor(init: SessionInit) {
     this.id = init.id;
@@ -850,6 +854,8 @@ export class Session {
 
   private async start(transport: AgentTransport): Promise<void> {
     const getMcpServers = this.config.tools === "mcp" ? this.getMcpServers : undefined;
+    // Agents reach the MCP server during `session/new`, inside `connectAcpAgent`, so reset first.
+    this.mcpContacted = false;
     if (this.status !== "connecting") this.setStatus("connecting");
     this.transport = transport;
     this.openingSession = true;
@@ -1979,11 +1985,32 @@ export class Session {
     // Logs the open blocks before its first await, so they stay before the `turn_end`.
     const flushed = this.flushActiveBlocks();
     if (end) this.pushTurnEnd(end.stopReason);
+    // A failed prompt ends without a stop reason.
+    if (end?.stopReason && end.stopReason !== "cancelled") this.warnIfMcpUnreached();
     await flushed;
     for (const reply of this.pendingGuestReplies.splice(0)) {
       this.appendGuestMessage(reply);
     }
     this.runNextPrompt();
+  }
+
+  /** Records that the agent reached BotDepot's MCP server, so it has BotDepot's tools. */
+  noteMcpContact(): void {
+    this.mcpContacted = true;
+  }
+
+  /**
+   * Once per session, warns when the agent was offered BotDepot's MCP server but finished a turn
+   * without reaching it. Every probed agent reaches it during `session/new`.
+   */
+  private warnIfMcpUnreached(): void {
+    const offered = this.config.tools === "mcp" && this.getMcpServers !== undefined;
+    if (!offered || this.mcpContacted || this.mcpWarned) return;
+    this.mcpWarned = true;
+    this.pushNotice(
+      "warning",
+      "This agent did not load BotDepot's MCP tools, so it cannot show diagrams or submit files. Set Artifacts → Agents submit artifacts with to CLI in Settings and start a new session.",
+    );
   }
 
   /** Mark the session running while the agent works on its own without a prompt. */

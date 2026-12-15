@@ -22,7 +22,7 @@ What Google Antigravity CLI's ACP server supports, for BotDepot as an ACP client
 | Plans | No `plan` updates. The model's step list arrives as an `update_steps` tool call instead (timelines) |
 | Modes | `default`, `accept-edits`, `auto`, `plan` (`session/set_mode` works) |
 | Permissions | `allow` (`allow_once`) and `deny` (`reject_once`) only |
-| MCP | stdio only (no `mcpCapabilities`) |
+| MCP | stdio only (no `mcpCapabilities`). Starts each stdio server and runs `initialize` and `tools/list` during `session/new`, before any prompt (live 1.5.30, 2026-12-15) |
 | System prompt | `_meta.antigravity.systemPrompt.append` on `session/new` |
 | Sub-agents | Live: only an `invoke_subagent` tool call, which completes at once. The sub-agent runs in the background and none of its text or tool calls reach the client; the parent relays its report. See [Sub-agents](#sub-agents) |
 | Hooks | Live: agy runs user and workspace `hooks.json` hooks itself without a client opt-in; a `PreToolUse` deny arrives as a failed tool call. See [Hooks](#hooks) |

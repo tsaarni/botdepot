@@ -1484,3 +1484,42 @@ describe("Session activity time", () => {
     }),
   );
 });
+
+describe("Session MCP contact", () => {
+  it(
+    "warns once when an agent offered MCP ends turns without reaching it, and not after contact",
+    withStateDir(async () => {
+      const open = async (id: string) => {
+        const session = new Session({
+          id,
+          cwd: "/tmp",
+          command: "x",
+          args: [],
+          emit: () => {},
+          getMcpServers: () => [],
+        });
+        await session.startAdapter(countingAdapter().adapter);
+        return session;
+      };
+      const internals = (session: Session) =>
+        session as unknown as {
+          handleTurnState(s: "idle", end?: { stopReason?: string }): Promise<void>;
+        };
+      const warnings = (session: Session) =>
+        session.data().items.filter((i) => i.kind === "notice" && i.severity === "warning");
+
+      const unreached = await open("mcp1");
+      await internals(unreached).handleTurnState("idle", { stopReason: "cancelled" });
+      await internals(unreached).handleTurnState("idle", {});
+      assert.equal(warnings(unreached).length, 0);
+      await internals(unreached).handleTurnState("idle", { stopReason: "end_turn" });
+      await internals(unreached).handleTurnState("idle", { stopReason: "end_turn" });
+      assert.equal(warnings(unreached).length, 1);
+
+      const reached = await open("mcp2");
+      reached.noteMcpContact();
+      await internals(reached).handleTurnState("idle", { stopReason: "end_turn" });
+      assert.equal(warnings(reached).length, 0);
+    }),
+  );
+});

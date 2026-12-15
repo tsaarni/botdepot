@@ -26,7 +26,7 @@ What the Claude Code ACP adapter supports, for BotDepot as an ACP client. Launch
 | Modes | `default`, `acceptEdits`, `plan`, `auto` (if allowed), `bypassPermissions` (if not disabled) |
 | Permissions | `allow_once`, `allow_always` (when safe), `reject_once`; never `reject_always` |
 | System prompt | `sessionCapabilities.systemPrompt` with `override`; `systemPrompt {mode, content}` on new, load, resume, and fork, taken from each request and not stored (BotDepot sends `append`) |
-| MCP | stdio, http, sse, and `acp` (servers the client serves over ACP through `mcp/message`) |
+| MCP | stdio, http, sse, and `acp` (servers the client serves over ACP through `mcp/message`). Starts each stdio server and runs `initialize` and `tools/list` during `session/new`, before any prompt (live 0.118.0, 2026-12-15) |
 | Sub-agents | Live: only the sub-agent's tool calls reach the client, tagged `_meta.claudeCode.parentToolUseId`; its text and thoughts do not, for background and foreground sub-agents. A foreground sub-agent reports through a `SubagentHandback` tool call. See [Live: sub-agents and hooks](#7-live-sub-agents-and-hooks) |
 | Work without a prompt | Live: after a turn ends, Claude Code starts model cycles on its own, for example when a background command finishes, and streams them with no `session/prompt` in flight. The cycle's closing `usage_update` carries `_meta["_claude/origin"]`. See [Live: work after the turn](#8-live-work-after-the-turn) |
 | Hooks | Live: Claude Code runs the project's `.claude/settings.json` hooks itself without a client opt-in; a `PreToolUse` deny arrives as a failed tool call |

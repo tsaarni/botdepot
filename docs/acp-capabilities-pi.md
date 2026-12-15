@@ -24,7 +24,7 @@ What the Pi ACP adapter supports, for BotDepot as an ACP client. Launch: `botdep
 | Usage | `usage_update {used, size, cost?}`; `PromptResponse.usage` with token counts. No account quota or rate-limit reporting |
 | Permissions | None for tools; Pi has no approval step |
 | Modes, plans | No `modes`, no `plan` updates |
-| MCP | stdio and http; tools are deferred behind `tool_search` |
+| MCP | stdio and http; tools are deferred behind `tool_search`. Starts each stdio server and runs `initialize` and `tools/list` during `session/new`, before any prompt (live 0.1.9 with Pi 1.9.0, 2026-12-15) |
 | Sub-agents | None built in; only through an extension tool. Live with Pi's example `subagent` extension: one tool call whose `content` streams the sub-agent's progress, with the report in `rawOutput`. See [Live: sub-agents and hooks](#7-live-sub-agents-and-hooks) |
 | Hooks | No hooks file; extensions subscribe to events. A `tool_call` handler returning `{block:true, reason}` arrives as a failed tool call |
 

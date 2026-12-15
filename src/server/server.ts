@@ -553,6 +553,7 @@ export class Server {
       const rawSessionId = req.headers["x-botdepot-session"];
       const sessionId = typeof rawSessionId === "string" ? rawSessionId.trim() : "";
       const session = sessionId ? this.sessions.get(sessionId) : undefined;
+      session?.noteMcpContact();
       await handleMcpHttpRequest(this.buildToolContext(session), req, res, body);
       return true;
     }

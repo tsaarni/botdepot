@@ -25,7 +25,7 @@ What GitHub Copilot CLI's ACP server supports, for BotDepot as an ACP client. La
 | Config options | `mode`, `model` (30 models, `_meta.copilotUsage` multipliers), `reasoning_effort` (category `thought_level`, only for models that support it), `allow_all` (category `permissions`: `off`, `auto`, `on`), `contextTier` for eligible models [D] |
 | Permissions | `allow_once`, `allow_always` (only when session-wide approval is allowed [D]), `reject_once` |
 | Elicitation | `elicitation/create` form mode for `ask_user`, only when the client advertises `elicitation.form` [D]. No URL mode |
-| MCP | stdio, http, sse |
+| MCP | stdio, http, sse. Starts each stdio server and runs `initialize` and `tools/list` during `session/new`, before any prompt (live 1.0.127, 2026-12-15) |
 | System prompt | No `systemPrompt` capability and no `_meta` hook. Custom instruction files only (`COPILOT_CUSTOM_INSTRUCTIONS_DIRS`, `AGENTS.md`, `.github/copilot-instructions.md`) [D] |
 | Title | `session_info_update.title` is the first prompt's text, cut at about 500 characters with `...`. No later generated title. `/rename <name>` sends `session_info_update {title: <name>}` |
 | Persistence | `$COPILOT_HOME/session-state/<sessionId>/` (default `~/.copilot`); the directory name is the ACP session id. See [Session storage](#session-storage) |
