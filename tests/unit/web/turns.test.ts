@@ -16,6 +16,7 @@ import {
   summarizeToolCalls,
   type ToolCallTimelineItem,
   type Turn,
+  thoughtParts,
   toolCallsElapsedMs,
   toolDisplayTitle,
   toolSubject,
@@ -752,5 +753,15 @@ describe("messageRecipient", () => {
       kind: "chat",
       name: "@coder",
     });
+  });
+});
+
+describe("thoughtParts", () => {
+  it("splits a leading bold heading line from the rest", () => {
+    assert.deepEqual(thoughtParts("**Planning**\n\nRead the file."), {
+      heading: "Planning",
+      body: "Read the file.",
+    });
+    assert.deepEqual(thoughtParts("Plain **bold** text"), { body: "Plain **bold** text" });
   });
 });

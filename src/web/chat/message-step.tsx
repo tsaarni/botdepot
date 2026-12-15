@@ -5,10 +5,12 @@
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 import type { TimelineItem } from "../../protocol/ws-ui.ts";
+import { AppIcon } from "../controls/app-icon.tsx";
 import { Disclosure } from "../controls/disclosure.tsx";
 import { AssistantMessage } from "../mdx-renderer.tsx";
+import { Breakout } from "../prose/breakout.tsx";
 import { styled } from "../style/styled.ts";
-import { fontWeight, radius, sizes, space, theme } from "../style/theme.stylex.ts";
+import { fontSize, fontWeight, space, theme } from "../style/theme.stylex.ts";
 import { messagePreview, messageRecipient, quoteAuthorLabel } from "../turns.ts";
 
 /**
@@ -24,12 +26,15 @@ export function MessageStep({
   userName,
   children,
   footer,
+  defaultExpanded = false,
 }: {
   item: Extract<TimelineItem, { kind: "agent_message" }>;
   direction: "sent" | "received";
   userName: string;
   children?: ReactNode;
   footer?: ReactNode;
+  /** Open the message at first, for one addressed to the user. */
+  defaultExpanded?: boolean;
 }) {
   const from = item.from;
   const recipient = messageRecipient(from);
@@ -41,30 +46,39 @@ export function MessageStep({
         (recipient.kind === "chat" ? `${user} in ${recipient.name}'s chat` : recipient.name);
   const preview = messagePreview(item.text);
   const summary = (
-    <span {...stylex.props(styles.summary)}>
-      <span {...stylex.props(styles.name)}>
+    <>
+      <span aria-hidden="true" {...stylex.props(styles.icon)}>
+        <AppIcon name="bot" />
+        <AppIcon name={direction === "received" ? "messageReceived" : "messageSent"} />
+      </span>
+      <span {...stylex.props(styles.title)}>
         {direction === "received" ? "From" : "To"}
         {other && ` ${other}`}
       </span>
       {preview && <span {...stylex.props(styles.preview)}>{preview}</span>}
-    </span>
+      <time dateTime={new Date(item.timestamp).toISOString()} {...stylex.props(styles.time)}>
+        {new Date(item.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+      </time>
+    </>
   );
   return (
-    <div data-item-id={item.id} {...styled("message-step", styles.step)}>
-      <Disclosure summary={summary}>
-        <div
-          data-quote-source="reply"
-          data-from-author={quoteAuthorLabel(from)}
-          data-from-session-id={from?.sessionId}
-          {...stylex.props(styles.body)}
-        >
-          {children ?? (
-            <AssistantMessage text={item.text} blocks={item.blocks} isStreaming={false} />
-          )}
-        </div>
-        {footer}
-      </Disclosure>
-    </div>
+    <Breakout className="message-step-breakout">
+      <div data-item-id={item.id} {...styled("message-step", styles.step)}>
+        <Disclosure variant="card" summary={summary} defaultExpanded={defaultExpanded}>
+          <div
+            data-quote-source="reply"
+            data-from-author={quoteAuthorLabel(from)}
+            data-from-session-id={from?.sessionId}
+            {...stylex.props(styles.body)}
+          >
+            {children ?? (
+              <AssistantMessage text={item.text} blocks={item.blocks} isStreaming={false} />
+            )}
+          </div>
+          {footer}
+        </Disclosure>
+      </div>
+    </Breakout>
   );
 }
 
@@ -72,18 +86,18 @@ const styles = stylex.create({
   step: {
     minWidth: 0,
   },
-  summary: {
-    display: "flex",
-    alignItems: "baseline",
-    gap: space.xs,
-    minWidth: 0,
-    overflowX: "hidden",
-    whiteSpace: "nowrap",
-  },
-  name: {
+  icon: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.xxs,
     flexShrink: 0,
-    color: theme.textBody,
+    color: theme.textMuted,
+  },
+  title: {
+    flexShrink: 0,
+    color: theme.text,
     fontWeight: fontWeight.medium,
+    whiteSpace: "nowrap",
   },
   /** Takes the room left on the line and ends in an ellipsis. */
   preview: {
@@ -91,19 +105,21 @@ const styles = stylex.create({
     minWidth: 0,
     overflowX: "hidden",
     textOverflow: "ellipsis",
-    marginInlineStart: space.xs,
-    color: theme.textBody,
+    whiteSpace: "nowrap",
+    color: theme.textMuted,
   },
-  /** The message as sent, boxed apart from the agent's own words. */
+  /** When the message was sent, on the card's right edge. */
+  time: {
+    flexShrink: 0,
+    marginInlineStart: "auto",
+    paddingInlineStart: space.sm,
+    color: theme.textMuted,
+  },
+  /** The message in the card, at reading size like the agent's own replies. */
   body: {
     minWidth: 0,
-    maxWidth: sizes.stepWidth,
-    paddingBlock: space.sm,
-    paddingInline: space.md,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: theme.border,
-    borderRadius: radius.md,
-    backgroundColor: theme.surface,
+    paddingBlockStart: space.xs,
+    color: theme.text,
+    fontSize: fontSize.sm,
   },
 });

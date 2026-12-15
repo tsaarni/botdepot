@@ -10,12 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type {
-  AgentMessageFrom,
-  PromptReference,
-  TeamMember,
-  TimelineItem,
-} from "../../protocol/ws-ui.ts";
+import type { PromptReference, TeamMember, TimelineItem } from "../../protocol/ws-ui.ts";
 import { attachmentUrl } from "../attachments.ts";
 import { AppIcon, type AppIconName } from "../controls/app-icon.tsx";
 import { isEditableTarget } from "../editable-target.ts";
@@ -168,11 +163,8 @@ export interface TimelineProps {
   sessionId: string;
   items: TimelineItem[];
   guests?: TeamMember[];
-  /** This session's `@name` without the `@`. */
-  selfName: string;
   /** The user's name in team chats, without the `@`; `you` shows as is. */
   userName: string;
-  selfAgent?: string;
   /** True while the session has guests or is a guest. */
   inTeam: boolean;
   isBusy: boolean;
@@ -189,9 +181,7 @@ export const Timeline = memo(function Timeline({
   sessionId,
   items,
   guests,
-  selfName,
   userName,
-  selfAgent,
   inTeam,
   isBusy,
   onRewind,
@@ -208,13 +198,6 @@ export const Timeline = memo(function Timeline({
   const isTeamTimeline = useMemo(
     () => inTeam || hasTeamMessage(items, sessionId),
     [inTeam, items, sessionId],
-  );
-  const self = useMemo<RunSpeaker | undefined>(
-    () =>
-      isTeamTimeline
-        ? { sessionId, name: `@${selfName}`, ...(selfAgent ? { agentName: selfAgent } : {}) }
-        : undefined,
-    [isTeamTimeline, sessionId, selfName, selfAgent],
   );
   const scrollerRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
@@ -550,7 +533,6 @@ export const Timeline = memo(function Timeline({
                     isBusy={isBusy}
                     hasGuests={hasGuests}
                     guestSessionIds={guestSessionIds}
-                    self={self}
                     userName={userName}
                     onRewind={onRewind}
                     onEditPrompt={onEditPrompt}
@@ -635,97 +617,6 @@ function ScopedFileViewer({ sessionId, children }: { sessionId: string; children
     };
   }, [parent, sessionId]);
   return <FileViewerContext value={value}>{children}</FileViewerContext>;
-}
-
-/** The clock time of `ts`, as run headers show it. */
-function clockTime(ts: number): string {
-  return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-}
-
-/** The session that speaks in a `TeamRun`. */
-interface RunSpeaker {
-  /** With the `@`. */
-  name: string;
-  agentName?: string;
-}
-
-function speakerOf(from: AgentMessageFrom): RunSpeaker {
-  return {
-    name: from.name,
-    ...(from.agentName ? { agentName: from.agentName } : {}),
-  };
-}
-
-/**
- * One speaker's run of messages in a team timeline, like a chat program: its `@name` and time
- * head the run. `onOpen` makes the name open the speaker's session. `peer` marks another
- * session's agent: a message icon hanging left of the name, and the name in the accent. `to`
- * names a recipient other than this session (with the `@`), shown after the time.
- */
-function TeamRun({
-  speaker,
-  ts,
-  tag,
-  peer = false,
-  to,
-  onOpen,
-  children,
-}: {
-  speaker: RunSpeaker;
-  ts?: number;
-  /** Quiet words after the name, such as where a relayed prompt came from. */
-  tag?: ReactNode;
-  peer?: boolean;
-  to?: string;
-  onOpen?: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <div {...styled("team-run", styles.run)}>
-      <div data-no-quote="" {...styled("run-header", styles.runHeader)}>
-        {peer && (
-          <span aria-hidden="true" {...stylex.props(styles.peerIcon)}>
-            <AppIcon name="peerMessage" size={14} />
-          </span>
-        )}
-        {onOpen ? (
-          <button
-            type="button"
-            onClick={onOpen}
-            title={`${speaker.agentName ? `${speaker.agentName} · ` : ""}Open this agent's session`}
-            {...stylex.props(
-              styles.runName,
-              styles.runNameLink,
-              peer && styles.runNamePeer,
-              focus.ring,
-            )}
-          >
-            {speaker.name}
-          </button>
-        ) : (
-          <span
-            title={speaker.agentName}
-            {...stylex.props(styles.runName, peer && styles.runNamePeer)}
-          >
-            {speaker.name}
-          </span>
-        )}
-        {ts !== undefined && <span {...stylex.props(styles.runTime)}>{clockTime(ts)}</span>}
-        {to && <span {...stylex.props(styles.runTime)}>→ {to}</span>}
-        {tag && <span {...stylex.props(styles.runTag)}>· {tag}</span>}
-      </div>
-      <div {...stylex.props(styles.runBody)}>{children}</div>
-    </div>
-  );
-}
-
-/** This session's `@name` starting a message addressed to it, inline. */
-function SelfChip({ name }: { /** With the `@`. */ name: string }) {
-  return (
-    <span data-no-quote="" {...styled("message-to", styles.guestMention)}>
-      {name}
-    </span>
-  );
 }
 
 /**
@@ -846,7 +737,6 @@ const TurnView = memo(function TurnView({
   isBusy,
   hasGuests,
   guestSessionIds,
-  self,
   userName,
   onRewind,
   onEditPrompt,
@@ -862,8 +752,6 @@ const TurnView = memo(function TurnView({
   hasGuests: boolean;
   /** Session ids of the linked guests by name, so `@name` in a prompt opens that guest. */
   guestSessionIds: Map<string, string>;
-  /** This session as a speaker, when it is or was in a team: its turns then read as chat runs. */
-  self?: RunSpeaker;
   userName: string;
   onRewind: (itemId: string) => void;
   onEditPrompt: (prompt: NonNullable<Turn["userMessage"]>) => void;
@@ -888,13 +776,7 @@ const TurnView = memo(function TurnView({
       wholeReply: true,
     });
   }, [finalMsg, promptRefs, sessionId]);
-  const senderSessionId = finalMsg?.from?.sessionId;
-  const openSender = useCallback(() => {
-    if (senderSessionId) onOpenSession(senderSessionId);
-  }, [onOpenSession, senderSessionId]);
   const canQuote = hasGuests && Boolean(promptRefs?.canAttach);
-  /** The user as a team timeline names them: `@login`, or `you` when the login is unknown. */
-  const userLabel = userName === "you" ? "you" : `@${userName}`;
 
   const incoming = turn.incoming && (
     <TeamMessage
@@ -904,6 +786,25 @@ const TurnView = memo(function TurnView({
       canQuote={canQuote}
     />
   );
+  const replyMeta = finalMsg && !turn.isActive && (
+    <MessageMeta
+      ts={finalMsg.timestamp}
+      text={finalMsg.text}
+      align="start"
+      durationMs={isForeignReply ? undefined : turnDurationMs(turn)}
+      onQuote={canQuote ? handleQuoteReply : undefined}
+      rewind={
+        !isForeignReply && nextPrompt?.rewindable
+          ? {
+              disabled: isBusy,
+              hasGuestMessages: rewindHasGuestMessages,
+              onRewind: () => onRewind(nextPrompt.id),
+            }
+          : undefined
+      }
+    />
+  );
+  // Another agent's message to the user opens under a "From @name" line, like messages between agents.
   const reply = finalMsg && (
     <div
       data-item-id={finalMsg.id}
@@ -913,7 +814,13 @@ const TurnView = memo(function TurnView({
       {...styled("agent-reply", messageMetaHost, styles.agentReply)}
     >
       {isForeignReply && finalMsg.from ? (
-        <div {...styled("peer-bubble", styles.peerBubble)}>
+        <MessageStep
+          item={finalMsg}
+          direction="received"
+          userName={userName}
+          defaultExpanded
+          footer={replyMeta}
+        >
           <ScopedFileViewer sessionId={finalMsg.from.sessionId}>
             <AssistantMessage
               text={finalMsg.text}
@@ -921,40 +828,23 @@ const TurnView = memo(function TurnView({
               isStreaming={turn.isActive}
             />
           </ScopedFileViewer>
-        </div>
+        </MessageStep>
       ) : (
-        <AssistantMessage
-          text={finalMsg.text}
-          blocks={finalMsg.blocks}
-          isStreaming={turn.isActive}
-        />
-      )}
-      {!turn.isActive && (
-        <MessageMeta
-          ts={finalMsg.timestamp}
-          text={finalMsg.text}
-          align="start"
-          durationMs={isForeignReply ? undefined : turnDurationMs(turn)}
-          onQuote={canQuote ? handleQuoteReply : undefined}
-          rewind={
-            !isForeignReply && nextPrompt?.rewindable
-              ? {
-                  disabled: isBusy,
-                  hasGuestMessages: rewindHasGuestMessages,
-                  onRewind: () => onRewind(nextPrompt.id),
-                }
-              : undefined
-          }
-        />
+        <>
+          <AssistantMessage
+            text={finalMsg.text}
+            blocks={finalMsg.blocks}
+            isStreaming={turn.isActive}
+          />
+          {replyMeta}
+        </>
       )}
     </div>
   );
-  // A prompt relayed from a host reads as the user's message in a team run, not a bubble.
-  const isRelayed = Boolean(prompt?.fromSession && self);
   const promptContent = prompt && (
     <>
       {prompt.references && prompt.references.length > 0 && (
-        <ReferenceChips references={prompt.references} inBubble={!isRelayed} />
+        <ReferenceChips references={prompt.references} inBubble />
       )}
       {prompt.attachments && prompt.attachments.length > 0 && (
         <div {...styled("user-attachments", styles.userAttachments)}>
@@ -991,22 +881,12 @@ const TurnView = memo(function TurnView({
         </div>
       )}
       {prompt.text && (
-        <div>
-          {isRelayed && self && (
-            <>
-              <SelfChip name={self.name} />{" "}
-            </>
-          )}
-          {renderPromptText(prompt.text, prompt.toGuests, guestSessionIds, onOpenSession)}
-        </div>
+        <div>{renderPromptText(prompt.text, prompt.toGuests, guestSessionIds, onOpenSession)}</div>
       )}
     </>
   );
   const canEdit = Boolean(prompt?.rewindable && !prompt.toGuests?.length && !prompt.fromSession);
   const ownReply = !isForeignReply && reply;
-  // A message from another agent opens the run of this agent's answer, like its own sent ones.
-  const hasOwnContent = showSteps || Boolean(ownReply) || Boolean(incoming);
-  const ownTs = (turn.incoming ?? turn.steps[0] ?? (ownReply ? finalMsg : undefined))?.timestamp;
   const ownContent = (
     <>
       {incoming}
@@ -1026,86 +906,49 @@ const TurnView = memo(function TurnView({
         "turn",
         styles.turn,
         !turn.isActive && styles.turnSettled,
-        !isFirst && styles.turnDivided,
-        self && styles.turnTeam,
+        !isFirst && (prompt ? styles.turnDivided : turn.incoming && styles.turnContinued),
       )}
     >
-      {prompt &&
-        (isRelayed && prompt.fromSession && self ? (
-          <TeamRun
-            speaker={{ name: userLabel }}
-            ts={prompt.timestamp}
-            tag={
-              <>
-                via
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (prompt.fromSession) onOpenSession(prompt.fromSession.sessionId);
-                  }}
-                  title="Open the session this prompt came from"
-                  {...stylex.props(styles.runTagLink, focus.ring)}
-                >
-                  {prompt.fromSession.name
-                    ? `@${prompt.fromSession.name}`
-                    : prompt.fromSession.title}
-                </button>
-              </>
-            }
-          >
-            <article
-              aria-label="Relayed message"
-              data-item-id={prompt.id}
-              data-quote-source="prompt"
-              {...styled("relayed-prompt", messageMetaHost, styles.agentReply)}
-            >
-              <div {...stylex.props(styles.relayedBody)}>{promptContent}</div>
-              <MessageMeta ts={prompt.timestamp} text={prompt.text} align="start" />
-            </article>
-          </TeamRun>
-        ) : (
-          <article
-            aria-label="Your message"
-            data-item-id={prompt.id}
-            data-quote-source="prompt"
-            {...styled("user-message", messageMetaHost, styles.userMessage)}
-          >
-            <div {...stylex.props(styles.userRow)}>
-              {prompt.steered && (
-                <span
-                  title={steerMarks[prompt.steered].title}
-                  data-steer-status={prompt.steered}
-                  {...styled("steered-mark", styles.steeredMark)}
-                >
-                  <AppIcon name={steerMarks[prompt.steered].icon} size={12} />
-                  {steerMarks[prompt.steered].label}
-                </span>
-              )}
-              <div
-                {...stylex.props(
-                  styles.userBubble,
-                  prompt.steered === "dropped" && styles.userBubbleDropped,
-                )}
+      {prompt && (
+        <article
+          aria-label="Your message"
+          data-item-id={prompt.id}
+          data-quote-source="prompt"
+          {...styled("user-message", messageMetaHost, styles.userMessage)}
+        >
+          <div {...stylex.props(styles.userRow)}>
+            {prompt.steered && (
+              <span
+                title={steerMarks[prompt.steered].title}
+                data-steer-status={prompt.steered}
+                {...styled("steered-mark", styles.steeredMark)}
               >
-                {promptContent}
-              </div>
-            </div>
-            {prompt.steerNote && (
-              <p
-                title="The agent's note on this message"
-                {...styled("steer-note", styles.steerNote)}
-              >
-                {prompt.steerNote}
-              </p>
+                <AppIcon name={steerMarks[prompt.steered].icon} size={12} />
+                {steerMarks[prompt.steered].label}
+              </span>
             )}
-            <MessageMeta
-              ts={prompt.timestamp}
-              text={prompt.text}
-              align="end"
-              onEdit={canEdit ? () => onEditPrompt(prompt) : undefined}
-            />
-          </article>
-        ))}
+            <div
+              {...stylex.props(
+                styles.userBubble,
+                prompt.steered === "dropped" && styles.userBubbleDropped,
+              )}
+            >
+              {promptContent}
+            </div>
+          </div>
+          {prompt.steerNote && (
+            <p title="The agent's note on this message" {...styled("steer-note", styles.steerNote)}>
+              {prompt.steerNote}
+            </p>
+          )}
+          <MessageMeta
+            ts={prompt.timestamp}
+            text={prompt.text}
+            align="end"
+            onEdit={canEdit ? () => onEditPrompt(prompt) : undefined}
+          />
+        </article>
+      )}
 
       {turn.background && (
         <p
@@ -1117,28 +960,9 @@ const TurnView = memo(function TurnView({
         </p>
       )}
 
-      {self
-        ? hasOwnContent && (
-            <TeamRun speaker={self} ts={ownTs}>
-              {ownContent}
-            </TeamRun>
-          )
-        : ownContent}
+      {ownContent}
 
-      {isForeignReply &&
-        (self && finalMsg?.from ? (
-          <TeamRun
-            speaker={speakerOf(finalMsg.from)}
-            ts={finalMsg.timestamp}
-            peer
-            to={userLabel}
-            onOpen={openSender}
-          >
-            {reply}
-          </TeamRun>
-        ) : (
-          reply
-        ))}
+      {isForeignReply && reply}
 
       {turn.notices.map((notice) => (
         <Notice key={notice.id} notice={notice} />
@@ -1215,6 +1039,10 @@ const styles = stylex.create({
   turnDivided: {
     paddingTop: space.sm,
   },
+  /** A turn another agent's message starts continues the exchange before it, so it sits closer. */
+  turnContinued: {
+    marginTop: `calc(-1 * ${space.sm})`,
+  },
   /** The user's prompt: right-aligned to the boxed-block line, with its time to the left. */
   /** A copy's first line: where it was copied from, quiet like the hover rows. */
   copiedFrom: {
@@ -1259,133 +1087,7 @@ const styles = stylex.create({
     flexDirection: "column",
     minWidth: 0,
   },
-  /**
-   * A team turn widens left by the gutter and pads it back, so the text keeps its left edge and a
-   * peer's hanging icon and bubble edge stay inside the turn's paint box (`contentVisibility` clips).
-   */
-  turnTeam: {
-    marginInlineStart: { default: `calc(-1 * ${space.xl})`, [when.narrow]: 0, [when.print]: 0 },
-    paddingInlineStart: { default: space.xl, [when.narrow]: 0, [when.print]: 0 },
-  },
-  /** One speaker's messages in a team turn, under its name. */
-  run: {
-    display: "flex",
-    flexDirection: "column",
-    minWidth: 0,
-  },
-  runHeader: {
-    position: "relative",
-    display: "flex",
-    alignItems: "baseline",
-    gap: space.sm,
-    minWidth: 0,
-    marginBottom: space.xs,
-    lineHeight: lineHeight.normal,
-    whiteSpace: "nowrap",
-  },
-  runName: {
-    color: theme.text,
-    fontSize: fontSize.sm,
-    fontWeight: fontWeight.semibold,
-  },
-  /** Another session's name opens it; color-only hover, like the other inline links. */
-  runNameLink: {
-    padding: 0,
-    borderWidth: 0,
-    borderRadius: radius.sm,
-    backgroundColor: "transparent",
-    fontFamily: "inherit",
-    lineHeight: "inherit",
-    color: { default: theme.text, ":hover": theme.accentStrong },
-    cursor: "pointer",
-  },
-  runTag: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: space.xs,
-    color: theme.textMuted,
-    fontSize: fontSize.xs,
-  },
-  /** The session a relayed prompt came from: color-only hover. */
-  runTagLink: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: space.xxs,
-    padding: 0,
-    borderWidth: 0,
-    borderRadius: radius.sm,
-    backgroundColor: "transparent",
-    fontFamily: "inherit",
-    fontSize: "inherit",
-    lineHeight: "inherit",
-    color: { default: theme.textBody, ":hover": theme.accentStrong },
-    cursor: "pointer",
-  },
-  runTime: {
-    color: theme.textMuted,
-    fontSize: fontSize.xs,
-  },
-  /** A peer agent's name takes the accent, so its messages stand out from this session's agent. */
-  runNamePeer: {
-    color: { default: theme.accentStrong, ":hover": theme.text },
-  },
-  /** Hangs left of the name in the gutter, so the name keeps the text column's left edge. */
-  peerIcon: {
-    position: { default: "absolute", [when.narrow]: "static", [when.print]: "static" },
-    insetInlineEnd: "100%",
-    top: "50%",
-    transform: { default: "translateY(-50%)", [when.narrow]: "none", [when.print]: "none" },
-    marginInlineEnd: space.sm,
-    display: "inline-flex",
-    alignSelf: "center",
-    color: theme.accent,
-  },
-  /**
-   * A peer agent's message: a bubble on the left, mirroring the user's on the right, that shrinks
-   * to short text. It sits outdented by its padding and border, so its text keeps the text
-   * column's left edge, and stops at the text column's right edge.
-   */
-  peerBubble: {
-    boxSizing: "border-box",
-    width: "fit-content",
-    maxWidth: `calc(${sizes.textWidth} + ${space.md} + 1px)`,
-    minWidth: 0,
-    marginInlineStart: {
-      default: `calc(-1 * (${space.md} + 1px))`,
-      [when.narrow]: 0,
-      [when.print]: 0,
-    },
-    paddingBlock: space.sm,
-    paddingInline: space.md,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: theme.border,
-    borderRadius: radius.lg,
-    borderStartStartRadius: radius.sm,
-    backgroundColor: theme.surfaceRaised,
-    color: theme.text,
-  },
-  runBody: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space.md,
-    minWidth: 0,
-  },
 
-  /** A relayed prompt reads like the user's words in a chat program: plain text, no bubble. */
-  relayedBody: {
-    maxWidth: sizes.textWidth,
-    /** Ends like a reply's last paragraph, so runs keep one rhythm. */
-    marginBottom: space.md,
-    display: "flex",
-    flexDirection: "column",
-    gap: space.xs,
-    color: theme.text,
-    fontSize: fontSize.reading,
-    lineHeight: lineHeight.relaxed,
-    whiteSpace: "pre-wrap",
-    overflowWrap: "break-word",
-  },
   /** Leading `@guest` mention: accent text on a soft tint, sized with the prompt text. */
   /** A linked guest's mention opens its session; the tint deepens on hover. */
   guestMentionLink: {

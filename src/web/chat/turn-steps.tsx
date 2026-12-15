@@ -30,6 +30,7 @@ import {
   type ToolCallTimelineItem,
   type ToolSubject,
   type Turn,
+  thoughtParts,
   toolCallsElapsedMs,
   toolDisplayTitle,
   toolSubject,
@@ -253,6 +254,7 @@ function Thought({ text }: { text: string }) {
   const ref = useRef<HTMLQuoteElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [overflows, setOverflows] = useState(false);
+  const { heading, body } = thoughtParts(text);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a clamped box keeps its size as text streams in, so measure again on every text change.
   useLayoutEffect(() => {
@@ -268,7 +270,9 @@ function Thought({ text }: { text: string }) {
   return (
     <div {...stylex.props(styles.thought)}>
       <blockquote ref={ref} {...stylex.props(styles.thoughtQuote, !expanded && styles.clamped)}>
-        {text}
+        {heading && <strong {...stylex.props(styles.thoughtHeading)}>{heading}</strong>}
+        {heading && body && "\n"}
+        {body}
       </blockquote>
       {(overflows || expanded) && (
         <button
@@ -606,6 +610,11 @@ const styles = stylex.create({
     lineHeight: lineHeight.normal,
     whiteSpace: "pre-wrap",
     overflowWrap: "break-word",
+  },
+  /** A thought's own heading line, as some agents start each thought. */
+  thoughtHeading: {
+    color: theme.textBody,
+    fontWeight: fontWeight.semibold,
   },
   clamped: {
     display: "-webkit-box",

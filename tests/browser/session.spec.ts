@@ -429,8 +429,8 @@ test("group chat: /invite, @guest routing, Quote chips, send_message, and /uninv
     await composer.fill("Hello coder");
     await composer.press("Enter");
     await expect(page.locator(".agent-reply").last()).toContainText("Hello coder");
-    // In a team, the session's own reply sits in a run headed by its name.
-    await expect(page.locator(".team-run").last().locator(".run-header")).toContainText("@coder");
+    // A team timeline reads like any chat: no run headed by the session's name.
+    await expect(page.locator(".team-run")).toHaveCount(0);
 
     // Selecting a word inside one text node offers the Quote pill.
     const coderReply = page.locator(".agent-reply").last();
@@ -464,25 +464,18 @@ test("group chat: /invite, @guest routing, Quote chips, send_message, and /uninv
       message: "Found two edge cases.",
     });
     expect(toUser.isError).toBeUndefined();
-    // A note to the user: @reviewer's run, with no recipient chip.
-    const note = page.locator(".team-run").last();
-    await expect(note.locator(".run-header")).toContainText("@reviewer");
-    await expect(note.locator(".message-to")).toHaveCount(0);
-    // A peer agent's message sits in a bubble, its header naming who it went to.
-    await expect(note.locator(".peer-bubble")).toContainText("Found two edge cases.");
-    await expect(note.locator(".run-header")).toContainText(/→ (you|@\S+)/);
-    await expect(page.locator(".agent-reply").last()).toContainText("Found two edge cases.");
+    // A note to the user opens under a "From @reviewer" line.
+    const note = page.locator(".agent-reply").last();
+    await expect(note.locator(".message-step")).toContainText(/From @reviewer/);
+    await expect(note).toContainText("Found two edge cases.");
 
     // Open Reviewer's own session: sees forwarded prompt with From session, and private chat stays isolated.
     // The @reviewer mention in the sent prompt opens the guest's own session.
     await page.locator(".user-message").getByRole("button", { name: "@reviewer" }).last().click();
     await expect(page).toHaveURL(reviewer.url);
     await expect(page.locator(".header-guests")).toContainText(/Guest in\s*@coder/);
-    // The relayed prompt is the user's message in a run, from @coder, addressed to @reviewer.
-    const relayed = page.locator(".team-run:has(.relayed-prompt)");
-    await expect(relayed.locator(".run-header")).toContainText(/via\s*@coder/);
-    await expect(relayed.locator(".message-to")).toContainText("@reviewer");
-    await expect(relayed.locator(".relayed-prompt")).toContainText("Check edge cases");
+    // The relayed prompt is the user's message, in a bubble like any other.
+    await expect(page.locator(".user-message").first()).toContainText("Check edge cases");
     // Its send_message to the user shows as a step in its own timeline.
     await expect(page.locator(".message-step")).toContainText(/To @\S+ in @coder's chat/);
     await expect(page.locator(".agent-reply").first()).toContainText("Check edge cases");
@@ -507,10 +500,9 @@ test("group chat: /invite, @guest routing, Quote chips, send_message, and /uninv
       message: "Direct ping to coder",
     });
     expect(toCoder.isError).toBeUndefined();
-    // A message that wakes Coder folds into one line in Coder's run, naming the sender.
-    const ping = page.locator(".team-run .incoming-message").last();
+    // A message that wakes Coder folds into one line naming the sender.
+    const ping = page.locator(".incoming-message").last();
     await expect(ping).toContainText(/From @reviewer\s*Direct ping to coder/);
-    await expect(ping.locator(".message-to")).toHaveCount(0);
     await expect(page.locator(".agent-reply").last()).toContainText("Direct ping to coder");
 
     // Uninvite removes the guest indicator.

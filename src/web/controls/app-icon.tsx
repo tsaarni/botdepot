@@ -1,10 +1,12 @@
 /** The icons the app's own controls use, by name. */
 
 import ArrowDown from "~icons/lucide/arrow-down";
+import MessageReceived from "~icons/lucide/arrow-down-left";
 import Back from "~icons/lucide/arrow-left";
 import Forward from "~icons/lucide/arrow-right";
 import Move from "~icons/lucide/arrow-right-left";
 import Send from "~icons/lucide/arrow-up";
+import MessageSent from "~icons/lucide/arrow-up-right";
 import Bot from "~icons/lucide/bot";
 import Think from "~icons/lucide/brain";
 import Bug from "~icons/lucide/bug";
@@ -98,6 +100,8 @@ const appIcons = {
   attach: Attach,
   autoApproved: AutoApproved,
   bot: Bot,
+  messageReceived: MessageReceived,
+  messageSent: MessageSent,
   branch: Branch,
   caution: Caution,
   check: Check,

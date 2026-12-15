@@ -396,6 +396,16 @@ export function messageRecipient(
 }
 
 /**
+ * A thought split into its leading `**Heading**` line, as some agents (Copilot) start each
+ * thought, and the rest. `heading` is `undefined` when the thought has none.
+ */
+export function thoughtParts(text: string): { heading?: string; body: string } {
+  const match = /^\*\*([^*\n]+)\*\*[ \t]*(?:\n+|$)/.exec(text);
+  if (!match) return { body: text };
+  return { heading: match[1].trim(), body: text.slice(match[0].length) };
+}
+
+/**
  * A message's first line of text as one line of plain words, for a folded message's preview:
  * Markdown markers, link targets, and MDX tags dropped. Empty when the message has no text.
  */

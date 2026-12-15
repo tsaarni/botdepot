@@ -604,9 +604,7 @@ export function App() {
                     sessionId={active.id}
                     items={active.items}
                     guests={active.guests}
-                    selfName={active.name}
                     userName={userName}
-                    selfAgent={active.agentName}
                     inTeam={Boolean(active.guests?.length || active.hosts?.length)}
                     isBusy={isBusy}
                     onRewind={handleRewind}
