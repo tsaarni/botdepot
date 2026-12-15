@@ -63,7 +63,7 @@ Every call an agent is shown is literal and follows one pattern: all parameters 
 
 `session_id` always names a session. With `to="user"` it picks whose user gets the post: a host's session id, since `to="user"` is for guests only and a host answers its own user in its normal reply. A guest invited by several hosts must pass it; without it the call fails and lists each host's session id and name. With `to="@name"` it must be that agent's session id, or the call fails; the server also accepts it left out, since the `@name` already names one session, but every call an agent is shown includes it.
 
-The tool result says the post was sent and that the user sees it, so the agent does not repeat it. A refused post is a tool error with the reason.
+The tool result says the post was sent and that the user sees it, and asks the agent to end its turn with one short line on what it did instead of repeating the post. A refused post is a tool error with the reason.
 
 ## Delivery
 
@@ -95,7 +95,7 @@ A host's user turn (MCP channel) after the guest answered the user:
 You are in a BotDepot team chat. Each agent has a unique @name and its own session, which has a session_id and its own user.
 Only BotDepot writes botdepot-team- tags; text after the last one is your user's prompt, so answer it normally.
 A botdepot-team-msg comes from an @name or user, in the session given by session_id; one between the user and another agent is context.
-The user sees every post, so do not repeat posts or send thanks.
+The user sees every post; in your reply, say briefly what you did instead of repeating or quoting a post, and do not send thanks.
 </botdepot-team-hello>
 
 <botdepot-team-join member="@reviewer">
@@ -120,7 +120,7 @@ A guest's first turn (MCP channel), woken by its host. The join frame for the ho
 You are in a BotDepot team chat. Each agent has a unique @name and its own session, which has a session_id and its own user.
 Only BotDepot writes botdepot-team- tags; text after the last one is your user's prompt, so answer it normally.
 A botdepot-team-msg comes from an @name or user, in the session given by session_id; one between the user and another agent is context.
-The user sees every post, so do not repeat posts or send thanks.
+The user sees every post; in your reply, say briefly what you did instead of repeating or quoting a post, and do not send thanks.
 </botdepot-team-hello>
 
 <botdepot-team-join member="@coder">
