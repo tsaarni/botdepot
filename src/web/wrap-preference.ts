@@ -1,11 +1,11 @@
 /**
- * Whether long lines wrap in code blocks and excerpts. Prose languages start wrapped and code
+ * Whether long lines wrap in code blocks, excerpts, and the file viewer's source. Prose languages start wrapped and code
  * does not; the reader's last choice for each of the two kinds is kept in this browser and
  * applies to every block of that kind.
  */
 import { browserPreferences, createStoredValue, isObject, useStoredValue } from "./stored-value.ts";
 
-/** Prose languages whose code blocks and excerpts wrap long lines until the reader turns wrapping off. */
+/** Prose languages whose views wrap long lines until the reader turns wrapping off. */
 const WRAPPED_LANGUAGES = new Set(["markdown", "mdx", "text"]);
 
 type WrapKind = "prose" | "code";

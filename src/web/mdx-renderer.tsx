@@ -1162,6 +1162,7 @@ const styles = stylex.create({
   },
   codeCardBody: {
     backgroundColor: theme.canvas,
+    overflowX: "auto",
   },
   tableWrap: {
     overflowX: "auto",

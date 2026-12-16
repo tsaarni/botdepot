@@ -52,6 +52,7 @@ import {
   when,
 } from "../style/theme.stylex.ts";
 import { useCopy } from "../use-copy.ts";
+import { useWrap } from "../wrap-preference.ts";
 import { QuotePill } from "./quote-pill.tsx";
 
 const VIEW_MODES = [
@@ -125,15 +126,16 @@ export const FileDrawer = memo(function FileDrawer({
   const draggingRef = useRef(false);
   const [selection, setSelection] = useState<CodeRange | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  /** Where the reader last released the pointer in the body, in px from its left edge. */
+  /** Where the reader last released the pointer, in px from the left edge of the scrolled content. */
   const [releaseX, setReleaseX] = useState<number | null>(null);
-  const [pillTop, setPillTop] = useState<number | null>(null);
+  const [pill, setPill] = useState<{ top: number; left: number } | null>(null);
   // A new place clears the selection and picks the mode; a reload of the same place keeps them.
   const place = `${file}#${target.startLine ?? ""}`;
   const [shownPlace, setShownPlace] = useState(place);
   if (shownPlace !== place) {
     setShownPlace(place);
     setSelection(null);
+    setReleaseX(null);
     setMode(target.startLine !== undefined ? "source" : "preview");
   }
 
@@ -170,6 +172,7 @@ export const FileDrawer = memo(function FileDrawer({
       ? view.lines
       : undefined;
   const canQuote = Boolean(onQuote && sourceLines);
+  const [wrap, toggleWrap] = useWrap(view ? sourceLanguage(view) : undefined);
 
   const hovered = useSyncExternalStore(hoveredCodeLink.subscribe, hoveredCodeLink.get);
   const walkthrough = useSyncExternalStore(activeWalkthrough.subscribe, activeWalkthrough.get);
@@ -218,11 +221,7 @@ export const FileDrawer = memo(function FileDrawer({
   const snapTextSelection = (ev: React.PointerEvent) => {
     if (!canQuote || (ev.target instanceof Element && ev.target.closest(".quote-pill"))) return;
     const body = bodyRef.current;
-    if (body) {
-      const box = body.getBoundingClientRect();
-      const half = PILL_HALF_WIDTH;
-      setReleaseX(Math.min(Math.max(ev.clientX - box.left, half), box.width - half));
-    }
+    if (body) setReleaseX(ev.clientX - body.getBoundingClientRect().left + body.scrollLeft);
     if (ev.target instanceof Element && ev.target.closest("[data-line-gutter]")) return;
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
@@ -238,11 +237,13 @@ export const FileDrawer = memo(function FileDrawer({
   };
 
   // Measure where the Quote pill goes: above the first selected line, or below the last one
-  // when the selection starts at the top of the file.
+  // when the selection starts at the top of the file, and within the visible width. Wrapping and
+  // the pane's width move the lines, so they measure again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: wrap, width, and expanded change the layout measured here
   useLayoutEffect(() => {
     const body = bodyRef.current;
     if (!selection || !body) {
-      setPillTop(null);
+      setPill(null);
       return;
     }
     const rowTop = (line: number) => {
@@ -250,19 +251,26 @@ export const FileDrawer = memo(function FileDrawer({
       if (!row) return null;
       return row.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
     };
+    const firstRow = body.querySelector<HTMLElement>(`[data-line="${selection.startLine}"]`);
     const first = rowTop(selection.startLine);
-    if (first === null) {
-      setPillTop(null);
+    if (!firstRow || first === null) {
+      setPill(null);
       return;
     }
+    // The pill sits in the scrolled content: keep it in the visible part, and within the lines,
+    // which are all as wide as the longest, so it never widens what scrolls after a wrap.
+    const min = body.scrollLeft + PILL_HALF_WIDTH;
+    const max =
+      Math.min(body.scrollLeft + body.clientWidth, firstRow.offsetWidth) - PILL_HALF_WIDTH;
+    const left = Math.min(Math.max(releaseX ?? PILL_DEFAULT_X, min), max);
     if (first >= PILL_HEIGHT + PILL_GAP) {
-      setPillTop(first - PILL_HEIGHT - PILL_GAP);
+      setPill({ top: first - PILL_HEIGHT - PILL_GAP, left });
       return;
     }
     const lastRow = body.querySelector<HTMLElement>(`[data-line="${selection.endLine}"]`);
     const last = rowTop(selection.endLine) ?? first;
-    setPillTop(last + (lastRow?.offsetHeight ?? 0) + PILL_GAP);
-  }, [selection]);
+    setPill({ top: last + (lastRow?.offsetHeight ?? 0) + PILL_GAP, left });
+  }, [selection, releaseX, wrap, width, expanded]);
 
   // Q quotes the selected lines unless the reader is typing. It listens in the capture phase so
   // the Dock's type-to-focus does not take the key into the prompt first.
@@ -423,6 +431,21 @@ export const FileDrawer = memo(function FileDrawer({
         </div>
 
         <div {...stylex.props(styles.actions)}>
+          {sourceLines && (
+            <Button
+              variant="icon"
+              size="small"
+              onClick={toggleWrap}
+              title={wrap ? "Unwrap lines" : "Wrap lines"}
+              aria-label={wrap ? "Unwrap lines" : "Wrap lines"}
+              aria-pressed={wrap}
+            >
+              <span {...stylex.props(styles.toggleIcon, wrap && styles.toggleIconOn)}>
+                <AppIcon name="wrap" size={14} />
+              </span>
+            </Button>
+          )}
+
           {(view?.kind === "markdown" || view?.kind === "html" || view?.kind === "patch") && (
             <Segmented
               label="View as"
@@ -498,13 +521,14 @@ export const FileDrawer = memo(function FileDrawer({
               hoverRange={viewIsCurrent ? hoverRange : null}
               onOpenMark={openMark}
               fadeInactive={showsStep}
+              wrap={wrap}
             />
           </FileViewerContext>
         )}
-        {canQuote && selection && pillTop !== null && (
+        {canQuote && selection && pill && (
           <QuotePill
-            top={pillTop}
-            left={releaseX ?? PILL_DEFAULT_X}
+            top={pill.top}
+            left={pill.left}
             title={`Quote ${selectionLabel(selection)} into the prompt (Q)`}
             onQuote={quoteSelection}
           />
@@ -608,11 +632,19 @@ const styles = stylex.create({
     position: "relative",
     flex: 1,
     minHeight: 0,
+    overflowX: "auto",
     overflowY: "auto",
     overscrollBehavior: "contain",
     scrollbarWidth: "thin",
     display: "flex",
     flexDirection: "column",
+  },
+  toggleIcon: {
+    display: "inline-flex",
+  },
+  // A pressed toggle keeps the text color, as a pressed IconAction does.
+  toggleIconOn: {
+    color: theme.text,
   },
   status: {
     padding: space.lg,
@@ -624,3 +656,19 @@ const styles = stylex.create({
     width: "auto",
   },
 });
+
+/** The language whose wrap preference a source view follows: a code file's own, else its kind's. */
+function sourceLanguage(view: FileViewResponse): string | undefined {
+  switch (view.kind) {
+    case "code":
+      return view.language;
+    case "markdown":
+      return "markdown";
+    case "html":
+      return "html";
+    case "patch":
+      return "diff";
+    default:
+      return undefined;
+  }
+}

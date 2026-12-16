@@ -1,6 +1,7 @@
 /**
  * Dual-theme Shiki text/source viewer with optional line numbers, highlights, line selection, and
- * chunked `content-visibility`.
+ * chunked `content-visibility`. It does not scroll: unwrapped, it is as wide as its longest line, so
+ * the container scrolls it both ways and shows the horizontal scrollbar at its own bottom edge.
  */
 import * as stylex from "@stylexjs/stylex";
 import {
@@ -62,7 +63,7 @@ export interface SourceViewProps {
    */
   place?: CodeRange | null;
   showLineNumbers?: boolean;
-  /** Wrap long lines at the view's edge instead of scrolling sideways. */
+  /** Wrap long lines at the view's edge; otherwise the container must scroll sideways. */
   wrap?: boolean;
   /** Lines or characters the reader selected, shown with a selection tint. */
   selection?: CodeRange | null;
@@ -190,7 +191,7 @@ export const SourceView = memo(function SourceView({
   }, [marks]);
 
   return (
-    <div ref={rootRef} {...stylex.props(styles.root)}>
+    <div ref={rootRef} {...stylex.props(styles.root, !wrap && styles.rootUnwrapped)}>
       {chunks.map((chunk) => {
         const chunkKey = chunk[0]?.lineNumber ?? 0;
         const useContentVis = lines.length > CHUNK_SIZE * 2;
@@ -354,8 +355,12 @@ const styles = stylex.create({
     fontFamily: theme.mono,
     fontSize: fontSize.xs,
     lineHeight: lineHeight.normal,
-    overflowX: "auto",
     paddingBlock: space.xs,
+  },
+  // Every row as wide as the longest, so row tints reach the end of a scrolled line.
+  rootUnwrapped: {
+    width: "max-content",
+    minWidth: "100%",
   },
   chunk: {
     display: "flex",
@@ -363,7 +368,9 @@ const styles = stylex.create({
   },
   chunkVirtualized: {
     contentVisibility: "auto",
-    containIntrinsicSize: "auto 1000px",
+    // A skipped chunk adds no width until it has been drawn, then the width it had.
+    containIntrinsicWidth: "auto 0px",
+    containIntrinsicHeight: "auto 1000px",
   },
   row: {
     display: "flex",

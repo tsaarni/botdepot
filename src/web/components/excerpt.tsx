@@ -137,6 +137,7 @@ const styles = stylex.create({
   body: {
     backgroundColor: theme.canvas,
     maxHeight: sizes.codeHeight,
+    overflowX: "auto",
     overflowY: "auto",
   },
   caption: {
