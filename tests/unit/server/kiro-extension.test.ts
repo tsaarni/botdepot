@@ -8,6 +8,7 @@ import type * as acp from "@agentclientprotocol/sdk/unstable";
 import type { ExtensionConnection } from "../../../src/server/agent-extension.ts";
 import {
   kiroExtension,
+  kiroQuotaPools,
   SteerNoteFilter,
   type SteerNoteOutput,
 } from "../../../src/server/kiro-extension.ts";
@@ -31,6 +32,61 @@ function open(
 function info(kiro: Record<string, unknown>): acp.SessionUpdate {
   return { sessionUpdate: "session_info_update", _meta: { kiro } } as acp.SessionUpdate;
 }
+
+describe("kiroQuotaPools", () => {
+  // The `_kiro/account/getUsage` answer shape recorded on 2026-12-16 (kiro-cli 3.10.3).
+  const answer = {
+    success: true,
+    data: {
+      planName: "KIRO PRO",
+      billingCycleReset: "2027-01-01",
+      usageBreakdowns: [
+        { resourceType: "CREDIT", displayName: "Credits", used: 250, limit: 1000, hasLimit: true },
+      ],
+      bonusCredits: [],
+    },
+  };
+
+  it("maps the plan's credits to a meter with a percent, amounts, and reset date", () => {
+    assert.deepEqual(kiroQuotaPools(answer), [
+      {
+        id: "plan",
+        label: "KIRO PRO",
+        meters: [
+          {
+            id: "credit",
+            label: "Credits",
+            usedPercent: 25,
+            used: 250,
+            limit: 1000,
+            unit: "credits",
+            resetsAt: "2027-01-01",
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("marks a used-up allowance and leaves out the limit of one without a limit", () => {
+    const [full, unlimited] =
+      kiroQuotaPools({
+        data: {
+          usageBreakdowns: [
+            { resourceType: "CREDIT", displayName: "Credits", used: 1000, limit: 1000 },
+            { resourceType: "BONUS", displayName: "Bonus", used: 5, limit: 0, hasLimit: false },
+          ],
+        },
+      })[0]?.meters ?? [];
+    assert.equal(full?.status, "exceeded");
+    assert.equal(unlimited?.limit, undefined);
+    assert.equal(unlimited?.usedPercent, undefined);
+  });
+
+  it("reports no pools for an answer without breakdowns", () => {
+    assert.deepEqual(kiroQuotaPools({ success: true, data: {} }), []);
+    assert.deepEqual(kiroQuotaPools(undefined), []);
+  });
+});
 
 describe("kiroExtension", () => {
   it("announces a rewind point at the last message before each prompt after the first", () => {

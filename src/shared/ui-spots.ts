@@ -23,7 +23,7 @@ export const UI_SPOTS = {
   "attention-pill": { label: "Attention pill", fallback: "sessions-toggle" },
   "team-chat": { label: "Team chat pill", fallback: "top-bar" },
   "cost-chip": { label: "Cost indicator", fallback: "top-bar" },
-  "context-gauge": { label: "Context window gauge", fallback: "top-bar" },
+  "context-gauge": { label: "Context window and usage", fallback: "top-bar" },
   "steps-toggle": { label: "Tool steps toggle" },
   "session-action": { label: "More menu" },
   "export-markdown": { label: "Export Markdown", fallback: "session-action", opensMenu: true },

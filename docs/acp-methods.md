@@ -2,7 +2,7 @@
 
 Which standard ACP methods each agent implements, for protocol version 1 (v1, what BotDepot speaks) and version 2 (v2). Extension methods (`_`-prefixed) are in each `acp-capabilities-<agent>.md`.
 
-- Method lists: `@agentclientprotocol/sdk` 2.15.0, `dist/v<n>/schema/index.js` (stable) and `dist/v<n>/unstable/schema/index.js` (unstable: not in the spec yet). Each protocol version has its own stable and unstable list. BotDepot pins 2.12.0, which lacks `quota/*`.
+- Method lists: `@agentclientprotocol/sdk` 2.15.0, `dist/v<n>/schema/index.js` (stable) and `dist/v<n>/unstable/schema/index.js` (unstable: not in the spec yet). Each protocol version has its own stable and unstable list.
 - Probed 2026-12-16 with `pnpm acp-probe` (see [How to probe](#how-to-probe)), no model use: Claude Code (`@agentclientprotocol/claude-agent-acp` 0.118.1), Copilot (`copilot --acp` 1.0.128), agy (Antigravity ACP Server 1.5.31), Pi (`@openma/pi-acp` 0.1.9, Pi 1.9.0), Kiro (`kiro-cli acp --agent-engine v3` 3.11.0, over ssh).
 
 | Mark | Meaning |

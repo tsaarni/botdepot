@@ -79,6 +79,46 @@ export interface UsageInfo {
   cost?: { amount: number; unit: string };
 }
 
+/** One limit of an account quota, such as a weekly window or a monthly credit allowance. */
+export interface QuotaMeter {
+  id: string;
+  label: string;
+  /** Share used, from 0 to 100. */
+  usedPercent?: number;
+  /** Amount used and the limit, in `unit`, when the agent counts them (Kiro credits). */
+  used?: number;
+  limit?: number;
+  unit?: string;
+  /** When the limit next resets: an RFC 3339 time, or a `YYYY-MM-DD` date. */
+  resetsAt?: string;
+  status?: "ok" | "warning" | "exceeded";
+}
+
+/** An allowance usage counts against, such as a plan or one model's weekly limit. */
+export interface QuotaPool {
+  id: string;
+  label: string;
+  /** Why the pool is unavailable, or another short note. */
+  description?: string;
+  /** A page where the user can see or manage the pool. */
+  url?: string;
+  state?: "available" | "exhausted" | "unavailable";
+  meters: QuotaMeter[];
+}
+
+/**
+ * The account's usage limits as the agent last reported them. Account-wide and time-sensitive, so
+ * the server never saves it with the session.
+ */
+export interface QuotaInfo {
+  /** Empty when the agent reported no limits. */
+  pools: QuotaPool[];
+  /** When the server got `pools`, in epoch ms; 0 before the first answer. */
+  updatedAt: number;
+  /** Why the last read failed; `pools` keeps the last good answer. */
+  error?: string;
+}
+
 export interface PermissionOption {
   optionId: string;
   name: string;
@@ -476,6 +516,8 @@ export interface AgentFeatures {
   canFork: boolean;
   /** The agent can summarize the conversation via `/compact` (agent extension). */
   canCompact: boolean;
+  /** The agent reports the account's usage limits (ACP `quota/status` or agent extension). */
+  canReadQuota: boolean;
   /** MIME types accepted as prompt attachments (ACP `promptCapabilities.image` / `audio`). */
   acceptedAttachmentTypes: string[];
 }
@@ -543,6 +585,8 @@ export interface SessionLiveState {
   configDefaults: Record<string, string>;
   availableCommands: AvailableCommand[];
   usage?: UsageInfo;
+  /** Present once the agent pushed the account's limits or answered `quota.refresh`. */
+  quota?: QuotaInfo;
   queuedPrompts: QueuedPrompt[];
   permissionRequests: PermissionRequest[];
   elicitationRequests: ElicitationRequest[];
@@ -652,6 +696,8 @@ export type UiToServerMessage =
       references?: PromptReference[];
     }
   | { type: "config.set"; sessionId: string; configId: string; value: string }
+  /** Ask the agent for the account's usage limits; answered with a `quota` patch. */
+  | { type: "quota.refresh"; sessionId: string }
   /** Pin (`value`) or unpin (`null`) a default config value for this session's agent. */
   | { type: "config.default"; sessionId: string; configId: string; value: string | null }
   | {

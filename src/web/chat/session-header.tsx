@@ -2,10 +2,11 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { type KeyboardEvent, memo, type Ref, useLayoutEffect, useRef, useState } from "react";
-import type { SessionData, TeamMember, UsageInfo } from "../../protocol/ws-ui.ts";
+import type { QuotaInfo, SessionData, TeamMember, UsageInfo } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { looks } from "../controls/looks.ts";
+import { Popover } from "../controls/popover.tsx";
 import { costLabel } from "../cost-label.ts";
 import { IS_APPLE } from "../mod-key.ts";
 import { focus } from "../style/focus.ts";
@@ -29,6 +30,7 @@ import { PresenceDot } from "./presence-dot.tsx";
 import { SessionMenu, type SessionMenuHandle } from "./session-menu.tsx";
 import { formatStatus } from "./status-label.ts";
 import { StepsButton } from "./steps-button.tsx";
+import { UsagePane } from "./usage-pane.tsx";
 
 const DRAWER_SHORTCUT = IS_APPLE ? "⌘⇧E" : "Ctrl+Shift+E";
 
@@ -59,6 +61,8 @@ export interface SessionHeaderProps {
         | "cwd"
         | "displayCwd"
         | "usage"
+        | "quota"
+        | "features"
         | "guests"
         | "hosts"
         | "name"
@@ -69,6 +73,8 @@ export interface SessionHeaderProps {
   menuRef?: Ref<SessionMenuHandle>;
   /** Name the open session. */
   onRename: (title: string) => void;
+  /** Ask the agent for the account's limits, when the usage popover opens. */
+  onRefreshQuota: () => void;
   /** End the open session's live agent while keeping the transcript. */
   onTerminate?: () => void;
   /** Delete the open stopped session. */
@@ -182,10 +188,14 @@ export const SessionHeader = memo(function SessionHeader({
   session,
   menuRef,
   onRename,
+  onRefreshQuota,
   onTerminate,
   onDelete,
 }: SessionHeaderProps) {
   const live = Boolean(session && session.status !== "ended" && session.status !== "error");
+  // `features` outlives the agent; only a connected one can answer a quota read.
+  const readsQuota =
+    live && session?.status !== "disconnected" && session?.features?.canReadQuota === true;
   const { firstWaitingId } = attention;
   const dotTone =
     !drawerOpen && attention.waitingCount > 0
@@ -302,7 +312,15 @@ export const SessionHeader = memo(function SessionHeader({
           </button>
         )}
         {session?.usage?.cost && <CostChip cost={session.usage.cost} />}
-        {session?.usage?.context && <ContextGauge usage={session.usage} />}
+        {session && (session.usage?.context || readsQuota || session.quota) && (
+          <ContextGauge
+            key={session.id}
+            usage={session.usage}
+            quota={session.quota}
+            readsQuota={readsQuota}
+            onRefreshQuota={onRefreshQuota}
+          />
+        )}
         {session && <StepsButton />}
         <SessionMenu
           key={session?.id ?? "global"}
@@ -389,30 +407,81 @@ function CostChip({ cost }: { cost: NonNullable<UsageInfo["cost"]> }) {
   );
 }
 
-/** The context window as a small meter; token counts, when known, are in its tooltip. */
-function ContextGauge({ usage }: { usage: UsageInfo }) {
-  const share = Math.max(0, Math.min(1, usage.context?.share ?? 0));
+/**
+ * The context window as a small meter, or only its icon before the agent reports it. A click opens
+ * the usage popover and, with `readsQuota`, asks the connected agent for the account's limits.
+ */
+function ContextGauge({
+  usage,
+  quota,
+  readsQuota,
+  onRefreshQuota,
+}: {
+  usage?: UsageInfo;
+  quota?: QuotaInfo;
+  readsQuota: boolean;
+  onRefreshQuota: () => void;
+}) {
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const context = usage?.context;
+  const share = Math.max(0, Math.min(1, context?.share ?? 0));
   const percent = Math.round(share * 100);
   const high = share >= CONTEXT_WARNING;
-  const used = usage.context?.used;
-  const size = usage.context?.size;
-  const tokens =
-    used !== undefined && size !== undefined
-      ? `${Math.round(used / 1000)}k of ${Math.round(size / 1000)}k tokens (${percent}%)`
-      : `${percent}% used`;
-  const label = `Context window: ${tokens}`;
+  const label = context ? `Context window: ${percent}% used` : "Usage";
+  const toggle = (ev: React.MouseEvent<HTMLButtonElement>) => {
+    if (anchor) {
+      setAnchor(null);
+      return;
+    }
+    setAnchor(ev.currentTarget);
+    if (readsQuota) onRefreshQuota();
+  };
   return (
-    <span
-      data-ui-spot="context-gauge"
-      title={label}
-      {...styled("context-gauge", styles.gauge, high && styles.gaugeHigh)}
-    >
-      <AppIcon name="gauge" />
-      <span aria-hidden="true" {...stylex.props(styles.gaugeTrack)}>
-        <span {...stylex.props(styles.gaugeFill(`${percent}%`), high && styles.gaugeFillHigh)} />
-      </span>
-      <span {...stylex.props(styles.gaugeText)}>{percent}%</span>
-    </span>
+    <>
+      <button
+        type="button"
+        data-ui-spot="context-gauge"
+        title={
+          readsQuota
+            ? `${label}. Click for usage and account limits`
+            : `${label}. Click for details`
+        }
+        aria-label={label}
+        aria-haspopup="dialog"
+        aria-expanded={anchor !== null}
+        onClick={toggle}
+        {...styled(
+          "context-gauge",
+          styles.gauge,
+          styles.gaugeButton,
+          high && styles.gaugeHigh,
+          focus.ring,
+        )}
+      >
+        <AppIcon name="gauge" />
+        {context && (
+          <>
+            <span aria-hidden="true" {...stylex.props(styles.gaugeTrack)}>
+              <span
+                {...stylex.props(styles.gaugeFill(`${percent}%`), high && styles.gaugeFillHigh)}
+              />
+            </span>
+            <span {...stylex.props(styles.gaugeText)}>{percent}%</span>
+          </>
+        )}
+      </button>
+      {anchor && (
+        <Popover
+          anchor={anchor}
+          onClose={() => setAnchor(null)}
+          ariaLabel="Usage"
+          className="usage-popover"
+          width={296}
+        >
+          <UsagePane usage={usage} quota={quota} showLimits={readsQuota || quota !== undefined} />
+        </Popover>
+      )}
+    </>
   );
 }
 
@@ -681,6 +750,15 @@ const styles = stylex.create({
   },
   gaugeHigh: {
     color: theme.warning,
+  },
+  gaugeButton: {
+    borderWidth: 0,
+    paddingBlock: 0,
+    cursor: "pointer",
+    fontFamily: "inherit",
+    color: { default: theme.textMuted, ":hover": theme.text },
+    transitionProperty: "background-color, color",
+    transitionDuration: duration.fast,
   },
   gaugeTrack: {
     display: "block",

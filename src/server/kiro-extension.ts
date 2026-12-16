@@ -1,9 +1,9 @@
 /**
  * The Kiro CLI (V3 engine) extension: Approve for me, rewind by message id, context and credit
- * usage, remembered permission scopes, compaction, steer notes, and hiding sub-agent text. See
+ * usage, account limits, remembered permission scopes, compaction, steer notes, and hiding sub-agent text. See
  * `docs/acp-capabilities-kiro.md`.
  */
-import type { PermissionScope, ToolCallState } from "../protocol/ws-ui.ts";
+import type { PermissionScope, QuotaMeter, QuotaPool, ToolCallState } from "../protocol/ws-ui.ts";
 import type { AgentEvent } from "./agent-adapter.ts";
 import {
   type AgentExtension,
@@ -12,6 +12,43 @@ import {
   record,
   type ToolCallUpdateFields,
 } from "./agent-extension.ts";
+
+/**
+ * The account's limits from a `_kiro/account/getUsage` answer (§2): one pool for the plan, one
+ * meter per `usageBreakdowns` entry, resetting at `billingCycleReset` (`YYYY-MM-DD`). The percent is
+ * computed from `used` and `limit`: `percentage` is a whole percent (3 for 3.84%). Empty when the
+ * answer has no breakdowns.
+ */
+export function kiroQuotaPools(answer: unknown): QuotaPool[] {
+  const data = record(answer, "data");
+  const breakdowns = Array.isArray(data?.usageBreakdowns) ? data.usageBreakdowns : [];
+  const resetsAt = nonEmpty(data?.billingCycleReset);
+  const meters = breakdowns.flatMap((entry, i): QuotaMeter[] => {
+    const b = record(entry);
+    if (!b) return [];
+    const used = typeof b.used === "number" ? b.used : undefined;
+    const limit = typeof b.limit === "number" && b.hasLimit !== false ? b.limit : undefined;
+    const usedPercent =
+      used !== undefined && limit !== undefined && limit > 0
+        ? Math.round((used / limit) * 1000) / 10
+        : undefined;
+    const label = nonEmpty(b.displayName) ?? nonEmpty(b.resourceType) ?? "Usage";
+    return [
+      {
+        id: nonEmpty(b.resourceType)?.toLowerCase() ?? `usage-${i}`,
+        label,
+        ...(usedPercent !== undefined ? { usedPercent } : {}),
+        ...(used !== undefined ? { used } : {}),
+        ...(limit !== undefined ? { limit } : {}),
+        unit: label.toLowerCase(),
+        ...(resetsAt ? { resetsAt } : {}),
+        ...(usedPercent !== undefined && usedPercent >= 100 ? { status: "exceeded" as const } : {}),
+      },
+    ];
+  });
+  if (meters.length === 0) return [];
+  return [{ id: "plan", label: nonEmpty(data?.planName) ?? "Plan", meters }];
+}
 
 /** The places Kiro can remember an "always" answer that BotDepot offers. */
 const SCOPES: readonly PermissionScope[] = ["session", "workspace", "user"];
@@ -272,6 +309,15 @@ export const kiroExtension: AgentExtension = {
       hooks.forkParams = (point) =>
         point.cursorId ? { _meta: { kiro: { messageId: point.cursorId } } } : {};
     }
+    // §2: `getUsage` is handled but missing from the advertised `extensionMethods`.
+    hooks.quota = async (sessionId) => {
+      const res = await conn.request<{ success?: boolean; message?: string }>(
+        "_kiro/account/getUsage",
+        { sessionId },
+      );
+      if (res.success === false) throw new Error(res.message || "the agent could not read usage");
+      return kiroQuotaPools(res);
+    };
     if (methods.includes("_kiro/session/compact")) {
       hooks.compact = async (sessionId) => {
         const res = await conn.request<{ success?: boolean }>("_kiro/session/compact", {

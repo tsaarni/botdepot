@@ -1092,6 +1092,10 @@ export class Server {
           void session?.editPrompt(msg.itemId, msg.text, msg.attachments, msg.references);
           return;
         }
+        case "quota.refresh": {
+          void session?.refreshQuota();
+          return;
+        }
         case "config.set": {
           void session?.setConfigOption(msg.configId, msg.value);
           return;

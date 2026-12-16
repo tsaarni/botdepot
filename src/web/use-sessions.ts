@@ -348,6 +348,7 @@ export function useSessions(selectedSessionId: string | null) {
       cancelPrompt: () => sendTo({ type: "prompt.cancel" }),
       rewindPrompt: (itemId: string) => sendTo({ type: "prompt.rewind", itemId }),
       rename: (title: string) => sendTo({ type: "session.rename", title }),
+      refreshQuota: () => sendTo({ type: "quota.refresh" }),
       setConfig: (configId: string, value: string) =>
         sendTo({ type: "config.set", configId, value }),
       setConfigDefault: (configId: string, value: string | null) =>

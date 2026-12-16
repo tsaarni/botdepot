@@ -182,6 +182,7 @@ describe("connectAcpAgent with Kiro", () => {
       canRestore: true,
       canFork: true,
       canCompact: true,
+      canReadQuota: true,
       acceptedAttachmentTypes: [],
     });
 

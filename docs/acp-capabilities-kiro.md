@@ -26,7 +26,7 @@ What Kiro CLI's ACP server supports, for BotDepot as an ACP client. Launch: `bot
 | Client instructions | `_meta.kiro.steering` documents on `session/new` and `session/load`, not stored with the session (§3) |
 | `available_commands_update` | Prompts, skills, custom agents, workflows, `goal`; sent as `session/prompt` text |
 | Steering | Yes: `_session/steer`, or a second text-only `session/prompt` during a turn. Reported with `session_info_update` `_meta.kiro.kind` `steering_queued` / `steering_injected` / `steering_cleared` |
-| Usage | No `usage_update`; `session_info_update` kinds `context_usage` (percent) and `session_usage` (credits) |
+| Usage | No `usage_update`; `session_info_update` kinds `context_usage` (percent) and `session_usage` (credits). Account limits: `_kiro/account/getUsage` (pull only), which BotDepot reads for the usage popover |
 | Plans | No `plan` updates |
 | Modes | `vibe` (built-in default), `spec`, `quick-spec`, `bug-fix`, `plan`, `autonomous`, `default-v2`, custom agents; a new session starts in the user's `chat.defaultAgent` (§9) |
 | Permissions | `allow_once`, `allow_always`, `reject_once`, `reject_always`, plus `_meta.kiro.consent` scopes (session, workspace, user); Approve for me with the `approveForMeOption` opt-in and `KIRO_TRUST_CLASSIFIER_MODE=enforce`; `autopilot` only skips the file-change review (§9) |
@@ -125,6 +125,7 @@ Live (3.11.0, 2026-12-16, `pnpm acp-probe`; see [acp-methods.md](acp-methods.md)
 - Any method without a route, standard or made up (`session/set_title`, `session/status`, `quota/status`, `bogus/method`), fails with `-32603 Internal error`, `data.details: "[PersistenceClassification] Ext method \"<method>\" has no persistence classification. …"`, not `-32601`. `providers/list` and `session/resume` do return `-32601`. A client cannot tell a missing method from a failure by the code; it should use `initialize` capabilities.
 - `session/set_mode {modeId:"__probe__"}` returns `{}` and `session/set_config_option {configId:"__probe__"}` returns the full `configOptions`: unknown ids are not refused.
 - `initialize` advertises `sessionCapabilities {list, close, delete, fork}` and no `auth.logout`; auth methods `aws-builder-id`, `aws-iam-identity-center`.
+- `_kiro/account/getUsage {sessionId}` (no model use) -> `{success, message: "Plan: KIRO CREDIT POOLING | 1 usage breakdowns", data: {planName, billingCycleReset: "2027-01-01", overagesEnabled, isEnterprise, usageBreakdowns: [{resourceType: "CREDIT", displayName: "Credits", used: 1918.51, limit: 50000, percentage: 3, currentOverages, overageRate, overageCharges, currency: "USD", hasLimit: true}], bonusCredits: [], addOnCredits: [], overageCapable}}`. `percentage` is a whole percent, rounded down (1918.51 of 50000 is 3.84%). Handled though missing from `extensionMethods`.
 
 - `authenticate` (@17752716): `{methodId}`. Obtains a token from the auth provider and validates `_meta.kiro` on kiro-web. Returns `{}`.
 - `session/delete` returns `{}`.
@@ -594,7 +595,7 @@ Tool calls (`kind`, title, `rawInput` keys; `?` = sometimes absent):
 
 ### Observed live (Kiro CLI 3.10.2, 2026-12-11) [L]
 
-Probed with `pnpm acp-probe` over `ssh precision 'bash -lc "kiro-cli acp --agent-engine v3"'`, model `claude-haiku-4.5`, `effortLevel: low`, no client `_meta` opt-ins.
+Probed with `pnpm acp-probe` over `ssh <host> 'bash -lc "kiro-cli acp --agent-engine v3"'`, model `claude-haiku-4.5`, `effortLevel: low`, no client `_meta` opt-ins.
 - `initialize` has no `agentInfo`. `sessionCapabilities` is `{close, delete, fork, list}`.
 - `session/new` config options: `mode` (`vibe`, `spec`, `quick-spec`, `bug-fix`, `plan`, `autonomous`, `semantic_reviewer`, `kiro-sandbox`, `kiro`, plus the user's agents), `model` (`auto`, `claude-opus-5.5` … `claude-haiku-4.5`), `effortLevel` (`low` … `max`), `memoryReflection`, `autopilot`, `sessionToolsMessaging`, `contentCollection`. No `approveForMe` without the opt-in.
 - The first prompt runs a "Fetching your cloud config" tool call (kind `other`) before any model output.

@@ -20,6 +20,7 @@ import type {
   PromptOrigin,
   PromptReference,
   QueuedPrompt,
+  QuotaInfo,
   ServerToUiMessage,
   SessionData,
   SessionInfo,
@@ -92,6 +93,9 @@ const ACTIVE_TURN_STATUSES: ReadonlySet<SessionStatus> = new Set([
 ]);
 /** How many of a launched agent's last stderr lines a failure notice shows. */
 const STDERR_NOTICE_LINES = 8;
+
+/** How long an account limits answer counts as fresh for `refreshQuota`. */
+const QUOTA_FRESH_MS = 30_000;
 
 /** `/clear`, run by BotDepot unless the agent advertises its own `clear` command. */
 const CLEAR_COMMAND: AvailableCommand = {
@@ -208,6 +212,9 @@ export class Session {
   private availableCommands: AvailableCommand[] = [];
   private usage?: UsageInfo;
   private usageDirty = false;
+  /** The account's limits; never logged, as they are account-wide and soon stale. */
+  private quota?: QuotaInfo;
+  private quotaReading = false;
   private adapter?: AgentAdapter;
   private transport?: AgentTransport;
   private hostClient?: HostRpcClient;
@@ -483,6 +490,7 @@ export class Session {
       configDefaults: this.configDefaults(),
       availableCommands: this.listCommands(),
       usage: this.usage,
+      ...(this.quota ? { quota: this.quota } : {}),
       queuedPrompts: this.queuedPrompts,
       permissionRequests: this.listPermissionRequests(),
       elicitationRequests: this.listElicitationRequests(),
@@ -1592,6 +1600,40 @@ export class Session {
     await this.adapter.cancel();
   }
 
+  /**
+   * Ask the agent for the account's limits and send them as a `quota` patch; a failure keeps the
+   * last answer and adds `error`. Skipped while a read runs or a non-empty answer is under
+   * `QUOTA_FRESH_MS` old, so reopening the popover does not poll the agent.
+   */
+  async refreshQuota(): Promise<void> {
+    const adapter = this.adapter;
+    if (!adapter?.features.canReadQuota || this.quotaReading) return;
+    // An empty answer, such as one pushed before the agent's session was live, is read again.
+    const fresh =
+      this.quota &&
+      !this.quota.error &&
+      this.quota.pools.length > 0 &&
+      Date.now() - this.quota.updatedAt < QUOTA_FRESH_MS;
+    if (fresh) return;
+    this.quotaReading = true;
+    try {
+      this.setQuota({ pools: await adapter.readQuota(), updatedAt: Date.now() });
+    } catch (err) {
+      this.setQuota({
+        pools: this.quota?.pools ?? [],
+        updatedAt: this.quota?.updatedAt ?? 0,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      this.quotaReading = false;
+    }
+  }
+
+  private setQuota(quota: QuotaInfo): void {
+    this.quota = quota;
+    this.emitPatch({ quota });
+  }
+
   /** Set a config option the user picked for this session. */
   async setConfigOption(configId: string, value: string): Promise<void> {
     const adapter = this.adapter;
@@ -1988,6 +2030,10 @@ export class Session {
           this.logRecord({ type: "session_info", title: this.title, ts: Date.now() });
           this.emitInfo();
         }
+        return;
+      }
+      case "quota": {
+        this.setQuota({ pools: event.pools, updatedAt: Date.now() });
         return;
       }
       case "usage": {

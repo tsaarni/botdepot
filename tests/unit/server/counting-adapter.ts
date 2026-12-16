@@ -21,6 +21,7 @@ export function countingAdapter(steer?: SteerOutcome | "refuse", { canCompact = 
       canRestore: false,
       canFork: true,
       canCompact,
+      canReadQuota: false,
       acceptedAttachmentTypes: [],
     },
     initialConfigOptions: [],
@@ -44,6 +45,7 @@ export function countingAdapter(steer?: SteerOutcome | "refuse", { canCompact = 
     compact: async () => {
       calls.compactions++;
     },
+    readQuota: async () => [],
     cancel: async () => {},
     setConfigOption: async () => {},
     close: () => {},

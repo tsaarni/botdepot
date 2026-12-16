@@ -5,7 +5,7 @@
  * `docs/acp-capabilities-<agent>.md`.
  */
 import type * as acp from "@agentclientprotocol/sdk/unstable";
-import type { ConfigOption, ToolCallState } from "../protocol/ws-ui.ts";
+import type { ConfigOption, QuotaPool, ToolCallState } from "../protocol/ws-ui.ts";
 import type {
   AgentEvent,
   AgentPermissionPrompt,
@@ -89,6 +89,11 @@ export interface AgentHooks {
   rewindPoint?(acpSessionId: string): RewindPoint | undefined;
   /** Summarize the conversation to free context; present when the agent can. */
   compact?(acpSessionId: string): Promise<void>;
+  /**
+   * The account's usage limits, for an agent without ACP `quota/status`; present when the agent
+   * can report them. Throws when the agent cannot answer.
+   */
+  quota?(acpSessionId: string): Promise<QuotaPool[]>;
   /** Translate a `session/update` the extension understands; `undefined` leaves it to ACP. */
   sessionUpdate?(acpSessionId: string, update: acp.SessionUpdate): AgentEvent[] | undefined;
   /**

@@ -14,6 +14,8 @@ import type {
   PermissionScope,
   Plan,
   PlanEntry,
+  QuotaMeter,
+  QuotaPool,
   ToolCallContentItem,
   ToolCallLocation,
   ToolCallState,
@@ -47,6 +49,8 @@ export type AgentEvent =
   | { type: "session_info"; title: string }
   /** The parts of the usage that changed; the others keep their last value. With `addCost`, `usage.cost.amount` adds to the running session total. */
   | { type: "usage"; usage: UsageInfo; addCost?: true }
+  /** The agent pushed the account's usage limits (ACP `quota/status_update`). */
+  | { type: "quota"; pools: QuotaPool[] }
   /**
    * A point `session/fork` accepts, announced as a prompt is taken in, just before that prompt: an
    * ACP cursor anchored `before` it or, since ACP v1 does not echo the client's prompt, `after`
@@ -269,6 +273,11 @@ export interface AgentAdapter {
   steer(text: string, attachments?: ResolvedAttachment[], steerId?: string): Promise<SteerOutcome>;
   /** Summarize the conversation to free context. Call only when `features.canCompact`. */
   compact(): Promise<void>;
+  /**
+   * The account's usage limits. Call only when `features.canReadQuota`; throws when the agent
+   * cannot answer.
+   */
+  readQuota(): Promise<QuotaPool[]>;
   cancel(): Promise<void>;
   setConfigOption(configId: string, value: string): Promise<void>;
   close(): void;
@@ -460,6 +469,9 @@ export async function connectAcpAgent(
     })
     .onNotification(acp.methods.client.elicitation.complete, ({ params }) => {
       callbacks.onElicitationComplete(params.elicitationId);
+    })
+    .onNotification(acp.methods.client.quota.statusUpdate, ({ params }) => {
+      callbacks.onEvent({ type: "quota", pools: quotaPoolsFromAcp(params.pools) });
     });
 
   const conn = app.connect(stream);
@@ -503,6 +515,7 @@ export async function connectAcpAgent(
     ),
     canFork: Boolean(initRes.agentCapabilities?.sessionCapabilities?.fork),
     canCompact: hooks.compact !== undefined,
+    canReadQuota: Boolean(initRes.agentCapabilities?.quota) || hooks.quota !== undefined,
     acceptedAttachmentTypes: acceptedAttachmentTypesFrom(
       initRes.agentCapabilities?.promptCapabilities,
       hooks.textResourcesOnly === true,
@@ -608,6 +621,15 @@ export async function connectAcpAgent(
   };
   const { sessionId, setup, restore } = await startSession();
 
+  const readQuota = async (acpSessionId: string): Promise<QuotaPool[]> => {
+    if (initRes.agentCapabilities?.quota) {
+      const res = await conn.agent.request(acp.methods.agent.quota.status, {});
+      return quotaPoolsFromAcp(res.pools);
+    }
+    if (hooks.quota) return hooks.quota(acpSessionId);
+    throw new Error("the agent does not report usage limits");
+  };
+
   return new AcpV1Adapter({
     transport,
     conn,
@@ -623,6 +645,7 @@ export async function connectAcpAgent(
     restore,
     openSession,
     forkSession,
+    readQuota,
     hooks,
     canClose: Boolean(initRes.agentCapabilities?.sessionCapabilities?.close),
     retiredSessionIds,
@@ -648,6 +671,7 @@ interface AcpV1AdapterInit {
   restore?: RestoreOutcome;
   openSession: () => Promise<acp.NewSessionResponse>;
   forkSession: (point: ForkPoint) => Promise<SessionSetupResponse & { sessionId: string }>;
+  readQuota: (acpSessionId: string) => Promise<QuotaPool[]>;
   /** The extension's hooks: compaction and config option fixes. */
   hooks: AgentHooks;
   canClose: boolean;
@@ -823,6 +847,10 @@ class AcpV1Adapter implements AgentAdapter {
   async compact(): Promise<void> {
     if (!this.init.hooks.compact) throw new Error("the agent does not support compaction");
     await this.init.hooks.compact(this.currentAcpSessionId);
+  }
+
+  readQuota(): Promise<QuotaPool[]> {
+    return this.init.readQuota(this.currentAcpSessionId);
   }
 
   async cancel(): Promise<void> {
@@ -1362,6 +1390,37 @@ function normalizeElicitationRequest(
  * with the instructions prepended (Copilot titles a session with its first prompt). Whitespace
  * runs and a trailing `...` or `…` are ignored; an empty title never matches.
  */
+const QUOTA_POOL_STATES = new Set<string>(["available", "exhausted", "unavailable"]);
+const QUOTA_METER_STATUSES = new Set<string>(["ok", "warning", "exceeded"]);
+
+/** ACP quota pools as BotDepot's; unknown states and statuses are left out. */
+export function quotaPoolsFromAcp(pools: acp.QuotaPool[]): QuotaPool[] {
+  return pools.map((p) => ({
+    id: p.poolId,
+    label: p.label || p.poolId,
+    ...(p.description ? { description: p.description } : {}),
+    // The browser renders it as a link: only web pages.
+    ...(p.url && /^https?:\/\//i.test(p.url) ? { url: p.url } : {}),
+    ...(p.state && QUOTA_POOL_STATES.has(p.state)
+      ? { state: p.state as NonNullable<QuotaPool["state"]> }
+      : {}),
+    meters: p.meters.map(
+      (m): QuotaMeter => ({
+        id: m.meterId,
+        label: m.label || m.meterId,
+        ...(typeof m.usedPercent === "number" ? { usedPercent: m.usedPercent } : {}),
+        ...(typeof m.used === "number" ? { used: m.used } : {}),
+        ...(typeof m.limit === "number" ? { limit: m.limit } : {}),
+        ...(m.unit ? { unit: m.unit } : {}),
+        ...(m.resetsAt ? { resetsAt: m.resetsAt } : {}),
+        ...(m.status && QUOTA_METER_STATUSES.has(m.status)
+          ? { status: m.status as NonNullable<QuotaMeter["status"]> }
+          : {}),
+      }),
+    ),
+  }));
+}
+
 export function isPromptEchoTitle(title: string, sentPrompt: string): boolean {
   const normalize = (s: string) => s.replace(/\s+/g, " ").trim();
   const prefix = normalize(title)

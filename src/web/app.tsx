@@ -454,6 +454,7 @@ export function App() {
             session={active}
             menuRef={menuRef}
             onRename={actions.rename}
+            onRefreshQuota={actions.refreshQuota}
             onTerminate={handleTerminate}
             onDelete={handleDeleteActive}
           />

@@ -197,7 +197,7 @@ BotDepot: the extension's `endsBackgroundTurn` reports a `usage_update` with `_c
 
 Probed 2026-12-16, package 0.118.1, no model use: `quota/status`, then the prompt `/usage`, then `quota/status` again.
 
-- `initialize` advertises `agentCapabilities.quota: {}`. The method and its types are in the unstable schema of `@agentclientprotocol/sdk` 2.15.0; BotDepot pins 2.12.0, which lacks them.
+- `initialize` advertises `agentCapabilities.quota: {}`. The method and its types are in the unstable schema of `@agentclientprotocol/sdk` 2.15.0; BotDepot uses it from 2.15.0 for the usage popover's account limits, reading on open and taking each push.
 - `quota/status {sessionId}` answered in about 300 ms. The adapter reads the SDK's experimental usage API (`usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET`, without the behaviors part) through a live session, so before the first session `pools` is empty. `quota-status.js` builds the snapshot from that read and from `rate_limit_event`s.
 - The answer on a subscription account:
   ```
