@@ -120,6 +120,12 @@ These are wired through the bundled SDK router @304700. KAS implements:
 
 Not implemented: `session/resume`, `session/set_model` (the bundled SDK has no set_model route at all), `logout`, `providers/*`, `nes/*`, `document/*`.
 
+Live (3.11.0, 2026-12-16, `pnpm acp-probe`; see [acp-methods.md](acp-methods.md)):
+
+- Any method without a route, standard or made up (`session/set_title`, `session/status`, `quota/status`, `bogus/method`), fails with `-32603 Internal error`, `data.details: "[PersistenceClassification] Ext method \"<method>\" has no persistence classification. …"`, not `-32601`. `providers/list` and `session/resume` do return `-32601`. A client cannot tell a missing method from a failure by the code; it should use `initialize` capabilities.
+- `session/set_mode {modeId:"__probe__"}` returns `{}` and `session/set_config_option {configId:"__probe__"}` returns the full `configOptions`: unknown ids are not refused.
+- `initialize` advertises `sessionCapabilities {list, close, delete, fork}` and no `auth.logout`; auth methods `aws-builder-id`, `aws-iam-identity-center`.
+
 - `authenticate` (@17752716): `{methodId}`. Obtains a token from the auth provider and validates `_meta.kiro` on kiro-web. Returns `{}`.
 - `session/delete` returns `{}`.
 - `session/close` (@17749738): stops subagents, cancels the turn, disposes the session. Returns `{}`.
@@ -145,7 +151,7 @@ Not implemented: `session/resume`, `session/set_model` (the bundled SDK has no s
   - steering: `_session/steer`, `_session/steer/clear`
   - `_kiro/configuration/contribute`, `_kiro/knowledge`, `_kiro/safety/getProperties`
   - `_kiro/sandbox/applyConfig {configId,value}`
-- Unknown methods throw `Error("Unknown ext method: …")`.
+- Unknown methods throw `Error("Unknown ext method: …")`. Live 3.11.0: the client sees `-32603` (see above).
 
 Brief shapes:
 - `_kiro/session/rename {sessionId,title,sessionSource?}` → `{success}`

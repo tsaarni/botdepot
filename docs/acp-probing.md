@@ -1,6 +1,6 @@
 # Probing ACP agents
 
-How to run an ACP agent directly and observe its behavior, to answer questions for the `acp-capabilities-<agent>.md` files. Record each finding there with the agent version, the date, and the file's marker for live observations.
+How to run an ACP agent directly and observe its behavior, to answer questions for the `acp-capabilities-<agent>.md` files and [acp-methods.md](acp-methods.md). Record each finding there with the agent version, the date, and the file's marker for live observations.
 
 ## The probe client
 
