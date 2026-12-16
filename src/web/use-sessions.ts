@@ -150,7 +150,7 @@ export function useSessions(selectedSessionId: string | null) {
             artifactStore.hydrate(
               msg.session.id,
               msg.session.artifacts ?? [],
-              msg.session.guestArtifacts,
+              msg.session.linkedArtifacts,
             );
             setNotFoundId(null);
             setSession(msg.session);

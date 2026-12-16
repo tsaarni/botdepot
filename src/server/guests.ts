@@ -193,7 +193,7 @@ export class Guests {
       live === "up"
         ? "is back."
         : `${status === "error" ? "failed" : "ended"}. Messages to it fail until you continue its session.`;
-    for (const linkedId of this.linkedIds(sessionId)) {
+    for (const linkedId of this.linkedIdsOf(sessionId)) {
       this.callbacks.pushNotice?.(
         linkedId,
         live === "down" ? "warning" : "info",
@@ -231,9 +231,11 @@ export class Guests {
       "info",
       `@${this.nameOf(hostId)} invited this session into its team chat as @${sessionName(guest.title)}.`,
     );
-    // The host shows the guest's earlier diagrams and files right away.
+    // Each side shows the other's earlier diagrams and files right away.
     if (this.callbacks.emitArtifact) {
       for (const art of guest.artifacts.values()) this.callbacks.emitArtifact(guest.id, art);
+      const host = this.callbacks.getSession(hostId);
+      for (const art of host?.artifacts.values() ?? []) this.callbacks.emitArtifact(hostId, art);
     }
     return { ok: true, guest };
   }
@@ -328,13 +330,13 @@ export class Guests {
 
   /** The names (without `@`) of the sessions linked to `sessionId`, its guests first. */
   memberNamesOf(sessionId: string): string[] {
-    return this.linkedIds(sessionId).map((id) => this.nameOf(id));
+    return this.linkedIdsOf(sessionId).map((id) => this.nameOf(id));
   }
 
   /** True when either session has invited the other. */
   canMessage(fromSessionId: string, targetSessionId: string): boolean {
     if (fromSessionId === targetSessionId) return false;
-    return this.linkedIds(fromSessionId).includes(targetSessionId);
+    return this.linkedIdsOf(fromSessionId).includes(targetSessionId);
   }
 
   /**
@@ -408,7 +410,7 @@ export class Guests {
 
     let dispatched = 0;
     for (const name of names) {
-      const targetId = this.linkedIds(fromSessionId).find((id) => this.nameOf(id) === name);
+      const targetId = this.linkedIdsOf(fromSessionId).find((id) => this.nameOf(id) === name);
       const target = targetId ? this.callbacks.getSession(targetId) : undefined;
       if (!targetId || !target) continue;
       if (livenessOf(target.status) !== "up") {
@@ -458,7 +460,7 @@ export class Guests {
   private sendToUser(caller: GuestSessionRef, message: string, requested?: string): ToolResult {
     // Any linked session's user, when named: a host's user prompts its guests, and in a guest
     // session the user prompts its host. Unnamed, the one host.
-    const linked = this.linkedIds(caller.id);
+    const linked = this.linkedIdsOf(caller.id);
     const hosts = this.hostsOf(caller.id);
     if (linked.length === 0) return { isError: true, text: "This session is not in a team." };
     const hostId = requested
@@ -509,7 +511,7 @@ export class Guests {
     requested?: string,
   ): ToolResult {
     const wanted = to.replace(/^@/, "");
-    const linked = this.linkedIds(caller.id);
+    const linked = this.linkedIdsOf(caller.id);
     const targetId = linked.find((id) => this.nameOf(id) === wanted);
     if (!targetId) {
       const names = linked.map((id) => `@${this.nameOf(id)}`).join(", ") || "none";
@@ -583,7 +585,7 @@ export class Guests {
   }
 
   /** Every session `sessionId` can message: its guests and the sessions that invited it. */
-  private linkedIds(sessionId: string): string[] {
+  linkedIdsOf(sessionId: string): string[] {
     return [...new Set([...this.guestIdsOf(sessionId), ...this.hostsOf(sessionId)])];
   }
 

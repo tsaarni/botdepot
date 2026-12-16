@@ -14,7 +14,7 @@ class ArtifactStore {
   hydrate(
     sessionId: string,
     artifacts: ArtifactEntry[],
-    guestArtifacts?: Record<string, ArtifactEntry[]>,
+    linkedArtifacts?: Record<string, ArtifactEntry[]>,
   ): void {
     const affected = new Set<string>(this.entries.keys());
     this.entries.clear();
@@ -23,10 +23,10 @@ class ArtifactStore {
       this.entries.set(k, art);
       affected.add(k);
     }
-    if (guestArtifacts) {
-      for (const [guestId, list] of Object.entries(guestArtifacts)) {
+    if (linkedArtifacts) {
+      for (const [linkedId, list] of Object.entries(linkedArtifacts)) {
         for (const art of list) {
-          const k = artifactKey(guestId, art.id);
+          const k = artifactKey(linkedId, art.id);
           this.entries.set(k, art);
           affected.add(k);
         }

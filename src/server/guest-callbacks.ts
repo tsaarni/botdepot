@@ -6,7 +6,7 @@ import type { Session } from "./session.ts";
 /**
  * Callbacks for `Guests` that act on the sessions in `sessions`, looked up at call time so a
  * continued session (a new `Session` under the same id) is reached. Calls for a missing session
- * do nothing. `emitArtifact` forwards a guest's artifacts to the UI clients of its hosts.
+ * do nothing. `emitArtifact` forwards a session's artifacts to the UI clients of its linked sessions.
  */
 export function sessionGuestCallbacks(
   sessions: ReadonlyMap<string, Session>,

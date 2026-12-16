@@ -554,8 +554,8 @@ export interface SessionLiveState {
 export interface SessionData extends SessionInfo, SessionLiveState {
   items: TimelineItem[];
   artifacts: ArtifactEntry[];
-  /** Artifacts from guest sessions referenced by this session or its timeline, keyed by guest session id. */
-  guestArtifacts?: Record<string, ArtifactEntry[]>;
+  /** Artifacts of linked sessions and of sessions its timeline quotes, keyed by session id. */
+  linkedArtifacts?: Record<string, ArtifactEntry[]>;
 }
 
 /** Light or dark web UI (`config.yaml` `ui.colorScheme`); `system` follows the browser's preference. */

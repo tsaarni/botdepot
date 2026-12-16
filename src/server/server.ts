@@ -1027,10 +1027,10 @@ export class Server {
             void session.ensureCompiledBlocks().then(() => {
               if (state.subscribedSessionId === session.id) {
                 const data = session.data();
-                const guestArtifacts = this.collectGuestArtifacts(session.id, data.items);
+                const linkedArtifacts = this.collectLinkedArtifacts(session.id, data.items);
                 this.send(ws, {
                   type: "session.data",
-                  session: guestArtifacts ? { ...data, guestArtifacts } : data,
+                  session: linkedArtifacts ? { ...data, linkedArtifacts } : data,
                 });
               }
             });
@@ -1172,13 +1172,14 @@ export class Server {
       .sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
-  private collectGuestArtifacts(
-    hostSessionId: string,
+  /** The artifacts of the sessions linked to `sessionId` and of the sessions `items` quote. */
+  private collectLinkedArtifacts(
+    sessionId: string,
     items: ReturnType<Session["data"]>["items"],
   ): Record<string, ArtifactEntry[]> | undefined {
-    const foreignIds = new Set<string>(this.guests.guestIdsOf(hostSessionId));
+    const foreignIds = new Set<string>(this.guests.linkedIdsOf(sessionId));
     for (const item of items) {
-      if (item.kind === "agent_message" && item.from && item.from.sessionId !== hostSessionId) {
+      if (item.kind === "agent_message" && item.from && item.from.sessionId !== sessionId) {
         foreignIds.add(item.from.sessionId);
       }
     }
@@ -1199,8 +1200,9 @@ export class Server {
   private broadcast(msg: ServerToUiMessage, skipGuestHostSync = false): void {
     const payload = JSON.stringify(msg);
     const targetSessionId = "sessionId" in msg ? msg.sessionId : null;
-    const artifactHosts =
-      msg.type === "artifact.upsert" ? new Set(this.guests.hostsOf(msg.sessionId)) : null;
+    // Linked sessions show each other's diagrams and files in team messages.
+    const artifactViewers =
+      msg.type === "artifact.upsert" ? new Set(this.guests.linkedIdsOf(msg.sessionId)) : null;
 
     for (const [ws, state] of this.uiClients) {
       if (ws.readyState !== ws.OPEN) continue;
@@ -1208,9 +1210,9 @@ export class Server {
         targetSessionId &&
         state.subscribedSessionId !== targetSessionId &&
         !(
-          artifactHosts &&
+          artifactViewers &&
           state.subscribedSessionId &&
-          artifactHosts.has(state.subscribedSessionId)
+          artifactViewers.has(state.subscribedSessionId)
         )
       ) {
         continue;
@@ -1221,7 +1223,7 @@ export class Server {
     // Linked sessions show each other's title and status, so refresh them along with this one.
     if (msg.type === "session.info" && !skipGuestHostSync) {
       const id = msg.session.id;
-      for (const linkedId of new Set([...this.guests.hostsOf(id), ...this.guests.guestIdsOf(id)])) {
+      for (const linkedId of this.guests.linkedIdsOf(id)) {
         const linked = this.sessions.get(linkedId);
         if (linked) this.broadcast({ type: "session.info", session: linked.info() }, true);
       }

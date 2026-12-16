@@ -453,7 +453,7 @@ describe("Guests coordinator", () => {
     assert.equal(h.woken.length, 0);
   });
 
-  it("emits pre-existing guest artifacts on invite and reports ended guests on dispatch", () => {
+  it("emits both sides' earlier artifacts on invite and reports ended guests on dispatch", () => {
     const h = makeHarness();
     const reviewer = h.sessions.get("c3f901a4");
     assert.ok(reviewer);
@@ -465,8 +465,21 @@ describe("Guests coordinator", () => {
       updatedAt: 100,
     });
 
+    const coder = h.sessions.get("8a1bbb12");
+    assert.ok(coder);
+    (coder.artifacts as Map<string, ArtifactEntry>).set("plan", {
+      kind: "diagram",
+      id: "plan",
+      rev: 1,
+      diagnostics: [],
+      updatedAt: 100,
+    });
+
     assert.equal(h.guests.invite("8a1bbb12", "@reviewer").ok, true);
-    assert.deepEqual(h.emittedArtifacts, [{ sessionId: "c3f901a4", artifactId: "arch" }]);
+    assert.deepEqual(h.emittedArtifacts, [
+      { sessionId: "c3f901a4", artifactId: "arch" },
+      { sessionId: "8a1bbb12", artifactId: "plan" },
+    ]);
 
     reviewer.status = "ended";
     const res = h.guests.dispatchUserPrompt("8a1bbb12", ["reviewer"], "Ping", undefined, undefined);
