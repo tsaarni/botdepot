@@ -40,6 +40,11 @@ const n = (value: number) => Math.round(value * 100) / 100;
 const xml = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+/** The text a line draws: mono lines keep leading spaces, the indentation the layout measured. */
+function drawnText(line: TextLine): string {
+  return line.mono ? line.text.trimEnd() : line.text.replace(/\s+/g, " ").trim();
+}
+
 /** SVG attributes from a record; undefined values are left out. */
 function attrs(values: Record<string, string | number | undefined>): string {
   return Object.entries(values)
@@ -93,8 +98,7 @@ export function pictureOf(
   const glyphs = new GlyphWriter();
   const text = (line: TextLine, fill: string, halo = false) => {
     const font = { family: line.mono ? m.mono : m.sans, size: line.size, weight: line.weight };
-    // Mono text is code: its leading spaces are indentation the layout measured.
-    const words = line.mono ? line.text.trimEnd() : line.text.replace(/\s+/g, " ").trim();
+    const words = drawnText(line);
     const x = line.align === "start" ? line.x : line.x - fonts.measure(words, font) / 2;
     const placed = fonts.glyphs(words, font, x, line.y);
     return glyphs.text(placed, fill, halo ? { color: background, width: haloWidth } : undefined);
