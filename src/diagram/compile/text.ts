@@ -47,7 +47,10 @@ export type Text = ReturnType<typeof createText>;
 /** Where a line of text is anchored: at its start, or at its middle. */
 export type Align = "start" | "middle";
 
-/** A placed line of text, with its false flags and its default alignment left out. */
+/**
+ * A placed line of text, with its false flags and its default alignment left out. A tab becomes
+ * one space, as font measurement counts it, so text drawn with its spaces kept matches the layout.
+ */
 export function textLine(
   text: string,
   x: number,
@@ -57,7 +60,7 @@ export function textLine(
   align: Align,
 ): TextLine {
   return {
-    text,
+    text: text.replace(/\t/g, " "),
     x,
     y,
     size: font.size,

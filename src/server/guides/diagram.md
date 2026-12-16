@@ -65,7 +65,7 @@ The `id` is the figure's title, shown above it: unique in the session, in short 
 | `icon` | `box` | Lucide icon left of the label |
 | `labelSide` | dots | `right` (default), `left`, `top`, `bottom`; pick a side no edge leaves |
 
-Icons are Lucide names (`"user"`, `"server"`, `"database"`); an unknown one is reported with close matches. `\n` breaks a line. Labels wrap at 220 units (320 in `note`, `text`, and dot labels); `mono` text and edge labels wrap only at a fixed `width`, and `mono` keeps leading spaces, so indent code with them. Keep labels to two or three words, details in `sub`; use ASCII such as `->`.
+Icons are Lucide names (`"user"`, `"server"`, `"database"`); an unknown one is reported with close matches. `\n` breaks a line. Labels wrap at 220 units (320 in `note`, `text`, and dot labels); `mono` text and edge labels wrap only at a fixed `width`, and `mono` keeps leading spaces, so indent code with them; a tab is one space. Keep labels to two or three words, details in `sub`; use ASCII such as `->`.
 
 ## Ids
 

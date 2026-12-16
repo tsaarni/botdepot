@@ -40,9 +40,9 @@ const n = (value: number) => Math.round(value * 100) / 100;
 const xml = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-/** The text a line draws: mono lines keep leading spaces, the indentation the layout measured. */
+/** The text a line draws: mono lines keep every space, as the layout measured them. */
 function drawnText(line: TextLine): string {
-  return line.mono ? line.text.trimEnd() : line.text.replace(/\s+/g, " ").trim();
+  return line.mono ? line.text : line.text.replace(/\s+/g, " ").trim();
 }
 
 /** SVG attributes from a record; undefined values are left out. */
