@@ -314,7 +314,7 @@ export const SessionHeader = memo(function SessionHeader({
         {session?.usage?.cost && <CostChip cost={session.usage.cost} />}
         {session && (session.usage?.context || readsQuota || session.quota) && (
           <ContextGauge
-            key={session.id}
+            key={`usage:${session.id}`}
             usage={session.usage}
             quota={session.quota}
             readsQuota={readsQuota}

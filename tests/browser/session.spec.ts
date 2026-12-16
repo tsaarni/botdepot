@@ -228,6 +228,19 @@ test("slash commands complete from a popup, /clear starts a new conversation, an
     await expect(menu).toBeHidden();
     await expect(page.locator(".composer-actions")).toContainText("paragraph count");
 
+    // The context gauge opens the usage popover and stays a single control while it is open.
+    await prompt.fill("/usage 42");
+    await prompt.press("Enter");
+    await expect(page.getByText("Context usage is now 42%.")).toBeVisible();
+    const gauge = page.locator('[data-ui-spot="context-gauge"]');
+    await gauge.click();
+    const usage = page.getByRole("dialog", { name: "Usage" });
+    await expect(usage).toContainText("Context window");
+    await expect(usage).toContainText("Cost so far");
+    await expect(gauge).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(usage).toBeHidden();
+
     // Enter runs /clear: the earlier conversation is hidden and a notice confirms it.
     await prompt.fill("/cle");
     await page.keyboard.press("Enter");
