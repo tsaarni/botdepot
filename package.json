@@ -46,6 +46,7 @@
     "mock-agent": "node scripts/mock-agent.ts",
     "acp-probe": "node scripts/acp-probe.ts",
     "eval:team-chat": "node scripts/team-chat-eval.ts",
+    "diagram": "node scripts/diagram.ts",
     "prepack": "pnpm build"
   },
   "engines": {
