@@ -1,17 +1,16 @@
 /** Foldable sessions drawer: sessions by recent activity or by directory, hover details, and cleanup. */
+
 import * as stylex from "@stylexjs/stylex";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LaunchAgent, SessionInfo } from "../../protocol/ws-ui.ts";
+import { formatShortRelative } from "../../shared/turns.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { ConfirmPopover, type ConfirmRequest } from "../controls/confirm-popover.tsx";
+import { looks } from "../controls/looks.ts";
+import { focusStep } from "../list-keys.ts";
 import { matchingAgent } from "../matching-agent.ts";
-import {
-  formatShortRelative,
-  isSessionUnread,
-  type SeenMap,
-  waitsForUser,
-} from "../seen-sessions.ts";
+import { isSessionUnread, type SeenMap, waitsForUser } from "../seen-sessions.ts";
 import {
   type DrawerSort,
   groupSessionsByDirectory,
@@ -28,7 +27,6 @@ import {
   fontSize,
   fontWeight,
   layer,
-  letterSpacing,
   lineHeight,
   radius,
   sizes,
@@ -179,30 +177,9 @@ export const Sidebar = memo(function Sidebar({
   function onNavKeyDown(ev: React.KeyboardEvent<HTMLElement>) {
     // The folder agent list moves its own focus with the arrow keys.
     if (ev.defaultPrevented || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
-    if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp" && ev.key !== "Home" && ev.key !== "End") {
-      return;
-    }
-    const nav = navRef.current;
-    if (!nav) return;
-    const items = [...nav.querySelectorAll<HTMLButtonElement>(".session-item")].filter(
-      (el) => !el.closest("[inert]"),
-    );
-    if (items.length === 0) return;
-    const activeEl = document.activeElement;
-    const current = activeEl instanceof HTMLButtonElement ? items.indexOf(activeEl) : -1;
-    let nextIndex: number;
-    if (ev.key === "ArrowDown") {
-      nextIndex = current < 0 ? 0 : (current + 1) % items.length;
-    } else if (ev.key === "ArrowUp") {
-      nextIndex = current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length;
-    } else if (ev.key === "Home") {
-      nextIndex = 0;
-    } else {
-      nextIndex = items.length - 1;
-    }
-    ev.preventDefault();
-    items[nextIndex].focus();
-    items[nextIndex].scrollIntoView({ block: "nearest" });
+    const items = [...(navRef.current?.querySelectorAll<HTMLElement>(".session-item") ?? [])];
+    const open = items.filter((el) => !el.closest("[inert]"));
+    if (focusStep(ev.key, open, true)) ev.preventDefault();
   }
   /** The destructive action that waits for confirmation in a popover. */
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
@@ -311,6 +288,7 @@ export const Sidebar = memo(function Sidebar({
               </span>
               <span
                 {...stylex.props(
+                  looks.truncate,
                   styles.title,
                   finished && styles.titleFinished,
                   (active || unread) && styles.titleStrong,
@@ -360,7 +338,7 @@ export const Sidebar = memo(function Sidebar({
         {...styled("sessions-nav", styles.drawer)}
       >
         <div {...stylex.props(styles.headerRow)}>
-          <p {...stylex.props(styles.label)}>Sessions</p>
+          <p {...stylex.props(looks.caps, styles.label)}>Sessions</p>
           {groups.length > 0 && (
             <button
               type="button"
@@ -428,8 +406,8 @@ export const Sidebar = memo(function Sidebar({
                     <span {...stylex.props(styles.chevron, !isCollapsed && styles.chevronOpen)}>
                       <AppIcon name="next" size={12} />
                     </span>
-                    <span {...stylex.props(styles.folderName)}>{group.label}</span>
-                    <span {...stylex.props(styles.folderPath)}>{group.detail}</span>
+                    <span {...stylex.props(looks.truncate, styles.folderName)}>{group.label}</span>
+                    <span {...stylex.props(looks.truncate, styles.folderPath)}>{group.detail}</span>
                     <span {...stylex.props(styles.count)}>{group.sessions.length}</span>
                   </button>
                   <span {...styled("session-group-actions", styles.groupActions)}>
@@ -555,11 +533,6 @@ const styles = stylex.create({
   },
   label: {
     margin: 0,
-    color: theme.textMuted,
-    fontSize: fontSize.xs,
-    fontWeight: fontWeight.semibold,
-    letterSpacing: letterSpacing.caps,
-    textTransform: "uppercase",
   },
   /** Two icon toggles in one quiet track: recent activity or directory. */
   segmented: {
@@ -645,18 +618,12 @@ const styles = stylex.create({
   folderName: {
     flexShrink: 0,
     maxWidth: "60%",
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
     fontSize: fontSize.sm,
     fontWeight: fontWeight.semibold,
   },
   folderPath: {
     flex: 1,
     minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
     color: theme.textMuted,
     fontSize: fontSize.xs,
   },
@@ -805,9 +772,6 @@ const styles = stylex.create({
   title: {
     minWidth: 0,
     fontWeight: fontWeight.medium,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
   titleFinished: {
     color: theme.textMuted,

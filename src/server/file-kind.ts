@@ -1,7 +1,7 @@
 /** Detects a submitted file's artifact kind and MIME type from its content, not its name. */
 import type { FileArtifactKind } from "../protocol/ws-ui.ts";
 
-export interface DetectedFile {
+interface DetectedFile {
   kind: FileArtifactKind;
   mimeType: string;
 }

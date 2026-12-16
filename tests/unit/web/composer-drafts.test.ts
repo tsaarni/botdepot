@@ -4,22 +4,7 @@ import { describe, it } from "node:test";
 import type { PromptAttachment, PromptReference } from "../../../src/protocol/ws-ui.ts";
 import { createComposerDraftStore } from "../../../src/web/composer-drafts.ts";
 import type { KeyValueStorage } from "../../../src/web/stored-value.ts";
-
-function memoryStorage(initial: Record<string, string> = {}): KeyValueStorage & {
-  data: Map<string, string>;
-} {
-  const data = new Map<string, string>(Object.entries(initial));
-  return {
-    data,
-    getItem: (key) => data.get(key) ?? null,
-    setItem: (key, value) => {
-      data.set(key, value);
-    },
-    removeItem: (key) => {
-      data.delete(key);
-    },
-  };
-}
+import { memoryStorage } from "./memory-storage.ts";
 
 const sampleAttachment: PromptAttachment = {
   id: "att-1.png",

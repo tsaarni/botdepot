@@ -36,18 +36,6 @@ export function isSessionUnread(
   return session.updatedAt > seen;
 }
 
-/** Format a compact relative age ("now", "1m", "12h", "3d") for single-line drawer rows. */
-export function formatShortRelative(ts: number, now = Date.now()): string {
-  const sec = Math.max(0, Math.floor((now - ts) / 1000));
-  if (sec < 60) return "now";
-  const min = Math.floor(sec / 60);
-  if (min < 60) return `${min}m`;
-  const hrs = Math.floor(min / 60);
-  if (hrs < 24) return `${hrs}h`;
-  const days = Math.floor(hrs / 24);
-  return `${days}d`;
-}
-
 /** Track seen timestamps in localStorage, syncing across tabs and marking the visible session seen. */
 export function useSeenSessions(activeId: string | null, activeUpdatedAt: number | undefined) {
   const seenAt = useStoredValue(seenSessions);

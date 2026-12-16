@@ -1,7 +1,9 @@
 /** Clickable reference chips for attached diagram elements, chat quotes, and file lines, used in Composer and sent bubbles. */
+
 import * as stylex from "@stylexjs/stylex";
 import type { PromptReference } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
+import { looks } from "../controls/looks.ts";
 import { usePromptReferences } from "../prompt-reference-context.tsx";
 import { referenceKey } from "../prompt-references.ts";
 import { focus } from "../style/focus.ts";
@@ -84,7 +86,7 @@ export function ReferenceChips({ references, onRemove, inBubble = false }: Refer
               )}
             >
               <AppIcon name={chipIcons[ref.kind]} size={13} />
-              <span {...stylex.props(styles.label)}>{label}</span>
+              <span {...stylex.props(looks.truncate)}>{label}</span>
             </button>
             {onRemove && (
               <button
@@ -144,11 +146,6 @@ const styles = stylex.create({
   },
   chipRemovable: {
     paddingInlineEnd: space.xl,
-  },
-  label: {
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
   remove: {
     position: "absolute",

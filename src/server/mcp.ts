@@ -2,14 +2,15 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { BOTDEPOT_TOOLS, type ToolContext } from "./tools.ts";
+import { packageVersion } from "../shared/cli-command.ts";
+import { BOTDEPOT_MCP_SERVER, BOTDEPOT_TOOLS, type ToolContext } from "./tools.ts";
 
 /**
  * The `botdepot` MCP server. It sends no `instructions`: the session's instructions already reach
  * the agent, and the tool descriptions carry the details of each call.
  */
-export function createBotdepotMcpServer(ctx: ToolContext): McpServer {
-  const server = new McpServer({ name: "botdepot", version: "0.1.0" });
+function createBotdepotMcpServer(ctx: ToolContext): McpServer {
+  const server = new McpServer({ name: BOTDEPOT_MCP_SERVER, version: packageVersion });
 
   for (const tool of BOTDEPOT_TOOLS) {
     server.registerTool(

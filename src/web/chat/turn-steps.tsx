@@ -3,22 +3,9 @@
  * under a one-line summary of what they did. Summary lines keep to the text column; tool cards box
  * out to the boxed-block width. The reader can fold every turn's steps under one line instead.
  */
+
 import * as stylex from "@stylexjs/stylex";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Disclosure } from "../controls/disclosure.tsx";
-import { CompactMarkdown } from "../mdx-renderer.tsx";
-import { useStepsMode } from "../step-folding.ts";
-import { focus } from "../style/focus.ts";
-import {
-  duration,
-  fontSize,
-  fontWeight,
-  lineHeight,
-  radius,
-  sizes,
-  space,
-  theme,
-} from "../style/theme.stylex.ts";
 import {
   formatDuration,
   formatToolGroupSummary,
@@ -34,7 +21,22 @@ import {
   toolCallsElapsedMs,
   toolDisplayTitle,
   toolSubject,
-} from "../turns.ts";
+} from "../../shared/turns.ts";
+import { Disclosure } from "../controls/disclosure.tsx";
+import { looks } from "../controls/looks.ts";
+import { CompactMarkdown } from "../mdx-renderer.tsx";
+import { useStepsMode } from "../step-folding.ts";
+import { focus } from "../style/focus.ts";
+import {
+  duration,
+  fontSize,
+  fontWeight,
+  lineHeight,
+  radius,
+  sizes,
+  space,
+  theme,
+} from "../style/theme.stylex.ts";
 import { MessageStep } from "./message-step.tsx";
 import { Notice } from "./notice.tsx";
 import { ToolCard } from "./tool-card.tsx";
@@ -140,7 +142,9 @@ function FoldedSummary({ turn }: { turn: Turn }) {
   const elapsed = elapsedMs !== undefined && elapsedMs >= 1000 ? formatDuration(elapsedMs) : "";
   return (
     <>
-      <span {...stylex.props(styles.summaryText, turn.isActive && styles.summaryActive)}>
+      <span
+        {...stylex.props(looks.truncate, styles.summaryText, turn.isActive && styles.summaryActive)}
+      >
         {turn.isActive ? (activeLabel ?? "Working…") : summarizeSteps(turn.steps)}
       </span>
       {turn.isActive && activeSubject && <StepSubject subject={activeSubject} />}
@@ -157,7 +161,7 @@ function StepSubject({ subject }: { subject: ToolSubject }) {
   return (
     <span
       title={subject.tooltip}
-      {...stylex.props(styles.subject, subject.isPath && styles.subjectPath)}
+      {...stylex.props(looks.truncate, styles.subject, subject.isPath && styles.subjectPath)}
     >
       <bdi>{subject.text}</bdi>
     </span>
@@ -326,7 +330,9 @@ function ToolRun({
       onExpandedChange={setUserExpanded}
       summary={
         <>
-          <span {...stylex.props(styles.summaryText, running && styles.summaryActive)}>
+          <span
+            {...stylex.props(looks.truncate, styles.summaryText, running && styles.summaryActive)}
+          >
             {label}
           </span>
           {subject && <StepSubject subject={subject} />}
@@ -374,7 +380,13 @@ const ToolGroup = memo(function ToolGroup({
       }
       summary={
         <>
-          <span {...stylex.props(styles.summaryText, hasRunning && styles.summaryActive)}>
+          <span
+            {...stylex.props(
+              looks.truncate,
+              styles.summaryText,
+              hasRunning && styles.summaryActive,
+            )}
+          >
             {label}
           </span>
           {failedCount > 0 && (
@@ -412,7 +424,14 @@ function LiveStatus({ turn }: { turn: Turn }) {
     <div role="status" {...stylex.props(styles.segment)}>
       <Marker kind="live" />
       <div {...stylex.props(styles.live)}>
-        <span {...stylex.props(styles.summaryText, styles.summaryActive, styles.liveShimmer)}>
+        <span
+          {...stylex.props(
+            looks.truncate,
+            styles.summaryText,
+            styles.summaryActive,
+            styles.liveShimmer,
+          )}
+        >
           {label}
         </span>
         {elapsed && <span {...stylex.props(styles.meta)}>{elapsed}</span>}
@@ -544,9 +563,6 @@ const styles = stylex.create({
     lineHeight: lineHeight.snug,
   },
   summaryText: {
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
     fontVariantNumeric: "tabular-nums",
   },
   summaryActive: {
@@ -558,9 +574,6 @@ const styles = stylex.create({
     fontFamily: theme.mono,
     fontSize: fontSize.xs,
     color: theme.textMuted,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
     minWidth: 0,
     flexShrink: 1000,
   },

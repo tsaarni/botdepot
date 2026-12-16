@@ -1,4 +1,5 @@
 /** The Dock card that asks the user to answer an agent's permission request. */
+
 import * as stylex from "@stylexjs/stylex";
 import { memo, type ReactNode, useCallback } from "react";
 import type { PermissionOption, PermissionRequest, PermissionScope } from "../../protocol/ws-ui.ts";
@@ -11,6 +12,7 @@ import { permissionSummary } from "../permission-summary.ts";
 import { fontSize, lineHeight, radius, sizes, space, theme } from "../style/theme.stylex.ts";
 import { useRequestKeys } from "../use-request-keys.ts";
 import { DockCard } from "./dock-card.tsx";
+import { formatPayload } from "./tool-card.tsx";
 
 export interface PermissionCardProps {
   request: PermissionRequest;
@@ -171,10 +173,6 @@ function rejectOption(options: PermissionOption[]): PermissionOption | undefined
     options.find((opt) => opt.kind === "reject_once") ??
     options.find((opt) => opt.kind?.startsWith("reject"))
   );
-}
-
-function formatPayload(value: unknown): string {
-  return typeof value === "string" ? value : JSON.stringify(value, null, 2);
 }
 
 const styles = stylex.create({

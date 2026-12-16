@@ -1,4 +1,5 @@
 /** Seamless prompt composer integrated into the chat panel with auto-grow, slash commands, and the model, mode, and session settings pickers. */
+
 import * as stylex from "@stylexjs/stylex";
 import {
   type ChangeEvent,
@@ -21,6 +22,7 @@ import type {
   SessionStatus,
   TeamMember,
 } from "../../protocol/ws-ui.ts";
+import { parseLeadingMentions } from "../../shared/team-frame.ts";
 import {
   attachmentUrl,
   filePickerAccept,
@@ -28,20 +30,17 @@ import {
   uploadAttachment,
 } from "../attachments.ts";
 import { type Candidate, completionAction, menuKey } from "../completion.ts";
-import {
-  type CompletionTrigger,
-  findTrigger,
-  leadingMentionHandles,
-  triggerKey,
-} from "../completion-trigger.ts";
+import { type CompletionTrigger, findTrigger, triggerKey } from "../completion-trigger.ts";
 import { composerDrafts, useDraftReferences } from "../composer-drafts.ts";
 import { placeConfigOptions } from "../config-placement.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { IconAction } from "../controls/icon-action.tsx";
+import { looks } from "../controls/looks.ts";
 import { fuzzyMatch } from "../fuzzy-match.ts";
 import { handleLineEditingKey } from "../line-editor.ts";
 import { continueList } from "../list-continuation.ts";
+import { IS_APPLE, MOD_LABEL } from "../mod-key.ts";
 import { htmlListToMarkdown } from "../paste-list.ts";
 import {
   completePath,
@@ -77,8 +76,7 @@ import { replaceText } from "../text-field-edit.ts";
 import { useCompletionMenu } from "../use-completion-menu.ts";
 import { useWorkspaceEntries } from "../use-workspace-entries.ts";
 import { CompletionMenu, completionOptionId } from "./completion-menu.tsx";
-import { ModePicker } from "./mode-picker.tsx";
-import { ModelPicker } from "./model-picker.tsx";
+import { ConfigPicker } from "./config-picker.tsx";
 import { PresenceDot } from "./presence-dot.tsx";
 import { ReferenceChips } from "./reference-chips.tsx";
 import { SessionSettings } from "./session-settings.tsx";
@@ -136,10 +134,8 @@ const MAX_TEXTAREA_HEIGHT = 200;
 /** How many guests or directory entries the menu lists; the rest show as "N more". */
 const PATH_LIMIT = 50;
 
-/** The modifier that, with Enter, steers: ⌘ on Apple platforms, Ctrl elsewhere. */
-const STEER_MODIFIER = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
 /** The Minimize button's name, with the shortcut that also minimizes the dock. */
-const MINIMIZE_LABEL = `Minimize (${STEER_MODIFIER === "⌘" ? "⌘J" : "Ctrl+J"})`;
+const MINIMIZE_LABEL = `Minimize (${IS_APPLE ? "⌘J" : "Ctrl+J"})`;
 
 function syncTextareaHeight(el: HTMLTextAreaElement | null) {
   if (!el) return;
@@ -218,7 +214,7 @@ export const Composer = memo(function Composer({
   const linkedHandleSet = new Set(linkedGuests.map((g) => g.name));
   const linkedGuestIds = new Set(linkedGuests.map((g) => g.sessionId));
   const guestsByHandle = new Map(linkedGuests.map((g) => [g.name, g]));
-  const routedHandles = leadingMentionHandles(draft, linkedHandleSet);
+  const routedHandles = parseLeadingMentions(draft, linkedHandleSet).names;
   const routeHint =
     routedHandles.length > 0 ? (
       <>
@@ -724,7 +720,7 @@ export const Composer = memo(function Composer({
                   </span>
                   <button
                     type="button"
-                    {...stylex.props(styles.queuedTextBtn, focus.ring)}
+                    {...stylex.props(looks.truncate, styles.queuedTextBtn, focus.ring)}
                     title="Click to edit in composer (or press ↑ in empty box)"
                     onClick={() => editQueued(qp)}
                   >
@@ -814,7 +810,7 @@ export const Composer = memo(function Composer({
                   ) : (
                     <span title={att.name} {...stylex.props(styles.attachmentChip)}>
                       <AppIcon name="page" size={14} />
-                      <span {...stylex.props(styles.attachmentChipName)}>{att.name}</span>
+                      <span {...stylex.props(looks.truncate)}>{att.name}</span>
                     </span>
                   )}
                   <button
@@ -878,8 +874,10 @@ export const Composer = memo(function Composer({
               {!compact && (
                 <div {...stylex.props(styles.pickers)}>
                   {model && (
-                    <ModelPicker
-                      model={model}
+                    <ConfigPicker
+                      kind="model"
+                      uiSpot="model-picker"
+                      option={model}
                       settings={modelSettings}
                       configDefaults={configDefaults}
                       onSetConfig={onSetConfig}
@@ -887,9 +885,11 @@ export const Composer = memo(function Composer({
                     />
                   )}
                   {mode && (
-                    <ModePicker
+                    <ConfigPicker
+                      kind="mode"
+                      uiSpot="mode-picker"
                       option={mode}
-                      defaultValue={configDefaults?.[mode.id]}
+                      configDefaults={configDefaults}
                       onSetConfig={onSetConfig}
                       onSetDefault={onSetDefault}
                     />
@@ -923,11 +923,11 @@ export const Composer = memo(function Composer({
                         ? "Answer the permission request first"
                         : status === "waiting_input"
                           ? "Answer the input request first"
-                          : `Send into the running turn now (${STEER_MODIFIER}+Enter)`
+                          : `Send into the running turn now (${MOD_LABEL}+Enter)`
                     }
                     onClick={() => submit(true)}
                   >
-                    <kbd {...stylex.props(styles.kbd)}>{STEER_MODIFIER}↵</kbd>
+                    <kbd {...stylex.props(styles.kbd)}>{MOD_LABEL}↵</kbd>
                     Steer
                   </Button>
                 )}
@@ -1014,7 +1014,7 @@ export const Composer = memo(function Composer({
                         ? "Wait for the agent to finish this turn"
                         : "Send edit (Enter) · New line (Shift+Enter)"
                       : offerSteer
-                        ? `Queue (Enter) · Steer (${STEER_MODIFIER}+Enter) · New line (Shift+Enter)`
+                        ? `Queue (Enter) · Steer (${MOD_LABEL}+Enter) · New line (Shift+Enter)`
                         : isBusy
                           ? "Queue (Enter) · New line (Shift+Enter)"
                           : "Send (Enter) · New line (Shift+Enter)"
@@ -1127,11 +1127,6 @@ const styles = stylex.create({
     backgroundColor: theme.surfaceRaised,
     color: theme.textBody,
     fontSize: fontSize.xs,
-  },
-  attachmentChipName: {
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
   attachmentRemove: {
     position: "absolute",
@@ -1248,9 +1243,6 @@ const styles = stylex.create({
     fontSize: "inherit",
     color: { default: theme.text, ":hover": theme.accentStrong },
     cursor: "pointer",
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
   textarea: {
     display: "block",

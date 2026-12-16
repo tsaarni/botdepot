@@ -114,9 +114,24 @@ export interface AgentHooks {
   configOptions?(options: ConfigOption[]): ConfigOption[];
 }
 
-/** The fields of `value` when it is a plain object, else undefined. */
-export function record(value: unknown): Record<string, unknown> | undefined {
+/** The fields of `value`, or of the object at `path` under it, when that is a plain object, else undefined. */
+export function record(value: unknown, ...path: string[]): Record<string, unknown> | undefined {
+  for (const key of path) value = record(value)?.[key];
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
+}
+
+/** A non-empty string after trimming, else undefined. */
+export function nonEmpty(value: unknown): string | undefined {
+  return (typeof value === "string" ? value.trim() : "") || undefined;
+}
+
+/**
+ * The shell command in a tool's raw input, as `{ command }`. ACP has no command field; most agents
+ * name it `command`, and an extension passes any other `key`.
+ */
+export function commandField(rawInput: unknown, key = "command"): { command?: string } {
+  const command = nonEmpty(record(rawInput)?.[key]);
+  return command ? { command } : {};
 }

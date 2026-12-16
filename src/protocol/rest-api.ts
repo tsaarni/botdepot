@@ -2,6 +2,11 @@
 import type { HostDirEntry } from "./ws-host.ts";
 import type { CompiledBlock, UiSettings } from "./ws-ui.ts";
 
+/** The URL serving a workspace file's bytes, as an image or media source. */
+export function sessionFileUrl(sessionId: string, filePath: string): string {
+  return `/api/sessions/${encodeURIComponent(sessionId)}/file/raw?path=${encodeURIComponent(filePath)}`;
+}
+
 export interface HighlightToken {
   content: string;
   dark?: string;
@@ -98,7 +103,7 @@ export type FileViewResponse =
       rawUrl: string;
     };
 
-export interface ToolParamDescriptor {
+interface ToolParamDescriptor {
   name: string;
   required: boolean;
   description?: string;

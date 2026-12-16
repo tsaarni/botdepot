@@ -1,13 +1,8 @@
 /** Top-level application shell: foldable sessions drawer, URL routing, and session wiring. */
+
 import * as stylex from "@stylexjs/stylex";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type {
-  ElicitationResponse,
-  PermissionScope,
-  PromptAttachment,
-  PromptReference,
-  TimelineItem,
-} from "../protocol/ws-ui.ts";
+import type { PromptAttachment, PromptReference, TimelineItem } from "../protocol/ws-ui.ts";
 import { UI_SPOTS, type UiSpotId } from "../shared/ui-spots.ts";
 import { Composer } from "./chat/composer.tsx";
 import { ContinueCard } from "./chat/continue-card.tsx";
@@ -27,11 +22,11 @@ import { openPlace, stepBack, stepForward } from "./file-history.ts";
 import {
   type FileTarget,
   FileViewerContext,
-  fetchSessionDiff,
-  fetchSessionFile,
   type OpenFileOptions,
 } from "./file-viewer-context.tsx";
 import { matchingAgent } from "./matching-agent.ts";
+import { isModKey } from "./mod-key.ts";
+import { hasOpenOverlay } from "./open-overlay.ts";
 import { jumpToReferenceInTimeline, PromptReferenceContext } from "./prompt-reference-context.tsx";
 import { mergeReferences } from "./prompt-references.ts";
 import { isSessionUnread, useSeenSessions, waitsForUser } from "./seen-sessions.ts";
@@ -61,7 +56,6 @@ const HEADER_HEIGHT = `calc(${sizes.control} + ${space.sm})`;
 
 /** The path of the settings page. */
 const SETTINGS_PATH = "/settings";
-const IS_MAC = typeof navigator !== "undefined" && /mac/i.test(navigator.platform);
 
 function focusDrawerToggle() {
   requestAnimationFrame(() => {
@@ -100,7 +94,7 @@ export function App() {
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
       if (ev.defaultPrevented || ev.altKey || !ev.shiftKey) return;
-      const mod = IS_MAC ? ev.metaKey && !ev.ctrlKey : ev.ctrlKey && !ev.metaKey;
+      const mod = isModKey(ev);
       if (!mod || ev.key.toLowerCase() !== "e") return;
       ev.preventDefault();
       setDrawerOpen((wasOpen) => {
@@ -135,17 +129,7 @@ export function App() {
     effectiveSessionId,
     session: active,
     notFound,
-    sendPrompt,
-    steerQueuedPrompt,
-    dequeuePrompt,
-    cancelPrompt,
-    rewindPrompt,
-    editPrompt,
-    renameSession,
-    setConfig,
-    setConfigDefault,
-    respondPermission,
-    respondElicitation,
+    active: actions,
     deleteSessions,
     clearEndedSessions,
     copySession,
@@ -319,15 +303,6 @@ export function App() {
     return {
       sessionId: activeId,
       openFile,
-      fetchFile: (
-        filePath: string,
-        range?: { startLine?: number; endLine?: number },
-        signal?: AbortSignal,
-      ) => fetchSessionFile(activeId, filePath, range, signal),
-      fetchDiff: (
-        req: { path: string; oldText?: string | null; newText: string },
-        signal?: AbortSignal,
-      ) => fetchSessionDiff(activeId, req, signal),
     };
   }, [activeId, openFile]);
 
@@ -338,11 +313,10 @@ export function App() {
       attachments?: PromptAttachment[],
       promptReferences?: PromptReference[],
     ) => {
-      if (!activeId) return;
-      if (editingItemId) editPrompt(activeId, editingItemId, text, attachments, promptReferences);
-      else sendPrompt(activeId, text, steer, attachments, promptReferences);
+      if (editingItemId) actions.editPrompt(editingItemId, text, attachments, promptReferences);
+      else actions.sendPrompt(text, steer, attachments, promptReferences);
     },
-    [activeId, editingItemId, editPrompt, sendPrompt],
+    [editingItemId, actions],
   );
 
   const attachReference = useCallback(
@@ -389,19 +363,6 @@ export function App() {
     [canAttachReferences, attachReference, jumpToReference],
   );
 
-  const handleRename = useCallback(
-    (title: string) => {
-      if (activeId) renameSession(activeId, title);
-    },
-    [activeId, renameSession],
-  );
-
-  const handleRewind = useCallback(
-    (itemId: string) => {
-      if (activeId) rewindPrompt(activeId, itemId);
-    },
-    [activeId, rewindPrompt],
-  );
   const handleEditPrompt = useCallback(
     (prompt: Extract<TimelineItem, { kind: "user_message" }>) => {
       if (!activeId) return;
@@ -420,26 +381,11 @@ export function App() {
     dockRef.current?.focusPrompt();
   }, [activeId]);
 
-  const handleSteerQueued = useCallback(
-    (promptId: string) => {
-      if (activeId) steerQueuedPrompt(activeId, promptId);
-    },
-    [activeId, steerQueuedPrompt],
-  );
-
-  const handleDequeue = useCallback(
-    (promptId?: string) => {
-      if (activeId) dequeuePrompt(activeId, promptId);
-    },
-    [activeId, dequeuePrompt],
-  );
-
   /** Stop the turn and return focus to the prompt, where ↑ recalls the prompt just stopped. */
   const handleCancel = useCallback(() => {
-    if (!activeId) return;
-    cancelPrompt(activeId);
+    actions.cancelPrompt();
     dockRef.current?.focusPrompt();
-  }, [activeId, cancelPrompt]);
+  }, [actions]);
 
   // Escape stops a running turn when nothing else used it: no text field has focus, no overlay is
   // open, and no other handler (Dock, drawers, menus, permission cards) prevented the default.
@@ -455,11 +401,7 @@ export function App() {
       ) {
         return;
       }
-      if (
-        document.querySelector('.sessions-nav, [role="dialog"], [role="menu"], [role="listbox"]')
-      ) {
-        return;
-      }
+      if (hasOpenOverlay()) return;
       // Decide after every window listener has run, so their `preventDefault()` counts.
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
@@ -473,20 +415,6 @@ export function App() {
     };
   }, [turnRunning, handleCancel]);
 
-  const handleSetConfig = useCallback(
-    (configId: string, value: string) => {
-      if (activeId) setConfig(activeId, configId, value);
-    },
-    [activeId, setConfig],
-  );
-
-  const handleSetConfigDefault = useCallback(
-    (configId: string, value: string | null) => {
-      if (activeId) setConfigDefault(activeId, configId, value);
-    },
-    [activeId, setConfigDefault],
-  );
-
   const handleTerminate = useCallback(() => {
     if (activeId) terminateSession(activeId);
   }, [activeId, terminateSession]);
@@ -494,20 +422,6 @@ export function App() {
   const handleDeleteActive = useCallback(() => {
     if (activeId) handleDeleteSessions([activeId]);
   }, [activeId, handleDeleteSessions]);
-
-  const handleRespondPermission = useCallback(
-    (requestId: string, optionId: string | null, scope?: PermissionScope) => {
-      if (activeId) respondPermission(activeId, requestId, optionId, scope);
-    },
-    [activeId, respondPermission],
-  );
-
-  const handleRespondElicitation = useCallback(
-    (requestId: string, response: ElicitationResponse) => {
-      if (activeId) respondElicitation(activeId, requestId, response);
-    },
-    [activeId, respondElicitation],
-  );
 
   const handleRevealSpot = useCallback((spot: UiSpotId) => {
     if (spot === "sessions-drawer") {
@@ -534,7 +448,7 @@ export function App() {
             connected={connected}
             session={active}
             menuRef={menuRef}
-            onRename={handleRename}
+            onRename={actions.rename}
             onTerminate={handleTerminate}
             onDelete={handleDeleteActive}
           />
@@ -607,7 +521,7 @@ export function App() {
                     userName={userName}
                     inTeam={Boolean(active.guests?.length || active.hosts?.length)}
                     isBusy={isBusy}
-                    onRewind={handleRewind}
+                    onRewind={actions.rewindPrompt}
                     onEditPrompt={handleEditPrompt}
                     copiedFrom={active.copiedFrom}
                     onOpenSession={selectSession}
@@ -620,8 +534,8 @@ export function App() {
                           permissionRequests={active.permissionRequests}
                           elicitationRequests={active.elicitationRequests}
                           agentName={active.agentName}
-                          onRespondPermission={handleRespondPermission}
-                          onRespondElicitation={handleRespondElicitation}
+                          onRespondPermission={actions.respondPermission}
+                          onRespondElicitation={actions.respondElicitation}
                         />
                         {resumeCommand ? (
                           <ContinueCard
@@ -655,13 +569,13 @@ export function App() {
                             onExpand={expand}
                             onMinimize={minimize}
                             onSend={handleSend}
-                            onSteerQueued={handleSteerQueued}
-                            onDequeue={handleDequeue}
+                            onSteerQueued={actions.steerQueuedPrompt}
+                            onDequeue={actions.dequeuePrompt}
                             editing={Boolean(editingItemId)}
                             onCancelEdit={handleCancelEdit}
                             onCancel={handleCancel}
-                            onSetConfig={handleSetConfig}
-                            onSetDefault={handleSetConfigDefault}
+                            onSetConfig={actions.setConfig}
+                            onSetDefault={actions.setConfigDefault}
                           />
                         )}
                       </>

@@ -1,28 +1,10 @@
 /** Unit tests for session Markdown + assets export (`src/server/session-export.ts`). */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { inflateRawSync } from "node:zlib";
 import type { CompiledDiagram } from "../../../src/diagram/drawing.ts";
 import type { ArtifactEntry, TimelineItem } from "../../../src/protocol/ws-ui.ts";
 import { exportSessionMarkdown, exportSlug } from "../../../src/server/session-export.ts";
-
-function unzipAll(buf: Buffer): Map<string, Buffer> {
-  const out = new Map<string, Buffer>();
-  let offset = 0;
-  while (offset + 4 <= buf.length && buf.readUInt32LE(offset) === 0x04034b50) {
-    const method = buf.readUInt16LE(offset + 8);
-    const compSize = buf.readUInt32LE(offset + 18);
-    const nameLen = buf.readUInt16LE(offset + 26);
-    const extraLen = buf.readUInt16LE(offset + 28);
-    const nameStart = offset + 30;
-    const name = buf.subarray(nameStart, nameStart + nameLen).toString("utf8");
-    const dataStart = nameStart + nameLen + extraLen;
-    const raw = buf.subarray(dataStart, dataStart + compSize);
-    out.set(name, method === 8 ? inflateRawSync(raw) : Buffer.from(raw));
-    offset = dataStart + compSize;
-  }
-  return out;
-}
+import { readZip } from "./zip-reader.ts";
 
 const fakeDiagram = { ok: true, nodes: [] } as unknown as CompiledDiagram;
 
@@ -72,6 +54,45 @@ describe("exportSessionMarkdown", () => {
     assert.match(md, /## User\n\nExplain \$x\^2\$/);
     assert.match(md, /## Copilot\n\nIt squares \$x\$\./);
     assert.doesNotMatch(md, /Thinking\.\.\./);
+  });
+
+  it("exports team chat messages that wake the agent or that it sends", async () => {
+    const coder = { sessionId: "s1", name: "@coder" };
+    const items: TimelineItem[] = [
+      { kind: "user_message", id: "u1", text: "Ask the reviewer", timestamp: 1 },
+      {
+        kind: "agent_message",
+        id: "m1",
+        text: "Please review",
+        timestamp: 2,
+        from: { ...coder, to: "@reviewer" },
+      },
+      { kind: "turn_end", id: "e1", timestamp: 3 },
+      {
+        kind: "agent_message",
+        id: "m2",
+        text: "Looks good",
+        timestamp: 4,
+        from: { sessionId: "s2", name: "@reviewer", to: "@coder" },
+      },
+      { kind: "agent_message", id: "m3", text: "Committing.", timestamp: 5, from: coder },
+    ];
+    const res = await exportSessionMarkdown(
+      {
+        id: "s1",
+        title: "Team",
+        agentName: "Copilot",
+        command: "copilot",
+        displayCwd: "~",
+        items,
+        getArtifact: () => undefined,
+      },
+      { theme: "light", diagramFormat: "svg", includeSteps: false },
+    );
+    const md = res.data.toString("utf8");
+    assert.match(md, /## Copilot to @reviewer\n\nPlease review/);
+    assert.match(md, /## @reviewer\n\nLooks good/);
+    assert.match(md, /## Copilot\n\nCommitting\./);
   });
 
   it("bundles diagrams, steps, artifacts, workspace images, attachments, excerpts, and preserves fenced code", async () => {
@@ -204,7 +225,7 @@ describe("exportSessionMarkdown", () => {
     assert.equal(res.filename, "debug-flow.zip");
     assert.equal(res.contentType, "application/zip");
 
-    const files = unzipAll(res.data);
+    const files = readZip(res.data);
     const md = files.get("debug-flow.md")?.toString("utf8") ?? "";
     assert.equal(files.get("assets/flow.svg")?.toString("utf8"), '<svg data-theme="dark" />');
     assert.deepEqual(files.get("assets/shot-home.png"), Buffer.from([1, 2, 3, 4]));

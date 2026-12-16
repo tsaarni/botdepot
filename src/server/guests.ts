@@ -30,7 +30,7 @@ export interface GuestSessionRef {
   title: string;
   agentName?: string;
   status: SessionStatus;
-  artifacts: Map<string, ArtifactEntry>;
+  artifacts: ReadonlyMap<string, ArtifactEntry>;
 }
 
 /** Narrow callbacks connecting `Guests` to the server and individual sessions. */
@@ -80,40 +80,10 @@ export interface GuestHostCallbacks {
   copyAttachment?: (sourceSessionId: string, targetSessionId: string, id: string) => void;
 }
 
-/**
- * Parse leading `@name` mentions that match `linkedNames` from the start of `text`.
- * Stops at the first token that is not a linked guest mention.
- */
-export function parseLeadingMentions(
-  text: string,
-  linkedNames: Iterable<string>,
-): { names: string[]; rest: string } {
-  const known = linkedNames instanceof Set ? linkedNames : new Set(linkedNames);
-  if (known.size === 0) return { names: [], rest: text };
-
-  const names: string[] = [];
-  let pos = 0;
-  while (pos < text.length) {
-    while (pos < text.length && /\s/.test(text[pos])) pos++;
-    if (text[pos] !== "@") break;
-    const end = text.slice(pos).search(/\s/);
-    const tokenEnd = end < 0 ? text.length : pos + end;
-    const candidate = text.slice(pos + 1, tokenEnd);
-    if (!known.has(candidate)) break;
-    if (!names.includes(candidate)) names.push(candidate);
-    pos = tokenEnd;
-  }
-
-  if (names.length === 0) return { names: [], rest: text };
-  return { names, rest: text.slice(pos).replace(/^\s+/, "") };
-}
-
-export type InviteResult = { ok: true; guest: GuestSessionRef } | { ok: false; error: string };
+type InviteResult = { ok: true; guest: GuestSessionRef } | { ok: false; error: string };
 
 /** The other session of the ended link, and whether this session left a host (else removed a guest). */
-export type PartResult =
-  | { ok: true; sessionId: string; left: boolean }
-  | { ok: false; error: string };
+type PartResult = { ok: true; sessionId: string; left: boolean } | { ok: false; error: string };
 
 /** Agent-waking posts and time one host chat may use between user prompts. */
 interface Budget {

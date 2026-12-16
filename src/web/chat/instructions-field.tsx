@@ -2,22 +2,15 @@
  * `InstructionsField`, the settings row for the agent instructions: BotDepot's own text, read-only
  * and folded to a preview, joined to a field for the user's additions sent after it.
  */
+
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
+import { looks } from "../controls/looks.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
-import {
-  fontSize,
-  fontWeight,
-  letterSpacing,
-  lineHeight,
-  radius,
-  sizes,
-  space,
-  theme,
-} from "../style/theme.stylex.ts";
+import { fontSize, lineHeight, radius, sizes, space, theme } from "../style/theme.stylex.ts";
 import { SettingsField } from "./settings-field.tsx";
 
 export interface InstructionsFieldProps {
@@ -40,7 +33,7 @@ export function InstructionsField({ builtin, additions, onChange }: Instructions
         return (
           <div {...styled("instructions-editor", styles.editor)}>
             <div {...stylex.props(styles.bar)}>
-              <span {...stylex.props(styles.heading)}>
+              <span {...stylex.props(looks.caps, styles.heading)}>
                 <AppIcon name="locked" />
                 BotDepot
               </span>
@@ -69,7 +62,7 @@ export function InstructionsField({ builtin, additions, onChange }: Instructions
               {builtin}
             </pre>
             <div {...stylex.props(styles.bar, styles.divider)}>
-              <span id={additionsLabel} {...stylex.props(styles.heading)}>
+              <span id={additionsLabel} {...stylex.props(looks.caps, styles.heading)}>
                 <AppIcon name="edit" />
                 Your additions
               </span>
@@ -125,11 +118,6 @@ const styles = stylex.create({
     display: "inline-flex",
     alignItems: "center",
     gap: space.xs,
-    color: theme.textMuted,
-    fontSize: fontSize.xs,
-    fontWeight: fontWeight.semibold,
-    letterSpacing: letterSpacing.caps,
-    textTransform: "uppercase",
   },
   builtin: {
     margin: 0,

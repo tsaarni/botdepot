@@ -58,7 +58,7 @@ describe("file artifacts", () => {
   it("stores a copy of a submitted file with its detected kind and returns a Markdown image", async () => {
     const upserts: ArtifactEntry[] = [];
     const session = makeSession("files-1", upserts);
-    const result = await session.submitFile("shot", "shot.png", "The shot");
+    const result = await session.artifacts.submitFile("shot", "shot.png", "The shot");
     assert.deepEqual(result, {
       ok: true,
       kind: "image",
@@ -77,27 +77,27 @@ describe("file artifacts", () => {
 
   it("changes kind when an id is resubmitted as another kind, and drops the stored copy", async () => {
     const session = makeSession("files-2");
-    await session.submitFile("thing", "shot.png");
-    const asDiagram = await session.submitSource("diagram", "thing", DRAW);
+    await session.artifacts.submitFile("thing", "shot.png");
+    const asDiagram = await session.artifacts.submitSource("diagram", "thing", DRAW);
     assert.equal(asDiagram.ok, true);
     assert.equal(asDiagram.kind, "diagram");
     assert.equal(asDiagram.rev, 2);
     assert.equal(readArtifactData("files-2", "thing"), null);
-    const asFile = await session.submitFile("thing", "page.html");
+    const asFile = await session.artifacts.submitFile("thing", "page.html");
     assert.equal(asFile.kind, "html");
     assert.equal(asFile.reference, "[page.html](artifact:thing)");
   });
 
   it("keeps the last good revision when a file cannot be read", async () => {
     const session = makeSession("files-3");
-    await session.submitFile("shot", "shot.png");
-    const missing = await session.submitFile("shot", "missing.png");
+    await session.artifacts.submitFile("shot", "shot.png");
+    const missing = await session.artifacts.submitFile("shot", "missing.png");
     assert.equal(missing.ok, false);
     assert.equal(missing.rev, 2);
     assert.equal(missing.diagnostics[0]?.code, "FILE_UNREADABLE");
-    const empty = await session.submitFile("shot", "empty.png");
+    const empty = await session.artifacts.submitFile("shot", "empty.png");
     assert.equal(empty.diagnostics[0]?.code, "FILE_EMPTY");
-    const entry = session.getArtifact("shot");
+    const entry = session.artifacts.get("shot");
     assert.equal(entry?.rev, 1);
     assert.equal(entry?.file?.name, "shot.png");
     assert.equal(entry?.error?.rev, 3);
@@ -106,7 +106,7 @@ describe("file artifacts", () => {
   it("rejects ids that are not short names", async () => {
     const session = makeSession("files-4");
     for (const id of ["../x", "a/b", "", "-x"]) {
-      const result = await session.submitFile(id, "shot.png");
+      const result = await session.artifacts.submitFile(id, "shot.png");
       assert.equal(result.diagnostics[0]?.code, "INVALID_ID", id);
     }
   });
@@ -115,7 +115,7 @@ describe("file artifacts", () => {
     const dir = artifactsDir("files-5");
     const base = { kind: "diagram" as const, id: "flow", diagnostics: [] };
     const session = makeSession("files-5");
-    await session.submitSource("diagram", "flow", DRAW);
+    await session.artifacts.submitSource("diagram", "flow", DRAW);
     writeFileSync(
       path.join(dir, "diagram-flow.json"),
       JSON.stringify({ ...base, rev: 9, updatedAt: 1 }),
@@ -155,10 +155,10 @@ describe("file artifacts", () => {
   });
   it("saves a diagram as an SVG or PNG picture and refuses what has no picture", async () => {
     const session = makeSession("files-pictures");
-    await session.submitSource("diagram", "flow", DRAW);
-    await session.submitFile("shot", "shot.png");
+    await session.artifacts.submitSource("diagram", "flow", DRAW);
+    await session.artifacts.submitFile("shot", "shot.png");
 
-    const svg = await session.savePicture("flow", "docs/flow-dark.svg", "dark");
+    const svg = await session.artifacts.savePicture("flow", "docs/flow-dark.svg", "dark");
     assert.equal(svg.ok, true, svg.text);
     assert.match(svg.text, /^Saved .*flow-dark\.svg: dark SVG, \d+ × \d+ px, [\d.]+ KB\.$/);
     const written = readFileSync(path.join(workspace, "docs", "flow-dark.svg"), "utf8");
@@ -166,19 +166,25 @@ describe("file artifacts", () => {
     assert.ok(written.includes(`fill="${dark.colors.surface}"`));
     assert.ok(!written.includes('data-layer="ids"'));
 
-    const png = await session.savePicture("flow", "flow.PNG", "light", 300);
+    const png = await session.artifacts.savePicture("flow", "flow.PNG", "light", 300);
     assert.match(png.text, /light PNG, 300 × \d+ px/);
     assert.equal(readFileSync(path.join(workspace, "flow.PNG")).subarray(1, 4).toString(), "PNG");
 
-    await session.submitSource("diagram", "flow", "(d) => { d.nothing() }");
-    const stale = await session.savePicture("flow", "flow.svg", "light");
+    await session.artifacts.submitSource("diagram", "flow", "(d) => { d.nothing() }");
+    const stale = await session.artifacts.savePicture("flow", "flow.svg", "light");
     assert.match(stale.text, /This is revision 1; revision 2 failed to compile\./);
 
-    assert.match((await session.savePicture("shot", "a.svg", "light")).text, /already a file/);
     assert.match(
-      (await session.savePicture("missing", "a.svg", "light")).text,
+      (await session.artifacts.savePicture("shot", "a.svg", "light")).text,
+      /already a file/,
+    );
+    assert.match(
+      (await session.artifacts.savePicture("missing", "a.svg", "light")).text,
       /Diagrams in this session: flow/,
     );
-    assert.match((await session.savePicture("flow", "a.jpg", "light")).text, /\.svg or \.png/);
+    assert.match(
+      (await session.artifacts.savePicture("flow", "a.jpg", "light")).text,
+      /\.svg or \.png/,
+    );
   });
 });

@@ -1,7 +1,7 @@
 /** Pure parser/formatter for `--connect` URLs and `--auth <token>[.<fingerprint>]` credentials. */
 import type { ServerConfig } from "./server-config.ts";
 
-export interface AuthParts {
+interface AuthParts {
   token: string;
   fingerprint: string;
 }

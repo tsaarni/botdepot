@@ -1,3 +1,4 @@
+/** Vite build of the `botdepot` CLI as `dist/cli.js`, one ES module that imports only Node built-ins. */
 import { builtinModules } from "node:module";
 import { defineConfig } from "vite";
 

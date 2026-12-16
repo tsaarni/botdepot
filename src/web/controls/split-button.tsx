@@ -2,30 +2,25 @@
  * `SplitButton`, a button with an arrow that opens a menu of related actions above it. The menu
  * focuses its first item, moves with the arrow keys, and closes on Escape or a press outside.
  */
+
 import * as stylex from "@stylexjs/stylex";
-import {
-  type KeyboardEvent,
-  type ReactNode,
-  useCallback,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef } from "react";
+import { focusStep } from "../list-keys.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {
   duration,
   fontSize,
   fontWeight,
-  layer,
   lineHeight,
   radius,
   sizes,
   space,
   theme,
 } from "../style/theme.stylex.ts";
-import { usePopoverDismiss } from "../use-popover-dismiss.ts";
 import { AppIcon } from "./app-icon.tsx";
+import { looks } from "./looks.ts";
+import { usePicker } from "./picker-popover.tsx";
 
 export interface SplitButtonItem {
   id: string;
@@ -58,26 +53,18 @@ export function SplitButton({
   items,
   align = "start",
 }: SplitButtonProps) {
-  const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLSpanElement>(null);
-  const arrowRef = useRef<HTMLButtonElement>(null);
+  const { open, setOpen, rootRef, triggerRef: arrowRef } = usePicker<HTMLSpanElement>();
   const menuRef = useRef<HTMLDivElement>(null);
+  // A disabled button closes its menu, so the menu's listeners stop too.
+  if (disabled && open) setOpen(false);
   const isOpen = open && !disabled;
-  const close = useCallback((returnFocus: boolean) => {
-    setOpen(false);
-    if (returnFocus) arrowRef.current?.focus();
-  }, []);
-  usePopoverDismiss(isOpen, rootRef, close);
   useLayoutEffect(() => {
     if (isOpen) menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
   }, [isOpen]);
 
   function onMenuKeyDown(e: KeyboardEvent<HTMLDivElement>) {
-    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-    e.preventDefault();
-    const rows = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
-    const at = rows.indexOf(document.activeElement as HTMLButtonElement);
-    rows[(at + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length]?.focus();
+    const rows = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    if (focusStep(e.key, rows)) e.preventDefault();
   }
 
   const tone = variant === "primary" ? styles.primary : styles.default;
@@ -116,7 +103,11 @@ export function SplitButton({
           role="menu"
           aria-label={menuLabel}
           onKeyDown={onMenuKeyDown}
-          {...stylex.props(styles.menu, align === "end" ? styles.menuEnd : styles.menuStart)}
+          {...stylex.props(
+            looks.raisedPane,
+            styles.menu,
+            align === "end" ? styles.menuEnd : styles.menuStart,
+          )}
         >
           {items.map((item) => (
             <button
@@ -130,7 +121,9 @@ export function SplitButton({
               {...stylex.props(styles.item, focus.ring)}
             >
               <span {...stylex.props(styles.itemLabel)}>{item.label}</span>
-              {item.detail && <span {...stylex.props(styles.itemDetail)}>{item.detail}</span>}
+              {item.detail && (
+                <span {...stylex.props(looks.truncate, styles.itemDetail)}>{item.detail}</span>
+              )}
             </button>
           ))}
         </div>
@@ -138,11 +131,6 @@ export function SplitButton({
     </span>
   );
 }
-
-const menuEnter = stylex.keyframes({
-  from: { opacity: 0, transform: "scale(0.97)" },
-  to: { opacity: 1, transform: "scale(1)" },
-});
 
 const styles = stylex.create({
   root: {
@@ -201,22 +189,10 @@ const styles = stylex.create({
   },
   menu: {
     position: "absolute",
-    zIndex: layer.popover,
     bottom: `calc(100% + ${space.xs})`,
     display: "flex",
     flexDirection: "column",
     width: `min(${sizes.popoverWidth}, 86vw)`,
-    paddingBlock: space.xs,
-    paddingInline: space.xs,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: theme.border,
-    borderRadius: radius.lg,
-    backgroundColor: theme.surfaceRaised,
-    boxShadow: theme.shadowRaised,
-    animationName: menuEnter,
-    animationDuration: duration.fast,
-    animationTimingFunction: "ease-out",
   },
   menuStart: {
     insetInlineStart: 0,
@@ -252,8 +228,5 @@ const styles = stylex.create({
     maxWidth: "100%",
     color: theme.textMuted,
     fontSize: fontSize.xs,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
 });

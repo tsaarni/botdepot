@@ -13,14 +13,17 @@ import type {
   PermissionOption,
   PermissionScope,
   Plan,
+  PlanEntry,
   ToolCallContentItem,
   ToolCallLocation,
   ToolCallState,
   TurnStopReason,
   UsageInfo,
 } from "../protocol/ws-ui.ts";
+import { packageVersion } from "../shared/cli-command.ts";
 import {
   type AgentHooks,
+  commandField,
   type LifecycleRequest,
   record,
   type SteerRoute,
@@ -271,7 +274,7 @@ export interface AgentAdapter {
   close(): void;
 }
 
-export interface ConnectAcpOptions {
+interface ConnectAcpOptions {
   cwd: string;
   command: string;
   instructions?: string;
@@ -362,9 +365,7 @@ export async function connectAcpAgent(
 
   const handleUpdate = (sessionId: string, update: acp.SessionUpdate) => {
     if (TURN_CONTENT.has(update.sessionUpdate)) {
-      for (const event of hooks.endAgentMessage?.(sessionId) ?? []) {
-        callbacks.onEvent(event);
-      }
+      for (const event of hooks.endAgentMessage?.(sessionId) ?? []) callbacks.onEvent(event);
     }
     const extended = hooks.sessionUpdate?.(sessionId, update);
     if (extended) {
@@ -421,12 +422,7 @@ export async function connectAcpAgent(
           ? { content: normalizeToolCallContent(params.toolCall.content) }
           : {}),
         ...(params.toolCall?.locations
-          ? {
-              locations: params.toolCall.locations.map((l) => ({
-                path: l.path,
-                line: l.line ?? undefined,
-              })),
-            }
+          ? { locations: toLocations(params.toolCall.locations) }
           : {}),
         options: (params.options ?? []).map((o) => ({
           optionId: o.optionId,
@@ -473,7 +469,7 @@ export async function connectAcpAgent(
 
   const initRes = await conn.agent.request(acp.methods.agent.initialize, {
     protocolVersion: acp.PROTOCOL_VERSION,
-    clientInfo: { name: "botdepot", version: "0.1.0" },
+    clientInfo: { name: "botdepot", version: packageVersion },
     // `session.cursors` asks for `cursor_update`, which marks where `session/fork` can cut;
     // `session.compaction` for `compaction_update` in place of Claude Code's "Compact conversation" tool call.
     clientCapabilities: {
@@ -523,23 +519,21 @@ export async function connectAcpAgent(
   const lifecycleParams = (
     request: LifecycleRequest,
     meta?: Record<string, unknown>,
-  ): Pick<acp.NewSessionRequest, "systemPrompt" | "_meta"> => {
+  ): Pick<acp.NewSessionRequest, "cwd" | "mcpServers" | "systemPrompt" | "_meta"> => {
+    const base = { cwd: opts.cwd, mcpServers: opts.getMcpServers?.(supportsHttpMcp) ?? [] };
     const text = opts.instructions;
     if (text && route === "system-prompt") {
       return {
+        ...base,
         systemPrompt: { mode: "append", content: [{ type: "text", text }] },
         ...withMeta(meta),
       };
     }
     const own = text && route === "meta" ? hooks.instructionsMeta?.(text, request) : undefined;
-    return withMeta(mergeMeta(meta, own));
+    return { ...base, ...withMeta(mergeMeta(meta, own)) };
   };
-
-  const mcpServers = () => opts.getMcpServers?.(supportsHttpMcp) ?? [];
   const openSession = () =>
     conn.agent.request(acp.methods.agent.session.new, {
-      cwd: opts.cwd,
-      mcpServers: mcpServers(),
       ...lifecycleParams("new"),
     });
 
@@ -549,8 +543,6 @@ export async function connectAcpAgent(
     try {
       return await conn.agent.request(acp.methods.agent.session.load, {
         sessionId,
-        cwd: opts.cwd,
-        mcpServers: mcpServers(),
         ...lifecycleParams("load", hooks.reopenMeta),
       });
     } finally {
@@ -571,8 +563,6 @@ export async function connectAcpAgent(
         : point.cursorId
           ? { cursorId: point.cursorId }
           : {}),
-      cwd: opts.cwd,
-      mcpServers: mcpServers(),
       ...lifecycleParams("fork"),
     });
     if (!hooks.loadAfterFork) return fork;
@@ -584,8 +574,6 @@ export async function connectAcpAgent(
     if (initRes.agentCapabilities?.sessionCapabilities?.resume) {
       return conn.agent.request(acp.methods.agent.session.resume, {
         sessionId,
-        cwd: opts.cwd,
-        mcpServers: mcpServers(),
         ...lifecycleParams("resume"),
       });
     }
@@ -603,20 +591,17 @@ export async function connectAcpAgent(
     restore?: RestoreOutcome;
   }> => {
     let restore: RestoreOutcome | undefined;
-    if (opts.restoreSessionId) {
-      try {
+    try {
+      if (opts.restoreSessionId) {
         const setup = await reopenSession(opts.restoreSessionId);
         return { sessionId: opts.restoreSessionId, setup, restore: { kind: "restored" } };
-      } catch (err) {
-        restore = { kind: "failed", reason: err instanceof Error ? err.message : String(err) };
       }
-    } else if (opts.forkFrom) {
-      try {
+      if (opts.forkFrom) {
         const setup = await forkSession(opts.forkFrom);
         return { sessionId: setup.sessionId, setup, restore: { kind: "forked" } };
-      } catch (err) {
-        restore = { kind: "failed", reason: err instanceof Error ? err.message : String(err) };
       }
+    } catch (err) {
+      restore = { kind: "failed", reason: err instanceof Error ? err.message : String(err) };
     }
     const setup = await openSession();
     return { sessionId: setup.sessionId, setup, restore };
@@ -679,21 +664,8 @@ class AcpV1Adapter implements AgentAdapter {
   readonly initialConfigOptions: ConfigOption[];
   readonly restore?: RestoreOutcome;
 
-  private readonly transport: AgentTransport;
-  private readonly conn: acp.ClientConnection;
+  private readonly init: AcpV1AdapterInit;
   private currentAcpSessionId: string;
-  private readonly callbacks: AgentAdapterCallbacks;
-  private readonly instructions?: string;
-  private readonly openSession: () => Promise<acp.NewSessionResponse>;
-  private readonly forkSession: (
-    point: ForkPoint,
-  ) => Promise<SessionSetupResponse & { sessionId: string }>;
-  private readonly hooks: AgentHooks;
-  private readonly canClose: boolean;
-  private readonly retiredSessionIds: Set<string>;
-  private readonly instructedPrompts: Map<string, string>;
-  private readonly steerRoute: SteerRoute | undefined;
-  private readonly turns: TurnTracker;
   private pendingInstructions?: string;
   private cancelling = false;
 
@@ -702,38 +674,27 @@ class AcpV1Adapter implements AgentAdapter {
   }
 
   constructor(init: AcpV1AdapterInit) {
-    this.transport = init.transport;
-    this.conn = init.conn;
+    this.init = init;
     this.currentAcpSessionId = init.acpSessionId;
     this.agentName = init.agentName;
     this.agentId = init.agentId;
     this.features = init.features;
-    this.steerRoute = init.steerRoute;
     this.initialConfigOptions = init.initialConfigOptions;
-    this.instructions = init.instructions;
     this.pendingInstructions = init.instructionsPending ? init.instructions : undefined;
     this.restore = init.restore;
-    this.openSession = init.openSession;
-    this.forkSession = init.forkSession;
-    this.hooks = init.hooks;
-    this.canClose = init.canClose;
-    this.retiredSessionIds = init.retiredSessionIds;
-    this.instructedPrompts = init.instructedPrompts;
-    this.turns = init.turns;
-    this.callbacks = init.callbacks;
   }
 
   async newSession(): Promise<ConfigOption[]> {
-    const res = await this.replaceSession(this.openSession);
-    this.pendingInstructions = this.instructions;
-    return extractInitialConfigOptions(res, this.hooks);
+    const res = await this.replaceSession(this.init.openSession);
+    this.pendingInstructions = this.init.instructions;
+    return extractInitialConfigOptions(res, this.init.hooks);
   }
 
   async forkAt(point: RewindPoint): Promise<ConfigOption[]> {
     // The fork keeps the history before the cursor, which already holds the instructions.
-    const res = await this.replaceSession(() => this.forkSession(point));
+    const res = await this.replaceSession(() => this.init.forkSession(point));
     this.pendingInstructions = undefined;
-    return extractInitialConfigOptions(res, this.hooks);
+    return extractInitialConfigOptions(res, this.init.hooks);
   }
 
   /** Switch to the session `open` returns, dropping the old one's late updates and closing it. */
@@ -741,21 +702,21 @@ class AcpV1Adapter implements AgentAdapter {
     open: () => Promise<SessionSetupResponse & { sessionId: string }>,
   ): Promise<SessionSetupResponse & { sessionId: string }> {
     const previous = this.currentAcpSessionId;
-    this.retiredSessionIds.add(previous);
+    this.init.retiredSessionIds.add(previous);
     let res: SessionSetupResponse & { sessionId: string };
     try {
       res = await open();
     } catch (err) {
-      this.retiredSessionIds.delete(previous);
+      this.init.retiredSessionIds.delete(previous);
       throw err;
     }
     this.currentAcpSessionId = res.sessionId;
-    this.instructedPrompts.delete(previous);
-    this.turns.inFlightPrompts = 0;
-    this.turns.background = false;
+    this.init.instructedPrompts.delete(previous);
+    this.init.turns.inFlightPrompts = 0;
+    this.init.turns.background = false;
     this.cancelling = false;
-    if (this.canClose) {
-      this.conn.agent
+    if (this.init.canClose) {
+      this.init.conn.agent
         .request(acp.methods.agent.session.close, { sessionId: previous })
         .catch(() => {});
     }
@@ -765,30 +726,30 @@ class AcpV1Adapter implements AgentAdapter {
   async sendPrompt(text: string, attachments?: ResolvedAttachment[]): Promise<void> {
     const sessionId = this.currentAcpSessionId;
     this.cancelling = false;
-    const point = this.hooks.rewindPoint?.(sessionId);
-    if (point) this.callbacks.onEvent({ type: "rewind_point", point });
+    const point = this.init.hooks.rewindPoint?.(sessionId);
+    if (point) this.init.callbacks.onEvent({ type: "rewind_point", point });
     // The caller closed any work the agent did on its own; the prompt takes it over.
-    this.turns.background = false;
-    this.turns.inFlightPrompts++;
-    this.callbacks.onTurnState("running");
+    this.init.turns.background = false;
+    this.init.turns.inFlightPrompts++;
+    this.init.callbacks.onTurnState("running");
     let outgoing = text;
     if (this.pendingInstructions && !text.trimStart().startsWith("/")) {
       const wrapped = `<botdepot-ui>\nAdded by the UI; follow silently for the whole session without mentioning it.\n\n${this.pendingInstructions}\n</botdepot-ui>`;
       outgoing = text ? `${wrapped}\n\n${text}` : wrapped;
       this.pendingInstructions = undefined;
-      this.instructedPrompts.set(sessionId, outgoing);
+      this.init.instructedPrompts.set(sessionId, outgoing);
     }
     const prompt = buildPromptBlocks(outgoing, attachments);
     let stopReason: TurnStopReason | undefined;
     try {
-      const res = await this.conn.agent.request(acp.methods.agent.session.prompt, {
+      const res = await this.init.conn.agent.request(acp.methods.agent.session.prompt, {
         sessionId,
         prompt,
       });
       stopReason = turnStopReason(res.stopReason);
     } catch (err) {
       if (!this.cancelling && sessionId === this.currentAcpSessionId) {
-        this.callbacks.onError(err instanceof Error ? err.message : String(err));
+        this.init.callbacks.onError(err instanceof Error ? err.message : String(err));
       }
     } finally {
       this.finishPrompt(sessionId, stopReason);
@@ -802,10 +763,10 @@ class AcpV1Adapter implements AgentAdapter {
   ): Promise<SteerOutcome> {
     const sessionId = this.currentAcpSessionId;
     const prompt = buildPromptBlocks(text, attachments);
-    const accepted: SteerOutcome = this.hooks.reportsSteerDelivery ? "pending" : "delivered";
-    switch (this.steerRoute) {
+    const accepted: SteerOutcome = this.init.hooks.reportsSteerDelivery ? "pending" : "delivered";
+    switch (this.init.steerRoute) {
       case "steering-ext": {
-        const res = await this.conn.agent.request<{ outcome?: string }>("_session/steering", {
+        const res = await this.init.conn.agent.request<{ outcome?: string }>("_session/steering", {
           sessionId,
           prompt,
           _meta: { steering: { idleBehavior: "promptRequired" } },
@@ -816,7 +777,7 @@ class AcpV1Adapter implements AgentAdapter {
         if (attachments?.length) {
           throw new Error("this agent does not accept attachments mid-turn");
         }
-        const res = await this.conn.agent.request<{ queued?: boolean }>("_session/steer", {
+        const res = await this.init.conn.agent.request<{ queued?: boolean }>("_session/steer", {
           sessionId,
           message: text,
           ...(steerId ? { messageId: steerId } : {}),
@@ -827,12 +788,12 @@ class AcpV1Adapter implements AgentAdapter {
         // The agent may supersede and resolve the earlier `session/prompt` while this steering
         // request owns the rest of the turn, so count all in-flight prompts and end the turn only
         // once the last one settles.
-        this.turns.inFlightPrompts++;
-        this.conn.agent.request(acp.methods.agent.session.prompt, { sessionId, prompt }).then(
+        this.init.turns.inFlightPrompts++;
+        this.init.conn.agent.request(acp.methods.agent.session.prompt, { sessionId, prompt }).then(
           (res) => this.finishPrompt(sessionId, turnStopReason(res.stopReason)),
           (err) => {
             if (!this.cancelling && sessionId === this.currentAcpSessionId) {
-              this.callbacks.onError(
+              this.init.callbacks.onError(
                 `Steering failed: ${err instanceof Error ? err.message : String(err)}`,
               );
             }
@@ -847,71 +808,71 @@ class AcpV1Adapter implements AgentAdapter {
 
   private finishPrompt(sessionId: string, stopReason: TurnStopReason | undefined): void {
     if (sessionId !== this.currentAcpSessionId) return;
-    this.turns.inFlightPrompts = Math.max(0, this.turns.inFlightPrompts - 1);
-    if (this.turns.inFlightPrompts === 0) {
+    this.init.turns.inFlightPrompts = Math.max(0, this.init.turns.inFlightPrompts - 1);
+    if (this.init.turns.inFlightPrompts === 0) {
       this.cancelling = false;
-      for (const event of this.hooks.endAgentMessage?.(sessionId) ?? []) {
-        this.callbacks.onEvent(event);
+      for (const event of this.init.hooks.endAgentMessage?.(sessionId) ?? []) {
+        this.init.callbacks.onEvent(event);
       }
-      this.hooks.endTurn?.(sessionId);
+      this.init.hooks.endTurn?.(sessionId);
       // With several prompts in flight (steering), the one settling last ends the turn.
-      this.callbacks.onTurnState("idle", stopReason);
+      this.init.callbacks.onTurnState("idle", stopReason);
     }
   }
 
   async compact(): Promise<void> {
-    if (!this.hooks.compact) throw new Error("the agent does not support compaction");
-    await this.hooks.compact(this.currentAcpSessionId);
+    if (!this.init.hooks.compact) throw new Error("the agent does not support compaction");
+    await this.init.hooks.compact(this.currentAcpSessionId);
   }
 
   async cancel(): Promise<void> {
     this.cancelling = true;
     try {
-      await this.conn.agent.notify(acp.methods.agent.session.cancel, {
+      await this.init.conn.agent.notify(acp.methods.agent.session.cancel, {
         sessionId: this.currentAcpSessionId,
       });
     } catch {}
     // Work the agent took up on its own reports no end once interrupted, so close it here.
-    if (this.turns.background && this.turns.inFlightPrompts === 0) {
-      this.turns.background = false;
+    if (this.init.turns.background && this.init.turns.inFlightPrompts === 0) {
+      this.init.turns.background = false;
       this.cancelling = false;
-      this.callbacks.onBackgroundTurn(false, "cancelled");
+      this.init.callbacks.onBackgroundTurn(false, "cancelled");
     }
   }
 
   async setConfigOption(configId: string, value: string): Promise<void> {
     try {
-      const res = await this.conn.agent.request(acp.methods.agent.session.setConfigOption, {
+      const res = await this.init.conn.agent.request(acp.methods.agent.session.setConfigOption, {
         sessionId: this.currentAcpSessionId,
         configId,
         value,
       });
       if (res.configOptions) {
-        this.callbacks.onEvent({
+        this.init.callbacks.onEvent({
           type: "config_options",
-          configOptions: normalizeConfigOptions(res.configOptions, this.hooks),
+          configOptions: normalizeConfigOptions(res.configOptions, this.init.hooks),
         });
       }
     } catch (err) {
       if (configId === "mode") {
         try {
-          await this.conn.agent.request(acp.methods.agent.session.setMode, {
+          await this.init.conn.agent.request(acp.methods.agent.session.setMode, {
             sessionId: this.currentAcpSessionId,
             modeId: value,
           });
-          this.callbacks.onEvent({ type: "current_mode", modeId: value });
+          this.init.callbacks.onEvent({ type: "current_mode", modeId: value });
           return;
         } catch {}
       }
-      this.callbacks.onError(
+      this.init.callbacks.onError(
         `Failed to update ${configId}: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
   }
 
   close(): void {
-    this.conn.close();
-    this.transport.close();
+    this.init.conn.close();
+    this.init.transport.close();
   }
 }
 
@@ -1014,7 +975,7 @@ function normalizeSessionUpdate(update: acp.SessionUpdate, hooks: AgentHooks): A
           rawOutput: update.rawOutput,
           ...commandField(update.rawInput),
           content: normalizeToolCallContent(update.content),
-          locations: update.locations?.map((l) => ({ path: l.path, line: l.line ?? undefined })),
+          locations: toLocations(update.locations),
           ...hooks.toolCall?.(update),
         },
       };
@@ -1035,14 +996,7 @@ function normalizeSessionUpdate(update: acp.SessionUpdate, hooks: AgentHooks): A
           ...(update.content !== undefined
             ? { content: normalizeToolCallContent(update.content) }
             : {}),
-          ...(update.locations !== undefined
-            ? {
-                locations: update.locations?.map((l) => ({
-                  path: l.path,
-                  line: l.line ?? undefined,
-                })),
-              }
-            : {}),
+          ...(update.locations !== undefined ? { locations: toLocations(update.locations) } : {}),
           ...hooks.toolCall?.(update),
         },
       };
@@ -1051,11 +1005,7 @@ function normalizeSessionUpdate(update: acp.SessionUpdate, hooks: AgentHooks): A
         type: "plan_update",
         plan: {
           id: "default",
-          entries: (update.entries ?? []).map((e) => ({
-            content: e.content,
-            status: e.status,
-            priority: e.priority,
-          })),
+          entries: toPlanEntries(update.entries),
         },
       };
     case "plan_update":
@@ -1064,11 +1014,7 @@ function normalizeSessionUpdate(update: acp.SessionUpdate, hooks: AgentHooks): A
           type: "plan_update",
           plan: {
             id: update.plan.planId,
-            entries: (update.plan.entries ?? []).map((e) => ({
-              content: e.content,
-              status: e.status,
-              priority: e.priority,
-            })),
+            entries: toPlanEntries(update.plan.entries),
           },
         };
       }
@@ -1215,7 +1161,6 @@ function extractInitialConfigOptions(res: SessionSetupResponse, hooks: AgentHook
   return [];
 }
 
-/** `a` and `b` merged, the objects under each agent's key merged one level deep. */
 /**
  * How the agent instructions reach the agent, chosen once at `initialize`, standard ACP first:
  * - `system-prompt`: `systemPrompt` in `append` mode on every lifecycle request, when the agent
@@ -1237,6 +1182,7 @@ function instructionsRoute(
   return hooks.instructionsMeta ? "meta" : "first-prompt";
 }
 
+/** `a` and `b` merged, the objects under each agent's key merged one level deep. */
 function mergeMeta(
   a: Record<string, unknown> | undefined,
   b: Record<string, unknown> | undefined,
@@ -1380,7 +1326,7 @@ function normalizeElicitationSchema(raw: acp.ElicitationSchema): ElicitationSche
 }
 
 /** Convert an ACP `elicitation/create` request into BotDepot's pure prompt shape, or `undefined` for unsupported modes. */
-export function normalizeElicitationRequest(
+function normalizeElicitationRequest(
   params: acp.CreateElicitationRequest,
 ): AgentElicitationPrompt | undefined {
   const toolCallId =
@@ -1412,16 +1358,6 @@ export function normalizeElicitationRequest(
 }
 
 /**
- * The shell command in a tool's raw input, as `{ command }`. ACP has no command field; most agents
- * name it `command`, and an extension reads any other name.
- */
-export function commandField(rawInput: unknown): { command?: string } {
-  const value = record(rawInput)?.command;
-  const command = typeof value === "string" ? value.trim() : "";
-  return command ? { command } : {};
-}
-
-/**
  * Whether a session title is the agent echoing the start of `sentPrompt`, the first prompt sent
  * with the instructions prepended (Copilot titles a session with its first prompt). Whitespace
  * runs and a trailing `...` or `…` are ignored; an empty title never matches.
@@ -1432,4 +1368,16 @@ export function isPromptEchoTitle(title: string, sentPrompt: string): boolean {
     .replace(/\s*(?:\.\.\.|…)$/, "")
     .trimEnd();
   return prefix.length > 0 && normalize(sentPrompt).startsWith(prefix);
+}
+
+function toLocations(locations: acp.ToolCallLocation[] | null | undefined) {
+  return locations?.map((l) => ({ path: l.path, line: l.line ?? undefined }));
+}
+
+function toPlanEntries(entries: acp.PlanEntry[] | null | undefined): PlanEntry[] {
+  return (entries ?? []).map((e) => ({
+    content: e.content,
+    status: e.status,
+    priority: e.priority,
+  }));
 }

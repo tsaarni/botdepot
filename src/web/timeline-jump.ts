@@ -23,13 +23,26 @@ export function scrollContainerToBox(scroller: HTMLElement, box: DOMRect): void 
 }
 
 /** Scroll a wide `.figure-scroll` horizontally if `el` is outside its viewport. */
-export function scrollFigureHorizontally(el: Element): void {
+function scrollFigureHorizontally(el: Element): void {
   const figScroller = el.closest<HTMLElement>(".figure-scroll");
   if (!figScroller || figScroller.scrollWidth <= figScroller.clientWidth) return;
   const view = figScroller.getBoundingClientRect();
   const box = el.getBoundingClientRect();
   if (box.left >= view.left && box.right <= view.right) return;
   figScroller.scrollBy({ left: (box.left + box.right) / 2 - (view.left + view.right) / 2 });
+}
+
+/** Scroll `el` into view in `scroller` when it is outside it, then flash it. */
+export function revealAndFlash(scroller: HTMLElement, el: Element): void {
+  const view = scroller.getBoundingClientRect();
+  const box = el.getBoundingClientRect();
+  if (box.bottom < view.top || box.top > view.bottom) scrollContainerToBox(scroller, box);
+  if (el instanceof SVGElement) {
+    scrollFigureHorizontally(el);
+    flashElement(el);
+  } else if (el instanceof HTMLElement) {
+    flashHtmlElement(el);
+  }
 }
 
 /** Pick the most recent candidate before `origin` in document order, else the first after it. */
@@ -89,17 +102,7 @@ export function jumpToAnchor(linkEl: HTMLElement, rawHash: string): boolean {
   requestAnimationFrame(() => {
     const settled = findTarget();
     if (!settled) return;
-    const view = scroller.getBoundingClientRect();
-    const box = settled.getBoundingClientRect();
-    if (box.bottom < view.top || box.top > view.bottom) {
-      scrollContainerToBox(scroller, box);
-    }
-    if (settled instanceof SVGElement) {
-      scrollFigureHorizontally(settled);
-      flashElement(settled);
-    } else if (settled instanceof HTMLElement) {
-      flashHtmlElement(settled);
-    }
+    revealAndFlash(scroller, settled);
   });
   return true;
 }

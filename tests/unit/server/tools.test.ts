@@ -12,37 +12,39 @@ import {
 } from "../../../src/server/tools.ts";
 
 function makeStubSession(
-  overrides: Partial<ToolSessionTarget> = {},
+  overrides: Partial<ToolSessionTarget["artifacts"]> = {},
 ): ToolSessionTarget & { calls: unknown[] } {
   const calls: unknown[] = [];
   return {
     id: "sess-1",
     calls,
-    async submitSource(kind, id, source, caption) {
-      calls.push({ method: "submitSource", kind, id, source, caption });
-      return {
-        ok: true,
-        kind,
-        rev: 1,
-        diagnostics: [],
-        reference: `<Diagram id="${id}" />`,
-      };
+    artifacts: {
+      async submitSource(kind, id, source, caption) {
+        calls.push({ method: "submitSource", kind, id, source, caption });
+        return {
+          ok: true,
+          kind,
+          rev: 1,
+          diagnostics: [],
+          reference: `<Diagram id="${id}" />`,
+        };
+      },
+      async submitFile(id, filePath, caption) {
+        calls.push({ method: "submitFile", id, path: filePath, caption });
+        return {
+          ok: true,
+          kind: "image",
+          rev: 2,
+          diagnostics: [],
+          reference: `![${caption ?? id}](artifact:${id})`,
+        };
+      },
+      async savePicture(id, filePath, theme, width) {
+        calls.push({ method: "savePicture", id, path: filePath, theme, width });
+        return { ok: true, text: `Saved ${filePath}` };
+      },
+      ...overrides,
     },
-    async submitFile(id, filePath, caption) {
-      calls.push({ method: "submitFile", id, path: filePath, caption });
-      return {
-        ok: true,
-        kind: "image",
-        rev: 2,
-        diagnostics: [],
-        reference: `![${caption ?? id}](artifact:${id})`,
-      };
-    },
-    async savePicture(id, filePath, theme, width) {
-      calls.push({ method: "savePicture", id, path: filePath, theme, width });
-      return { ok: true, text: `Saved ${filePath}` };
-    },
-    ...overrides,
   };
 }
 

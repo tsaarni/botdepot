@@ -2,6 +2,7 @@
  * The Dock card that asks the user to answer an agent's question (ACP elicitation): numbered rows
  * for a single choice, compact label and control rows for a form, or a link to open.
  */
+
 import * as stylex from "@stylexjs/stylex";
 import { type FormEvent, memo, type ReactNode, useId, useRef, useState } from "react";
 import type {
@@ -14,6 +15,7 @@ import { Button } from "../controls/button.tsx";
 import { Checkbox } from "../controls/checkbox.tsx";
 import { KeyHints } from "../controls/key-hints.tsx";
 import { Keycap } from "../controls/keycap.tsx";
+import { looks } from "../controls/looks.ts";
 import { Segmented } from "../controls/segmented.tsx";
 import { Toggle } from "../controls/toggle.tsx";
 import {
@@ -27,6 +29,7 @@ import {
   stringInputType,
   validateAndBuildContent,
 } from "../elicitation-form.ts";
+import { IS_APPLE } from "../mod-key.ts";
 import { focus } from "../style/focus.ts";
 import {
   duration,
@@ -207,7 +210,9 @@ function ChoiceQuestion({
               {i < 9 ? <Keycap>{String(i + 1)}</Keycap> : null}
             </span>
             <span {...stylex.props(styles.choiceLabel)}>{c.label}</span>
-            {c.description && <span {...stylex.props(styles.choiceDesc)}>{c.description}</span>}
+            {c.description && (
+              <span {...stylex.props(looks.truncate, styles.choiceDesc)}>{c.description}</span>
+            )}
             {i === highlight && (
               <span aria-hidden="true" {...stylex.props(styles.choiceGo)}>
                 <AppIcon name="next" />
@@ -259,12 +264,12 @@ function UrlQuestion({
           rel="noopener noreferrer"
           {...stylex.props(styles.link, focus.ring)}
         >
-          <span {...stylex.props(styles.linkText)}>{request.url}</span>
+          <span {...stylex.props(looks.truncate, styles.linkText)}>{request.url}</span>
           <AppIcon name="external" />
         </a>
       ) : (
         <div {...stylex.props(styles.unsafe)}>
-          <code {...stylex.props(styles.linkText)}>{request.url}</code>
+          <code {...stylex.props(looks.truncate, styles.linkText)}>{request.url}</code>
           <span {...stylex.props(styles.error)}>Only http and https links can be opened.</span>
         </div>
       )}
@@ -382,8 +387,7 @@ function FormQuestion({
   );
 }
 
-const MOD_ENTER =
-  typeof navigator !== "undefined" && /mac/i.test(navigator.platform) ? "⌘Enter" : "Ctrl+Enter";
+const MOD_ENTER = IS_APPLE ? "⌘Enter" : "Ctrl+Enter";
 
 interface FormRowProps {
   fieldKey: string;
@@ -632,9 +636,6 @@ const styles = stylex.create({
     minWidth: 0,
     color: theme.textMuted,
     fontSize: fontSize.xs,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
   choiceGo: {
     display: "inline-flex",
@@ -732,9 +733,6 @@ const styles = stylex.create({
     borderRadius: radius.sm,
   },
   linkText: {
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
     fontFamily: theme.mono,
     fontSize: fontSize.xs,
   },

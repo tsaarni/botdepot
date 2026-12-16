@@ -1,7 +1,9 @@
 /** Quiet composer button that names a picker's current choice and opens its popover. */
+
 import * as stylex from "@stylexjs/stylex";
 import type { RefObject } from "react";
 import { AppIcon, type AppIconName } from "../controls/app-icon.tsx";
+import { looks } from "../controls/looks.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {
@@ -57,10 +59,16 @@ export function PickerTrigger({
       <span aria-hidden="true" {...stylex.props(styles.icon)}>
         <AppIcon name={icon} />
       </span>
-      <span {...stylex.props(styles.label, iconOnlyWhenSmall && styles.hiddenWhenSmall)}>
+      <span
+        {...stylex.props(looks.truncate, styles.label, iconOnlyWhenSmall && styles.hiddenWhenSmall)}
+      >
         {label}
       </span>
-      {detail && <span {...stylex.props(styles.detail, styles.hiddenWhenSmall)}>{detail}</span>}
+      {detail && (
+        <span {...stylex.props(looks.truncate, styles.detail, styles.hiddenWhenSmall)}>
+          {detail}
+        </span>
+      )}
       <AppIcon name="down" size={12} />
     </button>
   );
@@ -100,15 +108,9 @@ const styles = stylex.create({
   label: {
     color: theme.textBody,
     fontWeight: fontWeight.medium,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
   detail: {
     color: theme.textMuted,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
   hiddenWhenSmall: {
     display: { default: "inline", [when.narrowApp]: "none" },

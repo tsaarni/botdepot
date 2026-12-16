@@ -41,7 +41,7 @@ export function resolveHostPath(
   return { resolvedPath, displayPath };
 }
 
-export function formatDisplayPath(resolvedPath: string, cwd: string, home = os.homedir()): string {
+function formatDisplayPath(resolvedPath: string, cwd: string, home = os.homedir()): string {
   const normalizedCwd = path.resolve(cwd);
   const rel = path.relative(normalizedCwd, resolvedPath);
   if (rel === "") return ".";

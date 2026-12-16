@@ -13,25 +13,17 @@ import type { ServerConfig } from "../protocol/server-config.ts";
 import type { ClientOs } from "../protocol/ws-agent.ts";
 import type {
   AgentFeatures,
-  AgentMessageFrom,
   ArtifactEntry,
-  NoticeSeverity,
-  PromptAttachment,
-  PromptOrigin,
-  PromptReference,
   SessionData,
+  SessionInfo,
   SteerStatus,
   TimelineItem,
-  ToolCallState,
-  TurnStopReason,
   UsageInfo,
 } from "../protocol/ws-ui.ts";
 import { configDir, serverConfigPath, sessionsDir } from "../shared/paths.ts";
 import type { ForkPoint, RewindPoint } from "./agent-adapter.ts";
 import { PROMPT_HISTORY_LIMIT, withPrompt } from "./prompt-history.ts";
 import { sessionName } from "./session-name.ts";
-
-export { configDir, serverConfigPath, sessionsDir };
 
 /** Flat, ACP-aligned records appended to `sessions/<sessionId>/session.jsonl`. */
 export type SessionLogRecord =
@@ -56,39 +48,7 @@ export type SessionLogRecord =
   /** A title from the agent, or with `byUser` one the user gave, which the agent's no longer replace. */
   | { type: "session_info"; title: string; byUser?: true; ts: number }
   | { type: "usage"; usage: UsageInfo; ts: number }
-  | {
-      type: "user_message";
-      id: string;
-      text: string;
-      attachments?: PromptAttachment[];
-      references?: PromptReference[];
-      ts: number;
-      steered?: SteerStatus | true;
-      steerNote?: string;
-      toGuests?: string[];
-      command?: true;
-      fromSession?: PromptOrigin;
-    }
-  | { type: "agent_thought"; id: string; text: string; ts: number }
-  | {
-      type: "agent_message";
-      id: string;
-      text: string;
-      ts: number;
-      completedAt?: number;
-      from?: AgentMessageFrom;
-    }
-  | { type: "tool_call"; id: string; toolCall: ToolCallState; ts: number }
-  | {
-      type: "notice";
-      id: string;
-      severity: NoticeSeverity;
-      message: string;
-      details?: string;
-      ts: number;
-    }
-  /** The agent's turn ended; see the `turn_end` timeline item. */
-  | { type: "turn_end"; id: string; stopReason?: TurnStopReason; ts: number }
+  | TimelineLogRecord
   /** `/clear`: replay drops every earlier timeline item and the usage. */
   | { type: "clear"; ts: number }
   /** The agent can fork just before the prompt `itemId`; `point` is the adapter's, opaque here. */
@@ -136,6 +96,50 @@ export interface ArchivedSession {
   rewindPoints: Map<string, RewindPoint>;
   /** Ids of the guest sessions invited into this session. */
   guests: Set<string>;
+}
+
+type HostFields = Pick<SessionInfo, "hostId" | "hostname" | "os" | "hostCommand" | "hostArgs">;
+
+/** The host fields of `s` that are set, for log headers and `SessionInfo`. */
+export function hostFields(s: HostFields): HostFields {
+  return {
+    ...(s.hostId ? { hostId: s.hostId } : {}),
+    ...(s.hostname ? { hostname: s.hostname } : {}),
+    ...(s.os ? { os: s.os } : {}),
+    ...(s.hostCommand ? { hostCommand: s.hostCommand } : {}),
+    ...(s.hostArgs ? { hostArgs: s.hostArgs } : {}),
+  };
+}
+
+/** Timeline item fields the server derives again, which the log leaves out. */
+const DERIVED_ITEM_FIELDS = ["blocks", "rewindable"] as const;
+
+type ItemRecord<K extends TimelineItem["kind"]> = Omit<
+  Extract<TimelineItem, { kind: K }>,
+  "kind" | "timestamp" | (typeof DERIVED_ITEM_FIELDS)[number]
+> & { type: K; ts: number };
+
+/**
+ * The log record of a timeline item: its fields under `type` and `ts`. A `user_message` from an
+ * older log may have `steered: true`, which means delivered.
+ */
+type TimelineLogRecord =
+  | Exclude<
+      { [K in TimelineItem["kind"]]: ItemRecord<K> }[TimelineItem["kind"]],
+      { type: "user_message" }
+    >
+  | (Omit<ItemRecord<"user_message">, "steered"> & { steered?: SteerStatus | true });
+
+/** The log record that persists a timeline item, without derived fields or empty values; `replaySessionLog` maps it back. */
+export function timelineLogRecord(item: TimelineItem): SessionLogRecord {
+  const { kind, timestamp, ...fields } = item;
+  const record: Record<string, unknown> = { type: kind, ts: timestamp };
+  for (const [key, value] of Object.entries(fields)) {
+    if ((DERIVED_ITEM_FIELDS as readonly string[]).includes(key) || value === undefined) continue;
+    if (Array.isArray(value) && value.length === 0) continue;
+    record[key] = value;
+  }
+  return record as SessionLogRecord;
 }
 
 export function writeServerConfig(config: ServerConfig): string {
@@ -349,49 +353,26 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
           promptIds.add(rec.id);
           promptHistory = withPrompt(promptHistory, rec.text);
         }
+        // A steer is logged again when it settles or gets a note; it keeps its first time.
         const prev = itemsById.get(rec.id);
-        const steered: SteerStatus | undefined = rec.steered === true ? "delivered" : rec.steered;
+        const { type: _, ts, steered, ...fields } = rec;
         itemsById.set(rec.id, {
           kind: "user_message",
-          id: rec.id,
-          text: rec.text,
-          ...(rec.attachments?.length ? { attachments: rec.attachments } : {}),
-          ...(rec.references?.length ? { references: rec.references } : {}),
-          timestamp: prev?.timestamp ?? rec.ts,
-          ...(steered ? { steered } : {}),
-          ...(rec.steerNote ? { steerNote: rec.steerNote } : {}),
-          ...(rec.toGuests?.length ? { toGuests: rec.toGuests } : {}),
-          ...(rec.command ? { command: rec.command } : {}),
-          ...(rec.fromSession ? { fromSession: rec.fromSession } : {}),
+          ...fields,
+          timestamp: prev?.timestamp ?? ts,
+          ...(steered ? { steered: steered === true ? "delivered" : steered } : {}),
         });
         break;
       }
       case "agent_thought":
-        itemsById.set(rec.id, {
-          kind: "agent_thought",
-          id: rec.id,
-          text: rec.text,
-          timestamp: rec.ts,
-        });
-        break;
       case "agent_message":
-        itemsById.set(rec.id, {
-          kind: "agent_message",
-          id: rec.id,
-          text: rec.text,
-          timestamp: rec.ts,
-          ...(rec.completedAt !== undefined ? { completedAt: rec.completedAt } : {}),
-          ...(rec.from ? { from: rec.from } : {}),
-        });
-        break;
       case "tool_call":
-        itemsById.set(rec.id, {
-          kind: "tool_call",
-          id: rec.id,
-          toolCall: rec.toolCall,
-          timestamp: rec.ts,
-        });
+      case "notice":
+      case "turn_end": {
+        const { type, ts, ...fields } = rec;
+        itemsById.set(rec.id, { kind: type, ...fields, timestamp: ts } as TimelineItem);
         break;
+      }
       case "clear":
         itemsById.clear();
         rewindPoints.clear();
@@ -441,24 +422,6 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
       case "guest_uninvite":
         guests.delete(rec.guestSessionId);
         break;
-      case "notice":
-        itemsById.set(rec.id, {
-          kind: "notice",
-          id: rec.id,
-          severity: rec.severity,
-          message: rec.message,
-          ...(rec.details ? { details: rec.details } : {}),
-          timestamp: rec.ts,
-        });
-        break;
-      case "turn_end":
-        itemsById.set(rec.id, {
-          kind: "turn_end",
-          id: rec.id,
-          ...(rec.stopReason ? { stopReason: rec.stopReason } : {}),
-          timestamp: rec.ts,
-        });
-        break;
     }
   }
 
@@ -479,12 +442,8 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
     cwd: header.cwd,
     command: header.command,
     args: header.args,
-    ...(header.hostId ? { hostId: header.hostId } : {}),
-    ...(header.hostname ? { hostname: header.hostname } : {}),
-    ...(header.os ? { os: header.os } : {}),
+    ...hostFields(header),
     displayCwd: header.cwd,
-    ...(header.hostCommand ? { hostCommand: header.hostCommand } : {}),
-    ...(header.hostArgs ? { hostArgs: header.hostArgs } : {}),
     agentName,
     ...(features ? { features } : {}),
     status: "ended",

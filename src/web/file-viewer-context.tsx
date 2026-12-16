@@ -13,26 +13,12 @@ export interface OpenFileOptions {
 export interface FileViewerContextValue {
   sessionId: string;
   openFile: (target: FileTarget, options?: OpenFileOptions) => void;
-  fetchFile: (
-    filePath: string,
-    range?: { startLine?: number; endLine?: number },
-    signal?: AbortSignal,
-  ) => Promise<FileViewResponse>;
-  fetchDiff: (
-    req: { path: string; oldText?: string | null; newText: string },
-    signal?: AbortSignal,
-  ) => Promise<HighlightedDiffResponse>;
 }
 
 export const FileViewerContext = createContext<FileViewerContextValue | null>(null);
 
 export function useFileViewer(): FileViewerContextValue | null {
   return useContext(FileViewerContext);
-}
-
-/** The URL serving a workspace file's bytes, as an image or media source. */
-export function sessionFileUrl(sessionId: string, filePath: string): string {
-  return `/api/sessions/${encodeURIComponent(sessionId)}/file/raw?path=${encodeURIComponent(filePath)}`;
 }
 
 const diffCache = new Map<string, HighlightedDiffResponse>();

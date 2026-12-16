@@ -2,13 +2,12 @@
  * `handleLineEditingKey`: run readline-style line editing on a text field's key press, while the
  * server's `ui.lineEditing` setting is `readline`.
  */
+
 import type { KeyboardEvent } from "react";
 import type { LineEditing } from "../protocol/ws-ui.ts";
 import { applyLineCommand, lineCommand } from "./line-editing.ts";
+import { IS_APPLE } from "./mod-key.ts";
 import { replaceText } from "./text-field-edit.ts";
-
-/** Apple platforms, where Option types characters and so is not a word-command modifier. */
-const APPLE = /Mac|iPhone|iPad/.test(navigator.platform);
 
 /** Text the last kill command removed; one buffer for every field, as readline has one per process. */
 let killBuffer = "";
@@ -25,7 +24,7 @@ export function handleLineEditingKey(
   e: KeyboardEvent<HTMLTextAreaElement | HTMLInputElement>,
 ): boolean {
   if (mode !== "readline" || e.nativeEvent.isComposing) return false;
-  const command = lineCommand(e, APPLE);
+  const command = lineCommand(e, IS_APPLE);
   if (!command) return false;
   e.preventDefault();
   const el = e.currentTarget;

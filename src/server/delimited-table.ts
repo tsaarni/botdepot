@@ -1,7 +1,7 @@
 /** CSV and TSV parsing, and their rendering as a Markdown table for the file viewer's preview. */
 
 /** Rows shown in a table preview; the source view still has every line. */
-export const MAX_TABLE_ROWS = 1000;
+const MAX_TABLE_ROWS = 1000;
 
 /**
  * Split delimited text into rows of fields (RFC 4180): fields may be quoted with `"`, a doubled

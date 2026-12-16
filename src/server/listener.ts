@@ -21,8 +21,8 @@ import {
 } from "./listen.ts";
 import { detectConnectHosts, type GeneratedCertificate, loadOrCreateCertificate } from "./tls.ts";
 
-export const DEFAULT_HOST = "127.0.0.1";
-export const DEFAULT_PORT = 5173;
+const DEFAULT_HOST = "127.0.0.1";
+const DEFAULT_PORT = 5173;
 
 /** Where and how the server listens, with the credentials agents attach with. */
 export interface ListenerSetup {

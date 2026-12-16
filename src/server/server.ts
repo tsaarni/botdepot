@@ -1,6 +1,6 @@
 /** Multiplexed local server handling `/ws/agent`, `/ws/ui`, and `/api/*` (REST + MCP). */
 
-import { randomUUID } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import os from "node:os";
@@ -43,11 +43,11 @@ import { Guests } from "./guests.ts";
 import type { ManualRuntimeContext } from "./guides.ts";
 import { computeHighlightedDiff } from "./highlight.ts";
 import { resolveHomePath } from "./home-path.ts";
-import { HostRpcClient } from "./host-rpc.ts";
+import { HostRpcClient, type SessionFileProvider } from "./host-rpc.ts";
 import { isLoopbackHost, stripHostBrackets } from "./listen.ts";
 import { handleMcpHttpRequest } from "./mcp.ts";
 import { agentInstructions } from "./prompts.ts";
-import { Session } from "./session.ts";
+import { Session, type SessionInit } from "./session.ts";
 import { exportSessionMarkdown } from "./session-export.ts";
 import { newSessionId } from "./session-id.ts";
 import { sessionName } from "./session-name.ts";
@@ -74,6 +74,23 @@ import {
   executeTool,
   type ToolContext,
 } from "./tools.ts";
+
+/**
+ * A session API route. Agents with the bearer token may call every route; browsers only when
+ * `allowed` accepts the request.
+ */
+interface SessionApiRoute {
+  method: "GET" | "POST";
+  pattern: RegExp;
+  allowed: (req: IncomingMessage, listenHost: string) => boolean;
+  /** `params` are the pattern's groups, URI-decoded. */
+  handle: (
+    req: IncomingMessage,
+    res: ServerResponse,
+    params: string[],
+    url: URL,
+  ) => Promise<void> | void;
+}
 
 interface UiClientState {
   subscribedSessionId: string | null;
@@ -213,289 +230,15 @@ export class Server {
       return true;
     }
 
-    const attachUploadMatch = /^\/api\/sessions\/([^/]+)\/attachments$/.exec(url.pathname);
-    if (attachUploadMatch && method === "POST") {
-      if (!authedAgent && !isAllowedUiJsonRequest(req, listenHost)) {
+    for (const route of this.sessionApiRoutes) {
+      const match = route.method === method ? route.pattern.exec(url.pathname) : null;
+      if (!match) continue;
+      if (!authedAgent && !route.allowed(req, listenHost)) {
         sendJson(res, 403, { error: "Forbidden" });
         return true;
       }
-      const sessionId = decodeURIComponent(attachUploadMatch[1]);
-      const session = this.sessions.get(sessionId);
-      if (!session) {
-        sendJson(res, 404, { error: `Unknown session: ${sessionId}` });
-        return true;
-      }
-      const mimeType =
-        (req.headers["content-type"] ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
-      const accepted = session.info().features?.acceptedAttachmentTypes ?? [];
-      const ext = attachmentExtension(mimeType);
-      if (!ext || !accepted.includes(mimeType)) {
-        sendJson(res, 415, { error: `Unsupported attachment type: ${mimeType || "unknown"}` });
-        return true;
-      }
-      const body = await readBinaryBody(req, MAX_ATTACHMENT_BYTES);
-      if (body === "too_large") {
-        sendJson(res, 413, { error: "Attachment exceeds 10 MB limit." });
-        return true;
-      }
-      if (body.length === 0) {
-        sendJson(res, 400, { error: "Empty attachment." });
-        return true;
-      }
-      const id = `${randomUUID()}.${ext}`;
-      const rawName = req.headers["x-filename"];
-      let name = `attachment.${ext}`;
-      if (typeof rawName === "string" && rawName.trim()) {
-        try {
-          name = path.basename(decodeURIComponent(rawName)).slice(0, 120) || name;
-        } catch {
-          name = path.basename(rawName).slice(0, 120) || name;
-        }
-      }
-      writeAttachment(sessionId, id, body);
-      sendJson(res, 201, { id, mimeType, name, size: body.length });
-      return true;
-    }
-
-    const attachGetMatch = /^\/api\/sessions\/([^/]+)\/attachments\/([^/]+)$/.exec(url.pathname);
-    if (attachGetMatch && method === "GET") {
-      if (!authedAgent && !isAllowedRawBrowserRequest(req, listenHost)) {
-        sendJson(res, 403, { error: "Forbidden" });
-        return true;
-      }
-      const sessionId = decodeURIComponent(attachGetMatch[1]);
-      const attachmentId = decodeURIComponent(attachGetMatch[2]);
-      const mimeType = attachmentMimeType(attachmentId);
-      const data = mimeType ? readAttachment(sessionId, attachmentId) : null;
-      if (!mimeType || !data) {
-        sendJson(res, 404, { error: "Attachment not found" });
-        return true;
-      }
-      res.statusCode = 200;
-      res.setHeader("content-type", mimeType);
-      res.setHeader("x-content-type-options", "nosniff");
-      res.setHeader("cache-control", "private, max-age=31536000, immutable");
-      res.end(data);
-      return true;
-    }
-
-    // GET /api/sessions/:sessionId/file/raw?path=...
-    const fileRawMatch = /^\/api\/sessions\/([^/]+)\/file\/raw$/.exec(url.pathname);
-    if (fileRawMatch && method === "GET") {
-      if (!authedAgent && !isAllowedRawBrowserRequest(req, listenHost)) {
-        sendJson(res, 403, { error: "Forbidden" });
-        return true;
-      }
-      const sessionId = decodeURIComponent(fileRawMatch[1]);
-      const session = this.sessions.get(sessionId);
-      if (!session) {
-        sendJson(res, 404, { error: `Unknown session: ${sessionId}` });
-        return true;
-      }
-      const filePath = url.searchParams.get("path");
-      if (!filePath) {
-        sendJson(res, 400, { error: 'Missing required "path" query parameter.' });
-        return true;
-      }
-      const provider = session.getFileProvider();
-      if (!provider) {
-        sendJson(res, 503, { error: "Session host is not connected — file unavailable." });
-        return true;
-      }
-      try {
-        const raw = await loadSessionRawFile(provider, filePath);
-        res.statusCode = 200;
-        res.setHeader("content-type", raw.mimeType);
-        res.setHeader("x-content-type-options", "nosniff");
-        res.setHeader("cache-control", "no-store");
-        res.setHeader(
-          "content-security-policy",
-          "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-        );
-        const safeName = raw.fileName.replace(/["\\\r\n]/g, "_");
-        if (!raw.inlineAllowed) {
-          res.setHeader("content-disposition", `attachment; filename="${safeName}"`);
-        }
-        res.end(raw.data);
-      } catch (err) {
-        sendFsError(res, err);
-      }
-      return true;
-    }
-
-    // GET /api/sessions/:sessionId/file?path=...&start=...&end=...
-    const fileMatch = /^\/api\/sessions\/([^/]+)\/file$/.exec(url.pathname);
-    if (fileMatch && method === "GET") {
-      if (!authedAgent && !isAllowedUiJsonRequest(req, listenHost)) {
-        sendJson(res, 403, { error: "Forbidden" });
-        return true;
-      }
-      const sessionId = decodeURIComponent(fileMatch[1]);
-      const session = this.sessions.get(sessionId);
-      if (!session) {
-        sendJson(res, 404, { error: `Unknown session: ${sessionId}` });
-        return true;
-      }
-      const filePath = url.searchParams.get("path");
-      if (!filePath) {
-        sendJson(res, 400, { error: 'Missing required "path" query parameter.' });
-        return true;
-      }
-      const provider = session.getFileProvider();
-      if (!provider) {
-        sendJson(res, 503, { error: "Session host is not connected — file unavailable." });
-        return true;
-      }
-      const startLine = parsePositiveInt(url.searchParams.get("start"));
-      const endLine = parsePositiveInt(url.searchParams.get("end"));
-      try {
-        const view = await loadSessionFileView(sessionId, provider, {
-          path: filePath,
-          startLine,
-          endLine,
-        });
-        sendJson(res, 200, view);
-      } catch (err) {
-        sendFsError(res, err);
-      }
-      return true;
-    }
-
-    const diffMatch = /^\/api\/sessions\/([^/]+)\/diff$/.exec(url.pathname);
-    if (diffMatch && method === "POST") {
-      if (!authedAgent && !isAllowedUiJsonRequest(req, listenHost)) {
-        sendJson(res, 403, { error: "Forbidden" });
-        return true;
-      }
-      const sessionId = decodeURIComponent(diffMatch[1]);
-      if (!this.sessions.has(sessionId)) {
-        sendJson(res, 404, { error: `Unknown session: ${sessionId}` });
-        return true;
-      }
-      const body = (await readJsonBody(req)) as {
-        path?: unknown;
-        oldText?: unknown;
-        newText?: unknown;
-      } | null;
-      if (!body || typeof body.path !== "string" || typeof body.newText !== "string") {
-        sendJson(res, 400, {
-          error: 'Request body must be JSON with string fields "path" and "newText".',
-        });
-        return true;
-      }
-      const oldText =
-        typeof body.oldText === "string" || body.oldText === null ? body.oldText : undefined;
-      const result = await computeHighlightedDiff(body.path, oldText, body.newText);
-      sendJson(res, 200, result);
-      return true;
-    }
-
-    const artifactList = /^\/api\/sessions\/([^/]+)\/artifacts$/.exec(url.pathname);
-    if (artifactList && method === "GET") {
-      if (!authedAgent && !isAllowedOriginFor(req, listenHost)) {
-        sendJson(res, 403, { error: "Forbidden" });
-        return true;
-      }
-      const sessionId = decodeURIComponent(artifactList[1]);
-      const session = this.sessions.get(sessionId);
-      if (!session) {
-        sendJson(res, 404, { error: `Unknown session: ${sessionId}` });
-        return true;
-      }
-      sendJson(res, 200, { artifacts: session.listArtifacts() });
-      return true;
-    }
-
-    const artifactData = /^\/api\/sessions\/([^/]+)\/artifacts\/([^/]+)\/data$/.exec(url.pathname);
-    if (artifactData && method === "GET") {
-      if (!authedAgent && !isAllowedRawBrowserRequest(req, listenHost)) {
-        sendJson(res, 403, { error: "Forbidden" });
-        return true;
-      }
-      const sessionId = decodeURIComponent(artifactData[1]);
-      const id = decodeURIComponent(artifactData[2]);
-      const entry = this.sessions.get(sessionId)?.getArtifact(id);
-      const data = entry?.file ? readArtifactData(sessionId, id) : null;
-      if (!entry?.file || !data) {
-        sendJson(res, 404, { error: "Artifact not found" });
-        return true;
-      }
-      res.statusCode = 200;
-      for (const [name, value] of Object.entries(artifactDataHeaders(entry.kind, entry.file))) {
-        res.setHeader(name, value);
-      }
-      res.end(data);
-      return true;
-    }
-
-    // GET /api/sessions/:sessionId/artifacts/:id/view?start=...&end=...
-    const artifactView = /^\/api\/sessions\/([^/]+)\/artifacts\/([^/]+)\/view$/.exec(url.pathname);
-    if (artifactView && method === "GET") {
-      if (!authedAgent && !isAllowedUiJsonRequest(req, listenHost)) {
-        sendJson(res, 403, { error: "Forbidden" });
-        return true;
-      }
-      const sessionId = decodeURIComponent(artifactView[1]);
-      const id = decodeURIComponent(artifactView[2]);
-      const entry = this.sessions.get(sessionId)?.getArtifact(id);
-      const data = entry?.file ? readArtifactData(sessionId, id) : null;
-      if (!entry?.file || !data) {
-        sendJson(res, 404, { error: "Artifact not found" });
-        return true;
-      }
-      const rawUrl = `/api/sessions/${encodeURIComponent(sessionId)}/artifacts/${encodeURIComponent(id)}/data?rev=${entry.rev}`;
-      const view = await loadArtifactFileView(entry.file.name, data, rawUrl, {
-        startLine: parsePositiveInt(url.searchParams.get("start")),
-        endLine: parsePositiveInt(url.searchParams.get("end")),
-      });
-      sendJson(res, 200, view);
-      return true;
-    }
-
-    const exportMatch = /^\/api\/sessions\/([^/]+)\/export$/.exec(url.pathname);
-    if (exportMatch && method === "GET") {
-      if (!authedAgent && !isAllowedRawBrowserRequest(req, listenHost)) {
-        sendJson(res, 403, { error: "Forbidden" });
-        return true;
-      }
-      const sessionId = decodeURIComponent(exportMatch[1]);
-      const session = this.sessions.get(sessionId);
-      if (!session) {
-        sendJson(res, 404, { error: `Unknown session: ${sessionId}` });
-        return true;
-      }
-      const themeParam = url.searchParams.get("theme") === "dark" ? "dark" : "light";
-      const diagramFormat = url.searchParams.get("diagramFormat") === "png" ? "png" : "svg";
-      const includeSteps = url.searchParams.get("steps") === "1";
-      const data = session.data();
-      try {
-        const exported = await exportSessionMarkdown(
-          {
-            id: data.id,
-            title: data.title,
-            agentName: data.agentName,
-            command: data.command,
-            displayCwd: data.displayCwd,
-            items: data.items,
-            getArtifact: (id, ownerId) =>
-              (ownerId ? this.sessions.get(ownerId)?.getArtifact(id) : undefined) ??
-              session.getArtifact(id),
-            fileProvider: session.getFileProvider(),
-          },
-          { theme: themeParam, diagramFormat, includeSteps },
-        );
-        const safeName = exported.filename.replace(/["\\\r\n]/g, "_");
-        res.statusCode = 200;
-        res.setHeader("content-type", exported.contentType);
-        res.setHeader("x-content-type-options", "nosniff");
-        res.setHeader("cache-control", "no-store");
-        res.setHeader("content-disposition", `attachment; filename="${safeName}"`);
-        res.end(exported.data);
-      } catch (err) {
-        sendJson(res, 500, {
-          error: err instanceof Error ? err.message : "Failed to export session",
-        });
-      }
+      const params = decodeParams(res, match.slice(1));
+      if (params) await route.handle(req, res, params, url);
       return true;
     }
 
@@ -538,6 +281,241 @@ export class Server {
     return true;
   }
 
+  /** The `/api/sessions/:sessionId/...` routes; path parameters arrive URI-decoded. */
+  private readonly sessionApiRoutes: readonly SessionApiRoute[] = [
+    {
+      method: "POST",
+      pattern: /^\/api\/sessions\/([^/]+)\/attachments$/,
+      allowed: isAllowedUiJsonRequest,
+      handle: async (req, res, [sessionId]) => {
+        const session = this.sessionOr404(res, sessionId);
+        if (!session) return;
+        const mimeType =
+          (req.headers["content-type"] ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+        const accepted = session.info().features?.acceptedAttachmentTypes ?? [];
+        const ext = attachmentExtension(mimeType);
+        if (!ext || !accepted.includes(mimeType)) {
+          sendJson(res, 415, { error: `Unsupported attachment type: ${mimeType || "unknown"}` });
+          return;
+        }
+        const body = await readBinaryBody(req, MAX_ATTACHMENT_BYTES);
+        if (body === "too_large") {
+          sendJson(res, 413, { error: "Attachment exceeds 10 MB limit." });
+          return;
+        }
+        if (body.length === 0) {
+          sendJson(res, 400, { error: "Empty attachment." });
+          return;
+        }
+        const id = `${randomUUID()}.${ext}`;
+        const rawName = req.headers["x-filename"];
+        let name = `attachment.${ext}`;
+        if (typeof rawName === "string" && rawName.trim()) {
+          try {
+            name = path.basename(decodeURIComponent(rawName)).slice(0, 120) || name;
+          } catch {
+            name = path.basename(rawName).slice(0, 120) || name;
+          }
+        }
+        writeAttachment(sessionId, id, body);
+        sendJson(res, 201, { id, mimeType, name, size: body.length });
+      },
+    },
+    {
+      method: "GET",
+      pattern: /^\/api\/sessions\/([^/]+)\/attachments\/([^/]+)$/,
+      allowed: isAllowedRawBrowserRequest,
+      handle: (_req, res, [sessionId, attachmentId]) => {
+        const mimeType = attachmentMimeType(attachmentId);
+        const data = mimeType ? readAttachment(sessionId, attachmentId) : null;
+        if (!mimeType || !data) {
+          sendJson(res, 404, { error: "Attachment not found" });
+          return;
+        }
+        sendFile(res, fileHeaders({ contentType: mimeType, cache: IMMUTABLE_CACHE }), data);
+      },
+    },
+    // GET /api/sessions/:sessionId/file/raw?path=...
+    {
+      method: "GET",
+      pattern: /^\/api\/sessions\/([^/]+)\/file\/raw$/,
+      allowed: isAllowedRawBrowserRequest,
+      handle: async (_req, res, [sessionId], url) => {
+        const file = this.sessionFileOr4xx(res, sessionId, url);
+        if (!file) return;
+        try {
+          const raw = await loadSessionRawFile(file.provider, file.path);
+          const headers = fileHeaders({
+            contentType: raw.mimeType,
+            cache: "no-store",
+            csp: MEDIA_ARTIFACT_CSP,
+            ...(raw.inlineAllowed ? {} : { disposition: "attachment", fileName: raw.fileName }),
+          });
+          sendFile(res, headers, raw.data);
+        } catch (err) {
+          sendFsError(res, err);
+        }
+      },
+    },
+    // GET /api/sessions/:sessionId/file?path=...&start=...&end=...
+    {
+      method: "GET",
+      pattern: /^\/api\/sessions\/([^/]+)\/file$/,
+      allowed: isAllowedUiJsonRequest,
+      handle: async (_req, res, [sessionId], url) => {
+        const file = this.sessionFileOr4xx(res, sessionId, url);
+        if (!file) return;
+        const startLine = parsePositiveInt(url.searchParams.get("start"));
+        const endLine = parsePositiveInt(url.searchParams.get("end"));
+        try {
+          const view = await loadSessionFileView(sessionId, file.provider, {
+            path: file.path,
+            startLine,
+            endLine,
+          });
+          sendJson(res, 200, view);
+        } catch (err) {
+          sendFsError(res, err);
+        }
+      },
+    },
+    {
+      method: "POST",
+      pattern: /^\/api\/sessions\/([^/]+)\/diff$/,
+      allowed: isAllowedUiJsonRequest,
+      handle: async (req, res, [sessionId]) => {
+        if (!this.sessionOr404(res, sessionId)) return;
+        const body = (await readJsonBody(req)) as {
+          path?: unknown;
+          oldText?: unknown;
+          newText?: unknown;
+        } | null;
+        if (!body || typeof body.path !== "string" || typeof body.newText !== "string") {
+          sendJson(res, 400, {
+            error: 'Request body must be JSON with string fields "path" and "newText".',
+          });
+          return;
+        }
+        const oldText =
+          typeof body.oldText === "string" || body.oldText === null ? body.oldText : undefined;
+        const result = await computeHighlightedDiff(body.path, oldText, body.newText);
+        sendJson(res, 200, result);
+      },
+    },
+    {
+      method: "GET",
+      pattern: /^\/api\/sessions\/([^/]+)\/artifacts\/([^/]+)\/data$/,
+      allowed: isAllowedRawBrowserRequest,
+      handle: (_req, res, [sessionId, id]) => {
+        const stored = this.storedArtifactOr404(res, sessionId, id);
+        if (stored) sendFile(res, artifactDataHeaders(stored.entry.kind, stored.file), stored.data);
+      },
+    },
+    // GET /api/sessions/:sessionId/artifacts/:id/view?start=...&end=...
+    {
+      method: "GET",
+      pattern: /^\/api\/sessions\/([^/]+)\/artifacts\/([^/]+)\/view$/,
+      allowed: isAllowedUiJsonRequest,
+      handle: async (_req, res, [sessionId, id], url) => {
+        const stored = this.storedArtifactOr404(res, sessionId, id);
+        if (!stored) return;
+        const rawUrl = `/api/sessions/${encodeURIComponent(sessionId)}/artifacts/${encodeURIComponent(id)}/data?rev=${stored.entry.rev}`;
+        const view = await loadArtifactFileView(stored.file.name, stored.data, rawUrl, {
+          startLine: parsePositiveInt(url.searchParams.get("start")),
+          endLine: parsePositiveInt(url.searchParams.get("end")),
+        });
+        sendJson(res, 200, view);
+      },
+    },
+    {
+      method: "GET",
+      pattern: /^\/api\/sessions\/([^/]+)\/export$/,
+      allowed: isAllowedRawBrowserRequest,
+      handle: async (_req, res, [sessionId], url) => {
+        const session = this.sessionOr404(res, sessionId);
+        if (!session) return;
+        const themeParam = url.searchParams.get("theme") === "dark" ? "dark" : "light";
+        const diagramFormat = url.searchParams.get("diagramFormat") === "png" ? "png" : "svg";
+        const includeSteps = url.searchParams.get("steps") === "1";
+        const data = session.data();
+        try {
+          const exported = await exportSessionMarkdown(
+            {
+              id: data.id,
+              title: data.title,
+              agentName: data.agentName,
+              command: data.command,
+              displayCwd: data.displayCwd,
+              items: data.items,
+              getArtifact: (id, ownerId) =>
+                (ownerId ? this.sessions.get(ownerId)?.artifacts.get(id) : undefined) ??
+                session.artifacts.get(id),
+              fileProvider: session.getFileProvider(),
+            },
+            { theme: themeParam, diagramFormat, includeSteps },
+          );
+          const headers = fileHeaders({
+            contentType: exported.contentType,
+            cache: "no-store",
+            disposition: "attachment",
+            fileName: exported.filename,
+          });
+          sendFile(res, headers, exported.data);
+        } catch (err) {
+          sendJson(res, 500, {
+            error: err instanceof Error ? err.message : "Failed to export session",
+          });
+        }
+      },
+    },
+  ];
+
+  /** Session `sessionId`, or undefined after answering 404. */
+  private sessionOr404(res: ServerResponse, sessionId: string): Session | undefined {
+    const session = this.sessions.get(sessionId);
+    if (!session) sendJson(res, 404, { error: `Unknown session: ${sessionId}` });
+    return session;
+  }
+
+  /**
+   * The `path` query parameter and the session's file provider, or undefined after answering 404
+   * (unknown session), 400 (no path), or 503 (host not connected).
+   */
+  private sessionFileOr4xx(
+    res: ServerResponse,
+    sessionId: string,
+    url: URL,
+  ): { path: string; provider: SessionFileProvider } | undefined {
+    const session = this.sessionOr404(res, sessionId);
+    if (!session) return undefined;
+    const filePath = url.searchParams.get("path");
+    if (!filePath) {
+      sendJson(res, 400, { error: 'Missing required "path" query parameter.' });
+      return undefined;
+    }
+    const provider = session.getFileProvider();
+    if (!provider) {
+      sendJson(res, 503, { error: "Session host is not connected — file unavailable." });
+      return undefined;
+    }
+    return { path: filePath, provider };
+  }
+
+  /** A file artifact with its stored bytes, or undefined after answering 404. */
+  private storedArtifactOr404(
+    res: ServerResponse,
+    sessionId: string,
+    id: string,
+  ): { entry: ArtifactEntry; file: ArtifactFile; data: Buffer } | undefined {
+    const entry = this.sessions.get(sessionId)?.artifacts.get(id);
+    const data = entry?.file ? readArtifactData(sessionId, id) : null;
+    if (!entry?.file || !data) {
+      sendJson(res, 404, { error: "Artifact not found" });
+      return undefined;
+    }
+    return { entry, file: entry.file, data };
+  }
+
   private async handleAgentApiRoutes(
     req: IncomingMessage,
     res: ServerResponse,
@@ -550,9 +528,7 @@ export class Server {
         return true;
       }
       const body = await readJsonBody(req);
-      const rawSessionId = req.headers["x-botdepot-session"];
-      const sessionId = typeof rawSessionId === "string" ? rawSessionId.trim() : "";
-      const session = sessionId ? this.sessions.get(sessionId) : undefined;
+      const session = this.toolCallSession(req);
       session?.noteMcpContact();
       await handleMcpHttpRequest(this.buildToolContext(session), req, res, body);
       return true;
@@ -573,16 +549,18 @@ export class Server {
         sendJson(res, 401, { error: "Unauthorized" });
         return true;
       }
-      const name = decodeURIComponent(toolMatch[1]);
+      const [name] = decodeParams(res, [toolMatch[1]]) ?? [];
+      if (name === undefined) return true;
       const parsedBody = await readJsonObjectBody(req);
       if (!parsedBody.ok) {
         sendJson(res, 400, { error: "Request body must be a JSON object." });
         return true;
       }
-      const rawSessionId = req.headers["x-botdepot-session"];
-      const sessionId = typeof rawSessionId === "string" ? rawSessionId.trim() : "";
-      const session = sessionId ? this.sessions.get(sessionId) : undefined;
-      const result = await executeTool(name, this.buildToolContext(session), parsedBody.value);
+      const result = await executeTool(
+        name,
+        this.buildToolContext(this.toolCallSession(req)),
+        parsedBody.value,
+      );
       if (!result) {
         sendJson(res, 404, {
           error: `Unknown tool: ${name}`,
@@ -701,12 +679,8 @@ export class Server {
     ws: WebSocket,
     msg: Extract<UiToServerMessage, { type: "session.launch" }>,
   ): void {
-    const fail = (error: string) =>
-      this.send(ws, { type: "launch.failed", requestId: msg.requestId, error });
-    if (!this.config.launch.enabled) {
-      fail("Launching agents from the web UI is turned off (launch.enabled in Settings).");
-      return;
-    }
+    const fail = this.launchFailure(ws, msg.requestId);
+    if (!fail) return;
     const agent = this.launchAgents.find((a) => a.id === msg.agentId);
     if (!agent) {
       fail(`Unknown agent: ${msg.agentId}`);
@@ -734,12 +708,8 @@ export class Server {
     ws: WebSocket,
     msg: Extract<UiToServerMessage, { type: "session.continue" }>,
   ): void {
-    const fail = (error: string) =>
-      this.send(ws, { type: "launch.failed", requestId: msg.requestId, error });
-    if (!this.config.launch.enabled) {
-      fail("Launching agents from the web UI is turned off (launch.enabled in Settings).");
-      return;
-    }
+    const fail = this.launchFailure(ws, msg.requestId);
+    if (!fail) return;
     const previous = this.sessions.get(msg.sessionId);
     if (!previous) {
       fail(`No session ${msg.sessionId}`);
@@ -768,6 +738,46 @@ export class Server {
     this.send(ws, { type: "session.launched", requestId: msg.requestId, sessionId });
   }
 
+  /**
+   * A function that reports a failed launch to the asking browser, or undefined after reporting
+   * that launching is turned off.
+   */
+  private launchFailure(ws: WebSocket, requestId: string): ((error: string) => void) | undefined {
+    const fail = (error: string) => this.send(ws, { type: "launch.failed", requestId, error });
+    if (this.config.launch.enabled) return fail;
+    fail("Launching agents from the web UI is turned off (launch.enabled in Settings).");
+    return undefined;
+  }
+
+  /**
+   * Create session `init.id` and list it. A copy's first agent forks from the source session's
+   * rewind point for where the copy ends, when the source has one.
+   */
+  private addSession(
+    init: Omit<SessionInit, "config" | "agentPreferences" | "emit" | "guests">,
+  ): Session {
+    const session = new Session({
+      ...init,
+      config: this.config,
+      agentPreferences: this.agentPreferences,
+      emit: (msg) => this.broadcast(msg),
+      guests: this.guests,
+    });
+    const source =
+      init.continueFrom && this.sessions.get(init.continueFrom.info().copiedFrom?.sessionId ?? "");
+    if (source) session.refineForkSource(source);
+    this.sessions.set(init.id, session);
+    this.broadcast({ type: "session.info", session: session.info() });
+    return session;
+  }
+
+  /** The session an agent's tool call names in its `x-botdepot-session` header, if it exists. */
+  private toolCallSession(req: IncomingMessage): Session | undefined {
+    const rawSessionId = req.headers["x-botdepot-session"];
+    const sessionId = typeof rawSessionId === "string" ? rawSessionId.trim() : "";
+    return sessionId ? this.sessions.get(sessionId) : undefined;
+  }
+
   /** Create a session for `agent` in `cwd`, list it, and run the agent; returns its id. */
   private startLaunched(
     agent: AgentCommand,
@@ -775,7 +785,7 @@ export class Server {
     sessionId: string,
     continueFrom?: Session,
   ): string {
-    const session = new Session({
+    const session = this.addSession({
       id: sessionId,
       cwd,
       command: agent.command,
@@ -783,18 +793,9 @@ export class Server {
       hostname: os.hostname(),
       os: serverOs(),
       homeDir: os.homedir(),
-      config: this.config,
-      agentPreferences: this.agentPreferences,
-      emit: (m) => this.broadcast(m),
       getMcpServers: (id) => this.buildMcpServers(id),
-      guests: this.guests,
       continueFrom,
     });
-    const source =
-      continueFrom && this.sessions.get(continueFrom.info().copiedFrom?.sessionId ?? "");
-    if (source) session.refineForkSource(source);
-    this.sessions.set(sessionId, session);
-    this.broadcast({ type: "session.info", session: session.info() });
     void session.launch({
       command: agent.command,
       args: agent.args,
@@ -850,15 +851,18 @@ export class Server {
   }
 
   private hasValidBearer(req: IncomingMessage): boolean {
-    return req.headers.authorization === `Bearer ${this.token}`;
+    const given = Buffer.from(req.headers.authorization ?? "");
+    const expected = Buffer.from(`Bearer ${this.token}`);
+    return given.length === expected.length && timingSafeEqual(given, expected);
   }
 
   private handleAgentConnection(ws: WebSocket, _req: IncomingMessage): void {
     ws.once("message", (raw) => {
-      let hello: AttachRequest | ResumeRequest;
-      try {
-        hello = JSON.parse(raw.toString("utf8")) as AttachRequest | ResumeRequest;
-      } catch {
+      const hello = parseJsonObject(raw.toString("utf8")) as
+        | AttachRequest
+        | ResumeRequest
+        | undefined;
+      if (!hello) {
         ws.close(1008, "Invalid attach JSON");
         return;
       }
@@ -894,7 +898,7 @@ export class Server {
         previous = found.session;
       }
       const sessionId = previous?.id ?? newSessionId(this.sessions);
-      const session = new Session({
+      const session = this.addSession({
         id: sessionId,
         cwd: hello.cwd,
         title: hello.title,
@@ -906,17 +910,9 @@ export class Server {
         homeDir: hello.homeDir,
         hostCommand: hello.hostCommand,
         hostArgs: hello.hostArgs,
-        config: this.config,
-        agentPreferences: this.agentPreferences,
-        emit: (msg) => this.broadcast(msg),
         getMcpServers: (id) => this.buildMcpServers(id, hello.hostCommand, hello.hostArgs),
-        guests: this.guests,
         continueFrom: previous,
       });
-      const source = previous && this.sessions.get(previous.info().copiedFrom?.sessionId ?? "");
-      if (source) session.refineForkSource(source);
-      this.sessions.set(sessionId, session);
-      this.broadcast({ type: "session.info", session: session.info() });
 
       const reply: AttachedResponse = {
         type: "attached",
@@ -927,14 +923,13 @@ export class Server {
 
       // Wait for `{ type: "ready" }` so the CLI launcher has spawned the agent and wired pipes.
       ws.once("message", (readyRaw) => {
-        try {
-          const msg = JSON.parse(readyRaw.toString("utf8")) as ReadyNotification;
-          if (msg.type !== "ready") {
-            ws.close(1008, "Expected ready handshake");
-            return;
-          }
-        } catch {
+        const msg = parseJsonObject(readyRaw.toString("utf8")) as ReadyNotification | undefined;
+        if (!msg) {
           ws.close(1008, "Invalid ready handshake");
+          return;
+        }
+        if (msg.type !== "ready") {
+          ws.close(1008, "Expected ready handshake");
           return;
         }
         void session.attachAndStart(ws, Boolean(hello.resumable));
@@ -942,10 +937,6 @@ export class Server {
     });
   }
 
-  /**
-   * The ended session an attach asks to continue: by id, or the newest ended one on the same host
-   * in the same cwd with the same agent command. Close reasons must stay under 123 bytes.
-   */
   /**
    * Write a copy of a session as a new ended session, load it, and list it. Its first agent attaches
    * with `botdepot attach --continue <id>` and forks the source's history.
@@ -976,6 +967,10 @@ export class Server {
     this.broadcast({ type: "session.info", session: session.info() });
   }
 
+  /**
+   * The ended session an attach asks to continue: by id, or the newest ended one on the same host
+   * in the same cwd with the same agent command. Close reasons must stay under 123 bytes.
+   */
   private findSessionToContinue(hello: AttachRequest): { session: Session } | { error: string } {
     const isEnded = (s: Session) => s.info().status === "ended" || s.info().status === "error";
     const sameAgent = (s: Session) => s.cwd === hello.cwd && s.command === hello.agentCommand;
@@ -1016,17 +1011,15 @@ export class Server {
     this.send(ws, { type: "session.list", sessions: this.listSessionInfos() });
 
     ws.on("message", (raw) => {
-      let msg: UiToServerMessage;
-      try {
-        msg = JSON.parse(raw.toString("utf8")) as UiToServerMessage;
-      } catch {
-        return;
-      }
+      const msg = parseJsonObject(raw.toString("utf8")) as UiToServerMessage | undefined;
+      if (!msg) return;
+      // Every message that names a session uses `sessionId`.
+      const { sessionId } = msg as { sessionId?: string | null };
+      const session = sessionId ? this.sessions.get(sessionId) : undefined;
       switch (msg.type) {
         case "session.subscribe": {
           state.subscribedSessionId = msg.sessionId;
           if (msg.sessionId) {
-            const session = this.sessions.get(msg.sessionId);
             if (!session) {
               this.send(ws, { type: "session.not_found", sessionId: msg.sessionId });
               return;
@@ -1053,7 +1046,7 @@ export class Server {
           return;
         }
         case "session.terminate": {
-          this.sessions.get(msg.sessionId)?.terminate();
+          session?.terminate();
           return;
         }
         case "sessions.delete": {
@@ -1065,7 +1058,6 @@ export class Server {
           return;
         }
         case "prompt.send": {
-          const session = this.sessions.get(msg.sessionId);
           if (session)
             void (msg.steer
               ? session.steerPrompt(msg.text, msg.attachments, msg.references)
@@ -1073,18 +1065,15 @@ export class Server {
           return;
         }
         case "prompt.steer": {
-          const session = this.sessions.get(msg.sessionId);
-          if (session) void session.steerQueuedPrompt(msg.promptId);
+          void session?.steerQueuedPrompt(msg.promptId);
           return;
         }
         case "prompt.dequeue": {
-          const session = this.sessions.get(msg.sessionId);
-          if (session) session.dequeuePrompt(msg.promptId);
+          session?.dequeuePrompt(msg.promptId);
           return;
         }
         case "prompt.cancel": {
-          const session = this.sessions.get(msg.sessionId);
-          if (session) void session.cancel();
+          void session?.cancel();
           return;
         }
         case "session.copy": {
@@ -1092,27 +1081,22 @@ export class Server {
           return;
         }
         case "session.rename": {
-          this.sessions.get(msg.sessionId)?.rename(msg.title);
+          session?.rename(msg.title);
           return;
         }
         case "prompt.rewind": {
-          const session = this.sessions.get(msg.sessionId);
-          if (session) void session.rewind(msg.itemId);
+          void session?.rewind(msg.itemId);
           return;
         }
         case "prompt.edit": {
-          const session = this.sessions.get(msg.sessionId);
-          if (session)
-            void session.editPrompt(msg.itemId, msg.text, msg.attachments, msg.references);
+          void session?.editPrompt(msg.itemId, msg.text, msg.attachments, msg.references);
           return;
         }
         case "config.set": {
-          const session = this.sessions.get(msg.sessionId);
-          if (session) void session.setConfigOption(msg.configId, msg.value);
+          void session?.setConfigOption(msg.configId, msg.value);
           return;
         }
         case "config.default": {
-          const session = this.sessions.get(msg.sessionId);
           const agentId = session?.setConfigDefault(msg.configId, msg.value);
           if (agentId) {
             for (const other of this.sessions.values()) {
@@ -1124,13 +1108,11 @@ export class Server {
           return;
         }
         case "permission.respond": {
-          const session = this.sessions.get(msg.sessionId);
-          if (session) session.respondToPermission(msg.requestId, msg.optionId, msg.scope);
+          session?.respondToPermission(msg.requestId, msg.optionId, msg.scope);
           return;
         }
         case "elicitation.respond": {
-          const session = this.sessions.get(msg.sessionId);
-          if (session) session.respondToElicitation(msg.requestId, msg.response);
+          session?.respondToElicitation(msg.requestId, msg.response);
           return;
         }
       }
@@ -1148,19 +1130,7 @@ export class Server {
       const session = this.sessions.get(sessionId);
       if (!session) continue;
       changed = true;
-      this.guests.removeSession(sessionId);
-      this.sessions.delete(sessionId);
-      session.dispose();
-      try {
-        deleteSessionData(sessionId);
-      } catch {
-        // Ignore already-deleted or unreadable session directory.
-      }
-      for (const uiState of this.uiClients.values()) {
-        if (uiState.subscribedSessionId === sessionId) {
-          uiState.subscribedSessionId = null;
-        }
-      }
+      this.removeSession(sessionId, session);
     }
     if (!changed) return;
     this.broadcast({ type: "session.list", sessions: this.listSessionInfos() });
@@ -1171,23 +1141,28 @@ export class Server {
     for (const [id, session] of this.sessions) {
       const status = session.info().status;
       if (status !== "ended" && status !== "error") continue;
-      this.guests.removeSession(id);
-      this.sessions.delete(id);
-      session.dispose();
-      try {
-        deleteSessionData(id);
-      } catch {
-        // Ignore already-deleted directory.
-      }
-      for (const uiState of this.uiClients.values()) {
-        if (uiState.subscribedSessionId === id) {
-          uiState.subscribedSessionId = null;
-        }
-      }
+      this.removeSession(id, session);
       removed = true;
     }
     if (removed) {
       this.broadcast({ type: "session.list", sessions: this.listSessionInfos() });
+    }
+  }
+
+  /** Close session `id`, delete its data, and unsubscribe the browsers viewing it. */
+  private removeSession(id: string, session: Session): void {
+    this.guests.removeSession(id);
+    this.sessions.delete(id);
+    session.dispose();
+    try {
+      deleteSessionData(id);
+    } catch {
+      // Ignore already-deleted or unreadable session directory.
+    }
+    for (const uiState of this.uiClients.values()) {
+      if (uiState.subscribedSessionId === id) {
+        uiState.subscribedSessionId = null;
+      }
     }
   }
 
@@ -1212,7 +1187,7 @@ export class Server {
     for (const sid of foreignIds) {
       const s = this.sessions.get(sid);
       if (!s) continue;
-      const list = s.listArtifacts();
+      const list = s.artifacts.list();
       if (list.length > 0) {
         result[sid] = list;
         count++;
@@ -1283,6 +1258,12 @@ async function readBinaryBody(
   return Buffer.concat(chunks);
 }
 
+const MEDIA_ARTIFACT_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+const HTML_ARTIFACT_CSP =
+  "sandbox allow-scripts allow-forms allow-modals allow-popups; default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https:";
+/** For URLs that name a revision, so their content never changes. */
+const IMMUTABLE_CACHE = "private, max-age=31536000, immutable";
+
 /**
  * Headers for a file artifact's stored copy. Images, media, and PDFs display inline under a CSP
  * that runs nothing. An HTML page opens in its own tab with its scripts and CDN resources, but
@@ -1290,22 +1271,46 @@ async function readBinaryBody(
  * routes and `/ws/ui` refuse. Anything else downloads. The URL names the revision, so the copy is
  * cached as immutable.
  */
-const MEDIA_ARTIFACT_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
-const HTML_ARTIFACT_CSP =
-  "sandbox allow-scripts allow-forms allow-modals allow-popups; default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https:";
-
 export function artifactDataHeaders(
   kind: ArtifactKind,
   file: ArtifactFile,
 ): Record<string, string> {
-  const safeName = file.name.replace(/["\\\r\n]/g, "_");
+  return fileHeaders({
+    contentType: file.mimeType,
+    cache: IMMUTABLE_CACHE,
+    csp: kind === "html" ? HTML_ARTIFACT_CSP : MEDIA_ARTIFACT_CSP,
+    disposition: kind === "file" ? "attachment" : "inline",
+    fileName: file.name,
+  });
+}
+
+/**
+ * Headers for a file response the browser must not sniff. With `disposition`, it names
+ * `fileName` with quotes and line breaks replaced; `attachment` makes the browser save it.
+ */
+function fileHeaders(opts: {
+  contentType: string;
+  cache: string;
+  csp?: string;
+  disposition?: "attachment" | "inline";
+  fileName?: string;
+}): Record<string, string> {
+  const safeName = (opts.fileName ?? "").replace(/["\\\r\n]/g, "_");
   return {
-    "content-type": file.mimeType,
+    "content-type": opts.contentType,
     "x-content-type-options": "nosniff",
-    "content-security-policy": kind === "html" ? HTML_ARTIFACT_CSP : MEDIA_ARTIFACT_CSP,
-    "cache-control": "private, max-age=31536000, immutable",
-    "content-disposition": `${kind === "file" ? "attachment" : "inline"}; filename="${safeName}"`,
+    "cache-control": opts.cache,
+    ...(opts.csp ? { "content-security-policy": opts.csp } : {}),
+    ...(opts.disposition
+      ? { "content-disposition": `${opts.disposition}; filename="${safeName}"` }
+      : {}),
   };
+}
+
+function sendFile(res: ServerResponse, headers: Record<string, string>, data: Buffer): void {
+  res.statusCode = 200;
+  for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
+  res.end(data);
 }
 
 /** Read a UTF-8 request body and trim surrounding whitespace. */
@@ -1323,14 +1328,28 @@ async function readJsonObjectBody(
 ): Promise<{ ok: true; value: Record<string, unknown> } | { ok: false }> {
   const text = await readBodyText(req);
   if (!text) return { ok: true, value: {} };
+  const value = parseJsonObject(text);
+  return value ? { ok: true, value } : { ok: false };
+}
+
+/** URL path parameters decoded, or undefined after answering 400 for a malformed `%` escape. */
+function decodeParams(res: ServerResponse, raw: string[]): string[] | undefined {
+  try {
+    return raw.map(decodeURIComponent);
+  } catch {
+    sendJson(res, 400, { error: "Malformed URL escape" });
+    return undefined;
+  }
+}
+
+/** `text` parsed as a JSON object, or undefined when it is not valid JSON or not an object. */
+function parseJsonObject(text: string): Record<string, unknown> | undefined {
   try {
     const parsed: unknown = JSON.parse(text);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-      return { ok: false };
-    }
-    return { ok: true, value: parsed as Record<string, unknown> };
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
+    return parsed as Record<string, unknown>;
   } catch {
-    return { ok: false };
+    return undefined;
   }
 }
 
@@ -1393,10 +1412,6 @@ function sendFsError(res: ServerResponse, err: unknown): void {
 }
 
 /**
- * A loopback listener answers only loopback names, which blocks DNS rebinding. A network listener
- * answers any name the host is reached by, through any interface.
- */
-/**
  * The host the request was sent to: `Host` over HTTP/1.1, or the `:authority` pseudo-header over
  * HTTP/2, which Vite's dev server speaks when it serves HTTPS.
  */
@@ -1405,6 +1420,10 @@ function requestHost(req: IncomingMessage): string | undefined {
   return typeof host === "string" ? host : undefined;
 }
 
+/**
+ * A loopback listener answers only loopback names, which blocks DNS rebinding. A network listener
+ * answers any name the host is reached by, through any interface.
+ */
 function isAllowedHostFor(req: IncomingMessage, listenHost: string): boolean {
   const host = requestHost(req);
   if (!host) return false;
@@ -1458,10 +1477,6 @@ function isAllowedRawBrowserRequest(req: IncomingMessage, listenHost: string): b
   );
 }
 
-/**
- * Throws when two saved sessions share a name. BotDepot never creates such sessions, so their data
- * is invalid; the message says which session directory to delete.
- */
 /** The server process's login name as an `@name`-safe word, or `you` when it has none. */
 function userName(): string {
   let name = "";

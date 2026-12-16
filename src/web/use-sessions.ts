@@ -1,5 +1,5 @@
 /** WebSocket client hook syncing sessions and live ACP updates with the local server. */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   ConnectInfo,
   ElicitationResponse,
@@ -17,6 +17,14 @@ import { artifactStore } from "./artifact-store.ts";
 import { changedPaths, fileChanges } from "./file-changes.ts";
 import { setLineEditing } from "./line-editor.ts";
 import { applyWorkStepsDefault } from "./step-folding.ts";
+
+/** A message about one session, without the `sessionId` that the `active` actions fill in. */
+type SessionMessage =
+  Extract<UiToServerMessage, { sessionId: string }> extends infer M
+    ? M extends UiToServerMessage
+      ? Omit<M, "sessionId">
+      : never
+    : never;
 
 export function useSessions(selectedSessionId: string | null) {
   const [connected, setConnected] = useState(false);
@@ -252,96 +260,8 @@ export function useSessions(selectedSessionId: string | null) {
     send({ type: "session.subscribe", sessionId: effectiveSessionId });
   }, [effectiveSessionId, send]);
 
-  const sendPrompt = useCallback(
-    (
-      sessionId: string,
-      text: string,
-      steer: boolean,
-      attachments?: PromptAttachment[],
-      references?: PromptReference[],
-    ) =>
-      send({
-        type: "prompt.send",
-        sessionId,
-        text,
-        ...(attachments?.length ? { attachments } : {}),
-        ...(references?.length ? { references } : {}),
-        ...(steer ? { steer } : {}),
-      }),
-    [send],
-  );
-  const steerQueuedPrompt = useCallback(
-    (sessionId: string, promptId: string) => send({ type: "prompt.steer", sessionId, promptId }),
-    [send],
-  );
-  const dequeuePrompt = useCallback(
-    (sessionId: string, promptId?: string) =>
-      send({ type: "prompt.dequeue", sessionId, ...(promptId ? { promptId } : {}) }),
-    [send],
-  );
-  const cancelPrompt = useCallback(
-    (sessionId: string) => send({ type: "prompt.cancel", sessionId }),
-    [send],
-  );
   const copySession = useCallback(
     (sessionId: string) => send({ type: "session.copy", sessionId }),
-    [send],
-  );
-  const renameSession = useCallback(
-    (sessionId: string, title: string) => send({ type: "session.rename", sessionId, title }),
-    [send],
-  );
-  const rewindPrompt = useCallback(
-    (sessionId: string, itemId: string) => send({ type: "prompt.rewind", sessionId, itemId }),
-    [send],
-  );
-  const editPrompt = useCallback(
-    (
-      sessionId: string,
-      itemId: string,
-      text: string,
-      attachments?: PromptAttachment[],
-      references?: PromptReference[],
-    ) =>
-      send({
-        type: "prompt.edit",
-        sessionId,
-        itemId,
-        text,
-        ...(attachments?.length ? { attachments } : {}),
-        ...(references?.length ? { references } : {}),
-      }),
-    [send],
-  );
-  const setConfig = useCallback(
-    (sessionId: string, configId: string, value: string) =>
-      send({ type: "config.set", sessionId, configId, value }),
-    [send],
-  );
-  const setConfigDefault = useCallback(
-    (sessionId: string, configId: string, value: string | null) =>
-      send({ type: "config.default", sessionId, configId, value }),
-    [send],
-  );
-  const respondPermission = useCallback(
-    (sessionId: string, requestId: string, optionId: string | null, scope?: PermissionScope) =>
-      send({
-        type: "permission.respond",
-        sessionId,
-        requestId,
-        optionId,
-        ...(scope ? { scope } : {}),
-      }),
-    [send],
-  );
-  const respondElicitation = useCallback(
-    (sessionId: string, requestId: string, response: ElicitationResponse) =>
-      send({
-        type: "elicitation.respond",
-        sessionId,
-        requestId,
-        response,
-      }),
     [send],
   );
   const deleteSessions = useCallback(
@@ -389,6 +309,56 @@ export function useSessions(selectedSessionId: string | null) {
   const notFound = Boolean(effectiveSessionId && notFoundId === effectiveSessionId);
   const visibleSession = effectiveSessionId && !notFound ? session : null;
 
+  const activeId = visibleSession?.id;
+  /** Actions on the visible session; each does nothing while none is shown. */
+  const active = useMemo(() => {
+    const sendTo = (msg: SessionMessage) => {
+      if (activeId) send({ ...msg, sessionId: activeId } as UiToServerMessage);
+    };
+    return {
+      sendPrompt: (
+        text: string,
+        steer: boolean,
+        attachments?: PromptAttachment[],
+        references?: PromptReference[],
+      ) =>
+        sendTo({
+          type: "prompt.send",
+          text,
+          ...(attachments?.length ? { attachments } : {}),
+          ...(references?.length ? { references } : {}),
+          ...(steer ? { steer } : {}),
+        }),
+      editPrompt: (
+        itemId: string,
+        text: string,
+        attachments?: PromptAttachment[],
+        references?: PromptReference[],
+      ) =>
+        sendTo({
+          type: "prompt.edit",
+          itemId,
+          text,
+          ...(attachments?.length ? { attachments } : {}),
+          ...(references?.length ? { references } : {}),
+        }),
+      steerQueuedPrompt: (promptId: string) => sendTo({ type: "prompt.steer", promptId }),
+      dequeuePrompt: (promptId?: string) =>
+        sendTo({ type: "prompt.dequeue", ...(promptId ? { promptId } : {}) }),
+      cancelPrompt: () => sendTo({ type: "prompt.cancel" }),
+      rewindPrompt: (itemId: string) => sendTo({ type: "prompt.rewind", itemId }),
+      rename: (title: string) => sendTo({ type: "session.rename", title }),
+      setConfig: (configId: string, value: string) =>
+        sendTo({ type: "config.set", configId, value }),
+      setConfigDefault: (configId: string, value: string | null) =>
+        sendTo({ type: "config.default", configId, value }),
+      respondPermission: (requestId: string, optionId: string | null, scope?: PermissionScope) =>
+        sendTo({ type: "permission.respond", requestId, optionId, ...(scope ? { scope } : {}) }),
+      respondElicitation: (requestId: string, response: ElicitationResponse) =>
+        sendTo({ type: "elicitation.respond", requestId, response }),
+    };
+  }, [activeId, send]);
+
   return {
     connected,
     connectInfo,
@@ -400,18 +370,8 @@ export function useSessions(selectedSessionId: string | null) {
     effectiveSessionId,
     session: visibleSession,
     notFound,
-    sendPrompt,
-    steerQueuedPrompt,
-    dequeuePrompt,
-    cancelPrompt,
-    rewindPrompt,
-    editPrompt,
-    renameSession,
+    active,
     copySession,
-    setConfig,
-    setConfigDefault,
-    respondPermission,
-    respondElicitation,
     deleteSessions,
     clearEndedSessions,
     launchSession,

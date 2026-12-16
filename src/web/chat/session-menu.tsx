@@ -1,4 +1,5 @@
 /** Compact `⋯` menu in the top bar: Export Markdown, Settings, About BotDepot, and Quit/Delete confirmation. */
+
 import * as stylex from "@stylexjs/stylex";
 import {
   type Ref,
@@ -13,18 +14,13 @@ import { packageVersion, projectUrl } from "../../shared/cli-command.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { ConfirmPopover, type ConfirmRequest } from "../controls/confirm-popover.tsx";
+import { looks } from "../controls/looks.ts";
+import { MenuDivider, MenuItem } from "../controls/menu-item.tsx";
 import { Popover } from "../controls/popover.tsx";
 import { Segmented } from "../controls/segmented.tsx";
 import { focus } from "../style/focus.ts";
-import {
-  fontSize,
-  fontWeight,
-  letterSpacing,
-  lineHeight,
-  radius,
-  space,
-  theme,
-} from "../style/theme.stylex.ts";
+import { fontSize, fontWeight, lineHeight, radius, space, theme } from "../style/theme.stylex.ts";
+import { useCopy } from "../use-copy.ts";
 import { checkLatestVersion, type VersionCheckResult } from "../version-check.ts";
 import { LogoMark } from "./logo-mark.tsx";
 
@@ -51,7 +47,7 @@ function currentAppearance(): "light" | "dark" {
 
 function AboutBody({ onBack }: { onBack: () => void }) {
   const [check, setCheck] = useState<VersionState>({ status: "loading" });
-  const [copied, setCopied] = useState(false);
+  const [copied, copy] = useCopy();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -70,10 +66,7 @@ function AboutBody({ onBack }: { onBack: () => void }) {
 
   function copyUpdateCmd() {
     if (!updateCmd) return;
-    navigator.clipboard.writeText(updateCmd).then(() => {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    });
+    copy(updateCmd);
   }
 
   return (
@@ -87,7 +80,7 @@ function AboutBody({ onBack }: { onBack: () => void }) {
         >
           <AppIcon name="previous" size={14} />
         </button>
-        <span {...stylex.props(styles.heading)}>About</span>
+        <span {...stylex.props(looks.caps)}>About</span>
       </div>
 
       <div {...stylex.props(styles.aboutBrand)}>
@@ -103,7 +96,7 @@ function AboutBody({ onBack }: { onBack: () => void }) {
       <div {...stylex.props(styles.updateSection)}>
         {check.status === "loading" && (
           <span {...stylex.props(styles.statusRow)}>
-            <span {...stylex.props(styles.spinner)}>
+            <span {...stylex.props(styles.spinner, looks.spin)}>
               <AppIcon name="running" size={13} />
             </span>
             Checking for updates…
@@ -131,7 +124,7 @@ function AboutBody({ onBack }: { onBack: () => void }) {
                 onClick={copyUpdateCmd}
                 {...stylex.props(styles.cmdButton, focus.ring)}
               >
-                <code {...stylex.props(styles.cmdCode)}>{updateCmd}</code>
+                <code {...stylex.props(looks.truncate, styles.cmdCode)}>{updateCmd}</code>
                 <span {...stylex.props(styles.cmdCopy)}>
                   <AppIcon name={copied ? "check" : "copy"} size={12} />
                 </span>
@@ -141,7 +134,7 @@ function AboutBody({ onBack }: { onBack: () => void }) {
         )}
       </div>
 
-      <hr {...stylex.props(styles.aboutDivider)} />
+      <MenuDivider flush />
 
       <a
         href={projectUrl}
@@ -301,60 +294,37 @@ export function SessionMenu({
         >
           <div {...stylex.props(styles.menuList)}>
             {session && (
-              <button
-                type="button"
-                role="menuitem"
+              <MenuItem
+                icon="download"
                 data-ui-spot="export-markdown"
+                opensPage
                 onClick={() => setView("export")}
-                {...stylex.props(styles.item, focus.ring)}
               >
-                <span {...stylex.props(styles.itemLeft)}>
-                  <AppIcon name="download" size={14} />
-                  Export Markdown…
-                </span>
-                <AppIcon name="next" size={14} />
-              </button>
+                Export Markdown…
+              </MenuItem>
             )}
-            <button
-              type="button"
-              role="menuitem"
-              data-ui-spot="settings-button"
-              onClick={openSettings}
-              {...stylex.props(styles.item, focus.ring)}
-            >
-              <span {...stylex.props(styles.itemLeft)}>
-                <AppIcon name="preferences" size={14} />
-                Settings
-              </span>
-            </button>
-            <button
-              type="button"
-              role="menuitem"
+            <MenuItem icon="preferences" data-ui-spot="settings-button" onClick={openSettings}>
+              Settings
+            </MenuItem>
+            <MenuItem
+              icon="note"
               data-ui-spot="about-button"
+              opensPage
               onClick={() => setView("about")}
-              {...stylex.props(styles.item, focus.ring)}
             >
-              <span {...stylex.props(styles.itemLeft)}>
-                <AppIcon name="note" size={14} />
-                About BotDepot…
-              </span>
-              <AppIcon name="next" size={14} />
-            </button>
+              About BotDepot…
+            </MenuItem>
             {session && hasDestructive && (
               <>
-                <hr {...stylex.props(styles.divider)} />
-                <button
-                  type="button"
-                  role="menuitem"
+                <MenuDivider />
+                <MenuItem
+                  icon={session.live ? "terminate" : "trash"}
+                  tone="danger"
                   data-ui-spot="session-terminate"
                   onClick={openConfirm}
-                  {...stylex.props(styles.item, styles.itemDanger, focus.ring)}
                 >
-                  <span {...stylex.props(styles.itemLeft)}>
-                    <AppIcon name={session.live ? "terminate" : "trash"} size={14} />
-                    {session.live ? "Quit agent…" : "Delete session…"}
-                  </span>
-                </button>
+                  {session.live ? "Quit agent…" : "Delete session…"}
+                </MenuItem>
               </>
             )}
           </div>
@@ -380,7 +350,7 @@ export function SessionMenu({
               >
                 <AppIcon name="previous" size={14} />
               </button>
-              <span {...stylex.props(styles.heading)}>Export Markdown</span>
+              <span {...stylex.props(looks.caps)}>Export Markdown</span>
             </div>
             <div {...stylex.props(styles.optionsCard)}>
               <div {...stylex.props(styles.row)}>
@@ -405,7 +375,7 @@ export function SessionMenu({
                   onPick={(v) => setDiagramTheme(v === "dark" ? "dark" : "light")}
                 />
               </div>
-              <hr {...stylex.props(styles.aboutDivider)} />
+              <MenuDivider flush />
               <label {...stylex.props(styles.checkboxRow)}>
                 <input
                   type="checkbox"
@@ -447,11 +417,6 @@ export function SessionMenu({
   );
 }
 
-const spin = stylex.keyframes({
-  from: { transform: "rotate(0deg)" },
-  to: { transform: "rotate(360deg)" },
-});
-
 const styles = stylex.create({
   menuList: {
     display: "flex",
@@ -462,40 +427,6 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
     gap: space.sm,
-  },
-  item: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space.sm,
-    width: "100%",
-    paddingBlock: space.xs,
-    paddingInline: space.sm,
-    borderWidth: 0,
-    borderRadius: radius.sm,
-    backgroundColor: { default: "transparent", ":hover": theme.surfaceHover },
-    color: { default: theme.textBody, ":hover": theme.text },
-    fontFamily: "inherit",
-    fontSize: fontSize.sm,
-    lineHeight: lineHeight.normal,
-    whiteSpace: "nowrap",
-    cursor: "pointer",
-    textAlign: "left",
-  },
-  itemDanger: {
-    color: { default: theme.error, ":hover": theme.error },
-  },
-  itemLeft: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: space.sm,
-  },
-  divider: {
-    height: 1,
-    borderWidth: 0,
-    backgroundColor: theme.border,
-    marginBlock: space.xs,
-    marginInline: space.xs,
   },
   subHeader: {
     display: "flex",
@@ -516,14 +447,6 @@ const styles = stylex.create({
     backgroundColor: { default: "transparent", ":hover": theme.surfaceHover },
     color: { default: theme.textMuted, ":hover": theme.text },
     cursor: "pointer",
-  },
-  heading: {
-    fontSize: fontSize.xs,
-    fontWeight: fontWeight.semibold,
-    letterSpacing: letterSpacing.caps,
-    textTransform: "uppercase",
-    color: theme.textMuted,
-    lineHeight: lineHeight.tight,
   },
   aboutBrand: {
     display: "flex",
@@ -582,10 +505,6 @@ const styles = stylex.create({
   },
   spinner: {
     display: "inline-flex",
-    animationName: spin,
-    animationDuration: "1s",
-    animationTimingFunction: "linear",
-    animationIterationCount: "infinite",
   },
   updateCard: {
     display: "flex",
@@ -617,21 +536,11 @@ const styles = stylex.create({
   cmdCode: {
     fontFamily: theme.mono,
     fontSize: fontSize.xs,
-    whiteSpace: "nowrap",
-    overflow: "hidden",
-    textOverflow: "ellipsis",
   },
   cmdCopy: {
     display: "inline-flex",
     color: theme.textMuted,
     flexShrink: 0,
-  },
-  aboutDivider: {
-    height: 1,
-    borderWidth: 0,
-    backgroundColor: theme.border,
-    marginBlock: 0,
-    marginInline: 0,
   },
   repoLink: {
     display: "flex",

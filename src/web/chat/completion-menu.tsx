@@ -3,13 +3,11 @@ import * as stylex from "@stylexjs/stylex";
 import { Fragment, useLayoutEffect, useRef } from "react";
 import { type Candidate, labelRuns } from "../completion.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
+import { looks } from "../controls/looks.ts";
 import { styled } from "../style/styled.ts";
 import {
-  duration,
   fontSize,
   fontWeight,
-  layer,
-  letterSpacing,
   lineHeight,
   radius,
   sizes,
@@ -65,12 +63,13 @@ export function CompletionMenu({
     <div
       {...styled(
         "completion-menu",
+        looks.raisedPane,
         styles.pane,
         placement === "above" ? styles.above : styles.below,
       )}
     >
       {heading && (
-        <div {...stylex.props(styles.heading, styles.paneHeading)}>
+        <div {...stylex.props(looks.caps, styles.heading, styles.paneHeading)}>
           <span>{heading.title}</span>
           <span {...stylex.props(styles.keys)}>{heading.keys}</span>
         </div>
@@ -81,7 +80,7 @@ export function CompletionMenu({
           return (
             <Fragment key={c.key}>
               {groupStart && (
-                <div aria-hidden="true" {...stylex.props(styles.heading)}>
+                <div aria-hidden="true" {...stylex.props(looks.caps, styles.heading)}>
                   {c.group}
                 </div>
               )}
@@ -108,7 +107,7 @@ export function CompletionMenu({
                     </span>
                   )
                 )}
-                <span {...stylex.props(styles.label)}>
+                <span {...stylex.props(looks.truncate, styles.label)}>
                   {labelRuns(c.label, c.matched).map((run) =>
                     run.matched ? (
                       <span key={run.start} {...stylex.props(styles.typed)}>
@@ -120,7 +119,9 @@ export function CompletionMenu({
                   )}
                 </span>
                 {c.hint && <span {...stylex.props(styles.hint)}>{c.hint}</span>}
-                {c.detail && <span {...stylex.props(styles.detail)}>{c.detail}</span>}
+                {c.detail && (
+                  <span {...stylex.props(looks.truncate, styles.detail)}>{c.detail}</span>
+                )}
                 {c.tag && <span {...stylex.props(styles.tag)}>{c.tag}</span>}
               </div>
             </Fragment>
@@ -136,30 +137,13 @@ export function CompletionMenu({
   );
 }
 
-const menuEnter = stylex.keyframes({
-  from: { opacity: 0, transform: "scale(0.97)" },
-  to: { opacity: 1, transform: "scale(1)" },
-});
-
 const styles = stylex.create({
   pane: {
     position: "absolute",
     left: 0,
     right: 0,
-    zIndex: layer.popover,
     display: "flex",
     flexDirection: "column",
-    backgroundColor: theme.surfaceRaised,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: theme.border,
-    borderRadius: radius.lg,
-    boxShadow: theme.shadowRaised,
-    paddingBlock: space.xs,
-    paddingInline: space.xs,
-    animationName: menuEnter,
-    animationDuration: duration.fast,
-    animationTimingFunction: "ease-out",
   },
   above: {
     bottom: `calc(100% + ${space.sm})`,
@@ -172,12 +156,6 @@ const styles = stylex.create({
   heading: {
     paddingBlock: `${space.sm} ${space.xxs}`,
     paddingInline: space.sm,
-    color: theme.textMuted,
-    fontSize: fontSize.xs,
-    fontWeight: fontWeight.semibold,
-    letterSpacing: letterSpacing.caps,
-    lineHeight: lineHeight.tight,
-    textTransform: "uppercase",
   },
   paneHeading: {
     display: "flex",
@@ -228,9 +206,6 @@ const styles = stylex.create({
   label: {
     flexShrink: 0,
     maxWidth: "70%",
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
     fontFamily: theme.mono,
     fontWeight: fontWeight.medium,
   },
@@ -247,9 +222,6 @@ const styles = stylex.create({
     flex: 1,
     minWidth: 0,
     color: theme.textMuted,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
   tag: {
     flexShrink: 0,

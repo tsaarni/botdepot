@@ -3,15 +3,6 @@ import type { CompiledDiagram } from "../diagram/drawing.ts";
 import type { ArtifactEntry, PromptReference } from "../protocol/ws-ui.ts";
 import { escapeFrameTags, formatPost } from "../shared/team-frame.ts";
 
-function isCompiledDiagram(value: unknown): value is CompiledDiagram {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "nodes" in value &&
-    Array.isArray((value as CompiledDiagram).nodes)
-  );
-}
-
 const SOURCE_LABELS: Record<Extract<PromptReference, { kind: "quote" }>["source"], string> = {
   reply: "earlier reply",
   prompt: "earlier prompt",
@@ -20,14 +11,11 @@ const SOURCE_LABELS: Record<Extract<PromptReference, { kind: "quote" }>["source"
 };
 
 /** Optional lookup for artifacts belonging to another session (e.g. a guest's diagram). */
-export type ForeignArtifactLookup = (
-  sessionId: string,
-  diagramId: string,
-) => ArtifactEntry | undefined;
+type ForeignArtifactLookup = (sessionId: string, diagramId: string) => ArtifactEntry | undefined;
 
 function formatDiagramReference(
   ref: Extract<PromptReference, { kind: "diagram" }>,
-  artifacts: Map<string, ArtifactEntry>,
+  artifacts: ReadonlyMap<string, ArtifactEntry>,
   lookupForeign?: ForeignArtifactLookup,
 ): string {
   const entry =
@@ -39,8 +27,8 @@ function formatDiagramReference(
     const caption = ref.label === ref.diagramId ? "" : ` caption="${ref.label}"`;
     return `[Referenced diagram: id="${ref.diagramId}"${revPart}, whole diagram${caption}]`;
   }
-  if (entry && isCompiledDiagram(entry.compiled)) {
-    const diagram = entry.compiled;
+  if (entry?.compiled) {
+    const diagram = entry.compiled as CompiledDiagram;
     const node = diagram.nodes.find((n) => n.id === ref.elementId);
     if (node) {
       const label = node.label || ref.label;
@@ -97,7 +85,7 @@ export function formatLinesReference(ref: Extract<PromptReference, { kind: "line
 
 function formatReference(
   ref: PromptReference,
-  artifacts: Map<string, ArtifactEntry>,
+  artifacts: ReadonlyMap<string, ArtifactEntry>,
   lookupForeign?: ForeignArtifactLookup,
 ): string {
   switch (ref.kind) {
@@ -118,7 +106,7 @@ function formatReference(
 export function formatPromptWithReferences(
   text: string,
   references: PromptReference[] | undefined,
-  artifacts: Map<string, ArtifactEntry>,
+  artifacts: ReadonlyMap<string, ArtifactEntry>,
   lookupForeign?: ForeignArtifactLookup,
 ): string {
   if (!references?.length) return text;
@@ -144,7 +132,7 @@ export function formatGuestUserPrompt(
   to: string,
   text: string,
   references: PromptReference[] | undefined,
-  artifacts: Map<string, ArtifactEntry>,
+  artifacts: ReadonlyMap<string, ArtifactEntry>,
   lookupForeign?: ForeignArtifactLookup,
 ): string {
   return formatPost({

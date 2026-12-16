@@ -1,28 +1,16 @@
 /** Unified server-side registry of agent-facing BotDepot tools shared by MCP and `/api/tools`. */
 import { z } from "zod";
 import type { ToolDescriptor } from "../protocol/rest-api.ts";
-import type { SourceArtifactKind } from "../protocol/ws-ui.ts";
 import type { AgentPermissionPrompt } from "./agent-adapter.ts";
 import type { SubmitArtifactResult } from "./artifacts.ts";
 import { getGuide, listGuides, type ManualRuntimeContext } from "./guides.ts";
 import { pictureWidth } from "./picture-file.ts";
-import type { PictureTheme } from "./theme-values.ts";
+import type { SessionArtifacts } from "./session-artifacts.ts";
 
+/** The caller's session as the tools use it. */
 export interface ToolSessionTarget {
   id: string;
-  submitSource(
-    kind: SourceArtifactKind,
-    id: string,
-    source: string,
-    caption?: string,
-  ): Promise<SubmitArtifactResult>;
-  submitFile(id: string, path: string, caption?: string): Promise<SubmitArtifactResult>;
-  savePicture(
-    id: string,
-    path: string,
-    theme: PictureTheme,
-    width?: number,
-  ): Promise<{ ok: boolean; text: string }>;
+  artifacts: Pick<SessionArtifacts, "submitSource" | "submitFile" | "savePicture">;
 }
 
 export interface ToolContext {
@@ -43,9 +31,7 @@ export interface ToolResult {
   isError?: boolean;
 }
 
-export interface ToolDefinition<
-  Shape extends Record<string, z.ZodType> = Record<string, z.ZodType>,
-> {
+interface ToolDefinition<Shape extends Record<string, z.ZodType> = Record<string, z.ZodType>> {
   name: string;
   title: string;
   description: string;
@@ -148,7 +134,7 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
       const trimmedId = id.trim();
       return formatSubmitReport(
         trimmedId,
-        await ctx.session.submitSource(kind, trimmedId, source, caption),
+        await ctx.session.artifacts.submitSource(kind, trimmedId, source, caption),
       );
     },
   }),
@@ -170,7 +156,7 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
     async execute(ctx, { id, path, caption }) {
       if (!ctx.session) return NO_SESSION_RESULT;
       const trimmedId = id.trim();
-      const result = await ctx.session.submitFile(trimmedId, path, caption);
+      const result = await ctx.session.artifacts.submitFile(trimmedId, path, caption);
       return formatSubmitReport(trimmedId, result);
     },
   }),
@@ -205,7 +191,12 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
     },
     async execute(ctx, { id, path, theme, width }) {
       if (!ctx.session) return NO_SESSION_RESULT;
-      const result = await ctx.session.savePicture(id.trim(), path.trim(), theme ?? "light", width);
+      const result = await ctx.session.artifacts.savePicture(
+        id.trim(),
+        path.trim(),
+        theme ?? "light",
+        width,
+      );
       return { text: result.text, ...(result.ok ? {} : { isError: true }) };
     },
   }),
@@ -237,7 +228,7 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
 ];
 
 /** Look up a registered tool by exact name. */
-export function findTool(name: string): ToolDefinition | undefined {
+function findTool(name: string): ToolDefinition | undefined {
   return BOTDEPOT_TOOLS.find((t) => t.name === name);
 }
 

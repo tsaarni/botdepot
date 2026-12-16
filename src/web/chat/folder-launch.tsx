@@ -1,23 +1,15 @@
 /** `FolderLaunch`, the drawer folder heading's New session button and its agent list. */
+
 import * as stylex from "@stylexjs/stylex";
-import { useCallback, useRef, useState } from "react";
 import type { LaunchAgent } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
+import { looks } from "../controls/looks.ts";
+import { PickerPopover, usePicker } from "../controls/picker-popover.tsx";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
-import {
-  fontSize,
-  fontWeight,
-  letterSpacing,
-  radius,
-  sizes,
-  space,
-  theme,
-} from "../style/theme.stylex.ts";
+import { fontSize, radius, sizes, space, theme } from "../style/theme.stylex.ts";
 import { usePendingTask } from "../use-pending-task.ts";
-import { usePopoverDismiss } from "../use-popover-dismiss.ts";
 import { AgentOptions } from "./agent-picker.tsx";
-import { PickerPopover } from "./picker-popover.tsx";
 
 export interface FolderLaunchProps {
   agents: LaunchAgent[];
@@ -35,28 +27,15 @@ export interface FolderLaunchProps {
  * the agent list when there are several. A failed start shows its error in the list.
  */
 export function FolderLaunch({ agents, agentId, label, onLaunch, onLaunched }: FolderLaunchProps) {
-  const rootRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const [picking, setPicking] = useState(false);
   const { busy, error, run, clearError } = usePendingTask();
   // A failed start keeps the list open, so the error has a place even with a single agent.
-  const open = picking || error !== null;
-
-  const close = useCallback(
-    (returnFocus: boolean) => {
-      setPicking(false);
-      clearError();
-      if (returnFocus) triggerRef.current?.focus();
-    },
-    [clearError],
-  );
-  usePopoverDismiss(open, rootRef, close);
+  const { open, setOpen, close, rootRef, triggerRef } = usePicker(clearError, error !== null);
 
   const pick = (id: string) =>
     run(
       () => onLaunch(id),
       (sessionId) => {
-        setPicking(false);
+        setOpen(false);
         onLaunched(sessionId);
       },
     );
@@ -74,7 +53,7 @@ export function FolderLaunch({ agents, agentId, label, onLaunch, onLaunched }: F
         onClick={() => {
           if (open) close(false);
           else if (agents.length === 1) pick(agents[0].id);
-          else setPicking(true);
+          else setOpen(true);
         }}
         {...styled("session-group-launch", styles.trigger, open && styles.triggerOpen, focus.ring)}
       >
@@ -87,7 +66,9 @@ export function FolderLaunch({ agents, agentId, label, onLaunch, onLaunched }: F
           placement="below-end"
           fit
         >
-          <p {...stylex.props(styles.heading)}>New session in {label}</p>
+          <p {...stylex.props(looks.caps, looks.truncate, styles.heading)}>
+            New session in {label}
+          </p>
           <AgentOptions agents={agents} agentId={agentId} onPick={pick} />
           {error && (
             <p role="alert" {...stylex.props(styles.error)}>
@@ -132,14 +113,6 @@ const styles = stylex.create({
     paddingBlock: `${space.xs} ${space.sm}`,
     paddingInlineStart: `calc(${space.sm} + 14px + ${space.sm})`,
     paddingInlineEnd: space.sm,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-    color: theme.textMuted,
-    fontSize: fontSize.xs,
-    fontWeight: fontWeight.semibold,
-    letterSpacing: letterSpacing.caps,
-    textTransform: "uppercase",
   },
   error: {
     display: "flex",

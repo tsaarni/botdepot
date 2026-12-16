@@ -97,7 +97,7 @@ test("streams mock replies, folds work trace, handles permissions, attachments, 
     await page.getByRole("link", { name: "AGENTS.md" }).click();
     const drawer = page.getByRole("complementary", { name: /File viewer: AGENTS\.md/i });
     await expect(drawer).toBeVisible();
-    await drawer.getByRole("button", { name: "Preview" }).click();
+    await drawer.getByRole("radio", { name: "Preview" }).click();
     await expect(drawer.getByRole("heading", { name: "AGENTS.md" })).toBeVisible();
 
     await drawer.getByRole("button", { name: "Close file viewer" }).click();

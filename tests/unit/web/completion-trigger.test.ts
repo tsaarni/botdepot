@@ -1,11 +1,7 @@
 /** Unit tests for finding the composer's completion trigger at the caret. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-  findTrigger,
-  leadingMentionHandles,
-  triggerKey,
-} from "../../../src/web/completion-trigger.ts";
+import { findTrigger, triggerKey } from "../../../src/web/completion-trigger.ts";
 
 describe("findTrigger", () => {
   it("finds a command only while the whole draft is /word and the caret is at its end", () => {
@@ -111,17 +107,6 @@ describe("findTrigger", () => {
     });
     assert.equal(findTrigger("see https://example.com", 23), null);
     assert.equal(findTrigger("read ", 5), null);
-  });
-});
-
-describe("leadingMentionHandles", () => {
-  it("finds linked guests mentioned at the start of the prompt", () => {
-    const linked = new Set(["reviewer", "frontend"]);
-    assert.deepEqual(leadingMentionHandles("@reviewer @frontend Check", linked), [
-      "reviewer",
-      "frontend",
-    ]);
-    assert.deepEqual(leadingMentionHandles("Check @reviewer", linked), []);
   });
 });
 

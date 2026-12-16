@@ -1,14 +1,15 @@
 /** `AgentPicker`, the start screen's dropdown of agents to start, and `AgentOptions`, its list. */
+
 import * as stylex from "@stylexjs/stylex";
-import { type KeyboardEvent, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useLayoutEffect, useRef } from "react";
 import type { LaunchAgent } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
+import { PickerPopover, usePicker } from "../controls/picker-popover.tsx";
+import { focusStep } from "../list-keys.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import { duration, fontSize, radius, sizes, space, theme } from "../style/theme.stylex.ts";
-import { usePopoverDismiss } from "../use-popover-dismiss.ts";
 import { AgentLogo } from "./agent-logo.tsx";
-import { PickerPopover } from "./picker-popover.tsx";
 
 /** A button naming the selected agent that opens a list of `agents`; launch and attach both use the choice. */
 export function AgentPicker({
@@ -20,16 +21,8 @@ export function AgentPicker({
   agentId: string;
   onChange: (agentId: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const { open, setOpen, close, rootRef, triggerRef } = usePicker();
   const agent = agents.find((a) => a.id === agentId) ?? agents[0];
-
-  const close = useCallback((returnFocus: boolean) => {
-    setOpen(false);
-    if (returnFocus) triggerRef.current?.focus();
-  }, []);
-  usePopoverDismiss(open, rootRef, close);
 
   const pick = (id: string) => {
     onChange(id);
@@ -88,20 +81,7 @@ export function AgentOptions({
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const items = [...(listRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])];
-    const current = items.indexOf(document.activeElement as HTMLElement);
-    const next =
-      e.key === "ArrowDown"
-        ? (current + 1) % items.length
-        : e.key === "ArrowUp"
-          ? (current - 1 + items.length) % items.length
-          : e.key === "Home"
-            ? 0
-            : e.key === "End"
-              ? items.length - 1
-              : -1;
-    if (next < 0) return;
-    e.preventDefault();
-    items[next]?.focus();
+    if (focusStep(e.key, items)) e.preventDefault();
   };
 
   return (

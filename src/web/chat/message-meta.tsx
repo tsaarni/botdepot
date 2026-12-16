@@ -3,18 +3,18 @@
  * ("5m ago", with the date and time when not today), for a reply how long the turn took, then Copy
  * and, for a prompt, Edit or, for a reply, Rewind as icons; Rewind asks in a `ConfirmPopover`.
  */
+
 import * as stylex from "@stylexjs/stylex";
 import { memo, useCallback, useEffect, useState } from "react";
+import { formatDuration, messageTimeLabel } from "../../shared/turns.ts";
 import { ConfirmPopover, type ConfirmRequest } from "../controls/confirm-popover.tsx";
 import { IconAction } from "../controls/icon-action.tsx";
 import { styled } from "../style/styled.ts";
 import { duration, fontSize, lineHeight, space, theme, when } from "../style/theme.stylex.ts";
-import { formatDuration, messageTimeLabel } from "../turns.ts";
+import { useCopy } from "../use-copy.ts";
 
 /** How often the time words are refreshed; the finest unit they show is a minute. */
 const REFRESH_MS = 15_000;
-/** How long Copy shows its check mark. */
-const COPIED_MS = 1500;
 
 export interface MessageMetaProps {
   ts: number;
@@ -45,7 +45,7 @@ export const MessageMeta = memo(function MessageMeta({
   onQuote,
 }: MessageMetaProps) {
   const [now, setNow] = useState(() => Date.now());
-  const [copied, setCopied] = useState(false);
+  const [copied, copy] = useCopy();
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const closeConfirm = useCallback(() => setConfirm(null), []);
 
@@ -53,16 +53,6 @@ export const MessageMeta = memo(function MessageMeta({
     const id = window.setInterval(() => setNow(Date.now()), REFRESH_MS);
     return () => window.clearInterval(id);
   }, []);
-
-  useEffect(() => {
-    if (!copied) return;
-    const id = window.setTimeout(() => setCopied(false), COPIED_MS);
-    return () => window.clearTimeout(id);
-  }, [copied]);
-
-  function copy() {
-    void navigator.clipboard?.writeText(text).then(() => setCopied(true));
-  }
 
   return (
     <div
@@ -89,7 +79,7 @@ export const MessageMeta = memo(function MessageMeta({
       <IconAction
         icon={copied ? "check" : "copy"}
         label={copied ? "Copied" : "Copy"}
-        onClick={copy}
+        onClick={() => copy(text)}
       />
       {onQuote && <IconAction icon="quote" label="Quote" onClick={onQuote} />}
       {onEdit && <IconAction icon="edit" label="Edit in the composer" onClick={onEdit} />}

@@ -3,12 +3,9 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type * as acp from "@agentclientprotocol/sdk/unstable";
 import type { WebSocket } from "ws";
-import type { CompiledDiagram } from "../diagram/drawing.ts";
 import type { ClientOs } from "../protocol/ws-agent.ts";
-import type { HostWriteResult } from "../protocol/ws-host.ts";
 import type {
   AgentFeatures,
-  ArtifactDiagnostic,
   ArtifactEntry,
   AvailableCommand,
   CompiledBlock,
@@ -29,7 +26,6 @@ import type {
   SessionLiveState,
   SessionStatus,
   SessionSummary,
-  SourceArtifactKind,
   SteerStatus,
   TimelineItem,
   ToolCallContentItem,
@@ -38,8 +34,13 @@ import type {
   TurnStopReason,
   UsageInfo,
 } from "../protocol/ws-ui.ts";
-import { HostFsError, tildePath } from "../shared/host-fs.ts";
-import { formatMemberPart, formatPost, type TeamPost } from "../shared/team-frame.ts";
+import { tildePath } from "../shared/host-fs.ts";
+import {
+  formatMemberPart,
+  formatPost,
+  parseLeadingMentions,
+  type TeamPost,
+} from "../shared/team-frame.ts";
 import {
   type AgentAdapter,
   type AgentElicitationPrompt,
@@ -54,62 +55,32 @@ import {
 } from "./agent-adapter.ts";
 import type { AgentPreferences } from "./agent-preferences.ts";
 import type { AgentTransport } from "./agent-transport.ts";
-import { artifactReference, compileArtifact, type SubmitArtifactResult } from "./artifacts.ts";
 import { type AppConfig, defaultConfig } from "./config.ts";
-import { detectFile } from "./file-kind.ts";
-import { type GuestSessionRef, type Guests, parseLeadingMentions } from "./guests.ts";
+import type { GuestSessionRef, Guests } from "./guests.ts";
 import type { HostRpcClient, SessionFileProvider } from "./host-rpc.ts";
 import { LocalFileProvider } from "./local-file-provider.ts";
 import { compileMarkdownBlocks } from "./mdx.ts";
+import { PendingRequests } from "./pending-requests.ts";
 import { mcpAllowPolicy, type PermissionPolicy } from "./permission-policy.ts";
-import { diagramPictureFile } from "./picture.ts";
-import { type PictureFile, pictureFormatOf } from "./picture-file.ts";
 import { ProcessAgentTransport, type ProcessExit, type ProcessSpec } from "./process-transport.ts";
 import { withPrompt } from "./prompt-history.ts";
 import { formatPromptWithReferences } from "./prompt-references.ts";
 import { agentInstructions, groupChatIntro, memberJoin, teamMessage } from "./prompts.ts";
 import { ResumableAgentTransport } from "./resumable-ws.ts";
+import { SessionArtifacts } from "./session-artifacts.ts";
 import { sessionName } from "./session-name.ts";
 import {
   type ArchivedSession,
   appendSessionLog,
   type ForkSource,
+  hostFields,
   readAttachment,
-  removeArtifactData,
   type SessionLogRecord,
-  writeArtifact,
-  writeArtifactData,
+  timelineLogRecord,
 } from "./store.ts";
 import { TeamContext } from "./team-context.ts";
-import type { PictureTheme } from "./theme-values.ts";
 import { toolCallTarget } from "./tool-call-target.ts";
 import { isAutoApprovedToolRequest } from "./tools.ts";
-
-/** Largest file an agent may submit as an artifact. */
-const MAX_ARTIFACT_FILE_BYTES = 10 * 1024 * 1024;
-/** Artifact ids: short names of letters, digits, `.`, `_`, and `-`, which are also their file names. */
-const ARTIFACT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
-
-/** A failed submit result when `id` is not a valid artifact id, else undefined. */
-function invalidArtifactId(id: string): SubmitArtifactResult | undefined {
-  if (ARTIFACT_ID_RE.test(id)) return undefined;
-  return {
-    ok: false,
-    rev: 0,
-    diagnostics: [
-      {
-        severity: "error",
-        code: "INVALID_ID",
-        message: `Artifact id "${id}" must be up to 80 letters, digits, ".", "_", or "-", starting with a letter or digit.`,
-      },
-    ],
-  };
-}
-
-/** The revision after every revision `prev` has had, good or failed. */
-function nextArtifactRev(prev: ArtifactEntry | undefined): number {
-  return Math.max(prev?.rev ?? 0, prev?.error?.rev ?? 0) + 1;
-}
 
 /** How much of the latest prompt the session summary carries. */
 const LAST_PROMPT_CHARS = 280;
@@ -158,12 +129,6 @@ interface PendingPermissionRequest {
   toolCallId?: string;
   content?: ToolCallContentItem[];
   locations?: ToolCallLocation[];
-  resolve: (decision: PermissionDecision) => void;
-}
-
-interface PendingElicitationRequest {
-  request: ElicitationRequest;
-  resolve: (response: ElicitationResponse) => void;
 }
 
 export interface SessionInit {
@@ -238,6 +203,8 @@ export class Session {
    * replace the values that are about to be applied.
    */
   private openingSession = false;
+  /** A write to the session's files failed, and a notice said so. */
+  private persistFailed = false;
   private availableCommands: AvailableCommand[] = [];
   private usage?: UsageInfo;
   private usageDirty = false;
@@ -277,11 +244,17 @@ export class Session {
   private toolCalls = new Map<string, ToolCallState>();
   private promptHistory: string[] = [];
   private dirtyToolCalls = new Set<string>();
-  private artifacts = new Map<string, ArtifactEntry>();
+  readonly artifacts: SessionArtifacts;
   private blockCache = new Map<string, CompiledBlock>();
   private compileQueue: Promise<void> = Promise.resolve();
-  private permissionRequests = new Map<string, PendingPermissionRequest>();
-  private elicitationRequests = new Map<string, PendingElicitationRequest>();
+  private permissionRequests = new PendingRequests<PendingPermissionRequest, PermissionDecision>(
+    { outcome: "cancelled" },
+    () => this.emitPermissionRequests(),
+  );
+  private elicitationRequests = new PendingRequests<ElicitationRequest, ElicitationResponse>(
+    { action: "cancel" },
+    () => this.emitElicitationRequests(),
+  );
   private emit: (msg: ServerToUiMessage) => void;
   /** Set once the session is deleted; it then neither emits nor persists. */
   private disposed = false;
@@ -293,6 +266,8 @@ export class Session {
   private pendingGuestReplies: Array<Extract<TimelineItem, { kind: "agent_message" }>> = [];
   /** Incoming cross-session prompts buffered while this session is running a turn. */
   private pendingIncomingPrompts: Array<() => Promise<void>> = [];
+  /** Counts turn ends, so `runNextPrompt` can tell whether an incoming prompt ran a turn. */
+  private turnEnds = 0;
   /** Team chat messages this agent was not sent (`@guest` prompts, guest notes), for its next prompt. */
   private teamContext = new TeamContext();
   /** `botdepot-team-join` and `botdepot-team-part` frames for the agent, sent with its next team chat prompt. */
@@ -325,6 +300,16 @@ export class Session {
     this.getMcpServers = init.getMcpServers;
     this.guests = init.guests;
     const prev = init.continueFrom;
+    this.artifacts = new SessionArtifacts(
+      {
+        sessionId: this.id,
+        persist: (write) => this.persist(write),
+        fileProvider: () => this.getFileProvider(),
+        touch: (now) => this.touch(now),
+        emit: (msg) => this.emit(msg),
+      },
+      prev?.artifacts,
+    );
     // A continued session keeps its name unless `--title` gives it a new one.
     if (this.guests && (!prev || explicitTitle)) {
       this.title = this.guests.uniqueTitle(this.id, this.title);
@@ -332,11 +317,11 @@ export class Session {
     if (prev) {
       this.items = prev.items;
       this.promptHistory = prev.promptHistory;
-      this.artifacts = prev.artifacts;
       this.usage = prev.usage;
       this.acpSessionId = prev.acpSessionId;
       this.configValues = prev.configValues;
       this.rewindPoints = prev.rewindPoints;
+      this.forkedAt = prev.forkedAt;
       this.copiedFrom = prev.copiedFrom;
       this.forkSource = prev.forkSource;
       this.teamContext = prev.teamContext;
@@ -389,9 +374,7 @@ export class Session {
     s.copiedFrom = archived.copiedFrom;
     s.forkSource = archived.forkSource;
     s.sessionHeaderWritten = true;
-    for (const art of data.artifacts ?? []) {
-      s.artifacts.set(art.id, art);
-    }
+    s.artifacts.restore(data.artifacts ?? []);
     return s;
   }
 
@@ -405,12 +388,8 @@ export class Session {
       cwd: this.cwd,
       command: this.command,
       args: this.args,
-      ...(this.hostId ? { hostId: this.hostId } : {}),
-      ...(this.hostname ? { hostname: this.hostname } : {}),
-      ...(this.os ? { os: this.os } : {}),
+      ...hostFields(this),
       displayCwd: tildePath(this.cwd, this.homeDir),
-      ...(this.hostCommand ? { hostCommand: this.hostCommand } : {}),
-      ...(this.hostArgs ? { hostArgs: this.hostArgs } : {}),
       agentName: this.agentName,
       features: this.features,
       ...(this.copiedFrom ? { copiedFrom: this.copiedFrom } : {}),
@@ -431,23 +410,8 @@ export class Session {
       title: this.title,
       agentName: this.agentName,
       status: this.status,
-      artifacts: this.artifacts,
+      artifacts: this.artifacts.entries,
     };
-  }
-
-  /** Append a record initiated by `Guests` (e.g. `guest_invite` / `guest_uninvite`) to this session's log. */
-  appendExternalLog(record: SessionLogRecord): void {
-    this.logRecord(record);
-  }
-
-  /** Broadcast updated `SessionInfo` after guest links change. */
-  notifyInfoChanged(): void {
-    this.emitInfo();
-  }
-
-  /** Push a notice initiated by `Guests` (e.g. when addressing an ended guest). */
-  pushExternalNotice(severity: NoticeSeverity, message: string): void {
-    this.pushNotice(severity, message);
   }
 
   /** Prompt and tool call counts, the latest prompt, the model, and context usage. */
@@ -514,7 +478,7 @@ export class Session {
     return {
       ...this.info(),
       items: this.items.map((item) => this.uiItem(item)),
-      artifacts: this.listArtifacts(),
+      artifacts: this.artifacts.list(),
       configOptions: this.configOptions,
       configDefaults: this.configDefaults(),
       availableCommands: this.listCommands(),
@@ -558,7 +522,7 @@ export class Session {
   }
 
   listPermissionRequests(): PermissionRequest[] {
-    return [...this.permissionRequests.values()].map((p) => {
+    return this.permissionRequests.requests().map((p) => {
       const timeline = p.toolCallId ? this.toolCalls.get(p.toolCallId) : undefined;
       const content = p.content ?? timeline?.content;
       const locations = p.locations ?? timeline?.locations;
@@ -580,203 +544,11 @@ export class Session {
   }
 
   listElicitationRequests(): ElicitationRequest[] {
-    return [...this.elicitationRequests.values()].map((p) => p.request);
+    return this.elicitationRequests.requests();
   }
 
   listPlans(): Plan[] {
     return [...this.plans.values()];
-  }
-
-  getArtifact(id: string): ArtifactEntry | undefined {
-    return this.artifacts.get(id);
-  }
-
-  listArtifacts(): ArtifactEntry[] {
-    return [...this.artifacts.values()];
-  }
-
-  /** Compile `source` as a `kind` artifact `id`; a failed compile keeps the last good revision. */
-  async submitSource(
-    kind: SourceArtifactKind,
-    id: string,
-    source: string,
-    caption?: string,
-  ): Promise<SubmitArtifactResult> {
-    const invalid = invalidArtifactId(id);
-    if (invalid) return invalid;
-    const compiled = await compileArtifact(kind, source);
-    // Read the revision after compiling, since another submit of `id` may have finished meanwhile.
-    const prev = this.artifacts.get(id);
-    const rev = nextArtifactRev(prev);
-    if (!compiled.ok) return this.failArtifact(id, rev, compiled.diagnostics, caption, kind);
-    if (prev?.file) removeArtifactData(this.id, id);
-    return this.storeArtifact({
-      kind,
-      id,
-      caption: caption ?? prev?.caption,
-      rev,
-      source,
-      compiled: compiled.compiled,
-      diagnostics: compiled.diagnostics,
-      updatedAt: Date.now(),
-    });
-  }
-
-  /**
-   * Store a copy of the file at `filePath` on the session's host as artifact `id`, with its kind
-   * detected from the content; a file that cannot be read keeps the last good revision.
-   */
-  async submitFile(id: string, filePath: string, caption?: string): Promise<SubmitArtifactResult> {
-    const invalid = invalidArtifactId(id);
-    if (invalid) return invalid;
-    const rev = nextArtifactRev(this.artifacts.get(id));
-    const provider = this.getFileProvider();
-    if (!provider) {
-      return this.failArtifact(id, rev, [
-        {
-          severity: "error",
-          code: "HOST_UNAVAILABLE",
-          message: "The session's host is not connected, so the file cannot be read.",
-        },
-      ]);
-    }
-    let read: Awaited<ReturnType<SessionFileProvider["read"]>>;
-    try {
-      read = await provider.read(filePath, MAX_ARTIFACT_FILE_BYTES);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      return this.failArtifact(id, rev, [{ severity: "error", code: "FILE_UNREADABLE", message }]);
-    }
-    if (read.data.length === 0) {
-      return this.failArtifact(id, rev, [
-        { severity: "error", code: "FILE_EMPTY", message: `${read.displayPath} is empty.` },
-      ]);
-    }
-    const prev = this.artifacts.get(id);
-    const { kind, mimeType } = detectFile(read.data);
-    try {
-      if (!this.disposed) writeArtifactData(this.id, id, read.data);
-    } catch {
-      // Non-fatal persistence error.
-    }
-    return this.storeArtifact({
-      kind,
-      id,
-      caption: caption ?? prev?.caption,
-      rev,
-      file: { name: path.basename(read.resolvedPath), mimeType, size: read.data.length },
-      diagnostics: [],
-      updatedAt: Date.now(),
-    });
-  }
-
-  /**
-   * Save diagram artifact `id` as an SVG or PNG file at `filePath` on the session's host, by its
-   * extension, in `theme`, `width` pixels wide when given. Fails on an unknown id, a file artifact,
-   * or an unsupported extension.
-   */
-  async savePicture(
-    id: string,
-    filePath: string,
-    theme: PictureTheme,
-    width?: number,
-  ): Promise<{ ok: boolean; text: string }> {
-    const fail = (text: string) => ({ ok: false, text });
-    const entry = this.artifacts.get(id);
-    if (!entry) {
-      const diagrams = this.listArtifacts().filter((a) => a.kind === "diagram" && a.compiled);
-      return fail(
-        `There is no artifact "${id}". ${
-          diagrams.length
-            ? `Diagrams in this session: ${diagrams.map((a) => a.id).join(", ")}.`
-            : "Submit a diagram first."
-        }`,
-      );
-    }
-    if (entry.kind !== "diagram") {
-      return fail(
-        `"${id}" is a ${entry.kind} artifact, which is already a file. Only diagrams have pictures.`,
-      );
-    }
-    if (!entry.compiled) {
-      return fail(`"${id}" has not compiled yet. Fix its diagnostics and submit it again.`);
-    }
-    const format = pictureFormatOf(filePath);
-    if (!format) return fail(`${filePath} must end in .svg or .png, which picks the format.`);
-    const provider = this.getFileProvider();
-    if (!provider) {
-      return fail("The session's host is not connected, so the picture cannot be saved.");
-    }
-    let picture: PictureFile;
-    let written: HostWriteResult;
-    try {
-      picture = await diagramPictureFile(entry.compiled as CompiledDiagram, theme, format, width);
-      written = await provider.write(filePath, picture.data);
-    } catch (err) {
-      if (err instanceof HostFsError && err.code === "METHOD_NOT_FOUND") {
-        return fail(
-          "This host's `botdepot attach` cannot write files. Restart it with the current version.",
-        );
-      }
-      return fail(
-        `Could not save ${filePath}: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-    const stale = entry.error
-      ? ` This is revision ${entry.rev}; revision ${entry.error.rev} failed to compile.`
-      : "";
-    const kb = (written.size / 1024).toFixed(1);
-    return {
-      ok: true,
-      text: `Saved ${written.displayPath}: ${theme} ${format.toUpperCase()}, ${picture.width} × ${picture.height} px, ${kb} KB.${stale}`,
-    };
-  }
-
-  /** Record a failed revision: the last good one stays shown, with the failure beside it. */
-  private failArtifact(
-    id: string,
-    rev: number,
-    diagnostics: ArtifactDiagnostic[],
-    caption?: string,
-    kind?: SourceArtifactKind,
-  ): SubmitArtifactResult {
-    const prev = this.artifacts.get(id);
-    if (!prev && !kind) return { ok: false, rev, diagnostics };
-    const updatedAt = Date.now();
-    const entry: ArtifactEntry = prev
-      ? { ...prev, caption: caption ?? prev.caption, error: { rev, diagnostics }, updatedAt }
-      : {
-          kind: kind ?? "diagram",
-          id,
-          caption,
-          rev,
-          diagnostics,
-          error: { rev, diagnostics },
-          updatedAt,
-        };
-    this.storeArtifact(entry);
-    return { ok: false, rev, diagnostics };
-  }
-
-  /** Keep, persist, and broadcast a successful revision. */
-  private storeArtifact(entry: ArtifactEntry): SubmitArtifactResult {
-    this.artifacts.set(entry.id, entry);
-    this.touch(entry.updatedAt);
-    try {
-      if (!this.disposed) writeArtifact(this.id, entry);
-    } catch {
-      // Non-fatal persistence error.
-    }
-    this.emit({ type: "artifact.upsert", sessionId: this.id, artifact: entry });
-    if (entry.error)
-      return { ok: false, rev: entry.error.rev, diagnostics: entry.error.diagnostics };
-    return {
-      ok: true,
-      kind: entry.kind,
-      rev: entry.rev,
-      diagnostics: entry.diagnostics,
-      reference: artifactReference(entry),
-    };
   }
 
   /** Compile any agent_message items that do not yet have compiled MDX blocks (e.g. archived sessions). */
@@ -953,6 +725,8 @@ export class Session {
       availableCommands: this.listCommands(),
     });
     this.turnActive = true;
+    // A fork point copied on continue belongs to the earlier ACP session.
+    if (adapter.restore?.kind !== "restored") this.forkedAt = undefined;
     if (adapter.restore?.kind === "restored") {
       this.pushNotice("info", "Continued the agent's earlier conversation.");
     } else if (adapter.restore?.kind === "forked") {
@@ -1063,7 +837,11 @@ export class Session {
           promptRefs,
         );
         if (dispatched > 0) {
-          this.recordUserMessage(trimmed, undefined, refs, promptRefs, undefined, names);
+          this.recordUserMessage(trimmed, {
+            attachments: refs,
+            references: promptRefs,
+            toGuests: names,
+          });
           const quotes = promptRefs?.length ?? 0;
           const body =
             quotes > 0
@@ -1086,16 +864,7 @@ export class Session {
     }
 
     if (this.turnActive || this.hasPendingInteraction()) {
-      this.queuedPrompts = [
-        ...this.queuedPrompts,
-        {
-          id: randomUUID(),
-          text: trimmed,
-          ...(refs ? { attachments: refs } : {}),
-          ...(promptRefs ? { references: promptRefs } : {}),
-        },
-      ];
-      this.emitQueuedPrompts();
+      this.queuePrompt(trimmed, refs, promptRefs);
       return;
     }
 
@@ -1113,20 +882,13 @@ export class Session {
     }
 
     this.guests?.resetBudgets(this.id);
-    this.turnActive = true;
-    this.activeAssistantId = undefined;
-    this.activeThoughtId = undefined;
-    this.recordUserMessage(trimmed, undefined, refs, promptRefs);
-    if (this.forkedAt) this.recordRewindPoint(this.forkedAt);
-    this.forkedAt = undefined;
-    this.setStatus("running");
+    this.beginTurn(() =>
+      this.recordUserMessage(trimmed, { attachments: refs, references: promptRefs }),
+    );
 
     // Do not assume `await adapter.sendPrompt()` means turn completion (ACP v2 resolves on acceptance).
     // Turn completion and queue draining are driven solely by `handleTurnState("idle")`.
-    const lookupForeign = this.guests
-      ? (sid: string, diagramId: string) => this.guests?.getArtifact(sid, diagramId)
-      : undefined;
-    let promptText = formatPromptWithReferences(trimmed, promptRefs, this.artifacts, lookupForeign);
+    let promptText = this.formatPrompt(trimmed, promptRefs);
     const hasLinkedGuests = (this.guests?.linkedNames(this.id).length ?? 0) > 0;
     const hasForeignRef = promptRefs?.some(
       (ref) => Boolean(ref.fromSessionId) && ref.fromSessionId !== this.id,
@@ -1138,14 +900,6 @@ export class Session {
       promptText = prefixed.text;
     }
     await this.adapter.sendPrompt(promptText, resolved);
-  }
-
-  /**
-   * Show a message this session's agent sent to another session. It lands right away, inside the
-   * agent's running turn, after the tool call that sent it.
-   */
-  recordSentMessage(item: Extract<TimelineItem, { kind: "agent_message" }>): void {
-    this.appendGuestMessage(item);
   }
 
   /**
@@ -1191,11 +945,7 @@ export class Session {
           },
         });
       }
-      this.turnActive = true;
-      this.activeAssistantId = undefined;
-      this.activeThoughtId = undefined;
-      this.forkedAt = undefined;
-      this.setStatus("running");
+      this.beginTurn();
       const prefixed = this.prefixTeamChat(
         teamMessage(
           this.config.tools,
@@ -1213,11 +963,7 @@ export class Session {
       prefixed.commit();
       await this.adapter.sendPrompt(prefixed.text);
     };
-    if (this.turnActive || this.hasPendingInteraction()) {
-      this.pendingIncomingPrompts.push(run);
-      return;
-    }
-    await run();
+    await this.runWhenFree(run);
   }
 
   /** Receive a user `@<guest>` prompt forwarded from a host session. */
@@ -1233,21 +979,13 @@ export class Session {
       const { refs, resolved } = this.resolveAttachments(attachments);
       const promptRefs = references?.length ? references : undefined;
       this.closeBackgroundTurn();
-      this.turnActive = true;
-      this.activeAssistantId = undefined;
-      this.activeThoughtId = undefined;
-      this.recordUserMessage(
-        displayText,
-        undefined,
-        refs,
-        promptRefs,
-        undefined,
-        undefined,
-        fromSession,
+      this.beginTurn(() =>
+        this.recordUserMessage(displayText, {
+          attachments: refs,
+          references: promptRefs,
+          fromSession,
+        }),
       );
-      if (this.forkedAt) this.recordRewindPoint(this.forkedAt);
-      this.forkedAt = undefined;
-      this.setStatus("running");
       const prefixed = this.prefixTeamChat(
         teamMessage(this.config.tools, promptText, "user", fromSession.sessionId),
         true,
@@ -1255,11 +993,57 @@ export class Session {
       prefixed.commit();
       await this.adapter.sendPrompt(prefixed.text, resolved);
     };
+    await this.runWhenFree(run);
+  }
+
+  /**
+   * Start a prompted turn. `recordPrompt` adds the prompt to the timeline; a fork the agent
+   * continues from then gets its rewind point at that prompt.
+   */
+  private beginTurn(recordPrompt?: () => void): void {
+    this.turnActive = true;
+    this.activeAssistantId = undefined;
+    this.activeThoughtId = undefined;
+    if (recordPrompt) {
+      recordPrompt();
+      if (this.forkedAt) this.recordRewindPoint(this.forkedAt);
+    }
+    this.forkedAt = undefined;
+    this.setStatus("running");
+  }
+
+  /** Run an incoming prompt now, or after the running turn and open requests settle. */
+  private async runWhenFree(run: () => Promise<void>): Promise<void> {
     if (this.turnActive || this.hasPendingInteraction()) {
       this.pendingIncomingPrompts.push(run);
       return;
     }
     await run();
+  }
+
+  private queuePrompt(
+    text: string,
+    attachments: PromptAttachment[] | undefined,
+    references: PromptReference[] | undefined,
+  ): void {
+    this.queuedPrompts = [
+      ...this.queuedPrompts,
+      {
+        id: randomUUID(),
+        text,
+        ...(attachments ? { attachments } : {}),
+        ...(references ? { references } : {}),
+      },
+    ];
+    this.emitQueuedPrompts();
+  }
+
+  /** `text` with the quoted references spelled out, including artifacts of linked sessions. */
+  private formatPrompt(text: string, references: PromptReference[] | undefined): string {
+    const lookupForeign = this.guests
+      ? (sid: string, diagramId: string) => this.guests?.getArtifact(sid, diagramId)
+      : undefined;
+    return formatPromptWithReferences(text, references, this.artifacts.entries, lookupForeign);
   }
 
   private handleInviteCommand(trimmed: string): void {
@@ -1301,16 +1085,10 @@ export class Session {
     );
   }
 
-  private appendGuestMessage(item: Extract<TimelineItem, { kind: "agent_message" }>): void {
+  /** Show a team chat message, such as one this agent sent to another session, and log it. */
+  appendGuestMessage(item: Extract<TimelineItem, { kind: "agent_message" }>): void {
     this.pushItem(item);
-    this.logRecord({
-      type: "agent_message",
-      id: item.id,
-      text: item.text,
-      ts: item.timestamp,
-      ...(item.completedAt !== undefined ? { completedAt: item.completedAt } : {}),
-      ...(item.from ? { from: item.from } : {}),
-    });
+    this.logRecord(timelineLogRecord(item));
     void this.scheduleMdxCompile(item.id, false);
   }
 
@@ -1408,13 +1186,7 @@ export class Session {
     this.guests?.resetBudgets(this.id);
     const itemId = randomUUID();
     let outcome: SteerOutcome;
-    const lookupForeign = this.guests
-      ? (sid: string, diagramId: string) => this.guests?.getArtifact(sid, diagramId)
-      : undefined;
-    const prefixed = this.prefixTeamChat(
-      formatPromptWithReferences(trimmed, promptRefs, this.artifacts, lookupForeign),
-      false,
-    );
+    const prefixed = this.prefixTeamChat(this.formatPrompt(trimmed, promptRefs), false);
     this.inflightSteers.push(itemId);
     try {
       outcome = await adapter.steer(prefixed.text, resolved, itemId);
@@ -1424,16 +1196,7 @@ export class Session {
         "warning",
         `The agent did not accept the message mid-turn (${err instanceof Error ? err.message : String(err)}). It is queued instead.`,
       );
-      this.queuedPrompts = [
-        ...this.queuedPrompts,
-        {
-          id: randomUUID(),
-          text: trimmed,
-          ...(refs ? { attachments: refs } : {}),
-          ...(promptRefs ? { references: promptRefs } : {}),
-        },
-      ];
-      this.emitQueuedPrompts();
+      this.queuePrompt(trimmed, refs, promptRefs);
       return;
     }
     const early = this.settleInflightSteer(itemId);
@@ -1450,7 +1213,12 @@ export class Session {
     // For already-delivered steers, close the open assistant block so the reply starts below it;
     // pending steers flush when they are actually delivered.
     if (steered !== "pending") await this.flushActiveBlocks();
-    this.recordUserMessage(trimmed, steered, refs, promptRefs, itemId);
+    this.recordUserMessage(trimmed, {
+      steered,
+      attachments: refs,
+      references: promptRefs,
+      id: itemId,
+    });
   }
 
   /** Move a queued prompt into the running turn. Does nothing when steering is not possible now. */
@@ -1465,15 +1233,26 @@ export class Session {
   /** Add a user message to the timeline and the session log. */
   private recordUserMessage(
     text: string,
-    steered?: SteerStatus,
-    attachments?: PromptAttachment[],
-    references?: PromptReference[],
-    id = randomUUID(),
-    toGuests?: string[],
-    fromSession?: PromptOrigin,
+    {
+      steered,
+      attachments,
+      references,
+      id = randomUUID(),
+      toGuests,
+      fromSession,
+    }: Partial<
+      Pick<
+        Extract<TimelineItem, { kind: "user_message" }>,
+        "id" | "steered" | "attachments" | "references" | "toGuests" | "fromSession"
+      >
+    > = {},
   ): void {
     const command = !toGuests?.length && !fromSession && this.startsWithCommand(text);
-    const flags = {
+    const item: TimelineItem = {
+      kind: "user_message",
+      id,
+      text,
+      timestamp: Date.now(),
       ...(steered ? { steered } : {}),
       ...(attachments?.length ? { attachments } : {}),
       ...(references?.length ? { references } : {}),
@@ -1481,17 +1260,10 @@ export class Session {
       ...(command ? { command: true as const } : {}),
       ...(fromSession ? { fromSession } : {}),
     };
-    const item: TimelineItem = {
-      kind: "user_message",
-      id,
-      text,
-      timestamp: Date.now(),
-      ...flags,
-    };
     this.pushItem(item);
     // Pending steers are logged once they settle (`delivered` or `dropped`), at their final order.
     if (steered !== "pending") {
-      this.logRecord({ type: "user_message", id: item.id, text, ts: item.timestamp, ...flags });
+      this.logRecord(timelineLogRecord(item));
     }
   }
 
@@ -1502,7 +1274,7 @@ export class Session {
     void this.flushActiveBlocks();
     const updated: TimelineItem = { ...item, steered: status };
     this.upsertItem(updated);
-    this.logUserMessage(updated);
+    this.logRecord(timelineLogRecord(updated));
   }
 
   /** Attach the agent's note on how it handled the steered message `itemId`. */
@@ -1512,23 +1284,7 @@ export class Session {
     const updated: TimelineItem = { ...item, steerNote: note };
     this.upsertItem(updated);
     // A pending steer is logged, note included, once it settles.
-    if (updated.steered !== "pending") this.logUserMessage(updated);
-  }
-
-  private logUserMessage(item: Extract<TimelineItem, { kind: "user_message" }>): void {
-    this.logRecord({
-      type: "user_message",
-      id: item.id,
-      text: item.text,
-      ...(item.attachments?.length ? { attachments: item.attachments } : {}),
-      ...(item.references?.length ? { references: item.references } : {}),
-      ts: item.timestamp,
-      ...(item.steered ? { steered: item.steered } : {}),
-      ...(item.steerNote ? { steerNote: item.steerNote } : {}),
-      ...(item.toGuests?.length ? { toGuests: item.toGuests } : {}),
-      ...(item.command ? { command: item.command } : {}),
-      ...(item.fromSession ? { fromSession: item.fromSession } : {}),
-    });
+    if (updated.steered !== "pending") this.logRecord(timelineLogRecord(updated));
   }
 
   /** Whether `text` starts with one of the session's slash commands, so the timeline highlights it. */
@@ -1578,33 +1334,17 @@ export class Session {
    * then drop the timeline, plans, and usage. The log keeps the earlier records behind a `clear` record that replay honors.
    */
   private async clearConversation(adapter: AgentAdapter): Promise<void> {
-    this.turnActive = true;
-    this.setStatus("running");
-    this.openingSession = true;
-    try {
-      this.configOptions = await adapter.newSession();
-      this.recordAcpSession();
-    } catch (err) {
-      this.openingSession = false;
-      this.pushNotice(
-        "error",
-        `Failed to start a new conversation: ${err instanceof Error ? err.message : String(err)}`,
-      );
-      await this.handleTurnState("idle");
-      return;
-    }
-    await this.applySavedConfig(adapter);
-    await this.flushActiveBlocks();
+    const opened = await this.replaceAcpSession(
+      adapter,
+      () => adapter.newSession(),
+      "Failed to start a new conversation",
+    );
+    if (!opened) return;
     this.items = [];
     this.rewindPoints.clear();
     this.forkedAt = undefined;
-    this.groupChatIntroSent = false;
-    this.teamContext.clear();
-    this.memberChanges = [];
     this.toolCalls.clear();
-    this.plans.clear();
-    this.usage = undefined;
-    this.usageDirty = false;
+    this.resetConversationState();
     this.logRecord({ type: "clear", ts: Date.now() });
     this.emit({ type: "session.cleared", sessionId: this.id });
     this.emitPatch({ configOptions: this.configOptions });
@@ -1621,7 +1361,12 @@ export class Session {
    * timeline drops the prompt and everything after it. Only while no turn runs. Resolves to
    * whether it rewound; a failure is shown as a notice.
    */
-  async rewind(itemId: string): Promise<boolean> {
+  rewind(itemId: string): Promise<boolean> {
+    return this.rewindThen(itemId);
+  }
+
+  /** `rewind`, then run `then` as the next turn, before any prompt that arrived meanwhile. */
+  private async rewindThen(itemId: string, then?: () => Promise<void>): Promise<boolean> {
     const adapter = this.adapter;
     const point = this.rewindPoints.get(itemId);
     const index = this.items.findIndex((i) => i.id === itemId);
@@ -1635,40 +1380,70 @@ export class Session {
     ) {
       return false;
     }
-    this.turnActive = true;
-    this.setStatus("running");
-    this.openingSession = true;
-    try {
-      this.configOptions = await adapter.forkAt(point);
-      this.recordAcpSession();
-    } catch (err) {
-      this.openingSession = false;
-      this.pushNotice(
-        "error",
-        `Failed to rewind the conversation: ${err instanceof Error ? err.message : String(err)}`,
-      );
-      await this.handleTurnState("idle");
-      return false;
-    }
-    await this.applySavedConfig(adapter);
-    await this.flushActiveBlocks();
+    const opened = await this.replaceAcpSession(
+      adapter,
+      () => adapter.forkAt(point),
+      "Failed to rewind the conversation",
+    );
+    if (!opened) return false;
     for (const item of this.items.slice(index)) {
       this.rewindPoints.delete(item.id);
       if (item.kind === "tool_call") this.toolCalls.delete(item.toolCall.toolCallId);
     }
     this.items = this.items.slice(0, index);
     this.forkedAt = point;
+    this.resetConversationState();
+    this.logRecord({ type: "rewind", itemId, ts: Date.now() });
+    this.emit({ type: "session.rewound", sessionId: this.id, itemId });
+    this.emitPatch({ configOptions: this.configOptions });
+    if (then) this.pendingIncomingPrompts.unshift(then);
+    await this.handleTurnState("idle");
+    return true;
+  }
+
+  /**
+   * Start a turn that replaces the ACP session with the one `open` resolves to, for `/clear` or a
+   * rewind, and set the saved config values on it. On failure, shows `failure` and the error as a
+   * notice, ends the turn, and resolves to false. Also resolves to false, changing nothing, when
+   * the agent has ended or ends meanwhile.
+   */
+  private async replaceAcpSession(
+    adapter: AgentAdapter,
+    open: () => Promise<ConfigOption[]>,
+    failure: string,
+  ): Promise<boolean> {
+    const ended = () => this.status === "ended" || this.status === "error";
+    if (ended()) return false;
+    this.turnActive = true;
+    this.setStatus("running");
+    this.openingSession = true;
+    try {
+      const options = await open();
+      if (ended()) {
+        this.openingSession = false;
+        return false;
+      }
+      this.configOptions = options;
+      this.recordAcpSession();
+    } catch (err) {
+      this.openingSession = false;
+      this.pushNotice("error", `${failure}: ${err instanceof Error ? err.message : String(err)}`);
+      await this.handleTurnState("idle");
+      return false;
+    }
+    await this.applySavedConfig(adapter);
+    await this.flushActiveBlocks();
+    return !ended();
+  }
+
+  /** Forget the team chat, plans, and usage of a conversation the agent no longer has. */
+  private resetConversationState(): void {
     this.groupChatIntroSent = false;
     this.teamContext.clear();
     this.memberChanges = [];
     this.plans.clear();
     this.usage = undefined;
     this.usageDirty = false;
-    this.logRecord({ type: "rewind", itemId, ts: Date.now() });
-    this.emit({ type: "session.rewound", sessionId: this.id, itemId });
-    this.emitPatch({ configOptions: this.configOptions });
-    await this.handleTurnState("idle");
-    return true;
   }
 
   /**
@@ -1683,7 +1458,7 @@ export class Session {
   ): Promise<void> {
     const item = this.items.find((i) => i.id === itemId);
     if (item?.kind !== "user_message" || item.toGuests?.length || item.fromSession) return;
-    if (await this.rewind(itemId)) await this.sendPrompt(text, attachments, references);
+    await this.rewindThen(itemId, () => this.sendPrompt(text, attachments, references));
   }
 
   /**
@@ -1729,19 +1504,8 @@ export class Session {
     const ts = Date.now();
     const records: SessionLogRecord[] = [
       {
-        type: "session",
-        id: copyId,
-        cwd: this.cwd,
-        command: this.command,
-        args: this.args,
-        ...(this.hostId ? { hostId: this.hostId } : {}),
-        ...(this.hostname ? { hostname: this.hostname } : {}),
-        ...(this.os ? { os: this.os } : {}),
-        ...(this.homeDir ? { homeDir: this.homeDir } : {}),
-        ...(this.hostCommand ? { hostCommand: this.hostCommand } : {}),
-        ...(this.hostArgs ? { hostArgs: this.hostArgs } : {}),
+        ...this.headerRecord(copyId, ts),
         copiedFrom: { sessionId: this.id, title: this.title },
-        ts,
       },
       { type: "session_info", title, byUser: true, ts },
       ...(this.agentName
@@ -1756,70 +1520,15 @@ export class Session {
         : []),
     ];
     for (const item of kept) {
-      switch (item.kind) {
-        case "user_message": {
-          records.push({
-            type: "user_message",
-            id: item.id,
-            text: item.text,
-            ...(item.attachments?.length ? { attachments: item.attachments } : {}),
-            ...(item.references?.length ? { references: item.references } : {}),
-            ts: item.timestamp,
-            ...(item.steered ? { steered: item.steered } : {}),
-            ...(item.steerNote ? { steerNote: item.steerNote } : {}),
-            ...(item.toGuests?.length ? { toGuests: item.toGuests } : {}),
-            ...(item.command ? { command: item.command } : {}),
-            ...(item.fromSession ? { fromSession: item.fromSession } : {}),
-          });
-          const rewind = this.rewindPoints.get(item.id);
-          if (rewind) records.push({ type: "rewind_point", itemId: item.id, point: rewind, ts });
-          break;
-        }
-        case "agent_message": {
-          const from =
-            item.from && item.from.sessionId === this.id
-              ? { ...item.from, sessionId: copyId }
-              : item.from;
-          records.push({
-            type: "agent_message",
-            id: item.id,
-            text: item.text,
-            ts: item.timestamp,
-            ...(item.completedAt !== undefined ? { completedAt: item.completedAt } : {}),
-            ...(from ? { from } : {}),
-          });
-          break;
-        }
-        case "agent_thought":
-          records.push({ type: item.kind, id: item.id, text: item.text, ts: item.timestamp });
-          break;
-        case "tool_call":
-          records.push({
-            type: "tool_call",
-            id: item.id,
-            toolCall: item.toolCall,
-            ts: item.timestamp,
-          });
-          break;
-        case "notice":
-          records.push({
-            type: "notice",
-            id: item.id,
-            severity: item.severity,
-            message: item.message,
-            ...(item.details ? { details: item.details } : {}),
-            ts: item.timestamp,
-          });
-          break;
-        case "turn_end":
-          records.push({
-            type: "turn_end",
-            id: item.id,
-            ...(item.stopReason ? { stopReason: item.stopReason } : {}),
-            ts: item.timestamp,
-          });
-          break;
-      }
+      records.push(
+        timelineLogRecord(
+          item.kind === "agent_message" && item.from?.sessionId === this.id
+            ? { ...item, from: { ...item.from, sessionId: copyId } }
+            : item,
+        ),
+      );
+      const rewind = item.kind === "user_message" && this.rewindPoints.get(item.id);
+      if (rewind) records.push({ type: "rewind_point", itemId: item.id, point: rewind, ts });
     }
     records.push({ type: "config", values: this.configValues, ts });
     if (point) {
@@ -1829,7 +1538,7 @@ export class Session {
         ts,
       });
     }
-    return { records, artifacts: [...this.artifacts.values()] };
+    return { records, artifacts: this.artifacts.list() };
   }
 
   /**
@@ -1872,8 +1581,8 @@ export class Session {
     if (!this.adapter) return;
     // Only a running turn ends with `idle`, which clears the flag; otherwise it would leak into the next turn.
     if (this.turnActive) this.cancelling = true;
-    const clearedPermissions = this.clearPermissionRequests();
-    const clearedElicitations = this.clearElicitationRequests();
+    const clearedPermissions = this.permissionRequests.clear();
+    const clearedElicitations = this.elicitationRequests.clear();
     if (
       (clearedPermissions || clearedElicitations) &&
       (this.status === "waiting_permission" || this.status === "waiting_input")
@@ -1908,29 +1617,17 @@ export class Session {
    * "always" answer is remembered; it is dropped unless the request offered it.
    */
   respondToPermission(requestId: string, optionId: string | null, scope?: PermissionScope): void {
-    const pending = this.permissionRequests.get(requestId);
-    if (!pending) return;
-    this.permissionRequests.delete(requestId);
-
-    if (optionId) {
-      const offered = scope && pending.request.scopes?.includes(scope);
-      pending.resolve({ outcome: "selected", optionId, ...(offered ? { scope } : {}) });
-    } else {
-      pending.resolve({ outcome: "cancelled" });
-    }
-
-    this.emitPermissionRequests();
-    this.syncWaitingStatus();
+    const answered = this.permissionRequests.answer(requestId, ({ request }) => {
+      if (!optionId) return { outcome: "cancelled" };
+      const offered = scope && request.scopes?.includes(scope);
+      return { outcome: "selected", optionId, ...(offered ? { scope } : {}) };
+    });
+    if (answered) this.syncWaitingStatus();
   }
 
   /** Answer an elicitation request with accept/decline/cancel. */
   respondToElicitation(requestId: string, response: ElicitationResponse): void {
-    const pending = this.elicitationRequests.get(requestId);
-    if (!pending) return;
-    this.elicitationRequests.delete(requestId);
-    pending.resolve(response);
-    this.emitElicitationRequests();
-    this.syncWaitingStatus();
+    if (this.elicitationRequests.answer(requestId, () => response)) this.syncWaitingStatus();
   }
 
   /**
@@ -1979,9 +1676,10 @@ export class Session {
     }
 
     this.turnActive = false;
+    this.turnEnds++;
     this.dropPendingSteers();
-    this.clearPermissionRequests();
-    this.clearElicitationRequests();
+    this.permissionRequests.clear();
+    this.elicitationRequests.clear();
     // Logs the open blocks before its first await, so they stay before the `turn_end`.
     const flushed = this.flushActiveBlocks();
     if (end) this.pushTurnEnd(end.stopReason);
@@ -2035,8 +1733,8 @@ export class Session {
   /** The agent finished, or Stop ended, work it did on its own: close it and run what waits. */
   private async endBackgroundTurn(stopReason: TurnStopReason | undefined): Promise<void> {
     if (!this.backgroundActive) return;
-    this.clearPermissionRequests();
-    this.clearElicitationRequests();
+    this.permissionRequests.clear();
+    this.elicitationRequests.clear();
     await this.closeBackgroundTurn(stopReason);
     if (!this.turnActive && !this.backgroundActive) this.runNextPrompt();
   }
@@ -2049,19 +1747,23 @@ export class Session {
       timestamp: Date.now(),
     };
     this.pushItem(item);
-    this.logRecord({
-      type: "turn_end",
-      id: item.id,
-      ...(stopReason ? { stopReason } : {}),
-      ts: item.timestamp,
-    });
+    this.logRecord(timelineLogRecord(item));
   }
 
   /** Start the next waiting prompt, or settle the session as idle when none waits. */
   private runNextPrompt(): void {
     const nextIncoming = this.pendingIncomingPrompts.shift();
     if (nextIncoming && this.status !== "ended" && this.status !== "error" && this.adapter) {
-      void nextIncoming();
+      const ends = this.turnEnds;
+      // An edited prompt such as `/invite` or `@guest ...` starts no turn, so no turn end runs the next one.
+      const settle = () => {
+        if (this.turnEnds === ends && !this.turnActive && !this.backgroundActive)
+          this.runNextPrompt();
+      };
+      nextIncoming().then(settle, (err) => {
+        this.pushNotice("error", err instanceof Error ? err.message : String(err));
+        settle();
+      });
       return;
     }
 
@@ -2107,42 +1809,29 @@ export class Session {
       ...(req.scopes?.length ? { scopes: req.scopes } : {}),
     };
 
-    return new Promise<PermissionDecision>((resolve) => {
-      this.permissionRequests.set(requestId, {
-        request,
-        toolCallId: req.toolCallId,
-        content: req.content,
-        locations: req.locations,
-        resolve,
-      });
-      this.emitPermissionRequests();
-      this.syncWaitingStatus();
+    const decision = this.permissionRequests.add(requestId, {
+      request,
+      toolCallId: req.toolCallId,
+      content: req.content,
+      locations: req.locations,
     });
+    this.syncWaitingStatus();
+    return decision;
   }
 
   private handleElicitationRequest(req: AgentElicitationPrompt): Promise<ElicitationResponse> {
     const requestId = randomUUID();
-    const request: ElicitationRequest = { ...req, requestId };
-    return new Promise<ElicitationResponse>((resolve) => {
-      this.elicitationRequests.set(requestId, { request, resolve });
-      this.emitElicitationRequests();
-      this.syncWaitingStatus();
-    });
+    const response = this.elicitationRequests.add(requestId, { ...req, requestId });
+    this.syncWaitingStatus();
+    return response;
   }
 
   private handleElicitationComplete(elicitationId: string): void {
-    let changed = false;
-    for (const [requestId, pending] of this.elicitationRequests.entries()) {
-      if (pending.request.mode === "url" && pending.request.elicitationId === elicitationId) {
-        this.elicitationRequests.delete(requestId);
-        pending.resolve({ action: "accept" });
-        changed = true;
-      }
-    }
-    if (changed) {
-      this.emitElicitationRequests();
-      this.syncWaitingStatus();
-    }
+    const changed = this.elicitationRequests.answerWhere(
+      (request) => request.mode === "url" && request.elicitationId === elicitationId,
+      { action: "accept" },
+    );
+    if (changed) this.syncWaitingStatus();
   }
 
   private syncWaitingStatus(): void {
@@ -2229,18 +1918,7 @@ export class Session {
             ? { completedAt: event.toolCall.completedAt ?? now }
             : {}),
         });
-        this.toolCalls.set(tc.toolCallId, tc);
-        this.dirtyToolCalls.add(tc.toolCallId);
-        this.pushItem({
-          kind: "tool_call",
-          id: `tool:${tc.toolCallId}`,
-          toolCall: tc,
-          timestamp: now,
-        });
-        if (isTerminalToolStatus(tc.status)) {
-          this.flushToolCall(tc.toolCallId);
-        }
-        this.refreshPermissionFor(tc.toolCallId);
+        this.storeToolCall(tc, now);
         return;
       }
       case "tool_call_update": {
@@ -2267,21 +1945,7 @@ export class Session {
           startedAt: prev?.startedAt ?? now,
           completedAt: prev?.completedAt ?? (isTerminalToolStatus(nextStatus) ? now : undefined),
         });
-        this.toolCalls.set(merged.toolCallId, merged);
-        this.dirtyToolCalls.add(merged.toolCallId);
-        const existing = this.items.find((i) => i.id === `tool:${merged.toolCallId}`);
-        this.upsertItem({
-          kind: "tool_call",
-          id: `tool:${merged.toolCallId}`,
-          toolCall: merged,
-          timestamp: existing?.timestamp ?? now,
-        });
-        // A first update arrives as a new item, which `pushItem` already counted.
-        if (existing) this.touch(now);
-        if (isTerminalToolStatus(merged.status)) {
-          this.flushToolCall(merged.toolCallId);
-        }
-        this.refreshPermissionFor(merged.toolCallId);
+        this.storeToolCall(merged, now);
         return;
       }
       case "plan_update": {
@@ -2345,24 +2009,17 @@ export class Session {
     }
   }
 
-  private clearPermissionRequests(): boolean {
-    if (this.permissionRequests.size === 0) return false;
-    for (const pending of this.permissionRequests.values()) {
-      pending.resolve({ outcome: "cancelled" });
-    }
-    this.permissionRequests.clear();
-    this.emitPermissionRequests();
-    return true;
-  }
-
-  private clearElicitationRequests(): boolean {
-    if (this.elicitationRequests.size === 0) return false;
-    for (const pending of this.elicitationRequests.values()) {
-      pending.resolve({ action: "cancel" });
-    }
-    this.elicitationRequests.clear();
-    this.emitElicitationRequests();
-    return true;
+  /** Show `tc` as its timeline item, keeping the item's first timestamp, and log it once it settles. */
+  private storeToolCall(tc: ToolCallState, now: number): void {
+    this.toolCalls.set(tc.toolCallId, tc);
+    this.dirtyToolCalls.add(tc.toolCallId);
+    const id = `tool:${tc.toolCallId}`;
+    const existing = this.items.find((i) => i.id === id);
+    this.upsertItem({ kind: "tool_call", id, toolCall: tc, timestamp: existing?.timestamp ?? now });
+    // A new item was already counted by `pushItem`.
+    if (existing) this.touch(now);
+    if (isTerminalToolStatus(tc.status)) this.flushToolCall(tc.toolCallId);
+    this.refreshPermissionFor(tc.toolCallId);
   }
 
   private onDisconnect(): void {
@@ -2370,8 +2027,8 @@ export class Session {
     this.backgroundActive = false;
     this.dropPendingSteers();
     this.dequeuePrompt();
-    this.clearPermissionRequests();
-    this.clearElicitationRequests();
+    this.permissionRequests.clear();
+    this.elicitationRequests.clear();
     if (this.plans.size > 0) {
       this.plans.clear();
       this.emitPatch({ plans: [] });
@@ -2397,14 +2054,7 @@ export class Session {
       const completed = { ...item, completedAt: Date.now() };
       this.upsertItem(completed);
       this.touch(completed.completedAt);
-      this.logRecord({
-        type: "agent_message",
-        id: completed.id,
-        text: completed.text,
-        ts: completed.timestamp,
-        completedAt: completed.completedAt,
-        ...(completed.from ? { from: completed.from } : {}),
-      });
+      this.logRecord(timelineLogRecord(completed));
     }
     return this.scheduleMdxCompile(id, false);
   }
@@ -2415,7 +2065,7 @@ export class Session {
     this.activeThoughtId = undefined;
     const item = this.items.find((i) => i.id === id);
     if (item && item.kind === "agent_thought") {
-      this.logRecord({ type: "agent_thought", id: item.id, text: item.text, ts: item.timestamp });
+      this.logRecord(timelineLogRecord(item));
     }
   }
 
@@ -2570,7 +2220,7 @@ export class Session {
     return target ? { ...item, toolCall: { ...item.toolCall, target } } : item;
   }
 
-  private pushNotice(severity: NoticeSeverity, message: string, details?: string): void {
+  pushNotice(severity: NoticeSeverity, message: string, details?: string): void {
     const item: TimelineItem = {
       kind: "notice",
       id: randomUUID(),
@@ -2580,14 +2230,7 @@ export class Session {
       timestamp: Date.now(),
     };
     this.pushItem(item);
-    this.logRecord({
-      type: "notice",
-      id: item.id,
-      severity: item.severity,
-      message: item.message,
-      ...(details ? { details } : {}),
-      ts: item.timestamp,
-    });
+    this.logRecord(timelineLogRecord(item));
   }
 
   /**
@@ -2600,7 +2243,8 @@ export class Session {
     if (!this.turnActive && (this.status === "idle" || this.status === "error")) this.emitInfo();
   }
 
-  private emitInfo(): void {
+  /** Broadcast the current `SessionInfo`. */
+  emitInfo(): void {
     this.emit({ type: "session.info", session: this.info() });
   }
 
@@ -2614,11 +2258,8 @@ export class Session {
 
   /** A tool call changed: resend the permission requests when one waits on it, so its card updates. */
   private refreshPermissionFor(toolCallId: string): void {
-    for (const pending of this.permissionRequests.values()) {
-      if (pending.toolCallId === toolCallId) {
-        this.emitPermissionRequests();
-        return;
-      }
+    if (this.permissionRequests.requests().some((p) => p.toolCallId === toolCallId)) {
+      this.emitPermissionRequests();
     }
   }
 
@@ -2636,42 +2277,61 @@ export class Session {
     if (!this.disposed) this.guests?.noteStatus(this.id, status);
   }
 
+  /** The `session` record that starts the log of this session, or of a copy named `id`. */
+  private headerRecord(id: string, ts: number): Extract<SessionLogRecord, { type: "session" }> {
+    return {
+      type: "session",
+      id,
+      cwd: this.cwd,
+      command: this.command,
+      args: this.args,
+      ...hostFields(this),
+      ...(this.homeDir ? { homeDir: this.homeDir } : {}),
+      ts,
+    };
+  }
+
   private ensureSessionHeader(): void {
     if (this.sessionHeaderWritten || this.disposed) return;
     this.sessionHeaderWritten = true;
-    try {
-      appendSessionLog(this.id, {
-        type: "session",
-        id: this.id,
-        cwd: this.cwd,
-        command: this.command,
-        args: this.args,
-        ...(this.hostId ? { hostId: this.hostId } : {}),
-        ...(this.hostname ? { hostname: this.hostname } : {}),
-        ...(this.os ? { os: this.os } : {}),
-        ...(this.homeDir ? { homeDir: this.homeDir } : {}),
-        ...(this.hostCommand ? { hostCommand: this.hostCommand } : {}),
-        ...(this.hostArgs ? { hostArgs: this.hostArgs } : {}),
-        ts: this.createdAt,
-      });
+    this.persist(() => {
+      appendSessionLog(this.id, this.headerRecord(this.id, this.createdAt));
       appendSessionLog(this.id, {
         type: "session_info",
         title: this.title,
         ...(this.titleByUser ? { byUser: true } : {}),
         ts: this.createdAt,
       });
-    } catch {
-      // Non-fatal persistence error.
-    }
+    });
   }
 
-  private logRecord(record: SessionLogRecord): void {
+  /** Append `record` to this session's log. */
+  logRecord(record: SessionLogRecord): void {
     if (this.disposed) return;
     this.ensureSessionHeader();
+    this.persist(() => appendSessionLog(this.id, record));
+  }
+
+  /**
+   * Run `write` to the session's files unless the session is deleted. The session goes on when it
+   * fails; the first failure shows as a warning notice.
+   */
+  private persist(write: () => void): void {
+    if (this.disposed) return;
     try {
-      appendSessionLog(this.id, record);
-    } catch {
-      // Non-fatal persistence error.
+      write();
+    } catch (err) {
+      if (this.persistFailed) return;
+      this.persistFailed = true;
+      const reason = err instanceof Error ? err.message : String(err);
+      // Later, so the notice does not land inside the update whose write failed.
+      queueMicrotask(() => {
+        if (this.disposed) return;
+        this.pushNotice(
+          "warning",
+          `Could not save this session: ${reason}. Changes from now on are lost when the server restarts.`,
+        );
+      });
     }
   }
 }

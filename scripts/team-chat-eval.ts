@@ -48,8 +48,6 @@ const workDir = path.join(os.tmpdir(), `botdepot-team-chat-eval-${process.pid}`)
 const SETTLE_MS = 5_000;
 const SCENARIO_TIMEOUT_MS = 240_000;
 
-// ---------- server ----------
-
 async function freePort(): Promise<number> {
   const srv = net.createServer();
   await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
@@ -74,8 +72,6 @@ process.env.BOTDEPOT_LISTEN = `127.0.0.1:${port}`;
 
 const server = await createServer({ logLevel: "error" });
 await server.listen();
-
-// ---------- /ws/ui client ----------
 
 async function open(): Promise<WebSocket> {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/ui`);
@@ -255,8 +251,6 @@ function configValue(ui: Ui, sessionId: string, configId: string): string | unde
   return ui.sessions.get(sessionId)?.configOptions.find((o) => o.id === configId)?.currentValue;
 }
 
-// ---------- scenarios ----------
-
 interface Scenario {
   name: string;
   /** How many guests the host invites: one (`reviewer`) or two (`reviewer` and `tester`). */
@@ -291,8 +285,6 @@ const scenarios: Scenario[] = [
     ],
   },
 ];
-
-// ---------- run ----------
 
 /** Name session `id` `title` and switch it to the chosen model and effort. */
 async function setUp(ui: Ui, id: string, title: string): Promise<void> {

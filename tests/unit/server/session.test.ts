@@ -1,14 +1,12 @@
 /** Unit tests for Session titles, session log replay, `/clear`, continuing, and disposing a deleted session. */
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import os from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import type { ConfigOption, ServerToUiMessage, TimelineItem } from "../../../src/protocol/ws-ui.ts";
 import type {
   AgentAdapter,
   RestoreOutcome,
-  RewindPoint,
   SteerOutcome,
 } from "../../../src/server/agent-adapter.ts";
 import { AgentPreferences } from "../../../src/server/agent-preferences.ts";
@@ -21,6 +19,8 @@ import {
   sessionDir,
   sessionLogPath,
 } from "../../../src/server/store.ts";
+import { countingAdapter } from "./counting-adapter.ts";
+import { withTempEnvDir } from "./temp-env.ts";
 
 describe("Session title", () => {
   it("uses explicit title when provided and falls back to cwd basename otherwise", () => {
@@ -61,11 +61,9 @@ describe("Session title", () => {
     assert.equal(replayed?.titleByUser, true);
   });
 
-  it("deletes persisted session directories via deleteSessionData", () => {
-    const prevStateDir = process.env.BOTDEPOT_STATE_DIR;
-    const tempState = mkdtempSync(path.join(os.tmpdir(), "botdepot-del-test-"));
-    process.env.BOTDEPOT_STATE_DIR = tempState;
-    try {
+  it(
+    "deletes persisted session directories via deleteSessionData",
+    withStateDir(async () => {
       appendSessionLog("deadbeef", {
         type: "session",
         id: "deadbeef",
@@ -77,20 +75,14 @@ describe("Session title", () => {
       assert.equal(existsSync(sessionDir("deadbeef")), true);
       deleteSessionData("deadbeef");
       assert.equal(existsSync(sessionDir("deadbeef")), false);
-    } finally {
-      if (prevStateDir === undefined) delete process.env.BOTDEPOT_STATE_DIR;
-      else process.env.BOTDEPOT_STATE_DIR = prevStateDir;
-      rmSync(tempState, { recursive: true, force: true });
-    }
-  });
+    }),
+  );
 });
 
 describe("Session dispose", () => {
-  it("stops emitting and persisting once the session is deleted", async () => {
-    const prevStateDir = process.env.BOTDEPOT_STATE_DIR;
-    const tempState = mkdtempSync(path.join(os.tmpdir(), "botdepot-dispose-test-"));
-    process.env.BOTDEPOT_STATE_DIR = tempState;
-    try {
+  it(
+    "stops emitting and persisting once the session is deleted",
+    withStateDir(async () => {
       const emitted: string[] = [];
       const session = new Session({
         id: "d1",
@@ -99,28 +91,7 @@ describe("Session dispose", () => {
         args: [],
         emit: (msg) => emitted.push(msg.type),
       });
-      const adapter: AgentAdapter = {
-        agentName: "mock",
-        agentId: "mock",
-        features: {
-          canSteer: false,
-          canRestore: false,
-          canFork: false,
-          canCompact: false,
-          acceptedAttachmentTypes: [],
-        },
-        initialConfigOptions: [],
-        acpSessionId: "agent-1",
-        sendPrompt: async () => {},
-        steer: async () => "delivered",
-        newSession: async () => [],
-        forkAt: async () => [],
-        compact: async () => {},
-        cancel: async () => {},
-        setConfigOption: async () => {},
-        close: () => {},
-      };
-      await session.startAdapter(adapter);
+      await session.startAdapter(countingAdapter().adapter);
       deleteSessionData("d1");
       const before = emitted.length;
 
@@ -129,78 +100,13 @@ describe("Session dispose", () => {
 
       assert.equal(emitted.length, before);
       assert.equal(existsSync(sessionDir("d1")), false);
-    } finally {
-      if (prevStateDir === undefined) delete process.env.BOTDEPOT_STATE_DIR;
-      else process.env.BOTDEPOT_STATE_DIR = prevStateDir;
-      rmSync(tempState, { recursive: true, force: true });
-    }
-  });
+    }),
+  );
 });
 
-/**
- * A mock adapter that counts prompts, steers, `newSession()`, and `compact()` calls. `steer` sets
- * whether the agent can steer and how it answers; `canCompact` whether it can compact.
- */
-function countingAdapter(steer?: SteerOutcome | "refuse", { canCompact = false } = {}) {
-  const calls = {
-    prompts: [] as string[],
-    steers: [] as string[],
-    newSessions: 0,
-    compactions: 0,
-    forks: [] as RewindPoint[],
-  };
-  const adapter: AgentAdapter = {
-    agentName: "mock",
-    agentId: "mock",
-    features: {
-      canSteer: steer !== undefined,
-      canRestore: false,
-      canFork: true,
-      canCompact,
-      acceptedAttachmentTypes: [],
-    },
-    initialConfigOptions: [],
-    acpSessionId: "agent-1",
-    sendPrompt: async (text) => {
-      calls.prompts.push(text);
-    },
-    steer: async (text) => {
-      calls.steers.push(text);
-      if (steer === "refuse") throw new Error("busy");
-      return steer ?? "delivered";
-    },
-    newSession: async () => {
-      calls.newSessions++;
-      return [];
-    },
-    forkAt: async (point) => {
-      calls.forks.push(point);
-      return [];
-    },
-    compact: async () => {
-      calls.compactions++;
-    },
-    cancel: async () => {},
-    setConfigOption: async () => {},
-    close: () => {},
-  };
-  return { adapter, calls };
-}
-
-/** Run a test with `BOTDEPOT_STATE_DIR` pointing at a temporary directory. */
+/** A test that runs with `BOTDEPOT_STATE_DIR` pointing at a temporary directory. */
 function withStateDir(run: () => Promise<void>) {
-  return async () => {
-    const prevStateDir = process.env.BOTDEPOT_STATE_DIR;
-    const tempState = mkdtempSync(path.join(os.tmpdir(), "botdepot-session-test-"));
-    process.env.BOTDEPOT_STATE_DIR = tempState;
-    try {
-      await run();
-    } finally {
-      if (prevStateDir === undefined) delete process.env.BOTDEPOT_STATE_DIR;
-      else process.env.BOTDEPOT_STATE_DIR = prevStateDir;
-      rmSync(tempState, { recursive: true, force: true });
-    }
-  };
+  return () => withTempEnvDir("BOTDEPOT_STATE_DIR", run);
 }
 
 /** Reach `Session`'s private event and turn handlers the way an adapter's callbacks do. */
@@ -264,6 +170,21 @@ describe("Session rewind", () => {
         prompts().map((p) => p.kind === "user_message" && p.text),
         ["first", "second edited"],
       );
+
+      // A prompt that arrives while the edit forks waits for the edited prompt.
+      await agent.handleTurnState("idle");
+      const editing = session.editPrompt(prompts()[1].id, "second edited again");
+      await session.receiveAgentPrompt({ name: "peer", sessionId: "p1" }, "hello");
+      await editing;
+      assert.match(calls.prompts.at(-1) ?? "", /second edited again/);
+      await agent.handleTurnState("idle");
+      assert.match(calls.prompts.at(-1) ?? "", /hello/);
+
+      // An edit that starts no turn still settles the session.
+      await agent.handleTurnState("idle");
+      await session.editPrompt(prompts()[1].id, " ");
+      await new Promise(setImmediate);
+      assert.equal(session.info().status, "idle");
     }),
   );
 
@@ -405,7 +326,69 @@ describe("Session rename", () => {
   );
 });
 
+describe("Session persistence", () => {
+  it(
+    "goes on with one warning when its log cannot be written",
+    withStateDir(async () => {
+      // A file where the session directory belongs makes every write fail.
+      mkdirSync(path.dirname(sessionDir("p1")), { recursive: true });
+      writeFileSync(sessionDir("p1"), "");
+      const session = new Session({
+        id: "p1",
+        cwd: "/tmp",
+        command: "agy",
+        args: [],
+        emit: () => {},
+      });
+      await session.startAdapter(countingAdapter().adapter);
+      await session.sendPrompt("first");
+      await agentSide(session).handleTurnState("idle");
+      await session.sendPrompt("second");
+      await Promise.resolve();
+      const warnings = session
+        .data()
+        .items.filter((i) => i.kind === "notice" && i.severity === "warning");
+      assert.equal(warnings.length, 1);
+      assert.match(
+        warnings[0].kind === "notice" ? warnings[0].message : "",
+        /^Could not save this session/,
+      );
+      assert.equal(session.data().items.filter((i) => i.kind === "user_message").length, 2);
+    }),
+  );
+});
+
 describe("Session /clear", () => {
+  it(
+    "leaves an ended session ended when asked to rewind or to clear",
+    withStateDir(async () => {
+      const session = new Session({
+        id: "r3",
+        cwd: "/tmp",
+        command: "agy",
+        args: [],
+        emit: () => {},
+      });
+      const { adapter, calls } = countingAdapter();
+      await session.startAdapter(adapter);
+      const agent = agentSide(session);
+      await session.sendPrompt("first");
+      agent.handleAgentEvent({
+        type: "rewind_point",
+        point: { acpSessionId: "agent-1", cursorId: "before:1" },
+      });
+      await agent.handleTurnState("idle");
+      session.terminate();
+      const prompt = session.data().items[0];
+
+      assert.equal(await session.rewind(prompt.id), false);
+      await session.sendPrompt("/clear");
+      assert.deepEqual(calls.forks, []);
+      assert.equal(session.info().status, "ended");
+      assert.ok(session.data().items.some((i) => i.id === prompt.id));
+    }),
+  );
+
   it(
     "starts a new ACP session, hides the timeline, and replays without earlier items",
     withStateDir(async () => {

@@ -11,6 +11,7 @@
  * (`--dock-scrollbar`) so the scrollbar stays reachable. On touch screens it is always expanded
  * and takes its own space.
  */
+
 import * as stylex from "@stylexjs/stylex";
 import {
   type FocusEvent,
@@ -29,6 +30,8 @@ import {
 } from "react";
 import { coverChanged, type DockRoom, initialDockRoom, promptSent } from "../dock-room.ts";
 import { isEditableTarget } from "../editable-target.ts";
+import { isModKey } from "../mod-key.ts";
+import { hasOpenOverlay } from "../open-overlay.ts";
 import { sessionView, updateSessionView } from "../session-views.ts";
 import { styled } from "../style/styled.ts";
 import { layer, space, theme, when } from "../style/theme.stylex.ts";
@@ -65,9 +68,6 @@ function canScrollWithin(target: Element, root: Element, deltaY: number): boolea
   return false;
 }
 
-/** True when a key event types into an editable element, so the dock must not take it. */
-const IS_MAC = typeof navigator !== "undefined" && /mac/i.test(navigator.platform);
-
 /**
  * True when a key or paste event lands on the page rather than a text field, a form, an
  * expanded file drawer, the sessions nav, a dialog, or a listbox, so the dock may send it to the
@@ -77,9 +77,7 @@ function isPageTarget(target: EventTarget | null): boolean {
   return !(
     isEditableTarget(target) ||
     (target instanceof Element && target.closest("form")) ||
-    document.querySelector(
-      '.file-drawer[data-expanded="true"], .sessions-nav, [role="dialog"], [role="listbox"]',
-    )
+    hasOpenOverlay()
   );
 }
 
@@ -219,7 +217,7 @@ export function Dock({ sessionId, dockRef, children }: DockProps) {
     // Cmd/Ctrl+J toggles the composer dock; typing or pasting anywhere outside a text field
     // focuses the prompt without expanding the dock. Space still scrolls the page.
     function onKeyDown(e: globalThis.KeyboardEvent) {
-      const mod = IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+      const mod = isModKey(e);
       if (!e.defaultPrevented && mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "j") {
         if (document.querySelector(".sessions-nav")) return;
         e.preventDefault();

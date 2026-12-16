@@ -11,10 +11,10 @@ import {
   type AgentEvent,
   type AgentPermissionPrompt,
   acceptedAttachmentTypesFrom,
-  commandField,
   connectAcpAgent,
   isPromptEchoTitle,
 } from "../../../src/server/agent-adapter.ts";
+import { commandField } from "../../../src/server/agent-extension.ts";
 import type {
   AgentTransport,
   AgentTransportCallbacks,

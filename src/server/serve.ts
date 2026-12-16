@@ -1,21 +1,12 @@
 /** Standalone production server (`botdepot serve`) on one listener, `127.0.0.1:5173` by default. */
+
 import { existsSync, readFileSync, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
 import path from "node:path";
-import { configDir } from "../shared/paths.ts";
-import { loadConfig } from "./config.ts";
+import { readOption } from "../protocol/cli-option.ts";
 import { type ListenAddress, parseListenAddress } from "./listen.ts";
-import {
-  createListenerServer,
-  listenerConnectInfo,
-  listenerLogLines,
-  localUrl,
-  resolveListener,
-} from "./listener.ts";
-import { Server } from "./server.ts";
-import { ensureAuthToken } from "./settings-file.ts";
-import { removeServerConfig, writeServerConfig } from "./store.ts";
+import { createListenerServer, resolveListener } from "./listener.ts";
+import { loadServerSettings, MountedBackend } from "./mounted-backend.ts";
 
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -36,7 +27,7 @@ function resolveDistDir(): string {
   return path.resolve(import.meta.dirname, "../../dist");
 }
 
-export interface ServeArgs {
+interface ServeArgs {
   /** `--listen <host[:port]>`, over `BOTDEPOT_LISTEN` and `listen.address`. */
   listen?: ListenAddress;
   configDir?: string;
@@ -46,23 +37,13 @@ export function parseServeArgs(argv: string[]): ServeArgs {
   let listen: ListenAddress | undefined;
   let configDir: string | undefined;
 
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i];
-    if (arg === "--listen") {
-      const value = argv[++i];
-      if (!value) throw new Error("Missing value for --listen");
-      listen = parseListenAddress(value);
-    } else if (arg.startsWith("--listen=")) {
-      listen = parseListenAddress(arg.slice("--listen=".length));
-    } else if (arg === "--config-dir") {
-      const value = argv[++i];
-      if (!value) throw new Error("Missing value for --config-dir");
-      configDir = value;
-    } else if (arg.startsWith("--config-dir=")) {
-      configDir = arg.slice("--config-dir=".length);
-    } else {
-      throw new Error(`Unknown option: ${arg}`);
-    }
+  for (let i = 0; i < argv.length; ) {
+    const listenOption = readOption(argv, i, "listen");
+    const dirOption = readOption(argv, i, "config-dir");
+    if (listenOption) listen = parseListenAddress(listenOption.value);
+    else if (dirOption) configDir = dirOption.value;
+    else throw new Error(`Unknown option: ${argv[i]}`);
+    i = (listenOption ?? dirOption)?.next ?? i + 1;
   }
 
   return { listen, configDir };
@@ -124,29 +105,16 @@ export async function runServe(argv: string[]): Promise<void> {
     throw new Error(`Missing built SPA at ${indexHtml}. Run \`pnpm build\` first.`);
   }
 
-  ensureAuthToken(path.join(configDir(), "config.yaml"));
-  const config = loadConfig();
+  const config = loadServerSettings();
   const setup = resolveListener(config, { override: parsedArgs.listen });
-  const backend = new Server(setup.token, config);
-  const pid = process.pid;
+  const backend = new MountedBackend(setup, config);
 
-  const httpServer = createListenerServer(setup, (req, res) => {
-    void backend
-      .handleApi(req, res)
-      .then((handled) => {
-        if (!handled) serveStatic(distDir, req, res);
-      })
-      .catch((err) => {
-        if (!res.headersSent) {
-          res.statusCode = 500;
-          res.setHeader("content-type", "application/json");
-          res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
-        }
-      });
-  });
+  const httpServer = createListenerServer(setup, (req, res) =>
+    backend.handle(req, res, () => serveStatic(distDir, req, res)),
+  );
 
   httpServer.on("upgrade", (req, socket, head) => {
-    if (!backend.handleUpgrade(req, socket, head)) {
+    if (!backend.server.handleUpgrade(req, socket, head)) {
       socket.destroy();
     }
   });
@@ -158,37 +126,14 @@ export async function runServe(argv: string[]): Promise<void> {
       resolve();
     });
   });
-
-  const addr = httpServer.address() as AddressInfo | null;
-  const boundHost = addr?.address ?? setup.host;
-  const boundPort = addr?.port ?? setup.port;
-  const url = localUrl(setup, boundHost, boundPort);
-  backend.setBaseUrl(url);
-  backend.setListenHost(boundHost);
-  const info = listenerConnectInfo(setup, boundHost, boundPort);
-  backend.setConnectInfo(info);
-  writeServerConfig({
-    url,
-    token: setup.token,
-    ...(setup.tls ? { fingerprint: setup.tls.fingerprint } : {}),
-    pid,
-  });
-  for (const line of listenerLogLines(url, info)) console.error(line);
-
-  let cleaned = false;
-  const cleanup = () => {
-    if (cleaned) return;
-    cleaned = true;
-    backend.close();
-    removeServerConfig(pid);
-  };
+  backend.announce(httpServer, (line) => console.error(line));
 
   const shutdown = () => {
-    cleanup();
+    backend.close();
     httpServer.close(() => process.exit(0));
   };
 
-  httpServer.once("close", cleanup);
+  httpServer.once("close", () => backend.close());
   process.once("SIGINT", shutdown);
   process.once("SIGTERM", shutdown);
 }

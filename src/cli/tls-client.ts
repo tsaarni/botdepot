@@ -1,7 +1,8 @@
-/** Zero-dependency fingerprint-pinned HTTPS + RFC 6455 WSS client for `src/cli/`. */
+/** Zero-dependency fingerprint-pinned HTTPS and RFC 6455 WebSocket client for `src/cli/`. */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { EventEmitter } from "node:events";
 import https from "node:https";
+import net from "node:net";
 import tls from "node:tls";
 import type { ConnectionTarget } from "../protocol/connect.ts";
 
@@ -26,7 +27,7 @@ export function verifyCertFingerprint(
   return undefined;
 }
 
-export interface PinnedHttpResponse {
+interface PinnedHttpResponse {
   status: number;
   statusText: string;
   text: string;
@@ -75,63 +76,12 @@ export function pinnedHttpsRequest(
   });
 }
 
-export interface CliSocket {
-  readonly isOpen: boolean;
-  send(data: string | Uint8Array): void;
-  ping?(): void;
-  close(code?: number, reason?: string): void;
-  onOpen(fn: () => void): void;
-  onMessage(fn: (data: string | Buffer) => void): void;
-  onPong(fn: () => void): void;
-  onClose(fn: (code: number, reason: string) => void): void;
-  onError(fn: (err: Error) => void): void;
-}
-
-/** Wrap Node 22+'s built-in `WebSocket` (for local `127.0.0.1` loopback discovery) in `CliSocket`. */
-export function openPlainWebSocket(url: string, headers: Record<string, string>): CliSocket {
-  type NodeWsCtor = new (u: string, init: { headers?: Record<string, string> }) => WebSocket;
-  const ws = new (WebSocket as unknown as NodeWsCtor)(url, { headers });
-  return {
-    get isOpen() {
-      return ws.readyState === WebSocket.OPEN;
-    },
-    send(data) {
-      ws.send(data);
-    },
-    close(code, reason) {
-      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
-        ws.close(code, reason);
-      }
-    },
-    onOpen(fn) {
-      ws.addEventListener("open", () => fn());
-    },
-    onMessage(fn) {
-      ws.addEventListener("message", (ev) => {
-        if (typeof ev.data === "string") {
-          fn(ev.data);
-        } else if (ev.data instanceof ArrayBuffer) {
-          fn(Buffer.from(ev.data));
-        } else if (Buffer.isBuffer(ev.data)) {
-          fn(ev.data);
-        } else {
-          fn(String(ev.data));
-        }
-      });
-    },
-    onPong(_fn) {},
-    onClose(fn) {
-      ws.addEventListener("close", (ev) => fn(ev.code, ev.reason));
-    },
-    onError(fn) {
-      ws.addEventListener("error", () => fn(new Error("WebSocket connection error")));
-    },
-  };
-}
-
-/** Minimal zero-dependency RFC 6455 WebSocket client over fingerprint-pinned `node:tls`. */
-export class PinnedWebSocket extends EventEmitter implements CliSocket {
-  private socket: tls.TLSSocket;
+/**
+ * Minimal zero-dependency RFC 6455 WebSocket client over fingerprint-pinned `node:tls`, or over
+ * plain `node:net` for an `http://` server.
+ */
+export class CliWebSocket extends EventEmitter {
+  private socket: net.Socket;
   private upgraded = false;
   private closed = false;
   private buffer: Buffer = Buffer.alloc(0);
@@ -150,14 +100,17 @@ export class PinnedWebSocket extends EventEmitter implements CliSocket {
       ? `[${target.host}]:${target.port}`
       : `${target.host}:${target.port}`;
 
-    this.socket = tls.connect({
-      host: target.host,
-      port: target.port,
-      rejectUnauthorized: false,
-      checkServerIdentity: (_hostname, cert) => verifyCertFingerprint(cert.raw, target.fingerprint),
-    });
+    this.socket = target.secure
+      ? tls.connect({
+          host: target.host,
+          port: target.port,
+          rejectUnauthorized: false,
+          checkServerIdentity: (_hostname, cert) =>
+            verifyCertFingerprint(cert.raw, target.fingerprint),
+        })
+      : net.connect({ host: target.host, port: target.port });
 
-    this.socket.once("secureConnect", () => {
+    this.socket.once(target.secure ? "secureConnect" : "connect", () => {
       const headerLines = [
         `GET ${pathname} HTTP/1.1`,
         `Host: ${hostHeader}`,

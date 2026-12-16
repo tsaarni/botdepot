@@ -1,10 +1,13 @@
 /** Slim single-line top bar: sessions drawer toggle with signal dot, session metadata, and controls. */
+
 import * as stylex from "@stylexjs/stylex";
 import { type KeyboardEvent, memo, type Ref, useLayoutEffect, useRef, useState } from "react";
 import type { SessionData, TeamMember, UsageInfo } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
+import { looks } from "../controls/looks.ts";
 import { costLabel } from "../cost-label.ts";
+import { IS_APPLE } from "../mod-key.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {
@@ -27,8 +30,7 @@ import { SessionMenu, type SessionMenuHandle } from "./session-menu.tsx";
 import { formatStatus } from "./status-label.ts";
 import { StepsButton } from "./steps-button.tsx";
 
-const IS_MAC = typeof navigator !== "undefined" && /mac/i.test(navigator.platform);
-const DRAWER_SHORTCUT = IS_MAC ? "⌘⇧E" : "Ctrl+Shift+E";
+const DRAWER_SHORTCUT = IS_APPLE ? "⌘⇧E" : "Ctrl+Shift+E";
 
 export interface SessionAttention {
   waitingCount: number;
@@ -141,11 +143,11 @@ function SessionTitle({
   }
   if (lockedName) {
     return (
-      <h1 {...stylex.props(styles.title)}>
+      <h1 {...stylex.props(looks.truncate, styles.title)}>
         <span
           data-ui-spot="session-title"
           title={`This session is @${lockedName} in a team chat, so its name stays fixed. Remove it from the team to rename it.`}
-          {...styled("session-title", styles.titleLocked)}
+          {...styled("session-title", looks.truncate, styles.titleLocked)}
         >
           {title}
           <AppIcon name="locked" size={12} />
@@ -154,13 +156,13 @@ function SessionTitle({
     );
   }
   return (
-    <h1 {...stylex.props(styles.title)}>
+    <h1 {...stylex.props(looks.truncate, styles.title)}>
       <button
         type="button"
         title="Rename"
         data-ui-spot="session-title"
         onClick={() => setDraft(title)}
-        {...styled("session-title", styles.titleButton, focus.ring)}
+        {...styled("session-title", looks.truncate, styles.titleButton, focus.ring)}
       >
         {title}
       </button>
@@ -203,7 +205,7 @@ export const SessionHeader = memo(function SessionHeader({
             size="small"
             aria-label={drawerOpen ? "Close sessions" : "Open sessions"}
             aria-expanded={drawerOpen}
-            aria-keyshortcuts={IS_MAC ? "Meta+Shift+E" : "Control+Shift+E"}
+            aria-keyshortcuts={IS_APPLE ? "Meta+Shift+E" : "Control+Shift+E"}
             title={`${menuTooltip(drawerOpen, sessionCount, attention)} (${DRAWER_SHORTCUT})`}
             onClick={onToggleDrawer}
           >
@@ -267,7 +269,7 @@ export const SessionHeader = memo(function SessionHeader({
             <span aria-hidden="true" {...stylex.props(styles.sep, styles.wideOnly)}>
               ·
             </span>
-            <span title={session.cwd} {...stylex.props(styles.metaCwd)}>
+            <span title={session.cwd} {...stylex.props(looks.truncate, styles.metaCwd)}>
               {session.displayCwd}
             </span>
             {Boolean(session.guests?.length || session.hosts?.length) && (
@@ -293,7 +295,7 @@ export const SessionHeader = memo(function SessionHeader({
             data-ui-spot="attention-pill"
             onClick={() => onJumpToSession(firstWaitingId)}
             title="Jump to the first session waiting for permission or input"
-            {...styled("attention-pill", styles.attnPill, focus.ring)}
+            {...styled("attention-pill", looks.enter, styles.attnPill, focus.ring)}
           >
             <AppIcon name="permission" size={12} />
             <span {...stylex.props(styles.wideOnly)}>{attention.waitingCount} waiting for you</span>
@@ -414,11 +416,6 @@ function ContextGauge({ usage }: { usage: UsageInfo }) {
   );
 }
 
-const pillIn = stylex.keyframes({
-  from: { opacity: 0, transform: "scale(0.97)" },
-  to: { opacity: 1, transform: "scale(1)" },
-});
-
 const styles = stylex.create({
   header: {
     flexShrink: 0,
@@ -505,9 +502,6 @@ const styles = stylex.create({
     fontWeight: fontWeight.medium,
     lineHeight: lineHeight.tight,
     color: theme.text,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
     flexShrink: 1,
     minWidth: 0,
   },
@@ -518,9 +512,6 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space.xs,
     maxWidth: "100%",
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
     color: theme.text,
     cursor: "default",
   },
@@ -536,9 +527,6 @@ const styles = stylex.create({
     fontWeight: "inherit",
     lineHeight: "inherit",
     color: { default: theme.text, ":hover": theme.accentStrong },
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
     cursor: "text",
     transitionProperty: "color",
     transitionDuration: duration.fast,
@@ -627,9 +615,6 @@ const styles = stylex.create({
     fontFamily: theme.mono,
     fontSize: fontSize.xs,
     color: theme.textMuted,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
     minWidth: 0,
     flexShrink: 2,
   },
@@ -679,9 +664,6 @@ const styles = stylex.create({
     cursor: "pointer",
     transitionProperty: "border-color",
     transitionDuration: duration.fast,
-    animationName: pillIn,
-    animationDuration: duration.fast,
-    animationTimingFunction: "ease-out",
   },
   gauge: {
     display: "inline-flex",

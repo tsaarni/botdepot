@@ -1,6 +1,6 @@
 /** Session file viewer and raw streaming service backed by `SessionFileProvider` + Shiki. */
 import path from "node:path";
-import type { FileViewResponse } from "../protocol/rest-api.ts";
+import { type FileViewResponse, sessionFileUrl } from "../protocol/rest-api.ts";
 import { MAX_HOST_FILE_BYTES } from "../shared/host-fs.ts";
 import { delimitedToMarkdown } from "./delimited-table.ts";
 import { detectLanguage, highlightCodeLines, highlightPatch } from "./highlight.ts";
@@ -40,14 +40,14 @@ const HTML_EXTS = new Set([".html", ".htm"]);
  * Allowlist of MIME types permitted to render inline. HTML is safe here only because the raw route's
  * CSP `sandbox` (no `allow-scripts`) blocks scripts and gives the page an opaque origin.
  */
-export const SAFE_INLINE_MIMES = new Set([
+const SAFE_INLINE_MIMES = new Set([
   ...Object.values(IMAGE_MIME),
   ...Object.values(MEDIA_MIME),
   "application/pdf",
   "text/html",
 ]);
 
-export function detectMimeType(filePath: string): string {
+function detectMimeType(filePath: string): string {
   const ext = path.extname(filePath).toLowerCase();
   if (IMAGE_MIME[ext]) return IMAGE_MIME[ext];
   if (MEDIA_MIME[ext]) return MEDIA_MIME[ext];
@@ -71,11 +71,7 @@ function isProbablyBinary(buf: Buffer): boolean {
   return sampleLen > 0 && suspicious / sampleLen > 0.1;
 }
 
-export function buildRawFileUrl(sessionId: string, resolvedPath: string): string {
-  return `/api/sessions/${encodeURIComponent(sessionId)}/file/raw?path=${encodeURIComponent(resolvedPath)}`;
-}
-
-export interface FileViewQuery {
+interface FileViewQuery {
   path: string;
   startLine?: number;
   endLine?: number;
@@ -99,50 +95,13 @@ export async function loadSessionFileView(
   }
 
   const ext = path.extname(st.resolvedPath).toLowerCase();
-  const rawUrl = buildRawFileUrl(sessionId, st.resolvedPath);
-
-  if (IMAGE_MIME[ext]) {
-    return {
-      kind: "image",
-      path: st.resolvedPath,
-      displayPath: st.displayPath,
-      mimeType: IMAGE_MIME[ext],
-      size: st.size,
-      rawUrl,
-    };
-  }
-
-  if (ext === ".pdf") {
-    return {
-      kind: "pdf",
-      path: st.resolvedPath,
-      displayPath: st.displayPath,
-      mimeType: "application/pdf",
-      size: st.size,
-      rawUrl,
-    };
-  }
-
-  if (MEDIA_MIME[ext]) {
-    return {
-      kind: "media",
-      path: st.resolvedPath,
-      displayPath: st.displayPath,
-      mimeType: MEDIA_MIME[ext],
-      size: st.size,
-      rawUrl,
-    };
-  }
-
+  const rawUrl = sessionFileUrl(sessionId, st.resolvedPath);
+  const file = { path: st.resolvedPath, displayPath: st.displayPath, size: st.size, rawUrl };
+  if (IMAGE_MIME[ext]) return { kind: "image", mimeType: IMAGE_MIME[ext], ...file };
+  if (ext === ".pdf") return { kind: "pdf", mimeType: "application/pdf", ...file };
+  if (MEDIA_MIME[ext]) return { kind: "media", mimeType: MEDIA_MIME[ext], ...file };
   if (st.size > MAX_TEXT_READ_BYTES) {
-    return {
-      kind: "binary",
-      path: st.resolvedPath,
-      displayPath: st.displayPath,
-      mimeType: detectMimeType(st.resolvedPath),
-      size: st.size,
-      rawUrl,
-    };
+    return { kind: "binary", mimeType: detectMimeType(st.resolvedPath), ...file };
   }
 
   const readRes = await provider.read(st.resolvedPath, MAX_TEXT_READ_BYTES);
@@ -184,21 +143,6 @@ async function textFileView(
   const isExcerpt = query.startLine !== undefined || query.endLine !== undefined;
   const delimiter = TABLE_DELIMITERS[ext];
 
-  if (!isExcerpt && delimiter) {
-    const [highlighted, compiledBlocks] = await Promise.all([
-      highlightCodeLines(text, detectLanguage(filePath)),
-      compileFileMarkdownBlocks(delimitedToMarkdown(text, delimiter), "md"),
-    ]);
-    return {
-      kind: "markdown",
-      path: filePath,
-      displayPath,
-      totalLines: highlighted.totalLines,
-      lines: highlighted.lines,
-      compiledBlocks,
-    };
-  }
-
   if (!isExcerpt && PATCH_EXTS.has(ext)) {
     const [highlighted, files] = await Promise.all([
       highlightCodeLines(text, detectLanguage(filePath)),
@@ -216,10 +160,12 @@ async function textFileView(
     }
   }
 
-  if (!isExcerpt && MARKDOWN_EXTS.has(ext)) {
+  if (!isExcerpt && (delimiter || MARKDOWN_EXTS.has(ext))) {
     const [highlighted, compiledBlocks] = await Promise.all([
       highlightCodeLines(text, detectLanguage(filePath)),
-      compileFileMarkdownBlocks(text, ext === ".mdx" ? "mdx" : "md"),
+      delimiter
+        ? compileFileMarkdownBlocks(delimitedToMarkdown(text, delimiter), "md")
+        : compileFileMarkdownBlocks(text, ext === ".mdx" ? "mdx" : "md"),
     ]);
     return {
       kind: "markdown",
@@ -286,7 +232,7 @@ export function loadArtifactFileView(
   return textFileView(fileName, fileName, buf.toString("utf8"), undefined, query);
 }
 
-export interface RawFilePayload {
+interface RawFilePayload {
   resolvedPath: string;
   fileName: string;
   mimeType: string;

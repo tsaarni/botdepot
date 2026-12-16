@@ -3,6 +3,7 @@
  * questions, oldest first, with a pager when more wait. It announces each new request politely and
  * never moves focus into it.
  */
+
 import * as stylex from "@stylexjs/stylex";
 import { memo, useState } from "react";
 import type {
@@ -12,6 +13,7 @@ import type {
   PermissionScope,
 } from "../../protocol/ws-ui.ts";
 import { IconAction } from "../controls/icon-action.tsx";
+import { looks } from "../controls/looks.ts";
 import { permissionSummary } from "../permission-summary.ts";
 import { fontSize, theme } from "../style/theme.stylex.ts";
 import { ElicitationCard } from "./elicitation-card.tsx";
@@ -83,7 +85,7 @@ export const RequestCard = memo(function RequestCard({
 
   return (
     <>
-      <div aria-live="polite" {...stylex.props(styles.srOnly)}>
+      <div aria-live="polite" {...stylex.props(looks.srOnly)}>
         {announcement}
       </div>
       {current?.kind === "permission" && (
@@ -115,16 +117,5 @@ const styles = stylex.create({
     fontSize: fontSize.xs,
     fontVariantNumeric: "tabular-nums",
     whiteSpace: "nowrap",
-  },
-  srOnly: {
-    position: "absolute",
-    width: 1,
-    height: 1,
-    margin: -1,
-    padding: 0,
-    overflow: "hidden",
-    clipPath: "inset(50%)",
-    whiteSpace: "nowrap",
-    borderWidth: 0,
   },
 });

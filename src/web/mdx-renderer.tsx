@@ -1,4 +1,5 @@
 /** Progressive MDX + Markdown assistant renderer with breakout grid and live `<Diagram />`. */
+
 import { runSync } from "@mdx-js/mdx";
 import * as stylex from "@stylexjs/stylex";
 import {
@@ -19,7 +20,7 @@ import * as jsxRuntime from "react/jsx-runtime";
 import Markdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { CompiledDiagram } from "../diagram/drawing.ts";
-import type { HighlightedLine } from "../protocol/rest-api.ts";
+import { type HighlightedLine, sessionFileUrl } from "../protocol/rest-api.ts";
 import type {
   ArtifactDiagnostic,
   ArtifactEntry,
@@ -33,6 +34,7 @@ import { artifactDataUrl, parseArtifactHref } from "./artifact-links.ts";
 import { useArtifact } from "./artifact-store.ts";
 import { PresenceDot } from "./chat/presence-dot.tsx";
 import { Columns, Panel } from "./components/alternatives.tsx";
+import { codeCard } from "./components/code-card.tsx";
 import { Excerpt } from "./components/excerpt.tsx";
 import { FileTree } from "./components/file-tree.tsx";
 import { formatBytes } from "./components/file-view.tsx";
@@ -44,12 +46,12 @@ import {
 } from "./components/walkthrough-list.tsx";
 import { AppIcon } from "./controls/app-icon.tsx";
 import { IconAction } from "./controls/icon-action.tsx";
+import { looks } from "./controls/looks.ts";
 import { DiagramFigure, Step } from "./diagram/diagram.tsx";
 import { targetRange } from "./file-links.ts";
 import {
   type FileViewerContextValue,
   parseFileLinkHref,
-  sessionFileUrl,
   useFileViewer,
 } from "./file-viewer-context.tsx";
 import { hoveredCodeLink } from "./hovered-code-link.ts";
@@ -58,7 +60,6 @@ import { Breakout } from "./prose/breakout.tsx";
 import type { Breakout as FlowBreakout } from "./prose/flow.tsx";
 import { styled } from "./style/styled.ts";
 import {
-  duration,
   fontSize,
   fontWeight,
   letterSpacing,
@@ -70,11 +71,12 @@ import {
 } from "./style/theme.stylex.ts";
 import { jumpToAnchor } from "./timeline-jump.ts";
 import { useUiSpotlight } from "./ui-spotlight.tsx";
+import { useCopy } from "./use-copy.ts";
 import { useWrap } from "./wrap-preference.ts";
 
 /** A diagram drawn from a file's own `draw`: its drawing (null when it failed) and diagnostics. */
 interface InlineDrawing {
-  compiled: unknown;
+  compiled: CompiledDiagram | null;
   diagnostics: ArtifactDiagnostic[];
 }
 
@@ -89,16 +91,6 @@ interface DiagramSlotProps {
 }
 
 const StreamingContext = createContext(false);
-
-function isCompiledDiagram(value: unknown): value is CompiledDiagram {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "viewBox" in value &&
-    "nodes" in value &&
-    Array.isArray((value as CompiledDiagram).nodes)
-  );
-}
 
 const emptyFailedDiagram: CompiledDiagram = {
   ok: false,
@@ -130,11 +122,10 @@ function InlineDiagram({
   drawn,
   children,
 }: DiagramSlotProps & { drawn: InlineDrawing }) {
-  const drawing = isCompiledDiagram(drawn.compiled) ? drawn.compiled : undefined;
   return (
     <WideBlock>
       <DiagramFigure
-        drawing={drawing ?? emptyFailedDiagram}
+        drawing={drawn.compiled ?? emptyFailedDiagram}
         id={id}
         caption={caption}
         revision={1}
@@ -142,7 +133,7 @@ function InlineDiagram({
         debug={debug}
         diagnostics={drawn.diagnostics}
       >
-        {drawing && children}
+        {drawn.compiled && children}
       </DiagramFigure>
     </WideBlock>
   );
@@ -168,9 +159,9 @@ function ArtifactDiagram({ id, caption, build, debug, children }: DiagramSlotPro
 
   return (
     <WideBlock>
-      {isCompiledDiagram(entry.compiled) ? (
+      {entry.compiled ? (
         <DiagramFigure
-          drawing={entry.compiled}
+          drawing={entry.compiled as CompiledDiagram}
           id={entry.id}
           caption={displayCaption}
           revision={entry.rev}
@@ -316,7 +307,7 @@ function FileArtifact({ entry, caption }: { entry: ArtifactEntry; caption?: stri
       {...stylex.props(styles.artifactBlock, styles.fileCard)}
     >
       <AppIcon name={FILE_CARD_ICONS[entry.kind] ?? "file"} size={16} />
-      <span {...stylex.props(styles.fileCardName)}>{label ?? entry.file.name}</span>
+      <span {...stylex.props(looks.truncate, styles.fileCardName)}>{label ?? entry.file.name}</span>
       <span {...stylex.props(styles.fileCardMeta)}>{formatBytes(entry.file.size)} · Open</span>
     </a>
   );
@@ -509,7 +500,7 @@ function FencedCodeBlock({
   children,
   ...rest
 }: FencedPreProps) {
-  const [copied, setCopied] = useState(false);
+  const [copied, copy] = useCopy();
   const [wrap, toggleWrap] = useWrap(language);
 
   const lines = useMemo<HighlightedLine[] | null>(() => {
@@ -533,20 +524,17 @@ function FencedCodeBlock({
 
   function handleCopy() {
     if (!rawCode) return;
-    void navigator.clipboard?.writeText(rawCode).then(() => {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    });
+    copy(rawCode);
   }
 
   return (
     <WideBlock>
-      <div {...styled("code-block", styles.codeCard)}>
-        <div {...stylex.props(styles.codeCardHeader)}>
-          <span {...stylex.props(styles.codeCardLang)}>
+      <div {...styled("code-block", codeCard.frame, styles.codeCard)}>
+        <div {...stylex.props(codeCard.header)}>
+          <span {...stylex.props(codeCard.lang)}>
             {language && language !== "text" ? language : "text"}
           </span>
-          <div {...stylex.props(styles.codeCardActions)}>
+          <div {...stylex.props(codeCard.actions)}>
             <IconAction
               icon="wrap"
               label={wrap ? "Unwrap lines" : "Wrap lines"}
@@ -734,7 +722,7 @@ function ProseIcon({
         tone === "success" && styles.toneSuccess,
         tone === "warning" && styles.toneWarning,
         tone === "error" && styles.toneError,
-        Boolean(spin) && styles.inlineIconSpin,
+        Boolean(spin) && looks.spin,
       )}
     >
       <svg
@@ -951,10 +939,6 @@ export const AssistantMessage = memo(function AssistantMessage({
   );
 });
 
-const iconSpin = stylex.keyframes({
-  to: { transform: "rotate(360deg)" },
-});
-
 /** Lighter alert tints than the shared defaults; a tip's tint mixes from its title color and stays. */
 const alertTints = stylex.createTheme(theme, {
   accentSurface: `color-mix(in srgb, ${theme.accent} 9%, transparent)`,
@@ -972,12 +956,6 @@ const styles = stylex.create({
     alignItems: "center",
     verticalAlign: "-2px",
     flexShrink: 0,
-  },
-  inlineIconSpin: {
-    animationName: iconSpin,
-    animationDuration: duration.live,
-    animationTimingFunction: "linear",
-    animationIterationCount: "infinite",
   },
   toneMuted: { color: theme.textMuted },
   toneAccent: { color: theme.accent },
@@ -1132,9 +1110,6 @@ const styles = stylex.create({
   fileCardName: {
     flexGrow: 1,
     minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
   fileCardMeta: {
     color: theme.textMuted,
@@ -1182,36 +1157,8 @@ const styles = stylex.create({
     minWidth: 0,
   },
   codeCard: {
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: theme.border,
-    borderRadius: radius.lg,
     backgroundColor: theme.surface,
-    overflow: "hidden",
     minWidth: 0,
-  },
-  codeCardHeader: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space.sm,
-    paddingBlock: space.xs,
-    paddingInline: `${space.md} ${space.xs}`,
-    backgroundColor: theme.surfaceRaised,
-    borderBottomWidth: 1,
-    borderBottomStyle: "solid",
-    borderBottomColor: theme.border,
-  },
-  codeCardLang: {
-    fontFamily: theme.mono,
-    fontSize: fontSize.xs,
-    color: theme.textMuted,
-  },
-  codeCardActions: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: space.xs,
-    flexShrink: 0,
   },
   codeCardBody: {
     backgroundColor: theme.canvas,

@@ -1,15 +1,17 @@
 /** Rich collapsible card for an ACP tool call: kind and status icons, live timer, locations, diffs, and content. */
+
 import * as stylex from "@stylexjs/stylex";
 import { memo, useEffect, useState } from "react";
 import type { ToolCallContentItem, ToolCallState } from "../../protocol/ws-ui.ts";
+import { formatDuration, toolDisplayTitle, toolSubject } from "../../shared/turns.ts";
 import { DiffView } from "../components/diff-view.tsx";
 import { AppIcon, type AppIconName } from "../controls/app-icon.tsx";
 import { Disclosure } from "../controls/disclosure.tsx";
+import { looks } from "../controls/looks.ts";
 import { useFileViewer } from "../file-viewer-context.tsx";
 import { Breakout } from "../prose/breakout.tsx";
 import { focus } from "../style/focus.ts";
 import {
-  duration,
   fontSize,
   fontWeight,
   lineHeight,
@@ -18,7 +20,6 @@ import {
   space,
   theme,
 } from "../style/theme.stylex.ts";
-import { formatDuration, toolDisplayTitle, toolSubject } from "../turns.ts";
 
 export const ToolCard = memo(function ToolCard({ toolCall }: { toolCall: ToolCallState }) {
   const viewer = useFileViewer();
@@ -63,18 +64,25 @@ export const ToolCard = memo(function ToolCard({ toolCall }: { toolCall: ToolCal
             <span aria-hidden="true" {...stylex.props(styles.kindIcon)}>
               <AppIcon name={kindIcon} />
             </span>
-            <span title={displayTitle} {...stylex.props(styles.title)}>
+            <span title={displayTitle} {...stylex.props(looks.truncate, styles.title)}>
               {displayTitle}
             </span>
             {subject && (
               <span
                 title={subject.tooltip}
-                {...stylex.props(styles.rawTitle, styles.subject, subject.isPath && styles.path)}
+                {...stylex.props(
+                  looks.truncate,
+                  styles.rawTitle,
+                  styles.subject,
+                  subject.isPath && styles.path,
+                )}
               >
                 <bdi>{subject.text}</bdi>
               </span>
             )}
-            {showRawTitle && <span {...stylex.props(styles.rawTitle)}>{toolCall.title}</span>}
+            {showRawTitle && (
+              <span {...stylex.props(looks.truncate, styles.rawTitle)}>{toolCall.title}</span>
+            )}
             <span {...stylex.props(styles.trailing)}>
               {toolCall.autoApproved && (
                 <span
@@ -313,7 +321,8 @@ function toolKindIcon(kind?: string): AppIconName {
   }
 }
 
-function formatPayload(value: unknown): string {
+/** A tool payload as text: strings as they are, anything else as indented JSON. */
+export function formatPayload(value: unknown): string {
   if (typeof value === "string") return value;
   return JSON.stringify(value, null, 2);
 }
@@ -326,15 +335,11 @@ function toolStatus(status: string): { icon: AppIconName; style: stylex.StyleXSt
     case "failed":
       return { icon: "failed", style: styles.statusFailed };
     case "in_progress":
-      return { icon: "running", style: styles.statusRunning };
+      return { icon: "running", style: [looks.spin, styles.statusRunning] };
     default:
       return { icon: "pending", style: styles.statusPending };
   }
 }
-
-const spin = stylex.keyframes({
-  to: { transform: "rotate(360deg)" },
-});
 
 const styles = stylex.create({
   kindIcon: {
@@ -352,10 +357,6 @@ const styles = stylex.create({
   },
   statusRunning: {
     color: theme.accent,
-    animationName: spin,
-    animationDuration: duration.live,
-    animationTimingFunction: "linear",
-    animationIterationCount: "infinite",
   },
   statusCompleted: {
     color: theme.success,
@@ -366,17 +367,11 @@ const styles = stylex.create({
   title: {
     color: theme.text,
     fontWeight: fontWeight.medium,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
   rawTitle: {
     fontFamily: theme.mono,
     fontSize: fontSize.xs,
     color: theme.textMuted,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
     minWidth: 0,
   },
   /** Shrinks before the title does, so a long command never hides the agent's description. */

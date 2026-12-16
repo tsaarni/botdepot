@@ -1,13 +1,14 @@
 /** A shell command with a prompt sign and a copy button that confirms on itself. */
+
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { styled } from "../style/styled.ts";
 import { fontSize, radius, sizes, space, theme } from "../style/theme.stylex.ts";
+import { useCopy } from "../use-copy.ts";
 
 export function CommandLine({ command }: { command: string }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, copy] = useCopy();
   return (
     <div {...styled("command-line", styles.command)}>
       <span aria-hidden="true" {...stylex.props(styles.prompt)}>
@@ -19,12 +20,7 @@ export function CommandLine({ command }: { command: string }) {
         size="small"
         aria-label="Copy command"
         title="Copy command"
-        onClick={() => {
-          void navigator.clipboard?.writeText(command).then(() => {
-            setCopied(true);
-            window.setTimeout(() => setCopied(false), 1500);
-          });
-        }}
+        onClick={() => copy(command)}
       >
         <AppIcon name={copied ? "check" : "copy"} />
       </Button>

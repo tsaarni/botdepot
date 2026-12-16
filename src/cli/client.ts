@@ -8,7 +8,7 @@ import type { ToolCallResponse, ToolListResponse } from "../protocol/rest-api.ts
 import { discoverServerConfig } from "../shared/paths.ts";
 import { pinnedHttpsRequest } from "./tls-client.ts";
 
-export interface ClientOptions {
+interface ClientOptions {
   configDir?: string;
   sessionId?: string;
   connect?: string;

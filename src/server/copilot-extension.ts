@@ -75,7 +75,7 @@ export const copilotExtension: AgentExtension = {
         if (
           (update.sessionUpdate === "agent_message_chunk" ||
             update.sessionUpdate === "agent_thought_chunk") &&
-          record(record(update._meta)?.["github.com/copilot"])?.agentId !== undefined
+          record(update._meta, "github.com/copilot")?.agentId !== undefined
         ) {
           return [];
         }

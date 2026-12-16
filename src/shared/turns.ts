@@ -156,7 +156,7 @@ export function summarizeSteps(steps: TimelineItem[]): string {
   return parts.length > 0 ? capitalize(parts.join(", ")) : "Worked";
 }
 
-function capitalize(text: string): string {
+export function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
@@ -310,15 +310,22 @@ export function toolSubject(toolCall: ToolCallState): ToolSubject | undefined {
   return { text: `${target.displayPath}${at}${more}`, tooltip: target.path, isPath: true };
 }
 
+/** Format a compact relative age ("now", "1m", "12h", "3d") for single-line drawer rows. */
+export function formatShortRelative(ts: number, now = Date.now()): string {
+  const sec = Math.max(0, Math.floor((now - ts) / 1000));
+  if (sec < 60) return "now";
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min}m`;
+  const hrs = Math.floor(min / 60);
+  if (hrs < 24) return `${hrs}h`;
+  const days = Math.floor(hrs / 24);
+  return `${days}d`;
+}
+
 /** How long ago a time was, in words: "just now", "4m ago", "2h ago", "3d ago". */
 export function formatRelative(ts: number, now: number): string {
-  const sec = Math.max(0, Math.floor((now - ts) / 1000));
-  if (sec < 60) return "just now";
-  const min = Math.floor(sec / 60);
-  if (min < 60) return `${min}m ago`;
-  const hrs = Math.floor(min / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  return `${Math.floor(hrs / 24)}d ago`;
+  const short = formatShortRelative(ts, now);
+  return short === "now" ? "just now" : `${short} ago`;
 }
 
 /**

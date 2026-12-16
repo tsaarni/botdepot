@@ -6,6 +6,7 @@
  * jumps, and a button opens the list of prompts. After a jump a Return button under the rail goes
  * back to where the reader was; it stays visible while the rest fades.
  */
+
 import * as stylex from "@stylexjs/stylex";
 import {
   type FocusEvent,
@@ -19,7 +20,10 @@ import {
   useState,
   type WheelEvent,
 } from "react";
+import type { Turn } from "../../shared/turns.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
+import { looks } from "../controls/looks.ts";
+import { usePicker } from "../controls/picker-popover.tsx";
 import { isEditableTarget } from "../editable-target.ts";
 import { adjacentStop, railGap, railStops, stopIndexAt } from "../rail-stops.ts";
 import { anchorDistance, readScrollAnchor, turnElement } from "../scroll-anchor.ts";
@@ -37,7 +41,6 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
-import type { Turn } from "../turns.ts";
 
 /** Room above and below the first and last tick, in px. */
 const TRACK_PAD_PX = 8;
@@ -73,8 +76,7 @@ export const TurnRail = memo(function TurnRail({ sessionId, turns, scrollerRef }
   const trackHeight = gap * Math.max(stops.length - 1, 0) + TRACK_PAD_PX * 2;
   const stopIdsKey = stops.map((s) => s.turnId).join(" ");
 
-  const navRef = useRef<HTMLElement>(null);
-  const [listOpen, setListOpen] = useState(false);
+  const { open: listOpen, setOpen: setListOpen, rootRef: navRef } = usePicker<HTMLElement>();
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [visible, setVisible] = useState<[number, number] | null>(null);
@@ -186,25 +188,6 @@ export const TurnRail = memo(function TurnRail({ sessionId, turns, scrollerRef }
     scroller.addEventListener("scroll", onScroll, { passive: true });
     return () => scroller.removeEventListener("scroll", onScroll);
   }, [scrollerRef, clearOrigin]);
-
-  useEffect(() => {
-    if (!listOpen) return;
-    function onPointerDown(e: globalThis.PointerEvent) {
-      if (!navRef.current?.contains(e.target as Node)) setListOpen(false);
-    }
-    function onKeyDown(e: globalThis.KeyboardEvent) {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setListOpen(false);
-      }
-    }
-    document.addEventListener("pointerdown", onPointerDown, true);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown, true);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [listOpen]);
 
   useEffect(() => {
     function onKeyDown(e: globalThis.KeyboardEvent) {
@@ -356,7 +339,7 @@ export const TurnRail = memo(function TurnRail({ sessionId, turns, scrollerRef }
       )}
 
       {listOpen && (
-        <ol id="turn-rail-list" {...styled("turn-rail-list", styles.list)}>
+        <ol id="turn-rail-list" {...styled("turn-rail-list", looks.enter, styles.list)}>
           {stops.map((stop, index) => {
             const onScreen = visible !== null && index >= visible[0] && index <= visible[1];
             return (
@@ -369,7 +352,7 @@ export const TurnRail = memo(function TurnRail({ sessionId, turns, scrollerRef }
                   <span {...stylex.props(styles.time, styles.rowTime)}>
                     {formatTime(stop.timestamp)}
                   </span>
-                  <span {...stylex.props(styles.rowLabel)}>{stop.label}</span>
+                  <span {...stylex.props(looks.truncate, styles.rowLabel)}>{stop.label}</span>
                   {stop.mark && (
                     <span {...stylex.props(styles.rowMark)}>
                       <AppIcon name={markIcons[stop.mark]} />
@@ -532,11 +515,6 @@ const styles = stylex.create({
     backgroundColor: theme.canvas,
     boxShadow: theme.shadowOverlay,
     transformOrigin: "top right",
-    animationName: stylex.keyframes({
-      from: { opacity: 0, transform: "scale(0.97)" },
-    }),
-    animationDuration: duration.fast,
-    animationTimingFunction: "ease-out",
   },
   row: {
     display: "flex",
@@ -566,9 +544,6 @@ const styles = stylex.create({
   rowLabel: {
     flex: 1,
     minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
   rowMark: {
     display: "inline-flex",

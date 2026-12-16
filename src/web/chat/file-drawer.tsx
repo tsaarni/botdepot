@@ -1,4 +1,5 @@
 /** Resizable right-side split pane (full-width on small screens) wrapping `<FileView />`. */
+
 import * as stylex from "@stylexjs/stylex";
 import {
   memo,
@@ -16,6 +17,8 @@ import { FileView, formatBytes } from "../components/file-view.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { ErrorBox } from "../controls/error-box.tsx";
+import { looks } from "../controls/looks.ts";
+import { Segmented } from "../controls/segmented.tsx";
 import { isEditableTarget } from "../editable-target.ts";
 import { fileChanges } from "../file-changes.ts";
 import {
@@ -30,7 +33,6 @@ import {
   FileViewerContext,
   type FileViewerContextValue,
   fetchArtifactView,
-  fetchSessionDiff,
   fetchSessionFile,
   type OpenFileOptions,
 } from "../file-viewer-context.tsx";
@@ -38,20 +40,24 @@ import { activeWalkthrough } from "../file-walkthrough.ts";
 import { hoveredCodeLink } from "../hovered-code-link.ts";
 import { lineQuote, selectedCodeRange } from "../line-quote.ts";
 import { browserPreferences, createStoredValue, useStoredValue } from "../stored-value.ts";
-import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {
   fontSize,
   fontWeight,
   layer,
-  lineHeight,
   radius,
   sizes,
   space,
   theme,
   when,
 } from "../style/theme.stylex.ts";
+import { useCopy } from "../use-copy.ts";
 import { QuotePill } from "./quote-pill.tsx";
+
+const VIEW_MODES = [
+  { value: "preview", name: "Preview" },
+  { value: "source", name: "Source" },
+];
 
 export interface FileDrawerProps {
   sessionId: string;
@@ -111,7 +117,7 @@ export const FileDrawer = memo(function FileDrawer({
   const [mode, setMode] = useState<"preview" | "source">(
     target.startLine !== undefined ? "source" : "preview",
   );
-  const [copied, setCopied] = useState(false);
+  const [copied, copy] = useCopy();
   const [expanded, setExpanded] = useState(false);
   const storedWidth = useStoredValue(drawerWidth);
   const [dragWidth, setDragWidth] = useState<number | null>(null);
@@ -340,8 +346,6 @@ export const FileDrawer = memo(function FileDrawer({
     () => ({
       sessionId,
       openFile: openFromView,
-      fetchFile: (filePath, range, signal) => fetchSessionFile(sessionId, filePath, range, signal),
-      fetchDiff: (req, signal) => fetchSessionDiff(sessionId, req, signal),
     }),
     [sessionId, openFromView],
   );
@@ -356,10 +360,7 @@ export const FileDrawer = memo(function FileDrawer({
 
   function copyPath() {
     const full = view?.path ?? target.path;
-    void navigator.clipboard?.writeText(full).then(() => {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    });
+    copy(full);
   }
 
   return (
@@ -409,7 +410,7 @@ export const FileDrawer = memo(function FileDrawer({
             <AppIcon name="forward" size={14} />
           </Button>
           <AppIcon name={view?.kind === "directory" ? "folder" : "file"} size={14} />
-          <span title={view?.path ?? target.path} {...stylex.props(styles.title)}>
+          <span title={view?.path ?? target.path} {...stylex.props(looks.truncate, styles.title)}>
             {displayPath}
           </span>
           {lineRange && <span {...stylex.props(styles.badge)}>{lineRange}</span>}
@@ -423,30 +424,12 @@ export const FileDrawer = memo(function FileDrawer({
 
         <div {...stylex.props(styles.actions)}>
           {(view?.kind === "markdown" || view?.kind === "html" || view?.kind === "patch") && (
-            <div {...stylex.props(styles.segmented)}>
-              <button
-                type="button"
-                onClick={() => setMode("preview")}
-                {...stylex.props(
-                  styles.segBtn,
-                  focus.ring,
-                  mode === "preview" && styles.segBtnActive,
-                )}
-              >
-                Preview
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode("source")}
-                {...stylex.props(
-                  styles.segBtn,
-                  focus.ring,
-                  mode === "source" && styles.segBtnActive,
-                )}
-              >
-                Source
-              </button>
-            </div>
+            <Segmented
+              label="View as"
+              value={mode}
+              choices={VIEW_MODES}
+              onPick={(value) => setMode(value === "source" ? "source" : "preview")}
+            />
           )}
 
           <Button
@@ -603,9 +586,6 @@ const styles = stylex.create({
     fontFamily: theme.mono,
     fontSize: fontSize.xs,
     fontWeight: fontWeight.medium,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
   badge: {
     fontFamily: theme.mono,
@@ -623,30 +603,6 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space.xs,
     flexShrink: 0,
-  },
-  segmented: {
-    display: "inline-flex",
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: theme.borderControl,
-    borderRadius: radius.sm,
-    overflow: "hidden",
-  },
-  segBtn: {
-    paddingBlock: space.xxs,
-    paddingInline: space.sm,
-    borderWidth: 0,
-    backgroundColor: "transparent",
-    color: theme.textMuted,
-    fontFamily: theme.sans,
-    fontSize: fontSize.xs,
-    lineHeight: lineHeight.tight,
-    cursor: "pointer",
-  },
-  segBtnActive: {
-    backgroundColor: theme.surfaceHover,
-    color: theme.text,
-    fontWeight: fontWeight.medium,
   },
   body: {
     position: "relative",

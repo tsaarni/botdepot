@@ -3,10 +3,12 @@
  * a title with a one-line context, an optional aside, a body, and a footer of actions, lined up
  * with the composer. Requests use an attention tone; the plan uses the quiet one.
  */
+
 import * as stylex from "@stylexjs/stylex";
 import { type ReactNode, useId } from "react";
 import type { UiSpotId } from "../../shared/ui-spots.ts";
 import { AppIcon, type AppIconName } from "../controls/app-icon.tsx";
+import { looks } from "../controls/looks.ts";
 import { styled } from "../style/styled.ts";
 import {
   fontSize,
@@ -72,7 +74,7 @@ export function DockCard({
             <span id={titleId} {...stylex.props(styles.title)}>
               {title}
             </span>
-            {context && <span {...stylex.props(styles.context)}>{context}</span>}
+            {context && <span {...stylex.props(looks.truncate, styles.context)}>{context}</span>}
           </div>
           {aside && <div {...stylex.props(styles.aside)}>{aside}</div>}
         </div>
@@ -159,9 +161,6 @@ const styles = stylex.create({
     color: theme.textMuted,
     fontSize: fontSize.xs,
     lineHeight: lineHeight.snug,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
   aside: {
     display: "flex",

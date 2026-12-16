@@ -7,7 +7,7 @@ import { z } from "zod";
 import { TOKEN_RE } from "../protocol/connect.ts";
 import { configDir } from "../shared/paths.ts";
 
-export const listenTlsSchema = z
+const listenTlsSchema = z
   .object({
     cert: z.string().min(1).optional(),
     key: z.string().min(1).optional(),
@@ -16,7 +16,7 @@ export const listenTlsSchema = z
     message: "Both listen.tls.cert and listen.tls.key must be specified together",
   });
 
-export const listenConfigSchema = z
+const listenConfigSchema = z
   .object({
     address: z.string().min(1).optional(),
     tls: listenTlsSchema.optional(),
@@ -45,8 +45,24 @@ export const agentConfigSchema = z
   .partial()
   .strict();
 
-export const authConfigSchema = z.object({
+const authConfigSchema = z.object({
   token: z.string().regex(TOKEN_RE, "auth.token must be 16-128 letters and digits").optional(),
+});
+
+export const uiConfigSchema = z.object({
+  /** Light or dark; `system` follows each browser's preference. */
+  colorScheme: z.enum(["system", "light", "dark"]).default("system"),
+  /** Keys in text fields: `readline` chords, or the browser's own keys. */
+  lineEditing: z.enum(["readline", "browser"]).default("readline"),
+  /** Default work-trace detail: `folded`, `steps`, or `tools`. */
+  workSteps: z.enum(["folded", "steps", "tools"]).default("steps"),
+});
+
+export const teamChatLimitsSchema = z.object({
+  /** Posts that wake an agent; posts to the user do not count. */
+  posts: z.number().int().min(0).default(16),
+  /** Wall-clock minutes. */
+  minutes: z.number().int().min(0).default(120),
 });
 
 export const appConfigSchema = z.object({
@@ -79,16 +95,11 @@ export const appConfigSchema = z.object({
     })
     .default({ enabled: true }),
   /** How the web UI looks and behaves, for every browser. */
-  ui: z
-    .object({
-      /** Light or dark; `system` follows each browser's preference. */
-      colorScheme: z.enum(["system", "light", "dark"]).default("system"),
-      /** Keys in text fields: `readline` chords, or the browser's own keys. */
-      lineEditing: z.enum(["readline", "browser"]).default("readline"),
-      /** Default work-trace detail: `folded`, `steps`, or `tools`. */
-      workSteps: z.enum(["folded", "steps", "tools"]).default("steps"),
-    })
-    .default({ colorScheme: "system", lineEditing: "readline", workSteps: "steps" }),
+  ui: uiConfigSchema.default({
+    colorScheme: "system",
+    lineEditing: "readline",
+    workSteps: "steps",
+  }),
   /** Permission requests BotDepot answers without asking the user. */
   permissions: z
     .object({
@@ -108,22 +119,10 @@ export const appConfigSchema = z.object({
     .default({ allow: [] }),
   /** Team chat limits per host chat, counted from the user's last prompt there. `0` turns one off. */
   teamChat: z
-    .object({
-      limits: z
-        .object({
-          /** Posts that wake an agent; posts to the user do not count. */
-          posts: z.number().int().min(0).default(16),
-          /** Wall-clock minutes. */
-          minutes: z.number().int().min(0).default(120),
-        })
-        .default({ posts: 16, minutes: 120 }),
-    })
+    .object({ limits: teamChatLimitsSchema.default({ posts: 16, minutes: 120 }) })
     .default({ limits: { posts: 16, minutes: 120 } }),
 });
 
-export type ListenTlsConfig = Readonly<z.infer<typeof listenTlsSchema>>;
-export type ListenConfig = Readonly<z.infer<typeof listenConfigSchema>>;
-export type AuthConfig = Readonly<z.infer<typeof authConfigSchema>>;
 export type AgentConfig = Readonly<z.infer<typeof agentConfigSchema>>;
 export type ToolChannel = AppConfig["tools"];
 export type TeamChatLimits = AppConfig["teamChat"]["limits"];

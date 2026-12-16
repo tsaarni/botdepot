@@ -15,12 +15,12 @@ export function sessionGuestCallbacks(
   return {
     getSession: (id) => sessions.get(id)?.guestRef(),
     listSessions: () => [...sessions.values()].map((s) => s.guestRef()),
-    appendLog: (sessionId, record) => sessions.get(sessionId)?.appendExternalLog(record),
-    onLinksChanged: (sessionId) => sessions.get(sessionId)?.notifyInfoChanged(),
+    appendLog: (sessionId, record) => sessions.get(sessionId)?.logRecord(record),
+    onLinksChanged: (sessionId) => sessions.get(sessionId)?.emitInfo(),
     onMemberChanged: (sessionId, name, change) =>
       sessions.get(sessionId)?.noteMemberChange(name, change),
     recordSentMessage: (senderSessionId, item) =>
-      sessions.get(senderSessionId)?.recordSentMessage(item),
+      sessions.get(senderSessionId)?.appendGuestMessage(item),
     deliverGuestMessage: (hostSessionId, item) =>
       sessions.get(hostSessionId)?.receiveGuestMessage(item),
     deliverGuestNote: (hostSessionId, item, post) =>
@@ -47,7 +47,7 @@ export function sessionGuestCallbacks(
         );
     },
     pushNotice: (sessionId, severity, message) =>
-      sessions.get(sessionId)?.pushExternalNotice(severity, message),
+      sessions.get(sessionId)?.pushNotice(severity, message),
     ...(emitArtifact ? { emitArtifact } : {}),
   };
 }

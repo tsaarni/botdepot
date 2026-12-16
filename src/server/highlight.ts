@@ -127,7 +127,7 @@ const LANG_ALIASES: Record<string, string> = {
   txt: "text",
 };
 
-export function normalizeLanguage(raw?: string): string {
+function normalizeLanguage(raw?: string): string {
   if (!raw) return "text";
   const lower = raw.trim().toLowerCase();
   return LANG_ALIASES[lower] ?? lower;
@@ -197,14 +197,14 @@ function extractShikiLines(
   );
 }
 
-export interface HighlightCodeOptions {
+interface HighlightCodeOptions {
   /** 1-based inclusive start line (for excerpts). */
   startLine?: number;
   /** 1-based inclusive end line (for excerpts). */
   endLine?: number;
 }
 
-export interface HighlightCodeResult {
+interface HighlightCodeResult {
   language: string;
   totalLines: number;
   startLine: number;

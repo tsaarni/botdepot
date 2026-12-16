@@ -2,8 +2,10 @@
  * `Tabs`: a row of underlined tabs over one panel, with tab roles and arrow-key navigation. The
  * parent owns the selected tab.
  */
+
 import * as stylex from "@stylexjs/stylex";
 import { type KeyboardEvent, type ReactNode, useId, useRef } from "react";
+import { stepIndex } from "../list-keys.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import { duration, fontSize, fontWeight, lineHeight, space, theme } from "../style/theme.stylex.ts";
@@ -39,12 +41,8 @@ export function Tabs<T extends string>({
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     const index = tabs.findIndex((t) => t.id === selected);
-    let nextIndex: number;
-    if (e.key === "ArrowRight") nextIndex = (index + 1) % tabs.length;
-    else if (e.key === "ArrowLeft") nextIndex = (index - 1 + tabs.length) % tabs.length;
-    else if (e.key === "Home") nextIndex = 0;
-    else if (e.key === "End") nextIndex = tabs.length - 1;
-    else return;
+    const nextIndex = stepIndex(e.key, index, tabs.length, "horizontal");
+    if (nextIndex === undefined) return;
     e.preventDefault();
     const next = tabs[nextIndex];
     onSelect(next.id);

@@ -1,4 +1,5 @@
 /** Scrollable conversation timeline: one left edge in a centered frame, text at 600px, wide blocks snapped wider. */
+
 import * as stylex from "@stylexjs/stylex";
 import {
   memo,
@@ -11,16 +12,22 @@ import {
   useState,
 } from "react";
 import type { PromptReference, TeamMember, TimelineItem } from "../../protocol/ws-ui.ts";
+import {
+  agentMessageRole,
+  groupTimelineIntoTurns,
+  hasTeamMessage,
+  quoteAuthorLabel,
+  stabilizeTurns,
+  type Turn,
+  turnDurationMs,
+} from "../../shared/turns.ts";
 import { attachmentUrl } from "../attachments.ts";
 import { AppIcon, type AppIconName } from "../controls/app-icon.tsx";
+import { looks } from "../controls/looks.ts";
 import { isEditableTarget } from "../editable-target.ts";
-import {
-  FileViewerContext,
-  fetchSessionDiff,
-  fetchSessionFile,
-  useFileViewer,
-} from "../file-viewer-context.tsx";
+import { FileViewerContext, useFileViewer } from "../file-viewer-context.tsx";
 import { AssistantMessage } from "../mdx-renderer.tsx";
+import { hasOpenOverlay } from "../open-overlay.ts";
 import { PromptReferenceContext, usePromptReferences } from "../prompt-reference-context.tsx";
 import { widthFrameAttribute } from "../prose/breakout.tsx";
 import { readScrollAnchor, scrollToAnchor } from "../scroll-anchor.ts";
@@ -39,15 +46,6 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
-import {
-  agentMessageRole,
-  groupTimelineIntoTurns,
-  hasTeamMessage,
-  quoteAuthorLabel,
-  stabilizeTurns,
-  type Turn,
-  turnDurationMs,
-} from "../turns.ts";
 import { MessageMeta, messageMetaHost } from "./message-meta.tsx";
 import { MessageStep } from "./message-step.tsx";
 import { Notice } from "./notice.tsx";
@@ -81,9 +79,7 @@ function timelineTakesKey(e: KeyboardEvent): boolean {
   if (!SCROLL_KEYS.has(e.key)) return false;
   if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return false;
   if (e.shiftKey && e.key !== " ") return false;
-  if (document.querySelector('[role="dialog"], [role="menu"], [role="listbox"], .sessions-nav')) {
-    return false;
-  }
+  if (hasOpenOverlay()) return false;
   // A waiting choice question moves its highlight with the arrow keys (`request-keys.ts`).
   if (
     (e.key === "ArrowUp" || e.key === "ArrowDown") &&
@@ -605,15 +601,6 @@ function ScopedFileViewer({ sessionId, children }: { sessionId: string; children
       sessionId,
       openFile: (...[target, options]: Parameters<typeof parent.openFile>) =>
         parent.openFile({ ...target, sessionId }, options),
-      fetchFile: (
-        filePath: string,
-        range?: { startLine?: number; endLine?: number },
-        signal?: AbortSignal,
-      ) => fetchSessionFile(sessionId, filePath, range, signal),
-      fetchDiff: (
-        req: { path: string; oldText?: string | null; newText: string },
-        signal?: AbortSignal,
-      ) => fetchSessionDiff(sessionId, req, signal),
     };
   }, [parent, sessionId]);
   return <FileViewerContext value={value}>{children}</FileViewerContext>;
@@ -875,7 +862,7 @@ const TurnView = memo(function TurnView({
                 {...stylex.props(styles.attachmentChip)}
               >
                 <AppIcon name="page" size={14} />
-                <span {...stylex.props(styles.attachmentName)}>{att.name}</span>
+                <span {...stylex.props(looks.truncate)}>{att.name}</span>
               </a>
             ),
           )}
@@ -1220,11 +1207,6 @@ const styles = stylex.create({
     color: { default: theme.textBody, ":hover": theme.text },
     fontSize: fontSize.xs,
     textDecoration: "none",
-  },
-  attachmentName: {
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
   /** Text fades out above the composer instead of ending at a hard edge. */
   fade: {

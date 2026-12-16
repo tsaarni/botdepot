@@ -8,23 +8,13 @@ import type { AgentEvent } from "./agent-adapter.ts";
 import {
   type AgentExtension,
   type AgentHooks,
+  nonEmpty,
   record,
   type ToolCallUpdateFields,
 } from "./agent-extension.ts";
 
 /** The places Kiro can remember an "always" answer that BotDepot offers. */
 const SCOPES: readonly PermissionScope[] = ["session", "workspace", "user"];
-
-/** The `kiro` object of a `_meta` field. */
-function kiroMeta(meta: unknown): Record<string, unknown> | undefined {
-  return record(record(meta)?.kiro);
-}
-
-/** A non-empty string after trimming, else undefined. */
-function nonEmpty(value: unknown): string | undefined {
-  const s = typeof value === "string" ? value.trim() : "";
-  return s || undefined;
-}
 
 /**
  * What Kiro's built-in search tools work on, which ACP leaves in `rawInput` (seen in session logs):
@@ -165,14 +155,14 @@ export const kiroExtension: AgentExtension = {
   // BotDepot does not answer; without `hooks` Kiro runs no agent hooks at all.
   clientMeta: { kiro: { approveForMeOption: true, hooks: { enabled: true, v2: true } } },
   match(init) {
-    return kiroMeta(init.agentCapabilities?._meta) !== undefined;
+    return record(init.agentCapabilities?._meta, "kiro") !== undefined;
   },
   open(init, conn) {
-    const caps = kiroMeta(init.agentCapabilities?._meta);
+    const caps = record(init.agentCapabilities?._meta, "kiro");
     const methods = Array.isArray(caps?.extensionMethods) ? caps.extensionMethods : [];
     // §3 session/fork: advertised as `sessionCapabilities.fork._meta.kiro.messageId`.
     const forkByMessage =
-      kiroMeta(record(init.agentCapabilities?.sessionCapabilities?.fork)?._meta)?.messageId ===
+      record(init.agentCapabilities?.sessionCapabilities?.fork, "_meta", "kiro")?.messageId ===
       true;
     /** The last message of each ACP session, which a fork just before the next prompt keeps. */
     const lastMessage = new Map<string, string>();
@@ -219,7 +209,7 @@ export const kiroExtension: AgentExtension = {
         if (
           (update.sessionUpdate === "agent_message_chunk" ||
             update.sessionUpdate === "agent_thought_chunk") &&
-          kiroMeta(update._meta)?.agentSubtaskId !== undefined
+          record(update._meta, "kiro")?.agentSubtaskId !== undefined
         ) {
           return [];
         }
@@ -233,7 +223,7 @@ export const kiroExtension: AgentExtension = {
           return noteEvents(filter.push(update.content.text));
         }
         if (update.sessionUpdate !== "session_info_update") return undefined;
-        return infoEvents(acpSessionId, kiroMeta(update._meta));
+        return infoEvents(acpSessionId, record(update._meta, "kiro"));
       },
       endAgentMessage(acpSessionId) {
         const filter = noteFilters.get(acpSessionId);
@@ -243,20 +233,20 @@ export const kiroExtension: AgentExtension = {
         return {
           ...searchInput(update),
           // §5 tool calls: set when Approve for me let the call run without asking.
-          ...(kiroMeta(update._meta)?.trustClassifierApproved === true
+          ...(record(update._meta, "kiro")?.trustClassifierApproved === true
             ? { autoApproved: true as const }
             : {}),
         };
       },
       permissionPrompt(params) {
-        const meta = kiroMeta(params._meta);
+        const meta = record(params._meta, "kiro");
         const consent = record(meta?.consent);
         const offered = Array.isArray(consent?.scopes) ? consent.scopes : [];
         const scopes = SCOPES.filter((s) => offered.includes(s));
         // The request's tool call carries the command only as its title.
-        const command = typeof meta?.command === "string" ? meta.command.trim() : "";
+        const command = nonEmpty(meta?.command);
         // §9 (3.10.2): an MCP tool's request names it in `mcpTool.identity`.
-        const identity = record(record(meta?.mcpTool)?.identity);
+        const identity = record(meta, "mcpTool", "identity");
         const server = nonEmpty(identity?.serverName);
         const name = nonEmpty(identity?.toolName);
         return {

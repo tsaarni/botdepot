@@ -1,3 +1,4 @@
+/** Vite config for the web UI: StyleX, React, Lucide icons, and the BotDepot server mounted on Vite's own. */
 import stylex from "@stylexjs/unplugin";
 import react from "@vitejs/plugin-react";
 import Icons from "unplugin-icons/vite";

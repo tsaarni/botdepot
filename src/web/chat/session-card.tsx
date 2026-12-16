@@ -1,16 +1,16 @@
 /** `SessionCard`, the hover card beside a sessions drawer row: status, last prompt, and details. */
+
 import * as stylex from "@stylexjs/stylex";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import type { SessionInfo } from "../../protocol/ws-ui.ts";
+import { capitalize, formatRelative } from "../../shared/turns.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
+import { looks } from "../controls/looks.ts";
 import { costAmount } from "../cost-label.ts";
-import { formatShortRelative } from "../seen-sessions.ts";
 import { styled } from "../style/styled.ts";
 import {
-  duration,
   fontSize,
   fontWeight,
-  layer,
   lineHeight,
   radius,
   sizes,
@@ -24,11 +24,6 @@ import { formatStatus } from "./status-label.ts";
 
 /** Space kept between the card and the window edges. */
 const EDGE = 8;
-
-/** `text` with its first letter in upper case. */
-function sentence(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
 
 /** A compact token count: `812`, `84k`, `1.2M`. */
 function formatTokens(n: number): string {
@@ -117,19 +112,15 @@ export function SessionCard({
       style={{ top: `${y}px` }}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
-      {...styled("session-card", styles.card)}
+      {...styled("session-card", looks.raisedPane, styles.card)}
     >
       <div {...stylex.props(styles.status)}>
         <span aria-hidden="true" {...stylex.props(styles.statusDot)}>
           <PresenceDot status={session.status} />
         </span>
-        <span {...stylex.props(styles.statusText)}>{sentence(formatStatus(session.status))}</span>
+        <span {...stylex.props(styles.statusText)}>{capitalize(formatStatus(session.status))}</span>
         <span aria-hidden="true">·</span>
-        <span>
-          {formatShortRelative(session.updatedAt) === "now"
-            ? "just now"
-            : `${formatShortRelative(session.updatedAt)} ago`}
-        </span>
+        <span>{formatRelative(session.updatedAt, Date.now())}</span>
       </div>
 
       <div {...stylex.props(styles.title)}>{session.title}</div>
@@ -199,24 +190,18 @@ function Stat({
 }) {
   return (
     <div {...stylex.props(styles.stat, grow && styles.statGrow)}>
-      <dt {...stylex.props(styles.statLabel)}>{label}</dt>
+      <dt {...stylex.props(looks.truncate, styles.statLabel)}>{label}</dt>
       <dd {...stylex.props(styles.statValue)}>{value}</dd>
       {children}
     </div>
   );
 }
 
-const cardIn = stylex.keyframes({
-  from: { opacity: 0, transform: "scale(0.97)" },
-  to: { opacity: 1, transform: "scale(1)" },
-});
-
 const styles = stylex.create({
   card: {
     position: "fixed",
     left: `calc(min(${sizes.sidebarWidth}, 86vw) + ${space.sm})`,
     outlineStyle: "none",
-    zIndex: layer.popover,
     width: sizes.popoverWidth,
     maxWidth: `calc(100vw - min(${sizes.sidebarWidth}, 86vw) - ${space.lg})`,
     display: { default: "flex", [when.smallScreen]: "none", [when.print]: "none" },
@@ -224,16 +209,7 @@ const styles = stylex.create({
     gap: space.md,
     paddingBlock: space.md,
     paddingInline: space.lg,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: theme.border,
-    borderRadius: radius.lg,
-    backgroundColor: theme.surfaceRaised,
-    boxShadow: theme.shadowRaised,
     transformOrigin: "top left",
-    animationName: cardIn,
-    animationDuration: duration.fast,
-    animationTimingFunction: "ease-out",
   },
   status: {
     display: "flex",
@@ -335,9 +311,6 @@ const styles = stylex.create({
     gridArea: "label",
     color: theme.textMuted,
     fontSize: "11px",
-    whiteSpace: "nowrap",
-    overflow: "hidden",
-    textOverflow: "ellipsis",
   },
   meter: {
     gridArea: "meter",

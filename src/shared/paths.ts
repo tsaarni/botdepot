@@ -29,7 +29,6 @@ export function sessionsDir(): string {
 
 export interface DiscoveredServer {
   config: ServerConfig;
-  file: string;
   configDir: string;
 }
 
@@ -43,5 +42,5 @@ export function discoverServerConfig(overrideDir?: string): DiscoveredServer {
   if (!existsSync(file)) {
     throw new Error(`No BotDepot server found: ${file} does not exist.\nStart the server first.`);
   }
-  return { config: JSON.parse(readFileSync(file, "utf8")) as ServerConfig, file, configDir: dir };
+  return { config: JSON.parse(readFileSync(file, "utf8")) as ServerConfig, configDir: dir };
 }

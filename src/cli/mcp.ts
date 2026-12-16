@@ -1,20 +1,19 @@
 /** Thin zero-dependency stdio-to-HTTP MCP bridge: relays JSON-RPC lines to `POST /api/mcp`. */
 import { createInterface } from "node:readline";
+import { readOption } from "../protocol/cli-option.ts";
 import { ServerClient } from "./client.ts";
 
 export async function runMcpBridge(argv: string[]): Promise<void> {
   let sessionId: string | undefined;
   let configDir: string | undefined;
 
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i];
-    if (arg === "--session" && argv[i + 1]) {
-      sessionId = argv[++i];
-    } else if (arg === "--config-dir" && argv[i + 1]) {
-      configDir = argv[++i];
-    } else {
-      throw new Error(`Unknown option: ${arg}`);
-    }
+  for (let i = 0; i < argv.length; ) {
+    const session = readOption(argv, i, "session");
+    const dir = readOption(argv, i, "config-dir");
+    if (!session && !dir) throw new Error(`Unknown option: ${argv[i]}`);
+    if (session) sessionId = session.value;
+    if (dir) configDir = dir.value;
+    i = (session ?? dir)?.next ?? i + 1;
   }
 
   const client = new ServerClient({ configDir, sessionId });

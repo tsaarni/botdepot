@@ -21,7 +21,7 @@ import {
   toolDisplayTitle,
   toolSubject,
   turnDurationMs,
-} from "../../../src/web/turns.ts";
+} from "../../../src/shared/turns.ts";
 
 describe("groupTimelineIntoTurns", () => {
   it("keeps a simple text reply unfolded with empty steps", () => {

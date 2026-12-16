@@ -76,29 +76,6 @@ export function findTrigger(text: string, caret: number): CompletionTrigger | nu
   return null;
 }
 
-/** Leading `@<handle>` mentions in `text` that match `linkedHandles`, in order without duplicates. */
-export function leadingMentionHandles(text: string, linkedHandles: Iterable<string>): string[] {
-  const known = linkedHandles instanceof Set ? linkedHandles : new Set(linkedHandles);
-  if (known.size === 0) return [];
-  const handles: string[] = [];
-  const seen = new Set<string>();
-  let pos = 0;
-  while (pos < text.length) {
-    while (pos < text.length && /\s/.test(text[pos])) pos++;
-    if (text[pos] !== "@") break;
-    const end = text.slice(pos).search(/\s/);
-    const tokenEnd = end < 0 ? text.length : pos + end;
-    const candidate = text.slice(pos + 1, tokenEnd);
-    if (!known.has(candidate)) break;
-    if (!seen.has(candidate)) {
-      seen.add(candidate);
-      handles.push(candidate);
-    }
-    pos = tokenEnd;
-  }
-  return handles;
-}
-
 /** A key that changes whenever the trigger's kind, command, position, or query changes. */
 export function triggerKey(trigger: CompletionTrigger | null): string | null {
   if (!trigger) return null;

@@ -37,7 +37,7 @@ When a change affects what connected agents write or submit, update the guide in
   - Animate menus and submenus with `duration.fast` (`120ms`) `ease-out` GPU fades (`opacity` + `scale(0.97 -> 1)`) from their trigger origin; never slide a submenu vertically between anchors.
 - **React:**
   - Use `useEffect` only to synchronize with external systems (WebSockets, `popstate`, timers, imperative DOM scrolling via `useLayoutEffect`). Never use `useEffect` for derived state, resetting state on prop changes (use `key`), or reacting to user events (run side effects like `localStorage` writes in event handlers).
-  - Keep pure view logic (e.g. `src/web/turns.ts`) separate from React components for unit testing.
+  - Keep pure view logic (e.g. `src/shared/turns.ts`) separate from React components for unit testing.
   - Isolate fast-changing local UI state (e.g. composer `draft`) in leaf components, memoize session action callbacks, and keep per-artifact updates in `artifactStore` (`useSyncExternalStore`) so redraws re-render only the matching diagram.
 
 ## Security boundaries
@@ -57,11 +57,11 @@ Each directory under `src/` targets one runtime: pure (no DOM, no Node), node, o
 |---|---|---|
 | `protocol/`, `document/`, `figure/` | pure | nothing |
 | `diagram/` | pure | `document`, `figure` |
-| `shared/blocks.ts`, `shared/ui-spots.ts`, `shared/team-frame.ts`, `shared/cli-command.ts` | pure | each other, `package.json` |
+| `shared/blocks.ts`, `shared/ui-spots.ts`, `shared/team-frame.ts`, `shared/cli-command.ts`, `shared/turns.ts` | pure | each other, `protocol`, `package.json` |
 | `shared/paths.ts` | node | `protocol` |
 | `cli/` | node (zero-dep) | `protocol`, `shared/paths.ts` |
 | `server/` | node | `protocol`, `shared`, `document`, `figure`, `diagram` |
-| `web/` | browser | `protocol`, `shared/blocks.ts`, `shared/ui-spots.ts`, `shared/team-frame.ts`, `shared/cli-command.ts`, `document`, `figure`, `diagram` |
+| `web/` | browser | `protocol`, `shared/blocks.ts`, `shared/ui-spots.ts`, `shared/team-frame.ts`, `shared/cli-command.ts`, `shared/turns.ts`, `document`, `figure`, `diagram` |
 
 File names and imports:
 - Lowercase with dashes; dots only for tool suffixes (`.stylex.ts`, `.test.ts`, `.d.ts`).

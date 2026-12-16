@@ -12,7 +12,7 @@ export interface GeneratedCertificate {
   fingerprint: string;
 }
 
-export interface CustomTlsPaths {
+interface CustomTlsPaths {
   cert?: string;
   key?: string;
 }

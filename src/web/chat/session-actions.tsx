@@ -18,14 +18,15 @@ export interface SessionActionHandlers {
   /** End a live session's agent and keep the session. */
   onTerminate: (id: string) => void;
   onDelete: (id: string) => void;
-  /** Shows a confirmation for Terminate and Delete; keys end with `:<session id>`. */
+  /** Shows a confirmation for Terminate and Delete, or a failed Continue; keys end with `:<session id>`. */
   onConfirm: (request: ConfirmRequest) => void;
 }
 
 /**
  * The actions for `session` in `budget` slots: Copy · Continue or Terminate · Delete, in that
  * order. Continue or Terminate stays visible first, then Copy, then Delete. A live session has no
- * Delete, and Continue is disabled with no matching launch agent.
+ * Delete, and Continue is disabled with no matching launch agent. A failed Continue shows its
+ * error in the confirmation pane, with Try again.
  */
 export function SessionActions({
   session: s,
@@ -80,10 +81,22 @@ export function SessionActions({
           menuLabel: s.awaitingAgent ? `Start ${agent.name}` : `Continue with ${agent.name}`,
           priority: 0,
           disabled: starting,
-          onRun: () => {
+          onRun: function launch(anchor) {
             setStarting(true);
             onContinue(s.id)
-              .catch(() => {})
+              .catch((err: unknown) => {
+                // The drawer may have closed while the agent started.
+                if (!anchor.isConnected) return;
+                onConfirm({
+                  key: `continue:${s.id}`,
+                  anchor,
+                  title: `Could not start ${agent.name}`,
+                  body: err instanceof Error ? err.message : String(err),
+                  confirmLabel: "Try again",
+                  confirmVariant: "primary",
+                  onConfirm: () => launch(anchor),
+                });
+              })
               .finally(() => setStarting(false));
           },
         }

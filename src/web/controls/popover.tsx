@@ -3,6 +3,7 @@
  * focus handling, outside-click / Escape / scroll handling, and BotDepot's canonical raised surface
  * and entrance animation.
  */
+
 import * as stylex from "@stylexjs/stylex";
 import {
   type KeyboardEvent as ReactKeyboardEvent,
@@ -13,8 +14,10 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { focusStep } from "../list-keys.ts";
 import { styled } from "../style/styled.ts";
-import { duration, layer, radius, space, theme } from "../style/theme.stylex.ts";
+import { space, theme } from "../style/theme.stylex.ts";
+import { looks } from "./looks.ts";
 
 /** Gap between the anchor and the pane, and between the pane and the window edge. */
 const GAP = 6;
@@ -134,18 +137,10 @@ export function Popover({
       onClose();
       return;
     }
-    const items = menuItems(ev.currentTarget);
-    const at = items.indexOf(document.activeElement as HTMLElement);
-    let next: number;
-    if (ev.key === "ArrowDown") next = (at + 1) % items.length;
-    else if (ev.key === "ArrowUp") next = (at - 1 + items.length) % items.length;
-    else if (ev.key === "Home") next = 0;
-    else if (ev.key === "End") next = items.length - 1;
-    else return;
+    if (!focusStep(ev.key, menuItems(ev.currentTarget))) return;
     ev.preventDefault();
     // React bubbles portal events through the owner's tree, where lists may handle arrows too.
     ev.stopPropagation();
-    items[next]?.focus();
   }
 
   const { above, ...offsets } = position;
@@ -158,8 +153,9 @@ export function Popover({
     onKeyDown: role === "menu" ? onMenuKeyDown : undefined,
     ...styled(
       className,
+      looks.raisedPane,
       styles.pane,
-      compact ? styles.compact : styles.standard,
+      !compact && styles.standard,
       width !== undefined && styles.width(width),
       styles.origin(`${above ? "bottom" : "top"} ${fromRight ? "right" : "left"}`),
       styles.offsets(px(offsets.top), px(offsets.bottom), px(offsets.left), px(offsets.right)),
@@ -169,39 +165,20 @@ export function Popover({
   return createPortal(<div {...paneProps}>{children}</div>, document.body);
 }
 
-const enter = stylex.keyframes({
-  from: { opacity: 0, transform: "scale(0.97)" },
-  to: { opacity: 1, transform: "scale(1)" },
-});
-
 const styles = stylex.create({
   pane: {
     position: "fixed",
-    zIndex: layer.popover,
     boxSizing: "border-box",
     minWidth: 204,
     maxWidth: `calc(100vw - ${EDGE * 2}px)`,
-    backgroundColor: theme.surfaceRaised,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: theme.border,
-    borderRadius: radius.lg,
-    boxShadow: theme.shadowRaised,
     color: theme.textBody,
     fontFamily: theme.sans,
     textAlign: "start",
     whiteSpace: "normal",
-    animationName: enter,
-    animationDuration: duration.fast,
-    animationTimingFunction: "ease-out",
   },
   standard: {
     paddingBlock: space.md,
     paddingInline: space.md,
-  },
-  compact: {
-    paddingBlock: space.xs,
-    paddingInline: space.xs,
   },
   width: (pxWidth: number) => ({
     width: `min(${pxWidth}px, calc(100vw - ${EDGE * 2}px))`,

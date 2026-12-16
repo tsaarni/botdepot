@@ -2,13 +2,8 @@
 import * as stylex from "@stylexjs/stylex";
 import { createContext, useContext } from "react";
 import type { PromptReference } from "../protocol/ws-ui.ts";
-import { flashElement } from "./diagram/element.tsx";
 import { theme } from "./style/theme.stylex.ts";
-import {
-  flashHtmlElement,
-  scrollContainerToBox,
-  scrollFigureHorizontally,
-} from "./timeline-jump.ts";
+import { flashHtmlElement, revealAndFlash, scrollContainerToBox } from "./timeline-jump.ts";
 
 export interface PromptReferenceContextValue {
   /** Whether the session is live and accepts new references. */
@@ -179,17 +174,7 @@ export function jumpToReferenceInTimeline(ref: Exclude<PromptReference, { kind: 
       else flashHtmlElement(settled);
       return;
     }
-    const view = scroller.getBoundingClientRect();
-    const box = settled.getBoundingClientRect();
-    if (box.bottom < view.top || box.top > view.bottom) {
-      scrollContainerToBox(scroller, box);
-    }
-    if (settled instanceof SVGElement) {
-      scrollFigureHorizontally(settled);
-      flashElement(settled);
-    } else if (settled instanceof HTMLElement) {
-      flashHtmlElement(settled);
-    }
+    revealAndFlash(scroller, settled);
   });
 }
 

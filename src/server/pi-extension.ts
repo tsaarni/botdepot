@@ -5,11 +5,6 @@
  */
 import { type AgentExtension, type AgentHooks, record } from "./agent-extension.ts";
 
-/** The `pi` object of a `_meta` field. */
-function piMeta(meta: unknown): Record<string, unknown> | undefined {
-  return record(record(meta)?.pi);
-}
-
 /** The `messageId` field on unstable ACP message/thought chunks. */
 function chunkMessageId(update: unknown): string | undefined {
   const id = record(update)?.messageId;
@@ -19,13 +14,11 @@ function chunkMessageId(update: unknown): string | undefined {
 export const piExtension: AgentExtension = {
   id: "pi",
   match(init) {
-    return piMeta(init.agentCapabilities?._meta) !== undefined;
+    return record(init.agentCapabilities?._meta, "pi") !== undefined;
   },
   open(init) {
     // §1 & §3: inclusive fork by assistant message id (`_meta.jetbrains.air.fork`, version 1).
-    const airFork = record(
-      record(record(record(init.agentCapabilities?._meta)?.jetbrains)?.air)?.fork,
-    );
+    const airFork = record(init.agentCapabilities?._meta, "jetbrains", "air", "fork");
     const forkByMessage = airFork?.version === 1;
     /** Latest streaming chunk `messageId` per ACP session, before `assistant_message` closes it. */
     const activeMessage = new Map<string, string>();
@@ -41,7 +34,7 @@ export const piExtension: AgentExtension = {
       textResourcesOnly: true,
       sessionUpdate(acpSessionId, update) {
         if (update.sessionUpdate === "session_info_update") {
-          const meta = piMeta(update._meta);
+          const meta = record(update._meta, "pi");
           if (meta?.event === "queue" && Array.isArray(meta.steering)) {
             return [{ type: "steer_queue", remaining: meta.steering.length }];
           }
@@ -54,7 +47,7 @@ export const piExtension: AgentExtension = {
         ) {
           const msgId = chunkMessageId(update);
           if (msgId) activeMessage.set(acpSessionId, msgId);
-          const meta = piMeta(update._meta);
+          const meta = record(update._meta, "pi");
           if (
             update.sessionUpdate === "agent_message_chunk" &&
             meta?.event === "assistant_message"

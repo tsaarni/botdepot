@@ -3,11 +3,13 @@ import path from "node:path";
 import type { CompiledDiagram } from "../diagram/drawing.ts";
 import type {
   ArtifactEntry,
+  NoticeSeverity,
   PromptAttachment,
   PromptReference,
   TimelineItem,
   ToolCallState,
 } from "../protocol/ws-ui.ts";
+import { groupTimelineIntoTurns } from "../shared/turns.ts";
 import { loadSessionRawFile } from "./files.ts";
 import { detectLanguage } from "./highlight.ts";
 import type { SessionFileProvider } from "./host-rpc.ts";
@@ -20,7 +22,7 @@ import { createZip, type ZipEntry } from "./zip.ts";
 
 const MAX_EXCERPT_BYTES = 256 * 1024;
 
-export interface SessionExportSource {
+interface SessionExportSource {
   id: string;
   title: string;
   agentName?: string;
@@ -33,7 +35,7 @@ export interface SessionExportSource {
   fileProvider?: SessionFileProvider | null;
 }
 
-export interface SessionExportOptions {
+interface SessionExportOptions {
   theme: PictureTheme;
   diagramFormat: PictureFormat;
   includeSteps: boolean;
@@ -46,21 +48,10 @@ export interface SessionExportOptions {
   now?: Date;
 }
 
-export interface SessionExportResult {
+interface SessionExportResult {
   filename: string;
   contentType: string;
   data: Buffer;
-}
-
-function isCompiledDiagram(value: unknown): value is CompiledDiagram {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "nodes" in value &&
-    Array.isArray((value as CompiledDiagram).nodes) &&
-    "ok" in value &&
-    (value as CompiledDiagram).ok === true
-  );
 }
 
 /** URL/filename-safe slug from a session title, falling back to `fallback`. */
@@ -77,6 +68,17 @@ function safeAssetName(raw: string): string {
   const base = path.basename(raw).replace(/[^a-zA-Z0-9._-]+/g, "-");
   return base.replace(/^-+/, "") || "file";
 }
+
+/** `text`, trimmed, as a Markdown blockquote. */
+function quote(text: string): string {
+  return text.trim().replace(/^/gm, "> ");
+}
+
+const NOTICE_ALERTS: Record<NoticeSeverity, string> = {
+  error: "CAUTION",
+  warning: "WARNING",
+  info: "NOTE",
+};
 
 /** Pick a backtick fence longer than any backtick run inside `code`. */
 function codeFence(code: string): string {
@@ -225,6 +227,7 @@ async function renderExcerpt(
     const fence = codeFence(body);
     return `${heading}\n\n${fence}${lang}\n${body}\n${fence}`;
   } catch {
+    // The file may be gone or its host offline; the export still names it.
     return heading;
   }
 }
@@ -261,6 +264,7 @@ async function rewriteMdxSegment(
       const relPath = assets.add(`file:${raw.resolvedPath}`, raw.fileName, raw.data);
       return `![${m[1]}](${relPath})`;
     } catch {
+      // Keep the original link when the image cannot be read.
       return m[0];
     }
   });
@@ -279,9 +283,13 @@ async function rewriteMdxSegment(
       const steps = inner ? extractSteps(inner) : [];
 
       let imageLine = `*Diagram: ${caption}*`;
-      if (entry && entry.kind === "diagram" && isCompiledDiagram(entry.compiled)) {
+      if (entry?.kind === "diagram" && entry.compiled) {
         try {
-          const pic = await renderDiagram(entry.compiled, options.theme, options.diagramFormat);
+          const pic = await renderDiagram(
+            entry.compiled as CompiledDiagram,
+            options.theme,
+            options.diagramFormat,
+          );
           const relPath = assets.add(
             `diagram:${ownerSessionId}:${id}`,
             `${id}.${pic.extension}`,
@@ -289,7 +297,7 @@ async function rewriteMdxSegment(
           );
           imageLine = `![${escapeAlt(caption)}](${relPath})`;
         } catch {
-          // Leave caption fallback if rendering fails.
+          // A diagram that fails to render exports as its caption.
         }
       }
 
@@ -377,12 +385,7 @@ function formatReferences(refs: PromptReference[] | undefined): string {
     } else if (ref.kind === "lines") {
       blocks.push(formatLinesReference(ref));
     } else {
-      const quoted = ref.text
-        .trim()
-        .split("\n")
-        .map((line) => `> ${line}`)
-        .join("\n");
-      blocks.push(quoted);
+      blocks.push(quote(ref.text));
     }
   }
   return blocks.join("\n\n");
@@ -424,12 +427,7 @@ function formatStepsBlock(steps: TimelineItem[]): string {
   const lines: string[] = [];
   for (const item of steps) {
     if (item.kind === "agent_thought" && item.text.trim()) {
-      const thought = item.text
-        .trim()
-        .split("\n")
-        .map((l) => `> ${l}`)
-        .join("\n");
-      lines.push(thought);
+      lines.push(quote(item.text));
     } else if (item.kind === "agent_message" && item.text.trim()) {
       lines.push(item.text.trim());
     } else if (item.kind === "tool_call") {
@@ -444,66 +442,6 @@ function formatStepsBlock(steps: TimelineItem[]): string {
   if (toolCount > 0) parts.push(toolCount === 1 ? "1 tool call" : `${toolCount} tool calls`);
   const summary = parts.length > 0 ? `Work steps (${parts.join(", ")})` : "Work steps";
   return `<details>\n<summary>${summary}</summary>\n\n${lines.join("\n\n")}\n\n</details>`;
-}
-
-interface ExportTurn {
-  userMessage?: Extract<TimelineItem, { kind: "user_message" }>;
-  /** Work the agent did on its own after a turn ended, without a prompt. */
-  background: boolean;
-  steps: TimelineItem[];
-  finalMessage?: Extract<TimelineItem, { kind: "agent_message" }>;
-  notices: Extract<TimelineItem, { kind: "notice" }>[];
-}
-
-/**
- * Group timeline items into turns matching the UI's fold semantics (final message after last tool
- * call). Agent items after a `turn_end` and before the next prompt form a background turn.
- */
-function groupForExport(items: TimelineItem[]): ExportTurn[] {
-  const raw: Array<{
-    userMessage?: Extract<TimelineItem, { kind: "user_message" }>;
-    background: boolean;
-    ended: boolean;
-    rest: TimelineItem[];
-  }> = [];
-
-  for (const item of items) {
-    const current = raw.at(-1);
-    if (item.kind === "user_message") {
-      raw.push({ userMessage: item, background: false, ended: false, rest: [] });
-    } else if (item.kind === "turn_end") {
-      if (current) current.ended = true;
-    } else if (!current || (current.ended && item.kind !== "notice")) {
-      raw.push({ background: Boolean(current), ended: false, rest: [item] });
-    } else {
-      current.rest.push(item);
-    }
-  }
-
-  return raw.map((r) => {
-    const notices: Extract<TimelineItem, { kind: "notice" }>[] = [];
-    const nonNotices: TimelineItem[] = [];
-    for (const item of r.rest) {
-      if (item.kind === "notice") notices.push(item);
-      else nonNotices.push(item);
-    }
-    let finalMessage: Extract<TimelineItem, { kind: "agent_message" }> | undefined;
-    let finalIndex = -1;
-    for (let i = nonNotices.length - 1; i >= 0; i--) {
-      const item = nonNotices[i];
-      if (item.kind === "agent_thought") continue;
-      if (item.kind === "agent_message") {
-        finalMessage = item;
-        finalIndex = i;
-      }
-      break;
-    }
-    const steps =
-      finalIndex >= 0
-        ? [...nonNotices.slice(0, finalIndex), ...nonNotices.slice(finalIndex + 1)]
-        : nonNotices;
-    return { userMessage: r.userMessage, background: r.background, steps, finalMessage, notices };
-  });
 }
 
 function formatDateStamp(date: Date): string {
@@ -535,8 +473,23 @@ export async function exportSessionMarkdown(
     ].join("\n"),
   );
 
-  const turns = groupForExport(source.items);
-  for (const turn of turns) {
+  /** A `## <speaker>` section for an agent message; undefined when it has no text. */
+  const messageSection = async (msg: Extract<TimelineItem, { kind: "agent_message" }>) => {
+    if (!msg.text.trim()) return undefined;
+    const ownerId = msg.from?.sessionId ?? source.id;
+    const speaker =
+      msg.from && msg.from.sessionId !== source.id
+        ? msg.from.agentName
+          ? `${msg.from.name} (${msg.from.agentName})`
+          : msg.from.name
+        : msg.from?.to
+          ? `${agentLabel} to ${msg.from.to}`
+          : agentLabel;
+    const body = await rewriteMdx(msg.text, ownerId, source, assets, options);
+    return body ? `## ${speaker}\n\n${body}` : undefined;
+  };
+
+  for (const turn of groupTimelineIntoTurns(source.items, false, source.id)) {
     if (turn.userMessage) {
       const u = turn.userMessage;
       const heading = u.fromSession ? `## User (via ${u.fromSession.name})` : "## User";
@@ -549,38 +502,26 @@ export async function exportSessionMarkdown(
       sections.push(parts.join("\n\n"));
     }
     if (turn.background) sections.push("## Background activity");
+    const wake = turn.incoming && (await messageSection(turn.incoming));
+    if (wake) sections.push(wake);
 
-    if (options.includeSteps && turn.steps.length > 0) {
-      const stepsBlock = formatStepsBlock(turn.steps);
+    // Messages to other sessions and the final reply show as sections, so the steps leave them out.
+    const replies = [...turn.sent, turn.finalMessage];
+    const steps = turn.steps.filter((item) => !(replies as TimelineItem[]).includes(item));
+    if (options.includeSteps && steps.length > 0) {
+      const stepsBlock = formatStepsBlock(steps);
       if (stepsBlock) sections.push(stepsBlock);
     }
 
-    if (turn.finalMessage?.text.trim()) {
-      const msg = turn.finalMessage;
-      const ownerId = msg.from?.sessionId ?? source.id;
-      const speaker =
-        msg.from && msg.from.sessionId !== source.id
-          ? msg.from.agentName
-            ? `${msg.from.name} (${msg.from.agentName})`
-            : msg.from.name
-          : agentLabel;
-      const body = await rewriteMdx(msg.text, ownerId, source, assets, options);
-      if (body) sections.push(`## ${speaker}\n\n${body}`);
+    for (const msg of replies) {
+      const section = msg && (await messageSection(msg));
+      if (section) sections.push(section);
     }
 
-    for (const notice of turn.notices) {
-      const kind =
-        notice.severity === "error"
-          ? "CAUTION"
-          : notice.severity === "warning"
-            ? "WARNING"
-            : "NOTE";
-      const quoted = notice.message
-        .trim()
-        .split("\n")
-        .map((l) => `> ${l}`)
-        .join("\n");
-      sections.push(`> [!${kind}]\n${quoted}`);
+    for (const notice of [...turn.steps, ...turn.notices]) {
+      if (notice.kind === "notice") {
+        sections.push(`> [!${NOTICE_ALERTS[notice.severity]}]\n${quote(notice.message)}`);
+      }
     }
   }
 

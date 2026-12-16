@@ -1,4 +1,5 @@
 /** Pure key handling for the request card in the Dock: which key answers, moves, or is left alone. */
+import { isModKey } from "./mod-key.ts";
 
 export interface RequestKeyEvent {
   key: string;
@@ -46,8 +47,7 @@ export function requestKeyAction(
   if (event.defaultPrevented || event.isComposing || focus === "outside" || focus === "overlay") {
     return null;
   }
-  const mod = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
-  if (event.key === "Enter" && mod && !event.altKey && !event.shiftKey) {
+  if (event.key === "Enter" && isModKey(event, isMac) && !event.altKey && !event.shiftKey) {
     return kind === "form" ? { type: "submit" } : null;
   }
   if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return null;

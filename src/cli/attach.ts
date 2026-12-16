@@ -4,32 +4,32 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { readOption } from "../protocol/cli-option.ts";
 import {
   type ConnectionTarget,
   connectionFromServerConfig,
   isUnencryptedRemote,
   parseConnection,
 } from "../protocol/connect.ts";
-import type {
-  AgentStreamFrame,
-  AttachedResponse,
-  AttachRequest,
-  ClientOs,
-  ReadyNotification,
-  ResumedResponse,
-  ResumeRequest,
+import {
+  type AttachedResponse,
+  type AttachRequest,
+  type ClientOs,
+  HEARTBEAT_INTERVAL_MS,
+  type ReadyNotification,
+  type ResumedResponse,
+  type ResumeRequest,
+  SeqChannel,
 } from "../protocol/ws-agent.ts";
 import type { HostRpcRequest } from "../protocol/ws-host.ts";
 import { encodeHostRpcResponse, handleHostRpc } from "../shared/host-fs.ts";
 import { discoverServerConfig, stateDir } from "../shared/paths.ts";
-import { type CliSocket, openPlainWebSocket, PinnedWebSocket } from "./tls-client.ts";
+import { CliWebSocket } from "./tls-client.ts";
 
-const MAX_BUFFER_FRAMES = 1024;
-const HEARTBEAT_INTERVAL_MS = 15_000;
 const INITIAL_RECONNECT_MS = 500;
 const MAX_RECONNECT_MS = 10_000;
 
-export interface AttachArgs {
+interface AttachArgs {
   configDir?: string;
   connect?: string;
   auth?: string;
@@ -40,7 +40,7 @@ export interface AttachArgs {
   args: string[];
 }
 
-export type ResolvedAttachTarget =
+type ResolvedAttachTarget =
   | { kind: "remote"; target: ConnectionTarget }
   /** Found through `server.json`; `configDir` is passed on to the agent. */
   | { kind: "local"; target: ConnectionTarget; configDir: string };
@@ -69,7 +69,7 @@ function readTrimmedFile(filePath: string): string | null {
  * Return a stable unique host ID on Linux (`/etc/machine-id`) and macOS (`IOPlatformUUID`).
  * Falls back to a persisted UUID in the local state directory if OS hardware/machine IDs are unavailable.
  */
-export function getUniqueHostId(clientOs: ClientOs = detectClientOs()): string {
+function getUniqueHostId(clientOs: ClientOs = detectClientOs()): string {
   if (clientOs === "linux") {
     const machineId =
       readTrimmedFile("/etc/machine-id") ?? readTrimmedFile("/var/lib/dbus/machine-id");
@@ -131,68 +131,23 @@ export function resolveAttachTarget(opts: {
 }
 
 export function parseAttachArgs(argv: string[]): AttachArgs {
-  let configDir: string | undefined;
-  let connect: string | undefined;
-  let auth: string | undefined;
-  let title: string | undefined;
+  const values: Partial<Record<"config-dir" | "connect" | "auth" | "title", string>> = {};
   let continueSession: { sessionId?: string } | undefined;
   let i = 0;
 
-  while (i < argv.length) {
+  options: while (i < argv.length) {
     const arg = argv[i];
     if (arg === "--") {
       i += 1;
       break;
     }
-    if (arg === "--config-dir") {
-      const value = argv[i + 1];
-      if (!value) throw new Error("Missing value for --config-dir");
-      configDir = value;
-      i += 2;
-      continue;
-    }
-    if (arg.startsWith("--config-dir=")) {
-      configDir = arg.slice("--config-dir=".length);
-      i += 1;
-      continue;
-    }
-    if (arg === "--connect") {
-      const value = argv[i + 1];
-      if (!value) throw new Error("Missing value for --connect");
-      connect = value;
-      i += 2;
-      continue;
-    }
-    if (arg.startsWith("--connect=")) {
-      connect = arg.slice("--connect=".length);
-      i += 1;
-      continue;
-    }
-    if (arg === "--auth") {
-      const value = argv[i + 1];
-      if (!value) throw new Error("Missing value for --auth");
-      auth = value;
-      i += 2;
-      continue;
-    }
-    if (arg.startsWith("--auth=")) {
-      auth = arg.slice("--auth=".length);
-      i += 1;
-      continue;
-    }
-    if (arg === "--title") {
-      const value = argv[i + 1]?.trim();
-      if (!value) throw new Error("Missing value for --title");
-      title = value;
-      i += 2;
-      continue;
-    }
-    if (arg.startsWith("--title=")) {
-      const value = arg.slice("--title=".length).trim();
-      if (!value) throw new Error("Missing value for --title");
-      title = value;
-      i += 1;
-      continue;
+    for (const name of ["config-dir", "connect", "auth", "title"] as const) {
+      const option = readOption(argv, i, name);
+      if (option) {
+        values[name] = option.value;
+        i = option.next;
+        continue options;
+      }
     }
     if (arg === "--continue") {
       const value = argv[i + 1];
@@ -201,11 +156,10 @@ export function parseAttachArgs(argv: string[]): AttachArgs {
       i += hasId ? 2 : 1;
       continue;
     }
-    if (arg.startsWith("--continue=")) {
-      const value = arg.slice("--continue=".length).trim();
-      if (!value) throw new Error("Missing value for --continue=");
-      continueSession = { sessionId: value };
-      i += 1;
+    const continued = readOption(argv, i, "continue");
+    if (continued) {
+      continueSession = { sessionId: continued.value.trim() };
+      i = continued.next;
       continue;
     }
     if (arg.startsWith("-")) {
@@ -228,10 +182,10 @@ export function parseAttachArgs(argv: string[]): AttachArgs {
   }
 
   return {
-    configDir,
-    connect,
-    auth,
-    title,
+    configDir: values["config-dir"],
+    connect: values.connect,
+    auth: values.auth,
+    title: values.title?.trim(),
     ...(continueSession ? { continue: continueSession } : {}),
     command: rest[0],
     args: rest.slice(1),
@@ -242,15 +196,13 @@ function openTargetSocket(
   resolved: ResolvedAttachTarget,
   pathname: string,
   extraHeaders: Record<string, string> = {},
-): CliSocket {
+): CliWebSocket {
   const { target } = resolved;
   const headers = { authorization: `Bearer ${target.token}`, ...extraHeaders };
-  return target.secure
-    ? new PinnedWebSocket(target, pathname, headers)
-    : openPlainWebSocket(`${target.url.replace(/^http/, "ws")}${pathname}`, headers);
+  return new CliWebSocket(target, pathname, headers);
 }
 
-function waitForOpen(ws: CliSocket, displayUrl: string): Promise<void> {
+function waitForOpen(ws: CliWebSocket, displayUrl: string): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     let settled = false;
     ws.onOpen(() => {
@@ -271,7 +223,7 @@ function waitForOpen(ws: CliSocket, displayUrl: string): Promise<void> {
   });
 }
 
-function waitForFirstMessage<T>(ws: CliSocket): Promise<T> {
+function waitForFirstMessage<T>(ws: CliWebSocket): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     let settled = false;
     ws.onMessage((raw) => {
@@ -369,19 +321,9 @@ export async function runAttach(argv: string[]): Promise<void> {
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   let pongPending = false;
-  let hostWs: CliSocket | null = openHostChannel(resolved, attached.sessionId, cwd);
+  let hostWs: CliWebSocket | null = openHostChannel(resolved, attached.sessionId, cwd);
 
-  const outBuffer: Array<{ seq: number; data: string }> = [];
-  let nextSendSeq = 1;
-  let lastReceivedSeq = 0;
-
-  const pruneAcked = (seq: number) => {
-    let keepFrom = 0;
-    while (keepFrom < outBuffer.length && outBuffer[keepFrom].seq <= seq) {
-      keepFrom += 1;
-    }
-    if (keepFrom > 0) outBuffer.splice(0, keepFrom);
-  };
+  const stream = new SeqChannel();
 
   const stopHeartbeat = () => {
     if (heartbeatTimer) {
@@ -391,9 +333,8 @@ export async function runAttach(argv: string[]): Promise<void> {
     pongPending = false;
   };
 
-  const startHeartbeat = (ws: CliSocket) => {
+  const startHeartbeat = (ws: CliWebSocket) => {
     stopHeartbeat();
-    if (!ws.ping) return;
     heartbeatTimer = setInterval(() => {
       if (agentWs !== ws || !ws.isOpen) {
         stopHeartbeat();
@@ -404,7 +345,7 @@ export async function runAttach(argv: string[]): Promise<void> {
         return;
       }
       pongPending = true;
-      ws.ping?.();
+      ws.ping();
     }, HEARTBEAT_INTERVAL_MS);
     heartbeatTimer.unref?.();
   };
@@ -420,37 +361,17 @@ export async function runAttach(argv: string[]): Promise<void> {
     hostWs = null;
   };
 
-  const wireAgentSocket = (ws: CliSocket) => {
+  const wireAgentSocket = (ws: CliWebSocket) => {
     ws.onPong(() => {
       pongPending = false;
     });
 
     ws.onMessage((raw) => {
       pongPending = false;
-      let frame: AgentStreamFrame;
-      try {
-        frame = JSON.parse(String(raw)) as AgentStreamFrame;
-      } catch {
-        return;
-      }
-      if (frame.type === "ack" && typeof frame.seq === "number") {
-        pruneAcked(frame.seq);
-        return;
-      }
-      if (
-        frame.type === "data" &&
-        typeof frame.seq === "number" &&
-        typeof frame.data === "string"
-      ) {
-        if (frame.seq <= lastReceivedSeq) return;
-        lastReceivedSeq = frame.seq;
-        if (agentWs === ws && ws.isOpen) {
-          ws.send(JSON.stringify({ type: "ack", seq: lastReceivedSeq } satisfies AgentStreamFrame));
-        }
-        if (!child.stdin.destroyed) {
-          child.stdin.write(frame.data);
-        }
-      }
+      const received = stream.receive(String(raw));
+      if (!received) return;
+      if (agentWs === ws && ws.isOpen) ws.send(received.ack);
+      if (!child.stdin.destroyed) child.stdin.write(received.data);
     });
 
     ws.onClose((code) => {
@@ -504,7 +425,7 @@ export async function runAttach(argv: string[]): Promise<void> {
       const req: ResumeRequest = {
         type: "resume",
         sessionId: attached.sessionId,
-        lastReceivedSeq,
+        lastReceivedSeq: stream.lastReceived,
       };
       nextWs.send(JSON.stringify(req));
       const resumed = await resumedPromise;
@@ -513,17 +434,8 @@ export async function runAttach(argv: string[]): Promise<void> {
       agentWs = nextWs;
       wireAgentSocket(nextWs);
 
-      pruneAcked(resumed.lastReceivedSeq);
-      for (const entry of outBuffer) {
-        if (nextWs.isOpen) {
-          nextWs.send(
-            JSON.stringify({
-              type: "data",
-              seq: entry.seq,
-              data: entry.data,
-            } satisfies AgentStreamFrame),
-          );
-        }
+      for (const frame of stream.replay(resumed.lastReceivedSeq)) {
+        if (nextWs.isOpen) nextWs.send(frame);
       }
 
       hostWs?.close(1000);
@@ -552,15 +464,8 @@ export async function runAttach(argv: string[]): Promise<void> {
   });
 
   child.stdout.on("data", (chunk: Buffer) => {
-    const seq = nextSendSeq++;
-    const data = chunk.toString("utf8");
-    outBuffer.push({ seq, data });
-    if (outBuffer.length > MAX_BUFFER_FRAMES) {
-      outBuffer.splice(0, outBuffer.length - MAX_BUFFER_FRAMES);
-    }
-    if (agentWs.isOpen) {
-      agentWs.send(JSON.stringify({ type: "data", seq, data } satisfies AgentStreamFrame));
-    }
+    const frame = stream.push(chunk.toString("utf8"));
+    if (agentWs.isOpen) agentWs.send(frame);
   });
 
   const shutdown = (signal: NodeJS.Signals) => {
@@ -589,7 +494,7 @@ function openHostChannel(
   resolved: ResolvedAttachTarget,
   sessionId: string,
   cwd: string,
-): CliSocket {
+): CliWebSocket {
   const hostWs = openTargetSocket(resolved, "/ws/host", {
     "x-botdepot-session": sessionId,
   });

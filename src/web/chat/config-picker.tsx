@@ -1,82 +1,79 @@
 /**
- * Composer picker for the model and the settings that configure it (effort, speed, thinking): a
- * searchable one-line model list with the settings below it and one description footer.
+ * Composer picker for the model or the mode: a searchable one-line list, the settings that
+ * configure the model below it (effort, speed, thinking), and one description footer.
  */
 import * as stylex from "@stylexjs/stylex";
-import { memo, useCallback, useRef, useState } from "react";
+import { memo, useState } from "react";
 import type { ConfigOption } from "../../protocol/ws-ui.ts";
 import { currentChoiceName, describeSettings } from "../config-placement.ts";
+import { PickerPopover, usePicker } from "../controls/picker-popover.tsx";
 import { styled } from "../style/styled.ts";
 import { space, theme } from "../style/theme.stylex.ts";
-import { usePopoverDismiss } from "../use-popover-dismiss.ts";
 import { DescriptionFooter } from "./description-footer.tsx";
 import { OptionList } from "./option-list.tsx";
-import { PickerPopover } from "./picker-popover.tsx";
 import { PickerTrigger } from "./picker-trigger.tsx";
 import { SettingRow } from "./setting-row.tsx";
 
-export interface ModelPickerProps {
-  model: ConfigOption;
+export interface ConfigPickerProps {
+  kind: "model" | "mode";
+  uiSpot: "model-picker" | "mode-picker";
+  option: ConfigOption;
   /** Options that configure the model, shown below the list (`placeConfigOptions`). */
-  settings: ConfigOption[];
+  settings?: ConfigOption[];
   /** Saved default values for the active agent, by config option id. */
   configDefaults?: Record<string, string>;
   onSetConfig: (configId: string, value: string) => void;
   onSetDefault?: (configId: string, value: string | null) => void;
 }
 
-export const ModelPicker = memo(function ModelPicker({
-  model,
-  settings,
+export const ConfigPicker = memo(function ConfigPicker({
+  kind,
+  uiSpot,
+  option,
+  settings = [],
   configDefaults,
   onSetConfig,
   onSetDefault,
-}: ModelPickerProps) {
-  const [open, setOpen] = useState(false);
+}: ConfigPickerProps) {
   const [hint, setHint] = useState<string | undefined>();
-  const rootRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const { open, close, toggle, rootRef, triggerRef } = usePicker(() => setHint(undefined));
 
-  const close = useCallback((returnFocus: boolean) => {
-    setOpen(false);
-    setHint(undefined);
-    if (returnFocus) triggerRef.current?.focus();
-  }, []);
-  usePopoverDismiss(open, rootRef, close);
-
-  const label = currentChoiceName(model);
+  const label = currentChoiceName(option);
   const detail = settings.map(currentChoiceName).join(" · ");
   const ariaLabel = settings.length
-    ? `${model.name}: ${label}, ${describeSettings(settings)}`
-    : `${model.name}: ${label}`;
-  const hasDescriptions = [model, ...settings].some((o) => o.options.some((c) => c.description));
-  const currentDescription = model.options.find((c) => c.value === model.currentValue)?.description;
+    ? `${option.name}: ${label}, ${describeSettings(settings)}`
+    : `${option.name}: ${label}`;
+  const hasDescriptions = [option, ...settings].some((o) => o.options.some((c) => c.description));
+  const currentDescription = option.options.find(
+    (c) => c.value === option.currentValue,
+  )?.description;
 
-  function pickModel(value: string) {
-    onSetConfig(model.id, value);
+  function pick(value: string) {
+    onSetConfig(option.id, value);
     // With settings below the list, stay open so effort can follow the model.
     if (settings.length === 0) close(true);
   }
 
   return (
-    <div ref={rootRef} data-ui-spot="model-picker" {...styled("model-picker", styles.root)}>
+    <div ref={rootRef} data-ui-spot={uiSpot} {...styled(`${kind}-picker`, styles.root)}>
       <PickerTrigger
-        name="model-trigger"
-        icon="model"
+        name={`${kind}-trigger`}
+        icon={kind}
         label={label}
         detail={detail}
         ariaLabel={ariaLabel}
         open={open}
+        iconOnlyWhenSmall={kind === "mode"}
         buttonRef={triggerRef}
-        onClick={() => (open ? close(false) : setOpen(true))}
+        onClick={toggle}
       />
       {open && (
-        <PickerPopover name="model-menu" label={model.name} placement="above-start">
+        <PickerPopover name={`${kind}-menu`} label={option.name} placement="above-start">
           <OptionList
-            option={model}
-            defaultValue={configDefaults?.[model.id]}
-            onPick={pickModel}
-            onToggleDefault={onSetDefault ? (v) => onSetDefault(model.id, v) : undefined}
+            option={option}
+            defaultValue={configDefaults?.[option.id]}
+            onPick={pick}
+            onToggleDefault={onSetDefault ? (v) => onSetDefault(option.id, v) : undefined}
             onDescribe={setHint}
           />
           {settings.length > 0 && (

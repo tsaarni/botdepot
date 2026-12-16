@@ -1,7 +1,9 @@
 /** `Segmented`, a one-line choice between a few named values, labelled by the row that holds it. */
+
 import * as stylex from "@stylexjs/stylex";
 import { type KeyboardEvent, useRef } from "react";
 import type { ConfigOptionChoice } from "../../protocol/ws-ui.ts";
+import { stepIndex } from "../list-keys.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {
@@ -20,28 +22,25 @@ export interface SegmentedProps {
   onPick: (value: string) => void;
   /** The id of the element that names the setting. */
   labelledBy?: string;
+  /** The setting's name, when no element names it. */
+  label?: string;
   describedBy?: string;
 }
 
-export function Segmented({ value, choices, onPick, labelledBy, describedBy }: SegmentedProps) {
+export function Segmented({
+  value,
+  choices,
+  onPick,
+  labelledBy,
+  label,
+  describedBy,
+}: SegmentedProps) {
   const groupRef = useRef<HTMLDivElement>(null);
   const selectedIndex = choices.findIndex((c) => c.value === value);
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
-    if (choices.length === 0) return;
-    const current = Math.max(selectedIndex, 0);
-    let nextIndex: number;
-    if (e.key === "ArrowRight" || e.key === "ArrowDown") {
-      nextIndex = (current + 1) % choices.length;
-    } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
-      nextIndex = (current - 1 + choices.length) % choices.length;
-    } else if (e.key === "Home") {
-      nextIndex = 0;
-    } else if (e.key === "End") {
-      nextIndex = choices.length - 1;
-    } else {
-      return;
-    }
+    const nextIndex = stepIndex(e.key, Math.max(selectedIndex, 0), choices.length, "both");
+    if (nextIndex === undefined) return;
     e.preventDefault();
     const next = choices[nextIndex];
     onPick(next.value);
@@ -54,6 +53,7 @@ export function Segmented({ value, choices, onPick, labelledBy, describedBy }: S
       ref={groupRef}
       role="radiogroup"
       aria-labelledby={labelledBy}
+      aria-label={label}
       aria-describedby={describedBy}
       onKeyDown={onKeyDown}
       {...styled("segmented", styles.track)}

@@ -1,8 +1,5 @@
 /** Unit tests for ACP prompt block encoding and attachment disk persistence. */
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { describe, it } from "node:test";
 import { buildPromptBlocks } from "../../../src/server/agent-adapter.ts";
 import {
@@ -12,6 +9,7 @@ import {
   readAttachment,
   writeAttachment,
 } from "../../../src/server/store.ts";
+import { withTempEnvDir } from "./temp-env.ts";
 
 describe("buildPromptBlocks", () => {
   it("encodes text, image, text resource, and pdf blob resource blocks", () => {
@@ -60,11 +58,8 @@ describe("buildPromptBlocks", () => {
 });
 
 describe("attachment storage", () => {
-  it("validates extensions and round-trips writes, reads, and copies", () => {
-    const tmp = mkdtempSync(path.join(os.tmpdir(), "botdepot-att-"));
-    const prevState = process.env.XDG_STATE_HOME;
-    process.env.XDG_STATE_HOME = tmp;
-    try {
+  it("validates extensions and round-trips writes, reads, and copies", () =>
+    withTempEnvDir("XDG_STATE_HOME", () => {
       assert.equal(attachmentExtension("image/png"), "png");
       assert.equal(attachmentExtension("text/markdown"), "md");
       assert.equal(attachmentExtension("application/pdf"), "pdf");
@@ -81,10 +76,5 @@ describe("attachment storage", () => {
       copyAttachment("sess-1", "sess-2", "1111-2222.png");
       assert.deepEqual(readAttachment("sess-2", "1111-2222.png"), bytes);
       assert.equal(readAttachment("sess-1", "missing.png"), null);
-    } finally {
-      if (prevState === undefined) delete process.env.XDG_STATE_HOME;
-      else process.env.XDG_STATE_HOME = prevState;
-      rmSync(tmp, { recursive: true, force: true });
-    }
-  });
+    }));
 });

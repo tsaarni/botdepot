@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { TimelineItem } from "../../../src/protocol/ws-ui.ts";
+import { groupTimelineIntoTurns } from "../../../src/shared/turns.ts";
 import {
   adjacentStop,
   RAIL_GAP_PX,
@@ -10,7 +11,6 @@ import {
   railStops,
   stopIndexAt,
 } from "../../../src/web/rail-stops.ts";
-import { groupTimelineIntoTurns } from "../../../src/web/turns.ts";
 
 function tool(id: string, kind: string, status: string, diff = false): TimelineItem {
   return {

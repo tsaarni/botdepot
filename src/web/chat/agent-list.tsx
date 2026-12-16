@@ -2,6 +2,7 @@
  * `AgentList`, the settings page's agents: one compact row each, in start-page order. A row's grip
  * reorders it by dragging or with ↑/↓, and Edit opens its fields under it, one agent at a time.
  */
+
 import * as stylex from "@stylexjs/stylex";
 import {
   type KeyboardEvent,
@@ -16,6 +17,7 @@ import type { BuiltinAgentInfo } from "../../protocol/rest-api.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { IconAction } from "../controls/icon-action.tsx";
+import { looks } from "../controls/looks.ts";
 import { TextInput } from "../controls/text-input.tsx";
 import { type AgentDraft, joinArgs, joinEnv } from "../settings-draft.ts";
 import { focus } from "../style/focus.ts";
@@ -152,7 +154,7 @@ export function AgentList({
                       <span {...stylex.props(styles.title)}>{title}</span>
                       {builtin && <span {...stylex.props(styles.badge)}>built in</span>}
                     </span>
-                    <span {...stylex.props(styles.command)}>
+                    <span {...stylex.props(looks.truncate, styles.command)}>
                       {commandLine(agent, builtin) || "No command"}
                     </span>
                   </div>
@@ -239,7 +241,7 @@ function AgentEditor({ agent, builtin, title, onChange, onClose }: AgentEditorPr
       }}
       {...styled("agent-editor", styles.editor)}
     >
-      <legend {...stylex.props(styles.srOnly)}>{title}</legend>
+      <legend {...stylex.props(looks.srOnly)}>{title}</legend>
       <div {...stylex.props(styles.pair)}>
         <LabeledInput
           label="Id"
@@ -380,9 +382,6 @@ const styles = stylex.create({
     lineHeight: lineHeight.snug,
   },
   command: {
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
     color: theme.textMuted,
     fontFamily: theme.mono,
     fontSize: fontSize.xs,
@@ -415,14 +414,6 @@ const styles = stylex.create({
     color: theme.textMuted,
     fontSize: fontSize.xs,
     fontWeight: fontWeight.medium,
-  },
-  srOnly: {
-    position: "absolute",
-    width: 1,
-    height: 1,
-    overflow: "hidden",
-    clipPath: "inset(50%)",
-    whiteSpace: "nowrap",
   },
   empty: {
     margin: 0,

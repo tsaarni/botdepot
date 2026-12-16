@@ -4,47 +4,32 @@
  * what each side is told. Real `Session`s and `Guests` with the server's wiring; fake agents.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import os from "node:os";
-import path from "node:path";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { SessionStatus } from "../../../src/protocol/ws-ui.ts";
-import type { AgentAdapter } from "../../../src/server/agent-adapter.ts";
 import { sessionGuestCallbacks } from "../../../src/server/guest-callbacks.ts";
 import { Guests } from "../../../src/server/guests.ts";
 import { Session } from "../../../src/server/session.ts";
 import { replaySessionLog, sessionLogPath } from "../../../src/server/store.ts";
+import { countingAdapter } from "./counting-adapter.ts";
+import { withTempEnvDir } from "./temp-env.ts";
 
 const HOST = "a0000001";
 const GUEST = "b0000002";
 
 /** A fake agent that records the prompts it receives. */
 function fakeAgent(agentName: string) {
-  const prompts: string[] = [];
-  const adapter: AgentAdapter = {
-    agentName,
-    agentId: agentName,
-    features: {
-      canSteer: false,
-      canRestore: true,
-      canFork: false,
-      canCompact: false,
-      acceptedAttachmentTypes: [],
+  const { adapter, calls } = countingAdapter();
+  return {
+    adapter: {
+      ...adapter,
+      agentName,
+      agentId: agentName,
+      acpSessionId: `acp-${agentName}`,
+      features: { ...adapter.features, canRestore: true, canFork: false },
     },
-    initialConfigOptions: [],
-    acpSessionId: `acp-${agentName}`,
-    sendPrompt: async (text) => {
-      prompts.push(text);
-    },
-    steer: async () => "delivered",
-    newSession: async () => [],
-    forkAt: async () => [],
-    compact: async () => {},
-    cancel: async () => {},
-    setConfigOption: async () => {},
-    close: () => {},
+    prompts: calls.prompts,
   };
-  return { adapter, prompts };
 }
 
 /** What a session's agent and the server do to it; reached the way the adapter's callbacks are. */
@@ -308,17 +293,8 @@ const scenarios: Record<string, Scenario> = {
 };
 
 /** Run `body` with session logs in a temporary state directory. */
-async function withStateDir(body: () => Promise<void>) {
-  const prev = process.env.BOTDEPOT_STATE_DIR;
-  const dir = mkdtempSync(path.join(os.tmpdir(), "botdepot-team-test-"));
-  process.env.BOTDEPOT_STATE_DIR = dir;
-  try {
-    await body();
-  } finally {
-    if (prev === undefined) delete process.env.BOTDEPOT_STATE_DIR;
-    else process.env.BOTDEPOT_STATE_DIR = prev;
-    rmSync(dir, { recursive: true, force: true });
-  }
+function withStateDir(body: () => Promise<void>) {
+  return withTempEnvDir("BOTDEPOT_STATE_DIR", body);
 }
 
 async function teamAfter(steps: Step[]) {

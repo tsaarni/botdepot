@@ -12,7 +12,7 @@ import type { ToolChannel } from "./config.ts";
  * Directory of `<name>.md` prompt files beside this module: `src/server/prompts/` from source,
  * `dist/prompts/` from the bundled `dist/server.js` (copied by `vite.server.config.ts`).
  */
-export const PROMPTS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "prompts");
+const PROMPTS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "prompts");
 
 /** Reads every prompt file once, keyed by file name without `.md`. */
 function loadPrompts(dir: string): Map<string, string> {

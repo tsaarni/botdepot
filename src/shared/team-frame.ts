@@ -1,6 +1,7 @@
 /**
- * Team chat frames: the `botdepot-team-*` XML elements BotDepot writes into agent prompts, and the
- * escaping that keeps agent-written text from forming them. See `docs/team-chat-protocol.md`.
+ * Team chat frames: the `botdepot-team-*` XML elements BotDepot writes into agent prompts, the
+ * escaping that keeps agent-written text from forming them, and the leading `@name` mentions that
+ * route a prompt to linked sessions. See `docs/team-chat-protocol.md`.
  */
 
 const OPCODES = ["hello", "join", "part", "msg", "reply"];
@@ -38,4 +39,32 @@ export function formatPost(post: TeamPost): string {
 /** The `botdepot-team-part` frame for `@name` (given without `@`). */
 export function formatMemberPart(name: string): string {
   return `<botdepot-team-part member="@${name}"/>`;
+}
+
+/**
+ * Parse leading `@name` mentions that match `linkedNames` from the start of `text`.
+ * Stops at the first token that is not a linked guest mention.
+ */
+export function parseLeadingMentions(
+  text: string,
+  linkedNames: Iterable<string>,
+): { names: string[]; rest: string } {
+  const known = linkedNames instanceof Set ? linkedNames : new Set(linkedNames);
+  if (known.size === 0) return { names: [], rest: text };
+
+  const names: string[] = [];
+  let pos = 0;
+  while (pos < text.length) {
+    while (pos < text.length && /\s/.test(text[pos])) pos++;
+    if (text[pos] !== "@") break;
+    const end = text.slice(pos).search(/\s/);
+    const tokenEnd = end < 0 ? text.length : pos + end;
+    const candidate = text.slice(pos + 1, tokenEnd);
+    if (!known.has(candidate)) break;
+    if (!names.includes(candidate)) names.push(candidate);
+    pos = tokenEnd;
+  }
+
+  if (names.length === 0) return { names: [], rest: text };
+  return { names, rest: text.slice(pos).replace(/^\s+/, "") };
 }

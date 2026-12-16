@@ -1,9 +1,11 @@
 /** Multi-kind file renderer: source, Markdown, table, patch, and HTML preview, image, PDF, media, directory, and binary. */
+
 import * as stylex from "@stylexjs/stylex";
 import { memo } from "react";
 import type { FileViewResponse, HighlightedLine } from "../../protocol/rest-api.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
+import { looks } from "../controls/looks.ts";
 import type { FileTarget } from "../file-links.ts";
 import { FileMarkdownBlocks } from "../mdx-renderer.tsx";
 import { focus } from "../style/focus.ts";
@@ -117,7 +119,7 @@ export const FileView = memo(function FileView({
                 {...stylex.props(styles.dirRow, focus.ring)}
               >
                 <AppIcon name={entry.isDirectory ? "folder" : "file"} size={14} />
-                <span {...stylex.props(styles.dirName)}>
+                <span {...stylex.props(looks.truncate)}>
                   {entry.name}
                   {entry.isDirectory ? "/" : ""}
                 </span>
@@ -213,11 +215,6 @@ const styles = stylex.create({
     lineHeight: lineHeight.snug,
     cursor: { default: "pointer", ":disabled": "default" },
     textAlign: "left",
-  },
-  dirName: {
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
   dirSize: {
     marginInlineStart: "auto",

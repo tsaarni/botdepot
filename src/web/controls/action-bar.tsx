@@ -4,10 +4,10 @@
  */
 import * as stylex from "@stylexjs/stylex";
 import { Fragment, useCallback, useState } from "react";
-import { focus } from "../style/focus.ts";
-import { fontSize, lineHeight, radius, sizes, space, theme } from "../style/theme.stylex.ts";
-import { AppIcon, type AppIconName } from "./app-icon.tsx";
+import { sizes, space } from "../style/theme.stylex.ts";
+import type { AppIconName } from "./app-icon.tsx";
 import { IconAction } from "./icon-action.tsx";
+import { MenuDivider, MenuItem } from "./menu-item.tsx";
 import { Popover } from "./popover.tsx";
 
 export interface BarAction {
@@ -117,22 +117,20 @@ export function ActionBar({
           {menuItems.map((a, i) => (
             <Fragment key={a.id}>
               {a.tone === "danger" && i > 0 && menuItems[i - 1].tone !== "danger" && (
-                <hr {...stylex.props(styles.divider)} />
+                <MenuDivider />
               )}
-              <button
-                type="button"
-                role="menuitem"
+              <MenuItem
+                icon={a.icon}
+                tone={a.tone}
                 disabled={a.disabled}
                 title={a.disabled ? a.label : undefined}
                 onClick={() => {
                   setMenuAnchor(null);
                   a.onRun(menuAnchor);
                 }}
-                {...stylex.props(styles.item, a.tone === "danger" && styles.itemDanger, focus.ring)}
               >
-                <AppIcon name={a.icon} size={14} />
                 {a.menuLabel}
-              </button>
+              </MenuItem>
             </Fragment>
           ))}
         </Popover>
@@ -152,35 +150,5 @@ const styles = stylex.create({
     flexShrink: 0,
     width: sizes.controlSmall,
     height: sizes.controlSmall,
-  },
-  item: {
-    display: "flex",
-    alignItems: "center",
-    gap: space.sm,
-    width: "100%",
-    paddingBlock: space.xs,
-    paddingInline: space.sm,
-    borderWidth: 0,
-    borderRadius: radius.sm,
-    backgroundColor: { default: "transparent", ":hover:enabled": theme.surfaceHover },
-    color: { default: theme.textBody, ":hover:enabled": theme.text },
-    opacity: { default: 1, ":disabled": 0.45 },
-    fontFamily: "inherit",
-    fontSize: fontSize.sm,
-    lineHeight: lineHeight.normal,
-    whiteSpace: "nowrap",
-    cursor: { default: "pointer", ":disabled": "default" },
-    textAlign: "left",
-  },
-  itemDanger: {
-    color: { default: theme.error, ":hover:enabled": theme.error },
-    backgroundColor: { default: "transparent", ":hover:enabled": theme.errorSurface },
-  },
-  divider: {
-    height: 1,
-    borderWidth: 0,
-    backgroundColor: theme.border,
-    marginBlock: space.xs,
-    marginInline: space.xs,
   },
 });

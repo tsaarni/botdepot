@@ -1,8 +1,9 @@
 /** Zero-knowledge CLI subcommand (`botdepot tool`) that discovers and invokes `/api/tools`. */
+import { readOption } from "../protocol/cli-option.ts";
 import type { ToolDescriptor } from "../protocol/rest-api.ts";
 import { ServerClient } from "./client.ts";
 
-export const TOOL_USAGE = [
+const TOOL_USAGE = [
   "Usage:",
   "  botdepot tool [--session <id>] [--config-dir <dir>]",
   "  botdepot tool [--session <id>] [--config-dir <dir>] <name> --help",
@@ -11,7 +12,7 @@ export const TOOL_USAGE = [
   "Pass '-' as a parameter value (e.g. --source -) to read that parameter from stdin.",
 ].join("\n");
 
-export type ParsedToolCommand =
+type ParsedToolCommand =
   | { kind: "usage" }
   | { kind: "list"; sessionId?: string; configDir?: string }
   | { kind: "tool-help"; name: string; sessionId?: string; configDir?: string }
@@ -31,17 +32,18 @@ export function parseToolArgs(argv: string[]): ParsedToolCommand {
   let name: string | undefined;
   let i = 0;
 
-  for (; i < argv.length; i += 1) {
+  while (i < argv.length) {
     const arg = argv[i];
     if (arg === "-h" || arg === "--help") {
       return { kind: "usage" };
     }
-    if (arg === "--session") {
-      if (i + 1 >= argv.length) throw new Error("Missing value for --session");
-      sessionId = argv[++i];
-    } else if (arg === "--config-dir") {
-      if (i + 1 >= argv.length) throw new Error("Missing value for --config-dir");
-      configDir = argv[++i];
+    const session = readOption(argv, i, "session");
+    const dir = readOption(argv, i, "config-dir");
+    if (session) sessionId = session.value;
+    if (dir) configDir = dir.value;
+    const option = session ?? dir;
+    if (option) {
+      i = option.next;
     } else if (arg.startsWith("-")) {
       throw new Error(`Unknown option: ${arg}`);
     } else {

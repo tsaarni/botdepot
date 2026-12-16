@@ -1,12 +1,9 @@
 /** Swappable, seq/ack-buffered WebSocket transport with ping/pong heartbeats for `/ws/agent`. */
 import type { WebSocket } from "ws";
-import type { AgentStreamFrame } from "../protocol/ws-agent.ts";
+import { HEARTBEAT_INTERVAL_MS, SeqChannel } from "../protocol/ws-agent.ts";
 import type { AgentTransport, AgentTransportCallbacks } from "./agent-transport.ts";
 
-const MAX_BUFFER_FRAMES = 1024;
-const HEARTBEAT_INTERVAL_MS = 15_000;
-
-export interface ResumableTransportCallbacks extends AgentTransportCallbacks {
+interface ResumableTransportCallbacks extends AgentTransportCallbacks {
   onDisconnected?: () => void;
   onResumed?: () => void;
 }
@@ -15,9 +12,7 @@ export class ResumableAgentTransport implements AgentTransport {
   private ws: WebSocket | null = null;
   private readonly resumable: boolean;
   private readonly callbacks: ResumableTransportCallbacks;
-  private outBuffer: Array<{ seq: number; data: string }> = [];
-  private nextSendSeq = 1;
-  private lastReceivedSeq = 0;
+  private readonly stream = new SeqChannel();
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private alive = true;
   private closed = false;
@@ -28,16 +23,8 @@ export class ResumableAgentTransport implements AgentTransport {
     this.bindSocket(ws);
   }
 
-  get isClosed(): boolean {
-    return this.closed;
-  }
-
   get isResumable(): boolean {
     return this.resumable && !this.closed;
-  }
-
-  get receivedSeq(): number {
-    return this.lastReceivedSeq;
   }
 
   setCallbacks(callbacks: Partial<ResumableTransportCallbacks>): void {
@@ -56,14 +43,8 @@ export class ResumableAgentTransport implements AgentTransport {
       return;
     }
 
-    const seq = this.nextSendSeq++;
-    this.outBuffer.push({ seq, data: text });
-    if (this.outBuffer.length > MAX_BUFFER_FRAMES) {
-      this.outBuffer.splice(0, this.outBuffer.length - MAX_BUFFER_FRAMES);
-    }
-    if (this.ws && this.ws.readyState === this.ws.OPEN) {
-      this.ws.send(JSON.stringify({ type: "data", seq, data: text } satisfies AgentStreamFrame));
-    }
+    const frame = this.stream.push(text);
+    if (this.ws && this.ws.readyState === this.ws.OPEN) this.ws.send(frame);
   }
 
   /** Swap in a reconnected WebSocket, replay unacknowledged frames, and return server's `lastReceivedSeq`. */
@@ -78,23 +59,13 @@ export class ResumableAgentTransport implements AgentTransport {
       prev.terminate();
     }
 
-    this.pruneAcked(clientLastReceivedSeq);
     this.bindSocket(newWs);
-
-    for (const entry of this.outBuffer) {
-      if (newWs.readyState === newWs.OPEN) {
-        newWs.send(
-          JSON.stringify({
-            type: "data",
-            seq: entry.seq,
-            data: entry.data,
-          } satisfies AgentStreamFrame),
-        );
-      }
+    for (const frame of this.stream.replay(clientLastReceivedSeq)) {
+      if (newWs.readyState === newWs.OPEN) newWs.send(frame);
     }
 
     this.callbacks.onResumed?.();
-    return this.lastReceivedSeq;
+    return this.stream.lastReceived;
   }
 
   close(code = 1000, reason = ""): void {
@@ -125,30 +96,10 @@ export class ResumableAgentTransport implements AgentTransport {
         return;
       }
 
-      let frame: AgentStreamFrame;
-      try {
-        frame = JSON.parse(text) as AgentStreamFrame;
-      } catch {
-        return;
-      }
-      if (frame.type === "ack" && typeof frame.seq === "number") {
-        this.pruneAcked(frame.seq);
-        return;
-      }
-      if (
-        frame.type === "data" &&
-        typeof frame.seq === "number" &&
-        typeof frame.data === "string"
-      ) {
-        if (frame.seq <= this.lastReceivedSeq) return;
-        this.lastReceivedSeq = frame.seq;
-        if (this.ws === ws && ws.readyState === ws.OPEN) {
-          ws.send(
-            JSON.stringify({ type: "ack", seq: this.lastReceivedSeq } satisfies AgentStreamFrame),
-          );
-        }
-        this.callbacks.onData?.(frame.data);
-      }
+      const received = this.stream.receive(text);
+      if (!received) return;
+      if (this.ws === ws && ws.readyState === ws.OPEN) ws.send(received.ack);
+      this.callbacks.onData?.(received.data);
     });
 
     ws.on("close", (code) => {
@@ -171,17 +122,6 @@ export class ResumableAgentTransport implements AgentTransport {
 
     if (this.resumable) {
       this.startHeartbeat(ws);
-    }
-  }
-
-  private pruneAcked(seq: number): void {
-    if (this.outBuffer.length === 0) return;
-    let keepFrom = 0;
-    while (keepFrom < this.outBuffer.length && this.outBuffer[keepFrom].seq <= seq) {
-      keepFrom += 1;
-    }
-    if (keepFrom > 0) {
-      this.outBuffer.splice(0, keepFrom);
     }
   }
 

@@ -1,10 +1,9 @@
 /** Syntax-highlighted unified diff viewer shared by `ToolCard` and future workspace diff panels. */
+
 import * as stylex from "@stylexjs/stylex";
 import { memo, useEffect, useState } from "react";
 import type { HighlightedDiffResponse } from "../../protocol/rest-api.ts";
-import { AppIcon } from "../controls/app-icon.tsx";
-import { useFileViewer } from "../file-viewer-context.tsx";
-import { focus } from "../style/focus.ts";
+import { fetchSessionDiff, useFileViewer } from "../file-viewer-context.tsx";
 import {
   fontSize,
   fontWeight,
@@ -14,6 +13,7 @@ import {
   space,
   theme,
 } from "../style/theme.stylex.ts";
+import { CodeCardPath, codeCard } from "./code-card.tsx";
 import { renderTokens } from "./source-view.tsx";
 
 export interface DiffViewProps {
@@ -27,12 +27,12 @@ export const DiffView = memo(function DiffView({ path, oldText, newText }: DiffV
   const [diff, setDiff] = useState<HighlightedDiffResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const sessionId = viewer?.sessionId;
   useEffect(() => {
-    if (!viewer) return;
+    if (!sessionId) return;
     const ctrl = new AbortController();
     setError(null);
-    viewer
-      .fetchDiff({ path, oldText, newText }, ctrl.signal)
+    fetchSessionDiff(sessionId, { path, oldText, newText }, ctrl.signal)
       .then((res) => {
         if (!ctrl.signal.aborted) setDiff(res);
       })
@@ -42,7 +42,7 @@ export const DiffView = memo(function DiffView({ path, oldText, newText }: DiffV
         }
       });
     return () => ctrl.abort();
-  }, [viewer, path, oldText, newText]);
+  }, [sessionId, path, oldText, newText]);
 
   const firstChangedLine = diff?.hunks[0]?.newStart;
   return (
@@ -68,18 +68,9 @@ export interface DiffCardProps {
 /** A bordered diff of one file: path and change stats, then highlighted hunks. */
 export const DiffCard = memo(function DiffCard({ path, diff, status, onOpen }: DiffCardProps) {
   return (
-    <div {...stylex.props(styles.wrap)}>
-      <div {...stylex.props(styles.header)}>
-        <button
-          type="button"
-          onClick={onOpen}
-          disabled={!onOpen}
-          title={`Open ${path}`}
-          {...stylex.props(styles.pathButton, focus.ring)}
-        >
-          <AppIcon name="file" size={13} />
-          <span {...stylex.props(styles.pathText)}>{path}</span>
-        </button>
+    <div {...stylex.props(codeCard.frame, styles.wrap)}>
+      <div {...stylex.props(codeCard.header)}>
+        <CodeCardPath path={path} title={`Open ${path}`} onOpen={onOpen} />
 
         {diff && (
           <div {...stylex.props(styles.stats)}>
@@ -90,10 +81,10 @@ export const DiffCard = memo(function DiffCard({ path, diff, status, onOpen }: D
         )}
       </div>
 
-      {status && <div {...stylex.props(styles.status)}>{status}</div>}
+      {status && <div {...stylex.props(codeCard.status)}>{status}</div>}
 
       {!status && diff && diff.hunks.length === 0 && (
-        <div {...stylex.props(styles.status)}>No line changes</div>
+        <div {...stylex.props(codeCard.status)}>No line changes</div>
       )}
 
       {!status && diff && diff.hunks.length > 0 && (
@@ -141,43 +132,7 @@ export const DiffCard = memo(function DiffCard({ path, diff, status, onOpen }: D
 
 const styles = stylex.create({
   wrap: {
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: theme.border,
-    borderRadius: radius.md,
     backgroundColor: theme.canvas,
-    overflow: "hidden",
-  },
-  header: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space.sm,
-    paddingBlock: space.xs,
-    paddingInline: space.sm,
-    backgroundColor: theme.surfaceRaised,
-    borderBottomWidth: 1,
-    borderBottomStyle: "solid",
-    borderBottomColor: theme.border,
-  },
-  pathButton: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: space.xs,
-    minWidth: 0,
-    padding: 0,
-    borderWidth: 0,
-    backgroundColor: "transparent",
-    color: { default: theme.text, ":hover": theme.accent },
-    fontFamily: theme.mono,
-    fontSize: fontSize.xs,
-    cursor: "pointer",
-    textAlign: "left",
-  },
-  pathText: {
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
   stats: {
     display: "inline-flex",
@@ -200,12 +155,6 @@ const styles = stylex.create({
   },
   statDel: {
     color: theme.error,
-  },
-  status: {
-    paddingBlock: space.sm,
-    paddingInline: space.md,
-    color: theme.textMuted,
-    fontSize: fontSize.xs,
   },
   body: {
     overflowX: "auto",

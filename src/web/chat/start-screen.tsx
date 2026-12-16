@@ -1,13 +1,18 @@
 /** The start screen: launch or attach an agent, and the most recent sessions to return to. */
+
 import * as stylex from "@stylexjs/stylex";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import type { ConnectInfo, LaunchAgent, SessionInfo } from "../../protocol/ws-ui.ts";
+import { formatShortRelative } from "../../shared/turns.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { ConfirmPopover, type ConfirmRequest } from "../controls/confirm-popover.tsx";
+import { looks } from "../controls/looks.ts";
 import { Tabs } from "../controls/tabs.tsx";
+import { focusStep } from "../list-keys.ts";
+import { hasOpenOverlay } from "../open-overlay.ts";
 import { recentDirs } from "../recent-dirs.ts";
-import { formatShortRelative, isSessionUnread, type SeenMap } from "../seen-sessions.ts";
+import { isSessionUnread, type SeenMap } from "../seen-sessions.ts";
 import { START_METHOD_TABS, startMethod } from "../start-method.ts";
 import { useStoredValue } from "../stored-value.ts";
 import { focus } from "../style/focus.ts";
@@ -93,13 +98,7 @@ export const StartScreen = memo(function StartScreen({
     const onKeyDown = (ev: KeyboardEvent) => {
       if (ev.defaultPrevented || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
       if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
-      if (
-        document.querySelector(
-          '.sessions-nav, [role="dialog"], [role="listbox"], .file-drawer[data-expanded="true"]',
-        )
-      ) {
-        return;
-      }
+      if (hasOpenOverlay()) return;
       if (
         ev.target instanceof Element &&
         ev.target.closest('form, input, textarea, select, [role="tablist"], .recent-sessions-list')
@@ -108,12 +107,9 @@ export const StartScreen = memo(function StartScreen({
       }
       const list = listRef.current;
       if (!list) return;
-      const items = [...list.querySelectorAll<HTMLButtonElement>(".recent-session")];
-      if (items.length === 0) return;
-      ev.preventDefault();
-      const target = ev.key === "ArrowDown" ? items[0] : items[items.length - 1];
-      target.focus();
-      target.scrollIntoView({ block: "nearest" });
+      if (focusStep(ev.key, [...list.querySelectorAll<HTMLElement>(".recent-session")], true)) {
+        ev.preventDefault();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -190,42 +186,17 @@ export const StartScreen = memo(function StartScreen({
 
         {recent.length > 0 && (
           <section aria-labelledby="recent-sessions" {...stylex.props(styles.section)}>
-            <h2 id="recent-sessions" {...stylex.props(styles.caps)}>
+            <h2 id="recent-sessions" {...stylex.props(looks.caps, styles.caps)}>
               Recent sessions
             </h2>
             <ul
               ref={listRef}
               onKeyDown={(ev) => {
                 if (ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
-                if (
-                  ev.key !== "ArrowDown" &&
-                  ev.key !== "ArrowUp" &&
-                  ev.key !== "Home" &&
-                  ev.key !== "End"
-                ) {
-                  return;
-                }
                 const items = [
-                  ...ev.currentTarget.querySelectorAll<HTMLButtonElement>(".recent-session"),
+                  ...ev.currentTarget.querySelectorAll<HTMLElement>(".recent-session"),
                 ];
-                if (items.length === 0) return;
-                const activeEl = document.activeElement;
-                const current =
-                  activeEl instanceof HTMLButtonElement ? items.indexOf(activeEl) : -1;
-                let nextIndex: number;
-                if (ev.key === "ArrowDown") {
-                  nextIndex = current < 0 ? 0 : (current + 1) % items.length;
-                } else if (ev.key === "ArrowUp") {
-                  nextIndex =
-                    current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length;
-                } else if (ev.key === "Home") {
-                  nextIndex = 0;
-                } else {
-                  nextIndex = items.length - 1;
-                }
-                ev.preventDefault();
-                items[nextIndex].focus();
-                items[nextIndex].scrollIntoView({ block: "nearest" });
+                if (focusStep(ev.key, items, true)) ev.preventDefault();
               }}
               {...styled("recent-sessions-list", styles.list)}
             >
@@ -244,11 +215,17 @@ export const StartScreen = memo(function StartScreen({
                           <span title={s.agentName ?? s.command} {...stylex.props(styles.rowLogo)}>
                             <AgentLogo agent={s.agentName ?? s.command} size={12} />
                           </span>
-                          <span {...stylex.props(styles.rowTitle, unread && styles.rowTitleUnread)}>
+                          <span
+                            {...stylex.props(
+                              looks.truncate,
+                              styles.rowTitle,
+                              unread && styles.rowTitleUnread,
+                            )}
+                          >
                             {s.title}
                           </span>
                         </span>
-                        <span {...stylex.props(styles.rowMeta)}>
+                        <span {...stylex.props(looks.truncate, styles.rowMeta)}>
                           {s.status === "idle"
                             ? (s.agentName ?? s.command)
                             : formatStatus(s.status)}
@@ -280,7 +257,7 @@ export const StartScreen = memo(function StartScreen({
           </section>
         )}
         <section aria-labelledby="new-session" {...stylex.props(styles.section)}>
-          <h2 id="new-session" {...stylex.props(styles.caps)}>
+          <h2 id="new-session" {...stylex.props(looks.caps, styles.caps)}>
             New session
           </h2>
           {agent && <AgentPicker agents={launchAgents} agentId={agent.id} onChange={setAgentId} />}
@@ -395,11 +372,6 @@ const styles = stylex.create({
   caps: {
     margin: 0,
     marginBottom: space.sm,
-    color: theme.textMuted,
-    fontSize: fontSize.xs,
-    fontWeight: fontWeight.semibold,
-    letterSpacing: letterSpacing.caps,
-    textTransform: "uppercase",
   },
   list: {
     margin: 0,
@@ -465,9 +437,6 @@ const styles = stylex.create({
   },
   rowTitle: {
     minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
     color: theme.text,
     fontWeight: fontWeight.medium,
   },
@@ -481,9 +450,6 @@ const styles = stylex.create({
     fontVariantNumeric: "tabular-nums",
   },
   rowMeta: {
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
     color: theme.textMuted,
     fontSize: fontSize.xs,
   },

@@ -2,18 +2,19 @@
  * One-line, keyboard-driven list of a select option's choices, with the agent's group headings and
  * a search field when the list is long. The model and mode pickers use it.
  */
+
 import * as stylex from "@stylexjs/stylex";
 import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ConfigOption, ConfigOptionChoice } from "../../protocol/ws-ui.ts";
 import { filterChoices, groupChoices, SEARCH_THRESHOLD } from "../config-placement.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
+import { looks } from "../controls/looks.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {
   duration,
   fontSize,
   fontWeight,
-  letterSpacing,
   lineHeight,
   radius,
   space,
@@ -133,7 +134,7 @@ export function OptionList({
     return (
       // biome-ignore lint/a11y/useSemanticElements: a listbox groups options with role="group"; a fieldset cannot be inside one.
       <div key={headingId} role="group" aria-labelledby={headingId}>
-        <div id={headingId} {...stylex.props(styles.groupHeading)}>
+        <div id={headingId} {...stylex.props(looks.caps, styles.groupHeading)}>
           {group.name}
         </div>
         {items}
@@ -170,7 +171,7 @@ export function OptionList({
         </div>
       ) : (
         <div {...stylex.props(styles.headingRow)}>
-          <div {...stylex.props(styles.heading)}>{option.name}</div>
+          <div {...stylex.props(looks.caps)}>{option.name}</div>
           {onToggleDefault && <span {...stylex.props(styles.headingHint)}>Pin to set default</span>}
         </div>
       )}
@@ -234,7 +235,7 @@ function ChoiceRow({
       <span aria-hidden="true" {...stylex.props(styles.check)}>
         {current && <AppIcon name="check" />}
       </span>
-      <span {...stylex.props(styles.name)}>{choice.name}</span>
+      <span {...stylex.props(looks.truncate, styles.name)}>{choice.name}</span>
       {(isDefault || onToggleDefault) && (
         <span {...stylex.props(styles.pinArea)}>
           {isDefault && <span {...stylex.props(styles.defaultTag)}>default</span>}
@@ -292,14 +293,6 @@ const styles = stylex.create({
     paddingInlineStart: `calc(${space.sm} + ${space.md} + ${space.sm})`,
     paddingInlineEnd: space.sm,
   },
-  heading: {
-    color: theme.textMuted,
-    fontSize: fontSize.xs,
-    fontWeight: fontWeight.semibold,
-    letterSpacing: letterSpacing.caps,
-    lineHeight: lineHeight.tight,
-    textTransform: "uppercase",
-  },
   headingHint: {
     color: theme.textMuted,
     fontSize: fontSize.xs,
@@ -351,12 +344,6 @@ const styles = stylex.create({
   groupHeading: {
     paddingBlock: `${space.sm} ${space.xxs}`,
     paddingInlineStart: `calc(${space.sm} + ${space.md} + ${space.sm})`,
-    color: theme.textMuted,
-    fontSize: fontSize.xs,
-    fontWeight: fontWeight.semibold,
-    letterSpacing: letterSpacing.caps,
-    lineHeight: lineHeight.tight,
-    textTransform: "uppercase",
   },
   row: {
     display: "flex",
@@ -390,9 +377,6 @@ const styles = stylex.create({
   name: {
     flexGrow: 1,
     minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
     fontWeight: fontWeight.medium,
   },
   pinArea: {

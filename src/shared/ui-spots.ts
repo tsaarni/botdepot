@@ -1,13 +1,13 @@
 /** Registry of highlightable UI chrome landmarks for `#ui:<spot>` links in assistant replies. */
 
 /** Prefix used in Markdown links to highlight a UI landmark (e.g. `[the Dock](#ui:dock)`). */
-export const UI_SPOT_PREFIX = "#ui:";
+const UI_SPOT_PREFIX = "#ui:";
 
-export interface UiSpotMeta {
+interface UiSpotMeta {
   /** Short human-readable label for the landmark. */
   label: string;
   /** Fallback spot to outline when this landmark is currently collapsed or unmounted. */
-  fallback?: UiSpotId;
+  fallback?: string;
   /** True when this spot is in the Dock, so revealing it expands the Dock. */
   keepsDock?: boolean;
   /** True when this spot is inside the top-bar More menu, so revealing it opens the menu. */
@@ -45,10 +45,7 @@ export const UI_SPOTS = {
   "plan-bar": { label: "Plan bar", fallback: "dock", keepsDock: true },
   "request-card": { label: "Request card", fallback: "dock" },
   "file-viewer": { label: "File viewer" },
-} as const satisfies Record<
-  string,
-  { label: string; fallback?: string; keepsDock?: boolean; opensMenu?: boolean }
->;
+} as const satisfies Record<string, UiSpotMeta>;
 
 export type UiSpotId = keyof typeof UI_SPOTS;
 

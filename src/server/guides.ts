@@ -3,13 +3,13 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-export interface GuideSummary {
+interface GuideSummary {
   topic: string;
   title: string;
   summary: string;
 }
 
-export interface GuideDocument extends GuideSummary {
+interface GuideDocument extends GuideSummary {
   content: string;
 }
 
@@ -82,7 +82,7 @@ export function formatManualContext(ctx: ManualRuntimeContext): string {
  * `dist/guides/` from the bundled `dist/server.js` (copied by `vite.server.config.ts`). Built with
  * `path.join`, since Vite would inline a `new URL(..., import.meta.url)` asset.
  */
-export const GUIDES_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "guides");
+const GUIDES_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "guides");
 
 /** Splits `---` frontmatter of `key: value` lines from the Markdown body that follows it. */
 export function parseGuide(topic: string, text: string): GuideDocument {

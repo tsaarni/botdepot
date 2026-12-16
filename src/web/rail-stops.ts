@@ -1,6 +1,6 @@
 /** Pure model of the turn rail: one stop per turn with its label and mark, and the rail's geometry. */
 import type { TimelineItem } from "../protocol/ws-ui.ts";
-import type { Turn } from "./turns.ts";
+import type { Turn } from "../shared/turns.ts";
 
 /** What a stop's dot shows besides an ordinary turn, in order of priority. */
 export type RailMark = "running" | "error" | "edit";

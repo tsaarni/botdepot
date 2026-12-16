@@ -39,7 +39,7 @@ export interface LaunchAgent {
 }
 
 /** What the launch form needs: the agents, and the host they run on. */
-export interface LaunchInfo {
+interface LaunchInfo {
   agents: LaunchAgent[];
   /** The server host's name, as sessions report it in `SessionInfo.hostname`. */
   hostname: string;
@@ -186,7 +186,7 @@ export interface ToolCallLocation {
   line?: number;
 }
 
-export type ToolContentBlock =
+type ToolContentBlock =
   | { type: "text"; text: string }
   | { type: "image"; data: string; mimeType: string; uri?: string | null }
   | { type: "audio"; data: string; mimeType: string }
@@ -230,7 +230,7 @@ export interface ToolCallState {
 }
 
 /** The text or pattern a search looks for, and the files it looks in. */
-export interface ToolCallSearch {
+interface ToolCallSearch {
   query: string;
   /** A glob or path the search is limited to, such as `**\/*.ts`. */
   scope?: string;

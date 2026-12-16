@@ -1,0 +1,16 @@
+/** Unit tests for arrow, Home, and End movement through lists. */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { stepIndex } from "../../../src/web/list-keys.ts";
+
+test("stepIndex wraps, starts from outside the list, and follows its axis", () => {
+  assert.equal(stepIndex("ArrowDown", 2, 3), 0);
+  assert.equal(stepIndex("ArrowUp", 0, 3), 2);
+  assert.equal(stepIndex("ArrowDown", -1, 3), 0);
+  assert.equal(stepIndex("ArrowUp", -1, 3), 2);
+  assert.equal(stepIndex("End", 0, 3), 2);
+  assert.equal(stepIndex("ArrowRight", 0, 3), undefined);
+  assert.equal(stepIndex("ArrowRight", 0, 3, "horizontal"), 1);
+  assert.equal(stepIndex("ArrowUp", 1, 3, "both"), 0);
+  assert.equal(stepIndex("ArrowDown", 0, 0), undefined);
+});

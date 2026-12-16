@@ -9,7 +9,7 @@ export interface HostStatResult {
   mtimeMs: number;
 }
 
-export interface HostReadMeta {
+interface HostReadMeta {
   resolvedPath: string;
   displayPath: string;
   size: number;
@@ -55,8 +55,6 @@ export type HostRpcRequest = { id: number } & (
   | { method: "fs.read"; params: { path: string; maxBytes?: number } }
   | { method: "fs.write"; params: { path: string /** File bytes in base64. */; data: string } }
 );
-
-export type HostRpcMethod = HostRpcRequest["method"];
 
 export interface HostRpcError {
   code: string;

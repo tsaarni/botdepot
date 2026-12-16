@@ -36,7 +36,8 @@
       "!**/.cache",
       "!**/test-results",
       "!**/playwright-report",
-      "!tmp"
+      "!tmp",
+      "!.claude"
     ]
   }
 }

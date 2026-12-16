@@ -2,22 +2,11 @@
  * Vite plugin mounting BotDepot on Vite's own server, which it sets up as the one listener
  * (`listen.address` or `BOTDEPOT_LISTEN`, `127.0.0.1:5173` by default).
  */
-import type { AddressInfo } from "node:net";
-import path from "node:path";
 import type { Plugin } from "vite";
-import { configDir } from "../shared/paths.ts";
-import { type AppConfig, loadConfig } from "./config.ts";
+import type { AppConfig } from "./config.ts";
 import { isLoopbackHost } from "./listen.ts";
-import {
-  type ListenerSetup,
-  listenerConnectInfo,
-  listenerLogLines,
-  localUrl,
-  resolveListener,
-} from "./listener.ts";
-import { Server } from "./server.ts";
-import { ensureAuthToken } from "./settings-file.ts";
-import { removeServerConfig, writeServerConfig } from "./store.ts";
+import { type ListenerSetup, resolveListener } from "./listener.ts";
+import { loadServerSettings, MountedBackend } from "./mounted-backend.ts";
 
 export function botdepotPlugin(): Plugin {
   let config: AppConfig;
@@ -25,8 +14,7 @@ export function botdepotPlugin(): Plugin {
   return {
     name: "botdepot:server",
     config(userConfig) {
-      ensureAuthToken(path.join(configDir(), "config.yaml"));
-      config = loadConfig();
+      config = loadServerSettings();
       setup = resolveListener(config);
       return {
         server: {
@@ -41,63 +29,23 @@ export function botdepotPlugin(): Plugin {
       };
     },
     configureServer(viteServer) {
-      const backend = new Server(setup.token, config);
-      const pid = process.pid;
-
       const httpServer = viteServer.httpServer;
       if (!httpServer) return;
-
-      viteServer.middlewares.use((req, res, next) => {
-        void backend
-          .handleApi(req, res)
-          .then((handled) => {
-            if (!handled) next();
-          })
-          .catch((err) => {
-            if (!res.headersSent) {
-              res.statusCode = 500;
-              res.setHeader("content-type", "application/json");
-              res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
-            }
-          });
-      });
-
+      const backend = new MountedBackend(setup, config);
+      viteServer.middlewares.use((req, res, next) => backend.handle(req, res, next));
       httpServer.on("upgrade", (req, socket, head) => {
-        backend.handleUpgrade(req, socket, head);
+        backend.server.handleUpgrade(req, socket, head);
       });
-
       httpServer.once("listening", () => {
-        const addr = httpServer.address() as AddressInfo | null;
-        const boundHost = addr?.address ?? setup.host;
-        const boundPort = addr?.port ?? setup.port;
-        const url = localUrl(setup, boundHost, boundPort);
-        backend.setBaseUrl(url);
-        backend.setListenHost(boundHost);
-        const info = listenerConnectInfo(setup, boundHost, boundPort);
-        backend.setConnectInfo(info);
-        writeServerConfig({
-          url,
-          token: setup.token,
-          ...(setup.tls ? { fingerprint: setup.tls.fingerprint } : {}),
-          pid,
+        backend.announce(httpServer, (line) => viteServer.config.logger.info(line));
+      });
+      httpServer.once("close", () => backend.close());
+      for (const signal of ["SIGINT", "SIGTERM"] as const) {
+        process.once(signal, () => {
+          backend.close();
+          process.exit(0);
         });
-        for (const line of listenerLogLines(url, info)) viteServer.config.logger.info(line);
-      });
-
-      const cleanup = () => {
-        backend.close();
-        removeServerConfig(pid);
-      };
-
-      httpServer.once("close", cleanup);
-      process.once("SIGINT", () => {
-        cleanup();
-        process.exit(0);
-      });
-      process.once("SIGTERM", () => {
-        cleanup();
-        process.exit(0);
-      });
+      }
     },
   };
 }

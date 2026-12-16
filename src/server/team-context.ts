@@ -2,7 +2,7 @@
 import { formatPost, type TeamPost } from "../shared/team-frame.ts";
 
 /** Default cap on the characters a `TeamContext` holds. */
-export const DEFAULT_TEAM_CONTEXT_CHARS = 20_000;
+const DEFAULT_TEAM_CONTEXT_CHARS = 20_000;
 
 /**
  * Posts waiting for the agent's next prompt as `botdepot-team-msg` frames: the user's `@guest` prompts

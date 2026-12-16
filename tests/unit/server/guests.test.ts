@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type {
+  ArtifactEntry,
   PromptAttachment,
   PromptReference,
   TimelineItem,
@@ -10,11 +11,10 @@ import {
   type GuestHostCallbacks,
   type GuestSessionRef,
   Guests,
-  parseLeadingMentions,
 } from "../../../src/server/guests.ts";
 import { sessionName } from "../../../src/server/session-name.ts";
 import type { SessionLogRecord } from "../../../src/server/store.ts";
-import type { TeamPost } from "../../../src/shared/team-frame.ts";
+import { parseLeadingMentions, type TeamPost } from "../../../src/shared/team-frame.ts";
 
 interface Harness {
   guests: Guests;
@@ -439,7 +439,7 @@ describe("Guests coordinator", () => {
     const h = makeHarness();
     const reviewer = h.sessions.get("c3f901a4");
     assert.ok(reviewer);
-    reviewer.artifacts.set("arch", {
+    (reviewer.artifacts as Map<string, ArtifactEntry>).set("arch", {
       kind: "diagram",
       id: "arch",
       rev: 1,
