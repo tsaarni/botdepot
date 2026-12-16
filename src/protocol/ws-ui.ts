@@ -494,9 +494,12 @@ export interface SessionSummary {
 export interface SessionInfo {
   id: string;
   title: string;
-  /** The absolute working directory on the agent's host. */
+  /** The absolute working directory on the agent's host; the UI shows it only as a `title`. */
   cwd: string;
-  /** `cwd` as the UI shows it: under the host's home directory it starts with `~`. */
+  /**
+   * `cwd` as the UI shows it: under the host's home directory it starts with `~`. Only the server
+   * knows that home directory, so the browser never formats `cwd` itself.
+   */
   displayCwd: string;
   command: string;
   args: string[];

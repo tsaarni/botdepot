@@ -2,7 +2,7 @@
  * `Dock`, the bottom of the chat panel that holds the plan bar, the agent's waiting request, and
  * the composer. With a mouse it lies over the timeline, starting in its compact single-line
  * composer so typing or pasting anywhere outside a text field writes and sends without expanding
- * it. Clicking the text field, the queued count, or an ended session's bar opens the full composer
+ * it, and pointer proximity never expands it. Clicking the text field, the queued count, or an ended session's bar opens the full composer
  * with model/mode pickers, queued prompts, and the plan bar; it minimizes again on its Minimize
  * button, Cmd/Ctrl+J, or tabbing out, never on a click elsewhere, keeping any draft in the compact
  * bar. A waiting request shows in both states and takes the page's keys while it waits. It keeps
