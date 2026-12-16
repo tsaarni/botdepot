@@ -121,7 +121,7 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
     name: "submit_artifact_source",
     title: "Submit Artifact Source",
     description:
-      "Submit or update an artifact that the server compiles from source text. Kind 'diagram' takes a `(d) => { ... }` draw function: read guide 'diagram' first. On success, put the returned Reference on its own line in your reply; for a diagram it can take `<Step>` children. On error or warnings, fix the diagnostics and resubmit with the same id.",
+      "Submit or update an artifact that BotDepot compiles from source text and shows in the chat. Kind 'diagram' takes a `(d) => { ... }` draw function: read guide 'diagram' first. On success, put the returned Reference on its own line in your reply; for a diagram it can take `<Step>` children. On error or warnings, fix the diagnostics and resubmit with the same id.",
     autoApprove: true,
     inputSchema: {
       id: idSchema,
@@ -143,7 +143,7 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
     name: "submit_artifact_file",
     title: "Submit Artifact File",
     description:
-      "Submit or update an artifact from a file in the workspace, such as a screenshot, video, audio, PDF, single-file HTML mockup, or `.mdx` document. The server stores a copy and detects its kind from the content. On success, put the returned Reference on its own line in your reply.",
+      "Submit or update an artifact from a file in the workspace, such as a screenshot, video, audio, PDF, single-file HTML mockup, or `.mdx` document. BotDepot keeps a copy to show in the chat and detects its kind from the content. On success, put the returned Reference on its own line in your reply.",
     autoApprove: true,
     inputSchema: {
       id: idSchema,

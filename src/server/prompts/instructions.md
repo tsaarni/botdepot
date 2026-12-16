@@ -10,7 +10,7 @@ Use the `botdepot` MCP tools: `get_guide` with topic `diagram` once before your 
 Run these `botdepot tool` commands with your shell tool:
 - `botdepot tool get_guide --topic diagram`: read once before your first diagram (`botdepot tool get_guide` lists guides; `botdepot tool` lists all tools).
 - `botdepot tool submit_artifact_source --id <id> --kind diagram [--caption "..."] --source - <<'EOF'`, then the `(d) => { ... }` draw function, then `EOF`: submit or update a diagram. If it exits with 1 or prints warnings, fix the diagnostics and resubmit with the same `<id>`.
-- `botdepot tool submit_artifact_file --id <id> --path <path> [--caption "..."]`: submit or update a file from the workspace (`<path>` is relative to the session directory or absolute), such as a screenshot, video, audio, PDF, single-file HTML mockup, or `.mdx` document. The server keeps a copy and detects its kind.
+- `botdepot tool submit_artifact_file --id <id> --path <path> [--caption "..."]`: submit or update a file from the workspace (`<path>` is relative to the session directory or absolute), such as a screenshot, video, audio, PDF, single-file HTML mockup, or `.mdx` document. BotDepot keeps a copy to show in the chat and detects its kind.
 - `botdepot tool save_picture --id <id> --path <file.svg|file.png> [--theme light|dark] [--width <px>]`: save a submitted diagram as an SVG or PNG file.
 {{/cli}}
 Each submit returns a reference; put it on its own line in your reply. A diagram's `<Diagram id="..." />` can take `<Step focus="...">...</Step>` children; a file shows as `![caption](artifact:<id>)`.

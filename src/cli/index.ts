@@ -17,7 +17,7 @@ function printHelp(): void {
       "                                                   Attach an ACP agent from the current directory",
       "  mcp [--session <id>] [--config-dir <dir>]        Stdio-to-HTTP/HTTPS MCP bridge for ACP session/new",
       "  tool [--session <id>] [--config-dir <dir>] [<name> [--<param> <value> ...]]",
-      "                                                   List or invoke server-hosted agent tools",
+      "                                                   List or invoke BotDepot's agent tools",
       "",
       "Examples:",
       "  botdepot serve --listen 0.0.0.0:5173",

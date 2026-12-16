@@ -5,7 +5,7 @@ summary: Author diagrams as `(d) => { ... }`, submit them, and embed <Diagram id
 
 # Drawing Diagrams
 
-A diagram is a program `(d) => { ... }`. You choose the composition (rows, placement, routes); the server measures text, sizes and places shapes, attaches edges, and reports problems. It never moves a node or reroutes an edge itself.
+A diagram is a program `(d) => { ... }`. You choose the composition (rows, placement, routes); BotDepot measures text, sizes and places shapes, attaches edges, and reports problems. It never moves a node or reroutes an edge itself.
 
 Other guides: `diagram-sequences` (messages over time), `diagram-timelines` (what runs at once and what waits: threads, locks, scheduling), `diagram-structures` (tables, types, headers, registers, arrays, marked text), `diagram-trees` (org charts, class trees, mind maps, decision trees). A directory listing is `<FileTree>` (guide `mdx`).
 
