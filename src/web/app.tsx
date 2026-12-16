@@ -48,6 +48,7 @@ import {
   theme,
   when,
 } from "./style/theme.stylex.ts";
+import { teamMembers } from "./team-members.ts";
 import { UiSpotlightProvider } from "./ui-spotlight.tsx";
 import { useSessions } from "./use-sessions.ts";
 
@@ -143,6 +144,10 @@ export function App() {
   const getSessions = useCallback(() => sessionsRef.current, []);
 
   const activeInfo = sessions.find((s) => s.id === effectiveSessionId);
+  const members = useMemo(
+    () => teamMembers(active?.guests, active?.hosts),
+    [active?.guests, active?.hosts],
+  );
   const activeLaunchAgent = activeInfo ? matchingAgent(launchAgents, activeInfo) : undefined;
   /** The terminal command that continues an ended or failed session; its card replaces the composer. */
   const resumeCommand =
@@ -517,7 +522,7 @@ export function App() {
                     key={`timeline-${active.id}`}
                     sessionId={active.id}
                     items={active.items}
-                    guests={active.guests}
+                    members={members}
                     userName={userName}
                     inTeam={Boolean(active.guests?.length || active.hosts?.length)}
                     isBusy={isBusy}

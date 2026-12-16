@@ -28,8 +28,8 @@ export function sessionGuestCallbacks(
     wakeAgent: (targetSessionId, from, message, recordInTimeline) => {
       void sessions.get(targetSessionId)?.receiveAgentPrompt(from, message, recordInTimeline);
     },
-    dispatchUserPromptToGuest: (
-      guestSessionId,
+    deliverUserPrompt: (
+      targetSessionId,
       fromSession,
       displayText,
       promptText,
@@ -37,7 +37,7 @@ export function sessionGuestCallbacks(
       references,
     ) => {
       void sessions
-        .get(guestSessionId)
+        .get(targetSessionId)
         ?.receiveUserPromptFromSession(
           fromSession,
           displayText,

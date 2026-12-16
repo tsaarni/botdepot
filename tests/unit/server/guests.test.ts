@@ -105,14 +105,7 @@ function makeHarness(limits = { posts: 3, minutes: 0 }, clock = { now: 0 }): Har
     recordSentMessage: (senderId, item) => sent.push({ senderId, item }),
     wakeAgent: (targetId, from, message, recordInTimeline) =>
       woken.push({ targetId, from, message, recordInTimeline }),
-    dispatchUserPromptToGuest: (
-      guestId,
-      fromSession,
-      displayText,
-      promptText,
-      attachments,
-      references,
-    ) =>
+    deliverUserPrompt: (guestId, fromSession, displayText, promptText, attachments, references) =>
       dispatched.push({ guestId, fromSession, displayText, promptText, attachments, references }),
     pushNotice: (sessionId, severity, message) => notices.push({ sessionId, severity, message }),
     emitArtifact: (sessionId, artifact) =>
@@ -422,7 +415,7 @@ describe("Guests coordinator", () => {
     const attachments: PromptAttachment[] = [
       { id: "1111-2222.png", mimeType: "image/png", name: "shot.png", size: 4 },
     ];
-    h.guests.dispatchUserToGuest("8a1bbb12", ["reviewer"], "Check this", attachments, undefined);
+    h.guests.dispatchUserPrompt("8a1bbb12", ["reviewer"], "Check this", attachments, undefined);
 
     assert.deepEqual(h.copiedAttachments, [
       { from: "8a1bbb12", to: "c3f901a4", id: "1111-2222.png" },
@@ -433,6 +426,31 @@ describe("Guests coordinator", () => {
       h.dispatched[0]?.promptText,
       `<botdepot-team-msg from="user" session_id="8a1bbb12" to="@reviewer">\nCheck this\n</botdepot-team-msg>`,
     );
+  });
+
+  it("routes a user's @name prompt from a guest session to its host", () => {
+    const h = makeHarness();
+    h.guests.invite("8a1bbb12", "@reviewer");
+
+    const res = h.guests.dispatchUserPrompt("c3f901a4", ["coder"], "Done?", undefined, undefined);
+
+    assert.equal(res.dispatched, 1);
+    assert.equal(h.dispatched[0]?.guestId, "8a1bbb12");
+    assert.equal(h.dispatched[0]?.fromSession.sessionId, "c3f901a4");
+
+    // The host answers that user by naming the guest's session; unnamed, it has no host to post to.
+    assert.equal(
+      h.guests.sendAgentMessage("8a1bbb12", { to: "user", message: "Yes" }).isError,
+      true,
+    );
+    const answer = h.guests.sendAgentMessage("8a1bbb12", {
+      to: "user",
+      session_id: "c3f901a4",
+      message: "Yes",
+    });
+    assert.equal(answer.isError, undefined);
+    assert.equal(h.notes[0]?.hostId, "c3f901a4");
+    assert.equal(h.woken.length, 0);
   });
 
   it("emits pre-existing guest artifacts on invite and reports ended guests on dispatch", () => {
@@ -451,13 +469,7 @@ describe("Guests coordinator", () => {
     assert.deepEqual(h.emittedArtifacts, [{ sessionId: "c3f901a4", artifactId: "arch" }]);
 
     reviewer.status = "ended";
-    const res = h.guests.dispatchUserToGuest(
-      "8a1bbb12",
-      ["reviewer"],
-      "Ping",
-      undefined,
-      undefined,
-    );
+    const res = h.guests.dispatchUserPrompt("8a1bbb12", ["reviewer"], "Ping", undefined, undefined);
     assert.equal(res.dispatched, 0);
     const hostNotices = h.notices.filter((n) => n.sessionId === "8a1bbb12");
     assert.equal(hostNotices.length, 1);

@@ -158,7 +158,8 @@ function parseQuoteSource(raw: string | undefined): QuoteSource {
 export interface TimelineProps {
   sessionId: string;
   items: TimelineItem[];
-  guests?: TeamMember[];
+  /** The linked sessions, guests and hosts, whose `@name` a prompt can address. */
+  members: TeamMember[];
   /** The user's name in team chats, without the `@`; `you` shows as is. */
   userName: string;
   /** True while the session has guests or is a guest. */
@@ -176,7 +177,7 @@ export interface TimelineProps {
 export const Timeline = memo(function Timeline({
   sessionId,
   items,
-  guests,
+  members,
   userName,
   inTeam,
   isBusy,
@@ -185,10 +186,9 @@ export const Timeline = memo(function Timeline({
   copiedFrom,
   onOpenSession,
 }: TimelineProps) {
-  const hasGuests = (guests?.length ?? 0) > 0;
-  const guestSessionIds = useMemo(
-    () => new Map(guests?.map((g) => [g.name, g.sessionId])),
-    [guests],
+  const memberSessionIds = useMemo(
+    () => new Map(members.map((m) => [m.name, m.sessionId])),
+    [members],
   );
   // Team turns read as chat runs, also after the team breaks up while its messages remain.
   const isTeamTimeline = useMemo(
@@ -527,8 +527,8 @@ export const Timeline = memo(function Timeline({
                     nextPrompt={nextPrompt}
                     rewindHasGuestMessages={rewindHasGuestMessages}
                     isBusy={isBusy}
-                    hasGuests={hasGuests}
-                    guestSessionIds={guestSessionIds}
+                    hasMembers={members.length > 0}
+                    memberSessionIds={memberSessionIds}
                     userName={userName}
                     onRewind={onRewind}
                     onEditPrompt={onEditPrompt}
@@ -607,13 +607,13 @@ function ScopedFileViewer({ sessionId, children }: { sessionId: string; children
 }
 
 /**
- * Style leading `@<guest>` mentions inside a user bubble addressed to linked guests. A mention of
- * a guest still linked opens its session; one no longer linked stays plain.
+ * Style leading `@name` mentions inside a user bubble addressed to linked sessions. A mention of
+ * a session still linked opens it; one no longer linked stays plain.
  */
 function renderPromptText(
   text: string,
   toGuests: string[] | undefined,
-  guestSessionIds: Map<string, string>,
+  memberSessionIds: Map<string, string>,
   onOpenSession: (sessionId: string) => void,
 ): ReactNode {
   if (!toGuests?.length) return text;
@@ -633,7 +633,7 @@ function renderPromptText(
     const candidate = text.slice(pos + 1, tokenEnd);
     if (!known.has(candidate)) break;
     matchedAny = true;
-    const guestId = guestSessionIds.get(candidate);
+    const guestId = memberSessionIds.get(candidate);
     parts.push(
       guestId ? (
         <button
@@ -722,8 +722,8 @@ const TurnView = memo(function TurnView({
   nextPrompt,
   rewindHasGuestMessages,
   isBusy,
-  hasGuests,
-  guestSessionIds,
+  hasMembers,
+  memberSessionIds,
   userName,
   onRewind,
   onEditPrompt,
@@ -736,9 +736,9 @@ const TurnView = memo(function TurnView({
   nextPrompt: Turn["userMessage"];
   rewindHasGuestMessages: boolean;
   isBusy: boolean;
-  hasGuests: boolean;
-  /** Session ids of the linked guests by name, so `@name` in a prompt opens that guest. */
-  guestSessionIds: Map<string, string>;
+  hasMembers: boolean;
+  /** Session ids of the linked sessions by name, so `@name` in a prompt opens that session. */
+  memberSessionIds: Map<string, string>;
   userName: string;
   onRewind: (itemId: string) => void;
   onEditPrompt: (prompt: NonNullable<Turn["userMessage"]>) => void;
@@ -763,7 +763,7 @@ const TurnView = memo(function TurnView({
       wholeReply: true,
     });
   }, [finalMsg, promptRefs, sessionId]);
-  const canQuote = hasGuests && Boolean(promptRefs?.canAttach);
+  const canQuote = hasMembers && Boolean(promptRefs?.canAttach);
 
   const incoming = turn.incoming && (
     <TeamMessage
@@ -876,7 +876,7 @@ const TurnView = memo(function TurnView({
               {prompt.text.slice(command.length)}
             </>
           ) : (
-            renderPromptText(prompt.text, prompt.toGuests, guestSessionIds, onOpenSession)
+            renderPromptText(prompt.text, prompt.toGuests, memberSessionIds, onOpenSession)
           )}
         </div>
       )}

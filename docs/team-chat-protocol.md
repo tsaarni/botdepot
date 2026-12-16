@@ -20,7 +20,7 @@ The terms follow chat-completions usage.
 | Session | One agent conversation, identified by its session id. Each session has its own user. |
 | User | The person working in a session, addressed as `user` together with that session's id. |
 | Member | A session in a team, addressed as `@name`. `@name` and `user` are addresses. |
-| Host / guest | The session that invited, and a session it invited. A guest reaches only its host; a host reaches each of its guests. |
+| Host / guest | The session that invited, and a session it invited. A guest reaches only its host; a host reaches each of its guests. The user of either session can address the other by `@name`. |
 | Frame | One `botdepot-team-` element in a user turn. |
 | Post | A team chat message: a `botdepot-team-msg` frame inbound, a `send_message` call outbound. "Message" alone is avoided because a completions message is a turn. |
 | Wake | Start a user turn for an idle agent so it sees a frame now. |
@@ -61,7 +61,7 @@ Outbound:
 
 Every call an agent is shown is literal and follows one pattern: all parameters are filled in except the post text (`…`), and `session_id` always names the recipient's session. On the CLI channel, `botdepot-team-join` and `botdepot-team-reply` pass the post as a quoted heredoc ending in `TEAM_POST_END`. A rare marker keeps a post line such as `EOF` from ending the heredoc early, and quoting it turns off shell expansion.
 
-`session_id` always names a session. With `to="user"` it picks whose user gets the post: a host's session id, since `to="user"` is for guests only and a host answers its own user in its normal reply. A guest invited by several hosts must pass it; without it the call fails and lists each host's session id and name. With `to="@name"` it must be that agent's session id, or the call fails; the server also accepts it left out, since the `@name` already names one session, but every call an agent is shown includes it.
+`session_id` always names a session. With `to="user"` it picks whose user gets the post: a linked session's id. Left out, it means the one host; a session with several hosts must pass it, and a session with no host gets an error telling it to answer its own user in its normal reply. A host answers a prompt that came from a guest's user by passing that guest's session id. With `to="@name"` it must be that agent's session id, or the call fails; the server also accepts it left out, since the `@name` already names one session, but every call an agent is shown includes it.
 
 The tool result says the post was sent and that the user sees it, and asks the agent to end its turn by telling its user in one short line what it did, instead of repeating the post. A refused post is a tool error with the reason.
 
@@ -73,7 +73,7 @@ The server routes each post by its `to`:
 |---|---|---|
 | Agent to `@name` | shown | Woken now with `botdepot-team-msg` and `botdepot-team-reply`. |
 | Agent to `user` | shown | Host agent: piggybacked as `botdepot-team-msg`. Nobody is woken. |
-| User `@guest …` prompt | shown | Guest: woken now with `botdepot-team-msg from="user"` and `botdepot-team-reply to="user"`, whose call always names the host's session id as `session_id`. Host agent: piggybacked as `botdepot-team-msg`. |
+| User `@name …` prompt | shown | Addressed member (a guest, or from a guest session its host): woken now with `botdepot-team-msg from="user"` and `botdepot-team-reply to="user"`, whose call names the sending session's id as `session_id`. The sending session's agent: piggybacked as `botdepot-team-msg`. |
 | User plain prompt | shown | Host agent: a user turn with piggybacked frames first, then the text. |
 | User steer (prompt sent mid-turn) | shown | Host agent: same as a plain prompt, injected into the running turn. |
 

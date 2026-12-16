@@ -67,8 +67,8 @@ export interface GuestHostCallbacks {
     message: string,
     recordInTimeline?: boolean,
   ): void;
-  dispatchUserPromptToGuest(
-    guestSessionId: string,
+  deliverUserPrompt(
+    targetSessionId: string,
     fromSession: PromptOrigin,
     displayText: string,
     promptText: string,
@@ -316,11 +316,6 @@ export class Guests {
     return this.members(this.hostsOf(guestId));
   }
 
-  /** Names of the guests linked into `hostId`, for `@name` routing. */
-  linkedNames(hostId: string): string[] {
-    return this.guestIdsOf(hostId).map((id) => this.nameOf(id));
-  }
-
   /** Guest session ids linked into `hostId`. */
   guestIdsOf(hostId: string): string[] {
     return [...(this.outgoing.get(hostId) ?? [])];
@@ -394,44 +389,47 @@ export class Guests {
     return this.callbacks.getSession(sessionId)?.artifacts.get(diagramId);
   }
 
-  /** Dispatch a user's `@name` prompt from `hostSessionId` to one or more linked guests in parallel. */
-  dispatchUserToGuest(
-    hostSessionId: string,
+  /**
+   * Send the user's `@name` prompt from `fromSessionId` to each named linked session, guest or
+   * host. A target that is not running is skipped with a notice in the sender.
+   */
+  dispatchUserPrompt(
+    fromSessionId: string,
     names: string[],
     body: string,
     attachments: PromptAttachment[] | undefined,
     references: PromptReference[] | undefined,
   ): { dispatched: number } {
-    const host = this.callbacks.getSession(hostSessionId);
-    if (!host) return { dispatched: 0 };
-    this.resetBudgets(hostSessionId);
+    const from = this.callbacks.getSession(fromSessionId);
+    if (!from) return { dispatched: 0 };
+    this.resetBudgets(fromSessionId);
 
-    const fromSession = { sessionId: host.id, title: host.title, name: this.nameOf(host.id) };
+    const fromSession = { sessionId: from.id, title: from.title, name: this.nameOf(from.id) };
 
     let dispatched = 0;
     for (const name of names) {
-      const guestId = this.guestIdsOf(hostSessionId).find((id) => this.nameOf(id) === name);
-      const guest = guestId ? this.callbacks.getSession(guestId) : undefined;
-      if (!guestId || !guest) continue;
-      if (livenessOf(guest.status) !== "up") {
+      const targetId = this.linkedIds(fromSessionId).find((id) => this.nameOf(id) === name);
+      const target = targetId ? this.callbacks.getSession(targetId) : undefined;
+      if (!targetId || !target) continue;
+      if (livenessOf(target.status) !== "up") {
         this.callbacks.pushNotice?.(
-          hostSessionId,
+          fromSessionId,
           "error",
-          `@${name} ${unavailableReason(guest.status)}, so it did not get this prompt.`,
+          `@${name} ${unavailableReason(target.status)}, so it did not get this prompt.`,
         );
         continue;
       }
-      for (const att of attachments ?? []) this.copyAttachmentFn(hostSessionId, guestId, att.id);
+      for (const att of attachments ?? []) this.copyAttachmentFn(fromSessionId, targetId, att.id);
       const promptText = formatGuestUserPrompt(
-        host.id,
+        from.id,
         `@${name}`,
         body,
         references,
-        host.artifacts,
+        from.artifacts,
         (sid, diagramId) => this.getArtifact(sid, diagramId),
       );
-      this.callbacks.dispatchUserPromptToGuest(
-        guestId,
+      this.callbacks.deliverUserPrompt(
+        targetId,
         fromSession,
         body,
         promptText,
@@ -458,28 +456,27 @@ export class Guests {
   }
 
   private sendToUser(caller: GuestSessionRef, message: string, requested?: string): ToolResult {
+    // Any linked session's user, when named: a host's user prompts its guests, and in a guest
+    // session the user prompts its host. Unnamed, the one host.
+    const linked = this.linkedIds(caller.id);
     const hosts = this.hostsOf(caller.id);
-    if (hosts.length === 0) {
-      return {
-        isError: true,
-        text:
-          this.guestIdsOf(caller.id).length > 0
-            ? "No session invited this one, so there is no other user to post to. Answer your own user in your normal reply."
-            : "This session is not in a team.",
-      };
-    }
+    if (linked.length === 0) return { isError: true, text: "This session is not in a team." };
     const hostId = requested
-      ? hosts.find((id) => id === requested)
+      ? linked.find((id) => id === requested)
       : hosts.length === 1
         ? hosts[0]
         : undefined;
     if (!hostId) {
-      const sessions = hosts.map((id) => `${id} (@${this.nameOf(id)})`).join(", ");
+      const sessions = (requested ? linked : hosts)
+        .map((id) => `${id} (@${this.nameOf(id)})`)
+        .join(", ");
       return {
         isError: true,
         text: requested
-          ? `Session "${requested}" did not invite this one. Sessions that did: ${sessions}.`
-          : `Several sessions invited this one. Pass the session_id of the one whose user to post to: ${sessions}.`,
+          ? `Session "${requested}" is not linked to this one. Linked sessions: ${sessions}.`
+          : hosts.length === 0
+            ? "No session invited this one. Answer your own user in your normal reply, or pass the session_id of the linked session whose user to post to."
+            : `Several sessions invited this one. Pass the session_id of the one whose user to post to: ${sessions}.`,
       };
     }
     const host = this.callbacks.getSession(hostId);

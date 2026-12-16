@@ -820,7 +820,7 @@ export class Session {
         this.handlePartCommand(trimmed);
         return;
       }
-      const { names, rest } = parseLeadingMentions(trimmed, this.guests.linkedNames(this.id));
+      const { names, rest } = parseLeadingMentions(trimmed, this.guests.memberNamesOf(this.id));
       if (names.length > 0) {
         if (!rest && !refs && !promptRefs) {
           this.pushNotice(
@@ -829,7 +829,7 @@ export class Session {
           );
           return;
         }
-        const { dispatched } = this.guests.dispatchUserToGuest(
+        const { dispatched } = this.guests.dispatchUserPrompt(
           this.id,
           names,
           rest,
@@ -889,7 +889,7 @@ export class Session {
     // Do not assume `await adapter.sendPrompt()` means turn completion (ACP v2 resolves on acceptance).
     // Turn completion and queue draining are driven solely by `handleTurnState("idle")`.
     let promptText = this.formatPrompt(trimmed, promptRefs);
-    const hasLinkedGuests = (this.guests?.linkedNames(this.id).length ?? 0) > 0;
+    const hasLinkedGuests = (this.guests?.guestIdsOf(this.id).length ?? 0) > 0;
     const hasForeignRef = promptRefs?.some(
       (ref) => Boolean(ref.fromSessionId) && ref.fromSessionId !== this.id,
     );
@@ -966,7 +966,7 @@ export class Session {
     await this.runWhenFree(run);
   }
 
-  /** Receive a user `@<guest>` prompt forwarded from a host session. */
+  /** Receive a user's `@name` prompt forwarded from a linked session. */
   async receiveUserPromptFromSession(
     fromSession: PromptOrigin,
     displayText: string,
@@ -1178,7 +1178,7 @@ export class Session {
     if (!trimmed && !refs && !promptRefs) return;
     const hasLeadingGuest =
       this.guests !== undefined &&
-      parseLeadingMentions(trimmed, this.guests.linkedNames(this.id)).names.length > 0;
+      parseLeadingMentions(trimmed, this.guests.memberNamesOf(this.id)).names.length > 0;
     if (!adapter || !this.canSteerNow() || trimmed.startsWith("/") || hasLeadingGuest) {
       await this.sendPrompt(trimmed, refs, promptRefs);
       return;

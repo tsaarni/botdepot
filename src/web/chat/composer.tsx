@@ -72,6 +72,7 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
+import { teamMembers } from "../team-members.ts";
 import { replaceText } from "../text-field-edit.ts";
 import { useCompletionMenu } from "../use-completion-menu.ts";
 import { useWorkspaceEntries } from "../use-workspace-entries.ts";
@@ -210,17 +211,16 @@ export const Composer = memo(function Composer({
   const { model, modelSettings, mode, sessionSettings } = placeConfigOptions(configOptions);
   const inputHint = pendingInputHint(commands, draft);
 
-  const linkedGuests = guests ?? [];
-  const linkedHandleSet = new Set(linkedGuests.map((g) => g.name));
-  const linkedGuestIds = new Set(linkedGuests.map((g) => g.sessionId));
-  const guestsByHandle = new Map(linkedGuests.map((g) => [g.name, g]));
-  const routedHandles = parseLeadingMentions(draft, linkedHandleSet).names;
+  const members = teamMembers(guests, hosts);
+  const linkedGuestIds = new Set(guests?.map((g) => g.sessionId));
+  const membersByHandle = new Map(members.map((m) => [m.name, m]));
+  const routedHandles = parseLeadingMentions(draft, membersByHandle.keys()).names;
   const routeHint =
     routedHandles.length > 0 ? (
       <>
         <span>To</span>
         {routedHandles.map((h) => {
-          const agentName = guestsByHandle.get(h)?.agentName;
+          const agentName = membersByHandle.get(h)?.agentName;
           return (
             <span key={h}>
               <span {...stylex.props(styles.routeHandle)}>@{h}</span>
@@ -248,24 +248,22 @@ export const Composer = memo(function Composer({
       : [];
   const partMatches =
     trigger?.kind === "command_arg" && trigger.command === "part"
-      ? [...linkedGuests, ...(hosts ?? []).filter((h) => !linkedGuestIds.has(h.sessionId))].filter(
-          (g) => {
-            const q = trigger.query.replace(/^@/, "");
-            if (q === g.name) return false;
-            return !q || fuzzyMatch(g.name, q) !== null;
-          },
-        )
+      ? members.filter((g) => {
+          const q = trigger.query.replace(/^@/, "");
+          if (q === g.name) return false;
+          return !q || fuzzyMatch(g.name, q) !== null;
+        })
       : [];
   const pathListDir =
     trigger?.kind === "path" ? (completionParent(trigger.query) ?? "./") : undefined;
   const entries = useWorkspaceEntries(sessionId, pathListDir);
-  /** Mentions and bare paths complete the same way: guest handles or the listed directory. */
+  /** Mentions and bare paths complete the same way: member handles or the listed directory. */
   const isTabTrigger = trigger?.kind === "mention" || trigger?.kind === "path";
   const entryCompletion =
     trigger?.kind === "mention"
       ? completePath(
           trigger.query,
-          linkedGuests.map((g) => ({ name: g.name, isDir: false })),
+          members.map((m) => ({ name: m.name, isDir: false })),
         )
       : trigger?.kind === "path" && pathListDir !== undefined
         ? completePath(trigger.query, entries)
@@ -288,7 +286,7 @@ export const Composer = memo(function Composer({
           }))
       : trigger?.kind === "mention"
         ? entriesShown.map((entry) => {
-            const agentName = guestsByHandle.get(entry.name)?.agentName ?? "";
+            const agentName = membersByHandle.get(entry.name)?.agentName ?? "";
             return {
               key: entry.name,
               label: `@${entry.name}`,
