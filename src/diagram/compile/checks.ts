@@ -229,6 +229,17 @@ export function validate(scene: Scene, drawn: Drawn, reroute: Reroute, report: R
           [edge.id, node.id],
         );
     }
+    for (const k of titleIndex.near(label.rect)) {
+      const e = enclosures[k] as CompiledEnclosure;
+      if (!e.titleRect || (edge.stepOnly && e.stepOnly)) continue;
+      const o = overlap(e.titleRect, label.rect);
+      if (o)
+        report(
+          "LABEL_OVERLAP",
+          `${edge.id} label "${textOf(label)}" overlaps the title of ${e.id} by ${sizeOf(o)}. Move the label ${moveText(clearingMove(e.titleRect, label.rect, clearance.label))} ${moveLabel}, or move the title with titleCorner.`,
+          [edge.id, e.id],
+        );
+    }
     for (const k of edgeIndex.near(label.rect)) {
       const other = edges[k] as CompiledEdge;
       if (other === edge || other.passive || (other.stepOnly && edge.stepOnly)) continue;

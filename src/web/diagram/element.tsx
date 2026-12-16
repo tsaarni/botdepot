@@ -178,7 +178,7 @@ export const elementStyles = stylex.create({
     dominantBaseline: "central",
   },
   sans: { fontFamily: theme.sans },
-  mono: { fontFamily: theme.mono },
+  mono: { fontFamily: theme.mono, whiteSpace: "pre" },
   start: { textAnchor: "start" },
   /** A halo in the figure's own color keeps text readable over lines. */
   halo: {

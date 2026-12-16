@@ -93,7 +93,8 @@ export function pictureOf(
   const glyphs = new GlyphWriter();
   const text = (line: TextLine, fill: string, halo = false) => {
     const font = { family: line.mono ? m.mono : m.sans, size: line.size, weight: line.weight };
-    const words = line.text.replace(/\s+/g, " ").trim();
+    // Mono text is code: its leading spaces are indentation the layout measured.
+    const words = line.mono ? line.text.trimEnd() : line.text.replace(/\s+/g, " ").trim();
     const x = line.align === "start" ? line.x : line.x - fonts.measure(words, font) / 2;
     const placed = fonts.glyphs(words, font, x, line.y);
     return glyphs.text(placed, fill, halo ? { color: background, width: haloWidth } : undefined);
