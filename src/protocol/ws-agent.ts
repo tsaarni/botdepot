@@ -14,7 +14,11 @@ export interface AttachRequest {
   title?: string;
   resumable?: boolean;
   hostCommand: string;
-  hostArgs: string[];
+  /**
+   * The `botdepot` CLI script the host runs, so the server can start `botdepot mcp` with it. Only
+   * this argument is sent, since the rest of the command line may hold the `--auth` token.
+   */
+  hostCliEntry: string;
   agentCommand: string;
   agentArgs: string[];
   /**

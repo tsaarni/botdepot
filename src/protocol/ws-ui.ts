@@ -562,7 +562,7 @@ export interface SessionInfo {
   hostname?: string;
   os?: ClientOs;
   hostCommand?: string;
-  hostArgs?: string[];
+  hostCliEntry?: string;
   agentName?: string;
   features?: AgentFeatures;
   /** The session this one is a copy of, by id and its title then. */

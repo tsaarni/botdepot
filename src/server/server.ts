@@ -651,12 +651,12 @@ export class Server {
   private buildMcpServers(
     sessionId: string,
     hostCommand?: string,
-    hostArgs?: string[],
+    hostCliEntry?: string,
   ): acp.McpServer[] {
     // Always route MCP through the stdio `botdepot mcp` bridge so the agent's own HTTP client
     // never needs to trust self-signed or custom server certificates.
     const command = hostCommand || process.execPath;
-    const cliEntry = hostArgs?.[0] || resolveCliEntry();
+    const cliEntry = hostCliEntry || resolveCliEntry();
     const env: acp.EnvVariable[] = [{ name: "BOTDEPOT_SESSION_ID", value: sessionId }];
     if (process.env.BOTDEPOT_CONFIG_DIR) {
       env.push({ name: "BOTDEPOT_CONFIG_DIR", value: process.env.BOTDEPOT_CONFIG_DIR });
@@ -908,8 +908,8 @@ export class Server {
         os: hello.os,
         homeDir: hello.homeDir,
         hostCommand: hello.hostCommand,
-        hostArgs: hello.hostArgs,
-        getMcpServers: (id) => this.buildMcpServers(id, hello.hostCommand, hello.hostArgs),
+        hostCliEntry: hello.hostCliEntry,
+        getMcpServers: (id) => this.buildMcpServers(id, hello.hostCommand, hello.hostCliEntry),
         continueFrom: previous,
       });
 

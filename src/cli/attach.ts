@@ -265,7 +265,7 @@ export async function runAttach(argv: string[]): Promise<void> {
   const hostname = os.hostname();
   const homeDir = os.homedir();
   const hostCommand = process.argv[0] ?? process.execPath;
-  const hostArgs = process.argv.slice(1);
+  const hostCliEntry = process.argv[1] ?? "";
   const resolved = resolveAttachTarget({ configDir, connect, auth });
   const displayUrl = resolved.target.url;
   if (isUnencryptedRemote(resolved.target)) {
@@ -288,7 +288,7 @@ export async function runAttach(argv: string[]): Promise<void> {
     ...(title ? { title } : {}),
     resumable: true,
     hostCommand,
-    hostArgs,
+    hostCliEntry,
     agentCommand,
     agentArgs,
     ...(continueSession ? { continue: continueSession } : {}),

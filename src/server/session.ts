@@ -139,7 +139,7 @@ export interface SessionInit {
   os?: ClientOs;
   homeDir?: string;
   hostCommand?: string;
-  hostArgs?: string[];
+  hostCliEntry?: string;
   config?: AppConfig;
   /** When the session started, for one loaded from its log; otherwise now (or the continued one's). */
   createdAt?: number;
@@ -166,7 +166,7 @@ export class Session {
   readonly os?: ClientOs;
   readonly homeDir?: string;
   readonly hostCommand?: string;
-  readonly hostArgs?: string[];
+  readonly hostCliEntry?: string;
   readonly createdAt: number;
 
   private title: string;
@@ -287,7 +287,7 @@ export class Session {
     this.os = init.os;
     this.homeDir = init.homeDir;
     this.hostCommand = init.hostCommand;
-    this.hostArgs = init.hostArgs;
+    this.hostCliEntry = init.hostCliEntry;
     this.config = init.config ?? defaultConfig;
     this.permissionPolicies = [mcpAllowPolicy(this.config.permissions.allow)];
     this.agentPreferences = init.agentPreferences;
@@ -352,7 +352,7 @@ export class Session {
       os: data.os,
       homeDir: archived.homeDir,
       hostCommand: data.hostCommand,
-      hostArgs: data.hostArgs,
+      hostCliEntry: data.hostCliEntry,
       createdAt: data.createdAt,
       emit,
       guests,

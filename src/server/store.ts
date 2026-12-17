@@ -38,7 +38,7 @@ export type SessionLogRecord =
       os?: ClientOs;
       homeDir?: string;
       hostCommand?: string;
-      hostArgs?: string[];
+      hostCliEntry?: string;
       /** The session this one is a copy of, by id and its title then. */
       copiedFrom?: { sessionId: string; title: string };
       ts: number;
@@ -98,7 +98,7 @@ export interface ArchivedSession {
   guests: Set<string>;
 }
 
-type HostFields = Pick<SessionInfo, "hostId" | "hostname" | "os" | "hostCommand" | "hostArgs">;
+type HostFields = Pick<SessionInfo, "hostId" | "hostname" | "os" | "hostCommand" | "hostCliEntry">;
 
 /** The host fields of `s` that are set, for log headers and `SessionInfo`. */
 export function hostFields(s: HostFields): HostFields {
@@ -107,7 +107,7 @@ export function hostFields(s: HostFields): HostFields {
     ...(s.hostname ? { hostname: s.hostname } : {}),
     ...(s.os ? { os: s.os } : {}),
     ...(s.hostCommand ? { hostCommand: s.hostCommand } : {}),
-    ...(s.hostArgs ? { hostArgs: s.hostArgs } : {}),
+    ...(s.hostCliEntry ? { hostCliEntry: s.hostCliEntry } : {}),
   };
 }
 
