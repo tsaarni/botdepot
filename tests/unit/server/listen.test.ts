@@ -13,7 +13,7 @@ import {
   parseListenAddress,
 } from "../../../src/server/listen.ts";
 import { listenerConnectInfo, resolveListener } from "../../../src/server/listener.ts";
-import { parseServeArgs } from "../../../src/server/serve.ts";
+import { appContentSecurityPolicy, parseServeArgs } from "../../../src/server/serve.ts";
 import { ensureAuthToken } from "../../../src/server/settings-file.ts";
 
 describe("parseListenAddress", () => {
@@ -64,6 +64,25 @@ describe("listen formatting and classification", () => {
     assert.equal(isWildcardHost("0.0.0.0"), true);
     assert.equal(isWildcardHost("::"), true);
     assert.equal(isWildcardHost("127.0.0.1"), false);
+  });
+});
+
+describe("appContentSecurityPolicy", () => {
+  it("lists the host's WebSocket origins and leaves out a host that could inject directives", () => {
+    const connect = (host?: string) =>
+      /connect-src ([^;]*)/.exec(appContentSecurityPolicy(host))?.[1];
+    assert.equal(
+      connect("127.0.0.1:5173"),
+      "'self' ws://127.0.0.1:5173 wss://127.0.0.1:5173 https://registry.npmjs.org",
+    );
+    assert.equal(
+      connect("[::1]:5198"),
+      "'self' ws://[::1]:5198 wss://[::1]:5198 https://registry.npmjs.org",
+    );
+    for (const host of [undefined, "evil.example; script-src *", "a b", "x/y"]) {
+      assert.equal(connect(host), "'self' https://registry.npmjs.org");
+    }
+    assert.match(appContentSecurityPolicy("h"), /script-src 'self';.*frame-ancestors 'none'$/);
   });
 });
 

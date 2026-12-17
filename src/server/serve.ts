@@ -20,6 +20,33 @@ const MIME_TYPES: Record<string, string> = {
   ".txt": "text/plain; charset=utf-8",
 };
 
+/** The npm registry, which the About dialog's update check asks for the latest version. */
+const NPM_REGISTRY = "https://registry.npmjs.org";
+
+/**
+ * The app page's Content-Security-Policy: scripts, media, frames, and requests only from
+ * BotDepot itself (plus the npm registry), fonts from it or inlined, images from anywhere, and no
+ * embedding in other sites.
+ * `host` is the request's `Host`; its WebSocket origins are listed since older Safari does not count
+ * them as `'self'`. Both schemes, since a proxy may end TLS before BotDepot. A host with unexpected
+ * characters is left out, which only costs that Safari.
+ */
+export function appContentSecurityPolicy(host: string | undefined): string {
+  const socket = host && /^[\w.:[\]-]+$/.test(host) ? ` ws://${host} wss://${host}` : "";
+  return [
+    "default-src 'none'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src * data:",
+    "font-src 'self' data:",
+    "media-src 'self'",
+    "frame-src 'self'",
+    `connect-src 'self'${socket} ${NPM_REGISTRY}`,
+    "base-uri 'self'",
+    "frame-ancestors 'none'",
+  ].join("; ");
+}
+
 function resolveDistDir(): string {
   if (existsSync(path.join(import.meta.dirname, "index.html"))) {
     return import.meta.dirname;
@@ -81,6 +108,10 @@ function serveStatic(distDir: string, req: IncomingMessage, res: ServerResponse)
   const ext = path.extname(target).toLowerCase();
   res.statusCode = 200;
   res.setHeader("content-type", MIME_TYPES[ext] ?? "application/octet-stream");
+  res.setHeader("x-content-type-options", "nosniff");
+  if (ext === ".html") {
+    res.setHeader("content-security-policy", appContentSecurityPolicy(req.headers.host));
+  }
   if (target.startsWith(path.join(distDir, "assets") + path.sep)) {
     res.setHeader("cache-control", "public, max-age=31536000, immutable");
   } else {

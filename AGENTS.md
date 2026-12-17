@@ -46,6 +46,7 @@ Each directory targets one runtime. Keep imports, type-only ones included, withi
 - The auth token, generated TLS key, and `server.json` are written `0600`.
 - Trust model: a browser that passes the checks below has the rights of the user agents run as, with no login and no per-route limits. File paths resolve from `session.cwd` and may leave it, and settings are open; only `launch.enabled` gates launching agents and `/api/dirs`. Keep the settings-page warning and the log warning when plain HTTP serves a non-loopback address.
 - Over HTTPS the CLI checks the server's certificate fingerprint before sending the bearer token; over plain HTTP it warns for non-loopback hosts.
+- `botdepot serve` sends the app page a Content-Security-Policy (`appContentSecurityPolicy` in `src/server/serve.ts`); `pnpm dev` and the browser tests do not. A feature that loads from or connects to another site, or uses `blob:` or workers, needs a matching directive and a check with `botdepot serve`.
 - `/ws/ui` and browser-facing `/api/*` routes check `Host` and `Origin`: loopback listeners accept only loopback names (DNS rebinding); network listeners need a same-origin `Origin`. Vite's `server.allowedHosts` follows the same rule.
 
 ## Writing

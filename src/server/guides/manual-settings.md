@@ -100,5 +100,6 @@ The server token is `auth.token` in `config.yaml`. Clients send it as a bearer t
 ## Security Model
 
 - **No web login:** Anyone who can open the web UI can prompt agents, which run commands as the user running the agent on its host. Only bind to a non-loopback address on a trusted network (such as a VPN or Tailscale).
+- **Content-Security-Policy:** `botdepot serve` tells the browser to run only BotDepot's own scripts, to send requests only to BotDepot and the npm registry (for the update check), and to refuse embedding BotDepot in other sites. Images in replies still load from any site.
 - **DNS-rebinding & Origin checks:** Browser-facing routes validate `Host` and `Origin` (loopback listeners accept only loopback hostnames; network listeners require same-origin requests).
 - **Workspace file access:** File links and excerpts resolve against `session.cwd` on the session's host, with the permissions of the user running that agent.
