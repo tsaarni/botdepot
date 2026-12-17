@@ -201,6 +201,21 @@ function call(vm: QuickJSContext, trimmed: string, fileLimited: boolean): Compil
   return JSON.parse(json) as CompiledDiagram;
 }
 
+/**
+ * A draw's icon table rebuilt outside the sandbox: each name it uses that Lucide has, with
+ * Lucide's own SVG. The browser inserts these bodies as markup, and draw code can replace any
+ * function in the sandbox, `__icon` included, so no body from there is kept.
+ */
+function lucideTable(icons: unknown): Record<string, string> {
+  const table: Record<string, string> = {};
+  if (!icons || typeof icons !== "object") return table;
+  for (const name of Object.keys(icons)) {
+    const body = lucideIcons().body(name);
+    if (body !== undefined) table[name] = body;
+  }
+  return table;
+}
+
 /** Define a host function on the sandbox's global object. */
 function define(
   vm: QuickJSContext,
@@ -299,6 +314,7 @@ function diagramResult(
   drawing: CompiledDiagram,
   uncovered: ReadonlySet<string> = new Set(),
 ): CompileArtifactResult {
+  drawing.icons = lucideTable(drawing.icons);
   if (uncovered.size > 0) {
     const characters = [...uncovered];
     drawing.diagnostics.push({

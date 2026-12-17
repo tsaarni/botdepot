@@ -41,4 +41,20 @@ describe("compileArtifact", () => {
     assert.equal(res.ok, false);
     assert.equal(res.diagnostics[0]?.code, "UNKNOWN_ICON");
   });
+
+  it("keeps only Lucide's own icon markup when draw code replaces the icon lookup", async () => {
+    const evil = await compileArtifact(
+      "diagram",
+      `(d) => { globalThis.__icon = () => '<image href="x" onerror="alert(1)"/>'; d.box("API", { icon: "server" }); }`,
+    );
+    const later = await compileArtifact("diagram", `(d) => { d.box("DB", { icon: "database" }); }`);
+    for (const res of [evil, later]) {
+      const icons = (res.compiled as CompiledDiagram).icons;
+      assert.equal(Object.keys(icons).length, 1);
+      for (const body of Object.values(icons)) {
+        assert.match(body, /^<g /);
+        assert.doesNotMatch(body, /onerror|<image/);
+      }
+    }
+  });
 });
