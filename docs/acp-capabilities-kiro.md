@@ -159,7 +159,8 @@ Brief shapes:
 - `_kiro/session/delete {sessionId,sessionSource?:"local"|"remote"}` → `{success}`
 - `_kiro/session/compact {sessionId,value?:string≤4000}` → `{success}`. The value holds extra instructions. Returns `{success:false}` when a turn, subagent, prompt persistence or compaction is in progress. Emits `summarization_*` session_info updates.
 - `_kiro/session/context {sessionId,subcommand:"show"|"add"|"remove"|"clear",path?,force?}` → `{success,message?,entries?,entry?,removed?,breakdown?}`
-- `_kiro/session/recap {sessionId}` → `{text?}`. Returns `{}` when the session is busy.
+- `_kiro/session/recap {sessionId}` → `{text?}`. Returns `{}` when the session is busy. Live (3.11.0, 2026-12-17): `{}` also before the first turn; after one turn it answered in about 0.8 s with `{text: "We haven't started work on anything yet. …"}`.
+- Live `_kiro/session/context {subcommand:"show"}` (3.11.0, 2026-12-17): `{success: true, entries: [], breakdown: {contextFiles: {tokens, percent, items: [{name: "~/.kiro/…", uri, tokens, matched, percent, progressivelyLoaded}]}, tools: {tokens, percent, mcp: {tokens, percent}, builtin: {tokens, percent}}, memory, kiroResponses, yourPrompts, sessionFiles}` (each `{tokens, percent}`; `percent` is in percent, 0.4 for 0.4%). Skills show as `progressivelyLoaded` files with 0 tokens. BotDepot runs `recap` and `context show` as its `/recap` and `/context` commands.
 - `_kiro/session/export {sessionId,inline?}` → zip (session.json + messages.jsonl) as `{success,archiveBase64}` or a written path
 - `_kiro/session/history {sessionId,beforeMessageId?,limit?}` → `{updates:SessionUpdate[],hasMore,oldestLoadedMessageId?}`. This pages older history after a windowed load.
 - `_kiro/job/cancel {sessionId, jobId | all:true}` → `{jobs:[{jobId,wasRunning,confirmed}]}`

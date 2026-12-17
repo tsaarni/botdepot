@@ -547,6 +547,55 @@ describe("Session /compact", () => {
   );
 });
 
+describe("Session extension commands", () => {
+  it(
+    "offers the extension's commands after BotDepot's, hides one the agent has, and runs it as a notice",
+    withStateDir(async () => {
+      const session = new Session({
+        id: "x1",
+        cwd: "/tmp",
+        command: "x",
+        args: [],
+        emit: () => {},
+      });
+      const { adapter, calls } = countingAdapter(undefined, { commands: ["recap", "context"] });
+      await session.startAdapter(adapter);
+      assert.deepEqual(
+        session.listCommands().map((c) => c.name),
+        ["clear", "recap", "context"],
+      );
+      (session as unknown as { handleAgentEvent(e: unknown): void }).handleAgentEvent({
+        type: "available_commands",
+        commands: [{ name: "context", description: "The agent's own" }],
+      });
+      assert.deepEqual(
+        session.listCommands().map((c) => [c.name, c.builtin ?? false]),
+        [
+          ["context", false],
+          ["clear", true],
+          ["recap", true],
+        ],
+      );
+
+      await session.sendPrompt("/recap  short ");
+      assert.deepEqual(calls.commands, ["recap short"]);
+      assert.deepEqual(calls.prompts, []);
+      const notice = session.data().items.at(-1);
+      assert.equal(notice?.kind === "notice" && notice.message, "ran recap");
+      assert.equal(notice?.kind === "notice" && notice.command, "/recap  short");
+      assert.equal(session.info().status, "idle");
+      await session.sendPrompt("/clear");
+      // ↑ recalls the command, also after a replay, but never `/clear`.
+      assert.deepEqual(session.data().promptHistory, ["/recap  short"]);
+      const replayed = replaySessionLog(readFileSync(sessionLogPath("x1"), "utf8"));
+      assert.deepEqual(replayed?.data.promptHistory, ["/recap  short"]);
+      // The agent's own `/context` goes to it as a prompt.
+      await session.sendPrompt("/context");
+      assert.deepEqual(calls.prompts, ["/context"]);
+    }),
+  );
+});
+
 describe("Session prompt commands", () => {
   it(
     "marks a prompt that starts with one of the session's commands, also on replay",

@@ -52,6 +52,12 @@ function NoticeText({ notice }: { notice: NoticeItem }) {
         <AppIcon name={notice.severity === "warning" ? "warning" : "note"} />
       </span>
       <span {...stylex.props(styles.text)}>
+        {notice.command && (
+          <>
+            <code {...styled("notice-command", styles.command)}>{notice.command}</code>
+            {" · "}
+          </>
+        )}
         {notice.message}
         <time dateTime={new Date(notice.timestamp).toISOString()} {...stylex.props(styles.time)}>
           {" · "}
@@ -94,6 +100,10 @@ const styles = stylex.create({
     borderColor: theme.border,
     borderRadius: radius.md,
     color: theme.textMuted,
+  },
+  /** The slash command that led to the notice, in the font it was typed in. */
+  command: {
+    fontFamily: theme.mono,
   },
   text: {
     minWidth: 0,

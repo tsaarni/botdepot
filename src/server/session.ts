@@ -64,7 +64,7 @@ import { compileMarkdownBlocks } from "./mdx.ts";
 import { PendingRequests } from "./pending-requests.ts";
 import { mcpAllowPolicy, type PermissionPolicy } from "./permission-policy.ts";
 import { ProcessAgentTransport, type ProcessExit, type ProcessSpec } from "./process-transport.ts";
-import { withPrompt } from "./prompt-history.ts";
+import { recallsCommand, withPrompt } from "./prompt-history.ts";
 import { formatPromptWithReferences } from "./prompt-references.ts";
 import { agentInstructions, groupChatIntro, memberJoin, teamMessage } from "./prompts.ts";
 import { ResumableAgentTransport } from "./resumable-ws.ts";
@@ -508,7 +508,11 @@ export class Session {
     return [...agentCommands, ...this.builtinCommands()];
   }
 
-  /** BotDepot's commands the session offers: `/invite` and `/part` when group chat is active, plus `/clear` and `/compact`. */
+  /**
+   * BotDepot's commands the session offers: `/invite` and `/part` when group chat is active,
+   * `/clear` and `/compact`, then the agent extension's commands. A command the agent advertises
+   * itself, or an earlier one of the same name, hides it.
+   */
   private builtinCommands(): AvailableCommand[] {
     const builtins: AvailableCommand[] = [];
     if (this.adapter) {
@@ -521,6 +525,14 @@ export class Session {
     }
     if (this.guests) {
       builtins.push(INVITE_COMMAND, PART_COMMAND);
+    }
+    const owned = new Set(
+      [CLEAR_COMMAND, COMPACT_COMMAND, INVITE_COMMAND, PART_COMMAND].map((c) => c.name),
+    );
+    for (const cmd of this.adapter?.extensionCommands ?? []) {
+      if (owned.has(cmd.name) || this.agentHasCommand(cmd.name)) continue;
+      owned.add(cmd.name);
+      builtins.push(cmd);
     }
     return builtins;
   }
@@ -880,11 +892,15 @@ export class Session {
     if (!refs) {
       const builtin = this.builtinCommands().find((c) => isCommand(trimmed, c.name));
       if (builtin === CLEAR_COMMAND) {
-        await this.clearConversation(this.adapter);
+        await this.clearConversation(this.adapter, trimmed);
         return;
       }
       if (builtin === COMPACT_COMMAND) {
-        await this.compactConversation(this.adapter);
+        await this.compactConversation(this.adapter, trimmed);
+        return;
+      }
+      if (builtin && this.adapter.extensionCommands.includes(builtin)) {
+        await this.runExtensionCommand(this.adapter, builtin.name, trimmed);
         return;
       }
     }
@@ -1321,17 +1337,50 @@ export class Session {
    * Run `/compact`: the agent summarizes its history; the timeline stays as it is. The agent reports
    * the compaction with a `compacted` event, which drops the rewind points.
    */
-  private async compactConversation(adapter: AgentAdapter): Promise<void> {
+  private async compactConversation(adapter: AgentAdapter, command: string): Promise<void> {
     this.turnActive = true;
     this.setStatus("running");
     try {
       await adapter.compact();
       this.groupChatIntroSent = false;
-      this.pushNotice("info", "Compacted the conversation. The agent now sees a summary of it.");
+      this.pushNotice(
+        "info",
+        "Compacted the conversation. The agent now sees a summary of it.",
+        undefined,
+        command,
+      );
     } catch (err) {
       this.pushNotice(
         "error",
         `Failed to compact the conversation: ${err instanceof Error ? err.message : String(err)}`,
+        undefined,
+        command,
+      );
+    }
+    await this.handleTurnState("idle");
+  }
+
+  /**
+   * Run one of the agent extension's commands on `text`, the prompt that names it. The output
+   * becomes a notice and stays out of the agent's context. The session shows as running meanwhile,
+   * so prompts sent during it queue.
+   */
+  private async runExtensionCommand(
+    adapter: AgentAdapter,
+    name: string,
+    text: string,
+  ): Promise<void> {
+    this.turnActive = true;
+    this.setStatus("running");
+    try {
+      const output = await adapter.runCommand(name, text.slice(name.length + 1).trim());
+      this.pushNotice("info", output.message, output.details, text);
+    } catch (err) {
+      this.pushNotice(
+        "error",
+        `/${name} failed: ${err instanceof Error ? err.message : String(err)}`,
+        undefined,
+        text,
       );
     }
     await this.handleTurnState("idle");
@@ -1341,7 +1390,7 @@ export class Session {
    * Run `/clear`: replace the ACP session with a new one, set the saved config values on it,
    * then drop the timeline, plans, and usage. The log keeps the earlier records behind a `clear` record that replay honors.
    */
-  private async clearConversation(adapter: AgentAdapter): Promise<void> {
+  private async clearConversation(adapter: AgentAdapter, command: string): Promise<void> {
     const opened = await this.replaceAcpSession(
       adapter,
       () => adapter.newSession(),
@@ -1359,6 +1408,8 @@ export class Session {
     this.pushNotice(
       "info",
       "Started a new conversation. The agent no longer sees earlier messages.",
+      undefined,
+      command,
     );
     await this.handleTurnState("idle");
   }
@@ -2234,8 +2285,14 @@ export class Session {
       this.items.push(item);
     }
     this.touch();
-    if (item.kind === "user_message" && !item.fromSession) {
-      const history = withPrompt(this.promptHistory, item.text);
+    const recalled =
+      item.kind === "user_message" && !item.fromSession
+        ? item.text
+        : item.kind === "notice" && item.command && recallsCommand(item.command)
+          ? item.command
+          : undefined;
+    if (recalled !== undefined) {
+      const history = withPrompt(this.promptHistory, recalled);
       if (history !== this.promptHistory) {
         this.promptHistory = history;
         this.emitPatch({ promptHistory: history });
@@ -2266,13 +2323,15 @@ export class Session {
     return target ? { ...item, toolCall: { ...item.toolCall, target } } : item;
   }
 
-  pushNotice(severity: NoticeSeverity, message: string, details?: string): void {
+  /** Add a notice; `command` is the BotDepot-run slash command that led to it, as typed. */
+  pushNotice(severity: NoticeSeverity, message: string, details?: string, command?: string): void {
     const item: TimelineItem = {
       kind: "notice",
       id: randomUUID(),
       severity,
       message,
       ...(details ? { details } : {}),
+      ...(command ? { command } : {}),
       timestamp: Date.now(),
     };
     this.pushItem(item);

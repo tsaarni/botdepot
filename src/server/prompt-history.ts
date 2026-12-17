@@ -11,3 +11,8 @@ export function withPrompt(history: readonly string[], text: string): string[] {
   if (!text || history[history.length - 1] === text) return history as string[];
   return [...history, text];
 }
+
+/** Whether ↑ recalls a command BotDepot ran itself: all but `/clear`, which drops the conversation. */
+export function recallsCommand(command: string): boolean {
+  return !/^\/clear(\s|$)/.test(command);
+}

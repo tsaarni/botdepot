@@ -487,6 +487,8 @@ export type TimelineItem =
       message: string;
       /** Markdown the reader can open under the notice, such as a compaction's summary. */
       details?: string;
+      /** The slash command BotDepot ran itself that led to this notice, as the user typed it. */
+      command?: string;
       timestamp: number;
     }
   /**

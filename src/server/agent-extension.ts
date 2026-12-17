@@ -44,6 +44,26 @@ export interface AgentExtension {
   open(init: acp.InitializeResponse, conn: ExtensionConnection): AgentHooks;
 }
 
+/** What an extension command shows: a notice line and optional Markdown the reader can open. */
+export interface CommandOutput {
+  message: string;
+  details?: string;
+}
+
+/**
+ * A slash command that BotDepot runs through an agent's vendor method instead of sending it as a
+ * prompt. Its output is a notice in the timeline and stays out of the agent's context. Runs only
+ * while no turn is active.
+ */
+export interface ExtensionCommand {
+  name: string;
+  description: string;
+  /** Hint for the text after the command, when it takes input. */
+  inputHint?: string;
+  /** Throws to show an error notice. `args` is the trimmed text after the name, empty for none. */
+  run(acpSessionId: string, args: string): Promise<CommandOutput>;
+}
+
 /** A session lifecycle request, which can carry the agent instructions. */
 export type LifecycleRequest = "new" | "load" | "resume" | "fork";
 
@@ -94,6 +114,8 @@ export interface AgentHooks {
    * can report them. Throws when the agent cannot answer.
    */
   quota?(acpSessionId: string): Promise<QuotaPool[]>;
+  /** Slash commands the extension runs itself, offered after BotDepot's own and the agent's. */
+  readonly commands?: readonly ExtensionCommand[];
   /** Translate a `session/update` the extension understands; `undefined` leaves it to ACP. */
   sessionUpdate?(acpSessionId: string, update: acp.SessionUpdate): AgentEvent[] | undefined;
   /**
@@ -125,6 +147,14 @@ export function record(value: unknown, ...path: string[]): Record<string, unknow
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
+}
+
+/**
+ * `value` as Markdown text that shows as written: Markdown syntax is escaped and line breaks fold
+ * to spaces, so it is safe inside a table cell or list item.
+ */
+export function markdownText(value: string): string {
+  return value.replace(/([\\`*_[\]<>|#~])/g, "\\$1").replace(/[\r\n]+/g, " ");
 }
 
 /** A non-empty string after trimming, else undefined. */

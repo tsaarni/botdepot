@@ -25,6 +25,7 @@ import type {
 import { packageVersion } from "../shared/cli-command.ts";
 import {
   type AgentHooks,
+  type CommandOutput,
   commandField,
   type LifecycleRequest,
   record,
@@ -255,6 +256,13 @@ export interface AgentAdapter {
   readonly acpSessionId: string;
   /** Set when `ConnectAcpOptions.restoreSessionId` was given. */
   readonly restore?: RestoreOutcome;
+  /** Slash commands BotDepot runs through the agent's extension; empty when it has none. */
+  readonly extensionCommands: readonly AvailableCommand[];
+  /**
+   * Run the extension command `name` with `args` on the current ACP session. Call only while no
+   * turn is active. Throws when the command is unknown or the agent refuses it.
+   */
+  runCommand(name: string, args: string): Promise<CommandOutput>;
   sendPrompt(text: string, attachments?: ResolvedAttachment[]): Promise<void>;
   /**
    * Replace the ACP session with a fresh `session/new` on the same connection, then `session/close`
@@ -687,6 +695,7 @@ class AcpV1Adapter implements AgentAdapter {
   readonly features: AgentFeatures;
   readonly initialConfigOptions: ConfigOption[];
   readonly restore?: RestoreOutcome;
+  readonly extensionCommands: readonly AvailableCommand[];
 
   private readonly init: AcpV1AdapterInit;
   private currentAcpSessionId: string;
@@ -706,6 +715,18 @@ class AcpV1Adapter implements AgentAdapter {
     this.initialConfigOptions = init.initialConfigOptions;
     this.pendingInstructions = init.instructionsPending ? init.instructions : undefined;
     this.restore = init.restore;
+    this.extensionCommands = (init.hooks.commands ?? []).map((c) => ({
+      name: c.name,
+      description: c.description,
+      ...(c.inputHint ? { inputHint: c.inputHint } : {}),
+      builtin: true,
+    }));
+  }
+
+  async runCommand(name: string, args: string): Promise<CommandOutput> {
+    const command = this.init.hooks.commands?.find((c) => c.name === name);
+    if (!command) throw new Error(`unknown command /${name}`);
+    return command.run(this.currentAcpSessionId, args);
   }
 
   async newSession(): Promise<ConfigOption[]> {

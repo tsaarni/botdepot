@@ -7,6 +7,7 @@ import { describe, it } from "node:test";
 import type * as acp from "@agentclientprotocol/sdk/unstable";
 import type { ExtensionConnection } from "../../../src/server/agent-extension.ts";
 import {
+  kiroContextOutput,
   kiroExtension,
   kiroQuotaPools,
   SteerNoteFilter,
@@ -32,6 +33,84 @@ function open(
 function info(kiro: Record<string, unknown>): acp.SessionUpdate {
   return { sessionUpdate: "session_info_update", _meta: { kiro } } as acp.SessionUpdate;
 }
+
+describe("kiroContextOutput", () => {
+  // Trimmed from the `_kiro/session/context` `show` answer recorded on 2026-12-17 (kiro-cli 3.11.0).
+  const answer = {
+    success: true,
+    entries: [],
+    breakdown: {
+      contextFiles: {
+        tokens: 67,
+        percent: 0,
+        items: [
+          { name: "~/.kiro/steering/global|tools.md", tokens: 67, progressivelyLoaded: false },
+          { name: "~/.kiro/skills/kind/SKILL.md", tokens: 0, progressivelyLoaded: true },
+          { name: "~/.kiro/skills/memory/SKILL.md", tokens: 0, progressivelyLoaded: true },
+        ],
+      },
+      tools: {
+        tokens: 4426,
+        percent: 0.4,
+        mcp: { tokens: 0, percent: 0 },
+        builtin: { tokens: 4426, percent: 0.4 },
+      },
+      yourPrompts: { tokens: 4430, percent: 0.4 },
+    },
+  };
+
+  it("sums the categories, splits tools, and lists the loaded files with Markdown escaped", () => {
+    assert.deepEqual(kiroContextOutput(answer), {
+      message: "8,923 tokens in use",
+      details: [
+        "| Category | Tokens | Share |",
+        "|:--|--:|--:|",
+        "| Context files | 67 | 0% |",
+        "| Tools: built-in | 4,426 | 0.4% |",
+        "| Tools: MCP | 0 | 0% |",
+        "| Your prompts | 4,430 | 0.4% |",
+        "",
+        "**Context files**",
+        "",
+        "- \\~/.kiro/steering/global\\|tools.md: 67 tokens",
+        "- 2 more load when the agent needs them",
+      ].join("\n"),
+    });
+  });
+
+  it("offers /recap and /context only when Kiro advertises their methods", async () => {
+    assert.deepEqual(open().commands, []);
+    const calls: unknown[] = [];
+    const hooks = open(
+      {
+        ...initResponse,
+        agentCapabilities: {
+          ...initResponse.agentCapabilities,
+          _meta: { kiro: { extensionMethods: ["_kiro/session/recap", "_kiro/session/context"] } },
+        },
+      } as unknown as acp.InitializeResponse,
+      {
+        request: async (method, params) => {
+          calls.push([method, params]);
+          return (method === "_kiro/session/recap" ? { text: "Fixed the parser." } : {}) as never;
+        },
+      },
+    );
+    assert.deepEqual(
+      hooks.commands?.map((c) => c.name),
+      ["recap", "context"],
+    );
+    assert.deepEqual(await hooks.commands?.[0].run("s1", ""), {
+      message: "Where the conversation stands",
+      details: "Fixed the parser.",
+    });
+    await hooks.commands?.[1].run("s1", "");
+    assert.deepEqual(calls, [
+      ["_kiro/session/recap", { sessionId: "s1" }],
+      ["_kiro/session/context", { sessionId: "s1", subcommand: "show" }],
+    ]);
+  });
+});
 
 describe("kiroQuotaPools", () => {
   // The `_kiro/account/getUsage` answer shape recorded on 2026-12-16 (kiro-cli 3.10.3).

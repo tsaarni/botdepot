@@ -22,7 +22,7 @@ import type {
 } from "../protocol/ws-ui.ts";
 import { configDir, serverConfigPath, sessionsDir } from "../shared/paths.ts";
 import type { ForkPoint, RewindPoint } from "./agent-adapter.ts";
-import { PROMPT_HISTORY_LIMIT, withPrompt } from "./prompt-history.ts";
+import { PROMPT_HISTORY_LIMIT, recallsCommand, withPrompt } from "./prompt-history.ts";
 import { sessionName } from "./session-name.ts";
 
 /** Flat, ACP-aligned records appended to `sessions/<sessionId>/session.jsonl`. */
@@ -369,6 +369,9 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
       case "tool_call":
       case "notice":
       case "turn_end": {
+        if (rec.type === "notice" && rec.command && recallsCommand(rec.command)) {
+          promptHistory = withPrompt(promptHistory, rec.command);
+        }
         const { type, ts, ...fields } = rec;
         itemsById.set(rec.id, { kind: type, ...fields, timestamp: ts } as TimelineItem);
         break;

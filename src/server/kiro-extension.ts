@@ -1,6 +1,7 @@
 /**
  * The Kiro CLI (V3 engine) extension: Approve for me, rewind by message id, context and credit
- * usage, account limits, remembered permission scopes, compaction, steer notes, and hiding sub-agent text. See
+ * usage, account limits, remembered permission scopes, compaction, `/recap` and `/context`, steer
+ * notes, and hiding sub-agent text. See
  * `docs/acp-capabilities-kiro.md`.
  */
 import type { PermissionScope, QuotaMeter, QuotaPool, ToolCallState } from "../protocol/ws-ui.ts";
@@ -8,6 +9,9 @@ import type { AgentEvent } from "./agent-adapter.ts";
 import {
   type AgentExtension,
   type AgentHooks,
+  type CommandOutput,
+  type ExtensionCommand,
+  markdownText,
   nonEmpty,
   record,
   type ToolCallUpdateFields,
@@ -48,6 +52,108 @@ export function kiroQuotaPools(answer: unknown): QuotaPool[] {
   });
   if (meters.length === 0) return [];
   return [{ id: "plan", label: nonEmpty(data?.planName) ?? "Plan", meters }];
+}
+
+/** Names for the categories of a `_kiro/session/context` breakdown (§2); others show their key. */
+const CONTEXT_CATEGORIES: Record<string, string> = {
+  contextFiles: "Context files",
+  tools: "Tools",
+  memory: "Memory",
+  kiroResponses: "Agent replies",
+  yourPrompts: "Your prompts",
+  sessionFiles: "Session files",
+};
+
+/**
+ * The `/context` notice for a `_kiro/session/context` `show` answer (§2): the tokens in use, a
+ * table of the breakdown's categories, and the context files that take tokens. Files that load
+ * on demand (`progressivelyLoaded`, such as skills) are only counted.
+ */
+export function kiroContextOutput(answer: unknown): CommandOutput {
+  const breakdown = record(answer, "breakdown") ?? {};
+  const tokens = (v: unknown) => (typeof v === "number" && v >= 0 ? v : undefined);
+  const count = (n: number) => n.toLocaleString("en");
+  const rows: string[] = [];
+  let total = 0;
+  const row = (label: string, category: Record<string, unknown>) => {
+    const t = tokens(category.tokens);
+    if (t === undefined) return;
+    total += t;
+    const percent = typeof category.percent === "number" ? `${category.percent}%` : "";
+    rows.push(`| ${markdownText(label)} | ${count(t)} | ${percent} |`);
+  };
+  for (const [key, value] of Object.entries(breakdown)) {
+    const category = record(value);
+    if (!category) continue;
+    const label = CONTEXT_CATEGORIES[key] ?? key;
+    const builtin = record(category.builtin);
+    const mcp = record(category.mcp);
+    if (key === "tools" && builtin && mcp) {
+      row("Tools: built-in", builtin);
+      row("Tools: MCP", mcp);
+    } else {
+      row(label, category);
+    }
+  }
+  const lines = ["| Category | Tokens | Share |", "|:--|--:|--:|", ...rows];
+  const items = record(breakdown.contextFiles)?.items;
+  const files = Array.isArray(items)
+    ? items.flatMap((i: unknown) => {
+        const file = record(i);
+        return file ? [file] : [];
+      })
+    : [];
+  const loaded = files.filter((f) => f.progressivelyLoaded !== true);
+  const onDemand = files.length - loaded.length;
+  if (loaded.length > 0 || onDemand > 0) {
+    lines.push("", "**Context files**", "");
+    for (const f of loaded) {
+      const name = nonEmpty(f.name) ?? nonEmpty(f.uri) ?? "?";
+      lines.push(`- ${markdownText(name)}: ${count(tokens(f.tokens) ?? 0)} tokens`);
+    }
+    if (onDemand > 0) lines.push(`- ${onDemand} more load when the agent needs them`);
+  }
+  return {
+    message: `${count(total)} tokens in use`,
+    ...(rows.length > 0 ? { details: lines.join("\n") } : {}),
+  };
+}
+
+/** `/recap` and `/context` through Kiro's session methods, for those `methods` advertises (§2). */
+function kiroCommands(
+  conn: { request<T>(method: string, params: Record<string, unknown>): Promise<T> },
+  methods: readonly unknown[],
+): ExtensionCommand[] {
+  const commands: ExtensionCommand[] = [];
+  if (methods.includes("_kiro/session/recap")) {
+    commands.push({
+      name: "recap",
+      description: "Summarize where the conversation stands",
+      async run(sessionId) {
+        // §2: `{}` while a turn runs and before the first turn.
+        const res = await conn.request<{ text?: unknown }>("_kiro/session/recap", { sessionId });
+        const text = nonEmpty(res.text);
+        return text
+          ? { message: "Where the conversation stands", details: text }
+          : { message: "Nothing to recap yet." };
+      },
+    });
+  }
+  if (methods.includes("_kiro/session/context")) {
+    commands.push({
+      name: "context",
+      description: "Show what fills the agent's context window",
+      async run(sessionId) {
+        const res = await conn.request<{ success?: boolean; message?: string }>(
+          "_kiro/session/context",
+          { sessionId, subcommand: "show" },
+        );
+        if (res.success === false) throw new Error(res.message || "the agent could not answer");
+        return kiroContextOutput(res);
+      },
+    });
+  }
+  return commands;
 }
 
 /** The places Kiro can remember an "always" answer that BotDepot offers. */
@@ -219,6 +325,7 @@ export const kiroExtension: AgentExtension = {
     }
 
     const hooks: AgentHooks = {
+      commands: kiroCommands(conn, methods),
       // §3 session/new: client steering documents join the system prompt, so the instructions
       // stay out of the conversation and the title Kiro derives from the first prompt. They are
       // not stored with the session, so `session/load` takes them again; a fork is loaded next.
