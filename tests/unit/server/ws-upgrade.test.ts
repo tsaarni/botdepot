@@ -25,6 +25,13 @@ function makeUpgradeMocks(url: string, headers: Record<string, string> = {}) {
     destroy() {
       destroyed = true;
     },
+    // `ws` refuses a malformed handshake with `end`.
+    end(chunk?: string) {
+      if (chunk) chunks.push(chunk);
+    },
+    on() {},
+    once() {},
+    removeListener() {},
   } as unknown as Duplex;
   return {
     req,
@@ -162,6 +169,27 @@ describe("Server.handleUpgrade auth", () => {
       );
       assert.equal(authRemote.statusCode, 200);
 
+      // A bearer client skips the browser checks on every route: they guard the login cookie.
+      const bearerSettings = makeRes();
+      await server.handleApi(
+        {
+          url: "/api/settings",
+          method: "GET",
+          headers: { host: "192.168.1.10:5173", authorization: "Bearer secret-token" },
+        } as unknown as IncomingMessage,
+        bearerSettings.res,
+      );
+      assert.equal(bearerSettings.statusCode, 200);
+      const bearerUi = makeUpgradeMocks("/ws/ui", {
+        host: "192.168.1.10:5173",
+        origin: "https://evil.example",
+        authorization: "Bearer secret-token",
+      });
+      server.handleUpgrade(bearerUi.req, bearerUi.socket, Buffer.alloc(0));
+      // Past the checks, `ws` refuses the mock's incomplete handshake with its own error.
+      assert.doesNotMatch(bearerUi.response, /^HTTP\/1\.1 40[13] /);
+      assert.match(bearerUi.response, /^HTTP\/1\.1 4/);
+
       // A loopback listener refuses a page served on another local port, even without
       // `Sec-Fetch-Site`, and accepts its own origin.
       const otherPort = makeUpgradeMocks("/ws/ui", {
@@ -291,6 +319,16 @@ describe("Server.handleUpgrade auth", () => {
         const blocked = makeRes();
         await noLaunch.handleApi(uiRequest("/api/dirs?path=~"), blocked.res);
         assert.equal(blocked.statusCode, 403);
+        const bearerBlocked = makeRes();
+        await noLaunch.handleApi(
+          {
+            url: "/api/dirs?path=~",
+            method: "GET",
+            headers: { host: "10.0.0.5:5173", authorization: "Bearer secret-token" },
+          } as unknown as IncomingMessage,
+          bearerBlocked.res,
+        );
+        assert.equal(bearerBlocked.statusCode, 403);
       } finally {
         noLaunch.close();
       }

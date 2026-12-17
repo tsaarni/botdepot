@@ -3,7 +3,7 @@
 The web UI's live connection: the session list, timelines, prompts, permissions, and launches.
 
 - **Who:** the browser app. Scripts that drive the UI (`pnpm mock-agent`, `scripts/team-chat-eval.ts`) connect the same way.
-- **Auth:** the login cookie or the bearer token (`401`). The browser checks of `docs/interface-ui-http.md` apply too: `Host`, exact `Origin`, `Sec-Fetch-Site` (`403`).
+- **Auth:** the login cookie, with the browser checks of `docs/interface-ui-http.md` (`Host`, exact `Origin`, `Sec-Fetch-Site`; `403`), or the bearer token, without them. Without either: `401`.
 - **Framing:** JSON text messages with a `type`. Types: `src/protocol/ws-ui.ts`.
 
 ## Server → browser

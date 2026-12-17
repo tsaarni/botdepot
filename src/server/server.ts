@@ -228,8 +228,8 @@ export class Server {
       return true;
     }
 
-    // DNS-rebinding protection across unauthenticated API routes; Bearer-authenticated CLI/agent
-    // calls are authorized by the shared secret token regardless of Host.
+    // A bearer client sends the token itself, so it skips the browser checks, which guard the
+    // login cookie that a browser sends on its own.
     const authedAgent = this.hasValidBearer(req);
     if (!authedAgent && !isAllowedHostFor(req, listenHost)) {
       sendJson(res, 403, { error: "Forbidden host" });
@@ -253,7 +253,10 @@ export class Server {
     }
 
     if (url.pathname === "/api/dirs" && method === "GET") {
-      if (!this.config.launch.enabled || !isAllowedUiJsonRequest(req, listenHost)) {
+      if (
+        !this.config.launch.enabled ||
+        (!authedAgent && !isAllowedUiJsonRequest(req, listenHost))
+      ) {
         sendJson(res, 403, { error: "Forbidden" });
         return true;
       }
@@ -268,7 +271,7 @@ export class Server {
     }
 
     if (url.pathname === "/api/settings" && (method === "GET" || method === "PUT")) {
-      if (!isAllowedUiJsonRequest(req, listenHost)) {
+      if (!authedAgent && !isAllowedUiJsonRequest(req, listenHost)) {
         sendJson(res, 403, { error: "Forbidden" });
         return true;
       }
@@ -618,20 +621,23 @@ export class Server {
       return this.upgradeHostSocket(req, socket, head, this.hasValidBearer(req));
     }
     if (pathname === "/ws/ui") {
-      if (
-        !isAllowedHostFor(req, this.listenHost) ||
-        !isAllowedOriginFor(req) ||
-        !isAllowedSecFetchSite(req, false)
-      ) {
-        socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
-        socket.destroy();
-        return true;
-      }
-      // Scripts that drive the UI as a browser does send the token instead of the cookie.
-      if (!this.login.isLoggedIn(req) && !this.hasValidBearer(req)) {
-        socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
-        socket.destroy();
-        return true;
+      // A bearer client sends the token itself; the browser checks guard the cookie, which a
+      // browser sends on its own.
+      if (!this.hasValidBearer(req)) {
+        if (
+          !isAllowedHostFor(req, this.listenHost) ||
+          !isAllowedOriginFor(req) ||
+          !isAllowedSecFetchSite(req, false)
+        ) {
+          socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+          socket.destroy();
+          return true;
+        }
+        if (!this.login.isLoggedIn(req)) {
+          socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+          socket.destroy();
+          return true;
+        }
       }
       this.uiWss.handleUpgrade(req, socket, head, (ws) => {
         this.handleUiConnection(ws);

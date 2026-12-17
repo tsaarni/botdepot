@@ -3,8 +3,8 @@
 The app page, the login, and the `/api/*` routes the web UI calls besides `/ws/ui`.
 
 - **Who:** the browser app.
-- **Auth:** the login cookie or the bearer token. Without either: `401`.
-- **Checks:** `Host`: a loopback listener answers only loopback names, against DNS rebinding. `Origin`, when sent, must be this server exactly. JSON routes need `X-Botdepot-UI: 1` and, when the browser sends it, `Sec-Fetch-Site` `same-origin` or `none`. Raw routes, which pages load as images, frames, and downloads, need `Sec-Fetch-Site: same-origin`; a browser that sends none is refused. A failed check: `403`. The bearer token skips these checks on the session routes, not on settings and launch.
+- **Auth:** the login cookie, with the checks below, or the bearer token, without them: the checks guard the cookie, which a browser sends on its own. Without either: `401`.
+- **Checks:** `Host`: a loopback listener answers only loopback names, against DNS rebinding. `Origin`, when sent, must be this server exactly. JSON routes need `X-Botdepot-UI: 1` and, when the browser sends it, `Sec-Fetch-Site` `same-origin` or `none`. Raw routes, which pages load as images, frames, and downloads, need `Sec-Fetch-Site: same-origin`; a browser that sends none is refused. A failed check: `403`.
 - **Framing:** HTTP; JSON bodies unless noted. Types: `src/protocol/rest-api.ts`.
 
 ## Page and login
