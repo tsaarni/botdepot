@@ -81,10 +81,10 @@ describe("resolveAgentExtension", () => {
 });
 
 describe("clientCapabilityMeta", () => {
-  it("declares Kiro's Approve for me and hooks, and Copilot's interactive opt-ins", () => {
+  it("declares Kiro's Approve for me, questions, and hooks, and Copilot's interactive opt-ins", () => {
     assert.deepEqual(clientCapabilityMeta(), {
       "github.com/copilot": { interactive: true },
-      kiro: { approveForMeOption: true, hooks: { enabled: true, v2: true } },
+      kiro: { approveForMeOption: true, userInput: true, hooks: { enabled: true, v2: true } },
     });
   });
 });

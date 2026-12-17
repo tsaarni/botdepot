@@ -479,6 +479,18 @@ export async function connectAcpAgent(
     .onNotification(acp.methods.client.quota.statusUpdate, ({ params }) => {
       callbacks.onEvent({ type: "quota", pools: quotaPoolsFromAcp(params.pools) });
     })
+    .onRequest("*", async ({ method, params }) => {
+      const question = hooks.question?.(method, params);
+      if (!question) throw acp.RequestError.methodNotFound(method);
+      const sessionId = record(params)?.sessionId;
+      if (
+        typeof sessionId === "string" &&
+        (retiredSessionIds.has(sessionId) || sessionId === replayingSessionId)
+      ) {
+        return question.result({ action: "cancel" });
+      }
+      return question.result(await callbacks.onElicitationRequest(question.prompt));
+    })
     .onNotification("*", ({ method, params }) => {
       const sessionId = record(params)?.sessionId;
       if (

@@ -5,8 +5,14 @@
  * `docs/acp-capabilities-<agent>.md`.
  */
 import type * as acp from "@agentclientprotocol/sdk/unstable";
-import type { ConfigOption, QuotaPool, ToolCallState } from "../protocol/ws-ui.ts";
 import type {
+  ConfigOption,
+  ElicitationResponse,
+  QuotaPool,
+  ToolCallState,
+} from "../protocol/ws-ui.ts";
+import type {
+  AgentElicitationPrompt,
   AgentEvent,
   AgentPermissionPrompt,
   ForkPoint,
@@ -64,6 +70,13 @@ export interface ExtensionCommand {
   run(acpSessionId: string, args: string): Promise<CommandOutput>;
 }
 
+/** A vendor request that asks the user something, as BotDepot's question form. */
+export interface VendorQuestion {
+  prompt: AgentElicitationPrompt;
+  /** The answer to send the agent for the user's response, a dismissal included. */
+  result(response: ElicitationResponse): unknown;
+}
+
 /** A session lifecycle request, which can carry the agent instructions. */
 export type LifecycleRequest = "new" | "load" | "resume" | "fork";
 
@@ -119,6 +132,11 @@ export interface AgentHooks {
    * an agent's own error or status report, into events; an empty or missing result ignores it.
    */
   notification?(method: string, params: unknown): AgentEvent[] | undefined;
+  /**
+   * Translate a vendor request (`_<vendor>/*`) that asks the user something into a question
+   * form. Undefined answers the agent with method not found.
+   */
+  question?(method: string, params: unknown): VendorQuestion | undefined;
   /** Translate a `session/update` the extension understands; `undefined` leaves it to ACP. */
   sessionUpdate?(acpSessionId: string, update: acp.SessionUpdate): AgentEvent[] | undefined;
   /**

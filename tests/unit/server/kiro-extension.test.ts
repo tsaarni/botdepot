@@ -10,6 +10,7 @@ import {
   KiroNotices,
   kiroContextOutput,
   kiroExtension,
+  kiroQuestion,
   kiroQuotaPools,
   SteerNoteFilter,
   type SteerNoteOutput,
@@ -75,6 +76,41 @@ describe("KiroNotices", () => {
     );
     assert.deepEqual(notices.events("_kiro/system/notify", { level: "info" }), []);
     assert.deepEqual(notices.events("_kiro/tools/didChange", { sessionId: "s1" }), []);
+  });
+});
+
+describe("kiroQuestion", () => {
+  it("asks a choice among the options, or free text without them, and answers as Kiro expects", () => {
+    const choice = kiroQuestion({
+      toolCallId: "t1",
+      question: "**Which color do you prefer?**",
+      options: [{ title: "red" }, { title: "blue" }],
+    });
+    assert.deepEqual(choice?.prompt, {
+      mode: "form",
+      message: "Which color do you prefer?",
+      schema: {
+        properties: { answer: { type: "string", title: "Answer", enum: ["red", "blue"] } },
+        required: ["answer"],
+      },
+      toolCallId: "t1",
+    });
+    assert.deepEqual(choice?.result({ action: "accept", content: { answer: "red" } }), {
+      action: "answered",
+      answer: "red",
+    });
+    assert.deepEqual(choice?.result({ action: "cancel" }), { action: "dismissed" });
+
+    const free = kiroQuestion({ question: "Name the **branch** to use", options: [] });
+    assert.deepEqual(free?.prompt.mode === "form" && free.prompt.schema.properties.answer, {
+      type: "string",
+      title: "Answer",
+    });
+    assert.equal(free?.prompt.message, "Name the **branch** to use");
+    assert.deepEqual(free?.result({ action: "accept", content: { answer: " " } }), {
+      action: "dismissed",
+    });
+    assert.equal(kiroQuestion({ options: [{ title: "x" }] }), undefined);
   });
 });
 

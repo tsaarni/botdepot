@@ -21,6 +21,7 @@ import {
   nonEmpty,
   record,
   type ToolCallUpdateFields,
+  type VendorQuestion,
 } from "./agent-extension.ts";
 
 /**
@@ -129,6 +130,45 @@ function notice(severity: NoticeSeverity, message: string): AgentEvent {
 function severity(level: unknown): NoticeSeverity {
   if (level === "error") return "error";
   return level === "warn" || level === "warning" ? "warning" : "info";
+}
+
+/**
+ * A `_kiro/userInput` request (§2) as a question form: one required `answer`, a choice among the
+ * options' titles when there are any, else free text. Kiro bolds the whole question, so a bold
+ * wrapper is dropped. The answer goes back as `answered`; anything else reads to Kiro as the user
+ * closing the question. Undefined without a question.
+ */
+export function kiroQuestion(params: unknown): VendorQuestion | undefined {
+  const p = record(params);
+  const question = nonEmpty(p?.question)?.replace(/^\*\*([^*]+)\*\*$/, "$1");
+  if (!question) return undefined;
+  const titles = (Array.isArray(p?.options) ? p.options : []).flatMap(
+    (o: unknown) => nonEmpty(record(o)?.title) ?? [],
+  );
+  const toolCallId = nonEmpty(p?.toolCallId);
+  return {
+    prompt: {
+      mode: "form",
+      message: question,
+      schema: {
+        properties: {
+          answer: {
+            type: "string",
+            title: "Answer",
+            ...(titles.length > 0 ? { enum: titles } : {}),
+          },
+        },
+        required: ["answer"],
+      },
+      ...(toolCallId ? { toolCallId } : {}),
+    },
+    result(response) {
+      const answer = response.action === "accept" ? response.content?.answer : undefined;
+      return typeof answer === "string" && answer.trim()
+        ? { action: "answered", answer }
+        : { action: "dismissed" };
+    },
+  };
 }
 
 /** Names for the categories of a `_kiro/session/context` breakdown (§2); others show their key. */
@@ -395,7 +435,10 @@ export const kiroExtension: AgentExtension = {
   // `hooks: { enabled, v2 }` lets Kiro run the agent's own hooks (agentSpawn, preToolUse, ...)
   // itself. Without `v2` Kiro asks the client for hooks through `_kiro/hooks/list`, which
   // BotDepot does not answer; without `hooks` Kiro runs no agent hooks at all.
-  clientMeta: { kiro: { approveForMeOption: true, hooks: { enabled: true, v2: true } } },
+  // `userInput` sends questions as `_kiro/userInput`; without it a question with no options is never asked (§2).
+  clientMeta: {
+    kiro: { approveForMeOption: true, userInput: true, hooks: { enabled: true, v2: true } },
+  },
   match(init) {
     return record(init.agentCapabilities?._meta, "kiro") !== undefined;
   },
@@ -427,6 +470,8 @@ export const kiroExtension: AgentExtension = {
     const hooks: AgentHooks = {
       commands: kiroCommands(conn, methods),
       notification: (method, params) => notices.events(method, params),
+      question: (method, params) =>
+        method === "_kiro/userInput" ? kiroQuestion(params) : undefined,
       // §3 session/new: client steering documents join the system prompt, so the instructions
       // stay out of the conversation and the title Kiro derives from the first prompt. They are
       // not stored with the session, so `session/load` takes them again; a fork is loaded next.

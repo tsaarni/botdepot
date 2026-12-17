@@ -78,8 +78,9 @@ describe("connectAcpAgent with Kiro", () => {
       forks: unknown[];
       loads: unknown[];
       permission?: unknown;
+      answers: unknown[];
       compacted: string[];
-    } = { prompts: [], forks: [], loads: [], compacted: [] };
+    } = { prompts: [], forks: [], loads: [], answers: [], compacted: [] };
     let turn = 0;
     const transport = inProcessAgent((app) => {
       app
@@ -131,6 +132,21 @@ describe("connectAcpAgent with Kiro", () => {
             },
           });
           seen.permission = res;
+          if (turn === 1) {
+            seen.answers.push(
+              await client.request("_kiro/userInput", {
+                sessionId: params.sessionId,
+                toolCallId: "q1",
+                question: "**Which color?**",
+                options: [{ title: "red" }, { title: "blue" }],
+              }),
+            );
+            seen.answers.push(
+              await client
+                .request("_kiro/unknown", { sessionId: params.sessionId })
+                .catch((e: { code?: number }) => e.code),
+            );
+          }
           await update({
             sessionUpdate: "tool_call_update",
             toolCallId: `c${turn}`,
@@ -158,6 +174,7 @@ describe("connectAcpAgent with Kiro", () => {
 
     const events: AgentEvent[] = [];
     const prompts: AgentPermissionPrompt[] = [];
+    const questions: AgentElicitationPrompt[] = [];
     const adapter = await connectAcpAgent(
       transport,
       { cwd: "/tmp", command: "kiro-cli", instructions: "orient" },
@@ -169,7 +186,10 @@ describe("connectAcpAgent with Kiro", () => {
           prompts.push(req);
           return { outcome: "selected", optionId: "always-accept", scope: "workspace" };
         },
-        onElicitationRequest: async () => ({ action: "cancel" }),
+        onElicitationRequest: async (req) => {
+          questions.push(req);
+          return { action: "accept", content: { answer: "blue" } };
+        },
         onElicitationComplete: () => {},
         onError: (msg) => assert.fail(msg),
         onDisconnect: () => {},
@@ -179,7 +199,7 @@ describe("connectAcpAgent with Kiro", () => {
     const steering = { steering: [{ name: "botdepot", inclusion: "always", content: "orient" }] };
     assert.deepEqual(seen.clientMeta, {
       "github.com/copilot": { interactive: true },
-      kiro: { approveForMeOption: true, hooks: { enabled: true, v2: true } },
+      kiro: { approveForMeOption: true, userInput: true, hooks: { enabled: true, v2: true } },
     });
     assert.deepEqual(seen.newMeta, { kiro: steering });
     assert.deepEqual(adapter.features, {
@@ -194,6 +214,13 @@ describe("connectAcpAgent with Kiro", () => {
     await adapter.sendPrompt("second");
     // The instructions reached Kiro as steering, so the prompts carry only the user's text.
     assert.deepEqual(seen.prompts, ["first", "second"]);
+
+    // A Kiro question uses the question form; an unknown vendor request gets method not found.
+    assert.deepEqual(
+      questions.map((q) => [q.message, q.toolCallId]),
+      [["Which color?", "q1"]],
+    );
+    assert.deepEqual(seen.answers, [{ action: "answered", answer: "blue" }, -32601]);
 
     assert.deepEqual(prompts[0].scopes, ["session", "workspace", "user"]);
     assert.equal(prompts[0].rawInput, undefined);
