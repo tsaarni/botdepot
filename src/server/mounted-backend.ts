@@ -25,12 +25,15 @@ export class MountedBackend {
     this.server = new Server(setup.token, config);
   }
 
-  /** Answers an API request, or passes the request to `next`; a failing API call answers 500. */
+  /**
+   * Answers an API request or a page load that needs the login, or passes the request to `next`;
+   * a failing API call answers 500.
+   */
   handle(req: IncomingMessage, res: ServerResponse, next: () => void): void {
     void this.server
       .handleApi(req, res)
       .then((handled) => {
-        if (!handled) next();
+        if (!handled && !this.server.handlePage(req, res)) next();
       })
       // Also catches a throw from `next`: with a two-argument `then` it would be an unhandled
       // rejection, which stops the server.
@@ -63,7 +66,7 @@ export class MountedBackend {
       ...(setup.tls ? { fingerprint: setup.tls.fingerprint } : {}),
       pid: process.pid,
     });
-    for (const line of listenerLogLines(url, info)) log(line);
+    for (const line of listenerLogLines(url, info, setup.token)) log(line);
   }
 
   /** Closes the backend and removes `server.json`; later calls do nothing. */

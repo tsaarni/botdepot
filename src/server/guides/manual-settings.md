@@ -52,7 +52,7 @@ Deleting a session removes `sessions/<id>/`.
 
 **Rotating credentials:** the token and the certificate rotate separately. Restart the server after either:
 
-- **Token:** clear **Auth token** in Settings. The certificate stays.
+- **Token:** clear **Auth token** in Settings. The certificate stays. Every browser is logged out and needs the new login link.
 - **Certificate:** delete `tls/`. The token stays.
 
 Local clients pick up the change from `server.json`; remote agents need the new attach command from the Start screen.
@@ -87,7 +87,9 @@ BotDepot serves a single listener, configured in priority order:
 
 ## Authentication
 
-The server token is `auth.token` in `config.yaml`. Clients send it as a bearer token; the web UI has no login (see **Security Model**).
+The server token is `auth.token` in `config.yaml`. Agents and `botdepot attach` send it as a bearer token.
+
+**Web login:** at startup the server prints a login link with the token, such as `http://127.0.0.1:5173/?token=…`. Opening it sets a login cookie and loads the same page without the token in the address. The cookie lasts 400 days, so each browser needs the link once. Without the cookie, the web UI shows a page that asks for the link. There is no logout; rotate the token to log out every browser.
 
 ## Launching vs. Attaching Agents
 
@@ -99,7 +101,8 @@ The server token is `auth.token` in `config.yaml`. Clients send it as a bearer t
 
 ## Security Model
 
-- **No web login:** Anyone who can open the web UI can prompt agents, which run commands as the user running the agent on its host. Only bind to a non-loopback address on a trusted network (such as a VPN or Tailscale).
+- **Web login:** The web UI and its API need the login cookie, which only the token link sets. A logged-in browser can prompt agents, which run commands as the user running the agent on its host.
+- **Login cookie:** It holds a value derived from the token, not the token. It is `HttpOnly` and `SameSite=Lax`, and `Secure` over HTTPS. Browsers send a cookie to every port of a host, so any other web server you open on the same host name receives it and can use it on BotDepot. Over plain HTTP on a network address, the cookie and the token travel unencrypted; serve HTTPS or bind only to a trusted network (such as a VPN or Tailscale).
 - **Content-Security-Policy:** `botdepot serve` tells the browser to run only BotDepot's own scripts, to send requests only to BotDepot and the npm registry (for the update check), and to refuse embedding BotDepot in other sites. Images in replies still load from any site.
 - **DNS-rebinding & Origin checks:** Browser-facing routes validate `Host` and `Origin` (loopback listeners accept only loopback hostnames; network listeners require same-origin requests).
 - **Workspace file access:** File links and excerpts resolve against `session.cwd` on the session's host, with the permissions of the user running that agent.

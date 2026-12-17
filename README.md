@@ -20,7 +20,7 @@ You need Node.js 22.18 or later, which includes `npx`. Nothing else needs instal
 npx botdepot@latest serve
 ```
 
-1. Open the address that the server prints: http://127.0.0.1:5173.
+1. Open the login link that the server prints, such as `http://127.0.0.1:5173/?token=…`. Each browser needs it once.
 2. Open **Settings** (the gear button). Add an agent and click **Save**.
 3. On the start page, choose the agent. Type the project folder (Tab completes it) and click **Launch**.
 
@@ -29,7 +29,7 @@ To run the agent in your own terminal, open **From a terminal** on the start pag
 ## Security
 
 > [!WARNING]
-> BotDepot is a single-user app, meant for running agents that already have your user's rights. The web UI currently has no login, so agents can be made to run any command as you by anyone who can open it. It should be used on a single-user machine and kept on localhost (the default). If your agents run in a sandbox, BotDepot should be run inside the same sandbox. BotDepot was written entirely by AI.
+> BotDepot is a single-user app, meant for running agents that already have your user's rights. It should be used on a single-user machine and kept on localhost (the default). If your agents run in a sandbox, BotDepot should be run inside the same sandbox. BotDepot was written entirely by AI.
 
 ## Contributing
 

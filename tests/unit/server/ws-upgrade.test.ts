@@ -1,5 +1,6 @@
 /** Unit tests for HTTP-level Bearer auth and session header checks on `/ws/agent` and `/ws/host`. */
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import os from "node:os";
@@ -8,6 +9,9 @@ import type { Duplex } from "node:stream";
 import { after, before, describe, it } from "node:test";
 import { loadConfig } from "../../../src/server/config.ts";
 import { Server } from "../../../src/server/server.ts";
+
+/** The login cookie for token `secret-token` on the server's default port 5173. */
+const LOGIN_COOKIE = `botdepot-session-5173=${createHmac("sha256", "secret-token").update("botdepot browser session").digest("base64url")}`;
 
 function makeUpgradeMocks(url: string, headers: Record<string, string> = {}) {
   const chunks: string[] = [];
@@ -140,7 +144,7 @@ describe("Server.handleUpgrade auth", () => {
         {
           url: "/api/settings",
           method: "GET",
-          headers: { host: "192.168.1.10:5173", "x-botdepot-ui": "1" },
+          headers: { host: "192.168.1.10:5173", "x-botdepot-ui": "1", cookie: LOGIN_COOKIE },
         } as unknown as IncomingMessage,
         unauthRemote.res,
       );
@@ -163,6 +167,7 @@ describe("Server.handleUpgrade auth", () => {
       const otherPort = makeUpgradeMocks("/ws/ui", {
         host: "127.0.0.1:5173",
         origin: "http://localhost:3000",
+        cookie: LOGIN_COOKIE,
       });
       server.handleUpgrade(otherPort.req, otherPort.socket, Buffer.alloc(0));
       assert.match(otherPort.response, /^HTTP\/1\.1 403 Forbidden/);
@@ -175,6 +180,7 @@ describe("Server.handleUpgrade auth", () => {
             host: "127.0.0.1:5173",
             origin: "http://127.0.0.1:5173",
             "x-botdepot-ui": "1",
+            cookie: LOGIN_COOKIE,
           },
         } as unknown as IncomingMessage,
         ownOrigin.res,
@@ -193,6 +199,7 @@ describe("Server.handleUpgrade auth", () => {
             host: "192.168.1.10:5173",
             origin: "https://192.168.1.10:5173",
             "x-botdepot-ui": "1",
+            cookie: LOGIN_COOKIE,
           },
         } as unknown as IncomingMessage,
         sameOrigin.res,
@@ -209,6 +216,7 @@ describe("Server.handleUpgrade auth", () => {
             ":authority": "192.168.1.10:5173",
             origin: "https://192.168.1.10:5173",
             "x-botdepot-ui": "1",
+            cookie: LOGIN_COOKIE,
           },
         } as unknown as IncomingMessage,
         http2.res,
@@ -225,6 +233,7 @@ describe("Server.handleUpgrade auth", () => {
             host: "mymac.local:5173",
             origin: "https://mymac.local:5173",
             "x-botdepot-ui": "1",
+            cookie: LOGIN_COOKIE,
           },
         } as unknown as IncomingMessage,
         byName.res,
@@ -240,6 +249,7 @@ describe("Server.handleUpgrade auth", () => {
             host: "192.168.1.10:5173",
             origin: "https://evil.example:5173",
             "x-botdepot-ui": "1",
+            cookie: LOGIN_COOKIE,
           },
         } as unknown as IncomingMessage,
         crossOrigin.res,
@@ -251,6 +261,7 @@ describe("Server.handleUpgrade auth", () => {
       const badUiUpgrade = makeUpgradeMocks("/ws/ui", {
         host: "10.0.0.5:5173",
         origin: "https://evil.example",
+        cookie: LOGIN_COOKIE,
       });
       assert.equal(
         server.handleUpgrade(badUiUpgrade.req, badUiUpgrade.socket, Buffer.alloc(0)),
@@ -264,7 +275,7 @@ describe("Server.handleUpgrade auth", () => {
         ({
           url,
           method: "GET",
-          headers: { host: "10.0.0.5:5173", "x-botdepot-ui": "1" },
+          headers: { host: "10.0.0.5:5173", "x-botdepot-ui": "1", cookie: LOGIN_COOKIE },
           socket: { remoteAddress: "10.0.0.9" },
         }) as unknown as IncomingMessage;
       const dirs = makeRes();
@@ -283,6 +294,76 @@ describe("Server.handleUpgrade auth", () => {
       } finally {
         noLaunch.close();
       }
+    } finally {
+      server.close();
+    }
+  });
+  it("logs a browser in with the token link and requires the cookie on UI routes", async () => {
+    const server = new Server("secret-token");
+    try {
+      const respond = (url: string, headers: Record<string, string>) => {
+        const sent: Record<string, string> = {};
+        const res = {
+          statusCode: 200,
+          setHeader(name: string, value: string) {
+            sent[name.toLowerCase()] = value;
+          },
+          end() {},
+        } as unknown as ServerResponse;
+        const handled = server.handlePage(
+          { url, method: "GET", headers: { host: "127.0.0.1:5173", ...headers } } as never,
+          res,
+        );
+        return { handled, status: res.statusCode, headers: sent };
+      };
+      const page = { "sec-fetch-dest": "document" };
+
+      const link = respond("/s/abc?token=secret-token&x=1", page);
+      assert.equal(link.status, 303);
+      assert.equal(link.headers.location, "/s/abc?x=1");
+      assert.equal(link.headers["set-cookie"]?.split(";")[0], LOGIN_COOKIE);
+      assert.match(link.headers["set-cookie"] ?? "", /HttpOnly; SameSite=Lax/);
+
+      // A path that parses to `//host/` still redirects within this server.
+      assert.equal(
+        respond("/.//evil.example/?token=secret-token", page).headers.location,
+        "/evil.example/",
+      );
+      assert.equal(respond("/?token=wrong", page).status, 401);
+      assert.equal(respond("/", page).status, 401);
+      assert.equal(respond("/", { ...page, cookie: "botdepot-session-5173=forged" }).status, 401);
+      assert.equal(respond("/", { ...page, cookie: LOGIN_COOKIE }).handled, false);
+      // Scripts and other assets are public code.
+      assert.equal(respond("/assets/app.js", { "sec-fetch-dest": "script" }).handled, false);
+      // A rebound name never reaches the login.
+      assert.equal(
+        respond("/?token=secret-token", { ...page, host: "evil.example:5173" }).status,
+        403,
+      );
+
+      const noCookie = makeUpgradeMocks("/ws/ui", {
+        host: "127.0.0.1:5173",
+        origin: "http://127.0.0.1:5173",
+      });
+      server.handleUpgrade(noCookie.req, noCookie.socket, Buffer.alloc(0));
+      assert.match(noCookie.response, /^HTTP\/1\.1 401 Unauthorized/);
+
+      let status = 0;
+      await server.handleApi(
+        {
+          url: "/api/settings",
+          method: "GET",
+          headers: { host: "127.0.0.1:5173", "x-botdepot-ui": "1" },
+        } as unknown as IncomingMessage,
+        {
+          set statusCode(v: number) {
+            status = v;
+          },
+          setHeader() {},
+          end() {},
+        } as unknown as ServerResponse,
+      );
+      assert.equal(status, 401);
     } finally {
       server.close();
     }

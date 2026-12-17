@@ -35,6 +35,7 @@ import {
   resolveLaunchEnv,
 } from "./agent-commands.ts";
 import { AgentPreferences } from "./agent-preferences.ts";
+import { BrowserLogin } from "./browser-login.ts";
 import { type AppConfig, defaultConfig, loadConfig } from "./config.ts";
 import { copyTitle } from "./copy-title.ts";
 import { loadArtifactFileView, loadSessionFileView, loadSessionRawFile } from "./files.ts";
@@ -113,6 +114,7 @@ function resolveCliEntry(): string {
 
 export class Server {
   private readonly token: string;
+  private readonly login: BrowserLogin;
   private connectInfo?: ConnectInfo;
   /** The config the server started with; listener and auth changes apply only on restart. */
   private readonly startConfig: AppConfig;
@@ -130,6 +132,8 @@ export class Server {
 
   constructor(token: string, config: AppConfig = defaultConfig) {
     this.token = token;
+    this.login = new BrowserLogin(token);
+    this.login.setListener(this.baseUrl);
     this.startConfig = config;
     this.config = config;
     this.launchAgents = resolveAgentCommands(config.agents);
@@ -157,8 +161,10 @@ export class Server {
     this.hostWss.on("connection", (ws, req) => this.handleHostConnection(ws, req));
   }
 
+  /** Sets the URL the server is reached at; its port and scheme also name the login cookie. */
   setBaseUrl(url: string): void {
     this.baseUrl = url.replace(/\/$/, "");
+    this.login.setListener(this.baseUrl);
   }
 
   setListenHost(host: string): void {
@@ -229,6 +235,10 @@ export class Server {
       sendJson(res, 403, { error: "Forbidden host" });
       return true;
     }
+    if (!authedAgent && !this.login.isLoggedIn(req)) {
+      sendJson(res, 401, { error: "Not logged in" });
+      return true;
+    }
 
     for (const route of this.sessionApiRoutes) {
       const match = route.method === method ? route.pattern.exec(url.pathname) : null;
@@ -279,6 +289,21 @@ export class Server {
 
     sendJson(res, 404, { error: `Not found: ${method} ${url.pathname}` });
     return true;
+  }
+
+  /**
+   * Gates a non-API request behind the browser login: answers a page load without the login
+   * cookie with the login page, and the token link with the cookie and a redirect. Returns false
+   * when the request should be served as usual. Call after `handleApi`.
+   */
+  handlePage(req: IncomingMessage, res: ServerResponse): boolean {
+    if (!isAllowedHostFor(req, this.listenHost)) {
+      res.statusCode = 403;
+      res.setHeader("content-type", "text/plain; charset=utf-8");
+      res.end("Forbidden host");
+      return true;
+    }
+    return this.login.handlePage(req, res);
   }
 
   /** The `/api/sessions/:sessionId/...` routes; path parameters arrive URI-decoded. */
@@ -599,6 +624,12 @@ export class Server {
         !isAllowedSecFetchSite(req, false)
       ) {
         socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+        socket.destroy();
+        return true;
+      }
+      // Scripts that drive the UI as a browser does send the token instead of the cookie.
+      if (!this.login.isLoggedIn(req) && !this.hasValidBearer(req)) {
+        socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
         socket.destroy();
         return true;
       }

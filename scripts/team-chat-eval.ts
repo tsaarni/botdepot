@@ -8,12 +8,14 @@
  *   pnpm eval:team-chat [--agent copilot] [--guest-agent <id>] [--model mai-code-2-flash]
  *                       [--effort low] [--tools mcp|cli] [--only <scenario>]
  */
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { createServer } from "vite";
+import { WebSocket } from "ws";
 import type {
   ServerToUiMessage,
   SessionData,
@@ -73,8 +75,15 @@ process.env.BOTDEPOT_LISTEN = `127.0.0.1:${port}`;
 const server = await createServer({ logLevel: "error" });
 await server.listen();
 
+/** The server's auth token, which `/ws/ui` takes in place of the browser login cookie. */
+const { token } = JSON.parse(
+  readFileSync(path.join(process.env.BOTDEPOT_CONFIG_DIR, "server.json"), "utf8"),
+) as { token: string };
+
 async function open(): Promise<WebSocket> {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/ui`);
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/ui`, {
+    headers: { authorization: `Bearer ${token}` },
+  });
   await new Promise((resolve, reject) => {
     ws.addEventListener("open", resolve, { once: true });
     ws.addEventListener("error", reject, { once: true });

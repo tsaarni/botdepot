@@ -3,9 +3,11 @@
  * its sessions into a known state through `/ws/ui`, the way the browser does. Used by
  * `scripts/mock-agent.ts` and the browser tests.
  */
+
 import { type ChildProcess, spawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { WebSocket } from "ws";
 import type {
   ServerToUiMessage,
   SessionStatus,
@@ -137,7 +139,9 @@ export class UiClient {
 
   static async connect(sessionId: string, configDir?: string): Promise<UiClient> {
     const { config } = discoverServerConfig(configDir);
-    const ws = new WebSocket(`${config.url.replace(/^http/, "ws")}/ws/ui`);
+    const ws = new WebSocket(`${config.url.replace(/^http/, "ws")}/ws/ui`, {
+      headers: { authorization: `Bearer ${config.token}` },
+    });
     await new Promise((resolve, reject) => {
       ws.addEventListener("open", resolve, { once: true });
       ws.addEventListener("error", reject, { once: true });
@@ -407,7 +411,9 @@ export async function cleanMockAgents(configDir?: string): Promise<number> {
   }
   if (entries.length > 0) {
     const { config } = discoverServerConfig(configDir);
-    const ws = new WebSocket(`${config.url.replace(/^http/, "ws")}/ws/ui`);
+    const ws = new WebSocket(`${config.url.replace(/^http/, "ws")}/ws/ui`, {
+      headers: { authorization: `Bearer ${config.token}` },
+    });
     await new Promise((resolve, reject) => {
       ws.addEventListener("open", resolve, { once: true });
       ws.addEventListener("error", reject, { once: true });

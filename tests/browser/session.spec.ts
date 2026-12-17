@@ -4,19 +4,10 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { expect } from "@playwright/test";
 import { attachMockAgent } from "../mock-agent/presets.ts";
-import { test } from "./test.ts";
+import { test, testConfigDir } from "./test.ts";
 
 /** The mock agent runs in the repository, so its sessions are grouped under the checkout's name. */
 const repoDirName = path.basename(process.cwd());
-
-/** This run's test server config dir, where `attach` finds its `server.json` (see `scripts/test-server.ts`). */
-const testConfigDir = path.join(
-  process.cwd(),
-  ".cache",
-  "test-run",
-  process.env.BOTDEPOT_TEST_PORT ?? "",
-  "config",
-);
 
 /**
  * Mock agent flags that give it its own agent name, for a test that picks config values: they are

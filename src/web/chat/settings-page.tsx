@@ -332,7 +332,7 @@ export function SettingsPage() {
               description="Where the server listens for browsers and agents. Applies after a restart."
               notice={
                 <>
-                  <ExposureAlert network={!isLoopbackAddress(draft.listenAddress)} />
+                  {draft.insecure && !isLoopbackAddress(draft.listenAddress) && <PlainHttpAlert />}
                   {loaded.restartNeeded && (
                     <p role="status" {...stylex.props(styles.notice)}>
                       <AppIcon name="warning" />
@@ -469,16 +469,15 @@ function chosenDescription(
 }
 
 /**
- * The web UI has no login, and its agents run commands as the server's user: whoever reaches the
- * listener can run them. A network address extends that to everyone on the network.
+ * Plain HTTP on a network address sends the login link, the login cookie, and the agents' token
+ * unencrypted, so anyone on the network who reads them can run commands as the server's user.
  */
-function ExposureAlert({ network }: { network: boolean }) {
+function PlainHttpAlert() {
   return (
     <ErrorBox role="note">
-      <strong>No login supported yet.</strong>{" "}
-      {network
-        ? "Anyone on the network can run commands as the user running this server."
-        : "Anyone on this machine can run commands as the user running this server."}
+      <strong>Plain HTTP on a network address.</strong> The login link, the login cookie, and all
+      traffic are unencrypted. Anyone on the network who reads them can run commands as the user
+      running this server.
     </ErrorBox>
   );
 }
