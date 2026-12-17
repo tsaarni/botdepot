@@ -2,8 +2,9 @@
 
 ## Docs to keep in sync
 
-- `src/server/guides/<topic>.md`: guides for connected agents (diagram, MDX, user manual). `src/server/prompts/<name>.md`: prompts rendered by `src/server/prompts.ts`. `docs/acp-capabilities-<agent>.md`: per-agent ACP support, and `docs/acp-methods.md`: standard ACP methods by agent, both verified as described in `docs/acp-probing.md` (`pnpm acp-probe`).
-- `docs/interface-<name>.md`: each network interface (WebSocket and HTTP routes), its auth and checks, and its messages in one line each. Update it with the protocol file or server route it names.
+- `src/server/guides/<topic>.md`: guides for connected agents. `src/server/prompts/<name>.md`: prompts for `src/server/prompts.ts`.
+- `docs/acp-capabilities-<agent>.md` and `docs/acp-methods.md`: ACP support by agent, verified per `docs/acp-probing.md` (`pnpm acp-probe`).
+- `docs/interface-<name>.md`: each network interface; update it with the protocol file or route it names.
 - When a change alters what agents write or submit, update its guide and `src/server/prompts/instructions.md`.
 - When a change alters user-visible behavior (UI, completion, shortcuts, settings, slash commands, CLI, export), update the matching `manual*.md` and link each spot in `src/shared/ui-spots.ts` from `manual.md`. Skip minor visual or internal tweaks.
 - Manual pages describe generic behavior and never name agents; what differs by agent goes in `manual-agents.md`.
@@ -13,7 +14,7 @@
 
 - No backwards compatibility: change internal APIs and message shapes freely and update every caller in the same change. One way to do each thing.
 - Add a test only for behavior likely to break and costly to miss. Browser tests only for core end-to-end flows no unit test can cover: extend an existing flow, wait on fixed mock-agent reply text, keep the suite under 30 seconds.
-- Done means `pnpm verify`, `pnpm test`, and `pnpm build` pass. `pnpm format` formats.
+- Done means `pnpm verify`, `pnpm test`, and `pnpm build` pass.
 - Run browser tests only via `pnpm test:browser`; never start `scripts/test-server.ts` by hand. To test against `pnpm dev`, use `pnpm mock-agent <preset>`, then `pnpm mock-agent clean`.
 - To see a diagram compiler change, put a draw function in a file and run `pnpm diagram <file> -o out.png`; it prints the diagnostics and saves the picture.
 - Only `src/server/agent-adapter.ts` and `src/server/<agent>-extension.ts` know ACP; all other code gates on `AgentFeatures`, never on agent names or protocol versions.
@@ -27,28 +28,27 @@ Each directory targets one runtime. Keep imports, type-only ones included, withi
 |---|---|---|
 | `protocol/`, `document/`, `figure/` | pure | nothing |
 | `diagram/` | pure | `document`, `figure` |
-| `shared/blocks.ts`, `shared/ui-spots.ts`, `shared/team-frame.ts`, `shared/cli-command.ts`, `shared/turns.ts` | pure | each other, `protocol`, `package.json` |
 | `shared/paths.ts`, `shared/host-fs.ts` | node | `protocol` |
-| `cli/` | node, built-ins only | `protocol`, `shared/paths.ts`, `shared/host-fs.ts` |
+| other `shared/` files | pure | each other, `protocol`, `package.json` |
+| `cli/` | node, built-ins only (bundled into a standalone Node 22+ `dist/cli.js`) | `protocol`, `shared/paths.ts`, `shared/host-fs.ts` |
 | `server/` | node | `protocol`, `shared`, `document`, `figure`, `diagram` |
 | `web/` | browser | `protocol`, the pure `shared/` files, `document`, `figure`, `diagram` |
 
-- `src/cli/` bundles into a standalone Node 22+ `dist/cli.js`.
-- Name each file after the one thing it defines, lowercase with dashes (`tool-card.tsx` exports `ToolCard`). No bucket files, barrels, or path aliases; relative imports with `.ts`/`.tsx` extensions.
+- Name each file after the one thing it defines, lowercase with dashes. No bucket files or barrels.
 
 ## Web UI
 
-- StyleX: longhand properties only (shorthands with theme variables are dropped silently). Use `styled("name", ...)` from `src/web/style/styled.ts` for semantic classes (`stylex.props()` overwrites `className`). Use tokens from `theme.stylex.ts`, never literal colors or sizes; `borderControl` for control edges, `border` for dividers. No global CSS.
-- Match the existing UI: reuse `src/web/controls/`, the shared looks in `controls/looks.ts`, `Breakout`, and `AppIcon` before adding styles, and follow how sibling components lay out, size, and animate. Keep chrome quiet, and pair status color with an icon or text.
-- React: `useEffect` only to sync with external systems. Keep fast-changing state in leaf components, and per-artifact updates in `artifactStore`, so a redraw re-renders only its diagram.
+- StyleX: longhand properties only; shorthands with theme variables are dropped silently. Use `styled("name", ...)` from `src/web/style/styled.ts` for semantic classes (`stylex.props()` overwrites `className`). Use tokens from `theme.stylex.ts`, never literal colors or sizes; `borderControl` for control edges, `border` for dividers. No global CSS.
+- Reuse `src/web/controls/`, `controls/looks.ts`, `Breakout`, and `AppIcon` before adding styles. Pair status color with an icon or text.
+- React: keep fast-changing state in leaf components, and per-artifact updates in `artifactStore`, so a redraw re-renders only its diagram.
 
 ## Security boundaries
 
 - The auth token, generated TLS key, and `server.json` are written `0600`.
-- Trust model: a browser logged in with the token link, or a client with the bearer token, has the rights of the user agents run as, with no per-route limits. Every browser-facing route needs the login cookie or the bearer token. File paths resolve from `session.cwd` and may leave it, and settings are open; only `launch.enabled` gates launching agents and `/api/dirs`. Keep the settings-page warning and the log warning when plain HTTP serves a non-loopback address.
-- Over HTTPS the CLI checks the server's certificate fingerprint before sending the bearer token; over plain HTTP it warns for non-loopback hosts.
+- Trust model: the login cookie or the bearer token gives the rights of the user agents run as, with no per-route limits. File paths may leave `session.cwd`; only `launch.enabled` gates launching agents and `/api/dirs`. Keep the settings-page and log warnings for plain HTTP on a non-loopback address.
+- Every browser-facing route needs the bearer token, or the login cookie plus the `Host` and `Origin` checks (`docs/interface-ui-http.md`). Vite's `server.allowedHosts` follows the same `Host` rule.
+- The CLI checks the pinned certificate fingerprint before sending the token over HTTPS, and warns for non-loopback hosts over plain HTTP.
 - `botdepot serve` sends the app page a Content-Security-Policy (`appContentSecurityPolicy` in `src/server/serve.ts`); `pnpm dev` and the browser tests do not. A feature that loads from or connects to another site, or uses `blob:` or workers, needs a matching directive and a check with `botdepot serve`.
-- `/ws/ui` and browser-facing `/api/*` routes check `Host` and `Origin`: loopback listeners accept only loopback names (DNS rebinding); network listeners need a same-origin `Origin`. Vite's `server.allowedHosts` follows the same rule.
 
 ## Writing
 
