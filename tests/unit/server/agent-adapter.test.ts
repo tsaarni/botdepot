@@ -186,7 +186,6 @@ describe("connectAcpAgent with Kiro", () => {
       canSteer: true,
       canRestore: true,
       canFork: true,
-      canCompact: true,
       canReadQuota: true,
       acceptedAttachmentTypes: [],
     });
@@ -246,7 +245,7 @@ describe("connectAcpAgent with Kiro", () => {
     ]);
     assert.equal(adapter.acpSessionId, "s2");
 
-    await adapter.compact();
+    await adapter.runCommand("compact", "");
     assert.deepEqual(seen.compacted, ["s2"]);
     adapter.close();
   });

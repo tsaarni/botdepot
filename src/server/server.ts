@@ -839,7 +839,6 @@ export class Server {
                       canSteer: features.canSteer,
                       canRestore: features.canRestore,
                       canFork: features.canFork,
-                      canCompact: features.canCompact,
                       acceptedAttachments: features.acceptedAttachmentTypes.length > 0,
                     },
                   }

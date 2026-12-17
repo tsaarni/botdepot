@@ -279,8 +279,6 @@ export interface AgentAdapter {
    * refuses it. The agent does not echo the message, so the caller adds it to the timeline.
    */
   steer(text: string, attachments?: ResolvedAttachment[], steerId?: string): Promise<SteerOutcome>;
-  /** Summarize the conversation to free context. Call only when `features.canCompact`. */
-  compact(): Promise<void>;
   /**
    * The account's usage limits. Call only when `features.canReadQuota`; throws when the agent
    * cannot answer.
@@ -531,7 +529,6 @@ export async function connectAcpAgent(
         initRes.agentCapabilities?.loadSession,
     ),
     canFork: Boolean(initRes.agentCapabilities?.sessionCapabilities?.fork),
-    canCompact: hooks.compact !== undefined,
     canReadQuota: Boolean(initRes.agentCapabilities?.quota) || hooks.quota !== undefined,
     acceptedAttachmentTypes: acceptedAttachmentTypesFrom(
       initRes.agentCapabilities?.promptCapabilities,
@@ -872,11 +869,6 @@ class AcpV1Adapter implements AgentAdapter {
       // With several prompts in flight (steering), the one settling last ends the turn.
       this.init.callbacks.onTurnState("idle", stopReason);
     }
-  }
-
-  async compact(): Promise<void> {
-    if (!this.init.hooks.compact) throw new Error("the agent does not support compaction");
-    await this.init.hooks.compact(this.currentAcpSessionId);
   }
 
   readQuota(): Promise<QuotaPool[]> {

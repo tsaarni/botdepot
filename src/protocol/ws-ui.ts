@@ -516,8 +516,6 @@ export interface AgentFeatures {
   canRestore: boolean;
   /** The agent can fork a session (ACP `sessionCapabilities.fork`). */
   canFork: boolean;
-  /** The agent can summarize the conversation via `/compact` (agent extension). */
-  canCompact: boolean;
   /** The agent reports the account's usage limits (ACP `quota/status` or agent extension). */
   canReadQuota: boolean;
   /** MIME types accepted as prompt attachments (ACP `promptCapabilities.image` / `audio`). */

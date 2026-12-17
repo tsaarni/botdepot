@@ -1,6 +1,6 @@
 /**
  * The Kiro CLI (V3 engine) extension: Approve for me, rewind by message id, context and credit
- * usage, account limits, remembered permission scopes, compaction, `/recap` and `/context`,
+ * usage, account limits, remembered permission scopes, `/compact`, `/recap` and `/context`,
  * notices for Kiro's own errors and warnings, steer notes, and hiding sub-agent text. See
  * `docs/acp-capabilities-kiro.md`.
  */
@@ -196,12 +196,34 @@ export function kiroContextOutput(answer: unknown): CommandOutput {
   };
 }
 
-/** `/recap` and `/context` through Kiro's session methods, for those `methods` advertises (§2). */
+/** The longest `_kiro/session/compact` `value` Kiro takes (§2). */
+const COMPACT_INSTRUCTIONS_MAX = 4000;
+
+/** `/compact`, `/recap`, and `/context` through Kiro's session methods, for those `methods` advertises (§2). */
 function kiroCommands(
   conn: { request<T>(method: string, params: Record<string, unknown>): Promise<T> },
   methods: readonly unknown[],
 ): ExtensionCommand[] {
   const commands: ExtensionCommand[] = [];
+  if (methods.includes("_kiro/session/compact")) {
+    commands.push({
+      name: "compact",
+      description: "Summarize the conversation so far to free context",
+      inputHint: "[what the summary should keep]",
+      async run(sessionId, args) {
+        if (args.length > COMPACT_INSTRUCTIONS_MAX) {
+          throw new Error(`the instructions are over ${COMPACT_INSTRUCTIONS_MAX} characters`);
+        }
+        const res = await conn.request<{ success?: boolean }>("_kiro/session/compact", {
+          sessionId,
+          ...(args ? { value: args } : {}),
+        });
+        // §2: `success: false` while a turn, subagent, or another compaction runs.
+        if (res.success === false) throw new Error("the agent is busy; try again when it is idle");
+        return { message: "Compacted the conversation. The agent now sees a summary of it." };
+      },
+    });
+  }
   if (methods.includes("_kiro/session/recap")) {
     commands.push({
       name: "recap",
@@ -504,15 +526,6 @@ export const kiroExtension: AgentExtension = {
       if (res.success === false) throw new Error(res.message || "the agent could not read usage");
       return kiroQuotaPools(res);
     };
-    if (methods.includes("_kiro/session/compact")) {
-      hooks.compact = async (sessionId) => {
-        const res = await conn.request<{ success?: boolean }>("_kiro/session/compact", {
-          sessionId,
-        });
-        // §2: `success: false` while a turn, subagent, or another compaction runs.
-        if (res.success === false) throw new Error("the agent is busy; try again when it is idle");
-      };
-    }
     return hooks;
 
     /** Events for one `session_info_update`, by its `_meta.kiro.kind` (§4). */

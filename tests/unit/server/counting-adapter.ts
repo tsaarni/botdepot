@@ -3,19 +3,18 @@ import type { AvailableCommand } from "../../../src/protocol/ws-ui.ts";
 import type { AgentAdapter, RewindPoint, SteerOutcome } from "../../../src/server/agent-adapter.ts";
 
 /**
- * A mock adapter that counts prompts, steers, `newSession()`, and `compact()` calls. `steer` sets
- * whether the agent can steer and how it answers; `canCompact` whether it can compact; `commands`
+ * A mock adapter that counts prompts, steers, `newSession()`, and extension command calls. `steer`
+ * sets whether the agent can steer and how it answers; `commands`
  * the extension commands it offers, each answering with a notice that names it and its args.
  */
 export function countingAdapter(
   steer?: SteerOutcome | "refuse",
-  { canCompact = false, commands = [] as string[] } = {},
+  { commands = [] as string[] } = {},
 ) {
   const calls = {
     prompts: [] as string[],
     steers: [] as string[],
     newSessions: 0,
-    compactions: 0,
     forks: [] as RewindPoint[],
     commands: [] as string[],
   };
@@ -26,7 +25,6 @@ export function countingAdapter(
       canSteer: steer !== undefined,
       canRestore: false,
       canFork: true,
-      canCompact,
       canReadQuota: false,
       acceptedAttachmentTypes: [],
     },
@@ -47,9 +45,6 @@ export function countingAdapter(
     forkAt: async (point) => {
       calls.forks.push(point);
       return [];
-    },
-    compact: async () => {
-      calls.compactions++;
     },
     readQuota: async () => [],
     extensionCommands: commands.map(

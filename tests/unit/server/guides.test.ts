@@ -89,7 +89,6 @@ test("guides link only valid #ui:<spot> IDs, the manual links every one, and it 
         canSteer: true,
         canRestore: true,
         canFork: false,
-        canCompact: true,
         acceptedAttachments: true,
       },
     },

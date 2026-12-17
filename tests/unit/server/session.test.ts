@@ -509,44 +509,6 @@ describe("Session /clear", () => {
   );
 });
 
-describe("Session /compact", () => {
-  it(
-    "offers /compact only when the agent can compact, and runs it without a prompt",
-    withStateDir(async () => {
-      const plain = new Session({ id: "k0", cwd: "/tmp", command: "x", args: [], emit: () => {} });
-      await plain.startAdapter(countingAdapter().adapter);
-      assert.deepEqual(
-        plain.listCommands().map((c) => c.name),
-        ["clear"],
-      );
-
-      const session = new Session({
-        id: "k1",
-        cwd: "/tmp",
-        command: "x",
-        args: [],
-        emit: () => {},
-      });
-      const { adapter, calls } = countingAdapter(undefined, { canCompact: true });
-      await session.startAdapter(adapter);
-      assert.deepEqual(
-        session.listCommands().map((c) => [c.name, c.builtin]),
-        [
-          ["clear", true],
-          ["compact", true],
-        ],
-      );
-
-      await session.sendPrompt("/compact");
-      assert.equal(calls.compactions, 1);
-      assert.deepEqual(calls.prompts, []);
-      const items = session.data().items;
-      assert.equal(items.at(-1)?.kind, "notice");
-      assert.equal(session.info().status, "idle");
-    }),
-  );
-});
-
 describe("Session extension commands", () => {
   it(
     "offers the extension's commands after BotDepot's, hides one the agent has, and runs it as a notice",

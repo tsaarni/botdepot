@@ -157,7 +157,7 @@ Live (3.11.0, 2026-12-16, `pnpm acp-probe`; see [acp-methods.md](acp-methods.md)
 Brief shapes:
 - `_kiro/session/rename {sessionId,title,sessionSource?}` → `{success}`
 - `_kiro/session/delete {sessionId,sessionSource?:"local"|"remote"}` → `{success}`
-- `_kiro/session/compact {sessionId,value?:string≤4000}` → `{success}`. The value holds extra instructions. Returns `{success:false}` when a turn, subagent, prompt persistence or compaction is in progress. Emits `summarization_*` session_info updates.
+- `_kiro/session/compact {sessionId,value?:string≤4000}` → `{success}`. The value holds extra instructions. Live (3.11.0, 2026-12-17): with `value: "Keep only the codeword; drop everything about the build tool."` the summary in `summarization_completed` kept the codeword and left out the build tool; without `value` it also succeeds. Returns `{success:false}` when a turn, subagent, prompt persistence or compaction is in progress. Emits `summarization_*` session_info updates.
 - `_kiro/session/context {sessionId,subcommand:"show"|"add"|"remove"|"clear",path?,force?}` → `{success,message?,entries?,entry?,removed?,breakdown?}`
 - `_kiro/session/recap {sessionId}` → `{text?}`. Returns `{}` when the session is busy. Live (3.11.0, 2026-12-17): `{}` also before the first turn; after one turn it answered in about 0.8 s with `{text: "We haven't started work on anything yet. …"}`.
 - Live `_kiro/session/context {subcommand:"show"}` (3.11.0, 2026-12-17): `{success: true, entries: [], breakdown: {contextFiles: {tokens, percent, items: [{name: "~/.kiro/…", uri, tokens, matched, percent, progressivelyLoaded}]}, tools: {tokens, percent, mcp: {tokens, percent}, builtin: {tokens, percent}}, memory, kiroResponses, yourPrompts, sessionFiles}` (each `{tokens, percent}`; `percent` is in percent, 0.4 for 0.4%). Skills show as `progressivelyLoaded` files with 0 tokens. BotDepot runs `recap` and `context show` as its `/recap` and `/context` commands.
@@ -619,7 +619,7 @@ Probed with `pnpm acp-probe` over `ssh <host> 'bash -lc "kiro-cli acp --agent-en
 | `user_message_id_assigned`, `turn_end`, fork by `messageId` | Rewind points and `forkParams` |
 | `summarization_completed` | `compacted`: drop rewind points |
 | `context_usage`, `session_usage` | `UsageInfo.context.share`, `UsageInfo.cost` in credits |
-| `_kiro/session/compact` | `/compact` (`canCompact`) |
+| `_kiro/session/compact` | extension command `/compact [instructions]` (`value`) |
 | `noReplay`, `requireExisting` | `reopenMeta` on `session/load` |
 | `_session/steer` | steer route `steer-ext` |
 | `agentSubtaskId` on `agent_message_chunk` / `agent_thought_chunk` | dropped; the sub-agent tool call's `rawOutput` holds the report. The sub-agent's own tool calls stay in the parent turn's steps |

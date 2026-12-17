@@ -123,7 +123,10 @@ describe("kiroContextOutput", () => {
   });
 
   it("offers /recap and /context only when Kiro advertises their methods", async () => {
-    assert.deepEqual(open().commands, []);
+    assert.deepEqual(
+      open().commands?.map((c) => c.name),
+      ["compact"],
+    );
     const calls: unknown[] = [];
     const hooks = open(
       {
@@ -409,7 +412,7 @@ describe("kiroExtension", () => {
     });
   });
 
-  it("compacts with `_kiro/session/compact` and reports a busy agent", async () => {
+  it("offers /compact, passes its instructions, and reports a busy agent", async () => {
     const sent: Array<[string, unknown]> = [];
     let success = true;
     const hooks = open(initResponse, {
@@ -418,16 +421,23 @@ describe("kiroExtension", () => {
         return { success } as never;
       },
     });
-    await hooks.compact?.("s1");
-    assert.deepEqual(sent, [["_kiro/session/compact", { sessionId: "s1" }]]);
+    const compact = hooks.commands?.find((c) => c.name === "compact");
+    assert.ok(compact);
+    await compact.run("s1", "");
+    await compact.run("s1", "keep the API decisions");
+    assert.deepEqual(sent, [
+      ["_kiro/session/compact", { sessionId: "s1" }],
+      ["_kiro/session/compact", { sessionId: "s1", value: "keep the API decisions" }],
+    ]);
+    await assert.rejects(() => compact.run("s1", "x".repeat(4001)), /over 4000/);
     success = false;
-    await assert.rejects(() => hooks.compact?.("s1") ?? Promise.resolve(), /busy/);
+    await assert.rejects(() => compact.run("s1", ""), /busy/);
 
     const without = open({
       ...initResponse,
       agentCapabilities: { ...initResponse.agentCapabilities, _meta: { kiro: {} } },
     } as acp.InitializeResponse);
-    assert.equal(without.compact, undefined);
+    assert.deepEqual(without.commands, []);
   });
 
   it("reopens without replay and refuses unknown sessions", () => {

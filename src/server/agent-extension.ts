@@ -107,8 +107,6 @@ export interface AgentHooks {
    * or user-message-id update as each prompt is taken in (Pi).
    */
   rewindPoint?(acpSessionId: string): RewindPoint | undefined;
-  /** Summarize the conversation to free context; present when the agent can. */
-  compact?(acpSessionId: string): Promise<void>;
   /**
    * The account's usage limits, for an agent without ACP `quota/status`; present when the agent
    * can report them. Throws when the agent cannot answer.

@@ -30,7 +30,6 @@ export interface ManualRuntimeContext {
       canSteer: boolean;
       canRestore: boolean;
       canFork: boolean;
-      canCompact: boolean;
       acceptedAttachments: boolean;
     };
   };
@@ -56,14 +55,12 @@ export function formatManualContext(ctx: ManualRuntimeContext): string {
         f.canSteer && "steering (`⌘+Enter`/`Ctrl+Enter`)",
         f.canFork && "fork/rewind",
         f.canRestore && "session resume/continue",
-        f.canCompact && "`/compact`",
         f.acceptedAttachments && "file/image attachments",
       ].filter((v): v is string => Boolean(v));
       const unsupported = [
         !f.canSteer && "steering",
         !f.canFork && "fork/rewind",
         !f.canRestore && "session resume/continue",
-        !f.canCompact && "`/compact`",
         !f.acceptedAttachments && "attachments",
       ].filter((v): v is string => Boolean(v));
       if (supported.length > 0) {

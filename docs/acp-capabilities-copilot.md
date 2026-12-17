@@ -15,7 +15,7 @@ What GitHub Copilot CLI's ACP server supports, for BotDepot as an ACP client. La
 | `session/close` | Live: `{}`; later requests on the session fail with `-32602 Session ... not found` |
 | `session/list` | Live: paged (`nextCursor`), honors `cwd` |
 | `/clear` | No such command |
-| `/compact` | Yes, as prompt text; reports "Compacted conversation history ..." as an `agent_message_chunk` without `messageId` (Live again on 1.0.124). BotDepot's `canCompact` is `false` because it has no compact hook for Copilot; `/compact` still reaches Copilot as an advertised slash command |
+| `/compact` | Yes, as prompt text; reports "Compacted conversation history ..." as an `agent_message_chunk` without `messageId` (Live again on 1.0.124). `/compact` reaches Copilot as an advertised slash command |
 | Steering | A second `session/prompt` during a turn **aborts and restarts** the turn with both prompts. Already streamed text stays; the restarted turn streams a full new answer. No steering extension method |
 | Usage | `usage_update {used, size}` before each model call; `PromptResponse.usage` with token counts, cumulative over the process's session. No cost. [T] `size` was 872000 with `claude-haiku-5.5` (`contextTier: long_context`) and 922000 with `mai-code-2-flash` |
 | Plans | `plan` updates when the agent records todos (seen in plan mode, through BotDepot: "Plan 0/2"). Plan mode also writes `plan.md` under `~/.copilot/session-state/<id>/` with the edit tool and reports its path as an `Info:` chunk |

@@ -106,7 +106,6 @@ The `features` object on `agent` records:
 | `canSteer` | boolean | Agent accepts messages into a running turn. |
 | `canRestore` | boolean | Agent supports ACP `session/resume` or `session/load`. |
 | `canFork` | boolean | Agent supports ACP `session/fork`. |
-| `canCompact` | boolean | Agent supports `/compact` via extension. |
 | `acceptedAttachmentTypes` | array of string | MIME types accepted as prompt attachments. |
 
 ### Usage object

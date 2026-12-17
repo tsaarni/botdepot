@@ -104,13 +104,6 @@ const CLEAR_COMMAND: AvailableCommand = {
   builtin: true,
 };
 
-/** `/compact`, run by BotDepot when the agent can compact but has no `compact` command. */
-const COMPACT_COMMAND: AvailableCommand = {
-  name: "compact",
-  description: "Summarize the conversation so far to free context",
-  builtin: true,
-};
-
 /** `/invite`, always owned by BotDepot. */
 const INVITE_COMMAND: AvailableCommand = {
   name: "invite",
@@ -227,7 +220,7 @@ export class Session {
 
   private activeAssistantId?: string;
   private activeThoughtId?: string;
-  /** A prompt turn runs (or `/compact`, `/clear`, rewind, or the agent's start holds the session). */
+  /** A prompt turn runs (or an extension command, `/clear`, rewind, or the agent's start holds the session). */
   private turnActive = false;
   /** The agent works on its own without a prompt; see `AgentAdapterCallbacks.onBackgroundTurn`. */
   private backgroundActive = false;
@@ -509,26 +502,19 @@ export class Session {
   }
 
   /**
-   * BotDepot's commands the session offers: `/invite` and `/part` when group chat is active,
-   * `/clear` and `/compact`, then the agent extension's commands. A command the agent advertises
+   * BotDepot's commands the session offers: `/clear`, `/invite` and `/part` when group chat is
+   * active, then the agent extension's commands. A command the agent advertises
    * itself, or an earlier one of the same name, hides it.
    */
   private builtinCommands(): AvailableCommand[] {
     const builtins: AvailableCommand[] = [];
     if (this.adapter) {
-      const adapterBuiltins = this.adapter.features.canCompact
-        ? [CLEAR_COMMAND, COMPACT_COMMAND]
-        : [CLEAR_COMMAND];
-      for (const cmd of adapterBuiltins) {
-        if (!this.agentHasCommand(cmd.name)) builtins.push(cmd);
-      }
+      if (!this.agentHasCommand(CLEAR_COMMAND.name)) builtins.push(CLEAR_COMMAND);
     }
     if (this.guests) {
       builtins.push(INVITE_COMMAND, PART_COMMAND);
     }
-    const owned = new Set(
-      [CLEAR_COMMAND, COMPACT_COMMAND, INVITE_COMMAND, PART_COMMAND].map((c) => c.name),
-    );
+    const owned = new Set([CLEAR_COMMAND, INVITE_COMMAND, PART_COMMAND].map((c) => c.name));
     for (const cmd of this.adapter?.extensionCommands ?? []) {
       if (owned.has(cmd.name) || this.agentHasCommand(cmd.name)) continue;
       owned.add(cmd.name);
@@ -893,10 +879,6 @@ export class Session {
       const builtin = this.builtinCommands().find((c) => isCommand(trimmed, c.name));
       if (builtin === CLEAR_COMMAND) {
         await this.clearConversation(this.adapter, trimmed);
-        return;
-      }
-      if (builtin === COMPACT_COMMAND) {
-        await this.compactConversation(this.adapter, trimmed);
         return;
       }
       if (builtin && this.adapter.extensionCommands.includes(builtin)) {
@@ -1334,33 +1316,6 @@ export class Session {
   }
 
   /**
-   * Run `/compact`: the agent summarizes its history; the timeline stays as it is. The agent reports
-   * the compaction with a `compacted` event, which drops the rewind points.
-   */
-  private async compactConversation(adapter: AgentAdapter, command: string): Promise<void> {
-    this.turnActive = true;
-    this.setStatus("running");
-    try {
-      await adapter.compact();
-      this.groupChatIntroSent = false;
-      this.pushNotice(
-        "info",
-        "Compacted the conversation. The agent now sees a summary of it.",
-        undefined,
-        command,
-      );
-    } catch (err) {
-      this.pushNotice(
-        "error",
-        `Failed to compact the conversation: ${err instanceof Error ? err.message : String(err)}`,
-        undefined,
-        command,
-      );
-    }
-    await this.handleTurnState("idle");
-  }
-
-  /**
    * Run one of the agent extension's commands on `text`, the prompt that names it. The output
    * becomes a notice and stays out of the agent's context. The session shows as running meanwhile,
    * so prompts sent during it queue.
@@ -1756,7 +1711,7 @@ export class Session {
 
   /**
    * Follow the turn lifecycle. `end` is set when the agent's prompt settled, which records a
-   * `turn_end`; the session's own holds (start, `/compact`, `/clear`, rewind) end without one.
+   * `turn_end`; the session's own holds (start, extension commands, `/clear`, rewind) end without one.
    */
   private async handleTurnState(
     state: "running" | "idle",
