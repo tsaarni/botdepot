@@ -173,7 +173,7 @@ describe("loadArtifactFileView", () => {
   it("previews CSV as a table, patches as per-file diffs, and HTML as source", async () => {
     const csv = await view("t.csv", 'a,b\n1,"x, y"\n');
     assert.equal(csv.kind, "markdown");
-    assert.match(csv.compiledBlocks[0]?.code ?? "", /_components\.table/);
+    assert.match(JSON.stringify(csv.compiledBlocks[0]?.tree), /"tagName":"table"/);
 
     const patch = await view(
       "fix.patch",
@@ -218,8 +218,9 @@ describe("highlightCodeLines & computeHighlightedDiff", () => {
 
   it("highlights fenced code blocks during MDX compilation for SourceView", async () => {
     const block = await compileBlock("```ts\nconst ok = true;\n```", 0);
-    assert.ok(block.code.includes("data-source-lines"));
-    assert.ok(block.code.includes('"data-language": "typescript"'));
-    assert.ok(block.code.includes("#FF7B72") || block.code.includes("dark"));
+    const pre = block.tree.children?.[0];
+    assert.equal(pre?.tagName, "pre");
+    assert.equal(pre?.properties?.["data-language"], "typescript");
+    assert.match(String(pre?.properties?.["data-source-lines"]), /#FF7B72|dark/);
   });
 });

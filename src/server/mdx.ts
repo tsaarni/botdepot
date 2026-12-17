@@ -1,12 +1,22 @@
-/** Progressive per-block `@mdx-js/mdx` compiler with Shiki `<SourceView />` code blocks, Temml MathML, `<FileTree>`/`<Columns>` transforms, and resilient Markdown fallback. */
+/**
+ * Per-block Markdown compiler with JSX components, Shiki `<SourceView />` code blocks, Temml
+ * MathML, `<FileTree>`/`<Columns>` transforms, and a Markdown fallback. It sends each block to the
+ * browser as a tree of plain data, never as code.
+ */
 import { createHash } from "node:crypto";
-import { type CompileOptions, compile } from "@mdx-js/mdx";
+import * as acorn from "acorn";
 import { fromHtml } from "hast-util-from-html";
+import { mdxJsxFromMarkdown } from "mdast-util-mdx-jsx";
+import { mdxJsx } from "micromark-extension-mdx-jsx";
+import { mdxMd } from "micromark-extension-mdx-md";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
+import remarkParse from "remark-parse";
+import remarkRehype from "remark-rehype";
 import temml from "temml";
+import { type Processor, unified } from "unified";
 import { alertKinds, type FileTreeEntry } from "../document/page-module.ts";
-import type { CompiledBlock } from "../protocol/ws-ui.ts";
+import type { CompiledBlock, MarkdownNode } from "../protocol/ws-ui.ts";
 import { splitMarkdownBlocks } from "../shared/blocks.ts";
 import { type DrawDiagram, withDiagramSandbox } from "./diagram-sandbox.ts";
 import { highlightCodeLines } from "./highlight.ts";
@@ -179,55 +189,18 @@ function remarkDollarPrices() {
   };
 }
 
-const remarkPlugins: CompileOptions["remarkPlugins"] = [remarkGfm, remarkMath, remarkDollarPrices];
-
-function jsonToEstree(value: unknown): Record<string, unknown> {
-  if (
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "boolean"
-  ) {
-    return { type: "Literal", value };
-  }
-  if (Array.isArray(value)) {
-    return { type: "ArrayExpression", elements: value.map(jsonToEstree) };
-  }
-  if (typeof value === "object") {
-    return {
-      type: "ObjectExpression",
-      properties: Object.entries(value as Record<string, unknown>)
-        .filter(([, v]) => v !== undefined)
-        .map(([k, v]) => ({
-          type: "Property",
-          kind: "init",
-          computed: false,
-          shorthand: false,
-          method: false,
-          key: { type: "Literal", value: k },
-          value: jsonToEstree(v),
-        })),
-    };
-  }
-  return { type: "Identifier", name: "undefined" };
-}
-
-function compiledAttribute(name: string, value: unknown): MdxJsxAttribute {
-  return {
-    type: "mdxJsxAttribute",
-    name,
-    value: {
-      type: "mdxJsxAttributeValueExpression",
-      value: JSON.stringify(value),
-      data: {
-        estree: {
-          type: "Program",
-          sourceType: "module",
-          body: [{ type: "ExpressionStatement", expression: jsonToEstree(value) }],
-        },
-      },
-    },
-  };
+/**
+ * Remark plugin that parses JSX tags (`<Diagram id="x" />`) and nothing else from MDX: no
+ * `{expressions}` and no `import`/`export`, so such text stays text. Like MDX, it turns off raw
+ * HTML, indented code, and `<url>` autolinks, which would read tags differently. With `acorn`,
+ * attribute expressions are parsed as JavaScript (never run), so a `"}"` inside a `draw={...}`
+ * does not end it; without, their braces are only counted.
+ */
+function remarkJsx(this: Processor, options: { acorn: boolean }) {
+  const data = this.data();
+  const jsx = mdxJsx(options.acorn ? { acorn, addResult: false } : {});
+  data.micromarkExtensions = [...(data.micromarkExtensions ?? []), mdxMd(), jsx];
+  data.fromMarkdownExtensions = [...(data.fromMarkdownExtensions ?? []), mdxJsxFromMarkdown()];
 }
 
 function literalAttribute(node: HastNode, name: string): string | undefined {
@@ -303,61 +276,61 @@ function rehypeAlerts() {
 const ICON_ATTRIBUTES = new Set(["name", "tone", "spin"]);
 
 /**
- * Rehype plugin that transforms `<FileTree>` Markdown lists into `entries` and extracts
- * `<Panel label="...">` names into `labels` on `<Columns>`, aligned with `yapparatus`.
+ * Props the server computes. An author's attribute of the same name is ignored, so `body` (raw
+ * SVG) and `drawn` (diagram data) only ever come from the server.
+ */
+const SERVER_PROPS = new Set(["body", "drawn", "entries", "labels"]);
+
+/** A JSX node with the props the server computed for it, added to its literal attributes. */
+interface JsxNode extends HastNode {
+  computed?: Record<string, unknown>;
+}
+
+function isJsx(node: HastNode): node is JsxNode {
+  return node.type === "mdxJsxFlowElement" || node.type === "mdxJsxTextElement";
+}
+
+function compute(node: JsxNode, name: string, value: unknown) {
+  node.computed = { ...node.computed, [name]: value };
+}
+
+/**
+ * Rehype plugin that resolves `<Icon name>` to its Lucide `body`, turns a `<FileTree>` Markdown
+ * list into `entries`, and collects `<Panel label="...">` names into `labels` on `<Columns>`,
+ * aligned with `yapparatus`. `entries` and `labels` are JSON strings, since the browser's renderer
+ * would join arrays into one string.
  */
 function rehypeComponents() {
   return (tree: HastNode) => {
     const walk = (node: HastNode) => {
-      if (
-        (node.type === "mdxJsxTextElement" || node.type === "mdxJsxFlowElement") &&
-        node.name === "Icon"
-      ) {
+      if (isJsx(node) && node.name === "Icon") {
         const name = literalAttribute(node, "name")?.trim().toLowerCase();
         const body = name ? lucideIcons().body(name) : undefined;
-        // Keep only literal `name`/`tone`/`spin`, so only server-resolved Lucide paths reach the browser.
-        const attributes = (node.attributes ?? []).filter(
-          (a) =>
-            a.type === "mdxJsxAttribute" &&
-            ICON_ATTRIBUTES.has(a.name) &&
-            (a.value === null || typeof a.value === "string"),
-        );
-        if (body) attributes.push(compiledAttribute("body", body));
-        node.attributes = attributes;
+        if (body) compute(node, "body", body);
         return;
       }
-      if (node.type === "mdxJsxFlowElement") {
-        if (node.name === "FileTree") {
-          const content = (node.children ?? []).filter(
-            (c) => !(c.type === "text" && !(c.value ?? "").trim()),
-          );
-          const list = content[0];
-          if (content.length === 1 && list?.type === "element" && list.tagName === "ul") {
-            node.children = [];
-            node.attributes = [
-              ...(node.attributes ?? []),
-              compiledAttribute("entries", listEntries(list)),
-            ];
-          }
-          return;
+      if (isJsx(node) && node.name === "FileTree") {
+        const content = (node.children ?? []).filter(
+          (c) => !(c.type === "text" && !(c.value ?? "").trim()),
+        );
+        const list = content[0];
+        if (content.length === 1 && list?.type === "element" && list.tagName === "ul") {
+          node.children = [];
+          compute(node, "entries", JSON.stringify(listEntries(list)));
         }
-        if (node.name === "Columns") {
-          const labels: string[] = [];
-          for (const child of node.children ?? []) {
-            if (child.type !== "mdxJsxFlowElement" || child.name !== "Panel") continue;
-            const label = literalAttribute(child, "label");
-            if (label?.trim() && !labels.includes(label)) {
-              labels.push(label);
-            }
-          }
-          node.attributes = [...(node.attributes ?? []), compiledAttribute("labels", labels)];
+        return;
+      }
+      if (isJsx(node) && node.name === "Columns") {
+        const labels: string[] = [];
+        for (const child of node.children ?? []) {
+          if (!isJsx(child) || child.name !== "Panel") continue;
+          const label = literalAttribute(child, "label");
+          if (label?.trim() && !labels.includes(label)) labels.push(label);
         }
+        compute(node, "labels", JSON.stringify(labels));
       }
-      if (node.children) {
-        for (const child of node.children) walk(child);
-      }
+      for (const child of node.children ?? []) walk(child);
     };
-
     walk(tree);
   };
 }
@@ -386,58 +359,81 @@ function drawSource(node: HastNode): string | undefined {
 }
 
 /**
- * Remark plugin for MDX read from files: drops `import`/`export` and `{expressions}`, keeps only
- * literal attributes, and unwraps every element other than a BotDepot component, so a file renders
- * no raw HTML. A `<Diagram draw={...}>` gets `drawn`, the result of drawing it with `draw`, and
- * the `id` "diagram" when it has none.
+ * Rehype plugin for MDX read from files: draws each `<Diagram draw={...}>` with `draw` in the
+ * QuickJS sandbox and gives it `drawn`, the result, and the `id` "diagram" when it has none.
  */
-function remarkFileMdx(draw: DrawDiagram) {
-  const clean = (node: HastNode, diagrams: { node: HastNode; source: string }[]) => {
-    if (!node.children) return;
-    node.children = node.children.flatMap((child) => {
-      if (
-        child.type === "mdxjsEsm" ||
-        child.type === "mdxFlowExpression" ||
-        child.type === "mdxTextExpression"
-      ) {
-        return [];
-      }
-      clean(child, diagrams);
-      if (child.type === "mdxJsxFlowElement" || child.type === "mdxJsxTextElement") {
-        if (!child.name || !MDX_COMPONENTS.has(child.name)) return child.children ?? [];
-        const source = child.name === "Diagram" ? drawSource(child) : undefined;
-        child.attributes = (child.attributes ?? []).filter(
-          (a) =>
-            a.type === "mdxJsxAttribute" &&
-            a.name !== "drawn" &&
-            (a.value === null || typeof a.value === "string"),
-        );
-        if (source !== undefined) diagrams.push({ node: child, source });
-      }
-      return [child];
-    });
-  };
+function rehypeDrawDiagrams(draw: DrawDiagram) {
   return async (tree: HastNode) => {
-    const diagrams: { node: HastNode; source: string }[] = [];
-    clean(tree, diagrams);
+    const diagrams: { node: JsxNode; source: string }[] = [];
+    const walk = (node: HastNode) => {
+      const source = isJsx(node) && node.name === "Diagram" ? drawSource(node) : undefined;
+      if (source !== undefined) diagrams.push({ node, source });
+      for (const child of node.children ?? []) walk(child);
+    };
+    walk(tree);
     await Promise.all(
       diagrams.map(async ({ node, source }) => {
         const { compiled, diagnostics } = await draw(source);
-        node.attributes ??= [];
-        if (!literalAttribute(node, "id")) {
-          node.attributes.push({ type: "mdxJsxAttribute", name: "id", value: "diagram" });
-        }
-        node.attributes.push(
-          compiledAttribute("drawn", { compiled: compiled ?? null, diagnostics }),
-        );
+        if (!literalAttribute(node, "id")) compute(node, "id", "diagram");
+        compute(node, "drawn", { compiled: compiled ?? null, diagnostics });
       }),
     );
   };
 }
 
+/** A JSX node's props: its string and bare attributes, then what the server computed. */
+function jsxProperties(node: JsxNode): Record<string, unknown> {
+  const properties: Record<string, unknown> = {};
+  for (const a of node.attributes ?? []) {
+    if (a.type !== "mdxJsxAttribute" || SERVER_PROPS.has(a.name)) continue;
+    if (node.name === "Icon" && !ICON_ATTRIBUTES.has(a.name)) continue;
+    if (a.value === null) properties[a.name] = true;
+    else if (typeof a.value === "string") properties[a.name] = a.value;
+  }
+  return { ...properties, ...node.computed };
+}
+
 /**
- * Compile one Markdown block to a function body. `plainMarkdownOnly` compiles it as Markdown;
- * `fileMdx` sanitizes MDX from a file with `remarkFileMdx`. A block that fails as MDX falls back to Markdown.
+ * The tree as plain data for the browser: a BotDepot component becomes an element named after it,
+ * any other JSX tag gives way to its children, and source positions are left out. Expression
+ * attributes have no value without running code, so they become no prop.
+ */
+function plainTree(node: HastNode): MarkdownNode[] {
+  const children = (node.children ?? []).flatMap(plainTree);
+  if (isJsx(node)) {
+    if (!node.name || !MDX_COMPONENTS.has(node.name)) return children;
+    return [{ type: "element", tagName: node.name, properties: jsxProperties(node), children }];
+  }
+  return [
+    {
+      type: node.type,
+      ...(node.tagName !== undefined ? { tagName: node.tagName } : {}),
+      ...(node.properties !== undefined ? { properties: node.properties } : {}),
+      ...(node.value !== undefined ? { value: node.value } : {}),
+      ...(node.children !== undefined ? { children } : {}),
+    },
+  ];
+}
+
+/** Parse one block to a tree: as Markdown with JSX tags when `jsx`, or as plain Markdown. */
+async function blockTree(source: string, jsx: boolean, draw?: DrawDiagram): Promise<MarkdownNode> {
+  const processor = unified()
+    .use(remarkParse)
+    .use(jsx ? [[remarkJsx, { acorn: Boolean(draw) }]] : [])
+    .use([remarkGfm, remarkMath, remarkDollarPrices])
+    .use(remarkRehype, { passThrough: ["mdxJsxFlowElement", "mdxJsxTextElement"] })
+    .use(jsx ? [rehypeComponents] : [])
+    .use(jsx && draw ? [[rehypeDrawDiagrams, draw]] : [])
+    .use([rehypeAlerts, rehypeMath, rehypeShiki]);
+  const tree = await processor.run(processor.parse(source), source);
+  const [root] = plainTree(tree as HastNode);
+  return root ?? { type: "root", children: [] };
+}
+
+/**
+ * Parse one Markdown block to a tree the browser renders without running code. `plainMarkdownOnly`
+ * parses it as Markdown; `fileMdx` draws the `<Diagram draw={...}>` of an `.mdx` file. A block that
+ * fails with JSX tags falls back to Markdown.
  */
 export async function compileBlock(
   source: string,
@@ -447,29 +443,13 @@ export async function compileBlock(
   const key = blockCacheKey(index, source);
   if (!opts?.plainMarkdownOnly) {
     try {
-      const file = await compile(source, {
-        outputFormat: "function-body",
-        format: "mdx",
-        remarkPlugins: opts?.fileMdx
-          ? [...(remarkPlugins ?? []), [remarkFileMdx, opts.fileMdx.draw]]
-          : remarkPlugins,
-        rehypePlugins: [rehypeComponents, rehypeAlerts, rehypeMath, rehypeShiki],
-        development: false,
-      });
-      return { key, index, source, code: String(file), format: "mdx" };
+      const tree = await blockTree(source, true, opts?.fileMdx?.draw);
+      return { key, index, source, tree, format: "mdx" };
     } catch {
-      // Resilient fallback: retry only this block as plain Markdown so unescaped `<T>` / `{a}` never break the message.
+      // Retry only this block as plain Markdown, so an unclosed `<T>` never breaks the message.
     }
   }
-
-  const file = await compile(source, {
-    outputFormat: "function-body",
-    format: "md",
-    remarkPlugins,
-    rehypePlugins: [rehypeAlerts, rehypeMath, rehypeShiki],
-    development: false,
-  });
-  return { key, index, source, code: String(file), format: "md" };
+  return { key, index, source, tree: await blockTree(source, false), format: "md" };
 }
 
 export async function compileMarkdownBlocks(
@@ -496,9 +476,8 @@ export async function compileMarkdownBlocks(
 }
 
 /**
- * Compile a Markdown or MDX file for preview. `mdx` keeps BotDepot components with literal
- * attributes, drops code and raw HTML (`remarkFileMdx`), and draws diagrams in the QuickJS
- * sandbox; `md` compiles as plain Markdown.
+ * Compile a Markdown or MDX file for preview. `mdx` keeps BotDepot components and draws their
+ * diagrams in the QuickJS sandbox; `md` compiles as plain Markdown.
  */
 export function compileFileMarkdownBlocks(
   markdown: string,

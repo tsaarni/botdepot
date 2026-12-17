@@ -338,11 +338,24 @@ export interface ArtifactEntry {
   updatedAt: number;
 }
 
+/**
+ * A node of a compiled Markdown block, as plain data in the shape of hast: the root, an element
+ * (an HTML tag or a BotDepot component such as `Diagram`), text, or a comment.
+ */
+export interface MarkdownNode {
+  type: string;
+  tagName?: string;
+  properties?: Record<string, unknown>;
+  value?: string;
+  children?: MarkdownNode[];
+}
+
 export interface CompiledBlock {
   key: string;
   index: number;
   source: string;
-  code: string;
+  /** The block's tree, which the browser renders without running code. */
+  tree: MarkdownNode;
   format: "mdx" | "md";
 }
 

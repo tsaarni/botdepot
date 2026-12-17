@@ -1,16 +1,33 @@
-/** Unit tests for MDX compilation of `<FileTree>`, `<Columns>` / `<Panel>`, and nested Shiki code blocks. */
+/** Unit tests for Markdown block trees: components, Shiki code blocks, math, and that agent text never becomes code. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { runSync } from "@mdx-js/mdx";
+import { type Components, toJsxRuntime } from "hast-util-to-jsx-runtime";
 import { createElement, type ReactNode } from "react";
-import * as jsxRuntime from "react/jsx-runtime";
+import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { FileTreeEntry } from "../../../src/document/page-module.ts";
+import type { CompiledBlock } from "../../../src/protocol/ws-ui.ts";
 import {
   compileBlock,
   compileFileMarkdownBlocks,
   splitMarkdownBlocks,
 } from "../../../src/server/mdx.ts";
+
+/** Render a block's tree as the browser does, with `components` for its tags. */
+function render(
+  block: CompiledBlock | undefined,
+  components: Record<string, unknown> = {},
+): string {
+  if (!block) return "";
+  const tree = block.tree as Parameters<typeof toJsxRuntime>[0];
+  const content = toJsxRuntime(tree, {
+    Fragment,
+    jsx,
+    jsxs,
+    components: components as Partial<Components>,
+  });
+  return renderToStaticMarkup(content);
+}
 
 let capturedEntries: FileTreeEntry[] | undefined;
 let capturedLabels: string[] | undefined;
@@ -24,18 +41,23 @@ function StubExcerpt(props: Record<string, unknown>) {
 
 let diagramProps: Record<string, unknown> | undefined;
 
+function resetStubs() {
+  excerptProps = undefined;
+  diagramProps = undefined;
+}
+
 function StubDiagram(props: Record<string, unknown>) {
   diagramProps = props;
   return null;
 }
 
-function StubFileTree({ entries }: { entries?: FileTreeEntry[] }) {
-  capturedEntries = entries;
+function StubFileTree({ entries }: { entries?: string }) {
+  capturedEntries = entries ? (JSON.parse(entries) as FileTreeEntry[]) : undefined;
   return null;
 }
 
-function StubColumns({ labels, children }: { labels?: string[]; children?: ReactNode }) {
-  capturedLabels = labels;
+function StubColumns({ labels, children }: { labels?: string; children?: ReactNode }) {
+  capturedLabels = labels ? (JSON.parse(labels) as string[]) : undefined;
   return createElement("div", null, children);
 }
 
@@ -68,8 +90,7 @@ test("FileTree compiles a Markdown list into structured entries", async () => {
   assert.equal(block.format, "mdx");
 
   capturedEntries = undefined;
-  const { default: Content } = runSync(block.code, { ...jsxRuntime, baseUrl: import.meta.url });
-  renderToStaticMarkup(createElement(Content, { components: { FileTree: StubFileTree } }));
+  render(block, { FileTree: StubFileTree });
 
   assert.deepEqual(capturedEntries, [
     {
@@ -117,17 +138,7 @@ test("Columns preserves nested Shiki code blocks and FileTree", async () => {
   capturedEntries = undefined;
   capturedLang = undefined;
 
-  const { default: Content } = runSync(block.code, { ...jsxRuntime, baseUrl: import.meta.url });
-  renderToStaticMarkup(
-    createElement(Content, {
-      components: {
-        Columns: StubColumns,
-        Panel: StubPanel,
-        FileTree: StubFileTree,
-        pre: StubPre,
-      },
-    }),
-  );
+  render(block, { Columns: StubColumns, Panel: StubPanel, FileTree: StubFileTree, pre: StubPre });
 
   assert.deepEqual(capturedLabels, ["pnpm", "npm"]);
   assert.equal(capturedLang, "bash");
@@ -156,19 +167,14 @@ test("Columns extracts Panel labels and GitHub alerts set data-alert on blockquo
   const colsBlock = await compileBlock(cols, 0);
   assert.equal(colsBlock.format, "mdx");
   capturedLabels = undefined;
-  const { default: ColsContent } = runSync(colsBlock.code, {
-    ...jsxRuntime,
-    baseUrl: import.meta.url,
-  });
-  renderToStaticMarkup(
-    createElement(ColsContent, { components: { Columns: StubColumns, Panel: StubPanel } }),
-  );
+  render(colsBlock, { Columns: StubColumns, Panel: StubPanel });
   assert.deepEqual(capturedLabels, ["Before", "After"]);
 
   const alertBlock = await compileBlock("> [!WARNING]\n> Back up first.\n", 0);
-  assert.match(alertBlock.code, /"data-alert": "warning"/);
-  assert.doesNotMatch(alertBlock.code, /\[!WARNING\]/);
-  assert.match(alertBlock.code, /Back up first\./);
+  const alertHtml = render(alertBlock);
+  assert.match(alertHtml, /<blockquote data-alert="warning">/);
+  assert.doesNotMatch(alertHtml, /\[!WARNING\]/);
+  assert.match(alertHtml, /Back up first\./);
 });
 
 function StubIcon({ body, name }: { body?: string; name?: string }) {
@@ -181,8 +187,7 @@ test("Icon resolves a Lucide body on the server and ignores an author-supplied b
     "<Icon name=\"spread\" {...{ body: '<script>' }} />";
   const compiled = await compileBlock(source, 0);
   assert.equal(compiled.format, "mdx");
-  const { default: Content } = runSync(compiled.code, { ...jsxRuntime, baseUrl: import.meta.url });
-  const html = renderToStaticMarkup(createElement(Content, { components: { Icon: StubIcon } }));
+  const html = render(compiled, { Icon: StubIcon });
   assert.match(html, /data-name="shield-question" data-body="[^"]+"/);
   assert.match(html, /data-name="nope-icon" data-body=""/);
   assert.match(html, /data-name="spread" data-body=""/);
@@ -192,8 +197,7 @@ test("Icon resolves a Lucide body on the server and ignores an author-supplied b
 test("Math compiles to MathML inline and as a display block, and prices stay text", async () => {
   const source = "Area $\\pi r^2$ costs $5 and $10, or $5-$10, and $$x^2$$.";
   const inline = await compileBlock(source, 0);
-  const { default: Inline } = runSync(inline.code, { ...jsxRuntime, baseUrl: import.meta.url });
-  const inlineHtml = renderToStaticMarkup(createElement(Inline));
+  const inlineHtml = render(inline);
   assert.equal(inlineHtml.match(/<math>/g)?.length, 2);
   assert.match(inlineHtml, /<math><mrow>.*π.*<\/math>/);
   assert.match(inlineHtml, /costs \$5 and \$10, or \$5-\$10, and <math>/);
@@ -204,51 +208,47 @@ test("Math compiles to MathML inline and as a display block, and prices stay tex
       plainMarkdownOnly: format === "md",
     });
     assert.equal(display.format, format);
-    const { default: Display } = runSync(display.code, { ...jsxRuntime, baseUrl: import.meta.url });
-    const html = renderToStaticMarkup(createElement(Display));
+    const html = render(display);
     assert.match(html, /^<math display="block" class="tml-display"[^>]*><mfrac>/);
     assert.doesNotMatch(html, /<pre/);
   }
 });
 
 /** Render a compiled block and return the props its `<Diagram>` got. */
-function diagramPropsOf(block: { code: string } | undefined): Record<string, unknown> | undefined {
+function diagramPropsOf(block: CompiledBlock | undefined): Record<string, unknown> | undefined {
   diagramProps = undefined;
-  const { default: Content } = runSync(block?.code ?? "", {
-    ...jsxRuntime,
-    baseUrl: import.meta.url,
-  });
-  renderToStaticMarkup(createElement(Content, { components: { Diagram: StubDiagram } }));
+  render(block, { Diagram: StubDiagram });
   return diagramProps;
 }
 
-test("File MDX keeps components with literal attributes and drops code and raw HTML", async () => {
+test("Agent text never becomes code or raw HTML; components keep literal attributes", async () => {
   const source = [
     'import x from "y"',
-    "export const leak = 1",
     "",
-    'Text {alert(1)} <iframe srcDoc="<script>1</script>">kept</iframe>',
+    'Text {fetch("/api/settings")} <iframe srcDoc="<script>1</script>">kept</iframe>',
+    "",
+    '<img src="x" onError={() => alert(1)} />',
     "",
     '<Excerpt path="a.ts" lines={evil()} {...spread} highlight="2" />',
     "",
     '<Diagram id="d" drawn="forged" draw={(d) => { d.box("A") }} />',
   ].join("\n");
-  const blocks = await compileFileMarkdownBlocks(source, "mdx");
-  const code = blocks.map((b) => b.code).join("\n");
-  assert.ok(blocks.every((b) => b.format === "mdx"));
-  assert.doesNotMatch(code, /alert|evil|spread|iframe|srcDoc|leak|from "y"|forged|d\.box/);
-
-  const html = blocks
-    .map((b) => {
-      const { default: Content } = runSync(b.code, { ...jsxRuntime, baseUrl: import.meta.url });
-      return renderToStaticMarkup(
-        createElement(Content, { components: { Excerpt: StubExcerpt, Diagram: StubDiagram } }),
-      );
-    })
-    .join("");
-  assert.match(html, /<p>Text {2}kept<\/p>/);
-  assert.deepEqual(excerptProps, { path: "a.ts", highlight: "2" });
-  assert.equal(diagramProps?.id, "d");
+  for (const blocks of [
+    await Promise.all(splitMarkdownBlocks(source).map((b, i) => compileBlock(b, i))),
+    await compileFileMarkdownBlocks(source, "mdx"),
+  ]) {
+    assert.ok(blocks.every((b) => b.format === "mdx"));
+    resetStubs();
+    const html = blocks
+      .map((b) => render(b, { Excerpt: StubExcerpt, Diagram: StubDiagram }))
+      .join("");
+    assert.match(html, /<p>import x from &quot;y&quot;<\/p>/);
+    assert.match(html, /<p>Text {fetch\(&quot;\/api\/settings&quot;\)} kept<\/p>/);
+    assert.doesNotMatch(html, /<img|<iframe|srcdoc|onerror|alert/i);
+    assert.deepEqual(excerptProps, { path: "a.ts", highlight: "2" });
+    assert.equal(diagramProps?.id, "d");
+    assert.notEqual(diagramProps?.drawn, "forged");
+  }
   const drawn = diagramProps?.drawn as { compiled: { nodes: unknown[] }; diagnostics: unknown[] };
   assert.deepEqual(drawn.diagnostics, []);
   assert.equal(drawn.compiled.nodes.length, 1);
@@ -261,7 +261,7 @@ test("File MDX draws in a sandbox without Node and stops a draw that loops", asy
       "",
       '<Diagram id="loop" draw={(d) => { for (;;) {} }} />',
       "",
-      '<Diagram draw={(d) => { d.box("A") }} />',
+      '<Diagram draw={(d) => { d.box("}") }} />',
     ].join("\n"),
     "mdx",
   );

@@ -1,7 +1,7 @@
 /** Progressive MDX + Markdown assistant renderer with breakout grid and live `<Diagram />`. */
 
-import { runSync } from "@mdx-js/mdx";
 import * as stylex from "@stylexjs/stylex";
+import { type Components, toJsxRuntime } from "hast-util-to-jsx-runtime";
 import {
   Children,
   Component,
@@ -16,7 +16,7 @@ import {
   useMemo,
   useState,
 } from "react";
-import * as jsxRuntime from "react/jsx-runtime";
+import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import Markdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { CompiledDiagram } from "../diagram/drawing.ts";
@@ -576,19 +576,35 @@ function BreakoutExcerpt(props: ComponentProps<typeof Excerpt>) {
   );
 }
 
-function BreakoutFileTree(props: ComponentProps<typeof FileTree>) {
+/** A JSON array the server computed for a prop, or undefined when it is missing or not an array. */
+function parseList<T>(json: string | undefined): T[] | undefined {
+  if (!json) return undefined;
+  try {
+    const value: unknown = JSON.parse(json);
+    return Array.isArray(value) ? (value as T[]) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A `<FileTree>`; the server sends its `entries` as JSON. */
+function BreakoutFileTree({ entries }: { entries?: string }) {
   return (
     <WideBlock>
-      <FileTree {...props} />
+      <FileTree entries={parseList(entries)} />
     </WideBlock>
   );
 }
 
-function BreakoutColumns(props: ComponentProps<typeof Columns>) {
+/** A `<Columns>`; the server sends its `labels` as JSON. */
+function BreakoutColumns({
+  labels,
+  ...props
+}: Omit<ComponentProps<typeof Columns>, "labels"> & { labels?: string }) {
   return (
     <WideBlock>
       <NestedBlockContext value={true}>
-        <Columns {...props} />
+        <Columns {...props} labels={parseList(labels)} />
       </NestedBlockContext>
     </WideBlock>
   );
@@ -770,7 +786,7 @@ function ProseSessionStatus({ status }: { status?: string }) {
 function ProseOrderedList(props: ComponentProps<"ol">) {
   const isStreaming = useContext(StreamingContext);
   const steps = isStreaming ? null : walkthroughSteps(props.children);
-  // MDX passes the `start` attribute as a string.
+  // A hand-written `start` attribute arrives as a string.
   const start = props.start === undefined ? undefined : Number(props.start);
   if (steps) return <WalkthroughList steps={steps} {...(start !== undefined ? { start } : {})} />;
   const count = Children.toArray(props.children).filter(
@@ -819,17 +835,27 @@ class BlockErrorBoundary extends Component<
   }
 }
 
+/**
+ * A compiled block, rendered from its tree. No evaluator is given, so nothing in the tree can run
+ * as code; a tree the renderer cannot handle shows as Markdown.
+ */
 const CompiledMdxBlock = memo(function CompiledMdxBlock({ block }: { block: CompiledBlock }) {
-  const Content = useMemo(() => {
+  const content = useMemo(() => {
     try {
-      const mod = runSync(block.code, { ...jsxRuntime, baseUrl: import.meta.url });
-      return mod.default;
+      return toJsxRuntime(block.tree as Parameters<typeof toJsxRuntime>[0], {
+        Fragment,
+        jsx,
+        jsxs,
+        components: mdxComponents as Partial<Components>,
+        // A component's `style` attribute that is not CSS is left out, not a failed block.
+        ignoreInvalidStyle: true,
+      });
     } catch {
       return null;
     }
-  }, [block.code]);
+  }, [block.tree]);
 
-  if (!Content) {
+  if (!content) {
     return (
       <Markdown
         remarkPlugins={[remarkGfm]}
@@ -841,11 +867,7 @@ const CompiledMdxBlock = memo(function CompiledMdxBlock({ block }: { block: Comp
     );
   }
 
-  return (
-    <BlockErrorBoundary fallback={block.source}>
-      <Content components={mdxComponents} />
-    </BlockErrorBoundary>
-  );
+  return <BlockErrorBoundary fallback={block.source}>{content}</BlockErrorBoundary>;
 });
 
 /** Compact Markdown for intermediate step narration inside the turn rail (no breakout grid). */
@@ -863,10 +885,7 @@ export const CompactMarkdown = memo(function CompactMarkdown({ text }: { text: s
   );
 });
 
-/**
- * Render precompiled file blocks (`.md`, `.mdx`, and tables) in `FileDrawer`; the server has
- * stripped code from them.
- */
+/** Render precompiled file blocks (`.md`, `.mdx`, and tables) in `FileDrawer`. */
 export const FileMarkdownBlocks = memo(function FileMarkdownBlocks({
   blocks,
 }: {
