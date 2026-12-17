@@ -1,15 +1,18 @@
 /** `UsagePane`, the top bar's usage popover: the session's context window and cost, and the account's limits. */
 
 import * as stylex from "@stylexjs/stylex";
+import type { ReactNode } from "react";
 import type { QuotaInfo, QuotaMeter, QuotaPool, UsageInfo } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { looks } from "../controls/looks.ts";
 import { costLabel } from "../cost-label.ts";
 import { focus } from "../style/focus.ts";
-import { fontSize, radius, space, theme } from "../style/theme.stylex.ts";
+import { fontSize, fontWeight, lineHeight, radius, space, theme } from "../style/theme.stylex.ts";
 
-/** Share of a limit above which its bar turns to the warning color. */
+/** Share of a limit above which its meter turns to the warning color. */
 const WARNING_SHARE = 0.8;
+
+type Tone = "normal" | "warning" | "error";
 
 /** The share from 0 to 1 a meter shows, from its percent or its amounts. */
 function meterShare(m: QuotaMeter): number | undefined {
@@ -34,22 +37,60 @@ function amount(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(2);
 }
 
-function Bar({ share, tone }: { share: number; tone: "normal" | "warning" | "error" }) {
-  const width = `${Math.round(Math.max(0, Math.min(1, share)) * 100)}%`;
+function percentText(share: number): string {
+  const percent = share * 100;
+  return `${percent > 0 && percent < 10 ? percent.toFixed(1) : Math.round(percent)}%`;
+}
+
+/** One figure: a label and its value on a line, then an optional thin meter and a quiet detail. */
+function Row({
+  label,
+  value,
+  share,
+  tone = "normal",
+  detail,
+}: {
+  label: ReactNode;
+  value?: string;
+  share?: number;
+  tone?: Tone | "muted";
+  detail?: string;
+}) {
   return (
-    <span aria-hidden="true" {...stylex.props(styles.track)}>
-      <span
-        {...stylex.props(
-          styles.fill(width),
-          tone === "warning" && styles.fillWarning,
-          tone === "error" && styles.fillError,
+    <div {...stylex.props(styles.row)}>
+      <div {...stylex.props(styles.line)}>
+        <span {...stylex.props(looks.truncate, styles.label)}>{label}</span>
+        {value && (
+          <span
+            {...stylex.props(
+              styles.value,
+              tone === "error" && styles.valueError,
+              tone === "muted" && styles.valueMuted,
+            )}
+          >
+            {value}
+          </span>
         )}
-      />
-    </span>
+      </div>
+      {share !== undefined && (
+        <span aria-hidden="true" {...stylex.props(styles.track)}>
+          <span
+            style={{ width: `${Math.max(0, Math.min(1, share)) * 100}%` }}
+            {...stylex.props(
+              styles.fill,
+              tone === "warning" && styles.fillWarning,
+              tone === "error" && styles.fillError,
+            )}
+          />
+        </span>
+      )}
+      {detail && <span {...stylex.props(styles.detail)}>{detail}</span>}
+    </div>
   );
 }
 
-function Meter({ meter }: { meter: QuotaMeter }) {
+/** A limit as a row; `label` replaces the meter's own, which then leads the detail. */
+function MeterRow({ meter, label }: { meter: QuotaMeter; label?: ReactNode }) {
   const share = meterShare(meter);
   const exceeded = meter.status === "exceeded" || (share !== undefined && share >= 1);
   const warning = !exceeded && (meter.status === "warning" || (share ?? 0) >= WARNING_SHARE);
@@ -57,69 +98,88 @@ function Meter({ meter }: { meter: QuotaMeter }) {
     meter.used !== undefined && meter.limit !== undefined
       ? `${amount(meter.used)} of ${amount(meter.limit)}${meter.unit ? ` ${meter.unit}` : ""}`
       : undefined;
-  const percent = share !== undefined ? `${Math.round(share * 100)}% used` : undefined;
   const detail = [
     exceeded ? "Limit reached" : undefined,
-    amounts ?? percent,
+    label ? meter.label : undefined,
+    amounts,
     meter.resetsAt ? `resets ${resetLabel(meter.resetsAt)}` : undefined,
-  ].filter(Boolean);
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
-    <div {...stylex.props(styles.meter)}>
-      <div {...stylex.props(styles.meterHead)}>
-        <span {...stylex.props(styles.meterLabel)}>{meter.label}</span>
-        {amounts && percent && <span {...stylex.props(styles.muted)}>{percent}</span>}
-      </div>
-      {share !== undefined && (
-        <Bar share={share} tone={exceeded ? "error" : warning ? "warning" : "normal"} />
-      )}
-      <span {...stylex.props(styles.muted, exceeded && styles.errorText)}>
-        {detail.join(" · ")}
-      </span>
-    </div>
+    <Row
+      label={label ?? meter.label}
+      value={share !== undefined ? percentText(share) : undefined}
+      share={share}
+      tone={exceeded ? "error" : warning ? "warning" : "normal"}
+      detail={detail || undefined}
+    />
   );
 }
 
-function Pool({ pool }: { pool: QuotaPool }) {
-  const unavailable = pool.state === "unavailable" || pool.state === "exhausted";
+function PoolName({ pool }: { pool: QuotaPool }) {
+  if (!pool.url) return <>{pool.label}</>;
   return (
-    <div {...stylex.props(styles.pool)}>
-      <div {...stylex.props(styles.poolHead)}>
-        {pool.url ? (
-          <a
-            href={pool.url}
-            target="_blank"
-            rel="noreferrer"
-            title="Open the provider's usage page"
-            {...stylex.props(styles.poolLink, focus.ring)}
-          >
-            {pool.label}
-            <AppIcon name="external" size={12} />
-          </a>
-        ) : (
-          <span {...stylex.props(styles.poolLabel)}>{pool.label}</span>
-        )}
-        {unavailable && (
-          <span {...stylex.props(styles.muted)}>
-            {pool.state === "exhausted" ? "Used up" : "Unavailable"}
-          </span>
-        )}
-      </div>
-      {pool.description && <span {...stylex.props(styles.muted)}>{pool.description}</span>}
+    <a
+      href={pool.url}
+      target="_blank"
+      rel="noreferrer"
+      title="Open the provider's usage page"
+      {...stylex.props(styles.poolLink, focus.ring)}
+    >
+      {pool.label}
+      <AppIcon name="external" size={11} />
+    </a>
+  );
+}
+
+/**
+ * A pool: one row when it has one limit or none, else its name over a row per limit. A pool that
+ * cannot be used shows that as its value.
+ */
+function PoolRows({ pool }: { pool: QuotaPool }) {
+  const blocked =
+    pool.state === "exhausted"
+      ? "Used up"
+      : pool.state === "unavailable"
+        ? "Unavailable"
+        : undefined;
+  const [only] = pool.meters;
+  if (pool.meters.length === 0) {
+    return (
+      <Row
+        label={<PoolName pool={pool} />}
+        value={blocked}
+        tone={pool.state === "exhausted" ? "error" : "muted"}
+        detail={pool.description}
+      />
+    );
+  }
+  if (pool.meters.length === 1 && only && !blocked && !pool.description) {
+    return <MeterRow meter={only} label={<PoolName pool={pool} />} />;
+  }
+  const note = [blocked, pool.description].filter(Boolean).join(" · ");
+  return (
+    <div {...stylex.props(styles.group)}>
+      <span {...stylex.props(styles.groupName)}>
+        <PoolName pool={pool} />
+      </span>
+      {note && <span {...stylex.props(styles.detail)}>{note}</span>}
       {pool.meters.map((m) => (
-        <Meter key={m.id} meter={m} />
+        <MeterRow key={m.id} meter={m} />
       ))}
     </div>
   );
 }
 
-function updatedLabel(updatedAt: number): string {
+function timeLabel(at: number): string {
   return new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(
-    new Date(updatedAt),
+    new Date(at),
   );
 }
 
 /**
- * The usage popover's body. `showLimits` shows the account section: limits once `quota` arrives,
+ * The usage popover's body. `showLimits` adds the account's limits: once `quota` arrives,
  * "Loading" before, and the last error.
  */
 export function UsagePane({
@@ -134,47 +194,49 @@ export function UsagePane({
   const context = usage?.context;
   const contextShare = context ? Math.max(0, Math.min(1, context.share)) : undefined;
   const loaded = quota !== undefined && quota.updatedAt > 0;
+  const hasSession = contextShare !== undefined || usage?.cost !== undefined;
   return (
     <div {...stylex.props(styles.pane)}>
-      {context && contextShare !== undefined && (
-        <section {...stylex.props(styles.section)}>
-          <span {...stylex.props(looks.caps)}>Context window</span>
-          <Bar share={contextShare} tone={contextShare >= WARNING_SHARE ? "warning" : "normal"} />
-          <span {...stylex.props(styles.muted)}>
-            {context.used !== undefined && context.size !== undefined
-              ? `${Math.round(context.used / 1000)}k of ${Math.round(context.size / 1000)}k tokens (${Math.round(contextShare * 100)}%)`
-              : `${Math.round(contextShare * 100)}% used`}
-          </span>
-        </section>
-      )}
-      {usage?.cost && (
-        <section {...stylex.props(styles.section)}>
-          <span {...stylex.props(looks.caps)}>Cost so far</span>
-          <span {...stylex.props(styles.value)}>{costLabel(usage.cost)}</span>
-        </section>
+      {hasSession && (
+        <div {...stylex.props(styles.section)}>
+          {context && contextShare !== undefined && (
+            <Row
+              label="Context window"
+              value={percentText(contextShare)}
+              share={contextShare}
+              tone={contextShare >= WARNING_SHARE ? "warning" : "normal"}
+              detail={
+                context.used !== undefined && context.size !== undefined
+                  ? `${Math.round(context.used / 1000)}k of ${Math.round(context.size / 1000)}k tokens`
+                  : undefined
+              }
+            />
+          )}
+          {usage?.cost && <Row label="Cost so far" value={costLabel(usage.cost)} />}
+        </div>
       )}
       {showLimits && (
-        <section {...stylex.props(styles.section)}>
-          <span {...stylex.props(looks.caps)}>Account limits</span>
-          {loaded && quota.pools.length === 0 && (
-            <span {...stylex.props(styles.muted)}>The agent reported no limits.</span>
-          )}
+        <div {...stylex.props(styles.section, hasSession && styles.divided)}>
           {quota?.pools.map((p) => (
-            <Pool key={p.id} pool={p} />
+            <PoolRows key={p.id} pool={p} />
           ))}
+          {loaded && quota.pools.length === 0 && (
+            <span {...stylex.props(styles.detail)}>The agent reported no account limits.</span>
+          )}
           {quota?.error && (
-            <span role="alert" {...stylex.props(styles.errorText)}>
-              Could not read the limits: {quota.error}
+            <span role="alert" {...stylex.props(styles.detail, styles.errorText)}>
+              Could not read the account limits: {quota.error}
             </span>
           )}
-          {(loaded || !quota?.error) && (
-            <span {...stylex.props(styles.muted)}>
-              {loaded
-                ? `For the whole account, not this session · updated ${updatedLabel(quota.updatedAt)}`
-                : "Loading…"}
+          {!loaded && !quota?.error && (
+            <span {...stylex.props(styles.detail)}>Loading account limits…</span>
+          )}
+          {loaded && (
+            <span {...stylex.props(styles.footer)}>
+              Account-wide limits · updated {timeLabel(quota.updatedAt)}
             </span>
           )}
-        </section>
+        </div>
       )}
     </div>
   );
@@ -186,87 +248,97 @@ const styles = stylex.create({
     flexDirection: "column",
     gap: space.md,
     fontSize: fontSize.sm,
+    lineHeight: lineHeight.snug,
     color: theme.textBody,
   },
   section: {
     display: "flex",
     flexDirection: "column",
-    gap: space.xs,
+    gap: space.md,
   },
-  pool: {
+  divided: {
+    paddingTop: space.md,
+    borderTopWidth: 1,
+    borderTopStyle: "solid",
+    borderTopColor: theme.border,
+  },
+  group: {
     display: "flex",
     flexDirection: "column",
-    gap: space.xs,
-    paddingBlock: space.sm,
-    paddingInline: space.sm,
-    borderRadius: radius.md,
-    backgroundColor: theme.surface,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: theme.border,
-  },
-  poolHead: {
-    display: "flex",
-    alignItems: "baseline",
-    justifyContent: "space-between",
     gap: space.sm,
   },
-  poolLabel: {
-    color: theme.text,
+  groupName: {
+    color: theme.textMuted,
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.medium,
   },
   poolLink: {
     display: "inline-flex",
     alignItems: "center",
     gap: space.xs,
-    color: theme.text,
-    textDecoration: { default: "none", ":hover": "underline" },
     borderRadius: radius.sm,
+    textDecoration: "none",
+    color: "inherit",
   },
-  meter: {
+  row: {
     display: "flex",
     flexDirection: "column",
-    gap: space.xs,
+    gap: space.xxs,
   },
-  meterHead: {
+  line: {
     display: "flex",
+    alignItems: "baseline",
     justifyContent: "space-between",
-    gap: space.sm,
+    gap: space.md,
+    minWidth: 0,
   },
-  meterLabel: {
-    color: theme.textBody,
+  label: {
+    minWidth: 0,
   },
   value: {
+    flexShrink: 0,
     color: theme.text,
+    fontWeight: fontWeight.semibold,
     fontVariantNumeric: "tabular-nums",
   },
-  muted: {
+  valueError: {
+    color: theme.error,
+  },
+  valueMuted: {
+    color: theme.textMuted,
+    fontWeight: fontWeight.regular,
+  },
+  track: {
+    display: "block",
+    marginBlock: space.xxs,
+    height: 3,
+    borderRadius: radius.full,
+    backgroundColor: theme.border,
+    overflow: "hidden",
+  },
+  fill: {
+    display: "block",
+    height: "100%",
+    borderRadius: radius.full,
+    backgroundColor: theme.accent,
+  },
+  fillWarning: {
+    backgroundColor: theme.warning,
+  },
+  fillError: {
+    backgroundColor: theme.error,
+  },
+  detail: {
     color: theme.textMuted,
     fontSize: fontSize.xs,
     fontVariantNumeric: "tabular-nums",
   },
   errorText: {
     color: theme.error,
+  },
+  footer: {
+    color: theme.textMuted,
     fontSize: fontSize.xs,
-  },
-  track: {
-    display: "block",
-    width: "100%",
-    height: space.xs,
-    borderRadius: radius.full,
-    backgroundColor: theme.surfaceHover,
-    overflow: "hidden",
-  },
-  fill: (width: string) => ({
-    display: "block",
-    width,
-    height: "100%",
-    borderRadius: radius.full,
-    backgroundColor: theme.accent,
-  }),
-  fillWarning: {
-    backgroundColor: theme.warning,
-  },
-  fillError: {
-    backgroundColor: theme.error,
+    fontVariantNumeric: "tabular-nums",
   },
 });
