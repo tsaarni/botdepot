@@ -1,0 +1,51 @@
+# Web UI over HTTP
+
+The app page, the login, and the `/api/*` routes the web UI calls besides `/ws/ui`.
+
+- **Who:** the browser app.
+- **Auth:** the login cookie or the bearer token. Without either: `401`.
+- **Checks:** `Host`: a loopback listener answers only loopback names, against DNS rebinding. `Origin`, when sent, must be this server exactly. JSON routes need `X-Botdepot-UI: 1` and, when the browser sends it, `Sec-Fetch-Site` `same-origin` or `none`. Raw routes, which pages load as images, frames, and downloads, need `Sec-Fetch-Site: same-origin`; a browser that sends none is refused. A failed check: `403`. The bearer token skips these checks on the session routes, not on settings and launch.
+- **Framing:** HTTP; JSON bodies unless noted. Types: `src/protocol/rest-api.ts`.
+
+## Page and login
+
+`src/server/browser-login.ts`. Scripts, styles, and other assets need no login.
+
+| Request | Answer |
+|---|---|
+| Page load with `?token=<auth.token>` | Sets the login cookie, `303` to the same URL without the token. |
+| Page load with a wrong token, or without the cookie | `401` and a page asking for the login link. |
+| Any page or asset under a refused `Host` | `403`. |
+| Page load with the cookie | The app. |
+
+The cookie, `botdepot-session-<port>`, holds an HMAC of `auth.token`: `HttpOnly`, `SameSite=Lax`, 400 days, `Secure` over HTTPS.
+
+## Settings and launch
+
+| Route | Kind | Meaning |
+|---|---|---|
+| `GET /api/settings` | JSON | The `config.yaml` settings the Settings page edits, the built-in agents, the agent instructions, whether a restart is pending. |
+| `PUT /api/settings` | JSON | Write the settings to `config.yaml` and apply what applies without a restart. |
+| `GET /api/dirs?path=<dir>` | JSON | Subdirectories of a server-host directory, for launch completion. Needs `launch.enabled`. |
+
+## Sessions
+
+Under `/api/sessions/<id>/`. File paths resolve on the session's host, through `/ws/host` for attached sessions (`docs/interface-host-ws.md`).
+
+| Route | Kind | Meaning |
+|---|---|---|
+| `POST attachments` | JSON | Store a prompt attachment; the body is the file, `Content-Type` one the agent accepts. Answers its id. |
+| `GET attachments/<file>` | raw | An attachment's bytes. |
+| `GET file?path=&start=&end=` | JSON | A workspace file for the file viewer: highlighted code, Markdown, patch, HTML, media, directory listing, or binary info. |
+| `GET file/raw?path=` | raw | A workspace file's bytes, for images, media, PDF and HTML previews. |
+| `POST diff` | JSON | Highlight a tool call's diff: `path`, `oldText`, `newText`. |
+| `GET artifacts/<id>/data?rev=` | raw | A file artifact's stored copy. HTML opens sandboxed without same-origin, so its page cannot call BotDepot. |
+| `GET artifacts/<id>/view?start=&end=` | JSON | A file artifact for the file viewer. |
+| `GET export?theme=&diagramFormat=&steps=` | raw | The session as Markdown, or a zip with its pictures. |
+
+## Outbound
+
+| Request | From | Meaning |
+|---|---|---|
+| `GET https://registry.npmjs.org/botdepot` | browser | The About dialog's update check. |
+| Images in replies | browser | Load from any site. |

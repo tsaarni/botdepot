@@ -1,0 +1,42 @@
+# /ws/ui
+
+The web UI's live connection: the session list, timelines, prompts, permissions, and launches.
+
+- **Who:** the browser app. Scripts that drive the UI (`pnpm mock-agent`, `scripts/team-chat-eval.ts`) connect the same way.
+- **Auth:** the login cookie or the bearer token (`401`). The browser checks of `docs/interface-ui-http.md` apply too: `Host`, exact `Origin`, `Sec-Fetch-Site` (`403`).
+- **Framing:** JSON text messages with a `type`. Types: `src/protocol/ws-ui.ts`.
+
+## Server → browser
+
+| Message | Meaning |
+|---|---|
+| `server.info` | Attach command values, launchable agents, UI settings, the user's team chat name. Sent on connect and when they change. |
+| `session.list` | Every session's info. Sent on connect and when sessions are added or deleted. |
+| `session.info` | One session's info changed: status, title, team members. |
+| `session.data` | The subscribed session in full: timeline, artifacts, live state. |
+| `session.not_found` | The subscribed session does not exist. |
+| `session.patch` | Part of a session's live state changed: options, commands, usage, quota, queue, permission and input requests, plans. |
+| `session.cleared` | `/clear` started a new conversation. |
+| `session.rewound` | A rewind dropped a prompt and everything after it. |
+| `session.launched`, `launch.failed` | The answer to this browser's launch or continue. |
+| `timeline.upsert` | A timeline item was added or replaced. |
+| `timeline.delta` | Text appended to a streaming item. |
+| `timeline.block` | A compiled Markdown block of a reply, as a data tree. |
+| `artifact.upsert` | An artifact was added or revised. |
+
+## Browser → server
+
+| Message | Meaning |
+|---|---|
+| `session.subscribe` | Follow one session, or none. |
+| `session.launch` | Start a configured agent on the server host in a directory. Needs `launch.enabled`. |
+| `session.continue` | Continue an ended session, or start a copy's first agent. |
+| `session.terminate` | End the agent, keep the session. |
+| `session.copy`, `session.rename` | Copy a session up to its newest reply; rename it. |
+| `sessions.delete`, `sessions.clear_ended` | Delete sessions and their files. |
+| `prompt.send` | Send a prompt with attachments and references; `steer` sends it into the running turn. |
+| `prompt.steer`, `prompt.dequeue`, `prompt.cancel` | Steer or drop a queued prompt; stop the turn. |
+| `prompt.rewind`, `prompt.edit` | Drop a prompt and what follows; replace it with a new one. |
+| `config.set`, `config.default` | Set a session option (model, mode); pin or unpin its default for the agent. |
+| `quota.refresh` | Ask the agent for the account's usage limits. |
+| `permission.respond`, `elicitation.respond` | Answer the agent's permission request or input form. |

@@ -3,6 +3,7 @@
 ## Docs to keep in sync
 
 - `src/server/guides/<topic>.md`: guides for connected agents (diagram, MDX, user manual). `src/server/prompts/<name>.md`: prompts rendered by `src/server/prompts.ts`. `docs/acp-capabilities-<agent>.md`: per-agent ACP support, and `docs/acp-methods.md`: standard ACP methods by agent, both verified as described in `docs/acp-probing.md` (`pnpm acp-probe`).
+- `docs/interface-<name>.md`: each network interface (WebSocket and HTTP routes), its auth and checks, and its messages in one line each. Update it with the protocol file or server route it names.
 - When a change alters what agents write or submit, update its guide and `src/server/prompts/instructions.md`.
 - When a change alters user-visible behavior (UI, completion, shortcuts, settings, slash commands, CLI, export), update the matching `manual*.md` and link each spot in `src/shared/ui-spots.ts` from `manual.md`. Skip minor visual or internal tweaks.
 - Manual pages describe generic behavior and never name agents; what differs by agent goes in `manual-agents.md`.

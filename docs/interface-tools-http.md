@@ -1,0 +1,23 @@
+# /api/mcp and /api/tools
+
+BotDepot's agent tools, on two entry points that run the same tool definitions (`src/server/tools.ts`).
+
+- **Who:** agents. MCP mode: the agent's MCP client, directly or through `botdepot mcp`, a stdio bridge. CLI mode: `botdepot tool`.
+- **Auth:** bearer token; `401` without it. `X-Botdepot-Session: <session id>` names the calling session; a call without it gets no session.
+- **Framing:** HTTP with JSON bodies. Types: `src/protocol/rest-api.ts`.
+
+| Route | Meaning |
+|---|---|
+| `POST /api/mcp` | MCP mode: one MCP Streamable HTTP request, stateless, answered with JSON (`src/server/mcp.ts`). |
+| `GET /api/tools` | CLI mode: the tool list with each tool's parameters, which `botdepot tool` and `botdepot tool <name> --help` print. |
+| `POST /api/tools/<name>` | CLI mode: call a tool with its parameters as a JSON object; answers the tool's text and `isError`. Unknown tool: `404`. |
+
+## Tools
+
+| Tool | Meaning |
+|---|---|
+| `get_guide` | A guide for agents: diagrams, MDX, the user manual. |
+| `submit_artifact_source` | Submit or update a diagram from source text. |
+| `submit_artifact_file` | Submit a workspace file (image, PDF, HTML, media); the server reads it from the session's host. |
+| `save_picture` | Save a submitted diagram as SVG or PNG into the workspace, after asking the user. |
+| `send_message` | Post to another agent or to a user in a team chat (`docs/team-chat-protocol.md`). |
