@@ -3,11 +3,17 @@ import assert from "node:assert/strict";
 import { X509Certificate } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:https";
+import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import type { WebSocket } from "ws";
-import { verifyCertFingerprint } from "../../../src/cli/tls-client.ts";
+import {
+  CliWebSocket,
+  pinnedHttpsRequest,
+  verifyCertFingerprint,
+} from "../../../src/cli/tls-client.ts";
 import { loadConfig } from "../../../src/server/config.ts";
 import { ResumableAgentTransport } from "../../../src/server/resumable-ws.ts";
 import {
@@ -60,6 +66,49 @@ describe("TLS cert generation and persisted credentials", () => {
     const mismatch = verifyCertFingerprint(x509.raw, "A".repeat(43));
     assert.ok(mismatch instanceof Error);
     assert.match(mismatch.message, /fingerprint mismatch/);
+  });
+
+  it("sends nothing over HTTPS or WebSocket to a server whose certificate does not match", async () => {
+    const cert = generateSelfSignedCert();
+    const received: string[] = [];
+    const server = createServer({ key: cert.keyPem, cert: cert.certPem }, (req, res) => {
+      received.push(`${req.method} ${req.url} ${req.headers.authorization}`);
+      res.end("ok");
+    });
+    server.on("upgrade", (req, socket) => {
+      received.push(`upgrade ${req.url} ${req.headers.authorization}`);
+      socket.destroy();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    const target = (fingerprint: string) => ({
+      host: "127.0.0.1",
+      port,
+      url: `https://127.0.0.1:${port}`,
+      token: "SECRET",
+      auth: `SECRET.${fingerprint}`,
+      fingerprint,
+      secure: true,
+    });
+    const request = (fingerprint: string) =>
+      pinnedHttpsRequest(target(fingerprint), {
+        method: "GET",
+        pathname: "/api/x",
+        headers: { authorization: "Bearer SECRET" },
+      });
+    try {
+      const wrong = "A".repeat(43);
+      await assert.rejects(request(wrong), /fingerprint mismatch/);
+      const ws = new CliWebSocket(target(wrong), "/ws/agent", { authorization: "Bearer SECRET" });
+      const wsError = await new Promise<Error>((resolve) => ws.onError(resolve));
+      assert.match(wsError.message, /fingerprint mismatch/);
+      assert.deepEqual(received, []);
+
+      assert.equal((await request(cert.fingerprint)).text, "ok");
+      assert.deepEqual(received, ["GET /api/x Bearer SECRET"]);
+    } finally {
+      server.close();
+    }
   });
 
   it("keeps the certificate across reloads and generates a new one once tls/ is deleted", () => {

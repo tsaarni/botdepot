@@ -1,7 +1,7 @@
 /** Zero-dependency fingerprint-pinned HTTPS and RFC 6455 WebSocket client for `src/cli/`. */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { EventEmitter } from "node:events";
-import https from "node:https";
+import http from "node:http";
 import net from "node:net";
 import tls from "node:tls";
 import type { ConnectionTarget } from "../protocol/connect.ts";
@@ -33,8 +33,52 @@ interface PinnedHttpResponse {
   text: string;
 }
 
+/** The certificate check for a TLS socket to `target`, once its handshake is done. */
+function pinError(socket: tls.TLSSocket, target: ConnectionTarget): Error | undefined {
+  return verifyCertFingerprint(socket.getPeerCertificate(true).raw, target.fingerprint);
+}
+
+/**
+ * TLS options for `target`: Node's own certificate check off (see `connectPinned`), and the host
+ * name as SNI, for TLS proxies that route by it; Node warns when an IP address is sent as SNI.
+ */
+function tlsOptions(target: ConnectionTarget): tls.ConnectionOptions {
+  return {
+    host: target.host,
+    port: target.port,
+    rejectUnauthorized: false,
+    ...(net.isIP(target.host) ? {} : { servername: target.host }),
+  };
+}
+
+/**
+ * Open TLS to `target`. Node's own certificate check is off, since the server's certificate is
+ * self-signed, and Node runs `checkServerIdentity` only for certificates that pass it; so the
+ * fingerprint is compared on `secureConnect`, as the Node docs leave to the client. Resolves only
+ * with a socket that matched, before anything was written to it.
+ */
+function connectPinned(target: ConnectionTarget): Promise<tls.TLSSocket> {
+  return new Promise((resolve, reject) => {
+    // A server that closes the connection during the handshake may emit no error.
+    const closed = () => reject(new Error("TLS connection closed before the handshake finished"));
+    const socket = tls.connect(tlsOptions(target), () => {
+      socket.off("error", reject);
+      socket.off("close", closed);
+      const err = pinError(socket, target);
+      if (err) {
+        socket.destroy();
+        reject(err);
+      } else {
+        resolve(socket);
+      }
+    });
+    socket.once("error", reject);
+    socket.once("close", closed);
+  });
+}
+
 /** Issue one HTTP request over TLS with peer certificate SHA-256 fingerprint pinning. */
-export function pinnedHttpsRequest(
+export async function pinnedHttpsRequest(
   target: ConnectionTarget,
   opts: {
     method: string;
@@ -43,17 +87,17 @@ export function pinnedHttpsRequest(
     body?: string;
   },
 ): Promise<PinnedHttpResponse> {
+  const socket = await connectPinned(target);
   return new Promise((resolve, reject) => {
-    const req = https.request(
+    // Without an `agent`, the request uses this socket and closes it after the response.
+    const req = http.request(
       {
         host: target.host,
         port: target.port,
         path: opts.pathname,
         method: opts.method,
         headers: opts.headers,
-        rejectUnauthorized: false,
-        checkServerIdentity: (_hostname, cert) =>
-          verifyCertFingerprint(cert.raw, target.fingerprint),
+        createConnection: () => socket,
       },
       (res) => {
         const chunks: Buffer[] = [];
@@ -100,17 +144,19 @@ export class CliWebSocket extends EventEmitter {
       ? `[${target.host}]:${target.port}`
       : `${target.host}:${target.port}`;
 
-    this.socket = target.secure
-      ? tls.connect({
-          host: target.host,
-          port: target.port,
-          rejectUnauthorized: false,
-          checkServerIdentity: (_hostname, cert) =>
-            verifyCertFingerprint(cert.raw, target.fingerprint),
-        })
+    const socket = target.secure
+      ? tls.connect(tlsOptions(target))
       : net.connect({ host: target.host, port: target.port });
+    this.socket = socket;
 
-    this.socket.once(target.secure ? "secureConnect" : "connect", () => {
+    socket.once(target.secure ? "secureConnect" : "connect", () => {
+      // Nothing is written before this check; see `connectPinned`.
+      const err = socket instanceof tls.TLSSocket ? pinError(socket, target) : undefined;
+      if (err) {
+        this.emit("error", err);
+        socket.destroy();
+        return;
+      }
       const headerLines = [
         `GET ${pathname} HTTP/1.1`,
         `Host: ${hostHeader}`,
