@@ -5,6 +5,7 @@
 - `src/server/guides/<topic>.md`: guides for connected agents (diagram, MDX, user manual). `src/server/prompts/<name>.md`: prompts rendered by `src/server/prompts.ts`. `docs/acp-capabilities-<agent>.md`: per-agent ACP support, and `docs/acp-methods.md`: standard ACP methods by agent, both verified as described in `docs/acp-probing.md` (`pnpm acp-probe`).
 - When a change alters what agents write or submit, update its guide and `src/server/prompts/instructions.md`.
 - When a change alters user-visible behavior (UI, completion, shortcuts, settings, slash commands, CLI, export), update the matching `manual*.md` and link each spot in `src/shared/ui-spots.ts` from `manual.md`. Skip minor visual or internal tweaks.
+- Manual pages describe generic behavior and never name agents; what differs by agent goes in `manual-agents.md`.
 - Guides never name MCP tools or agent CLI commands; only `instructions.md` does. `manual*.md` may name commands users run (`botdepot attach`).
 
 ## Engineering

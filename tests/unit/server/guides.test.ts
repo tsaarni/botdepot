@@ -38,6 +38,7 @@ test("the shipped guides load by file name, without their frontmatter", () => {
       "diagram-timelines",
       "diagram-trees",
       "manual",
+      "manual-agents",
       "manual-settings",
       "manual-shortcuts",
       "mdx",

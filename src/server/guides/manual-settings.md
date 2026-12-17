@@ -70,7 +70,7 @@ permissions:
 
 - A matching request is answered with the agent's "allow once" option, so the agent remembers nothing.
 - Only requests the agent sends are covered: tools the agent runs without asking never reach BotDepot.
-- The agent must name the tool's MCP server: Kiro, Claude Code, and Antigravity do; Copilot does not, so its prompts always show. Pi never asks.
+- The agent must name the tool's MCP server; for an agent that does not, every prompt shows (guide `manual-agents`).
 - Rules are edited by hand (not on the Settings page) and apply to sessions started afterwards.
 
 ## Listener & TLS
