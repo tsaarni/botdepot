@@ -158,6 +158,29 @@ describe("Server.handleUpgrade auth", () => {
       );
       assert.equal(authRemote.statusCode, 200);
 
+      // A loopback listener refuses a page served on another local port, even without
+      // `Sec-Fetch-Site`, and accepts its own origin.
+      const otherPort = makeUpgradeMocks("/ws/ui", {
+        host: "127.0.0.1:5173",
+        origin: "http://localhost:3000",
+      });
+      server.handleUpgrade(otherPort.req, otherPort.socket, Buffer.alloc(0));
+      assert.match(otherPort.response, /^HTTP\/1\.1 403 Forbidden/);
+      const ownOrigin = makeRes();
+      await server.handleApi(
+        {
+          url: "/api/settings",
+          method: "GET",
+          headers: {
+            host: "127.0.0.1:5173",
+            origin: "http://127.0.0.1:5173",
+            "x-botdepot-ui": "1",
+          },
+        } as unknown as IncomingMessage,
+        ownOrigin.res,
+      );
+      assert.equal(ownOrigin.statusCode, 200);
+
       // A non-loopback listener allows same-origin UI requests, while still rejecting
       // cross-origin requests.
       server.setListenHost("192.168.1.10");

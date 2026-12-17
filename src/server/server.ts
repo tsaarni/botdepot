@@ -595,7 +595,7 @@ export class Server {
     if (pathname === "/ws/ui") {
       if (
         !isAllowedHostFor(req, this.listenHost) ||
-        !isAllowedOriginFor(req, this.listenHost) ||
+        !isAllowedOriginFor(req) ||
         !isAllowedSecFetchSite(req, false)
       ) {
         socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
@@ -1441,17 +1441,19 @@ function isAllowedHostFor(req: IncomingMessage, listenHost: string): boolean {
   }
 }
 
-function isAllowedOriginFor(req: IncomingMessage, listenHost: string): boolean {
+/**
+ * A sent `Origin` must be this server: the scheme's host and port the request is addressed to,
+ * which `isAllowedHostFor` checks. So a page served on another port of the same machine is
+ * refused too, also in browsers that send no `Sec-Fetch-Site` on WebSocket upgrades.
+ */
+function isAllowedOriginFor(req: IncomingMessage): boolean {
   const origin = req.headers.origin;
   if (!origin) return true;
-  const cleanListen = stripHostBrackets(listenHost).toLowerCase();
+  const host = requestHost(req);
+  if (!host) return false;
   try {
     const url = new URL(origin);
-    const originHostname = stripHostBrackets(url.hostname).toLowerCase();
-    if (isLoopbackHost(originHostname)) return true;
-    if (isLoopbackHost(cleanListen)) return false;
-    const host = requestHost(req)?.trim().toLowerCase();
-    return Boolean(host) && url.host.toLowerCase() === host;
+    return url.host === new URL(`${url.protocol}//${host}`).host;
   } catch {
     return false;
   }
@@ -1468,7 +1470,7 @@ function isAllowedSecFetchSite(req: IncomingMessage, requireSameOrigin: boolean)
 function isAllowedUiJsonRequest(req: IncomingMessage, listenHost: string): boolean {
   return (
     isAllowedHostFor(req, listenHost) &&
-    isAllowedOriginFor(req, listenHost) &&
+    isAllowedOriginFor(req) &&
     isAllowedSecFetchSite(req, false) &&
     req.headers["x-botdepot-ui"] === "1"
   );
@@ -1476,9 +1478,7 @@ function isAllowedUiJsonRequest(req: IncomingMessage, listenHost: string): boole
 
 function isAllowedRawBrowserRequest(req: IncomingMessage, listenHost: string): boolean {
   return (
-    isAllowedHostFor(req, listenHost) &&
-    isAllowedOriginFor(req, listenHost) &&
-    isAllowedSecFetchSite(req, true)
+    isAllowedHostFor(req, listenHost) && isAllowedOriginFor(req) && isAllowedSecFetchSite(req, true)
   );
 }
 
