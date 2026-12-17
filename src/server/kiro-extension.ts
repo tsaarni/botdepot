@@ -1,10 +1,16 @@
 /**
  * The Kiro CLI (V3 engine) extension: Approve for me, rewind by message id, context and credit
- * usage, account limits, remembered permission scopes, compaction, `/recap` and `/context`, steer
- * notes, and hiding sub-agent text. See
+ * usage, account limits, remembered permission scopes, compaction, `/recap` and `/context`,
+ * notices for Kiro's own errors and warnings, steer notes, and hiding sub-agent text. See
  * `docs/acp-capabilities-kiro.md`.
  */
-import type { PermissionScope, QuotaMeter, QuotaPool, ToolCallState } from "../protocol/ws-ui.ts";
+import type {
+  NoticeSeverity,
+  PermissionScope,
+  QuotaMeter,
+  QuotaPool,
+  ToolCallState,
+} from "../protocol/ws-ui.ts";
 import type { AgentEvent } from "./agent-adapter.ts";
 import {
   type AgentExtension,
@@ -52,6 +58,77 @@ export function kiroQuotaPools(answer: unknown): QuotaPool[] {
   });
   if (meters.length === 0) return [];
   return [{ id: "plan", label: nonEmpty(data?.planName) ?? "Plan", meters }];
+}
+
+/**
+ * Turns Kiro's own error and status notifications (§2, agent→client) into notices: rate limits,
+ * system messages, a missing or broken custom agent, policy errors, and an MCP server that failed
+ * to start. `_kiro/mcp/status` repeats every server's state, so a server's failure shows once
+ * until it recovers. One per connection.
+ */
+export class KiroNotices {
+  private readonly mcpFailed = new Set<string>();
+
+  /** The notices for one notification; empty for those it does not report. */
+  events(method: string, params: unknown): AgentEvent[] {
+    const p = record(params);
+    const message = nonEmpty(p?.message);
+    switch (method) {
+      case "_kiro/error/rate_limit":
+        return [notice("warning", message ?? "Kiro is rate limited; it retries on its own.")];
+      case "_kiro/system/notify":
+        return message ? [notice(severity(p?.level), message)] : [];
+      case "_kiro/customAgent/not_found": {
+        const requested = nonEmpty(p?.requestedAgent);
+        const fallback = nonEmpty(p?.fallbackAgent);
+        if (!requested) return [];
+        return [
+          notice(
+            "warning",
+            `Kiro has no agent "${requested}"${fallback ? `; it uses "${fallback}" instead` : ""}.`,
+          ),
+        ];
+      }
+      case "_kiro/customAgent/config_error":
+        return [notice("warning", message ?? "A Kiro custom agent has a configuration error.")];
+      case "_kiro/policy/error":
+        return [notice("warning", message ?? "Kiro could not apply its permission policy.")];
+      case "_kiro/mcp/status":
+        return this.mcpStatus(p?.servers);
+      default:
+        return [];
+    }
+  }
+
+  private mcpStatus(servers: unknown): AgentEvent[] {
+    const events: AgentEvent[] = [];
+    for (const entry of Array.isArray(servers) ? servers : []) {
+      const server = record(entry);
+      const name = nonEmpty(server?.name);
+      if (!name) continue;
+      if (server?.status !== "failed") {
+        this.mcpFailed.delete(name);
+        continue;
+      }
+      if (this.mcpFailed.has(name)) continue;
+      this.mcpFailed.add(name);
+      const reason = nonEmpty(server.errorMessage);
+      events.push(
+        notice("warning", `MCP server "${name}" failed to start${reason ? `: ${reason}` : "."}`),
+      );
+    }
+    return events;
+  }
+}
+
+function notice(severity: NoticeSeverity, message: string): AgentEvent {
+  return { type: "notice", severity, message };
+}
+
+/** A notice severity for Kiro's `level`; unknown levels show as info. */
+function severity(level: unknown): NoticeSeverity {
+  if (level === "error") return "error";
+  return level === "warn" || level === "warning" ? "warning" : "info";
 }
 
 /** Names for the categories of a `_kiro/session/context` breakdown (§2); others show their key. */
@@ -324,8 +401,10 @@ export const kiroExtension: AgentExtension = {
       ];
     }
 
+    const notices = new KiroNotices();
     const hooks: AgentHooks = {
       commands: kiroCommands(conn, methods),
+      notification: (method, params) => notices.events(method, params),
       // §3 session/new: client steering documents join the system prompt, so the instructions
       // stay out of the conversation and the title Kiro derives from the first prompt. They are
       // not stored with the session, so `session/load` takes them again; a fork is loaded next.

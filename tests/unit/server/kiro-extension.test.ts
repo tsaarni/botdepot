@@ -7,6 +7,7 @@ import { describe, it } from "node:test";
 import type * as acp from "@agentclientprotocol/sdk/unstable";
 import type { ExtensionConnection } from "../../../src/server/agent-extension.ts";
 import {
+  KiroNotices,
   kiroContextOutput,
   kiroExtension,
   kiroQuotaPools,
@@ -33,6 +34,49 @@ function open(
 function info(kiro: Record<string, unknown>): acp.SessionUpdate {
   return { sessionUpdate: "session_info_update", _meta: { kiro } } as acp.SessionUpdate;
 }
+
+describe("KiroNotices", () => {
+  // `_kiro/mcp/status` as kiro-cli 3.11.0 sent it for a server whose command does not exist.
+  const status = (state: string) => ({
+    servers: [
+      { name: "github", status: "disabled" },
+      {
+        name: "broken",
+        status: state,
+        failedAuthorization: false,
+        ...(state === "failed" ? { errorMessage: "spawn /nonexistent/mcp-server ENOENT" } : {}),
+      },
+    ],
+  });
+
+  it("reports a failed MCP server once until it recovers", () => {
+    const notices = new KiroNotices();
+    const failed = {
+      type: "notice",
+      severity: "warning",
+      message: 'MCP server "broken" failed to start: spawn /nonexistent/mcp-server ENOENT',
+    };
+    assert.deepEqual(notices.events("_kiro/mcp/status", status("connecting")), []);
+    assert.deepEqual(notices.events("_kiro/mcp/status", status("failed")), [failed]);
+    assert.deepEqual(notices.events("_kiro/mcp/status", status("failed")), []);
+    assert.deepEqual(notices.events("_kiro/mcp/status", status("connected")), []);
+    assert.deepEqual(notices.events("_kiro/mcp/status", status("failed")), [failed]);
+  });
+
+  it("shows rate limits, system messages by level, and ignores other notifications", () => {
+    const notices = new KiroNotices();
+    assert.deepEqual(
+      notices.events("_kiro/error/rate_limit", { sessionId: "s1", message: "High load" }),
+      [{ type: "notice", severity: "warning", message: "High load" }],
+    );
+    assert.deepEqual(
+      notices.events("_kiro/system/notify", { level: "error", message: "Login expired" }),
+      [{ type: "notice", severity: "error", message: "Login expired" }],
+    );
+    assert.deepEqual(notices.events("_kiro/system/notify", { level: "info" }), []);
+    assert.deepEqual(notices.events("_kiro/tools/didChange", { sessionId: "s1" }), []);
+  });
+});
 
 describe("kiroContextOutput", () => {
   // Trimmed from the `_kiro/session/context` `show` answer recorded on 2026-12-17 (kiro-cli 3.11.0).

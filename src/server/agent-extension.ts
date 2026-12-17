@@ -116,6 +116,11 @@ export interface AgentHooks {
   quota?(acpSessionId: string): Promise<QuotaPool[]>;
   /** Slash commands the extension runs itself, offered after BotDepot's own and the agent's. */
   readonly commands?: readonly ExtensionCommand[];
+  /**
+   * Translate a vendor notification (`_<vendor>/*`) that the adapter has no handler for, such as
+   * an agent's own error or status report, into events; an empty or missing result ignores it.
+   */
+  notification?(method: string, params: unknown): AgentEvent[] | undefined;
   /** Translate a `session/update` the extension understands; `undefined` leaves it to ACP. */
   sessionUpdate?(acpSessionId: string, update: acp.SessionUpdate): AgentEvent[] | undefined;
   /**

@@ -480,6 +480,15 @@ export async function connectAcpAgent(
     })
     .onNotification(acp.methods.client.quota.statusUpdate, ({ params }) => {
       callbacks.onEvent({ type: "quota", pools: quotaPoolsFromAcp(params.pools) });
+    })
+    .onNotification("*", ({ method, params }) => {
+      const sessionId = record(params)?.sessionId;
+      if (
+        typeof sessionId === "string" &&
+        (retiredSessionIds.has(sessionId) || sessionId === replayingSessionId)
+      )
+        return;
+      for (const event of hooks.notification?.(method, params) ?? []) callbacks.onEvent(event);
     });
 
   const conn = app.connect(stream);

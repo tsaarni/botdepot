@@ -201,6 +201,7 @@ Brief shapes:
   - MCP: `_kiro/mcp/status`, `_kiro/mcp/oauthCompleted`, `_kiro/mcp/governance_disabled`
   - tools and jobs: `_kiro/tools/didChange {sessionId,tags}`, `_kiro/tools/content_chunk`, `_kiro/job/update`
   - errors and policy: `_kiro/error/rate_limit {sessionId,message}` (on `InsufficientModelCapacityError` or `HighLoadError`), `_kiro/policy/{changed,error}`, `_kiro/governance/state`
+  - Live (3.11.0, 2026-12-17): `session/set_mode` with an unknown mode id sends `_kiro/customAgent/not_found {sessionId, requestedAgent, fallbackAgent:"vibe"}`. A client MCP server whose command does not exist goes `connecting` then `failed` in `_kiro/mcp/status {servers:[{name, status, failedAuthorization:false, errorMessage:"spawn /nonexistent/mcp-server ENOENT"}]}`; Kiro resends the whole list on every change, some without `sessionId`. BotDepot shows these, rate limits, `system/notify`, `customAgent/config_error` and `policy/error` as notices.
   - custom agents: `_kiro/customAgent/{config_error,not_found}`
   - hooks: `_kiro/hooks/{didChange,cancel}`
   - specs: `_kiro/spec/{taskStatusChanged,phaseCheckpoint}`

@@ -138,6 +138,11 @@ describe("connectAcpAgent with Kiro", () => {
             _meta: { kiro: { trustClassifierApproved: true } },
           });
           await update(info({ kind: "context_usage", usagePercentage: 50 }));
+          await client.notify("_kiro/customAgent/not_found", {
+            sessionId: params.sessionId,
+            requestedAgent: "gone",
+            fallbackAgent: "vibe",
+          });
           await update(info({ kind: "turn_end", messageId: `t${turn}-turn-end` }));
           return { stopReason: "end_turn" };
         })
@@ -210,6 +215,15 @@ describe("connectAcpAgent with Kiro", () => {
     assert.ok(
       events.some((e) => e.type === "usage" && e.usage.context?.share === 0.5),
       "context usage arrives as a share",
+    );
+    assert.deepEqual(
+      events.filter((e) => e.type === "notice"),
+      [1, 2].map(() => ({
+        type: "notice",
+        severity: "warning",
+        message: 'Kiro has no agent "gone"; it uses "vibe" instead.',
+      })),
+      "a vendor notification reaches the extension",
     );
 
     await adapter.forkAt({ acpSessionId: "s1", cursorId: "t1-turn-end" });
