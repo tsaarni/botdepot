@@ -29,9 +29,7 @@ To run the agent in your own terminal, open **From a terminal** on the start pag
 ## Security
 
 > [!WARNING]
-> The web UI has no login. Anyone who can open it can make the agents run any command, as the user who runs the server. By default, the server listens only on localhost.
->
-> Diagrams are JavaScript code that the server runs to render them. The code can do anything the server's user can.
+> BotDepot is a single-user app, meant for running agents that already have your user's rights. The web UI currently has no login, so agents can be made to run any command as you by anyone who can open it. It should be used on a single-user machine and kept on localhost (the default). If your agents run in a sandbox, BotDepot should be run inside the same sandbox. BotDepot was written entirely by AI.
 
 ## Contributing
 
