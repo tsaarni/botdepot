@@ -191,6 +191,33 @@ function remarkJsx(this: Processor) {
   const data = this.data();
   data.micromarkExtensions = [...(data.micromarkExtensions ?? []), mdxMd(), mdxJsx()];
   data.fromMarkdownExtensions = [...(data.fromMarkdownExtensions ?? []), mdxJsxFromMarkdown()];
+  return unravelJsxParagraphs;
+}
+
+/** Components that stand as blocks; inline ones (`<Icon>`, `<SessionStatus>`) stay in their `<p>`. */
+const BLOCK_COMPONENTS = new Set(["Diagram", "Step", "Excerpt", "FileTree", "Columns", "Panel"]);
+
+/**
+ * Like MDX, lift block components out of a paragraph that holds only them and whitespace, so a
+ * line such as `<Step focus="a">Text.</Step>` is a child of its `<Diagram>`, not of a `<p>` inside it.
+ */
+function unravelJsxParagraphs(tree: HastNode): void {
+  visit(tree, (node) => {
+    if (!node.children?.length) return;
+    node.children = node.children.flatMap((child) => {
+      const parts = child.type === "paragraph" ? (child.children ?? []) : [];
+      const tags = parts.filter((c) => c.type === "mdxJsxTextElement");
+      const onlyTags =
+        tags.length > 0 &&
+        parts.every(
+          (c) =>
+            (c.type === "mdxJsxTextElement" && BLOCK_COMPONENTS.has(c.name ?? "")) ||
+            (c.type === "text" && !c.value?.trim()),
+        );
+      if (!onlyTags) return [child];
+      return tags.map((tag) => ({ ...tag, type: "mdxJsxFlowElement" }));
+    });
+  });
 }
 
 function literalAttribute(node: HastNode, name: string): string | undefined {

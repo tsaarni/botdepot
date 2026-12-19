@@ -283,7 +283,7 @@ test("An .mdx file reports a diagram that fails and names an untitled one", asyn
     ...(n.tagName ? [n.tagName] : []),
     ...(n.children ?? []).flatMap(tags),
   ];
-  assert.deepEqual(diagram?.children?.flatMap(tags), ["p", "Step"]);
+  assert.deepEqual(diagram?.children?.flatMap(tags), ["Step"]);
 });
 
 test("A message compiles whole, reusing unchanged blocks, and shrinks when blocks join", async () => {
