@@ -4,7 +4,6 @@ import * as stylex from "@stylexjs/stylex";
 import {
   type ChangeEvent,
   type ClipboardEvent,
-  type DragEvent,
   type KeyboardEvent,
   memo,
   useId,
@@ -24,28 +23,8 @@ import type {
 } from "../../protocol/ws-ui.ts";
 import { waitsForUser } from "../../shared/session-status.ts";
 import { parseLeadingMentions } from "../../shared/team-frame.ts";
-import {
-  attachmentUrl,
-  filePickerAccept,
-  resolveFileMimeType,
-  uploadAttachment,
-} from "../attachments.ts";
-import { type Candidate, completionAction, menuKey } from "../completion/completion.ts";
+import { filePickerAccept } from "../attachments.ts";
 import { CompletionMenu, completionOptionId } from "../completion/completion-menu.tsx";
-import {
-  type CompletionTrigger,
-  findTrigger,
-  triggerKey,
-} from "../completion/completion-trigger.ts";
-import { fuzzyMatch } from "../completion/fuzzy-match.ts";
-import {
-  completePath,
-  completionParent,
-  entryText,
-  type PathEntry,
-  tabCompletion,
-} from "../completion/path-completion.ts";
-import { useCompletionMenu } from "../completion/use-completion-menu.ts";
 import { PresenceDot } from "../components/presence-dot.tsx";
 import { ReferenceChips } from "../components/reference-chips.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
@@ -69,6 +48,7 @@ import {
   when,
 } from "../style/theme.stylex.ts";
 import { replaceText } from "../text-field-edit.ts";
+import { AttachmentList } from "./attachment-list.tsx";
 import { composerDrafts, useDraftReferences } from "./composer-drafts.ts";
 import { ConfigPicker } from "./config-picker.tsx";
 import { placeConfigOptions } from "./config-placement.ts";
@@ -82,9 +62,10 @@ import {
 } from "./prompt-history.ts";
 import { sessionPrompt } from "./session-prompt.ts";
 import { SessionSettings } from "./session-settings.tsx";
-import { completeCommand, matchCommands, pendingInputHint } from "./slash-commands.ts";
+import { pendingInputHint } from "./slash-commands.ts";
 import { teamMembers } from "./team-members.ts";
-import { useWorkspaceEntries } from "./use-workspace-entries.ts";
+import { useAttachments } from "./use-attachments.ts";
+import { useComposerCompletion } from "./use-composer-completion.ts";
 
 export interface ComposerProps {
   sessionId: string;
@@ -136,16 +117,6 @@ export interface ComposerProps {
 
 const MAX_TEXTAREA_HEIGHT = 200;
 
-/** How many guests or directory entries the menu lists; the rest show as "N more". */
-const PATH_LIMIT = 50;
-
-/** The menu tag for each command kind; the agent's own commands have none. */
-const COMMAND_TAGS: Record<AvailableCommand["kind"], string | undefined> = {
-  agent: undefined,
-  botdepot: "BotDepot",
-  skill: "Skill",
-};
-
 /** The Minimize button's name, with the shortcut that also minimizes the dock. */
 const MINIMIZE_LABEL = `Minimize (${IS_APPLE ? "⌘J" : "Ctrl+J"})`;
 
@@ -185,12 +156,10 @@ export const Composer = memo(function Composer({
   const [draft, setDraft] = useState(() => composerDrafts.load(sessionId).text);
   /** Chat quotes and diagram elements attached to the draft prompt. */
   const references = useDraftReferences(sessionId);
-  const [attachments, setAttachments] = useState<PromptAttachment[]>(
-    () => composerDrafts.load(sessionId).attachments,
-  );
-  const [uploadingCount, setUploadingCount] = useState(0);
-  const [attachError, setAttachError] = useState<string | null>(null);
-  const [dragging, setDragging] = useState(false);
+  const attach = useAttachments(sessionId, acceptedAttachmentTypes, () => {
+    if (compact) onExpand?.();
+  });
+  const { attachments, canAttach } = attach;
   /** The caret's offset in the draft, for finding an `@` mention before it. */
   const [caret, setCaret] = useState(() => draft.length);
   const [historyCursor, setHistoryCursor] = useState<HistoryCursor>(null);
@@ -214,16 +183,14 @@ export const Composer = memo(function Composer({
 
   const waitingForUser = waitsForUser(status);
   const isBusy = status === "running" || waitingForUser;
-  const canAttach = acceptedAttachmentTypes.length > 0;
   const offerSteer = canSteer && isBusy && !editing;
   const hasContent = Boolean(draft.trim()) || attachments.length > 0 || references.length > 0;
   const canSubmit =
-    status !== "connecting" && uploadingCount === 0 && hasContent && !(editing && isBusy);
+    status !== "connecting" && attach.uploadingCount === 0 && hasContent && !(editing && isBusy);
   const { model, modelSettings, mode, sessionSettings } = placeConfigOptions(configOptions);
   const inputHint = pendingInputHint(commands, draft);
 
   const members = teamMembers(guests, hosts);
-  const linkedGuestIds = new Set(guests?.map((g) => g.sessionId));
   const membersByHandle = new Map(members.map((m) => [m.name, m]));
   const routedHandles = parseLeadingMentions(draft, membersByHandle.keys()).names;
   const routeHint =
@@ -242,100 +209,18 @@ export const Composer = memo(function Composer({
       </>
     ) : null;
 
-  /** Start offset of an `@` mention or bare path whose popup was opened by Tab on ambiguity. */
-  const [tabMenuStart, setTabMenuStart] = useState<number | null>(null);
-  const trigger = findTrigger(draft, caret);
-  const commandMatches = trigger?.kind === "command" ? matchCommands(commands, trigger.query) : [];
-  const inviteMatches =
-    trigger?.kind === "command_arg" && trigger.command === "invite"
-      ? (getSessions?.() ?? []).filter((s) => {
-          if (s.id === sessionId || s.status === "ended" || s.status === "error") return false;
-          if (linkedGuestIds.has(s.id)) return false;
-          const query = trigger.query.replace(/^@/, "");
-          if (!query) return true;
-          const haystack = `${s.name} ${s.title} ${s.agentName ?? ""} ${s.displayCwd}`;
-          return fuzzyMatch(haystack, query) !== null;
-        })
-      : [];
-  const partMatches =
-    trigger?.kind === "command_arg" && trigger.command === "part"
-      ? members.filter((g) => {
-          const q = trigger.query.replace(/^@/, "");
-          if (q === g.name) return false;
-          return !q || fuzzyMatch(g.name, q) !== null;
-        })
-      : [];
-  const pathListDir =
-    trigger?.kind === "path" ? (completionParent(trigger.query) ?? "./") : undefined;
-  const entries = useWorkspaceEntries(sessionId, pathListDir);
-  /** Mentions and bare paths complete the same way: member handles or the listed directory. */
-  const isTabTrigger = trigger?.kind === "mention" || trigger?.kind === "path";
-  const entryCompletion =
-    trigger?.kind === "mention"
-      ? completePath(
-          trigger.query,
-          members.map((m) => ({ name: m.name, isDir: false })),
-        )
-      : trigger?.kind === "path" && pathListDir !== undefined
-        ? completePath(trigger.query, entries)
-        : null;
-  const entriesShown = entryCompletion?.matches.slice(0, PATH_LIMIT) ?? [];
-  const candidates: Candidate[] =
-    trigger?.kind === "command_arg"
-      ? trigger.command === "invite"
-        ? inviteMatches.map((s) => ({
-            key: s.id,
-            label: `@${s.name}`,
-            detail: [s.agentName, s.displayCwd].filter(Boolean).join(" · "),
-            agent: s.agentName ?? s.command,
-          }))
-        : partMatches.map((g) => ({
-            key: g.sessionId,
-            label: `@${g.name}`,
-            detail: g.agentName ?? "",
-            agent: g.agentName ?? "",
-          }))
-      : trigger?.kind === "mention"
-        ? entriesShown.map((entry) => {
-            const agentName = membersByHandle.get(entry.name)?.agentName ?? "";
-            return {
-              key: entry.name,
-              label: `@${entry.name}`,
-              matched: fuzzyMatch(entry.name, trigger.query)?.positions.map((p) => p + 1),
-              detail: agentName,
-              agent: agentName,
-            };
-          })
-        : trigger?.kind === "path"
-          ? entriesShown.map((entry) => ({
-              key: entry.name,
-              label: entryText(entry),
-              matched: fuzzyMatch(entry.name, entryCompletion?.partial ?? "")?.positions,
-              icon: entry.isDir ? ("folder" as const) : ("file" as const),
-            }))
-          : commandMatches.map((command) => ({
-              key: command.name,
-              label: `/${command.name}`,
-              hint: command.inputHint,
-              detail: command.description,
-              tag: COMMAND_TAGS[command.kind],
-            }));
-  /**
-   * Tab completes a word without `/` only when a name starts with it, so after other prose Tab
-   * still moves focus.
-   */
-  const tabTakes =
-    trigger?.kind === "path" && !trigger.query.includes("/")
-      ? (entryCompletion?.prefixed.length ?? 0) > 0
-      : candidates.length > 0;
-  // Mentions and bare paths start with no row active, so Tab completes like a shell.
-  const menu = useCompletionMenu(
-    triggerKey(trigger),
-    candidates.length,
-    isTabTrigger ? -1 : 0,
-    true,
-  );
-  const showMenu = menu.open && (!isTabTrigger || tabMenuStart === trigger?.start);
+  const completion = useComposerCompletion({
+    sessionId,
+    status,
+    draft,
+    caret,
+    commands,
+    members,
+    guests,
+    getSessions,
+    inputRef,
+    onRun: (text) => send(text),
+  });
 
   /** Replace the draft programmatically; the caret goes to its end. */
   function updateDraft(text: string) {
@@ -353,7 +238,7 @@ export const Composer = memo(function Composer({
     composerDrafts.saveText(sessionId, text);
     setCaret(text.length);
     // A recalled `/command` must not open the menu, so ↑/↓ keep stepping through history.
-    if (cursor !== null) menu.dismiss(triggerKey(findTrigger(text, text.length)));
+    if (cursor !== null) completion.suppressFor(text);
     setHistoryCursor(cursor);
     requestAnimationFrame(() => syncTextareaHeight(inputRef.current));
   }
@@ -389,11 +274,10 @@ export const Composer = memo(function Composer({
   ) {
     onSend(text, steer, nextAttachments, nextReferences);
     updateDraft("");
-    setAttachments([]);
+    attach.clear();
     // A sent edit brings back the draft it replaced.
     if (editing) composerDrafts.cancelEdit(sessionId);
     else composerDrafts.clear(sessionId);
-    setAttachError(null);
     if (inputRef.current) inputRef.current.style.height = "auto";
   }
 
@@ -409,52 +293,8 @@ export const Composer = memo(function Composer({
     );
   }
 
-  async function attachFiles(files: File[]) {
-    if (!canAttach || files.length === 0) return;
-    setAttachError(null);
-    const rejected: string[] = [];
-    const accepted: { file: File; mimeType: string }[] = [];
-    for (const file of files) {
-      const mimeType = resolveFileMimeType(file);
-      if (mimeType && acceptedAttachmentTypes.includes(mimeType)) {
-        accepted.push({ file, mimeType });
-      } else {
-        rejected.push(file.name || mimeType || "file");
-      }
-    }
-    if (rejected.length > 0) {
-      setAttachError(`Unsupported file type: ${rejected.join(", ")}`);
-    }
-    if (accepted.length === 0) return;
-    if (compact) onExpand?.();
-    setUploadingCount((n) => n + accepted.length);
-    for (const { file, mimeType } of accepted) {
-      try {
-        const uploaded = await uploadAttachment(sessionId, file, mimeType);
-        const next = composerDrafts.appendAttachment(sessionId, uploaded);
-        setAttachments(next);
-      } catch (err) {
-        setAttachError(err instanceof Error ? err.message : String(err));
-      } finally {
-        setUploadingCount((n) => Math.max(0, n - 1));
-      }
-    }
-  }
-
   function handlePaste(e: ClipboardEvent<HTMLTextAreaElement>) {
-    if (canAttach) {
-      const files: File[] = [];
-      for (const item of e.clipboardData.items) {
-        if (item.kind !== "file") continue;
-        const file = item.getAsFile();
-        if (file) files.push(file);
-      }
-      if (files.length > 0) {
-        e.preventDefault();
-        void attachFiles(files);
-        return;
-      }
-    }
+    if (attach.pasteFiles(e)) return;
     const html = e.clipboardData.getData("text/html");
     const markdown = htmlListToMarkdown(html);
     if (markdown) {
@@ -464,137 +304,11 @@ export const Composer = memo(function Composer({
     }
   }
 
-  function handleDragOver(e: DragEvent<HTMLDivElement>) {
-    if (!canAttach || !e.dataTransfer.types.includes("Files")) return;
-    e.preventDefault();
-    setDragging(true);
-  }
-
-  function handleDragLeave(e: DragEvent<HTMLDivElement>) {
-    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-      setDragging(false);
-    }
-  }
-
-  function handleDrop(e: DragEvent<HTMLDivElement>) {
-    if (!canAttach || e.dataTransfer.files.length === 0) return;
-    e.preventDefault();
-    setDragging(false);
-    void attachFiles([...e.dataTransfer.files]);
-  }
-
-  function handleFilePick(e: ChangeEvent<HTMLInputElement>) {
-    const picked = e.target.files ? [...e.target.files] : [];
-    e.target.value = "";
-    if (picked.length > 0) void attachFiles(picked);
-  }
-
-  /** Replace the draft's `[start, end)` as typing would, keeping undo. */
-  function replaceDraft(start: number, end: number, insert: string) {
-    const el = inputRef.current;
-    if (el) replaceText(el, start, end, insert);
-  }
-
-  /** Fill in `/name ` so the user can type its input. */
-  function completeCommandAt(command: AvailableCommand) {
-    replaceDraft(0, draft.length, completeCommand(command));
-  }
-
-  /** Run a command that takes no input; complete one that does. */
-  function pickCommand(command: AvailableCommand) {
-    if (command.inputHint || status === "connecting") completeCommandAt(command);
-    else send(`/${command.name}`);
-  }
-
-  /**
-   * Complete the `@` mention or bare path at `t` with `entry` in full, or with Tab's prefix rule
-   * when omitted. A guest or file ends the completion with a space; a directory keeps it open.
-   */
-  function completeEntry(t: CompletionTrigger, entry?: PathEntry): boolean {
-    if (!entryCompletion) return false;
-    const result = entry
-      ? { text: `${entryCompletion.parent}${entryText(entry)}`, entry }
-      : tabCompletion(entryCompletion);
-    if (!result) return false;
-    const done = result.entry && !result.entry.isDir ? " " : "";
-    const replaceStart = t.kind === "mention" ? t.start + 1 : t.start;
-    replaceDraft(replaceStart, t.end, `${result.text}${done}`);
-    if (done) setTabMenuStart(null);
-    return true;
-  }
-
-  function completeCommandArg(
-    t: Extract<CompletionTrigger, { kind: "command_arg" }>,
-    index: number,
-  ) {
-    if (t.command === "invite") {
-      const target = inviteMatches[index];
-      if (target) replaceDraft(t.start, t.end, `@${target.name} `);
-      return;
-    }
-    const target = partMatches[index];
-    if (target) replaceDraft(t.start, t.end, `@${target.name} `);
-  }
-
-  function pick(index: number) {
-    if (!trigger) return;
-    if (isTabTrigger) completeEntry(trigger, entriesShown[index]);
-    else if (trigger.kind === "command_arg") completeCommandArg(trigger, index);
-    else pickCommand(commandMatches[index]);
-  }
-
-  function onMenuKeyDown(e: KeyboardEvent<HTMLTextAreaElement>): boolean {
-    if (!trigger) return false;
-    const action = completionAction(menuKey(e));
-    const chosen = menu.active >= 0 ? menu.active : undefined;
-    switch (action) {
-      case "next":
-        menu.move(1);
-        break;
-      case "previous":
-        menu.move(-1);
-        break;
-      case "complete":
-        if (isTabTrigger) {
-          completeEntry(
-            trigger,
-            chosen !== undefined
-              ? entriesShown[chosen]
-              : entriesShown.length === 1
-                ? entriesShown[0]
-                : undefined,
-          );
-        } else if (trigger.kind === "command_arg") {
-          completeCommandArg(trigger, chosen ?? 0);
-        } else {
-          completeCommandAt(commandMatches[chosen ?? 0]);
-        }
-        break;
-      case "accept":
-        if (chosen === undefined) return false;
-        pick(chosen);
-        break;
-      case "dismiss":
-        e.stopPropagation();
-        setTabMenuStart(null);
-        menu.dismiss();
-        break;
-      default:
-        return false;
-    }
-    e.preventDefault();
-    return true;
-  }
-
   function editQueued(qp: QueuedPrompt) {
     onDequeue(qp.id);
     if (qp.text) updateDraft(draft.trim() ? `${qp.text}\n${draft}` : qp.text);
     if (qp.attachments?.length) {
-      setAttachments((prev) => {
-        const next = [...(qp.attachments ?? []), ...prev];
-        composerDrafts.saveAttachments(sessionId, next);
-        return next;
-      });
+      attach.prepend(qp.attachments);
     }
     if (qp.references?.length) {
       composerDrafts.saveReferences(sessionId, mergeReferences(qp.references, references));
@@ -611,36 +325,13 @@ export const Composer = memo(function Composer({
     setDraft(value);
     composerDrafts.saveText(sessionId, value);
     setCaret(nextCaret);
-    if (tabMenuStart !== null) {
-      const next = findTrigger(value, nextCaret);
-      const nextIsTab = next?.kind === "mention" || next?.kind === "path";
-      if (!nextIsTab || next.start !== tabMenuStart) setTabMenuStart(null);
-    }
+    completion.draftChanged(value, nextCaret);
     setHistoryCursor(null);
     syncTextareaHeight(e.target);
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (showMenu && onMenuKeyDown(e)) return;
-    if (
-      isTabTrigger &&
-      trigger &&
-      !showMenu &&
-      completionAction(menuKey(e)) === "complete" &&
-      tabTakes
-    ) {
-      e.preventDefault();
-      const completed =
-        entriesShown.length === 1
-          ? completeEntry(trigger, entriesShown[0])
-          : completeEntry(trigger);
-      if (!completed) {
-        // Reopen a menu closed by Esc, history recall, or a restored draft.
-        menu.dismiss(null);
-        setTabMenuStart(trigger.start);
-      }
-      return;
-    }
+    if (completion.onKeyDown(e)) return;
     if (handleLineEditingKey(e)) return;
     if (e.key === "Enter" && !e.nativeEvent.isComposing) {
       if (e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
@@ -667,16 +358,6 @@ export const Composer = memo(function Composer({
     onHistoryKeyDown(e);
   }
 
-  const menuLabel =
-    trigger?.kind === "mention"
-      ? "Guests"
-      : trigger?.kind === "path"
-        ? "Files"
-        : trigger?.kind === "command_arg"
-          ? trigger.command === "invite"
-            ? "Invite session"
-            : "Part from chat"
-          : "Commands";
   const minimizeButton =
     !compact && onMinimize ? (
       <IconAction
@@ -690,33 +371,28 @@ export const Composer = memo(function Composer({
   return (
     <footer data-ui-spot="composer" {...styled("composer", styles.wrap)}>
       <div {...stylex.props(styles.track)}>
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: drop target wraps the composer box and its interactive textarea. */}
         <div
-          onDragOver={handleDragOver}
-          onDragLeave={handleDragLeave}
-          onDrop={handleDrop}
+          {...attach.dropTarget}
           {...stylex.props(
             styles.box,
             compact && styles.boxCompact,
-            dragging && styles.boxDragging,
+            attach.dragging && styles.boxDragging,
           )}
         >
-          {showMenu && (
+          {completion.showMenu && (
             <CompletionMenu
               id={menuId}
-              label={menuLabel}
+              label={completion.menuLabel}
               heading={{
-                title: menuLabel,
-                keys: isTabTrigger
-                  ? "Tab complete · Enter insert · Esc close"
-                  : "Tab complete · Enter run · Esc close",
+                title: completion.menuLabel,
+                keys: completion.menuKeys,
               }}
-              candidates={candidates}
-              activeIndex={menu.active}
-              more={(entryCompletion?.matches.length ?? 0) - entriesShown.length}
+              candidates={completion.candidates}
+              activeIndex={completion.menu.active}
+              more={completion.more}
               placement="above"
-              onHover={menu.setActive}
-              onPick={pick}
+              onHover={completion.menu.setActive}
+              onPick={completion.pick}
             />
           )}
           {!compact && queuedPrompts.length > 0 && (
@@ -805,47 +481,14 @@ export const Composer = memo(function Composer({
             </div>
           )}
 
-          {!compact && (attachments.length > 0 || uploadingCount > 0 || attachError) && (
-            <div {...styled("composer-attachments", styles.attachmentList)}>
-              {attachments.map((att) => (
-                <div key={att.id} {...stylex.props(styles.attachmentItem)}>
-                  {att.mimeType.startsWith("image/") ? (
-                    <img
-                      src={attachmentUrl(sessionId, att.id)}
-                      alt={att.name}
-                      title={att.name}
-                      {...stylex.props(styles.attachmentThumb)}
-                    />
-                  ) : (
-                    <span title={att.name} {...stylex.props(styles.attachmentChip)}>
-                      <AppIcon name="page" size={14} />
-                      <span {...stylex.props(looks.truncate)}>{att.name}</span>
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    aria-label={`Remove ${att.name}`}
-                    title="Remove attachment"
-                    onClick={() =>
-                      setAttachments((prev) => {
-                        const next = prev.filter((item) => item.id !== att.id);
-                        composerDrafts.saveAttachments(sessionId, next);
-                        return next;
-                      })
-                    }
-                    {...stylex.props(styles.attachmentRemove, focus.ring)}
-                  >
-                    <AppIcon name="close" size={12} />
-                  </button>
-                </div>
-              ))}
-              {uploadingCount > 0 && <span {...stylex.props(styles.hint)}>Uploading…</span>}
-              {attachError && (
-                <span role="alert" {...stylex.props(styles.attachError)}>
-                  {attachError}
-                </span>
-              )}
-            </div>
+          {!compact && (
+            <AttachmentList
+              sessionId={sessionId}
+              attachments={attachments}
+              uploading={attach.uploadingCount > 0}
+              error={attach.error}
+              onRemove={attach.remove}
+            />
           )}
 
           <div {...stylex.props(styles.editor, compact && styles.editorCompact)}>
@@ -861,10 +504,12 @@ export const Composer = memo(function Composer({
                 aria-label="Prompt"
                 role="combobox"
                 aria-autocomplete="list"
-                aria-expanded={showMenu}
-                aria-controls={showMenu ? menuId : undefined}
+                aria-expanded={completion.showMenu}
+                aria-controls={completion.showMenu ? menuId : undefined}
                 aria-activedescendant={
-                  showMenu && menu.active >= 0 ? completionOptionId(menuId, menu.active) : undefined
+                  completion.showMenu && completion.menu.active >= 0
+                    ? completionOptionId(menuId, completion.menu.active)
+                    : undefined
                 }
                 value={draft}
                 placeholder={sessionPrompt(status)}
@@ -947,7 +592,7 @@ export const Composer = memo(function Composer({
                       type="file"
                       multiple
                       accept={filePickerAccept(acceptedAttachmentTypes)}
-                      onChange={handleFilePick}
+                      onChange={attach.pickFiles}
                       {...stylex.props(styles.fileInput)}
                     />
                     <Button
@@ -1097,67 +742,6 @@ const styles = stylex.create({
   referenceList: {
     paddingTop: space.sm,
     paddingInline: space.md,
-  },
-  attachmentList: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: space.sm,
-    paddingTop: space.sm,
-    paddingInline: space.md,
-  },
-  attachmentItem: {
-    position: "relative",
-    display: "inline-flex",
-    alignItems: "center",
-  },
-  attachmentThumb: {
-    display: "block",
-    width: 48,
-    height: 48,
-    objectFit: "cover",
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: theme.border,
-  },
-  attachmentChip: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: space.xs,
-    height: 32,
-    maxWidth: 200,
-    paddingInlineStart: space.sm,
-    paddingInlineEnd: space.xl,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: theme.border,
-    backgroundColor: theme.surfaceRaised,
-    color: theme.textBody,
-    fontSize: fontSize.xs,
-  },
-  attachmentRemove: {
-    position: "absolute",
-    top: -6,
-    right: -6,
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: 18,
-    height: 18,
-    padding: 0,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: theme.borderControl,
-    borderRadius: radius.full,
-    backgroundColor: theme.surface,
-    color: { default: theme.textMuted, ":hover": theme.text },
-    cursor: "pointer",
-  },
-  attachError: {
-    color: theme.error,
-    fontSize: fontSize.xs,
   },
   editor: {
     display: "flex",
