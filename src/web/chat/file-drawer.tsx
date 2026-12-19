@@ -23,20 +23,19 @@ import { looks } from "../controls/looks.ts";
 import { Segmented } from "../controls/segmented.tsx";
 import { isEditableTarget } from "../editable-target.ts";
 import { fileChanges } from "../file-changes.ts";
+import { fetchArtifactView, fetchSessionFile } from "../file-fetch.ts";
 import {
   type CodeRange,
   type FileMark,
+  type FileTarget,
   fileKey,
   resolveLinkFromFile,
   sameCodeRange,
   targetRange,
 } from "../file-links.ts";
 import {
-  type FileTarget,
   FileViewerContext,
   type FileViewerContextValue,
-  fetchArtifactView,
-  fetchSessionFile,
   type OpenFileOptions,
 } from "../file-viewer-context.tsx";
 import { activeWalkthrough } from "../file-walkthrough.ts";

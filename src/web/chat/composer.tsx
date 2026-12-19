@@ -22,6 +22,7 @@ import type {
   SessionStatus,
   TeamMember,
 } from "../../protocol/ws-ui.ts";
+import { waitsForUser } from "../../shared/session-status.ts";
 import { parseLeadingMentions } from "../../shared/team-frame.ts";
 import {
   attachmentUrl,
@@ -56,7 +57,6 @@ import {
   stepHistory,
 } from "../prompt-history.ts";
 import { mergeReferences, referenceKey } from "../prompt-references.ts";
-import { waitsForUser } from "../seen-sessions.ts";
 import { sessionPrompt } from "../session-prompt.ts";
 import { completeCommand, matchCommands, pendingInputHint } from "../slash-commands.ts";
 import { focus } from "../style/focus.ts";

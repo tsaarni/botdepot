@@ -1,6 +1,6 @@
 /** The settings page's editable form state, and its conversion to and from `Settings`. */
 import type { Settings } from "../protocol/rest-api.ts";
-import { shellQuote } from "./continue-command.ts";
+import { shellQuote } from "./shell-quote.ts";
 
 /** One agent as its form fields hold it; empty text means the field is not set. */
 export interface AgentDraft {

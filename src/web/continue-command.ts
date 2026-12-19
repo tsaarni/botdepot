@@ -1,11 +1,7 @@
 /** The shell command that reattaches an ended session's agent in its directory. */
 import type { SessionInfo } from "../protocol/ws-ui.ts";
 import { cliCommand } from "../shared/cli-command.ts";
-
-/** Quote a shell word with single quotes unless it only holds safe characters. */
-export function shellQuote(word: string): string {
-  return /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
-}
+import { shellQuote } from "./shell-quote.ts";
 
 /** `cd` to the session's directory, then continue the session with the same agent. */
 export function continueCommand(

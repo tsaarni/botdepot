@@ -1,6 +1,6 @@
-/** Per-session seen timestamps and priority classification for unread/attention cues. */
+/** When the user last saw each session, and which sessions are unread. */
 import { useCallback, useEffect } from "react";
-import type { SessionInfo, SessionStatus } from "../protocol/ws-ui.ts";
+import type { SessionInfo } from "../protocol/ws-ui.ts";
 import {
   browserPreferences,
   createStoredValue,
@@ -14,11 +14,6 @@ export type SeenMap = Record<string, number>;
 const seenSessions = createStoredValue<SeenMap>(browserPreferences, "botdepot:seen", (raw) =>
   parseRecord(raw, (v) => (typeof v === "number" && Number.isFinite(v) ? v : undefined)),
 );
-
-/** Whether a session is stopped on a permission or input request only the user can answer. */
-export function waitsForUser(status: SessionStatus): boolean {
-  return status === "waiting_permission" || status === "waiting_input";
-}
 
 /**
  * Whether a non-active session has activity newer than the last time the user viewed it. Only a

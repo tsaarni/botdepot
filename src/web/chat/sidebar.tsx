@@ -3,6 +3,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LaunchAgent, SessionInfo } from "../../protocol/ws-ui.ts";
+import { waitsForUser } from "../../shared/session-status.ts";
 import { formatShortRelative } from "../../shared/turns.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
@@ -10,7 +11,7 @@ import { ConfirmPopover, type ConfirmRequest } from "../controls/confirm-popover
 import { looks } from "../controls/looks.ts";
 import { focusStep } from "../list-keys.ts";
 import { matchingAgent } from "../matching-agent.ts";
-import { isSessionUnread, type SeenMap, waitsForUser } from "../seen-sessions.ts";
+import { isSessionUnread, type SeenMap } from "../seen-sessions.ts";
 import {
   type DrawerSort,
   groupSessionsByDirectory,

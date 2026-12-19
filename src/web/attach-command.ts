@@ -1,7 +1,7 @@
 /** The `attach` commands the start screen offers for running an agent by hand. */
 import type { LaunchAgent } from "../protocol/ws-ui.ts";
 import { cliCommand } from "../shared/cli-command.ts";
-import { shellQuote } from "./continue-command.ts";
+import { shellQuote } from "./shell-quote.ts";
 
 /**
  * `attach` for `agent` (a placeholder when none is configured), after its `attachEnv`

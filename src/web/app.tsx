@@ -8,6 +8,7 @@ import type {
   PromptReference,
   TimelineItem,
 } from "../protocol/ws-ui.ts";
+import { waitsForUser } from "../shared/session-status.ts";
 import { UI_SPOTS, type UiSpotId } from "../shared/ui-spots.ts";
 import { Composer } from "./chat/composer.tsx";
 import { ContinueCard } from "./chat/continue-card.tsx";
@@ -25,17 +26,14 @@ import { Timeline } from "./chat/timeline.tsx";
 import { composerDrafts, useDraftEditing } from "./composer-drafts.ts";
 import { continueCommand } from "./continue-command.ts";
 import { openPlace, stepBack, stepForward } from "./file-history.ts";
-import {
-  type FileTarget,
-  FileViewerContext,
-  type OpenFileOptions,
-} from "./file-viewer-context.tsx";
+import type { FileTarget } from "./file-links.ts";
+import { FileViewerContext, type OpenFileOptions } from "./file-viewer-context.tsx";
 import { matchingAgent } from "./matching-agent.ts";
 import { isModKey } from "./mod-key.ts";
 import { hasOpenOverlay } from "./open-overlay.ts";
-import { jumpToReferenceInTimeline, PromptReferenceContext } from "./prompt-reference-context.tsx";
+import { PromptReferenceContext } from "./prompt-reference-context.tsx";
 import { mergeReferences } from "./prompt-references.ts";
-import { isSessionUnread, useSeenSessions, waitsForUser } from "./seen-sessions.ts";
+import { isSessionUnread, useSeenSessions } from "./seen-sessions.ts";
 import {
   forgetSessionViews,
   sessionView,
@@ -55,6 +53,7 @@ import {
   when,
 } from "./style/theme.stylex.ts";
 import { teamMembers } from "./team-members.ts";
+import { jumpToReferenceInTimeline } from "./timeline-jump.ts";
 import { UiSpotlightProvider } from "./ui-spotlight.tsx";
 import { useSessions } from "./use-sessions.ts";
 

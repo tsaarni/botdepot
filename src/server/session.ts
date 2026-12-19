@@ -37,6 +37,7 @@ import type {
   UsageInfo,
 } from "../protocol/ws-ui.ts";
 import { tildePath } from "../shared/host-fs.ts";
+import { waitsForUser } from "../shared/session-status.ts";
 import {
   formatMemberPart,
   formatPost,
@@ -1843,10 +1844,7 @@ export class Session {
     if (this.turnActive) this.cancelling = true;
     const clearedPermissions = this.permissionRequests.clear();
     const clearedElicitations = this.elicitationRequests.clear();
-    if (
-      (clearedPermissions || clearedElicitations) &&
-      (this.status === "waiting_permission" || this.status === "waiting_input")
-    ) {
+    if ((clearedPermissions || clearedElicitations) && waitsForUser(this.status)) {
       this.setStatus("running");
     }
     await this.adapter.cancel();
@@ -2136,7 +2134,7 @@ export class Session {
       this.setStatus("waiting_permission");
     } else if (this.elicitationRequests.size > 0) {
       this.setStatus("waiting_input");
-    } else if (this.status === "waiting_permission" || this.status === "waiting_input") {
+    } else if (waitsForUser(this.status)) {
       this.setStatus(this.turnActive || this.backgroundActive ? "running" : "idle");
     }
   }

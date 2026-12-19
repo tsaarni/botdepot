@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { cliCommand } from "../../../src/shared/cli-command.ts";
-import { continueCommand, shellQuote } from "../../../src/web/continue-command.ts";
+import { continueCommand } from "../../../src/web/continue-command.ts";
 
 describe("continueCommand", () => {
   it("changes to the session's directory, then attaches with the session id and agent", () => {
@@ -25,12 +25,5 @@ describe("continueCommand", () => {
       continueCommand({ ...base, displayCwd: "/srv/my app" }),
       /^cd '\/srv\/my app' && /,
     );
-  });
-
-  it("quotes words that the shell would split or expand", () => {
-    assert.equal(shellQuote("--model=x"), "--model=x");
-    assert.equal(shellQuote("two words"), "'two words'");
-    assert.equal(shellQuote("it's"), `'it'\\''s'`);
-    assert.equal(shellQuote("$HOME"), "'$HOME'");
   });
 });
