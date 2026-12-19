@@ -24,12 +24,12 @@ export interface ConfigPlacement {
 }
 
 /** The model selector, also when the agent names it without a category. */
-export function isModelOption(opt: ConfigOption): boolean {
+function isModelOption(opt: ConfigOption): boolean {
   return opt.category === "model" || opt.id === "model" || opt.name.toLowerCase() === "model";
 }
 
 /** The mode selector, also when the agent names it without a category. */
-export function isModeOption(opt: ConfigOption): boolean {
+function isModeOption(opt: ConfigOption): boolean {
   return opt.category === "mode" || opt.id === "mode" || opt.name.toLowerCase() === "mode";
 }
 

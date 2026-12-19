@@ -12,7 +12,7 @@ import { Button } from "../controls/button.tsx";
 import { looks } from "../controls/looks.ts";
 import { Popover } from "../controls/popover.tsx";
 import { costLabel } from "../cost-label.ts";
-import { IS_APPLE } from "../mod-key.ts";
+import { IS_APPLE, modShortcut } from "../mod-key.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {
@@ -33,7 +33,7 @@ import { SessionMenu, type SessionMenuHandle } from "./session-menu.tsx";
 import { StepsButton } from "./steps-button.tsx";
 import { UsagePane } from "./usage-pane.tsx";
 
-const DRAWER_SHORTCUT = IS_APPLE ? "⌘⇧E" : "Ctrl+Shift+E";
+const DRAWER_SHORTCUT = modShortcut("E", { shift: true });
 
 export interface SessionAttention {
   waitingCount: number;
@@ -95,7 +95,6 @@ function menuTooltip(
   return `Sessions (${sessionCount})`;
 }
 
-/** The session's name; a click turns it into a field. Enter or leaving it saves, Escape cancels. */
 /**
  * The session's title, renamed in place on click. `lockedName` is the session's `@name` while it is
  * in a team chat: the title then cannot change, and a lock icon and tooltip say why.
@@ -575,7 +574,6 @@ const styles = stylex.create({
     flexShrink: 1,
     minWidth: 0,
   },
-  /** Reads as the title; only its color changes on hover. */
   /** A title fixed by a team chat: plain text with a lock, no rename affordance. */
   titleLocked: {
     display: "inline-flex",

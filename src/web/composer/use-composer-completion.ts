@@ -201,12 +201,7 @@ export function useComposerCompletion({
     t: Extract<CompletionTrigger, { kind: "command_arg" }>,
     index: number,
   ) {
-    if (t.command === "invite") {
-      const target = inviteMatches[index];
-      if (target) replaceDraft(t.start, t.end, `@${target.name} `);
-      return;
-    }
-    const target = partMatches[index];
+    const target = (t.command === "invite" ? inviteMatches : partMatches)[index];
     if (target) replaceDraft(t.start, t.end, `@${target.name} `);
   }
 

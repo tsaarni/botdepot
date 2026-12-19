@@ -91,7 +91,7 @@ function lineEndOf(text: string, caret: number): number {
 }
 
 /** The start of the word before `caret`, skipping the non-word characters right before it. */
-export function wordStartBefore(text: string, caret: number): number {
+function wordStartBefore(text: string, caret: number): number {
   let i = caret;
   while (i > 0 && !WORD_CHAR.test(text[i - 1])) i -= 1;
   while (i > 0 && WORD_CHAR.test(text[i - 1])) i -= 1;
@@ -99,7 +99,7 @@ export function wordStartBefore(text: string, caret: number): number {
 }
 
 /** The end of the word after `caret`, skipping the non-word characters right after it. */
-export function wordEndAfter(text: string, caret: number): number {
+function wordEndAfter(text: string, caret: number): number {
   let i = caret;
   while (i < text.length && !WORD_CHAR.test(text[i])) i += 1;
   while (i < text.length && WORD_CHAR.test(text[i])) i += 1;

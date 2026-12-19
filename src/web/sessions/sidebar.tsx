@@ -42,7 +42,6 @@ import {
   splitDirectory,
 } from "./session-groups.ts";
 
-/** Action slots per drawer row: Continue or Terminate, then `⋯` for the rest. */
 /** Put on each session row, so hovering anywhere over it shows its action buttons. */
 const sessionRowHost = stylex.defaultMarker();
 /** Put on each folder or day heading, so hovering it shows its action buttons. */
@@ -50,6 +49,7 @@ const groupHeadingHost = stylex.defaultMarker();
 /** A heading's action is in use: its agent list or confirmation is open, or a start is pending. */
 const GROUP_ACTION_IN_USE =
   ':has(.session-group-actions [aria-expanded="true"], .session-group-actions [aria-busy="true"])';
+/** Action slots per drawer row: Continue or Terminate, then `⋯` for the rest. */
 const DRAWER_ACTION_BUDGET = 2;
 /** The action buttons' width: `DRAWER_ACTION_BUDGET` buttons and the space around them. */
 const actionsWidth = `calc(${sizes.controlSmall} * 2 + ${space.xs} * 2)`;
@@ -569,8 +569,10 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
   },
-  /** A group heading: chevron, day or folder name, muted parent path, and session count. */
-  /** The heading (disclosure pattern: a heading holding its toggle button) with the fold toggle and, on hover, the group's Delete button. */
+  /**
+   * A group heading, holding its fold toggle as the disclosure pattern does: chevron, day or folder
+   * name, muted parent path, and session count, and on hover the group's Delete button.
+   */
   heading: {
     display: "flex",
     alignItems: "center",
@@ -824,8 +826,7 @@ const styles = stylex.create({
   agentLogoStrong: {
     color: theme.textBody,
   },
-  /** Centered in the row, like the action buttons beside it. */
-  /** Hidden under the action buttons while they show. */
+  /** Centered in the row like the action buttons beside it, and hidden under them while they show. */
   age: {
     display: {
       default: "inline",

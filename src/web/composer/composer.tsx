@@ -32,7 +32,7 @@ import { Button } from "../controls/button.tsx";
 import { IconAction } from "../controls/icon-action.tsx";
 import { looks } from "../controls/looks.ts";
 import { handleLineEditingKey } from "../line-editor.ts";
-import { IS_APPLE, MOD_LABEL } from "../mod-key.ts";
+import { MOD_LABEL, modShortcut } from "../mod-key.ts";
 import { mergeReferences, referenceKey } from "../prompt-references.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
@@ -118,7 +118,7 @@ export interface ComposerProps {
 const MAX_TEXTAREA_HEIGHT = 200;
 
 /** The Minimize button's name, with the shortcut that also minimizes the dock. */
-const MINIMIZE_LABEL = `Minimize (${IS_APPLE ? "⌘J" : "Ctrl+J"})`;
+const MINIMIZE_LABEL = `Minimize (${modShortcut("J")})`;
 
 function syncTextareaHeight(el: HTMLTextAreaElement | null) {
   if (!el) return;
@@ -284,7 +284,6 @@ export const Composer = memo(function Composer({
   function submit(steer: boolean) {
     if (!canSubmit) return;
     const text = draft.trim();
-    if (!text && attachments.length === 0 && references.length === 0) return;
     send(
       text,
       steer,
@@ -569,7 +568,7 @@ export const Composer = memo(function Composer({
                         ? "Answer the permission request first"
                         : status === "waiting_input"
                           ? "Answer the input request first"
-                          : `Send into the running turn now (${MOD_LABEL}+Enter)`
+                          : `Send into the running turn now (${modShortcut("Enter")})`
                     }
                     onClick={() => submit(true)}
                   >
@@ -660,7 +659,7 @@ export const Composer = memo(function Composer({
                         ? "Wait for the agent to finish this turn"
                         : "Send edit (Enter) · New line (Shift+Enter)"
                       : offerSteer
-                        ? `Queue (Enter) · Steer (${MOD_LABEL}+Enter) · New line (Shift+Enter)`
+                        ? `Queue (Enter) · Steer (${modShortcut("Enter")}) · New line (Shift+Enter)`
                         : isBusy
                           ? "Queue (Enter) · New line (Shift+Enter)"
                           : "Send (Enter) · New line (Shift+Enter)"
@@ -769,8 +768,6 @@ const styles = stylex.create({
     flexShrink: 0,
     marginTop: space.sm,
   },
-  /** The Minimize button over an ended session's continue panel. */
-
   statusDot: {
     display: "inline-flex",
     alignItems: "center",

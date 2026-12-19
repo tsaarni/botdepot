@@ -19,7 +19,7 @@ const LIMIT = 50;
 const EMPTY: FileHistory = { back: [], forward: [] };
 
 /** Whether two targets show the same place: same file and revision, lines, and characters. */
-export function samePlace(a: FileTarget, b: FileTarget): boolean {
+function samePlace(a: FileTarget, b: FileTarget): boolean {
   if (!sameFile(a, b)) return false;
   const ra = targetRange(a);
   const rb = targetRange(b);

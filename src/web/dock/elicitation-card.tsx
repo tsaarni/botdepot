@@ -19,7 +19,7 @@ import { looks } from "../controls/looks.ts";
 import { Segmented } from "../controls/segmented.tsx";
 import { Toggle } from "../controls/toggle.tsx";
 import { wrapStep } from "../list-keys.ts";
-import { IS_APPLE } from "../mod-key.ts";
+import { modShortcut } from "../mod-key.ts";
 import { focus } from "../style/focus.ts";
 import {
   duration,
@@ -393,7 +393,7 @@ function FormQuestion({
   );
 }
 
-const MOD_ENTER = IS_APPLE ? "⌘Enter" : "Ctrl+Enter";
+const MOD_ENTER = modShortcut("Enter");
 
 interface FormRowProps {
   fieldKey: string;
