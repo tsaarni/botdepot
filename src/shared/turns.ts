@@ -7,6 +7,12 @@ export interface TurnStats {
   thoughtCount: number;
   startTs?: number;
   endTs?: number;
+  /**
+   * When the agent began the work this turn is part of: `startTs`, except for a turn opened by a
+   * prompt steered into a running turn, which keeps the running turn's start. Live clocks count
+   * from it, so steering does not reset them.
+   */
+  workStartTs?: number;
   /** Human-readable label of the currently active or most recent step. */
   activeLabel?: string;
   /** Target file, command, or search query for an active tool call, when not already in the label. */
@@ -501,17 +507,25 @@ export function groupTimelineIntoTurns(
     /** A `turn_end` closed it. */
     ended?: true;
     background?: true;
+    /** For a turn opened by a steered prompt: the work start of the turn it was sent into. */
+    workStart?: number;
     rest: TimelineItem[];
   }
   const rawTurns: RawTurn[] = [];
+  const rawStartTs = (raw: RawTurn) =>
+    raw.userMessage?.timestamp ?? raw.incoming?.timestamp ?? raw.rest[0]?.timestamp;
 
   for (const item of items) {
     const role = item.kind === "agent_message" ? agentMessageRole(item, sessionId) : undefined;
     if (item.kind === "user_message") {
+      const guestOnly = Boolean(item.toGuests?.length);
+      const running =
+        item.steered && !guestOnly ? rawTurns.findLast((t) => !t.guestOnly && !t.ended) : undefined;
       rawTurns.push({
         id: item.id,
         userMessage: item,
-        guestOnly: Boolean(item.toGuests?.length),
+        guestOnly,
+        ...(running ? { workStart: running.workStart ?? rawStartTs(running) } : {}),
         rest: [],
       });
     } else if (item.kind === "agent_message" && role === "wake") {
@@ -648,6 +662,7 @@ export function groupTimelineIntoTurns(
         thoughtCount,
         startTs,
         endTs,
+        workStartTs: raw.workStart ?? startTs,
         activeLabel,
         ...(activeSubject ? { activeSubject } : {}),
       },

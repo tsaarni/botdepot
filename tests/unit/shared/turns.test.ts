@@ -276,6 +276,10 @@ describe("groupTimelineIntoTurns", () => {
         ["background", ["tool:b"]],
       ],
     );
+    // The steered turn's live clock keeps counting from the prompt that started the work.
+    assert.equal(steered[1]?.stats.startTs, 1200);
+    assert.equal(steered[1]?.stats.workStartTs, 1000);
+    assert.equal(turnDurationMs(steered[1] as Turn), 100);
 
     // The next prompt opens its own turn.
     const next = groupTimelineIntoTurns(

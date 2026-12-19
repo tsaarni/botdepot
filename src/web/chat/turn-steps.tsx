@@ -136,9 +136,10 @@ function Trace({
 /** A folded turn's one line: what it is doing now while it runs, else what its steps did. */
 function FoldedSummary({ turn }: { turn: Turn }) {
   const now = useNow(turn.isActive);
-  const { startTs, endTs, failedToolCount, activeLabel, activeSubject } = turn.stats;
+  const { startTs, workStartTs, endTs, failedToolCount, activeLabel, activeSubject } = turn.stats;
+  const start = turn.isActive ? workStartTs : startTs;
   const end = turn.isActive ? now : endTs;
-  const elapsedMs = startTs !== undefined && end !== undefined ? end - startTs : undefined;
+  const elapsedMs = start !== undefined && end !== undefined ? end - start : undefined;
   const elapsed = elapsedMs !== undefined && elapsedMs >= 1000 ? formatDuration(elapsedMs) : "";
   return (
     <>
@@ -404,20 +405,21 @@ const ToolGroup = memo(function ToolGroup({
 
 /**
  * The running turn's one live row, last on the rail for the whole turn: the pulsing dot, what the
- * agent is doing, and how long the turn has run since the prompt. A running tool row names its
- * tool and its own time, so this row then says only that the agent is working.
+ * agent is doing, and how long the agent has worked since the prompt that started the work, so
+ * steering does not reset it. A running tool row names its tool and its own time, so this row
+ * then says only that the agent is working.
  */
 function LiveStatus({ turn }: { turn: Turn }) {
   const now = useNow(true);
 
-  const { startTs, activeLabel } = turn.stats;
+  const { workStartTs, activeLabel } = turn.stats;
   const toolRunning = turn.steps.some(
     (s) =>
       s.kind === "tool_call" &&
       (s.toolCall.status === "in_progress" || s.toolCall.status === "pending"),
   );
   const label = toolRunning ? "Working…" : (activeLabel ?? "Working…");
-  const elapsedMs = startTs ? Math.max(0, now - startTs) : undefined;
+  const elapsedMs = workStartTs ? Math.max(0, now - workStartTs) : undefined;
   const elapsed = elapsedMs !== undefined && elapsedMs >= 1000 ? formatDuration(elapsedMs) : "";
 
   return (
