@@ -27,7 +27,6 @@ import type {
   CompiledBlock,
   SessionStatus,
 } from "../protocol/ws-ui.ts";
-import { splitMarkdownBlocks } from "../shared/blocks.ts";
 import { parseUiSpotHref } from "../shared/ui-spots.ts";
 import { headingSlug } from "./anchors.ts";
 import { artifactDataUrl, parseArtifactHref } from "./artifact-links.ts";
@@ -287,26 +286,8 @@ function FileArtifact({ entry, caption }: { entry: ArtifactEntry; caption?: stri
   );
 }
 
-/** Inline content that starts the message's first paragraph, such as a recipient chip. */
-const LeadContext = createContext<ReactNode>(null);
-
-/**
- * Block starts that render no paragraph: ATX headings, quotes, tables, HTML or component tags, list
- * items, fences, thematic breaks, images, and display math. Inline `**bold**`, `*em*`, and
- * `` `code` `` still start a paragraph.
- */
-const NON_PARAGRAPH_START = /^\s*(?:#|>|\||<|[*+-]\s|\d+[.)]\s|```|~~~|(?:[-*_]\s*){3,}$|!\[|\$\$)/;
-/** A setext heading: text underlined with `===` or `---`. */
-const SETEXT_UNDERLINE = /\n\s*(?:=+|-+)\s*$/;
-
-/** Whether a Markdown block is a plain paragraph, which a lead can start inline. */
-function isParagraphBlock(raw: string | undefined): boolean {
-  return Boolean(raw) && !NON_PARAGRAPH_START.test(raw ?? "") && !SETEXT_UNDERLINE.test(raw ?? "");
-}
-
 /** A paragraph; one that holds only an artifact image yields to the block the image shows. */
 function ProseParagraph({ children, ...props }: ComponentProps<"p">) {
-  const lead = useContext(LeadContext);
   const parts = Children.toArray(children);
   const only = parts.length === 1 ? parts[0] : undefined;
   if (isValidElement<{ src?: unknown }>(only) && typeof only.props.src === "string") {
@@ -314,8 +295,6 @@ function ProseParagraph({ children, ...props }: ComponentProps<"p">) {
   }
   return (
     <p {...props} {...stylex.props(styles.p)}>
-      {lead}
-      {lead && " "}
       {children}
     </p>
   );
@@ -898,58 +877,35 @@ export const FileMarkdownBlocks = memo(function FileMarkdownBlocks({
 });
 
 /**
- * A message as Markdown with components. `lead` starts the first paragraph inline, or sits on its own line
- * above a message that starts with another block, such as a heading or a list.
+ * A message as Markdown with components: the blocks the server compiled, then the text after the
+ * last of them, still streaming, as a plain Markdown preview.
  */
 export const AssistantMessage = memo(function AssistantMessage({
   text,
   blocks,
   isStreaming,
-  lead,
 }: {
   text: string;
   blocks?: CompiledBlock[];
   isStreaming: boolean;
-  lead?: ReactNode;
 }) {
   const compiled = blocks ?? [];
-  const rawBlocks = useMemo(() => splitMarkdownBlocks(text), [text]);
-  const inlineLead = lead != null && isParagraphBlock(rawBlocks[0]) ? lead : null;
-  // An inline lead starts only the first block, so an uncompiled first block renders apart.
-  const leadFromTrailing = inlineLead != null && compiled.length === 0;
-  const trailingText = useMemo(() => {
-    const from = Math.max(compiled.length, leadFromTrailing ? 1 : 0);
-    if (from >= rawBlocks.length) return "";
-    return rawBlocks.slice(from).join("\n\n");
-  }, [compiled.length, rawBlocks, leadFromTrailing]);
-
-  const markdown = (source: string) => (
-    <Markdown
-      remarkPlugins={[remarkGfm]}
-      urlTransform={transformMarkdownUrl}
-      components={proseComponents}
-    >
-      {source}
-    </Markdown>
-  );
-
+  const preview = text.slice(compiled.at(-1)?.end ?? 0);
   return (
     <StreamingContext value={isStreaming}>
       <div {...styled("prose", styles.prose)}>
-        {lead != null && !inlineLead && <div {...stylex.props(styles.leadLine)}>{lead}</div>}
-        {compiled.map((block, i) =>
-          i === 0 && inlineLead ? (
-            <LeadContext key={block.key} value={inlineLead}>
-              <CompiledMarkdownBlock block={block} />
-            </LeadContext>
-          ) : (
-            <CompiledMarkdownBlock key={block.key} block={block} />
-          ),
+        {compiled.map((block) => (
+          <CompiledMarkdownBlock key={block.key} block={block} />
+        ))}
+        {preview.trim() && (
+          <Markdown
+            remarkPlugins={[remarkGfm]}
+            urlTransform={transformMarkdownUrl}
+            components={proseComponents}
+          >
+            {preview}
+          </Markdown>
         )}
-        {leadFromTrailing && (
-          <LeadContext value={inlineLead}>{markdown(rawBlocks[0] ?? "")}</LeadContext>
-        )}
-        {trailingText && markdown(trailingText)}
       </div>
     </StreamingContext>
   );
@@ -978,10 +934,6 @@ const styles = stylex.create({
   toneSuccess: { color: theme.success },
   toneWarning: { color: theme.warning },
   toneError: { color: theme.error },
-  leadLine: {
-    gridColumn: "text-start / text-end",
-    marginBottom: space.xs,
-  },
   prose: {
     display: "grid",
     gridTemplateColumns: `[text-start] min(100%, ${sizes.textWidth}) [text-end] minmax(0, 1fr) [wide-end]`,

@@ -356,6 +356,8 @@ export interface MarkdownNode {
 export interface CompiledBlock {
   key: string;
   index: number;
+  /** Where the block ends in the message text; the text after the last block is not compiled yet. */
+  end: number;
   source: string;
   /** The block's tree, which the browser renders without running code. */
   tree: MarkdownNode;
@@ -696,7 +698,17 @@ export type ServerToUiMessage =
   | { type: "session.rewound"; sessionId: string; itemId: string }
   | { type: "timeline.upsert"; sessionId: string; item: TimelineItem; beforeId?: string }
   | { type: "timeline.delta"; sessionId: string; itemId: string; delta: string }
-  | { type: "timeline.block"; sessionId: string; itemId: string; block: CompiledBlock }
+  /**
+   * A reply now has `count` compiled blocks; `block` is new or changed, absent when only the
+   * count dropped, as when a line joins a block to the text still streaming.
+   */
+  | {
+      type: "timeline.block";
+      sessionId: string;
+      itemId: string;
+      count: number;
+      block?: CompiledBlock;
+    }
   | { type: "artifact.upsert"; sessionId: string; artifact: ArtifactEntry };
 
 export type UiToServerMessage =

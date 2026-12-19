@@ -16,12 +16,10 @@ import temml from "temml";
 import { type Processor, unified } from "unified";
 import { alertKinds, type FileTreeEntry } from "../document/page-module.ts";
 import type { CompiledBlock, MarkdownNode } from "../protocol/ws-ui.ts";
-import { splitMarkdownBlocks } from "../shared/blocks.ts";
 import { compileDiagram } from "./artifacts.ts";
+import { splitMarkdownBlocks } from "./blocks.ts";
 import { highlightCodeLines } from "./highlight.ts";
 import { lucideIcons } from "./lucide-icons.ts";
-
-export { splitMarkdownBlocks };
 
 interface MdxJsxAttribute {
   type: "mdxJsxAttribute";
@@ -433,25 +431,32 @@ async function blockTree(source: string, jsx: boolean, fileMdx = false): Promise
 /**
  * Parse one Markdown block to a tree the browser renders without running code. `plainMarkdownOnly`
  * parses it as Markdown; `fileMdx` compiles the fenced JSON in each `<Diagram>` of an `.mdx` file. A block that
- * fails with JSX tags falls back to Markdown.
+ * fails with JSX tags falls back to Markdown. `end` is where the block ends in its text, by
+ * default the length of `source`.
  */
 export async function compileBlock(
   source: string,
   index: number,
-  opts?: { plainMarkdownOnly?: boolean; fileMdx?: boolean },
+  opts?: { plainMarkdownOnly?: boolean; fileMdx?: boolean; end?: number },
 ): Promise<CompiledBlock> {
   const key = blockCacheKey(index, source);
+  const end = opts?.end ?? source.length;
   if (!opts?.plainMarkdownOnly) {
     try {
       const tree = await blockTree(source, true, opts?.fileMdx);
-      return { key, index, source, tree, plain: false };
+      return { key, index, end, source, tree, plain: false };
     } catch {
       // Retry only this block as plain Markdown, so an unclosed `<T>` never breaks the message.
     }
   }
-  return { key, index, source, tree: await blockTree(source, false), plain: true };
+  return { key, index, end, source, tree: await blockTree(source, false), plain: true };
 }
 
+/**
+ * Compile a reply's blocks, reusing `cache` (keyed by index and content). `settledOnly` leaves out
+ * the last block, which may still grow while the reply streams; the browser shows the text after
+ * the last compiled block's `end` as a preview.
+ */
 export async function compileMarkdownBlocks(
   markdown: string,
   cache: Map<string, CompiledBlock>,
@@ -462,14 +467,15 @@ export async function compileMarkdownBlocks(
   const compiled: CompiledBlock[] = [];
 
   for (let i = 0; i < count; i += 1) {
-    const source = rawBlocks[i];
+    const { source, end } = rawBlocks[i];
     const key = blockCacheKey(i, source);
     let block = cache.get(key);
     if (!block) {
-      block = await compileBlock(source, i);
+      block = await compileBlock(source, i, { end });
       cache.set(key, block);
     }
-    compiled.push(block);
+    // The same block can end elsewhere, such as after an edit earlier in the text.
+    compiled.push(block.end === end ? block : { ...block, end });
   }
 
   return compiled;
@@ -483,11 +489,10 @@ export function compileFileMarkdownBlocks(
   markdown: string,
   format: "md" | "mdx",
 ): Promise<CompiledBlock[]> {
-  const rawBlocks = splitMarkdownBlocks(markdown);
-  if (format === "md") {
-    return Promise.all(
-      rawBlocks.map((source, i) => compileBlock(source, i, { plainMarkdownOnly: true })),
-    );
-  }
-  return Promise.all(rawBlocks.map((source, i) => compileBlock(source, i, { fileMdx: true })));
+  const plainMarkdownOnly = format === "md";
+  return Promise.all(
+    splitMarkdownBlocks(markdown).map(({ source, end }, i) =>
+      compileBlock(source, i, { plainMarkdownOnly, fileMdx: !plainMarkdownOnly, end }),
+    ),
+  );
 }

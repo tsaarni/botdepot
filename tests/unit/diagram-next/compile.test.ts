@@ -274,7 +274,7 @@ test("an edge along an enclosure's outline is reported with a grid fix that clea
       },
       splitter: {
         box: "splitMarkdownBlocks",
-        sub: "shared/blocks.ts",
+        sub: "server/blocks.ts",
       },
       cache: {
         cylinder: "blockCache",

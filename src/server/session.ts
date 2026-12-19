@@ -2385,10 +2385,17 @@ export class Session {
         const blocks = await compileMarkdownBlocks(item.text, this.blockCache, settledOnly);
         const prev = item.blocks ?? [];
         item.blocks = blocks;
+        const count = blocks.length;
+        let sent = false;
         for (const block of blocks) {
-          if (prev[block.index]?.key !== block.key) {
-            this.emit({ type: "timeline.block", sessionId: this.id, itemId, block });
+          const old = prev[block.index];
+          if (old?.key !== block.key || old.end !== block.end) {
+            this.emit({ type: "timeline.block", sessionId: this.id, itemId, count, block });
+            sent = true;
           }
+        }
+        if (!sent && count !== prev.length) {
+          this.emit({ type: "timeline.block", sessionId: this.id, itemId, count });
         }
       })
       .catch(() => {

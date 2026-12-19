@@ -7,10 +7,11 @@ import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { FileTreeEntry } from "../../../src/document/page-module.ts";
 import type { CompiledBlock, MarkdownNode } from "../../../src/protocol/ws-ui.ts";
+import { splitMarkdownBlocks } from "../../../src/server/blocks.ts";
 import {
   compileBlock,
   compileFileMarkdownBlocks,
-  splitMarkdownBlocks,
+  compileMarkdownBlocks,
 } from "../../../src/server/markdown.ts";
 
 /** Render a block's tree as the browser does, with `components` for its tags. */
@@ -84,7 +85,7 @@ test("FileTree compiles a Markdown list into structured entries", async () => {
     "</FileTree>",
   ].join("\n");
 
-  assert.deepEqual(splitMarkdownBlocks(source), [source]);
+  assert.deepEqual(splitMarkdownBlocks(source), [{ source, end: source.length }]);
 
   const block = await compileBlock(source, 0);
   assert.equal(block.plain, false);
@@ -129,7 +130,7 @@ test("Columns preserves nested Shiki code blocks and FileTree", async () => {
     "</Columns>",
   ].join("\n");
 
-  assert.deepEqual(splitMarkdownBlocks(source), [source]);
+  assert.deepEqual(splitMarkdownBlocks(source), [{ source, end: source.length }]);
 
   const block = await compileBlock(source, 0);
   assert.equal(block.plain, false);
@@ -236,7 +237,7 @@ test("Agent text never becomes code or raw HTML; components keep literal attribu
     "</Diagram>",
   ].join("\n");
   for (const blocks of [
-    await Promise.all(splitMarkdownBlocks(source).map((b, i) => compileBlock(b, i))),
+    await Promise.all(splitMarkdownBlocks(source).map((b, i) => compileBlock(b.source, i))),
     await compileFileMarkdownBlocks(source, "mdx"),
   ]) {
     assert.ok(blocks.every((b) => !b.plain));
@@ -289,4 +290,14 @@ test("An .mdx file reports a diagram that fails and names an untitled one", asyn
     ...(n.children ?? []).flatMap(tags),
   ];
   assert.deepEqual(diagram?.children?.flatMap(tags), ["p", "Step"]);
+});
+
+test("Settled blocks end where the preview starts, and drop when a list continues", async () => {
+  const cache = new Map<string, CompiledBlock>();
+  const streaming = "- one\n\nmore";
+  const [list, ...rest] = await compileMarkdownBlocks(streaming, cache, true);
+  assert.equal(rest.length, 0);
+  assert.equal(streaming.slice(list?.end), "\n\nmore");
+  // The indented line makes `more` part of the list item, so nothing is settled any more.
+  assert.deepEqual(await compileMarkdownBlocks("- one\n\n  more", cache, true), []);
 });

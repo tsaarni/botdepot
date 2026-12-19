@@ -21,7 +21,7 @@ The web UI's live connection: the session list, timelines, prompts, permissions,
 | `session.launched`, `launch.failed` | The answer to this browser's launch or continue. |
 | `timeline.upsert` | A timeline item was added or replaced. |
 | `timeline.delta` | Text appended to a streaming item. |
-| `timeline.block` | A compiled Markdown block of a reply, as a data tree. |
+| `timeline.block` | A reply's compiled block count, and a new or changed block as a data tree with its `end` offset in the text. The browser shows the text after the last block's `end` as a preview. |
 | `artifact.upsert` | An artifact was added or revised. |
 
 ## Browser → server
