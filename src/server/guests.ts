@@ -2,6 +2,7 @@
  * Team chats: guest links between sessions, session names (unique, fixed while in a team),
  * `@name` user dispatch, `send_message` routing, liveness notices, and team chat limits.
  */
+
 import { randomUUID } from "node:crypto";
 import type {
   ArtifactEntry,
@@ -13,6 +14,7 @@ import type {
   TeamMember,
   TimelineItem,
 } from "../protocol/ws-ui.ts";
+import { isStopped } from "../shared/session-status.ts";
 import type { TeamPost } from "../shared/team-frame.ts";
 import { defaultConfig, type TeamChatLimits } from "./config.ts";
 import { formatGuestUserPrompt } from "./prompt-references.ts";
@@ -629,7 +631,7 @@ export class Guests {
 
 /** Whether a status means the agent can take prompts (`up`), cannot (`down`), or is in passing. */
 function livenessOf(status: SessionStatus): "up" | "down" | undefined {
-  if (status === "ended" || status === "error") return "down";
+  if (isStopped(status)) return "down";
   if (status === "connecting" || status === "disconnected") return undefined;
   return "up";
 }

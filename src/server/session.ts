@@ -37,7 +37,7 @@ import type {
   UsageInfo,
 } from "../protocol/ws-ui.ts";
 import { tildePath } from "../shared/host-fs.ts";
-import { waitsForUser } from "../shared/session-status.ts";
+import { isStopped, waitsForUser } from "../shared/session-status.ts";
 import {
   formatMemberPart,
   formatPost,
@@ -658,7 +658,7 @@ export class Session {
   attachAndStart(ws: WebSocket, resumable = false): Promise<void> {
     const transport = new ResumableAgentTransport(ws, resumable, {
       onDisconnected: () => {
-        if (this.status !== "ended" && this.status !== "error" && this.status !== "disconnected") {
+        if (!isStopped(this.status) && this.status !== "disconnected") {
           this.statusBeforeDisconnect = this.status;
           this.setStatus("disconnected");
         }
@@ -1010,7 +1010,7 @@ export class Session {
     recordInTimeline = false,
   ): Promise<void> {
     const run = async () => {
-      if (!this.adapter || this.status === "ended" || this.status === "error") return;
+      if (!this.adapter || isStopped(this.status)) return;
       this.closeBackgroundTurn();
       if (recordInTimeline) {
         const now = Date.now();
@@ -1058,7 +1058,7 @@ export class Session {
     references?: PromptReference[],
   ): Promise<void> {
     const run = async () => {
-      if (!this.adapter || this.status === "ended" || this.status === "error") return;
+      if (!this.adapter || isStopped(this.status)) return;
       const { refs, resolved } = this.resolveAttachments(attachments);
       const promptRefs = references?.length ? references : undefined;
       this.closeBackgroundTurn();
@@ -1611,7 +1611,7 @@ export class Session {
     failure: string,
     opened?: () => Promise<void>,
   ): Promise<boolean> {
-    const ended = () => this.status === "ended" || this.status === "error";
+    const ended = () => isStopped(this.status);
     if (ended()) return false;
     this.turnActive = true;
     this.setStatus("running");
@@ -1937,7 +1937,7 @@ export class Session {
    * a launched one gets SIGTERM. The session ends like any other and can be continued.
    */
   terminate(): void {
-    if (this.status === "ended" || this.status === "error") return;
+    if (isStopped(this.status)) return;
     this.terminated = true;
     this.ensureSessionHeader();
     this.pushNotice("info", "The agent was terminated.");
@@ -2005,7 +2005,7 @@ export class Session {
 
   /** Mark the session running while the agent works on its own without a prompt. */
   private startBackgroundTurn(): void {
-    if (this.status === "ended" || this.status === "error") return;
+    if (isStopped(this.status)) return;
     this.backgroundActive = true;
     if (this.status === "idle") this.setStatus("running");
   }
@@ -2045,7 +2045,7 @@ export class Session {
   /** Start the next waiting prompt, or settle the session as idle when none waits. */
   private runNextPrompt(): void {
     const nextIncoming = this.pendingIncomingPrompts.shift();
-    if (nextIncoming && this.status !== "ended" && this.status !== "error" && this.adapter) {
+    if (nextIncoming && !isStopped(this.status) && this.adapter) {
       const ends = this.turnEnds;
       // An edited prompt such as `/invite` or `@guest ...` starts no turn, so no turn end runs the next one.
       const settle = () => {
@@ -2060,11 +2060,11 @@ export class Session {
     }
 
     const nextPrompt = this.queuedPrompts[0];
-    if (nextPrompt && this.status !== "ended" && this.status !== "error" && this.adapter) {
+    if (nextPrompt && !isStopped(this.status) && this.adapter) {
       this.queuedPrompts = this.queuedPrompts.slice(1);
       this.emitQueuedPrompts();
       void this.sendPrompt(nextPrompt.text, nextPrompt.attachments, nextPrompt.references);
-    } else if (this.status !== "ended" && this.status !== "error") {
+    } else if (!isStopped(this.status)) {
       // Only a turn that ran counts as activity, not startup (`connecting`) or a resume.
       if (ACTIVE_TURN_STATUSES.has(this.status)) this.touch();
       this.setStatus("idle");
@@ -2127,7 +2127,7 @@ export class Session {
   }
 
   private syncWaitingStatus(): void {
-    if (this.status === "ended" || this.status === "error" || this.status === "disconnected") {
+    if (isStopped(this.status) || this.status === "disconnected") {
       return;
     }
     if (this.permissionRequests.size > 0) {

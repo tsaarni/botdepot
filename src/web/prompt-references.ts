@@ -1,5 +1,22 @@
-/** Identity of prompt references: two references with the same content are the same reference. */
+/**
+ * Prompt references: their identity, where two with the same content are the same reference, and
+ * the length of the text they quote.
+ */
 import type { PromptReference } from "../protocol/ws-ui.ts";
+
+/** The most characters a quote holds; longer text is cut and marked. */
+const MAX_QUOTE_CHARS = 4000;
+const CLIPPED_MARK = "… (truncated)";
+
+/** `text` cut to the length a quote holds, marked when it was cut. */
+export function clipQuote(text: string): string {
+  return text.length > MAX_QUOTE_CHARS ? `${text.slice(0, MAX_QUOTE_CHARS)}${CLIPPED_MARK}` : text;
+}
+
+/** A quote's text without the mark `clipQuote` adds, to find it where it was quoted from. */
+export function unclipQuote(text: string): string {
+  return text.endsWith(CLIPPED_MARK) ? text.slice(0, -CLIPPED_MARK.length) : text;
+}
 
 /** A key that is equal for references with the same content. */
 export function referenceKey(ref: PromptReference): string {

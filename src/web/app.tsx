@@ -8,7 +8,7 @@ import type {
   PromptReference,
   TimelineItem,
 } from "../protocol/ws-ui.ts";
-import { waitsForUser } from "../shared/session-status.ts";
+import { isStopped, waitsForUser } from "../shared/session-status.ts";
 import { UI_SPOTS, type UiSpotId } from "../shared/ui-spots.ts";
 import { Composer } from "./composer/composer.tsx";
 import { composerDrafts, useDraftEditing } from "./composer/composer-drafts.ts";
@@ -55,13 +55,11 @@ import {
 import { Timeline } from "./timeline/timeline.tsx";
 import { jumpToReferenceInTimeline } from "./timeline-jump.ts";
 import { UiSpotlightProvider } from "./ui-spotlight.tsx";
+import { useAppRoute } from "./use-app-route.ts";
 import { useSessions } from "./use-sessions.ts";
 
 /** Top bar height: 32px control + 4px top/bottom padding = 40px. */
 const HEADER_HEIGHT = `calc(${sizes.control} + ${space.sm})`;
-
-/** The path of the settings page. */
-const SETTINGS_PATH = "/settings";
 
 function focusDrawerToggle() {
   requestAnimationFrame(() => {
@@ -69,33 +67,13 @@ function focusDrawerToggle() {
   });
 }
 
-function settingsFromLocation(): boolean {
-  return window.location.pathname === SETTINGS_PATH;
-}
-
-function sessionIdFromLocation(): string | null {
-  const match = /^\/s\/([^/]+)/.exec(window.location.pathname);
-  return match ? match[1] : null;
-}
-
 const EMPTY_TYPES: string[] = [];
 
 export function App() {
-  const [selectedId, setSelectedId] = useState<string | null>(() => sessionIdFromLocation());
-  const [settingsOpen, setSettingsOpen] = useState(settingsFromLocation);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const { selectedId, settingsOpen, go } = useAppRoute(() => setDrawerOpen(false));
   const dockRef = useRef<DockHandle>(null);
   const menuRef = useRef<SessionMenuHandle>(null);
-
-  useEffect(() => {
-    const onPopState = () => {
-      setSelectedId(sessionIdFromLocation());
-      setSettingsOpen(settingsFromLocation());
-      setDrawerOpen(false);
-    };
-    window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
-  }, []);
 
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
@@ -155,10 +133,7 @@ export function App() {
   );
   const activeLaunchAgent = activeInfo ? matchingAgent(launchAgents, activeInfo) : undefined;
   /** The terminal command that continues an ended or failed session; its card replaces the composer. */
-  const resumeCommand =
-    active && (active.status === "ended" || active.status === "error")
-      ? continueCommand(active)
-      : undefined;
+  const resumeCommand = active && isStopped(active.status) ? continueCommand(active) : undefined;
   const handleLaunchAgent = useCallback(
     () => (effectiveSessionId ? continueSession(effectiveSessionId) : Promise.resolve()),
     [continueSession, effectiveSessionId],
@@ -166,59 +141,37 @@ export function App() {
   const { seenAt, markSeen } = useSeenSessions(effectiveSessionId, activeInfo?.updatedAt);
 
   const goHome = useCallback(() => {
-    setSelectedId(null);
-    setSettingsOpen(false);
+    go("home");
     setDrawerOpen(false);
-    if (window.location.pathname !== "/") {
-      window.history.pushState({}, "", "/");
-    }
-  }, []);
+  }, [go]);
 
   const handleDeleteSessions = useCallback(
     (ids: string[]) => {
       deleteSessions(ids);
       composerDrafts.deleteMany(ids);
       forgetSessionViews(ids);
-      if (selectedId && ids.includes(selectedId)) {
-        setSelectedId(null);
-        if (window.location.pathname !== "/") {
-          window.history.replaceState({}, "", "/");
-        }
-      }
+      if (selectedId && ids.includes(selectedId)) go("home", { replace: true });
     },
-    [deleteSessions, selectedId],
+    [deleteSessions, selectedId, go],
   );
 
   const handleClearEnded = useCallback(() => {
-    const endedIds = sessions
-      .filter((s) => s.status === "ended" || s.status === "error")
-      .map((s) => s.id);
-    const activeEnded =
-      activeInfo && (activeInfo.status === "ended" || activeInfo.status === "error");
+    const endedIds = sessions.filter((s) => isStopped(s.status)).map((s) => s.id);
+    const activeEnded = activeInfo && isStopped(activeInfo.status);
     clearEndedSessions();
     composerDrafts.deleteMany(endedIds);
     forgetSessionViews(endedIds);
-    if (activeEnded) {
-      setSelectedId(null);
-      if (window.location.pathname !== "/") {
-        window.history.replaceState({}, "", "/");
-      }
-    }
-  }, [clearEndedSessions, activeInfo, sessions]);
+    if (activeEnded) go("home", { replace: true });
+  }, [clearEndedSessions, activeInfo, sessions, go]);
 
   const selectSession = useCallback(
     (id: string) => {
-      setSelectedId(id);
-      setSettingsOpen(false);
+      go({ sessionId: id });
       setDrawerOpen(false);
       const info = sessions.find((s) => s.id === id);
       if (info) markSeen(id, info.updatedAt);
-      const target = `/s/${id}`;
-      if (window.location.pathname !== target) {
-        window.history.pushState({}, "", target);
-      }
     },
-    [sessions, markSeen],
+    [sessions, markSeen, go],
   );
 
   const attention = useMemo(() => {
@@ -309,13 +262,9 @@ export function App() {
   }, [activeId]);
 
   const openSettings = useCallback(() => {
-    setSelectedId(null);
-    setSettingsOpen(true);
+    go("settings");
     setDrawerOpen(false);
-    if (window.location.pathname !== SETTINGS_PATH) {
-      window.history.pushState({}, "", SETTINGS_PATH);
-    }
-  }, []);
+  }, [go]);
 
   const toggleDrawer = useCallback(() => {
     setDrawerOpen((open) => !open);
@@ -357,9 +306,7 @@ export function App() {
     [activeId],
   );
 
-  const canAttachReferences = Boolean(
-    active && active.status !== "ended" && active.status !== "error",
-  );
+  const canAttachReferences = Boolean(active && !isStopped(active.status));
 
   // Quoted file lines live in the file drawer; everything else in the timeline.
   const jumpToReference = useCallback(

@@ -5,3 +5,8 @@ import type { SessionStatus } from "../protocol/ws-ui.ts";
 export function waitsForUser(status: SessionStatus): boolean {
   return status === "waiting_permission" || status === "waiting_input";
 }
+
+/** Whether a session's agent is gone, ended or failed, so the session is a read-only transcript. */
+export function isStopped(status: SessionStatus): status is "ended" | "error" {
+  return status === "ended" || status === "error";
+}

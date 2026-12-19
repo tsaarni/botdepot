@@ -2,8 +2,7 @@
 import type { HighlightedLine } from "../../protocol/rest-api.ts";
 import type { PromptReference } from "../../protocol/ws-ui.ts";
 import type { CodeRange } from "../file-links.ts";
-
-const MAX_QUOTE_CHARS = 4000;
+import { clipQuote } from "../prompt-references.ts";
 
 /**
  * A reference to `range` of the file at `path`, holding its text as shown: whole lines, or from
@@ -37,7 +36,7 @@ export function lineQuote(
     texts[0] = texts[0].slice((range.startColumn ?? 1) - 1);
   }
   const raw = texts.join("\n");
-  const text = raw.length > MAX_QUOTE_CHARS ? `${raw.slice(0, MAX_QUOTE_CHARS)}… (truncated)` : raw;
+  const text = clipQuote(raw);
   return {
     kind: "lines",
     path,

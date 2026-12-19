@@ -2,9 +2,7 @@
 import { type RefObject, useCallback, useEffect, useState } from "react";
 import type { PromptReference } from "../../protocol/ws-ui.ts";
 import { usePromptReferences } from "../prompt-reference-context.tsx";
-
-/** Max characters captured in a single chat quote reference. */
-const MAX_QUOTE_CHARS = 4000;
+import { clipQuote } from "../prompt-references.ts";
 
 type QuoteSource = "reply" | "prompt" | "thought" | "tool";
 
@@ -121,8 +119,7 @@ export function useSelectionQuote({
         setPendingQuote((prev) => (prev?.clearSelection ? null : prev));
         return;
       }
-      const text =
-        raw.length > MAX_QUOTE_CHARS ? `${raw.slice(0, MAX_QUOTE_CHARS)}… (truncated)` : raw;
+      const text = clipQuote(raw);
       const itemEl = anchorEl.closest<HTMLElement>("[data-item-id]");
       const sourceEl = anchorEl.closest<HTMLElement>("[data-quote-source]");
       const top = Math.max(48, rect.top - 36);

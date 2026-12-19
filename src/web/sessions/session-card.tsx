@@ -3,6 +3,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import type { SessionInfo } from "../../protocol/ws-ui.ts";
+import { isStopped } from "../../shared/session-status.ts";
 import { capitalize, formatRelative } from "../../shared/turns.ts";
 import { AgentLogo } from "../components/agent-logo.tsx";
 import { PresenceDot } from "../components/presence-dot.tsx";
@@ -77,7 +78,7 @@ export function SessionCard({
     context?.used !== undefined && context.size !== undefined
       ? `${formatTokens(context.used)} of ${formatTokens(context.size)}`
       : undefined;
-  const live = session.status !== "ended" && session.status !== "error";
+  const live = !isStopped(session.status);
   const agent = session.agentName ?? session.command;
 
   const facts: [string, ReactNode, string][] = [

@@ -28,6 +28,7 @@ import type {
 } from "../protocol/ws-ui.ts";
 import { HostFsError, tildePath } from "../shared/host-fs.ts";
 import { configDir, stateDir } from "../shared/paths.ts";
+import { isStopped } from "../shared/session-status.ts";
 import {
   type AgentCommand,
   builtinAgents,
@@ -780,7 +781,7 @@ export class Server {
       return;
     }
     const status = previous.info().status;
-    if (status !== "ended" && status !== "error") {
+    if (!isStopped(status)) {
       fail("The session still has an agent.");
       return;
     }
@@ -1036,7 +1037,7 @@ export class Server {
    * in the same cwd with the same agent command. Close reasons must stay under 123 bytes.
    */
   private findSessionToContinue(hello: AttachRequest): { session: Session } | { error: string } {
-    const isEnded = (s: Session) => s.info().status === "ended" || s.info().status === "error";
+    const isEnded = (s: Session) => isStopped(s.info().status);
     const sameAgent = (s: Session) => s.cwd === hello.cwd && s.command === hello.agentCommand;
     const wanted = hello.continue?.sessionId;
     if (wanted) {
@@ -1221,7 +1222,7 @@ export class Server {
     let removed = false;
     for (const [id, session] of this.sessions) {
       const status = session.info().status;
-      if (status !== "ended" && status !== "error") continue;
+      if (!isStopped(status)) continue;
       this.removeSession(id, session);
       removed = true;
     }

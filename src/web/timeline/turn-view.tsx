@@ -1,8 +1,8 @@
 /** One turn of the timeline: the prompt bubble, the work steps, the reply, and messages from linked sessions. */
 
 import * as stylex from "@stylexjs/stylex";
-import { memo, type ReactNode, useCallback, useMemo } from "react";
-import type { TimelineItem } from "../../protocol/ws-ui.ts";
+import { type ComponentProps, memo, type ReactNode, useCallback, useMemo } from "react";
+import type { PromptReference, TimelineItem } from "../../protocol/ws-ui.ts";
 import {
   agentMessageRole,
   quoteAuthorLabel,
@@ -120,10 +120,60 @@ function renderPromptText(
   return parts;
 }
 
+type AgentMessage = Extract<TimelineItem, { kind: "agent_message" }>;
+
+/** The quote of a whole message, crediting its sender's session; this session's when it has none. */
+function wholeReplyQuote(item: AgentMessage, sessionId: string): PromptReference {
+  return {
+    kind: "quote",
+    text: item.text,
+    itemId: item.id,
+    source: "reply",
+    author: quoteAuthorLabel(item.from),
+    fromSessionId: item.from?.sessionId ?? sessionId,
+    wholeReply: true,
+  };
+}
+
 /**
- * A message from another session's agent that woke this one: a folded step like the ones this
- * agent sends, scoped to the sender's session for files and diagrams. `canQuote` offers Quote.
+ * A message from another session's agent: a folded step like the ones this agent sends, its files
+ * and diagrams scoped to the sender's session.
  */
+function ReceivedMessage({
+  sessionId,
+  item,
+  userName,
+  footer,
+  defaultExpanded,
+  isStreaming,
+}: {
+  sessionId: string;
+  item: AgentMessage;
+  userName: string;
+  footer: ComponentProps<typeof MessageStep>["footer"];
+  defaultExpanded?: boolean;
+  isStreaming?: boolean;
+}) {
+  const from = item.from;
+  const body = <Markdown text={item.text} blocks={item.blocks} isStreaming={isStreaming} />;
+  return (
+    <MessageStep
+      item={item}
+      direction="received"
+      userName={userName}
+      defaultExpanded={defaultExpanded}
+      footer={footer}
+    >
+      {from && from.sessionId !== sessionId ? (
+        <ScopedFileViewer sessionId={from.sessionId}>{body}</ScopedFileViewer>
+      ) : (
+        body
+      )}
+    </MessageStep>
+  );
+}
+
+/** A message from another session's agent that woke this one. `canQuote` offers Quote. */
 function TeamMessage({
   sessionId,
   item,
@@ -131,32 +181,23 @@ function TeamMessage({
   canQuote,
 }: {
   sessionId: string;
-  item: Extract<TimelineItem, { kind: "agent_message" }>;
+  item: AgentMessage;
   userName: string;
   canQuote: boolean;
 }) {
   const promptRefs = usePromptReferences();
-  const from = item.from;
-  const quote = useCallback(() => {
-    promptRefs?.attachReference({
-      kind: "quote",
-      text: item.text,
-      itemId: item.id,
-      source: "reply",
-      author: quoteAuthorLabel(from),
-      fromSessionId: from?.sessionId ?? sessionId,
-      wholeReply: true,
-    });
-  }, [promptRefs, item, from, sessionId]);
-  const body = <Markdown text={item.text} blocks={item.blocks} />;
+  const quote = useCallback(
+    () => promptRefs?.attachReference(wholeReplyQuote(item, sessionId)),
+    [promptRefs, item, sessionId],
+  );
   return (
     <article
-      aria-label={from ? `Message from ${from.name}` : "Message"}
+      aria-label={item.from ? `Message from ${item.from.name}` : "Message"}
       {...styled("incoming-message", messageMetaHost, styles.agentReply)}
     >
-      <MessageStep
+      <ReceivedMessage
+        sessionId={sessionId}
         item={item}
-        direction="received"
         userName={userName}
         footer={
           <MessageMeta
@@ -166,13 +207,7 @@ function TeamMessage({
             onQuote={canQuote ? quote : undefined}
           />
         }
-      >
-        {from && from.sessionId !== sessionId ? (
-          <ScopedFileViewer sessionId={from.sessionId}>{body}</ScopedFileViewer>
-        ) : (
-          body
-        )}
-      </MessageStep>
+      />
     </article>
   );
 }
@@ -216,15 +251,7 @@ export const TurnView = memo(function TurnView({
   const replyFromSessionId = finalMsg?.from?.sessionId ?? sessionId;
   const handleQuoteReply = useCallback(() => {
     if (!finalMsg || !promptRefs?.canAttach) return;
-    promptRefs.attachReference({
-      kind: "quote",
-      text: finalMsg.text,
-      itemId: finalMsg.id,
-      source: "reply",
-      author: quoteAuthorLabel(finalMsg.from),
-      fromSessionId: finalMsg.from?.sessionId ?? sessionId,
-      wholeReply: true,
-    });
+    promptRefs.attachReference(wholeReplyQuote(finalMsg, sessionId));
   }, [finalMsg, promptRefs, sessionId]);
   const canQuote = hasMembers && Boolean(promptRefs?.canAttach);
 
@@ -263,18 +290,15 @@ export const TurnView = memo(function TurnView({
       data-from-session-id={replyFromSessionId}
       {...styled("agent-reply", messageMetaHost, styles.agentReply)}
     >
-      {isForeignReply && finalMsg.from ? (
-        <MessageStep
+      {isForeignReply ? (
+        <ReceivedMessage
+          sessionId={sessionId}
           item={finalMsg}
-          direction="received"
           userName={userName}
           defaultExpanded
+          isStreaming={turn.isActive}
           footer={replyMeta}
-        >
-          <ScopedFileViewer sessionId={finalMsg.from.sessionId}>
-            <Markdown text={finalMsg.text} blocks={finalMsg.blocks} isStreaming={turn.isActive} />
-          </ScopedFileViewer>
-        </MessageStep>
+        />
       ) : (
         <>
           <Markdown text={finalMsg.text} blocks={finalMsg.blocks} isStreaming={turn.isActive} />

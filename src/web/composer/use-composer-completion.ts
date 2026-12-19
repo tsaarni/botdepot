@@ -1,4 +1,5 @@
 /** The composer's completion menu: slash commands, `/invite` and `/part` targets, `@` mentions, and paths. */
+
 import { type KeyboardEvent, type RefObject, useState } from "react";
 import type {
   AvailableCommand,
@@ -6,6 +7,7 @@ import type {
   SessionStatus,
   TeamMember,
 } from "../../protocol/ws-ui.ts";
+import { isStopped } from "../../shared/session-status.ts";
 import { type Candidate, completionAction, menuKey } from "../completion/completion.ts";
 import {
   type CompletionTrigger,
@@ -73,7 +75,7 @@ export function useComposerCompletion({
   const inviteMatches =
     trigger?.kind === "command_arg" && trigger.command === "invite"
       ? (getSessions?.() ?? []).filter((s) => {
-          if (s.id === sessionId || s.status === "ended" || s.status === "error") return false;
+          if (s.id === sessionId || isStopped(s.status)) return false;
           if (linkedGuestIds.has(s.id)) return false;
           const query = trigger.query.replace(/^@/, "");
           if (!query) return true;

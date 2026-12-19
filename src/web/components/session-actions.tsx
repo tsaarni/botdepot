@@ -2,8 +2,10 @@
  * `SessionActions`, a session row's Copy, Continue or Terminate, and Delete actions as an
  * `ActionBar`, the same in the sessions drawer and on the start screen.
  */
+
 import { useState } from "react";
 import type { LaunchAgent, SessionInfo } from "../../protocol/ws-ui.ts";
+import { isStopped } from "../../shared/session-status.ts";
 import { ActionBar, type BarAction } from "../controls/action-bar.tsx";
 import type { ConfirmRequest } from "../controls/confirm-popover.tsx";
 import { matchingAgent } from "../matching-agent.ts";
@@ -73,7 +75,7 @@ export function SessionActions({
   onConfirm,
 }: SessionActionHandlers & { session: SessionInfo; budget: number }) {
   const [starting, setStarting] = useState(false);
-  const live = s.status !== "ended" && s.status !== "error";
+  const live = !isStopped(s.status);
   const agent = live ? undefined : matchingAgent(launchAgents, s);
 
   const copy: BarAction | null =

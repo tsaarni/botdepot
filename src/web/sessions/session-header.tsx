@@ -3,6 +3,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { type KeyboardEvent, memo, type Ref, useLayoutEffect, useRef, useState } from "react";
 import type { QuotaInfo, SessionData, TeamMember, UsageInfo } from "../../protocol/ws-ui.ts";
+import { isStopped } from "../../shared/session-status.ts";
 import { AgentLogo } from "../components/agent-logo.tsx";
 import { PresenceDot } from "../components/presence-dot.tsx";
 import { formatStatus } from "../components/status-label.ts";
@@ -192,7 +193,7 @@ export const SessionHeader = memo(function SessionHeader({
   onTerminate,
   onDelete,
 }: SessionHeaderProps) {
-  const live = Boolean(session && session.status !== "ended" && session.status !== "error");
+  const live = Boolean(session && !isStopped(session.status));
   // `features` outlives the agent; only a connected one can answer a quota read.
   const readsQuota =
     live && session?.status !== "disconnected" && session?.features?.canReadQuota === true;

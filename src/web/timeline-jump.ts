@@ -2,6 +2,7 @@
 import * as stylex from "@stylexjs/stylex";
 import type { PromptReference } from "../protocol/ws-ui.ts";
 import { diagramElements, flashDiagramElement } from "./diagram/svg-diagram-view.tsx";
+import { unclipQuote } from "./prompt-references.ts";
 import { parseAnchorTarget } from "./prose/anchors.ts";
 import { radius, theme } from "./style/theme.stylex.ts";
 
@@ -111,10 +112,7 @@ let highlightTimer: number | undefined;
 
 /** Find a DOM `Range` matching `needle` inside `root`, normalizing runs of whitespace. */
 function findTextRange(root: Element, rawNeedle: string): Range | null {
-  const needle = rawNeedle
-    .replace(/… \(truncated\)$/, "")
-    .replace(/\s+/g, " ")
-    .trim();
+  const needle = unclipQuote(rawNeedle).replace(/\s+/g, " ").trim();
   if (!needle) return null;
 
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);

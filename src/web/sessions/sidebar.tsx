@@ -3,7 +3,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { LaunchAgent, SessionInfo } from "../../protocol/ws-ui.ts";
-import { waitsForUser } from "../../shared/session-status.ts";
+import { isStopped, waitsForUser } from "../../shared/session-status.ts";
 import { formatShortRelative } from "../../shared/turns.ts";
 import { AgentLogo } from "../components/agent-logo.tsx";
 import { PresenceDot } from "../components/presence-dot.tsx";
@@ -108,7 +108,7 @@ function deleteGroupPrompt(
   sessions: SessionInfo[],
 ): { title: string; body: string } {
   const n = sessions.length;
-  const live = sessions.filter((s) => s.status !== "ended" && s.status !== "error").length;
+  const live = sessions.filter((s) => !isStopped(s.status)).length;
   const title = `Delete ${n} session${n === 1 ? "" : "s"} in ${label}?`;
   const removes = "Removes their transcripts and artifacts.";
   return {
@@ -204,10 +204,7 @@ export const Sidebar = memo(function Sidebar({
     [sessions, sort, homeHost, openedUpdatedAt],
   );
 
-  const endedCount = useMemo(
-    () => sessions.filter((s) => s.status === "ended" || s.status === "error").length,
-    [sessions],
-  );
+  const endedCount = useMemo(() => sessions.filter((s) => isStopped(s.status)).length, [sessions]);
 
   const hoveredSession =
     hovered && sessions.some((s) => s.id === hovered.session.id) ? hovered : null;
