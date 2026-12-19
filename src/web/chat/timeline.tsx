@@ -1124,6 +1124,9 @@ const styles = stylex.create({
     overscrollBehaviorY: "contain",
     overflowAnchor: "auto",
     scrollbarWidth: "thin",
+    // Reserve the scrollbar's width even when nothing overflows, so the timeline and the dock,
+    // centred beside it, do not move sideways as a classic scrollbar comes and goes.
+    scrollbarGutter: "stable",
     minHeight: 0,
     // Whatever scrolls into view, by focus or `scrollIntoView`, stops clear of the edges and of the
     // dock lying over the bottom, so its focus ring or highlight shows whole.
