@@ -95,7 +95,7 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
       topic: z
         .string()
         .optional()
-        .describe("Guide topic name (e.g. 'diagram', 'mdx'). Omit to list available topics."),
+        .describe("Guide topic name (e.g. 'diagram', 'markdown'). Omit to list available topics."),
     },
     execute(ctx, { topic }) {
       const normalized = topic?.trim() ?? "";
@@ -209,7 +209,7 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
     autoApprove: true,
     inputSchema: {
       to: z.string().min(1).describe("Recipient: 'user', or a linked agent's '@name'."),
-      message: z.string().min(1).describe("Markdown or MDX message body."),
+      message: z.string().min(1).describe("Markdown message body."),
       session_id: z
         .string()
         .optional()

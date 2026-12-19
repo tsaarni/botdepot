@@ -1,4 +1,4 @@
-/** Unit tests for the shared top-level Markdown/MDX block splitter. */
+/** Unit tests for the shared top-level Markdown block splitter. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { splitMarkdownBlocks } from "../../../src/shared/blocks.ts";
@@ -29,13 +29,15 @@ describe("splitMarkdownBlocks", () => {
     assert.equal(blocks[3], "Closing line.");
   });
 
-  it("keeps a component whose opening tag spans blank lines in an expression, not text like <Ctrl", () => {
+  it("keeps a component with a fence and a multi-line tag whole, not text like <Ctrl", () => {
     const diagram = [
-      '<Diagram id="x" source={{',
-      '  "nodes": {"a": "A > B {", "b": "it\'s B"},',
+      '<Diagram id="x"',
+      '  caption="A > B">',
+      "```json",
+      '{"nodes": {"a": "A", "b": "it\'s B"},',
       "",
-      '  "edges": ["a -> b"]',
-      "}}>",
+      ' "edges": ["a -> b"]}',
+      "```",
       '  <Step focus="a">One.</Step>',
       "</Diagram>",
     ].join("\n");

@@ -24,7 +24,7 @@ import {
 } from "../../shared/turns.ts";
 import { Disclosure } from "../controls/disclosure.tsx";
 import { looks } from "../controls/looks.ts";
-import { CompactMarkdown } from "../mdx-renderer.tsx";
+import { CompactMarkdown } from "../markdown-renderer.tsx";
 import { useStepsMode } from "../step-folding.ts";
 import { focus } from "../style/focus.ts";
 import {

@@ -26,8 +26,8 @@ test("the instructions name MCP tools or botdepot commands, and the guides name 
   assert.match(cli, /illustrate/);
   assert.match(mcp, /file viewer/i);
   assert.match(cli, /file viewer/i);
-  assert.match(mcp, /mdx/);
-  assert.match(cli, /mdx/);
+  assert.match(mcp, /guide `markdown`/);
+  assert.match(cli, /guide `markdown`/);
   for (const component of ["<Excerpt", "<FileTree>", "<Columns>", "[!NOTE]", "<Icon", "$$"]) {
     assert.ok(mcp.includes(component), `mcp instructions name ${component}`);
     assert.ok(cli.includes(component), `cli instructions name ${component}`);

@@ -301,7 +301,7 @@ test("an edge along an enclosure's outline is reported with a grid fix that clea
         sub: "matches server",
       },
       compiled: {
-        box: "CompiledMdxBlock",
+        box: "CompiledMarkdownBlock",
         sub: "toJsxRuntime",
       },
       trailing: {
@@ -313,7 +313,7 @@ test("an edge along an enclosure's outline is reported with a grid fix that clea
         sub: "md fallback",
       },
       components: {
-        box: "mdxComponents",
+        box: "markdownComponents",
         sub: "links, code, diagrams",
       },
       layout: {

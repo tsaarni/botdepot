@@ -6,12 +6,12 @@ import { createElement, type ReactNode } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { FileTreeEntry } from "../../../src/document/page-module.ts";
-import type { CompiledBlock } from "../../../src/protocol/ws-ui.ts";
+import type { CompiledBlock, MarkdownNode } from "../../../src/protocol/ws-ui.ts";
 import {
   compileBlock,
   compileFileMarkdownBlocks,
   splitMarkdownBlocks,
-} from "../../../src/server/mdx.ts";
+} from "../../../src/server/markdown.ts";
 
 /** Render a block's tree as the browser does, with `components` for its tags. */
 function render(
@@ -87,7 +87,7 @@ test("FileTree compiles a Markdown list into structured entries", async () => {
   assert.deepEqual(splitMarkdownBlocks(source), [source]);
 
   const block = await compileBlock(source, 0);
-  assert.equal(block.format, "mdx");
+  assert.equal(block.plain, false);
 
   capturedEntries = undefined;
   render(block, { FileTree: StubFileTree });
@@ -132,7 +132,7 @@ test("Columns preserves nested Shiki code blocks and FileTree", async () => {
   assert.deepEqual(splitMarkdownBlocks(source), [source]);
 
   const block = await compileBlock(source, 0);
-  assert.equal(block.format, "mdx");
+  assert.equal(block.plain, false);
 
   capturedLabels = undefined;
   capturedEntries = undefined;
@@ -165,7 +165,7 @@ test("Columns extracts Panel labels and GitHub alerts set data-alert on blockquo
   ].join("\n");
 
   const colsBlock = await compileBlock(cols, 0);
-  assert.equal(colsBlock.format, "mdx");
+  assert.equal(colsBlock.plain, false);
   capturedLabels = undefined;
   render(colsBlock, { Columns: StubColumns, Panel: StubPanel });
   assert.deepEqual(capturedLabels, ["Before", "After"]);
@@ -186,7 +186,7 @@ test("Icon resolves a Lucide body on the server and ignores an author-supplied b
     '<Icon name="shield-question" /> and <Icon name="nope-icon" body="<script>" /> and ' +
     "<Icon name=\"spread\" {...{ body: '<script>' }} />";
   const compiled = await compileBlock(source, 0);
-  assert.equal(compiled.format, "mdx");
+  assert.equal(compiled.plain, false);
   const html = render(compiled, { Icon: StubIcon });
   assert.match(html, /data-name="shield-question" data-body="[^"]+"/);
   assert.match(html, /data-name="nope-icon" data-body=""/);
@@ -203,11 +203,9 @@ test("Math compiles to MathML inline and as a display block, and prices stay tex
   assert.match(inlineHtml, /costs \$5 and \$10, or \$5-\$10, and <math>/);
   assert.doesNotMatch(inlineHtml, /<code/);
 
-  for (const format of ["mdx", "md"] as const) {
-    const display = await compileBlock("$$\n\\frac{a}{b}\n$$", 0, {
-      plainMarkdownOnly: format === "md",
-    });
-    assert.equal(display.format, format);
+  for (const plain of [false, true]) {
+    const display = await compileBlock("$$\n\\frac{a}{b}\n$$", 0, { plainMarkdownOnly: plain });
+    assert.equal(display.plain, plain);
     const html = render(display);
     assert.match(html, /^<math display="block" class="tml-display"[^>]*><mfrac>/);
     assert.doesNotMatch(html, /<pre/);
@@ -231,13 +229,17 @@ test("Agent text never becomes code or raw HTML; components keep literal attribu
     "",
     '<Excerpt path="a.ts" lines={evil()} {...spread} highlight="2" />',
     "",
-    '<Diagram id="d" drawn="forged" source={{"nodes": {"a": "A"}}} />',
+    '<Diagram id="d" drawn="forged" source={{"nodes": {"b": "B"}}}>',
+    "```json",
+    '{"nodes": {"a": "A"}}',
+    "```",
+    "</Diagram>",
   ].join("\n");
   for (const blocks of [
     await Promise.all(splitMarkdownBlocks(source).map((b, i) => compileBlock(b, i))),
     await compileFileMarkdownBlocks(source, "mdx"),
   ]) {
-    assert.ok(blocks.every((b) => b.format === "mdx"));
+    assert.ok(blocks.every((b) => !b.plain));
     resetStubs();
     const html = blocks
       .map((b) => render(b, { Excerpt: StubExcerpt, Diagram: StubDiagram }))
@@ -254,12 +256,23 @@ test("Agent text never becomes code or raw HTML; components keep literal attribu
   assert.match(drawn.compiled.svg, /data-id="a"/);
 });
 
-test("File MDX reports a diagram that fails and names an untitled one", async () => {
+test("An .mdx file reports a diagram that fails and names an untitled one", async () => {
   const blocks = await compileFileMarkdownBlocks(
     [
-      '<Diagram id="bad" source={{"nodes": 1}} />',
+      '<Diagram id="bad">',
+      "```json",
+      '{"nodes": 1}',
+      "```",
+      "</Diagram>",
       "",
-      '<Diagram source={{"nodes": {"a": "}"}}} />',
+      "<Diagram>",
+      "```json",
+      '{"nodes": {"a": "}"},',
+      "",
+      ' "edges": []}',
+      "```",
+      '<Step focus="a">A.</Step>',
+      "</Diagram>",
     ].join("\n"),
     "mdx",
   );
@@ -269,4 +282,11 @@ test("File MDX reports a diagram that fails and names an untitled one", async ()
   assert.equal((bad?.drawn as Drawn | undefined)?.diagnostics[0]?.severity, "error");
   assert.equal(untitled?.id, "diagram");
   assert.ok((untitled?.drawn as Drawn | undefined)?.compiled);
+  // The fence becomes the drawing and leaves the tag; the steps stay.
+  const diagram = blocks[1]?.tree.children?.find((c) => c.tagName === "Diagram");
+  const tags = (n: MarkdownNode): string[] => [
+    ...(n.tagName ? [n.tagName] : []),
+    ...(n.children ?? []).flatMap(tags),
+  ];
+  assert.deepEqual(diagram?.children?.flatMap(tags), ["p", "Step"]);
 });

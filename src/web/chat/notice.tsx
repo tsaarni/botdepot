@@ -4,7 +4,7 @@ import type { TimelineItem } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Disclosure } from "../controls/disclosure.tsx";
 import { ErrorBox } from "../controls/error-box.tsx";
-import { CompactMarkdown } from "../mdx-renderer.tsx";
+import { CompactMarkdown } from "../markdown-renderer.tsx";
 import { styled } from "../style/styled.ts";
 import { fontSize, lineHeight, radius, sizes, space, theme } from "../style/theme.stylex.ts";
 

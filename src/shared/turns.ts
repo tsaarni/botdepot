@@ -420,7 +420,7 @@ export function thoughtParts(text: string): { heading?: string; body: string } {
 
 /**
  * A message's first line of text as one line of plain words, for a folded message's preview:
- * Markdown markers, link targets, and MDX tags dropped. Empty when the message has no text.
+ * Markdown markers, link targets, and component tags dropped. Empty when the message has no text.
  */
 export function messagePreview(text: string): string {
   const line =

@@ -66,7 +66,7 @@ describe("parseToolArgs", () => {
     assert.throws(() => parseToolArgs(["get_guide", "diagram"]), /Unexpected argument/);
     assert.throws(() => parseToolArgs(["get_guide", "--topic"]), /Missing value for --topic/);
     assert.throws(
-      () => parseToolArgs(["get_guide", "--topic", "diagram", "--topic", "mdx"]),
+      () => parseToolArgs(["get_guide", "--topic", "diagram", "--topic", "markdown"]),
       /Duplicate option/,
     );
     assert.throws(

@@ -224,7 +224,7 @@ export function SettingsPage() {
               />
               <SettingsField
                 label="Send agent instructions"
-                description="Each new session starts with instructions on diagrams, MDX, and submitting artifacts."
+                description="Each new session starts with instructions on diagrams, Markdown components, and submitting artifacts."
                 control={(ids) => (
                   <Toggle
                     id={ids.control}

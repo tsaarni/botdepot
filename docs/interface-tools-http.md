@@ -16,7 +16,7 @@ BotDepot's agent tools, on two entry points that run the same tool definitions (
 
 | Tool | Meaning |
 |---|---|
-| `get_guide` | A guide for agents: diagrams, MDX, the user manual. |
+| `get_guide` | A guide for agents: diagrams, Markdown, the user manual. |
 | `submit_artifact_source` | Submit or update a diagram from source text. |
 | `submit_artifact_file` | Submit a workspace file (image, PDF, HTML, media); the server reads it from the session's host. |
 | `save_picture` | Save a submitted diagram as SVG or PNG into the workspace, after asking the user. |

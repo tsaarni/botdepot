@@ -1,16 +1,16 @@
 ---
-title: MDX Response Components
-summary: Syntax details for MDX components, artifacts, file links, and in-session links in replies.
+title: Markdown Response Components
+summary: Syntax details for Markdown components, artifacts, file links, and in-session links in replies.
 ---
 
-# MDX in BotDepot
+# Markdown in BotDepot
 
-Replies render as GitHub Flavored Markdown plus the MDX components below. Attribute values are literal strings. `{expressions}`, `import`, and `export` show as plain text, and other HTML or JSX tags show only their content. Keep generics such as `Vec<T>` inside backticks.
+Replies render as GitHub Flavored Markdown plus the components below. Attribute values are literal strings. `{expressions}`, `import`, and `export` show as plain text, and other HTML or JSX tags show only their content. Keep generics such as `Vec<T>` inside backticks.
 
 ## Components
 
 - `<Diagram id="..." />` — on its own line with blank lines around it. Steps, `build`, and `caption` are in guide `diagram`.
-- Artifacts — after submitting a file, `![caption](artifact:<id>)` on its own line shows it: an image inline, video or audio with a player, a diagram (without steps), any other file as a card; `[text](artifact:<id>)` links to it in a sentence. An HTML page (a mockup, a proof of concept) opens sandboxed in its own tab: scripts and `https:` CDNs work, but it must be one file (relative links do not load) and has no `localStorage` or cookies. Replies show the copy kept at submission; resubmitting the `id` updates every reply. For a long document (a report, a design write-up), submit an `.mdx` file: it can use every component here, and `<Diagram id="..." source={{...}}>` with a diagram's JSON from guide `diagram`.
+- Artifacts — after submitting a file, `![caption](artifact:<id>)` on its own line shows it: an image inline, video or audio with a player, a diagram (without steps), any other file as a card; `[text](artifact:<id>)` links to it in a sentence. An HTML page (a mockup, a proof of concept) opens sandboxed in its own tab: scripts and `https:` CDNs work, but it must be one file (relative links do not load) and has no `localStorage` or cookies. Replies show the copy kept at submission; resubmitting the `id` updates every reply. For a long document (a report, a design write-up), submit an `.mdx` file, which is MDX without code (tags only, no imports or expressions): it can use every component here, and a diagram written in it: `<Diagram id="...">`, a ```` ```json ```` fence with the diagram's JSON from guide `diagram`, any `<Step>`s, then `</Diagram>`.
 - Workspace images — `![alt](path/to/shot.png)`, relative to the session directory or absolute, shows the file as it is now; submit it as an artifact to keep this version.
 - `<Excerpt path lines highlight caption rev diff />` — `path` is relative to the session directory or absolute; `lines` and `highlight` take `N` or `N-M`; `caption` is optional; `rev` shows the lines as they are at a git commit and `diff` their changes, as for links.
 - `<FileTree>` — a directory layout from a nested list:
@@ -19,7 +19,7 @@ Replies render as GitHub Flavored Markdown plus the MDX components below. Attrib
 
   - src/
     - **server/** backend handlers
-      - mdx.ts MDX compiler
+      - markdown.ts Markdown compiler
     - ...
   - package.json
 

@@ -13,7 +13,7 @@ import {
 import { computeHighlightedDiff, highlightCodeLines } from "../../../src/server/highlight.ts";
 import type { SessionFileProvider } from "../../../src/server/host-rpc.ts";
 import { LocalFileProvider } from "../../../src/server/local-file-provider.ts";
-import { compileBlock } from "../../../src/server/mdx.ts";
+import { compileBlock } from "../../../src/server/markdown.ts";
 import {
   decodeHostRpcResponse,
   encodeHostRpcResponse,
@@ -287,7 +287,7 @@ describe("host-fs RPC", () => {
     const md = await loadSessionFileView("s1", provider, { path: "readme.md" });
     assert.equal(md.kind, "markdown");
     assert.ok(md.compiledBlocks.length >= 1);
-    assert.ok(md.compiledBlocks.every((b) => b.format === "md"));
+    assert.ok(md.compiledBlocks.every((b) => b.plain));
 
     const html = await loadSessionFileView("s1", provider, { path: "page.html" });
     assert.equal(html.kind, "html");
@@ -361,7 +361,7 @@ describe("highlightCodeLines & computeHighlightedDiff", () => {
     assert.ok(diff.hunks[0]?.lines.some((l) => l.type === "add" && l.tokens.some((t) => t.dark)));
   });
 
-  it("highlights fenced code blocks during MDX compilation for SourceView", async () => {
+  it("highlights fenced code blocks during Markdown compilation for SourceView", async () => {
     const block = await compileBlock("```ts\nconst ok = true;\n```", 0);
     const pre = block.tree.children?.[0];
     assert.equal(pre?.tagName, "pre");

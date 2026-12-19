@@ -730,7 +730,7 @@ describe("groupTimelineIntoTurns in group chats", () => {
 });
 
 describe("messagePreview", () => {
-  it("takes the first line of text without Markdown or MDX", () => {
+  it("takes the first line of text without Markdown or component tags", () => {
     assert.equal(
       messagePreview("## **Verdict:** see [a.ts](src/a.ts#L1)\nmore"),
       "Verdict: see a.ts",

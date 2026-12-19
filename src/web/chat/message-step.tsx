@@ -8,7 +8,7 @@ import type { TimelineItem } from "../../protocol/ws-ui.ts";
 import { messagePreview, messageRecipient, quoteAuthorLabel } from "../../shared/turns.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Disclosure } from "../controls/disclosure.tsx";
-import { AssistantMessage } from "../mdx-renderer.tsx";
+import { AssistantMessage } from "../markdown-renderer.tsx";
 import { Breakout } from "../prose/breakout.tsx";
 import { styled } from "../style/styled.ts";
 import { fontSize, fontWeight, space, theme } from "../style/theme.stylex.ts";

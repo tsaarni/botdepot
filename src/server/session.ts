@@ -1,4 +1,4 @@
-/** Protocol-agnostic session state: timeline, prompt queue, artifacts, MDX, persistence, and permissions. */
+/** Protocol-agnostic session state: timeline, prompt queue, artifacts, Markdown, persistence, and permissions. */
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type * as acp from "@agentclientprotocol/sdk/unstable";
@@ -75,7 +75,7 @@ import {
 import type { GuestSessionRef, Guests } from "./guests.ts";
 import type { HostRpcClient, SessionFileProvider } from "./host-rpc.ts";
 import { LocalFileProvider } from "./local-file-provider.ts";
-import { compileMarkdownBlocks } from "./mdx.ts";
+import { compileMarkdownBlocks } from "./markdown.ts";
 import { PendingRequests } from "./pending-requests.ts";
 import { mcpAllowPolicy, type PermissionPolicy } from "./permission-policy.ts";
 import { ProcessAgentTransport, type ProcessExit, type ProcessSpec } from "./process-transport.ts";
@@ -612,7 +612,7 @@ export class Session {
     return [...this.plans.values()];
   }
 
-  /** Compile any agent_message items that do not yet have compiled MDX blocks (e.g. archived sessions). */
+  /** Compile any agent_message items that do not yet have compiled Markdown blocks (e.g. archived sessions). */
   async ensureCompiledBlocks(): Promise<void> {
     for (const item of this.items) {
       if (item.kind === "agent_message" && !item.blocks && item.text.trim()) {
@@ -1154,7 +1154,7 @@ export class Session {
   appendGuestMessage(item: Extract<TimelineItem, { kind: "agent_message" }>): void {
     this.pushItem(item);
     this.logRecord(timelineLogRecord(item));
-    void this.scheduleMdxCompile(item.id, false);
+    void this.scheduleMarkdownCompile(item.id, false);
   }
 
   /**
@@ -2133,7 +2133,7 @@ export class Session {
       case "agent_message_delta": {
         this.flushActiveThought();
         const itemId = this.appendStreamText("agent_message", event.text);
-        void this.scheduleMdxCompile(itemId, true);
+        void this.scheduleMarkdownCompile(itemId, true);
         return;
       }
       case "rewind_point": {
@@ -2338,7 +2338,7 @@ export class Session {
       this.touch(completed.completedAt);
       this.logRecord(timelineLogRecord(completed));
     }
-    return this.scheduleMdxCompile(id, false);
+    return this.scheduleMarkdownCompile(id, false);
   }
 
   private flushActiveThought(): void {
@@ -2377,7 +2377,7 @@ export class Session {
     }
   }
 
-  private scheduleMdxCompile(itemId: string, settledOnly: boolean): Promise<void> {
+  private scheduleMarkdownCompile(itemId: string, settledOnly: boolean): Promise<void> {
     this.compileQueue = this.compileQueue
       .then(async () => {
         const item = this.items.find((i) => i.id === itemId);

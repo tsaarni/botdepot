@@ -16,7 +16,7 @@ import {
   highlightPatch,
 } from "./highlight.ts";
 import type { SessionFileProvider } from "./host-rpc.ts";
-import { compileFileMarkdownBlocks } from "./mdx.ts";
+import { compileFileMarkdownBlocks } from "./markdown.ts";
 
 const MAX_TEXT_READ_BYTES = 1024 * 1024;
 
@@ -304,7 +304,7 @@ async function loadRevisionFileView(
 }
 
 /**
- * The view of a text file, picked by extension for the whole file: Markdown (with MDX components
+ * The view of a text file, picked by extension for the whole file: Markdown (with components
  * in `.mdx`), CSV/TSV as a table, a patch as diffs, and HTML (when `rawUrl` can show it inline);
  * else highlighted code.
  */

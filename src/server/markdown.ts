@@ -4,7 +4,6 @@
  * browser as a tree of plain data, never as code.
  */
 import { createHash } from "node:crypto";
-import * as acorn from "acorn";
 import { fromHtml } from "hast-util-from-html";
 import { mdxJsxFromMarkdown } from "mdast-util-mdx-jsx";
 import { mdxJsx } from "micromark-extension-mdx-jsx";
@@ -190,16 +189,14 @@ function remarkDollarPrices() {
 }
 
 /**
- * Remark plugin that parses JSX tags (`<Diagram id="x" />`) and nothing else from MDX: no
+ * Remark plugin that parses JSX tags (`<Diagram id="x" />`) and nothing else from MDX syntax: no
  * `{expressions}` and no `import`/`export`, so such text stays text. Like MDX, it turns off raw
- * HTML, indented code, and `<url>` autolinks, which would read tags differently. With `acorn`,
- * attribute expressions are parsed as JavaScript (never run), so a `"}"` inside a `source={{...}}`
- * does not end it; without, their braces are only counted.
+ * HTML, indented code, and `<url>` autolinks, which would read tags differently. An attribute
+ * expression such as `lines={x}` is only brace-counted and gives no prop.
  */
-function remarkJsx(this: Processor, options: { acorn: boolean }) {
+function remarkJsx(this: Processor) {
   const data = this.data();
-  const jsx = mdxJsx(options.acorn ? { acorn, addResult: false } : {});
-  data.micromarkExtensions = [...(data.micromarkExtensions ?? []), mdxMd(), jsx];
+  data.micromarkExtensions = [...(data.micromarkExtensions ?? []), mdxMd(), mdxJsx()];
   data.fromMarkdownExtensions = [...(data.fromMarkdownExtensions ?? []), mdxJsxFromMarkdown()];
 }
 
@@ -340,8 +337,8 @@ function blockCacheKey(index: number, source: string): string {
   return `${index}:${digest}`;
 }
 
-/** Component names the web renderer maps for MDX (`mdxComponents` in `src/web/mdx-renderer.tsx`). */
-const MDX_COMPONENTS = new Set([
+/** Component names the web renderer maps (`markdownComponents` in `src/web/markdown-renderer.tsx`). */
+const MARKDOWN_COMPONENTS = new Set([
   "Icon",
   "SessionStatus",
   "Diagram",
@@ -352,20 +349,27 @@ const MDX_COMPONENTS = new Set([
   "Panel",
 ]);
 
-/** The JSON of a `<Diagram source={{...}}>` expression, or undefined when it has none. */
-function diagramSource(node: HastNode): string | undefined {
-  const attr = node.attributes?.find((a) => a.type === "mdxJsxAttribute" && a.name === "source");
-  return attr && typeof attr.value === "object" && attr.value ? attr.value.value : undefined;
+/**
+ * Takes the fenced code block out of a `<Diagram>` and returns its text, the diagram's JSON, or
+ * undefined when the tag holds none.
+ */
+function takeDiagramSource(node: HastNode): string | undefined {
+  const children = node.children ?? [];
+  const fence = children.find((c) => c.type === "element" && c.tagName === "pre");
+  if (!fence) return undefined;
+  node.children = children.filter((c) => c !== fence);
+  return extractText(fence);
 }
 
 /**
- * Rehype plugin for MDX read from files: compiles each `<Diagram source={{...}}>` and gives it
- * `drawn`, the result, and the `id` "diagram" when it has none.
+ * Rehype plugin for `.mdx` files: compiles the fenced JSON in each `<Diagram>` and gives
+ * the tag `drawn`, the result, and the `id` "diagram" when it has none. Runs before Shiki, so the
+ * fence is never highlighted as code.
  */
 function rehypeDrawDiagrams() {
   return (tree: HastNode) => {
     const walk = (node: HastNode) => {
-      const source = isJsx(node) && node.name === "Diagram" ? diagramSource(node) : undefined;
+      const source = isJsx(node) && node.name === "Diagram" ? takeDiagramSource(node) : undefined;
       if (source !== undefined) {
         const { compiled, diagnostics } = compileDiagram(source);
         if (!literalAttribute(node, "id")) compute(node, "id", "diagram");
@@ -397,7 +401,7 @@ function jsxProperties(node: JsxNode): Record<string, unknown> {
 function plainTree(node: HastNode): MarkdownNode[] {
   const children = (node.children ?? []).flatMap(plainTree);
   if (isJsx(node)) {
-    if (!node.name || !MDX_COMPONENTS.has(node.name)) return children;
+    if (!node.name || !MARKDOWN_COMPONENTS.has(node.name)) return children;
     return [{ type: "element", tagName: node.name, properties: jsxProperties(node), children }];
   }
   return [
@@ -415,7 +419,7 @@ function plainTree(node: HastNode): MarkdownNode[] {
 async function blockTree(source: string, jsx: boolean, fileMdx = false): Promise<MarkdownNode> {
   const processor = unified()
     .use(remarkParse)
-    .use(jsx ? [[remarkJsx, { acorn: fileMdx }]] : [])
+    .use(jsx ? [remarkJsx] : [])
     .use([remarkGfm, remarkMath, remarkDollarPrices])
     .use(remarkRehype, { passThrough: ["mdxJsxFlowElement", "mdxJsxTextElement"] })
     .use(jsx ? [rehypeComponents] : [])
@@ -428,7 +432,7 @@ async function blockTree(source: string, jsx: boolean, fileMdx = false): Promise
 
 /**
  * Parse one Markdown block to a tree the browser renders without running code. `plainMarkdownOnly`
- * parses it as Markdown; `fileMdx` compiles the `<Diagram source={{...}}>` of an `.mdx` file. A block that
+ * parses it as Markdown; `fileMdx` compiles the fenced JSON in each `<Diagram>` of an `.mdx` file. A block that
  * fails with JSX tags falls back to Markdown.
  */
 export async function compileBlock(
@@ -440,12 +444,12 @@ export async function compileBlock(
   if (!opts?.plainMarkdownOnly) {
     try {
       const tree = await blockTree(source, true, opts?.fileMdx);
-      return { key, index, source, tree, format: "mdx" };
+      return { key, index, source, tree, plain: false };
     } catch {
       // Retry only this block as plain Markdown, so an unclosed `<T>` never breaks the message.
     }
   }
-  return { key, index, source, tree: await blockTree(source, false), format: "md" };
+  return { key, index, source, tree: await blockTree(source, false), plain: true };
 }
 
 export async function compileMarkdownBlocks(
@@ -472,7 +476,7 @@ export async function compileMarkdownBlocks(
 }
 
 /**
- * Compile a Markdown or MDX file for preview. `mdx` keeps BotDepot components and compiles
+ * Compile a `.md` or `.mdx` file for preview. `mdx` keeps BotDepot components and compiles
  * their diagrams; `md` compiles as plain Markdown.
  */
 export function compileFileMarkdownBlocks(

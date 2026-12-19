@@ -1,4 +1,4 @@
-/** Progressive MDX + Markdown assistant renderer with breakout grid and live `<Diagram />`. */
+/** Progressive Markdown assistant renderer with breakout grid and live `<Diagram />`. */
 
 import * as stylex from "@stylexjs/stylex";
 import { type Components, toJsxRuntime } from "hast-util-to-jsx-runtime";
@@ -84,7 +84,7 @@ interface DiagramSlotProps {
   id: string;
   caption?: string;
   build?: boolean;
-  /** The server compiled this diagram from the `source` in an `.mdx` file; absent for an artifact. */
+  /** The server compiled this diagram from the fenced JSON in an `.mdx` file; absent for an artifact. */
   drawn?: InlineDrawing;
   children?: ReactNode;
 }
@@ -291,7 +291,7 @@ function FileArtifact({ entry, caption }: { entry: ArtifactEntry; caption?: stri
 const LeadContext = createContext<ReactNode>(null);
 
 /**
- * Block starts that render no paragraph: ATX headings, quotes, tables, HTML or MDX tags, list
+ * Block starts that render no paragraph: ATX headings, quotes, tables, HTML or component tags, list
  * items, fences, thematic breaks, images, and display math. Inline `**bold**`, `*em*`, and
  * `` `code` `` still start a paragraph.
  */
@@ -790,7 +790,7 @@ function ProseOrderedList(props: ComponentProps<"ol">) {
   return <ol {...props} {...stylex.props(styles.list, styles.numberedList(digits))} />;
 }
 
-const mdxComponents = {
+const markdownComponents = {
   ...proseComponents,
   Icon: ProseIcon,
   SessionStatus: ProseSessionStatus,
@@ -832,14 +832,18 @@ class BlockErrorBoundary extends Component<
  * A compiled block, rendered from its tree. No evaluator is given, so nothing in the tree can run
  * as code; a tree the renderer cannot handle shows as Markdown.
  */
-const CompiledMdxBlock = memo(function CompiledMdxBlock({ block }: { block: CompiledBlock }) {
+const CompiledMarkdownBlock = memo(function CompiledMarkdownBlock({
+  block,
+}: {
+  block: CompiledBlock;
+}) {
   const content = useMemo(() => {
     try {
       return toJsxRuntime(block.tree as Parameters<typeof toJsxRuntime>[0], {
         Fragment,
         jsx,
         jsxs,
-        components: mdxComponents as Partial<Components>,
+        components: markdownComponents as Partial<Components>,
         // A component's `style` attribute that is not CSS is left out, not a failed block.
         ignoreInvalidStyle: true,
       });
@@ -887,14 +891,14 @@ export const FileMarkdownBlocks = memo(function FileMarkdownBlocks({
   return (
     <div {...styled("prose", styles.prose)}>
       {blocks.map((block) => (
-        <CompiledMdxBlock key={block.key} block={block} />
+        <CompiledMarkdownBlock key={block.key} block={block} />
       ))}
     </div>
   );
 });
 
 /**
- * A message as Markdown + MDX. `lead` starts the first paragraph inline, or sits on its own line
+ * A message as Markdown with components. `lead` starts the first paragraph inline, or sits on its own line
  * above a message that starts with another block, such as a heading or a list.
  */
 export const AssistantMessage = memo(function AssistantMessage({
@@ -936,10 +940,10 @@ export const AssistantMessage = memo(function AssistantMessage({
         {compiled.map((block, i) =>
           i === 0 && inlineLead ? (
             <LeadContext key={block.key} value={inlineLead}>
-              <CompiledMdxBlock block={block} />
+              <CompiledMarkdownBlock block={block} />
             </LeadContext>
           ) : (
-            <CompiledMdxBlock key={block.key} block={block} />
+            <CompiledMarkdownBlock key={block.key} block={block} />
           ),
         )}
         {leadFromTrailing && (

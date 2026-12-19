@@ -31,20 +31,13 @@ test("parseGuide rejects a file without frontmatter or required fields", () => {
 test("the shipped guides load by file name, without their frontmatter", () => {
   assert.deepEqual(
     listGuides().map((g) => g.topic),
-    [
-      "diagram",
-      "manual",
-      "manual-agents",
-      "manual-settings",
-      "manual-shortcuts",
-      "mdx",
-    ],
+    ["diagram", "manual", "manual-agents", "manual-settings", "manual-shortcuts", "markdown"],
   );
-  const mdx = getGuide(" MDX ");
-  assert.ok(mdx);
-  assert.equal(mdx.title, "MDX Response Components");
-  assert.ok(mdx.content.startsWith("# MDX in BotDepot"));
-  assert.doesNotMatch(mdx.content, /^---/);
+  const markdown = getGuide(" Markdown ");
+  assert.ok(markdown);
+  assert.equal(markdown.title, "Markdown Response Components");
+  assert.ok(markdown.content.startsWith("# Markdown in BotDepot"));
+  assert.doesNotMatch(markdown.content, /^---/);
   assert.equal(getGuide("missing"), null);
 });
 
@@ -98,9 +91,9 @@ test("guides link only valid #ui:<spot> IDs, the manual links every one, and it 
   assert.match(manual.content, /State directory:\*\* `~\/\.local\/state\/botdepot`/);
   assert.match(manual.content, /Not supported by this agent:.*fork\/rewind/);
 
-  const mdx = getGuide("mdx", ctx);
-  assert.ok(mdx);
-  assert.doesNotMatch(mdx.content, /Current BotDepot Instance/);
+  const markdown = getGuide("markdown", ctx);
+  assert.ok(markdown);
+  assert.doesNotMatch(markdown.content, /Current BotDepot Instance/);
   assert.ok(formatManualContext(ctx).includes("Current session agent"));
 
   const starting = formatManualContext({ ...ctx, session: { agentName: "Kiro" } });

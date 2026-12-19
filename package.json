@@ -1,7 +1,7 @@
 {
   "name": "botdepot",
   "version": "0.1.0-alpha.12",
-  "description": "Local web UI for ACP-compatible CLI coding agents with streaming Markdown/MDX and diagrams",
+  "description": "Local web UI for ACP-compatible CLI coding agents with streaming Markdown and diagrams",
   "keywords": [
     "acp",
     "agent-client-protocol",
@@ -63,7 +63,6 @@
     "@iconify-json/lucide": "^1.2.160",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@resvg/resvg-js": "^2.6.2",
-    "acorn": "^8.19.0",
     "diff": "^9.0.0",
     "fontkit": "^3.0.0",
     "hast-util-from-html": "^2.1.0",

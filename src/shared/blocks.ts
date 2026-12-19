@@ -1,4 +1,4 @@
-/** Pure top-level Markdown/MDX block splitter shared between server compiler and React client. */
+/** Pure top-level Markdown block splitter shared between server compiler and React client. */
 import { FRAME_TAG_START } from "./team-frame.ts";
 
 /** A bullet or ordered list item marker at the start of a line. */
@@ -19,32 +19,19 @@ function escapeFrameTagsOutsideCode(line: string): string {
   return line.replace(frameTag, (match, ticks?: string) => (ticks ? match : "&lt;"));
 }
 
-/** Where a scan of a JSX opening tag is: its `{}` depth and the quote of an open string. */
-interface TagScan {
-  depth: number;
-  quote: string | null;
-}
-
 /**
- * Scans one line of a JSX opening tag, which may hold `{expressions}` across lines, such as a
- * `source` JSON object with `->` and blank lines. Returns the index after the tag's `>`, or -1 when the
- * tag goes on to the next line.
+ * Scans one line of a JSX opening tag, which may span lines, for the `>` that ends it, skipping
+ * `>` in quoted attribute values. Returns the index after the `>`, or -1 when the tag goes on to
+ * the next line. `scan.quote` carries an open quote across lines.
  */
-function scanOpeningTag(line: string, scan: TagScan): number {
+function scanOpeningTag(line: string, scan: { quote: string | null }): number {
   for (let i = 0; i < line.length; i += 1) {
     const c = line[i];
     if (scan.quote) {
-      if (c === "\\" && scan.depth > 0) i += 1;
-      else if (c === scan.quote) scan.quote = null;
-    } else if (c === '"' || c === "'" || (c === "`" && scan.depth > 0)) {
+      if (c === scan.quote) scan.quote = null;
+    } else if (c === '"' || c === "'") {
       scan.quote = c;
-    } else if (c === "/" && line[i + 1] === "/" && scan.depth > 0) {
-      return -1;
-    } else if (c === "{") {
-      scan.depth += 1;
-    } else if (c === "}") {
-      scan.depth -= 1;
-    } else if (c === ">" && scan.depth === 0) {
+    } else if (c === ">") {
       return i + 1;
     }
   }
@@ -65,7 +52,7 @@ export function splitMarkdownBlocks(input: string): string[] {
   let fenceLen = 0;
   let openJsxTag: string | null = null;
   /** A component's opening tag that started at `current[start]` and has not ended yet. */
-  let openingTag: (TagScan & { name: string; start: number }) | null = null;
+  let openingTag: { quote: string | null; name: string; start: number } | null = null;
   let inMath = false;
   /** A blank line was seen; it ends the block unless the next line continues a list. */
   let blankPending = false;
@@ -117,12 +104,12 @@ export function splitMarkdownBlocks(input: string): string[] {
       continue;
     }
 
-    if (openingTag && (line.trim() || openingTag.depth > 0)) {
+    if (openingTag && line.trim()) {
       continueOpeningTag(line);
       continue;
     }
     if (openingTag) {
-      // Only an `{expression}` spans a blank line, so this was text such as `<Ctrl` in a paragraph.
+      // A tag never spans a blank line, so this was text such as `<Ctrl` in a paragraph.
       for (let i = openingTag.start; i < current.length; i += 1) {
         current[i] = escapeFrameTagsOutsideCode(current[i]);
       }
@@ -167,7 +154,7 @@ export function splitMarkdownBlocks(input: string): string[] {
 
     const jsxOpen = /^\s*<([A-Z][A-Za-z0-9]*)\b/.exec(line);
     if (jsxOpen) {
-      openingTag = { name: jsxOpen[1], start: current.length, depth: 0, quote: null };
+      openingTag = { name: jsxOpen[1], start: current.length, quote: null };
       continueOpeningTag(line);
       continue;
     }

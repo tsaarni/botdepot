@@ -86,7 +86,7 @@ Observed through BotDepot on 2026-12-08 (`copilot` 1.0.122):
 
 - In `…/session-modes#autopilot`, Copilot keeps the model in an autonomous loop until it calls an internal `task_complete` tool.
 - Over ACP, that call arrives as `tool_call` with `title: "Task completion"`, `kind: "other"`, and no `rawInput`, completes within a few milliseconds, and is followed by an `agent_message_chunk` echoing `task_complete`'s `summary` argument.
-- When the model already wrote its full reply (such as MDX with `<Diagram />`) before calling `task_complete`, the `Task completion` tool call would split the turn and fold the real reply away behind the terse summary. BotDepot's Copilot extension hides `Task completion` calls and suppresses the echoed summary when the turn already produced a reply after the last real tool call (keeping the summary when no earlier reply exists).
+- When the model already wrote its full reply (such as Markdown with `<Diagram />`) before calling `task_complete`, the `Task completion` tool call would split the turn and fold the real reply away behind the terse summary. BotDepot's Copilot extension hides `Task completion` calls and suppresses the echoed summary when the turn already produced a reply after the last real tool call (keeping the summary when no earlier reply exists).
 
 ### Sub-agents
 

@@ -323,7 +323,7 @@ export function planTurn(text: string, turn: number, speed: MockSpeed): MockStep
           text:
             "### Components Demo\n\n" +
             "> [!NOTE]\n> Vendored alert callout from yapparatus.\n\n" +
-            "<FileTree>\n\n- src/\n  - **server/** backend handlers\n    - mdx.ts MDX compiler\n  - ...\n- package.json\n\n</FileTree>\n\n" +
+            "<FileTree>\n\n- src/\n  - **server/** backend handlers\n    - markdown.ts Markdown compiler\n  - ...\n- package.json\n\n</FileTree>\n\n" +
             '<Columns>\n<Panel label="Before">\n\n```ts\nconst user = await db.get(id);\n```\n\n</Panel>\n<Panel label="After">\n\n```ts\nconst user = await cache.get(id) ?? (await db.get(id));\n```\n\n</Panel>\n</Columns>\n',
         },
       ];

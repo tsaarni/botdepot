@@ -257,7 +257,7 @@ function isWorkspacePath(target: string): boolean {
   return !/^[a-z][a-z0-9+.-]*:/i.test(target) && !target.startsWith("//");
 }
 
-async function rewriteMdxSegment(
+async function rewriteMarkdownSegment(
   segment: string,
   ownerSessionId: string,
   source: SessionExportSource,
@@ -373,7 +373,7 @@ async function rewriteMdxSegment(
   return text;
 }
 
-async function rewriteMdx(
+async function rewriteMarkdown(
   markdown: string,
   ownerSessionId: string,
   source: SessionExportSource,
@@ -386,7 +386,7 @@ async function rewriteMdx(
     if (part.fenced) {
       out.push(part.text);
     } else {
-      out.push(await rewriteMdxSegment(part.text, ownerSessionId, source, assets, options));
+      out.push(await rewriteMarkdownSegment(part.text, ownerSessionId, source, assets, options));
     }
   }
   return out
@@ -505,7 +505,7 @@ export async function exportSessionMarkdown(
         : msg.from?.to
           ? `${agentLabel} to ${msg.from.to}`
           : agentLabel;
-    const body = await rewriteMdx(msg.text, ownerId, source, assets, options);
+    const body = await rewriteMarkdown(msg.text, ownerId, source, assets, options);
     return body ? `## ${speaker}\n\n${body}` : undefined;
   };
 

@@ -54,7 +54,7 @@ describe("server tool registry", () => {
     assert.ok(listed);
     assert.equal(listed.isError, undefined);
     assert.match(listed.text, /- diagram — /);
-    assert.match(listed.text, /- mdx — /);
+    assert.match(listed.text, /- markdown — /);
 
     const diagram = await executeTool("get_guide", {}, { topic: "diagram" });
     assert.ok(diagram);
