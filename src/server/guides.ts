@@ -2,6 +2,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { splitFrontmatter } from "./frontmatter.ts";
 
 interface GuideSummary {
   topic: string;
@@ -81,20 +82,15 @@ export function formatManualContext(ctx: ManualRuntimeContext): string {
  */
 const GUIDES_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "guides");
 
-/** Splits `---` frontmatter of `key: value` lines from the Markdown body that follows it. */
+/** Reads a guide's `title` and `summary` frontmatter and its Markdown body. */
 export function parseGuide(topic: string, text: string): GuideDocument {
-  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
-  if (!match) throw new Error(`Guide "${topic}" has no frontmatter`);
-  const fields = new Map<string, string>();
-  for (const line of match[1].split(/\r?\n/)) {
-    const colon = line.indexOf(":");
-    if (colon > 0) fields.set(line.slice(0, colon).trim(), line.slice(colon + 1).trim());
-  }
-  const title = fields.get("title");
-  const summary = fields.get("summary");
+  const parsed = splitFrontmatter(text);
+  if (!parsed) throw new Error(`Guide "${topic}" has no frontmatter`);
+  const title = parsed.fields.get("title");
+  const summary = parsed.fields.get("summary");
   if (!title || !summary)
     throw new Error(`Guide "${topic}" needs "title" and "summary" in its frontmatter`);
-  return { topic, title, summary, content: text.slice(match[0].length).trim() };
+  return { topic, title, summary, content: parsed.body };
 }
 
 /** Reads every guide file once, sorted by topic. */

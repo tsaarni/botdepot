@@ -745,7 +745,7 @@ class AcpV1Adapter implements AgentAdapter {
       name: c.name,
       description: c.description,
       ...(c.inputHint ? { inputHint: c.inputHint } : {}),
-      builtin: true,
+      kind: "botdepot" as const,
     }));
   }
 
@@ -1123,6 +1123,7 @@ function normalizeSessionUpdate(update: acp.SessionUpdate, hooks: AgentHooks): A
           name: c.name,
           description: c.description,
           ...(c.input?.hint ? { inputHint: c.input.hint } : {}),
+          kind: "agent" as const,
         })),
       };
     case "session_info_update":

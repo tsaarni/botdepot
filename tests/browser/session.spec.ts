@@ -1,4 +1,4 @@
-/** End-to-end browser tests of core session flows against the mock agent: replies, permissions, attachments, elicitation, steering, slash commands, continuing, the drawer, and team chat. */
+/** End-to-end browser tests of core session flows against the mock agent: replies, permissions, attachments, elicitation, steering, slash commands and skills, continuing, the drawer, and team chat. */
 import type { ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -218,6 +218,13 @@ test("slash commands complete from a popup, /clear starts a new conversation, Ed
     await expect(prompt).toHaveValue("/long ");
     await expect(menu).toBeHidden();
     await expect(page.locator(".composer-actions")).toContainText("paragraph count");
+
+    // A skill is tagged in the menu, and sending it gives the agent the skill's text.
+    await prompt.fill("/botdepot-rev");
+    await expect(menu.getByRole("option")).toHaveText([/\/botdepot-review.*Skill/]);
+    await prompt.fill("/botdepot-review pr 7");
+    await prompt.press("Enter");
+    await expect(page.getByText(/^ARGUMENTS: pr 7/)).toBeVisible();
 
     // The context gauge opens the usage popover and stays a single control while it is open.
     await prompt.fill("/usage 42");

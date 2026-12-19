@@ -56,7 +56,7 @@ export function countingAdapter(
     },
     readQuota: async () => [],
     extensionCommands: commands.map(
-      (name): AvailableCommand => ({ name, description: name, builtin: true }),
+      (name): AvailableCommand => ({ name, description: name, kind: "botdepot" }),
     ),
     runCommand: async (name, args) => {
       calls.commands.push(`${name} ${args}`.trim());

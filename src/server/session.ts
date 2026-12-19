@@ -85,6 +85,7 @@ import { agentInstructions, groupChatIntro, memberJoin, teamMessage } from "./pr
 import { ResumableAgentTransport } from "./resumable-ws.ts";
 import { SessionArtifacts } from "./session-artifacts.ts";
 import { sessionName } from "./session-name.ts";
+import { expandSkill, type Skill } from "./skills.ts";
 import {
   type ArchivedSession,
   appendSessionLog,
@@ -116,7 +117,7 @@ const QUOTA_FRESH_MS = 30_000;
 const CLEAR_COMMAND: AvailableCommand = {
   name: "clear",
   description: "Start a new conversation with the same agent and hide the earlier one",
-  builtin: true,
+  kind: "botdepot",
 };
 
 /** `/invite`, always owned by BotDepot. */
@@ -124,7 +125,7 @@ const INVITE_COMMAND: AvailableCommand = {
   name: "invite",
   description: "Invite another session into this chat as a @guest",
   inputHint: "<session>",
-  builtin: true,
+  kind: "botdepot",
 };
 
 /** `/part`, always owned by BotDepot. */
@@ -132,7 +133,7 @@ const PART_COMMAND: AvailableCommand = {
   name: "part",
   description: "Remove a @guest from this chat, or leave a @host's chat",
   inputHint: "<@name>",
-  builtin: true,
+  kind: "botdepot",
 };
 
 interface PendingPermissionRequest {
@@ -164,6 +165,8 @@ export interface SessionInit {
   getMcpServers?: (sessionId: string, supportsHttp: boolean) => acp.McpServer[];
   /** Cross-session guest coordinator shared across sessions on the server. */
   guests?: Guests;
+  /** The skills offered as slash commands. Without it, none. */
+  skills?: readonly Skill[];
   /**
    * An ended session with the same id to continue: its timeline, artifacts, title, ACP session
    * id, and config values carry over, and `attachAndStart` reopens the agent's session.
@@ -226,6 +229,7 @@ export class Session {
   /** A write to the session's files failed, and a notice said so. */
   private persistFailed = false;
   private availableCommands: AvailableCommand[] = [];
+  private readonly skills: readonly Skill[];
   private usage?: UsageInfo;
   private usageDirty = false;
   /** The account's limits; never logged, as they are account-wide and soon stale. */
@@ -324,6 +328,7 @@ export class Session {
     this.emit = init.emit;
     this.getMcpServers = init.getMcpServers;
     this.guests = init.guests;
+    this.skills = init.skills ?? [];
     const prev = init.continueFrom;
     this.artifacts = new SessionArtifacts(
       {
@@ -522,13 +527,33 @@ export class Session {
     };
   }
 
-  /** The agent's slash commands, plus BotDepot's own (`/invite` and `/part` always take precedence). */
+  /**
+   * The agent's slash commands, then BotDepot's own (`/invite` and `/part` always take
+   * precedence), then the skills whose name neither of those uses.
+   */
   listCommands(): AvailableCommand[] {
     const ownedNames = this.guests ? new Set(["invite", "part"]) : null;
     const agentCommands = ownedNames
       ? this.availableCommands.filter((c) => !ownedNames.has(c.name))
       : this.availableCommands;
-    return [...agentCommands, ...this.builtinCommands()];
+    const commands = [...agentCommands, ...this.builtinCommands()];
+    const taken = new Set(commands.map((c) => c.name));
+    for (const skill of this.skills) {
+      if (taken.has(skill.name)) continue;
+      commands.push({
+        name: skill.name,
+        description: skill.description,
+        ...(skill.argumentHint ? { inputHint: skill.argumentHint } : {}),
+        kind: "skill",
+      });
+    }
+    return commands;
+  }
+
+  /** The skill `text` runs, when it starts with the name of a skill the menu offers. */
+  private skillFor(text: string): Skill | undefined {
+    const command = this.listCommands().find((c) => c.kind === "skill" && isCommand(text, c.name));
+    return command && this.skills.find((s) => s.name === command.name);
   }
 
   /**
@@ -924,13 +949,17 @@ export class Session {
 
     // Do not assume `await adapter.sendPrompt()` means turn completion (ACP v2 resolves on acceptance).
     // Turn completion and queue draining are driven solely by `handleTurnState("idle")`.
-    let promptText = this.formatPrompt(trimmed, promptRefs);
+    const skill = this.skillFor(trimmed);
+    const agentText = skill
+      ? expandSkill(skill, trimmed.slice(skill.name.length + 1).trim())
+      : trimmed;
+    let promptText = this.formatPrompt(agentText, promptRefs);
     const hasLinkedGuests = (this.guests?.guestIdsOf(this.id).length ?? 0) > 0;
     const hasForeignRef = promptRefs?.some(
       (ref) => Boolean(ref.fromSessionId) && ref.fromSessionId !== this.id,
     );
     // A slash command must stay first in the prompt for the agent to run it.
-    if (!trimmed.startsWith("/")) {
+    if (!agentText.startsWith("/")) {
       const prefixed = this.prefixTeamChat(promptText, Boolean(hasLinkedGuests || hasForeignRef));
       prefixed.commit();
       promptText = prefixed.text;

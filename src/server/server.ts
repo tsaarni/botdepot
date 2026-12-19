@@ -54,6 +54,7 @@ import { exportSessionMarkdown } from "./session-export.ts";
 import { newSessionId } from "./session-id.ts";
 import { sessionName } from "./session-name.ts";
 import { readSettings, writeSettings } from "./settings-file.ts";
+import { SHIPPED_SKILLS } from "./skills.ts";
 import {
   appendSessionLog,
   attachmentExtension,
@@ -817,7 +818,7 @@ export class Server {
    * rewind point for where the copy ends, when the source has one.
    */
   private addSession(
-    init: Omit<SessionInit, "config" | "agentPreferences" | "emit" | "guests">,
+    init: Omit<SessionInit, "config" | "agentPreferences" | "emit" | "guests" | "skills">,
   ): Session {
     const session = new Session({
       ...init,
@@ -825,6 +826,7 @@ export class Server {
       agentPreferences: this.agentPreferences,
       emit: (msg) => this.broadcast(msg),
       guests: this.guests,
+      skills: SHIPPED_SKILLS,
     });
     const source =
       init.continueFrom && this.sessions.get(init.continueFrom.info().copiedFrom?.sessionId ?? "");

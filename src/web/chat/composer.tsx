@@ -135,6 +135,13 @@ const MAX_TEXTAREA_HEIGHT = 200;
 /** How many guests or directory entries the menu lists; the rest show as "N more". */
 const PATH_LIMIT = 50;
 
+/** The menu tag for each command kind; the agent's own commands have none. */
+const COMMAND_TAGS: Record<AvailableCommand["kind"], string | undefined> = {
+  agent: undefined,
+  botdepot: "BotDepot",
+  skill: "Skill",
+};
+
 /** The Minimize button's name, with the shortcut that also minimizes the dock. */
 const MINIMIZE_LABEL = `Minimize (${IS_APPLE ? "⌘J" : "Ctrl+J"})`;
 
@@ -307,7 +314,7 @@ export const Composer = memo(function Composer({
               label: `/${command.name}`,
               hint: command.inputHint,
               detail: command.description,
-              tag: command.builtin ? "BotDepot" : undefined,
+              tag: COMMAND_TAGS[command.kind],
             }));
   /**
    * Tab completes a word without `/` only when a name starts with it, so after other prose Tab

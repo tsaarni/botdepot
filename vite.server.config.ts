@@ -1,4 +1,4 @@
-/** Vite library build for the standalone production server (`dist/server.js`) with its `dist/guides/`, `dist/prompts/`, and diagram engine. */
+/** Vite library build for the standalone production server (`dist/server.js`) with its `dist/guides/`, `dist/prompts/`, `dist/skills/`, and diagram engine. */
 import { readdirSync, readFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { defineConfig, type Plugin } from "vite";
@@ -8,16 +8,17 @@ import { loadThemes, picturePaints } from "./src/server/theme-values.ts";
 
 const nodeBuiltins = new Set([...builtinModules, ...builtinModules.map((m) => `node:${m}`)]);
 
-/** Copies the agent guides and prompts beside `dist/server.js`, where `guides.ts` and `prompts.ts` read them. */
+/** Copies the agent guides, prompts and skills beside `dist/server.js`, where `guides.ts`, `prompts.ts` and `skills.ts` read them. */
 function markdownDirs(dirs: string[]): Plugin {
   return {
     name: "botdepot-markdown-dirs",
     generateBundle() {
       for (const dir of dirs) {
-        for (const name of readdirSync(`src/server/${dir}`).filter((n) => n.endsWith(".md"))) {
+        const names = readdirSync(`src/server/${dir}`, { recursive: true, encoding: "utf8" });
+        for (const name of names.filter((n) => n.endsWith(".md"))) {
           this.emitFile({
             type: "asset",
-            fileName: `${dir}/${name}`,
+            fileName: `${dir}/${name.replaceAll("\\", "/")}`,
             source: readFileSync(`src/server/${dir}/${name}`, "utf8"),
           });
         }
@@ -56,7 +57,11 @@ function diagramEngineFile(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [markdownDirs(["guides", "prompts"]), picturePaintsFile(), diagramEngineFile()],
+  plugins: [
+    markdownDirs(["guides", "prompts", "skills"]),
+    picturePaintsFile(),
+    diagramEngineFile(),
+  ],
   build: {
     outDir: "dist",
     emptyOutDir: false,

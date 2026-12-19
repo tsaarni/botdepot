@@ -9,10 +9,10 @@ import {
 } from "../../../src/web/slash-commands.ts";
 
 const commands: AvailableCommand[] = [
-  { name: "review", description: "Review changes", inputHint: "what to review" },
-  { name: "compact", description: "Compact the conversation" },
-  { name: "plan", description: "Plan first" },
-  { name: "clear", description: "New conversation", builtin: true },
+  { name: "review", description: "Review changes", inputHint: "what to review", kind: "agent" },
+  { name: "compact", description: "Compact the conversation", kind: "agent" },
+  { name: "plan", description: "Plan first", kind: "agent" },
+  { name: "clear", description: "New conversation", kind: "botdepot" },
 ];
 
 describe("matchCommands", () => {

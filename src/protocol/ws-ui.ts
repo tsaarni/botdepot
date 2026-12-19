@@ -67,8 +67,11 @@ export interface AvailableCommand {
   description?: string;
   /** Hint for the text that follows the command, when it takes input. */
   inputHint?: string;
-  /** Set for commands BotDepot runs itself instead of sending them to the agent. */
-  builtin?: boolean;
+  /**
+   * Who runs it: `agent` for the agent's own commands, `botdepot` for commands BotDepot runs
+   * itself, `skill` for a skill BotDepot expands into a prompt for the agent.
+   */
+  kind: "agent" | "botdepot" | "skill";
 }
 
 /** What a session uses: its context window and, when the agent reports it, its cost so far. */

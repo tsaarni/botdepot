@@ -405,8 +405,8 @@ describe("Session /clear", () => {
       const { adapter, calls } = countingAdapter();
       await session.startAdapter(adapter);
       assert.deepEqual(
-        session.listCommands().map((c) => [c.name, c.builtin]),
-        [["clear", true]],
+        session.listCommands().map((c) => [c.name, c.kind]),
+        [["clear", "botdepot"]],
       );
 
       await session.sendPrompt("first question");
@@ -583,17 +583,59 @@ describe("Session /clear", () => {
       await session.startAdapter(adapter);
       (session as unknown as { handleAgentEvent(e: unknown): void }).handleAgentEvent({
         type: "available_commands",
-        commands: [{ name: "clear", description: "Agent clear" }],
+        commands: [{ name: "clear", description: "Agent clear", kind: "agent" }],
       });
       assert.deepEqual(
         session.listCommands().map((c) => c.name),
         ["clear"],
       );
-      assert.equal(session.listCommands()[0].builtin, undefined);
+      assert.equal(session.listCommands()[0].kind, "agent");
 
       await session.sendPrompt("/clear");
       assert.equal(calls.newSessions, 0);
       assert.deepEqual(calls.prompts, ["/clear"]);
+    }),
+  );
+});
+
+describe("Session skills", () => {
+  it(
+    "offers skills after the other commands, hides one whose name is taken, and sends the expanded text",
+    withStateDir(async () => {
+      const skill = (name: string, body: string) => ({ name, description: name, body });
+      const session = new Session({
+        id: "k1",
+        cwd: "/tmp",
+        command: "x",
+        args: [],
+        emit: () => {},
+        skills: [
+          skill("context", "Hidden by the agent's command"),
+          skill("explain-change", "Explain."),
+          skill("recap", "Hidden by BotDepot's command"),
+        ],
+      });
+      const { adapter, calls } = countingAdapter(undefined, { commands: ["recap"] });
+      await session.startAdapter(adapter);
+      (session as unknown as { handleAgentEvent(e: unknown): void }).handleAgentEvent({
+        type: "available_commands",
+        commands: [{ name: "context", description: "The agent's own", kind: "agent" }],
+      });
+      assert.deepEqual(
+        session.listCommands().map((c) => [c.name, c.kind]),
+        [
+          ["context", "agent"],
+          ["clear", "botdepot"],
+          ["recap", "botdepot"],
+          ["explain-change", "skill"],
+        ],
+      );
+
+      await session.sendPrompt("/explain-change  pr 7703 ");
+      assert.deepEqual(calls.prompts, ["Explain.\n\nARGUMENTS: pr 7703"]);
+      const message = session.data().items.findLast((i) => i.kind === "user_message");
+      assert.equal(message?.kind === "user_message" && message.text, "/explain-change  pr 7703");
+      assert.deepEqual(session.data().promptHistory, ["/explain-change  pr 7703"]);
     }),
   );
 });
@@ -617,14 +659,14 @@ describe("Session extension commands", () => {
       );
       (session as unknown as { handleAgentEvent(e: unknown): void }).handleAgentEvent({
         type: "available_commands",
-        commands: [{ name: "context", description: "The agent's own" }],
+        commands: [{ name: "context", description: "The agent's own", kind: "agent" }],
       });
       assert.deepEqual(
-        session.listCommands().map((c) => [c.name, c.builtin ?? false]),
+        session.listCommands().map((c) => [c.name, c.kind]),
         [
-          ["context", false],
-          ["clear", true],
-          ["recap", true],
+          ["context", "agent"],
+          ["clear", "botdepot"],
+          ["recap", "botdepot"],
         ],
       );
 
