@@ -14,6 +14,7 @@ import { packageVersion, projectUrl } from "../../shared/cli-command.ts";
 import { deleteRequest, terminateRequest } from "../components/session-actions.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
+import { Checkbox } from "../controls/checkbox.tsx";
 import { looks } from "../controls/looks.ts";
 import { MenuDivider, MenuItem } from "../controls/menu-item.tsx";
 import { Popover } from "../controls/popover.tsx";
@@ -185,6 +186,7 @@ export function SessionMenu({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const formatLabelId = useId();
   const themeLabelId = useId();
+  const stepsId = useId();
   const hasDestructive = session
     ? session.live
       ? Boolean(onTerminate)
@@ -362,13 +364,8 @@ export function SessionMenu({
                 />
               </div>
               <MenuDivider flush />
-              <label {...stylex.props(styles.checkboxRow)}>
-                <input
-                  type="checkbox"
-                  checked={includeSteps}
-                  onChange={(e) => setIncludeSteps(e.target.checked)}
-                  {...stylex.props(styles.checkbox, focus.ring)}
-                />
+              <label htmlFor={stepsId} {...stylex.props(styles.checkboxRow)}>
+                <Checkbox id={stepsId} checked={includeSteps} onChange={setIncludeSteps} />
                 <span>Include work steps</span>
               </label>
             </div>
@@ -574,10 +571,6 @@ const styles = stylex.create({
     color: theme.textBody,
     cursor: "pointer",
     userSelect: "none",
-  },
-  checkbox: {
-    margin: 0,
-    cursor: "pointer",
   },
   actions: {
     display: "flex",
