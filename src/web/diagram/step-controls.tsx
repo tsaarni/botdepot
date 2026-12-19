@@ -96,15 +96,20 @@ const styles = stylex.create({
     textAlign: "center",
     fontVariantNumeric: "tabular-nums",
   },
+  // Every step sits in one grid cell, so the list keeps the tallest step's height while stepping.
   stepList: {
+    display: { default: "grid", [when.print]: "block" },
     margin: 0,
     paddingInlineStart: { default: 0, [when.print]: space.xl },
     listStylePosition: "outside",
     listStyleType: { default: "none", [when.print]: "decimal" },
   },
   stepText: {
-    display: { default: "none", [when.print]: "list-item" },
+    display: "list-item",
+    gridRowStart: 1,
+    gridColumnStart: 1,
+    visibility: { default: "hidden", [when.print]: "visible" },
     marginTop: space.xs,
   },
-  stepActive: { display: "list-item" },
+  stepActive: { visibility: "visible" },
 });
