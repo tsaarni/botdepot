@@ -1,6 +1,6 @@
 # Timeline JSONL
 
-Each BotDepot session stores its timeline and metadata as an append-only JSON Lines file (`session.jsonl`). Readers fold the file from first line to last to reconstruct the timeline and the state needed to continue or fork the conversation.
+Each BotDepot session stores its current conversation and metadata as an append-only JSON Lines file (`session.jsonl`). Readers fold the file from first line to last to reconstruct the timeline and the state needed to continue or fork the conversation. `/clear` moves the file to `conversations/` and starts a new one; see [Earlier conversations](#earlier-conversations).
 
 The record schemas align with the [Agent Client Protocol (ACP)](https://agentclientprotocol.com/) where ACP defines a concept (messages, thoughts, tool calls, diffs, content blocks, usage, cursors, session ids). This document references ACP for those shared objects and specifies what BotDepot adds, narrows, or folds when reading a log.
 
@@ -16,7 +16,9 @@ Each session has its own directory:
 
 ```text
 <state-dir>/sessions/<session-id>/
-  session.jsonl          Append-only timeline and metadata log
+  session.jsonl          Append-only log of the current conversation and session metadata
+  conversations/<id>.jsonl  An earlier conversation's log, moved here by /clear
+  conversations/<id>.json   Its summary
   attachments/<id>       Raw bytes for prompt attachments (<uuid>.<ext>)
   artifacts/<id>.json    Artifact metadata (diagrams and submitted files)
   artifacts/<id>.data    Raw bytes for file artifacts
@@ -84,7 +86,9 @@ ACP concepts referenced by this format:
 | `rewind_point` | `itemId`, `point`, `ts` | | Attaches a fork point just before the `user_message` with `itemId`. |
 | `rewind` | `itemId`, `ts` | | Truncates the timeline at the `user_message` with `itemId`. |
 | `compact` | `ts` | | Marks that the agent compacted its conversation history into a summary. |
-| `clear` | `ts` | | Marks that `/clear` started a fresh conversation. |
+| `prompt_history` | `prompts`, `ts` | | The ↑ prompt history the archived logs held, oldest first. Written when `/clear` starts a new log. |
+| `conversation_title` | `title`, `ts` | | The agent's latest title for the current conversation, saved in its summary when `/clear` archives it. Logged even when the session keeps a name the user or a team chose. |
+| `clear` | `ts` | | Legacy, no longer written: `/clear` in a log from before conversations were archived. |
 
 ### Team chat membership
 
@@ -193,11 +197,25 @@ Because `session.jsonl` is append-only, later records update or supersede earlie
 - **Session header:** A valid file must contain a `session` record.
 - **Complete snapshots and upserts:** Timeline item records hold complete text and merged tool state (never streaming deltas). A later record with an existing `id` replaces that item in place, keeping its original position and (for `user_message`) its original `ts`.
 - **Last-write-wins metadata:** `agent`, `config`, `usage`, and `acp_session` replace earlier values. The effective title is the last `session_info.title`, else the last path segment of `cwd`.
-- **History mutations:** `rewind` removes the `user_message` matching `itemId`, every timeline item after it, their rewind points, and `usage`. `clear` removes all earlier timeline items, rewind points, and `usage`. `compact` removes all rewind points while keeping timeline items. `rewind_point` is ignored if `itemId` does not match a present `user_message`.
+- **History mutations:** `rewind` removes the `user_message` matching `itemId`, every timeline item after it, their rewind points, and `usage`. Legacy `clear` removes all earlier timeline items, rewind points, and `usage`. `compact` removes all rewind points while keeping timeline items. `rewind_point` is ignored if `itemId` does not match a present `user_message`.
 - **Turns:** a turn ends at its `turn_end`. Agent items after a `turn_end` and before the next `user_message` (or a message that wakes the agent) are work the agent did on its own, shown as a background turn. Logs written before `turn_end` existed group turns by prompts only.
 - **Fork handoff:** `fork_source` applies only until an `acp_session` record appears.
 - **Steered prompts:** Legacy `steered: true` is equivalent to `steered: "delivered"`. A `user_message` still in `steered: "pending"` at end of file is treated as `"dropped"`.
 - **Team guests:** `guest_invite` adds `guestSessionId` to the session's active guest set and `guest_uninvite` removes it.
+- **Prompt history:** `prompt_history` sets the history; later `user_message` records add to it.
+
+## Earlier conversations
+
+`/clear` archives the current conversation once the agent's new ACP session is open, before anything of the new conversation is logged:
+
+1. Write `conversations/<id>.json`, the summary: `id`, `title` (the agent's latest title for the conversation, if it gave one), `firstPrompt` (first 200 characters), `startedAt`, `endedAt`, `prompts`, `cost`, `acpSessionId` (the ACP session the conversation last ran in), `canRestore` (the agent could reopen ACP sessions), and the `attachmentIds` and `artifactIds` it uses.
+2. Write `session.jsonl.next` with the session's state as fresh records: `session` (with `copiedFrom` and the original `ts`), `agent`, `session_info`, `config`, `guest_invite` per linked guest, `prompt_history`, `acp_session`.
+3. Rename `session.jsonl` to `conversations/<id>.jsonl`.
+4. Rename `session.jsonl.next` to `session.jsonl`.
+
+A conversation holding only notices is not archived; step 3 is skipped and step 4 replaces its log. On load, a `session.jsonl.next` replaces a missing `session.jsonl` and is deleted beside an existing one, and a summary without its `.jsonl` is deleted. An archive replays like any log; its session metadata records are stale and ignored.
+
+Logs written before archiving hold `clear` records instead and are never rewritten. They replay as before; their next `/clear` archives the whole log as one earlier conversation.
 
 ## Examples
 

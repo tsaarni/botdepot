@@ -35,6 +35,7 @@ import {
   resolveLaunchEnv,
 } from "./agent-commands.ts";
 import { AgentPreferences } from "./agent-preferences.ts";
+import { loadArchivedSessions } from "./archived-sessions.ts";
 import { BrowserLogin } from "./browser-login.ts";
 import { type AppConfig, defaultConfig, loadConfig } from "./config.ts";
 import { copyTitle } from "./copy-title.ts";
@@ -59,7 +60,6 @@ import {
   attachmentMimeType,
   copyAttachment,
   deleteSessionData,
-  loadArchivedSessions,
   readArtifactData,
   readAttachment,
   replaySessionLog,

@@ -15,7 +15,7 @@ The web UI's live connection: the session list, timelines, prompts, permissions,
 | `session.info` | One session's info changed: status, title, team members. |
 | `session.data` | The subscribed session in full: timeline, artifacts, live state. |
 | `session.not_found` | The subscribed session does not exist. |
-| `session.patch` | Part of a session's live state changed: options, commands, usage, quota, queue, permission and input requests, plans. |
+| `session.patch` | Part of a session's live state changed: options, commands, usage, quota, queue, permission and input requests, plans, earlier conversations' count and size. |
 | `session.cleared` | `/clear` started a new conversation. |
 | `session.rewound` | A rewind dropped a prompt and everything after it. |
 | `session.launched`, `launch.failed` | The answer to this browser's launch or continue. |

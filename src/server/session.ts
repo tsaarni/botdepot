@@ -10,6 +10,7 @@ import type {
   AvailableCommand,
   CompiledBlock,
   ConfigOption,
+  EarlierConversations,
   ElicitationRequest,
   ElicitationResponse,
   NoticeSeverity,
@@ -57,6 +58,12 @@ import {
 import type { AgentPreferences } from "./agent-preferences.ts";
 import type { AgentTransport } from "./agent-transport.ts";
 import { type AppConfig, defaultConfig } from "./config.ts";
+import {
+  archiveConversation,
+  earlierConversations,
+  sessionStateRecords,
+  summarizeConversation,
+} from "./conversation-archive.ts";
 import type { GuestSessionRef, Guests } from "./guests.ts";
 import type { HostRpcClient, SessionFileProvider } from "./host-rpc.ts";
 import { LocalFileProvider } from "./local-file-provider.ts";
@@ -172,6 +179,8 @@ export class Session {
   private title: string;
   /** The user named the session (`--title` or a rename), so the agent's titles no longer apply. */
   private titleByUser: boolean;
+  /** The agent's title for the current conversation, for its summary; the name may differ. */
+  private conversationTitle?: string;
   private agentName?: string;
   private features?: AgentFeatures;
   private status: SessionStatus = "connecting";
@@ -243,6 +252,8 @@ export class Session {
   private readonly agentPreferences?: AgentPreferences;
   private toolCalls = new Map<string, ToolCallState>();
   private promptHistory: string[] = [];
+  /** Conversations `/clear` archived, for the bar above the timeline. */
+  private earlierConversations?: EarlierConversations;
   private dirtyToolCalls = new Set<string>();
   readonly artifacts: SessionArtifacts;
   private blockCache = new Map<string, CompiledBlock>();
@@ -317,6 +328,7 @@ export class Session {
     if (prev) {
       this.items = prev.items;
       this.promptHistory = prev.promptHistory;
+      this.earlierConversations = prev.earlierConversations;
       this.usage = prev.usage;
       this.acpSessionId = prev.acpSessionId;
       this.configValues = prev.configValues;
@@ -325,6 +337,7 @@ export class Session {
       this.copiedFrom = prev.copiedFrom;
       this.forkSource = prev.forkSource;
       this.teamContext = prev.teamContext;
+      this.conversationTitle = prev.conversationTitle;
       this.sessionHeaderWritten = true;
       if (explicitTitle) {
         // The header holds the first name; a new `--title` on continue is logged like a rename.
@@ -359,6 +372,7 @@ export class Session {
     });
     s.title = data.title;
     s.titleByUser = archived.titleByUser;
+    s.conversationTitle = archived.conversationTitle;
     s.agentName = data.agentName;
     s.features = data.features;
     s.status = data.status;
@@ -368,6 +382,7 @@ export class Session {
     s.availableCommands = data.availableCommands;
     s.usage = data.usage;
     s.promptHistory = data.promptHistory;
+    s.earlierConversations = data.earlierConversations;
     s.acpSessionId = archived.acpSessionId;
     s.configValues = archived.configValues;
     s.rewindPoints = archived.rewindPoints;
@@ -489,6 +504,7 @@ export class Session {
       elicitationRequests: this.listElicitationRequests(),
       plans: this.listPlans(),
       promptHistory: this.promptHistory,
+      ...(this.earlierConversations ? { earlierConversations: this.earlierConversations } : {}),
     };
   }
 
@@ -1343,23 +1359,33 @@ export class Session {
 
   /**
    * Run `/clear`: replace the ACP session with a new one, set the saved config values on it,
-   * then drop the timeline, plans, and usage. The log keeps the earlier records behind a `clear` record that replay honors.
+   * archive the conversation's log under `conversations/`, then drop the timeline, plans, and
+   * usage.
    */
   private async clearConversation(adapter: AgentAdapter, command: string): Promise<void> {
     const opened = await this.replaceAcpSession(
       adapter,
       () => adapter.newSession(),
       "Failed to start a new conversation",
+      async () => {
+        // Finish the old conversation's records and archive them before anything else is
+        // logged, so items logged while the config is set land in the new log and stay.
+        await this.flushActiveBlocks();
+        this.archiveCurrentConversation();
+        this.conversationTitle = undefined;
+        this.items = [];
+        this.rewindPoints.clear();
+        this.forkedAt = undefined;
+        this.toolCalls.clear();
+        this.resetConversationState();
+        this.emit({ type: "session.cleared", sessionId: this.id });
+      },
     );
     if (!opened) return;
-    this.items = [];
-    this.rewindPoints.clear();
-    this.forkedAt = undefined;
-    this.toolCalls.clear();
-    this.resetConversationState();
-    this.logRecord({ type: "clear", ts: Date.now() });
-    this.emit({ type: "session.cleared", sessionId: this.id });
-    this.emitPatch({ configOptions: this.configOptions });
+    this.emitPatch({
+      configOptions: this.configOptions,
+      ...(this.earlierConversations ? { earlierConversations: this.earlierConversations } : {}),
+    });
     this.pushNotice(
       "info",
       "Started a new conversation. The agent no longer sees earlier messages.",
@@ -1417,14 +1443,16 @@ export class Session {
 
   /**
    * Start a turn that replaces the ACP session with the one `open` resolves to, for `/clear` or a
-   * rewind, and set the saved config values on it. On failure, shows `failure` and the error as a
-   * notice, ends the turn, and resolves to false. Also resolves to false, changing nothing, when
-   * the agent has ended or ends meanwhile.
+   * rewind, and set the saved config values on it. `opened` runs once the new session is open,
+   * before its config is set; a new ACP session id is logged after it, unless it records the id. On failure, shows `failure` and the error as a notice,
+   * ends the turn, and resolves to false. Also resolves to false, changing nothing, when the agent
+   * has ended or ends meanwhile.
    */
   private async replaceAcpSession(
     adapter: AgentAdapter,
     open: () => Promise<ConfigOption[]>,
     failure: string,
+    opened?: () => Promise<void>,
   ): Promise<boolean> {
     const ended = () => this.status === "ended" || this.status === "error";
     if (ended()) return false;
@@ -1438,6 +1466,7 @@ export class Session {
         return false;
       }
       this.configOptions = options;
+      await opened?.();
       this.recordAcpSession();
     } catch (err) {
       this.openingSession = false;
@@ -1448,6 +1477,45 @@ export class Session {
     await this.applySavedConfig(adapter);
     await this.flushActiveBlocks();
     return !ended();
+  }
+
+  /**
+   * Move the log of the conversation in `items` to `conversations/` and start a new log with the
+   * session's own state and the adapter's new ACP session. Runs while `acpSessionId` still names
+   * the old conversation's ACP session, and records the new one. A log with nothing but notices
+   * is deleted instead of kept.
+   */
+  private archiveCurrentConversation(): void {
+    const summary = summarizeConversation({
+      items: this.items,
+      usage: this.usage,
+      title: this.conversationTitle,
+      acpSessionId: this.acpSessionId,
+      canRestore: Boolean(this.features?.canRestore),
+      artifacts: this.artifacts.list(),
+    });
+    if (!this.sessionHeaderWritten) return;
+    const acpSessionId = this.adapter?.acpSessionId;
+    const records = sessionStateRecords({
+      header: {
+        ...this.headerRecord(this.id, this.createdAt),
+        ...(this.copiedFrom ? { copiedFrom: this.copiedFrom } : {}),
+      },
+      agentName: this.agentName,
+      features: this.features,
+      title: this.title,
+      titleByUser: this.titleByUser,
+      configValues: this.configValues,
+      guests: this.guests?.guestIdsOf(this.id) ?? [],
+      promptHistory: this.promptHistory,
+      acpSessionId,
+    });
+    this.persist(() => {
+      archiveConversation(this.id, summary, records);
+      this.earlierConversations = earlierConversations(this.id);
+      // The new log names it already, so `recordAcpSession` does not log it again.
+      this.acpSessionId = acpSessionId;
+    });
   }
 
   /** Forget the team chat, plans, and usage of a conversation the agent no longer has. */
@@ -2031,6 +2099,10 @@ export class Session {
         return;
       }
       case "session_info": {
+        if (event.title !== this.conversationTitle) {
+          this.conversationTitle = event.title;
+          this.logRecord({ type: "conversation_title", title: event.title, ts: Date.now() });
+        }
         if (!this.titleByUser && !this.guests?.inTeam(this.id)) {
           this.title = this.guests?.uniqueTitle(this.id, event.title) ?? event.title;
           this.logRecord({ type: "session_info", title: this.title, ts: Date.now() });

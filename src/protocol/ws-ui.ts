@@ -606,6 +606,15 @@ export interface SessionLiveState {
   plans: Plan[];
   /** The prompts sent in this session, oldest first, kept across `/clear` and rewind for ↑ recall. */
   promptHistory: string[];
+  /** Conversations `/clear` archived; missing when there are none. */
+  earlierConversations?: EarlierConversations;
+}
+
+/** How many conversations `/clear` archived in a session, and the disk space they take. */
+export interface EarlierConversations {
+  count: number;
+  /** Their logs and the attachments their prompts hold, in bytes. */
+  bytes: number;
 }
 
 export interface SessionData extends SessionInfo, SessionLiveState {

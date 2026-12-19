@@ -90,7 +90,7 @@ describe("replaySessionLog group chat records", () => {
     });
   });
 
-  it("keeps linked guests across /clear and rewind", () => {
+  it("keeps linked guests across a rewind", () => {
     const raw = toJsonl([
       BASE_SESSION,
       { type: "guest_invite", guestSessionId: "c3f901a4", ts: 1100 },
@@ -102,8 +102,7 @@ describe("replaySessionLog group chat records", () => {
         from: { sessionId: "8a1bbb12", name: "Claude Code" },
         ts: 1300,
       },
-      { type: "clear", ts: 1400 },
-      { type: "user_message", id: "u2", text: "After clear", ts: 1500 },
+      { type: "user_message", id: "u2", text: "Before rewind", ts: 1500 },
       { type: "user_message", id: "u3", text: "Rewind target", ts: 1600 },
       {
         type: "agent_message",
@@ -120,7 +119,7 @@ describe("replaySessionLog group chat records", () => {
     assert.deepEqual([...replayed.guests], ["c3f901a4"]);
     assert.deepEqual(
       replayed.data.items.map((item) => item.id),
-      ["u2"],
+      ["u1", "a1", "u2"],
     );
   });
 });
@@ -129,8 +128,8 @@ describe("replaySessionLog prompt history", () => {
   it("keeps prompts across /clear and rewind, once each, without other sessions' prompts", () => {
     const raw = toJsonl([
       BASE_SESSION,
+      { type: "prompt_history", prompts: ["Archived"], ts: 1050 },
       { type: "user_message", id: "u1", text: "First", ts: 1100 },
-      { type: "clear", ts: 1200 },
       { type: "user_message", id: "u2", text: "Steered", ts: 1300 },
       { type: "user_message", id: "u2", text: "Steered", steered: "delivered", ts: 1310 },
       {
@@ -147,7 +146,7 @@ describe("replaySessionLog prompt history", () => {
     ]);
     const replayed = replaySessionLog(raw);
     assert.ok(replayed);
-    assert.deepEqual(replayed.data.promptHistory, ["First", "Steered", "Rewound"]);
+    assert.deepEqual(replayed.data.promptHistory, ["Archived", "First", "Steered", "Rewound"]);
   });
 });
 

@@ -1,4 +1,4 @@
-/** Discovery file (`server.json`) and per-session directory persistence (`sessions/<id>/session.jsonl`, `artifacts/`, `attachments/`). */
+/** Discovery file (`server.json`) and per-session directory persistence (`sessions/<id>/session.jsonl`, `artifacts/`, `attachments/`); `conversation-archive.ts` handles `conversations/`. */
 import {
   appendFileSync,
   existsSync,
@@ -49,7 +49,18 @@ export type SessionLogRecord =
   | { type: "session_info"; title: string; byUser?: true; ts: number }
   | { type: "usage"; usage: UsageInfo; ts: number }
   | TimelineLogRecord
-  /** `/clear`: replay drops every earlier timeline item and the usage. */
+  /** The ↑ history a log archived by `/clear` held, written first in the new log. */
+  | { type: "prompt_history"; prompts: string[]; ts: number }
+  /**
+   * The agent's title for the current conversation, kept for its summary when `/clear` archives
+   * it. Logged even when the session's name stays, because the user or a team named it.
+   */
+  | { type: "conversation_title"; title: string; ts: number }
+  /**
+   * Legacy: logs written before `/clear` archived conversations hold this record where `/clear`
+   * ran. It is no longer written. Replay drops the timeline items and usage before it. Remove it,
+   * its replay case, and its docs when such logs are no longer supported.
+   */
   | { type: "clear"; ts: number }
   /** The agent can fork just before the prompt `itemId`; `point` is the adapter's, opaque here. */
   | { type: "rewind_point"; itemId: string; point: RewindPoint; ts: number }
@@ -89,6 +100,8 @@ export interface ArchivedSession {
   configValues: Record<string, string>;
   /** The user named the session, so the agent's titles no longer replace the name. */
   titleByUser: boolean;
+  /** The agent's title for the current conversation. */
+  conversationTitle?: string;
   copiedFrom?: { sessionId: string; title: string };
   /** Set until the copy's first agent has started. */
   forkSource?: ForkSource;
@@ -248,6 +261,11 @@ function attachmentsDir(sessionId: string): string {
   return path.join(sessionDir(sessionId), "attachments");
 }
 
+/** Where the attachment `id` is stored; `id` must be a validated attachment filename. */
+export function attachmentPath(sessionId: string, id: string): string {
+  return path.join(attachmentsDir(sessionId), id);
+}
+
 /** Persist raw bytes for an attachment under `sessions/<sessionId>/attachments/<id>`. */
 export function writeAttachment(sessionId: string, id: string, data: Uint8Array): void {
   if (!ATTACHMENT_ID_RE.test(id)) throw new Error(`Invalid attachment id: ${id}`);
@@ -304,7 +322,14 @@ function activityTime(rec: SessionLogRecord): number | undefined {
   }
 }
 
-export function replaySessionLog(raw: string): ArchivedSession | null {
+/**
+ * Rebuild a session from its log. `artifacts: false` skips reading the session's artifacts, for
+ * callers that need only the timeline. `null` when the log has no `session` header.
+ */
+export function replaySessionLog(
+  raw: string,
+  opts: { artifacts?: boolean } = {},
+): ArchivedSession | null {
   let agentName: string | undefined;
   let features: AgentFeatures | undefined;
   let acpSessionId: string | undefined;
@@ -314,11 +339,13 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
   let header: Extract<SessionLogRecord, { type: "session" }> | null = null;
   let title: string | undefined;
   let titleByUser = false;
+  let conversationTitle: string | undefined;
   let forkSource: ForkSource | undefined;
   let usage: UsageInfo | undefined;
   let updatedAt = 0;
   const itemsById = new Map<string, TimelineItem>();
-  // Prompts before a `clear` or `rewind` stay in the history; a prompt's later records update it.
+  // A prompt stays in the history even when a `rewind` or legacy `clear` drops it from the
+  // timeline; later records of the same prompt do not add it again.
   const promptIds = new Set<string>();
   let promptHistory: string[] = [];
 
@@ -376,10 +403,18 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
         itemsById.set(rec.id, { kind: type, ...fields, timestamp: ts } as TimelineItem);
         break;
       }
+      case "prompt_history":
+        promptHistory = rec.prompts;
+        break;
+      case "conversation_title":
+        conversationTitle = rec.title;
+        break;
+      // Legacy: see the `clear` record type.
       case "clear":
         itemsById.clear();
         rewindPoints.clear();
         usage = undefined;
+        conversationTitle = undefined;
         break;
       case "compact":
         for (const id of rewindPoints.keys()) {
@@ -453,7 +488,7 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
     createdAt: header.ts,
     updatedAt: updatedAt || header.ts,
     items: [...itemsById.values()],
-    artifacts: loadSessionArtifacts(header.id),
+    artifacts: opts.artifacts === false ? [] : loadSessionArtifacts(header.id),
     configOptions: [],
     configDefaults: {},
     availableCommands: [],
@@ -470,28 +505,10 @@ export function replaySessionLog(raw: string): ArchivedSession | null {
     acpSessionId,
     configValues,
     titleByUser,
+    ...(conversationTitle ? { conversationTitle } : {}),
     copiedFrom: header.copiedFrom,
     forkSource,
     rewindPoints,
     guests,
   };
-}
-
-export function loadArchivedSessions(limit = 50): ArchivedSession[] {
-  const root = sessionsDir();
-  if (!existsSync(root)) return [];
-  const sessions: ArchivedSession[] = [];
-  for (const entry of readdirSync(root, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
-    const file = path.join(root, entry.name, "session.jsonl");
-    if (!existsSync(file)) continue;
-    try {
-      const data = replaySessionLog(readFileSync(file, "utf8"));
-      if (data) sessions.push(data);
-    } catch {
-      // Skip unreadable session logs.
-    }
-  }
-  sessions.sort((a, b) => b.data.updatedAt - a.data.updatedAt);
-  return sessions.slice(0, limit);
 }

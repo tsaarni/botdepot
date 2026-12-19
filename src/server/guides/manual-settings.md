@@ -34,6 +34,7 @@ The live section of the `manual` guide shows the directories this server uses. F
 | Path | Contents |
 |---|---|
 | `sessions/<id>/session.jsonl` | Session transcript, which restores the session after a restart. |
+| `sessions/<id>/conversations/` | Earlier conversations `/clear` set aside, one log and summary each. |
 | `sessions/<id>/artifacts/` | Submitted diagrams and files. |
 | `sessions/<id>/attachments/` | Files attached to prompts. |
 | `agent-preferences.json` | Per-agent defaults pinned in the session pickers. |

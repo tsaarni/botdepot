@@ -10,7 +10,9 @@ import type {
   SteerOutcome,
 } from "../../../src/server/agent-adapter.ts";
 import { AgentPreferences } from "../../../src/server/agent-preferences.ts";
+import { loadArchivedSessions } from "../../../src/server/archived-sessions.ts";
 import { appConfigSchema } from "../../../src/server/config.ts";
+import { listConversations } from "../../../src/server/conversation-archive.ts";
 import { Session } from "../../../src/server/session.ts";
 import {
   appendSessionLog,
@@ -390,7 +392,7 @@ describe("Session /clear", () => {
   );
 
   it(
-    "starts a new ACP session, hides the timeline, and replays without earlier items",
+    "starts a new ACP session, archives the conversation, and replays without earlier items",
     withStateDir(async () => {
       const emitted: ServerToUiMessage[] = [];
       const session = new Session({
@@ -413,6 +415,13 @@ describe("Session /clear", () => {
       await (session as unknown as { handleTurnState(s: "idle"): Promise<void> }).handleTurnState(
         "idle",
       );
+      // The agent's title goes in the summary, even when the user named the session.
+      session.rename("My name");
+      agentSide(session).handleAgentEvent({ type: "session_info", title: "Fix login" });
+      assert.equal(
+        replaySessionLog(readFileSync(sessionLogPath("c1"), "utf8"))?.conversationTitle,
+        "Fix login",
+      );
 
       await session.sendPrompt("/clear");
       assert.equal(calls.newSessions, 1);
@@ -428,6 +437,33 @@ describe("Session /clear", () => {
       assert.deepEqual(
         replayed?.data.items.map((i) => i.kind),
         ["notice"],
+      );
+      assert.deepEqual(replayed?.data.promptHistory, ["first question"]);
+      assert.equal(replayed?.acpSessionId, "agent-1");
+      assert.equal(replayed?.conversationTitle, undefined);
+
+      // The archive holds the old conversation, and its summary the ACP session it ran in.
+      const [summary] = listConversations("c1");
+      assert.equal(summary?.title, "Fix login");
+      assert.equal(summary?.firstPrompt, "first question");
+      assert.equal(summary?.acpSessionId, "agent-1");
+      assert.equal(session.data().earlierConversations?.count, 1);
+      const archive = readFileSync(
+        path.join(sessionDir("c1"), "conversations", `${summary?.id}.jsonl`),
+        "utf8",
+      );
+      assert.deepEqual(
+        replaySessionLog(archive)?.data.items.map((i) => i.kind),
+        ["user_message"],
+      );
+      assert.equal(readFileSync(sessionLogPath("c1"), "utf8").match(/"acp_session"/g)?.length, 1);
+
+      // A conversation with only notices is dropped, not archived.
+      await session.sendPrompt("/clear");
+      assert.equal(session.data().earlierConversations?.count, 1);
+      assert.equal(
+        replaySessionLog(readFileSync(sessionLogPath("c1"), "utf8"))?.data.items.length,
+        1,
       );
     }),
   );
@@ -1049,22 +1085,46 @@ describe("Session agent preferences", () => {
   );
 });
 
-describe("replaySessionLog continue records", () => {
-  it("keeps the latest ACP session id and config values across /clear", () => {
-    const lines = [
-      { type: "session", id: "r1", cwd: "/tmp", command: "agy", args: [], ts: 1 },
-      { type: "acp_session", acpSessionId: "a1", ts: 2 },
-      { type: "config", values: { model: "fast" }, ts: 3 },
-      { type: "user_message", id: "u1", text: "hi", ts: 4 },
-      { type: "clear", ts: 5 },
-      { type: "acp_session", acpSessionId: "a2", ts: 6 },
-      { type: "config", values: { model: "pro" }, ts: 7 },
-    ].map((r) => JSON.stringify(r));
-    const archived = replaySessionLog(`${lines.join("\n")}\n`);
-    assert.equal(archived?.acpSessionId, "a2");
-    assert.deepEqual(archived?.configValues, { model: "pro" });
-    assert.deepEqual(archived?.data.items, []);
-  });
+describe("loadArchivedSessions", () => {
+  it(
+    "opens a log from before archiving as before, without rewriting it",
+    withStateDir(async () => {
+      const lines = [
+        { type: "session", id: "r1", cwd: "/tmp", command: "agy", args: [], ts: 1 },
+        { type: "acp_session", acpSessionId: "a1", ts: 2 },
+        { type: "user_message", id: "u1", text: "hi", ts: 3 },
+        { type: "acp_session", acpSessionId: "a2", ts: 4 },
+        { type: "config", values: { model: "pro" }, ts: 5 },
+        { type: "clear", ts: 6 },
+        { type: "user_message", id: "u2", text: "again", ts: 7 },
+      ].map((r) => JSON.stringify(r));
+      const raw = `${lines.join("\n")}\n`;
+      mkdirSync(sessionDir("r1"), { recursive: true });
+      writeFileSync(sessionLogPath("r1"), raw);
+
+      const [archived] = loadArchivedSessions();
+      assert.equal(archived?.acpSessionId, "a2");
+      assert.deepEqual(archived?.configValues, { model: "pro" });
+      assert.deepEqual(
+        archived?.data.items.map((i) => i.id),
+        ["u2"],
+      );
+      assert.deepEqual(archived?.data.promptHistory, ["hi", "again"]);
+      assert.equal(archived?.data.earlierConversations, undefined);
+      assert.equal(readFileSync(sessionLogPath("r1"), "utf8"), raw);
+    }),
+  );
+
+  it(
+    "finishes an archive a crash interrupted before the new log took its place",
+    withStateDir(async () => {
+      const header = { type: "session", id: "r2", cwd: "/tmp", command: "agy", args: [], ts: 1 };
+      mkdirSync(sessionDir("r2"), { recursive: true });
+      writeFileSync(`${sessionLogPath("r2")}.next`, `${JSON.stringify(header)}\n`);
+      assert.equal(loadArchivedSessions()[0]?.data.id, "r2");
+      assert.ok(existsSync(sessionLogPath("r2")));
+    }),
+  );
 });
 
 describe("Session steering", () => {
