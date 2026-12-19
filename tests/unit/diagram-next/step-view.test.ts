@@ -17,3 +17,24 @@ test("an edge is absent while one of its ends is", () => {
   assert.equal(elementState("a->b", view(0)), "absent");
   assert.equal(elementState("a", view(0)), "focus");
 });
+
+test("build shows what earlier steps focused plainly and hides what later steps focus", () => {
+  const build = (active: number): StepView => ({
+    steps: [
+      { elements: new Set(["a"]), whole: false },
+      { elements: new Set(["b"]), whole: false },
+    ],
+    active,
+    build: true,
+    stepOnly: new Set(),
+    ends: new Map([["a->b", ["a", "b"]]]),
+  });
+  assert.deepEqual(
+    ["a", "b", "a->b", "c"].map((id) => elementState(id, build(0))),
+    ["focus", "hidden", "hidden", undefined],
+  );
+  assert.deepEqual(
+    ["a", "b", "a->b", "c"].map((id) => elementState(id, build(1))),
+    [undefined, "focus", undefined, undefined],
+  );
+});

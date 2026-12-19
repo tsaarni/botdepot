@@ -26,8 +26,9 @@ export interface StepView {
 }
 
 /**
- * Focused elements are drawn heavier, the others fade, and with `build` the elements that a later
- * step focuses first are hidden, with the edges that follow them. Step-only ones are absent, and
+ * Focused elements are drawn heavier and the others fade. With `build` the figure grows instead:
+ * what a later step focuses first is hidden, with the edges that follow it, and the rest shows
+ * plain. Step-only elements are absent, and
  * so is an edge while one of its ends is.
  */
 export function elementState(element: string, view: StepView): ElementState {
@@ -46,10 +47,8 @@ function ownState(element: string, view: StepView): ElementState {
     return stepOnly.has(element) ? "absent" : undefined;
   if (current.elements.has(element)) return "focus";
   if (stepOnly.has(element)) return "absent";
-  const later = (id: string) => {
-    const first = steps.findIndex((step) => step.elements.has(id));
-    return first > active;
-  };
-  if (build && (later(element) || ends.get(element)?.some(later))) return "hidden";
-  return "dim";
+  if (!build) return "dim";
+  const later = (id: string) => steps.findIndex((step) => step.elements.has(id)) > active;
+  if (later(element) || ends.get(element)?.some(later)) return "hidden";
+  return undefined;
 }

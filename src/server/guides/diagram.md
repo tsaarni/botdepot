@@ -202,7 +202,7 @@ Use steps when the text would say "first … then … finally". Skip them for fo
 - Focusing a group focuses all it holds.
 - No `focus`: the whole figure.
 - `stepOnly` elements (callouts, a note that changes between steps) show only in their steps. Never mark the main shapes stepOnly: outside the steps the figure would be empty. Use `build` to reveal them.
-- `build` on `<Diagram>` hides each element until a step focuses it, and an edge while an end is hidden; a step without `focus` reveals nothing.
+- `build` on `<Diagram>` grows the figure: each element is hidden until a step focuses it and stays visible after, and an edge is hidden while an end is; a step without `focus` reveals nothing.
 - `caption` on `<Diagram>` overrides the submitted one.
 
 Start with the whole cast, revisit an element when the story returns to it, and say what the drawing cannot: the reason or the consequence.
