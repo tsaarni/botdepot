@@ -201,7 +201,7 @@ Use steps when the text would say "first … then … finally". Skip them for fo
 - `focus`: ids separated by spaces, as plain text, never `focus={…}`. Focusing both ends of an edge focuses the edge; name the edge when only it is meant, and for `stepOnly` edges.
 - Focusing a group focuses all it holds.
 - No `focus`: the whole figure.
-- `stepOnly` elements (callouts, a note that changes between steps) show only in their steps.
+- `stepOnly` elements (callouts, a note that changes between steps) show only in their steps. Never mark the main shapes stepOnly: outside the steps the figure would be empty. Use `build` to reveal them.
 - `build` on `<Diagram>` hides each element until a step focuses it, and an edge while an end is hidden; a step without `focus` reveals nothing.
 - `caption` on `<Diagram>` overrides the submitted one.
 

@@ -356,3 +356,17 @@ test("an edge along an enclosure's outline is reported with a grid fix that clea
   doc.nodes.server.group[2] = ". plain plain";
   assert.ok(!codes(doc).includes("edge-hugs-frame"));
 });
+
+test("a figure whose every shape is stepOnly is rejected, since it is empty outside its steps", () => {
+  const doc = (stepOnly: boolean) => ({
+    nodes: { a: { box: "A", stepOnly: true }, b: { box: "B", stepOnly } },
+    grid: ["a b"],
+  });
+  const all = compile(doc(true));
+  assert.equal(all.ok, false);
+  assert.deepEqual(
+    all.diagnostics.map((d) => d.code),
+    ["all-step-only"],
+  );
+  assert.ok(!codes(doc(false)).includes("all-step-only"));
+});

@@ -27,9 +27,17 @@ export interface StepView {
 
 /**
  * Focused elements are drawn heavier, the others fade, and with `build` the elements that a later
- * step focuses first are hidden, with the edges that follow them. Step-only ones are absent.
+ * step focuses first are hidden, with the edges that follow them. Step-only ones are absent, and
+ * so is an edge while one of its ends is.
  */
 export function elementState(element: string, view: StepView): ElementState {
+  const endIds = view.ends.get(element);
+  if (endIds?.some((end) => ownState(end, view) === "absent")) return "absent";
+  return ownState(element, view);
+}
+
+/** How `element` looks by its own focus and step-only flag, before its ends count. */
+function ownState(element: string, view: StepView): ElementState {
   const { steps, active, build, stepOnly, ends, preview } = view;
   if (preview)
     return preview.includes(element) ? "focus" : stepOnly.has(element) ? "absent" : "dim";

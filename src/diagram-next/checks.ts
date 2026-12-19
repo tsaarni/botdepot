@@ -20,7 +20,7 @@ const isEnd = (s: Shape, end: string | undefined) =>
 const maxTries = 40;
 
 /**
- * Adds layout warnings to `ctx`: a figure too wide to read, edges through shapes or along an
+ * Adds layout warnings to `ctx`, and an error for a figure empty outside its steps: a figure too wide to read, edges through shapes or along an
  * enclosure's outline, crowded or overlapping labels, links that are not drawn as links, unknown `set` ids, and crossings that a grid swap removes. `relayout`
  * lays out a changed document for trying swaps; it returns undefined when the swap breaks it.
  * Without `relayout`, no swaps are tried and crossings are not reported.
@@ -36,6 +36,12 @@ export function checkScene(
     ctx.warn(
       "too-wide",
       `The figure is ${Math.round(area.w)} units wide, over ${readingWidth}. Move cells from the widest grid row to a new row, or narrow gaps.`,
+    );
+  const shapes = scene.shapes.filter((s) => s.id && !s.parent);
+  if (shapes.length && shapes.every((s) => s.stepOnly))
+    ctx.error(
+      "all-step-only",
+      "Every shape is stepOnly, so the figure is empty outside its steps. Use stepOnly only for callouts or notes that belong to one step; to reveal shapes step by step, use build on <Diagram>.",
     );
   const solid = scene.shapes.filter(blocksEdges);
   for (const w of scene.wires) {
