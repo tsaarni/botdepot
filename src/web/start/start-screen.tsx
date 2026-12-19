@@ -14,10 +14,9 @@ import { Button } from "../controls/button.tsx";
 import { looks } from "../controls/looks.ts";
 import { Tabs } from "../controls/tabs.tsx";
 import { useConfirm } from "../controls/use-confirm.tsx";
-import { focusStep } from "../list-keys.ts";
-import { hasOpenOverlay } from "../open-overlay.ts";
-import { isSessionUnread, type SeenMap } from "../seen-sessions.ts";
-import { useStoredValue } from "../stored-value.ts";
+import { focusStep, hasOpenOverlay } from "../keys.ts";
+import { isSessionUnread, type SeenMap } from "../state/seen-sessions.ts";
+import { useStoredValue } from "../state/stored-value.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {

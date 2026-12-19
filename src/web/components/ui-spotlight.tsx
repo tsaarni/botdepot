@@ -11,8 +11,8 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { UI_SPOTS, type UiSpotId } from "../shared/ui-spots.ts";
-import { styled } from "./style/styled.ts";
+import { UI_SPOTS, type UiSpotId } from "../../shared/ui-spots.ts";
+import { styled } from "../style/styled.ts";
 import {
   duration,
   fontSize,
@@ -24,7 +24,7 @@ import {
   stroke,
   theme,
   when,
-} from "./style/theme.stylex.ts";
+} from "../style/theme.stylex.ts";
 
 export interface UiSpotlightContextValue {
   /** Outline a UI spot while its link is hovered or focused (never opens collapsed chrome). */

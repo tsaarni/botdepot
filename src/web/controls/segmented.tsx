@@ -3,7 +3,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { type KeyboardEvent, useRef } from "react";
 import type { ConfigOptionChoice } from "../../protocol/ws-ui.ts";
-import { stepIndex } from "../list-keys.ts";
+import { stepIndex } from "../keys.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {

@@ -11,8 +11,8 @@ import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { looks } from "../controls/looks.ts";
 import { Popover } from "../controls/popover.tsx";
-import { costLabel } from "../cost-label.ts";
-import { IS_APPLE, modShortcut } from "../mod-key.ts";
+import { costLabel } from "../format.ts";
+import { IS_APPLE, modShortcut } from "../keys.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {

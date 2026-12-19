@@ -15,11 +15,11 @@ import {
 } from "../completion/path-completion.ts";
 import { useCompletionMenu } from "../completion/use-completion-menu.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
-import { handleLineEditingKey } from "../line-editor.ts";
+import { handleLineEditingKey } from "../editing/line-editor.ts";
+import { replaceText } from "../editing/text-field-edit.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import { fontSize, radius, sizes, space, theme } from "../style/theme.stylex.ts";
-import { replaceText } from "../text-field-edit.ts";
 import { matchRecentDirs, type RecentDir } from "./recent-dirs.ts";
 import { useDirNames } from "./use-dir-names.ts";
 

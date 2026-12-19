@@ -4,9 +4,9 @@
  * colors before the server's `server.info` arrives.
  */
 import * as stylex from "@stylexjs/stylex";
-import type { ColorScheme } from "../protocol/ws-ui.ts";
+import type { ColorScheme } from "../../protocol/ws-ui.ts";
+import { lightTheme } from "../style/theme.stylex.ts";
 import { browserPreferences, createStoredValue } from "./stored-value.ts";
-import { lightTheme } from "./style/theme.stylex.ts";
 
 /** The last scheme the server sent, for the first paint of the next page load. */
 const cachedScheme = createStoredValue<ColorScheme>(

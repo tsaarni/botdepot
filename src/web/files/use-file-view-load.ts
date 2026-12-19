@@ -1,9 +1,9 @@
 /** Loading the file the file drawer shows, and loading it again after the agent changes it. */
 import { useCallback, useEffect, useState } from "react";
 import type { FileViewResponse } from "../../protocol/rest-api.ts";
-import { fileChanges } from "../file-changes.ts";
-import { fetchArtifactView, fetchSessionFile } from "../file-fetch.ts";
-import { type FileTarget, fileKey } from "../file-links.ts";
+import { fileChanges } from "./file-changes.ts";
+import { fetchArtifactView, fetchSessionFile } from "./file-fetch.ts";
+import { type FileTarget, fileKey } from "./file-links.ts";
 
 /**
  * The view of `target` in `sessionId`: a host file on disk, at a revision, or as a diff, or a file

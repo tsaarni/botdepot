@@ -1,8 +1,8 @@
 /** Unit tests for values kept in browser storage. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createStoredValue, type KeyValueStorage } from "../../../src/web/stored-value.ts";
-import { memoryStorage } from "./memory-storage.ts";
+import { createStoredValue, type KeyValueStorage } from "../../../../src/web/state/stored-value.ts";
+import { memoryStorage } from "../memory-storage.ts";
 
 const parseCount = (raw: unknown) => (typeof raw === "number" ? raw : 0);
 

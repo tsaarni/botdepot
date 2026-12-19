@@ -6,9 +6,9 @@ import type { LaunchAgent } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { InlineError } from "../controls/inline-error.tsx";
+import { usePendingTask } from "../controls/use-pending-task.ts";
 import { styled } from "../style/styled.ts";
 import { fontSize, fontWeight, space, theme } from "../style/theme.stylex.ts";
-import { usePendingTask } from "../use-pending-task.ts";
 import { DirectoryInput } from "./directory-input.tsx";
 import type { RecentDir } from "./recent-dirs.ts";
 

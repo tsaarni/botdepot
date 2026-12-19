@@ -3,8 +3,8 @@
 import * as stylex from "@stylexjs/stylex";
 import { memo, useEffect, useState } from "react";
 import type { HighlightedDiffResponse } from "../../protocol/rest-api.ts";
-import { fetchSessionDiff } from "../file-fetch.ts";
-import { useFileViewer } from "../file-viewer-context.tsx";
+import { fetchSessionDiff } from "../files/file-fetch.ts";
+import { useFileViewer } from "../files/file-viewer-context.tsx";
 import {
   fontSize,
   fontWeight,

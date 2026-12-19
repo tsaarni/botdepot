@@ -5,7 +5,7 @@ import { type KeyboardEvent, useLayoutEffect, useRef } from "react";
 import type { LaunchAgent } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { PickerPopover, usePicker } from "../controls/picker-popover.tsx";
-import { focusStep } from "../list-keys.ts";
+import { focusStep } from "../keys.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import { duration, fontSize, radius, sizes, space, theme } from "../style/theme.stylex.ts";

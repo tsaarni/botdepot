@@ -35,8 +35,8 @@ Each directory targets one runtime. Keep imports, type-only ones included, withi
 | `server/` | node | `protocol`, `shared`, `document`, `figure`, `diagram`, `diagram-next` |
 | `web/` | browser | `protocol`, the pure `shared/` files, `document`, `figure`, `diagram`, `diagram-next` |
 
-- Name each file after the one thing it defines, lowercase with dashes. No bucket files or barrels.
-- `src/web/` is split by feature (`composer/`, `timeline/`, `dock/`, `sessions/`, `start/`, `settings/`, `files/`). A feature folder holds code that only it and `app.tsx` use; features never import each other. Code two features share goes in `src/web/` itself, `components/` (UI), `prose/` (Markdown rendering), or `completion/`. Folders are one level deep.
+- One concept per file, named after it, lowercase with dashes. Small related functions share one module (`format.ts`, `keys.ts`) instead of a file each. No `utils`, catch-all files, or barrels.
+- `src/web/` is split by feature: `composer/`, `timeline/`, `dock/`, `sessions/`, `start/`, `settings/`. A feature folder holds code that only it and `app/` use; features never import each other. Only `app/`, the shell, imports features. Shared code goes in `state/` (stores and saved preferences), `files/` (file links and the file viewer), `editing/` (text field editing), `components/` (UI), `controls/` (UI kit and its hooks), `prose/` (Markdown rendering), `completion/`, or a cross-app module at the `src/web/` root. Folders are one level deep.
 
 ## Web UI
 

@@ -8,9 +8,9 @@ import type { ConnectInfo, LaunchAgent } from "../../protocol/ws-ui.ts";
 import { CommandLine } from "../components/command-line.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Tabs } from "../controls/tabs.tsx";
+import { attachCommand } from "../shell-commands.ts";
 import { styled } from "../style/styled.ts";
 import { fontSize, lineHeight, space, theme } from "../style/theme.stylex.ts";
-import { attachCommand } from "./attach-command.ts";
 
 type Mode = "discover" | "connect";
 

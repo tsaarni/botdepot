@@ -18,8 +18,7 @@ import { Keycap } from "../controls/keycap.tsx";
 import { looks } from "../controls/looks.ts";
 import { Segmented } from "../controls/segmented.tsx";
 import { Toggle } from "../controls/toggle.tsx";
-import { wrapStep } from "../list-keys.ts";
-import { modShortcut } from "../mod-key.ts";
+import { modShortcut, wrapStep } from "../keys.ts";
 import { focus } from "../style/focus.ts";
 import {
   duration,

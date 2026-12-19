@@ -6,7 +6,7 @@ import {
   type KeyChord,
   type LineCommand,
   lineCommand,
-} from "../../../src/web/line-editing.ts";
+} from "../../../../src/web/editing/line-editing.ts";
 
 function chord(key: string, mods: Partial<KeyChord> = {}): KeyChord {
   return {

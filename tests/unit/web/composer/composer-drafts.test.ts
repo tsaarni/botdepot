@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { PromptAttachment, PromptReference } from "../../../../src/protocol/ws-ui.ts";
 import { createComposerDraftStore } from "../../../../src/web/composer/composer-drafts.ts";
-import type { KeyValueStorage } from "../../../../src/web/stored-value.ts";
+import type { KeyValueStorage } from "../../../../src/web/state/stored-value.ts";
 import { memoryStorage } from "../memory-storage.ts";
 
 const sampleAttachment: PromptAttachment = {

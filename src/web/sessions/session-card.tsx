@@ -10,8 +10,7 @@ import { PresenceDot } from "../components/presence-dot.tsx";
 import { formatStatus } from "../components/status-label.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { looks } from "../controls/looks.ts";
-import { costAmount } from "../cost-label.ts";
-import { formatStart } from "../start-time.ts";
+import { costAmount, formatStart, formatTokens } from "../format.ts";
 import { styled } from "../style/styled.ts";
 import {
   fontSize,
@@ -23,7 +22,6 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
-import { formatTokens } from "./format-tokens.ts";
 
 /** Space kept between the card and the window edges. */
 const EDGE = 8;

@@ -3,9 +3,9 @@
 import * as stylex from "@stylexjs/stylex";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
+import { useCopy } from "../controls/use-copy.ts";
 import { styled } from "../style/styled.ts";
 import { fontSize, radius, sizes, space, theme } from "../style/theme.stylex.ts";
-import { useCopy } from "../use-copy.ts";
 
 export function CommandLine({ command }: { command: string }) {
   const [copied, copy] = useCopy();

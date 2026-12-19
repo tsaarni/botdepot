@@ -14,7 +14,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { focusStep } from "../list-keys.ts";
+import { focusStep } from "../keys.ts";
 import { styled } from "../style/styled.ts";
 import { space, theme } from "../style/theme.stylex.ts";
 import { looks } from "./looks.ts";

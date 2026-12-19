@@ -17,7 +17,7 @@ import {
   useState,
 } from "react";
 import type { HighlightedLine, HighlightToken } from "../../protocol/rest-api.ts";
-import { type CodeRange, type FileMark, sameCodeRange } from "../file-links.ts";
+import { type CodeRange, type FileMark, sameCodeRange } from "../files/file-links.ts";
 import { fontSize, lineHeight, space, theme } from "../style/theme.stylex.ts";
 import { paintCodeHighlights } from "./code-highlights.ts";
 import { markColorVars } from "./mark-kinds.ts";

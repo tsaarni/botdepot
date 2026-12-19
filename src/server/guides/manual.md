@@ -98,7 +98,7 @@ The [Dock](#ui:dock) lies over the timeline's bottom as a compact one-line bar (
 
 ## File Viewer
 
-The side-by-side [File viewer](#ui:file-viewer) opens from a file link (such as `[app.tsx](src/web/app.tsx#L10-L20)`), an excerpt's open button, or a submitted file other than an image, media, PDF, or HTML page.
+The side-by-side [File viewer](#ui:file-viewer) opens from a file link (such as `[app.tsx](src/web/app/app.tsx#L10-L20)`), an excerpt's open button, or a submitted file other than an image, media, PDF, or HTML page.
 
 - It shows highlighted files, or inline diffs from tool edits. A line link scrolls to and highlights its lines (a range covering the whole file marks nothing); a character link (`#L42C17-L42C25`) highlights those characters. Hovering a link tints its place when its file is open.
 - **Files at a git commit**: a link with `?rev=` (such as `listener.go?rev=f7b263a#L773`), marked with a commit icon (`<Icon name="git-commit-horizontal" />`) in the reply, shows the file as it is at that commit, branch, or tag, read from the repository that holds the file, so the commit must be fetched there but need not be checked out. The header shows a commit badge with the branch pointing at that commit, if any, and the short commit; hover it for the full one. Relative links in such a file stay at the same commit. It never reloads, and lines quoted from it tell the agent the revision (the chip reads `listener.go@f7b263a:773`).

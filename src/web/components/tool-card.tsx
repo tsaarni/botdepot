@@ -7,7 +7,7 @@ import { formatDuration, toolDisplayTitle, toolSubject } from "../../shared/turn
 import { AppIcon, type AppIconName } from "../controls/app-icon.tsx";
 import { Disclosure } from "../controls/disclosure.tsx";
 import { looks } from "../controls/looks.ts";
-import { useFileViewer } from "../file-viewer-context.tsx";
+import { useFileViewer } from "../files/file-viewer-context.tsx";
 import { Breakout } from "../prose/breakout.tsx";
 import { focus } from "../style/focus.ts";
 import {

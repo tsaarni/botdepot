@@ -2,7 +2,7 @@
  * How a browser starts agents: the server launches them, or the user runs a command in a terminal.
  * The start screen and the continue panel share the choice, which a browser keeps.
  */
-import { browserPreferences, createStoredValue } from "../stored-value.ts";
+import { browserPreferences, createStoredValue } from "../state/stored-value.ts";
 
 export type StartMethod = "server" | "terminal";
 

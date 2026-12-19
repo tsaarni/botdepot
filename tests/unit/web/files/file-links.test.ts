@@ -5,7 +5,7 @@ import {
   parseFileLinkHref,
   parseLineRange,
   resolveLinkFromFile,
-} from "../../../src/web/file-links.ts";
+} from "../../../../src/web/files/file-links.ts";
 
 describe("parseFileLinkHref", () => {
   it("parses GitHub character ranges and drops columns given on one end only", () => {

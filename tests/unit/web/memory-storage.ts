@@ -1,5 +1,5 @@
 /** An in-memory `KeyValueStorage` for tests, with its `data` exposed. */
-import type { KeyValueStorage } from "../../../src/web/stored-value.ts";
+import type { KeyValueStorage } from "../../../src/web/state/stored-value.ts";
 
 export function memoryStorage(initial: Record<string, string> = {}): KeyValueStorage & {
   data: Map<string, string>;

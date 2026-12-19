@@ -6,8 +6,8 @@ import type { FileViewResponse, HighlightedLine } from "../../protocol/rest-api.
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { looks } from "../controls/looks.ts";
-import type { FileTarget } from "../file-links.ts";
-import { formatBytes } from "../format-bytes.ts";
+import type { FileTarget } from "../files/file-links.ts";
+import { formatBytes } from "../format.ts";
 import { Markdown } from "../prose/markdown-renderer.tsx";
 import { focus } from "../style/focus.ts";
 import { fontSize, lineHeight, radius, sizes, space, theme } from "../style/theme.stylex.ts";

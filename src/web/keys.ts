@@ -1,4 +1,26 @@
-/** Arrow, Home, and End movement through a list of items, as menus, listboxes, and tabs use it. */
+/**
+ * Keyboard helpers: the platform's command modifier, list movement keys, and whether a key belongs
+ * to a text field or an open overlay instead of the page.
+ */
+
+export const IS_APPLE =
+  typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.platform);
+
+/** The modifier's key label, `⌘` or `Ctrl`. */
+export const MOD_LABEL = IS_APPLE ? "⌘" : "Ctrl";
+
+/**
+ * A shortcut of the command modifier, with Shift when `shift`, and `key`, as the platform writes
+ * it: `⌘⇧E` on Apple devices, `Ctrl+Shift+E` elsewhere.
+ */
+export function modShortcut(key: string, { shift = false }: { shift?: boolean } = {}): string {
+  return IS_APPLE ? `⌘${shift ? "⇧" : ""}${key}` : `Ctrl+${shift ? "Shift+" : ""}${key}`;
+}
+
+/** Whether the command modifier is held without the other one of ⌘ and Ctrl. */
+export function isModKey(e: { metaKey: boolean; ctrlKey: boolean }, apple = IS_APPLE): boolean {
+  return apple ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+}
 
 /**
  * The index `key` moves to from `current` among `count` items, wrapping at the ends; from no item
@@ -51,4 +73,22 @@ export function focusStep(key: string, items: HTMLElement[], scroll = false): bo
   items[next].focus();
   if (scroll) items[next].scrollIntoView({ block: "nearest" });
   return true;
+}
+
+export function isEditableTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
+  );
+}
+
+const OVERLAY =
+  '.file-drawer[data-expanded="true"], .sessions-nav, [role="dialog"], [role="menu"], [role="listbox"]';
+
+/**
+ * True while the expanded file drawer, the sessions drawer, a dialog, a menu, or a listbox is
+ * open; page-wide key handlers leave keys alone then.
+ */
+export function hasOpenOverlay(): boolean {
+  return document.querySelector(OVERLAY) !== null;
 }

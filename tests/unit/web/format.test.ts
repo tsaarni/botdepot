@@ -1,7 +1,8 @@
-/** Unit tests for the title a figure header shows for its id. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { figureTitle } from "../../../src/web/figure-title.ts";
+import { figureTitle } from "../../../src/web/format.ts";
+
+/** Unit tests for the title a figure header shows for its id. */
 
 test("reads dashes and underscores as spaces and capitalizes the first letter", () => {
   assert.equal(figureTitle("checkout-flow"), "Checkout flow");

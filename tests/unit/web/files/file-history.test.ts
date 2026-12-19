@@ -1,7 +1,7 @@
 /** Unit tests for back and forward through the file viewer's places. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { openPlace, stepBack, stepForward } from "../../../src/web/file-history.ts";
+import { openPlace, stepBack, stepForward } from "../../../../src/web/files/file-history.ts";
 
 const a = { path: "a.ts", startLine: 3, endLine: 5 };
 const b = { path: "b.ts" };

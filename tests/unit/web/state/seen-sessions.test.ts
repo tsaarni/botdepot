@@ -1,8 +1,8 @@
 /** Unit tests for which sessions count as unread. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { SessionInfo, SessionStatus } from "../../../src/protocol/ws-ui.ts";
-import { isSessionUnread } from "../../../src/web/seen-sessions.ts";
+import type { SessionInfo, SessionStatus } from "../../../../src/protocol/ws-ui.ts";
+import { isSessionUnread } from "../../../../src/web/state/seen-sessions.ts";
 
 function session(status: SessionStatus, updatedAt = 2): SessionInfo {
   return {

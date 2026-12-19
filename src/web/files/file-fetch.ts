@@ -1,5 +1,5 @@
 /** Fetches of a session's host files, file artifacts, and highlighted diffs from the server. */
-import type { FileViewResponse, HighlightedDiffResponse } from "../protocol/rest-api.ts";
+import type { FileViewResponse, HighlightedDiffResponse } from "../../protocol/rest-api.ts";
 
 const diffCache = new Map<string, HighlightedDiffResponse>();
 const MAX_DIFF_CACHE = 80;

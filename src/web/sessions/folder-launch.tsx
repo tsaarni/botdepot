@@ -7,10 +7,10 @@ import { AppIcon } from "../controls/app-icon.tsx";
 import { InlineError } from "../controls/inline-error.tsx";
 import { looks } from "../controls/looks.ts";
 import { PickerPopover, usePicker } from "../controls/picker-popover.tsx";
+import { usePendingTask } from "../controls/use-pending-task.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import { radius, sizes, space, theme } from "../style/theme.stylex.ts";
-import { usePendingTask } from "../use-pending-task.ts";
 
 export interface FolderLaunchProps {
   agents: LaunchAgent[];

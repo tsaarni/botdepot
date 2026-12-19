@@ -1,7 +1,7 @@
 /** Per-(sessionId, id) external React store for session artifacts, so an update only re-renders the components that show it. */
 import { useSyncExternalStore } from "react";
-import type { ArtifactEntry } from "../protocol/ws-ui.ts";
-import { useFileViewer } from "./file-viewer-context.tsx";
+import type { ArtifactEntry } from "../../protocol/ws-ui.ts";
+import { useFileViewer } from "../files/file-viewer-context.tsx";
 
 function artifactKey(sessionId: string, id: string): string {
   return `${sessionId}\0${id}`;

@@ -3,7 +3,7 @@
  * tokens untouched: walkthrough marks underlined by kind, the reader's selection, and an opened
  * place that no mark draws.
  */
-import type { CodeRange, MarkKind } from "../file-links.ts";
+import type { CodeRange, MarkKind } from "../files/file-links.ts";
 import { theme } from "../style/theme.stylex.ts";
 import { markColor } from "./mark-kinds.ts";
 

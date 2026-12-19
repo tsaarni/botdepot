@@ -24,9 +24,9 @@ import type { Turn } from "../../shared/turns.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { looks } from "../controls/looks.ts";
 import { usePicker } from "../controls/picker-popover.tsx";
-import { isEditableTarget } from "../editable-target.ts";
+import { isEditableTarget } from "../keys.ts";
 import { anchorDistance, readScrollAnchor, turnElement } from "../scroll-anchor.ts";
-import { type RailReturn, sessionView, updateSessionView } from "../session-views.ts";
+import { type RailReturn, sessionView, updateSessionView } from "../state/session-views.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {

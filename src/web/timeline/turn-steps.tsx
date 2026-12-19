@@ -26,7 +26,7 @@ import { ToolCard } from "../components/tool-card.tsx";
 import { Disclosure } from "../controls/disclosure.tsx";
 import { looks } from "../controls/looks.ts";
 import { CompactMarkdown } from "../prose/markdown-renderer.tsx";
-import { useStepsMode } from "../step-folding.ts";
+import { useStepsMode } from "../state/step-folding.ts";
 import { focus } from "../style/focus.ts";
 import {
   duration,

@@ -31,8 +31,9 @@ import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { IconAction } from "../controls/icon-action.tsx";
 import { looks } from "../controls/looks.ts";
-import { handleLineEditingKey } from "../line-editor.ts";
-import { MOD_LABEL, modShortcut } from "../mod-key.ts";
+import { handleLineEditingKey } from "../editing/line-editor.ts";
+import { replaceText } from "../editing/text-field-edit.ts";
+import { MOD_LABEL, modShortcut } from "../keys.ts";
 import { mergeReferences, referenceKey } from "../prompt-references.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
@@ -47,7 +48,6 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
-import { replaceText } from "../text-field-edit.ts";
 import { AttachmentList } from "./attachment-list.tsx";
 import { composerDrafts, useDraftReferences } from "./composer-drafts.ts";
 import { ConfigPicker } from "./config-picker.tsx";

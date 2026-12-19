@@ -28,13 +28,11 @@ import {
   useState,
   type WheelEvent,
 } from "react";
-import { isEditableTarget } from "../editable-target.ts";
-import { isModKey } from "../mod-key.ts";
-import { hasOpenOverlay } from "../open-overlay.ts";
-import { sessionView, updateSessionView } from "../session-views.ts";
+import { replaceText } from "../editing/text-field-edit.ts";
+import { hasOpenOverlay, isEditableTarget, isModKey } from "../keys.ts";
+import { sessionView, updateSessionView } from "../state/session-views.ts";
 import { styled } from "../style/styled.ts";
 import { layer, space, theme, when } from "../style/theme.stylex.ts";
-import { replaceText } from "../text-field-edit.ts";
 import { coverChanged, type DockRoom, initialDockRoom, promptSent } from "./dock-room.ts";
 
 export interface DockState {

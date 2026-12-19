@@ -3,7 +3,7 @@
  * `config.yaml` `ui.workSteps` from `server.info` applies.
  */
 import { useSyncExternalStore } from "react";
-import type { WorkSteps } from "../protocol/ws-ui.ts";
+import type { WorkSteps } from "../../protocol/ws-ui.ts";
 import { browserPreferences, createStoredValue, isObject } from "./stored-value.ts";
 
 export type StepsMode = WorkSteps;

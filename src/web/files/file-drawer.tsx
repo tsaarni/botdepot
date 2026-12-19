@@ -21,23 +21,10 @@ import { Button } from "../controls/button.tsx";
 import { ErrorBox } from "../controls/error-box.tsx";
 import { looks } from "../controls/looks.ts";
 import { Segmented } from "../controls/segmented.tsx";
-import {
-  type FileMark,
-  type FileTarget,
-  fileKey,
-  resolveLinkFromFile,
-  sameCodeRange,
-  targetRange,
-} from "../file-links.ts";
-import {
-  FileViewerContext,
-  type FileViewerContextValue,
-  type OpenFileOptions,
-} from "../file-viewer-context.tsx";
-import { activeWalkthrough } from "../file-walkthrough.ts";
-import { formatBytes } from "../format-bytes.ts";
-import { hoveredCodeLink } from "../hovered-code-link.ts";
-import { browserPreferences, createStoredValue, useStoredValue } from "../stored-value.ts";
+import { useCopy } from "../controls/use-copy.ts";
+import { formatBytes } from "../format.ts";
+import { browserPreferences, createStoredValue, useStoredValue } from "../state/stored-value.ts";
+import { useWrap } from "../state/wrap-preference.ts";
 import { styled } from "../style/styled.ts";
 import {
   fontSize,
@@ -49,8 +36,21 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
-import { useCopy } from "../use-copy.ts";
-import { useWrap } from "../wrap-preference.ts";
+import {
+  type FileMark,
+  type FileTarget,
+  fileKey,
+  resolveLinkFromFile,
+  sameCodeRange,
+  targetRange,
+} from "./file-links.ts";
+import {
+  FileViewerContext,
+  type FileViewerContextValue,
+  type OpenFileOptions,
+} from "./file-viewer-context.tsx";
+import { activeWalkthrough } from "./file-walkthrough.ts";
+import { hoveredCodeLink } from "./hovered-code-link.ts";
 import { useFileViewLoad } from "./use-file-view-load.ts";
 import { useQuoteSelection } from "./use-quote-selection.ts";
 

@@ -7,40 +7,39 @@ import type {
   PromptAttachment,
   PromptReference,
   TimelineItem,
-} from "../protocol/ws-ui.ts";
-import { isStopped, waitsForUser } from "../shared/session-status.ts";
-import { UI_SPOTS, type UiSpotId } from "../shared/ui-spots.ts";
-import { Composer } from "./composer/composer.tsx";
-import { composerDrafts, useDraftEditing } from "./composer/composer-drafts.ts";
-import { teamMembers } from "./composer/team-members.ts";
-import { continueCommand } from "./continue-command.ts";
-import { ContinueCard } from "./dock/continue-card.tsx";
-import { Dock, type DockHandle } from "./dock/dock.tsx";
-import { PlanBar } from "./dock/plan-bar.tsx";
-import { ReadingCard } from "./dock/reading-card.tsx";
-import { RequestCard } from "./dock/request-card.tsx";
-import { openPlace, stepBack, stepForward } from "./file-history.ts";
-import type { FileTarget } from "./file-links.ts";
-import { FileViewerContext, type OpenFileOptions } from "./file-viewer-context.tsx";
-import { FileDrawer } from "./files/file-drawer.tsx";
-import { matchingAgent } from "./matching-agent.ts";
-import { isModKey } from "./mod-key.ts";
-import { hasOpenOverlay } from "./open-overlay.ts";
-import { PromptReferenceContext } from "./prompt-reference-context.tsx";
-import { mergeReferences } from "./prompt-references.ts";
-import { isSessionUnread, useSeenSessions } from "./seen-sessions.ts";
+} from "../../protocol/ws-ui.ts";
+import { isStopped, waitsForUser } from "../../shared/session-status.ts";
+import { UI_SPOTS, type UiSpotId } from "../../shared/ui-spots.ts";
+import { UiSpotlightProvider } from "../components/ui-spotlight.tsx";
+import { Composer } from "../composer/composer.tsx";
+import { composerDrafts, useDraftEditing } from "../composer/composer-drafts.ts";
+import { teamMembers } from "../composer/team-members.ts";
+import { ContinueCard } from "../dock/continue-card.tsx";
+import { Dock, type DockHandle } from "../dock/dock.tsx";
+import { PlanBar } from "../dock/plan-bar.tsx";
+import { ReadingCard } from "../dock/reading-card.tsx";
+import { RequestCard } from "../dock/request-card.tsx";
+import { FileDrawer } from "../files/file-drawer.tsx";
+import { openPlace, stepBack, stepForward } from "../files/file-history.ts";
+import type { FileTarget } from "../files/file-links.ts";
+import { FileViewerContext, type OpenFileOptions } from "../files/file-viewer-context.tsx";
+import { hasOpenOverlay, isModKey } from "../keys.ts";
+import { matchingAgent } from "../matching-agent.ts";
+import { mergeReferences, PromptReferenceContext } from "../prompt-references.ts";
+import { SessionHeader } from "../sessions/session-header.tsx";
+import type { SessionMenuHandle } from "../sessions/session-menu.tsx";
+import { Sidebar } from "../sessions/sidebar.tsx";
+import { SettingsPage } from "../settings/settings-page.tsx";
+import { continueCommand } from "../shell-commands.ts";
+import { StartScreen } from "../start/start-screen.tsx";
+import { isSessionUnread, useSeenSessions } from "../state/seen-sessions.ts";
 import {
   forgetSessionViews,
   sessionView,
   updateSessionView,
   useSessionView,
-} from "./session-views.ts";
-import { SessionHeader } from "./sessions/session-header.tsx";
-import type { SessionMenuHandle } from "./sessions/session-menu.tsx";
-import { Sidebar } from "./sessions/sidebar.tsx";
-import { SettingsPage } from "./settings/settings-page.tsx";
-import { StartScreen } from "./start/start-screen.tsx";
-import { styled } from "./style/styled.ts";
+} from "../state/session-views.ts";
+import { styled } from "../style/styled.ts";
 import {
   fontSize,
   fontWeight,
@@ -51,12 +50,11 @@ import {
   space,
   theme,
   when,
-} from "./style/theme.stylex.ts";
-import { Timeline } from "./timeline/timeline.tsx";
-import { jumpToReferenceInTimeline } from "./timeline-jump.ts";
-import { UiSpotlightProvider } from "./ui-spotlight.tsx";
+} from "../style/theme.stylex.ts";
+import { Timeline } from "../timeline/timeline.tsx";
+import { jumpToReferenceInTimeline } from "../timeline-jump.ts";
+import { useSessions } from "../use-sessions.ts";
 import { useAppRoute } from "./use-app-route.ts";
-import { useSessions } from "./use-sessions.ts";
 
 /** Top bar height: 32px control + 4px top/bottom padding = 40px. */
 const HEADER_HEIGHT = `calc(${sizes.control} + ${space.sm})`;

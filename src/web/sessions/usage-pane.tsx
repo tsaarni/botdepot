@@ -5,10 +5,9 @@ import type { ReactNode } from "react";
 import type { QuotaInfo, QuotaMeter, QuotaPool, UsageInfo } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { looks } from "../controls/looks.ts";
-import { costLabel } from "../cost-label.ts";
+import { costLabel, formatTokens } from "../format.ts";
 import { focus } from "../style/focus.ts";
 import { fontSize, fontWeight, lineHeight, radius, space, theme } from "../style/theme.stylex.ts";
-import { formatTokens } from "./format-tokens.ts";
 
 /** Share of a limit above which its meter turns to the warning color. */
 const WARNING_SHARE = 0.8;

@@ -15,14 +15,14 @@ import {
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { KeyHints } from "../controls/key-hints.tsx";
-import { isEditableTarget } from "../editable-target.ts";
-import { useFileViewer } from "../file-viewer-context.tsx";
+import { useFileViewer } from "../files/file-viewer-context.tsx";
 import {
   activeWalkthrough,
   isWalkthrough,
   type StepLink,
   walkthroughStops,
-} from "../file-walkthrough.ts";
+} from "../files/file-walkthrough.ts";
+import { isEditableTarget } from "../keys.ts";
 import { styled } from "../style/styled.ts";
 import { duration, space, theme } from "../style/theme.stylex.ts";
 import { MarkNumber } from "./mark-number.tsx";

@@ -12,11 +12,11 @@ import type {
   SessionInfo,
   UiToServerMessage,
 } from "../protocol/ws-ui.ts";
-import { applyColorScheme } from "./appearance.ts";
-import { artifactStore } from "./artifact-store.ts";
-import { changedPaths, fileChanges } from "./file-changes.ts";
-import { setLineEditing } from "./line-editor.ts";
-import { applyWorkStepsDefault } from "./step-folding.ts";
+import { setLineEditing } from "./editing/line-editor.ts";
+import { changedPaths, fileChanges } from "./files/file-changes.ts";
+import { applyColorScheme } from "./state/appearance.ts";
+import { artifactStore } from "./state/artifact-store.ts";
+import { applyWorkStepsDefault } from "./state/step-folding.ts";
 
 /**
  * Longest a streaming reply's text waits for the next `timeline.block` before it is applied anyway,

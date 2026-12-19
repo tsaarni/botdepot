@@ -5,7 +5,7 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef } from "react";
-import { focusStep } from "../list-keys.ts";
+import { focusStep } from "../keys.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {

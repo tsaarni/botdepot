@@ -18,13 +18,13 @@ import type { HighlightedLine } from "../../protocol/rest-api.ts";
 import type { CompiledBlock, SessionStatus } from "../../protocol/ws-ui.ts";
 import type { MarkdownComponentName } from "../../shared/markdown-components.ts";
 import { parseUiSpotHref } from "../../shared/ui-spots.ts";
-import { useArtifact } from "../artifact-store.ts";
 import { Columns, Panel } from "../components/alternatives.tsx";
 import { codeCard } from "../components/code-card.tsx";
 import { Excerpt } from "../components/excerpt.tsx";
 import { FileTree } from "../components/file-tree.tsx";
 import { PresenceDot } from "../components/presence-dot.tsx";
 import { SourceView } from "../components/source-view.tsx";
+import { useUiSpotlight } from "../components/ui-spotlight.tsx";
 import {
   WalkthroughLinkContext,
   WalkthroughList,
@@ -33,10 +33,13 @@ import {
 import { AppIcon } from "../controls/app-icon.tsx";
 import { IconAction } from "../controls/icon-action.tsx";
 import { looks } from "../controls/looks.ts";
+import { useCopy } from "../controls/use-copy.ts";
 import { Step } from "../diagram/diagram.tsx";
-import { parseFileLinkHref, targetRange } from "../file-links.ts";
-import { useFileViewer } from "../file-viewer-context.tsx";
-import { hoveredCodeLink } from "../hovered-code-link.ts";
+import { parseFileLinkHref, targetRange } from "../files/file-links.ts";
+import { useFileViewer } from "../files/file-viewer-context.tsx";
+import { hoveredCodeLink } from "../files/hovered-code-link.ts";
+import { useArtifact } from "../state/artifact-store.ts";
+import { useWrap } from "../state/wrap-preference.ts";
 import { styled } from "../style/styled.ts";
 import {
   fontSize,
@@ -49,9 +52,6 @@ import {
   theme,
 } from "../style/theme.stylex.ts";
 import { jumpToAnchor } from "../timeline-jump.ts";
-import { useUiSpotlight } from "../ui-spotlight.tsx";
-import { useCopy } from "../use-copy.ts";
-import { useWrap } from "../wrap-preference.ts";
 import { headingSlug } from "./anchors.ts";
 import { DiagramSlot, openInPanel, ProseImage } from "./artifact-embeds.tsx";
 import { artifactDataUrl, parseArtifactHref } from "./artifact-links.ts";

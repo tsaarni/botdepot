@@ -1,7 +1,8 @@
-/** Unit tests for arrow, Home, and End movement through lists. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { stepIndex, wrapStep } from "../../../src/web/list-keys.ts";
+import { stepIndex, wrapStep } from "../../../src/web/keys.ts";
+
+/** Unit tests for arrow, Home, and End movement through lists. */
 
 test("stepIndex wraps, starts from outside the list, and follows its axis", () => {
   assert.equal(stepIndex("ArrowDown", 2, 3), 0);

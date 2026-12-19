@@ -1,6 +1,6 @@
 /** Hook for a completion menu's active row and dismissal, reset whenever its trigger changes. */
 import { useState } from "react";
-import { wrapStep } from "../list-keys.ts";
+import { wrapStep } from "../keys.ts";
 
 /** The menu's state and how to change it. */
 export interface CompletionMenuState {

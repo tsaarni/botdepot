@@ -1,8 +1,7 @@
 /** Window key handling for the request card in the Dock, decided by `requestKeyAction`. */
 
 import { useEffect, useEffectEvent } from "react";
-import { IS_APPLE } from "../mod-key.ts";
-import { hasOpenOverlay } from "../open-overlay.ts";
+import { hasOpenOverlay, IS_APPLE } from "../keys.ts";
 import {
   type RequestCardKind,
   type RequestKeyAction,

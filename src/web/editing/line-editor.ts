@@ -4,9 +4,9 @@
  */
 
 import type { KeyboardEvent } from "react";
-import type { LineEditing } from "../protocol/ws-ui.ts";
+import type { LineEditing } from "../../protocol/ws-ui.ts";
+import { IS_APPLE } from "../keys.ts";
 import { applyLineCommand, lineCommand } from "./line-editing.ts";
-import { IS_APPLE } from "./mod-key.ts";
 import { replaceText } from "./text-field-edit.ts";
 
 /** Text the last kill command removed; one buffer for every field, as readline has one per process. */

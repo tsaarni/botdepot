@@ -10,7 +10,7 @@ import {
   isObject,
   type KeyValueStorage,
   parseRecord,
-} from "../stored-value.ts";
+} from "../state/stored-value.ts";
 
 const STORAGE_KEY = "botdepot:drafts";
 

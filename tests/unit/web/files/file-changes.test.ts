@@ -1,7 +1,7 @@
 /** Unit tests for reading the files a finished tool call changed. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ANY_FILE, changedPaths } from "../../../src/web/file-changes.ts";
+import { ANY_FILE, changedPaths } from "../../../../src/web/files/file-changes.ts";
 
 const target = { path: "/w/a.ts", displayPath: "a.ts", more: 0 };
 

@@ -5,9 +5,9 @@
  * A new tab or a restarted browser starts each session at its latest content.
  */
 import { useSyncExternalStore } from "react";
-import type { FileHistory } from "./file-history.ts";
-import { type FileMark, type FileTarget, parseMarkKind } from "./file-links.ts";
-import type { ScrollAnchor } from "./scroll-anchor.ts";
+import type { FileHistory } from "../files/file-history.ts";
+import { type FileMark, type FileTarget, parseMarkKind } from "../files/file-links.ts";
+import type { ScrollAnchor } from "../scroll-anchor.ts";
 import { createStoredValue, isObject, parseRecord, tabViews } from "./stored-value.ts";
 
 /** The spot the turn rail's Return button goes back to, with the prompt it names. */

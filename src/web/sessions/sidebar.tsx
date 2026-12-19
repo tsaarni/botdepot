@@ -13,10 +13,10 @@ import { Button } from "../controls/button.tsx";
 import type { ConfirmRequest } from "../controls/confirm-popover.tsx";
 import { looks } from "../controls/looks.ts";
 import { useConfirm } from "../controls/use-confirm.tsx";
-import { focusStep } from "../list-keys.ts";
+import { focusStep } from "../keys.ts";
 import { matchingAgent } from "../matching-agent.ts";
-import { isSessionUnread, type SeenMap } from "../seen-sessions.ts";
-import { browserPreferences, createStoredValue, useStoredValue } from "../stored-value.ts";
+import { isSessionUnread, type SeenMap } from "../state/seen-sessions.ts";
+import { browserPreferences, createStoredValue, useStoredValue } from "../state/stored-value.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {

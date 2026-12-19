@@ -1,6 +1,6 @@
 /** When the user last saw each session, and which sessions are unread. */
 import { useCallback, useEffect } from "react";
-import type { SessionInfo } from "../protocol/ws-ui.ts";
+import type { SessionInfo } from "../../protocol/ws-ui.ts";
 import {
   browserPreferences,
   createStoredValue,

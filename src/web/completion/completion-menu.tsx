@@ -4,6 +4,7 @@ import { Fragment, useRef } from "react";
 import { AgentLogo } from "../components/agent-logo.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { looks } from "../controls/looks.ts";
+import { useScrollIntoView } from "../controls/use-scroll-into-view.ts";
 import { styled } from "../style/styled.ts";
 import {
   fontSize,
@@ -15,7 +16,6 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
-import { useScrollIntoView } from "../use-scroll-into-view.ts";
 import { type Candidate, labelRuns } from "./completion.ts";
 
 export interface CompletionMenuProps {

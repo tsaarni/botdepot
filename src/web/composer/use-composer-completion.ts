@@ -23,7 +23,7 @@ import {
   tabCompletion,
 } from "../completion/path-completion.ts";
 import { useCompletionMenu } from "../completion/use-completion-menu.ts";
-import { replaceText } from "../text-field-edit.ts";
+import { replaceText } from "../editing/text-field-edit.ts";
 import { completeCommand, matchCommands } from "./slash-commands.ts";
 import { useWorkspaceEntries } from "./use-workspace-entries.ts";
 

@@ -20,9 +20,9 @@ import { MenuDivider, MenuItem } from "../controls/menu-item.tsx";
 import { Popover } from "../controls/popover.tsx";
 import { Segmented } from "../controls/segmented.tsx";
 import { useConfirm } from "../controls/use-confirm.tsx";
+import { useCopy } from "../controls/use-copy.ts";
 import { focus } from "../style/focus.ts";
 import { fontSize, fontWeight, lineHeight, radius, space, theme } from "../style/theme.stylex.ts";
-import { useCopy } from "../use-copy.ts";
 import { LogoMark } from "./logo-mark.tsx";
 import { checkLatestVersion, type VersionCheckResult } from "./version-check.ts";
 

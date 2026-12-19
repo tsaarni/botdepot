@@ -1,6 +1,6 @@
 /** The colors and names of walkthrough marks by kind, shared by the gutter marks and the character underlines. */
 import type { CSSProperties } from "react";
-import type { FileMark, MarkKind } from "../file-links.ts";
+import type { FileMark, MarkKind } from "../files/file-links.ts";
 import { theme } from "../style/theme.stylex.ts";
 
 const kindColors: Record<MarkKind | "plain", { mark: string; text: string }> = {

@@ -1,7 +1,7 @@
 /** Unit tests for which lists are file walkthroughs and where each stop shows the file viewer. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { isWalkthrough, walkthroughStops } from "../../../src/web/file-walkthrough.ts";
+import { isWalkthrough, walkthroughStops } from "../../../../src/web/files/file-walkthrough.ts";
 
 describe("walkthroughStops", () => {
   const stops = walkthroughStops([

@@ -19,9 +19,9 @@ import {
 import type { SvgDiagram } from "../../diagram-next/svg-diagram.ts";
 import type { ArtifactDiagnostic, PromptReference } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
-import { figureTitle } from "../figure-title.ts";
-import { useFileViewer } from "../file-viewer-context.tsx";
-import { usePromptReferences } from "../prompt-reference-context.tsx";
+import { useFileViewer } from "../files/file-viewer-context.tsx";
+import { figureTitle } from "../format.ts";
+import { usePromptReferences } from "../prompt-references.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {

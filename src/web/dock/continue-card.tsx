@@ -10,7 +10,7 @@ import { AppIcon } from "../controls/app-icon.tsx";
 import { InlineError } from "../controls/inline-error.tsx";
 import { KeyHints } from "../controls/key-hints.tsx";
 import { SplitButton } from "../controls/split-button.tsx";
-import { usePendingTask } from "../use-pending-task.ts";
+import { usePendingTask } from "../controls/use-pending-task.ts";
 import { DockCard, type DockCardTone } from "./dock-card.tsx";
 import { useRequestKeys } from "./use-request-keys.ts";
 

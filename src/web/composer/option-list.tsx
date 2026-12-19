@@ -8,7 +8,8 @@ import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from "re
 import type { ConfigOption, ConfigOptionChoice } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { looks } from "../controls/looks.ts";
-import { stepIndex } from "../list-keys.ts";
+import { useScrollIntoView } from "../controls/use-scroll-into-view.ts";
+import { stepIndex } from "../keys.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {
@@ -20,7 +21,6 @@ import {
   space,
   theme,
 } from "../style/theme.stylex.ts";
-import { useScrollIntoView } from "../use-scroll-into-view.ts";
 import { filterChoices, groupChoices, SEARCH_THRESHOLD } from "./config-placement.ts";
 
 export interface OptionListProps {

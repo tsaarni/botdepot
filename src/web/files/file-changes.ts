@@ -1,5 +1,5 @@
 /** Files the agent finished changing, counted per session, so an open file can reload after a change. */
-import type { ToolCallState } from "../protocol/ws-ui.ts";
+import type { ToolCallState } from "../../protocol/ws-ui.ts";
 
 /** Stands for every file: a finished shell command may have changed any of them. */
 export const ANY_FILE = "*";
