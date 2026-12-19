@@ -17,8 +17,6 @@ import {
   useState,
 } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
-import Markdown, { defaultUrlTransform } from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { isSvgDiagram } from "../diagram-next/svg-diagram.ts";
 import { type HighlightedLine, sessionFileUrl } from "../protocol/rest-api.ts";
 import type {
@@ -352,12 +350,6 @@ function WideBlock({ children }: { children: ReactNode }) {
   );
 }
 
-/** Preserve host file links (`file://`, workspace paths) alongside `react-markdown`'s safe defaults. */
-function transformMarkdownUrl(url: string): string {
-  if (parseFileLinkHref(url) || parseArtifactHref(url)) return url;
-  return defaultUrlTransform(url);
-}
-
 function ProseLink({ href, children, ...rest }: ComponentProps<"a">) {
   const viewer = useFileViewer();
   const spotlight = useUiSpotlight();
@@ -684,7 +676,8 @@ const compactComponents = {
   ol: (props: ComponentProps<"ol">) => <ol {...props} {...stylex.props(styles.compactList)} />,
   blockquote: Blockquote,
   code: (props: ComponentProps<"code">) => <code {...props} {...stylex.props(styles.code)} />,
-  pre: (props: ComponentProps<"pre">) => <pre {...props} {...stylex.props(styles.pre)} />,
+  // A compiled fence carries highlighted lines as data attributes; narration shows plain code.
+  pre: ({ children }: ComponentProps<"pre">) => <pre {...stylex.props(styles.pre)}>{children}</pre>,
 };
 
 /** An inline Lucide icon; the server resolves `name` to the SVG `body` (`rehypeComponents`). */
@@ -781,6 +774,14 @@ const markdownComponents = {
   Panel,
 };
 
+/** Narration and notice details: the reply components, with compact text, headings, and code. */
+const compactMarkdownComponents = { ...markdownComponents, ...compactComponents };
+
+/** Text not compiled yet, or a block that failed, as it was written. */
+function PlainText({ text }: { text: string }) {
+  return <p {...stylex.props(styles.p, styles.plainText)}>{text}</p>;
+}
+
 class BlockErrorBoundary extends Component<
   { fallback: string; children: ReactNode },
   { hasError: boolean }
@@ -792,65 +793,77 @@ class BlockErrorBoundary extends Component<
   }
 
   render(): ReactNode {
-    if (this.state.hasError) {
-      return (
-        <Markdown
-          remarkPlugins={[remarkGfm]}
-          urlTransform={transformMarkdownUrl}
-          components={proseComponents}
-        >
-          {this.props.fallback}
-        </Markdown>
-      );
-    }
-    return this.props.children;
+    return this.state.hasError ? <PlainText text={this.props.fallback} /> : this.props.children;
   }
 }
 
 /** A compiled block's tree as React elements. It throws on a tree it cannot handle. */
-function BlockTree({ tree }: { tree: CompiledBlock["tree"] }) {
+function BlockTree({ tree, compact }: { tree: CompiledBlock["tree"]; compact: boolean }) {
   return useMemo(
     () =>
       toJsxRuntime(tree as Parameters<typeof toJsxRuntime>[0], {
         Fragment,
         jsx,
         jsxs,
-        components: markdownComponents as Partial<Components>,
+        components: (compact
+          ? compactMarkdownComponents
+          : markdownComponents) as Partial<Components>,
         // A component's `style` attribute that is not CSS is left out, not a failed block.
         ignoreInvalidStyle: true,
       }),
-    [tree],
+    [tree, compact],
   );
 }
 
 /**
  * A compiled block, rendered from its tree. No evaluator is given, so nothing in the tree can run
- * as code. A block that fails to build or render shows its source as Markdown; the boundary is
+ * as code. A block that fails to build or render shows its source as plain text; the boundary is
  * keyed by the block, so the next version of a streaming block tries again.
  */
 const CompiledMarkdownBlock = memo(function CompiledMarkdownBlock({
   block,
+  compact = false,
 }: {
   block: CompiledBlock;
+  compact?: boolean;
 }) {
   return (
     <BlockErrorBoundary key={block.key} fallback={block.source}>
-      <BlockTree tree={block.tree} />
+      <BlockTree tree={block.tree} compact={compact} />
     </BlockErrorBoundary>
   );
 });
 
-/** Compact Markdown for intermediate step narration inside the turn rail (no breakout grid). */
-export const CompactMarkdown = memo(function CompactMarkdown({ text }: { text: string }) {
+/**
+ * A message's compiled blocks, or its text as written until the server has compiled it, a moment
+ * after the first words arrive.
+ */
+function MessageBlocks({
+  text,
+  blocks,
+  compact = false,
+}: {
+  text: string;
+  blocks?: CompiledBlock[];
+  compact?: boolean;
+}) {
+  if (!blocks?.length) return text.trim() ? <PlainText text={text} /> : null;
+  return blocks.map((block) => (
+    <CompiledMarkdownBlock key={block.key} block={block} compact={compact} />
+  ));
+}
+
+/** Compact Markdown for step narration in the turn rail and notice details (no breakout grid). */
+export const CompactMarkdown = memo(function CompactMarkdown({
+  text,
+  blocks,
+}: {
+  text: string;
+  blocks?: CompiledBlock[];
+}) {
   return (
     <div {...stylex.props(styles.compact)}>
-      <Markdown
-        remarkPlugins={[remarkGfm]}
-        urlTransform={transformMarkdownUrl}
-        components={compactComponents}
-      >
-        {text}
-      </Markdown>
+      <MessageBlocks text={text} blocks={blocks} compact />
     </div>
   );
 });
@@ -871,8 +884,8 @@ export const FileMarkdownBlocks = memo(function FileMarkdownBlocks({
 });
 
 /**
- * A message as Markdown with components: the blocks the server compiled, then the text after the
- * last of them, still streaming, as a plain Markdown preview.
+ * A message as Markdown with components. The server compiles it, the block still being written
+ * too, a few times a second while it streams.
  */
 export const AssistantMessage = memo(function AssistantMessage({
   text,
@@ -883,23 +896,10 @@ export const AssistantMessage = memo(function AssistantMessage({
   blocks?: CompiledBlock[];
   isStreaming: boolean;
 }) {
-  const compiled = blocks ?? [];
-  const preview = text.slice(compiled.at(-1)?.end ?? 0);
   return (
     <StreamingContext value={isStreaming}>
       <div {...styled("prose", styles.prose)}>
-        {compiled.map((block) => (
-          <CompiledMarkdownBlock key={block.key} block={block} />
-        ))}
-        {preview.trim() && (
-          <Markdown
-            remarkPlugins={[remarkGfm]}
-            urlTransform={transformMarkdownUrl}
-            components={proseComponents}
-          >
-            {preview}
-          </Markdown>
-        )}
+        <MessageBlocks text={text} blocks={blocks} />
       </div>
     </StreamingContext>
   );
@@ -1014,6 +1014,9 @@ const styles = stylex.create({
   p: {
     gridColumn: "text-start / text-end",
     marginBlock: `0 ${space.md}`,
+  },
+  plainText: {
+    whiteSpace: "pre-wrap",
   },
   a: {
     color: theme.accentStrong,

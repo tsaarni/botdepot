@@ -24,7 +24,7 @@ export function Notice({ notice }: { notice: NoticeItem }) {
       <div data-item-id={notice.id} data-severity={notice.severity} {...styled("notice")}>
         <Disclosure toggleStyle={styles.notice} summary={<NoticeText notice={notice} />}>
           <div {...stylex.props(styles.details)}>
-            <CompactMarkdown text={notice.details} />
+            <CompactMarkdown text={notice.details} blocks={notice.blocks} />
           </div>
         </Disclosure>
       </div>

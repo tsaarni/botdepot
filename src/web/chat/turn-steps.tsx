@@ -217,7 +217,7 @@ const Segment = memo(function Segment({
         )}
         {lead?.kind === "agent_message" && (
           <div data-item-id={lead.id} data-quote-source="reply" {...stylex.props(styles.narration)}>
-            <CompactMarkdown text={lead.text.trim()} />
+            <CompactMarkdown text={lead.text.trim()} blocks={lead.blocks} />
           </div>
         )}
         {tools.length > 0 && (

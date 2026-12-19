@@ -38,24 +38,15 @@ function scanOpeningTag(line: string, scan: { quote: string | null }): number {
   return -1;
 }
 
-/** One top-level block: its Markdown, and where it ends in the input. */
-export interface MarkdownBlock {
-  /** The block's lines, trimmed, with `\r\n` as `\n` and frame tags escaped outside code. */
-  source: string;
-  /** The offset in the input just after the block's last line. */
-  end: number;
-}
-
 /**
  * Splits Markdown into top-level blocks at blank lines, keeping fenced code, `$$` display
  * math, JSX components, and lists (with their indented tables, code, and paragraphs) whole.
  * Outside code and math, team chat frame tags are escaped.
  */
-export function splitMarkdownBlocks(input: string): MarkdownBlock[] {
-  const blocks: MarkdownBlock[] = [];
+export function splitMarkdownBlocks(input: string): string[] {
+  const lines = input.replace(/\r\n/g, "\n").split("\n");
+  const blocks: string[] = [];
   let current: string[] = [];
-  /** Where each line of `current` ends in `input`. */
-  let ends: number[] = [];
 
   let fenceChar: "`" | "~" | null = null;
   let fenceLen = 0;
@@ -68,14 +59,8 @@ export function splitMarkdownBlocks(input: string): MarkdownBlock[] {
 
   const flush = () => {
     const joined = current.join("\n").trim();
-    if (joined) blocks.push({ source: joined, end: ends[ends.length - 1] ?? 0 });
+    if (joined) blocks.push(joined);
     current = [];
-    ends = [];
-  };
-  let lineEnd = 0;
-  const push = (line: string) => {
-    current.push(line);
-    ends.push(lineEnd);
   };
 
   /**
@@ -85,7 +70,7 @@ export function splitMarkdownBlocks(input: string): MarkdownBlock[] {
    */
   const continueOpeningTag = (line: string) => {
     if (!openingTag) return;
-    push(line);
+    current.push(line);
     const end = scanOpeningTag(line, openingTag);
     if (end < 0) return;
     const { name, start } = openingTag;
@@ -96,21 +81,15 @@ export function splitMarkdownBlocks(input: string): MarkdownBlock[] {
       return;
     }
     const tagLines = current.splice(start);
-    const tagEnds = ends.splice(start);
     flush();
     current = tagLines;
-    ends = tagEnds;
     if (rest.trim() || line.slice(0, end).trimEnd().endsWith("/>")) flush();
     else openJsxTag = name;
   };
 
-  let lineStart = 0;
-  for (const raw of input.split("\n")) {
-    lineEnd = lineStart + raw.length;
-    lineStart = lineEnd + 1;
-    const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
+  for (const line of lines) {
     if (fenceChar) {
-      push(line);
+      current.push(line);
       const closeMatch = new RegExp(`^\\s*${fenceChar}{${fenceLen},}\\s*$`).exec(line);
       if (closeMatch) {
         fenceChar = null;
@@ -120,7 +99,7 @@ export function splitMarkdownBlocks(input: string): MarkdownBlock[] {
     }
 
     if (inMath) {
-      push(line);
+      current.push(line);
       if (line.includes("$$")) inMath = false;
       continue;
     }
@@ -138,7 +117,7 @@ export function splitMarkdownBlocks(input: string): MarkdownBlock[] {
     }
 
     if (openJsxTag) {
-      push(escapeFrameTagsOutsideCode(line));
+      current.push(escapeFrameTagsOutsideCode(line));
       if (line.includes(`</${openJsxTag}>`)) {
         openJsxTag = null;
         flush();
@@ -155,23 +134,21 @@ export function splitMarkdownBlocks(input: string): MarkdownBlock[] {
       blankPending = false;
       const continuesList =
         current.some((l) => listItem.test(l)) && (indented.test(line) || listItem.test(line));
-      if (continuesList) {
-        current.push("");
-        ends.push(ends[ends.length - 1] ?? 0);
-      } else flush();
+      if (continuesList) current.push("");
+      else flush();
     }
 
     const fenceOpen = /^\s*(`{3,}|~{3,})/.exec(line);
     if (fenceOpen) {
       fenceChar = fenceOpen[1][0] as "`" | "~";
       fenceLen = fenceOpen[1].length;
-      push(line);
+      current.push(line);
       continue;
     }
 
     if (/^\s*\$\$/.test(line) && line.split("$$").length === 2) {
       inMath = true;
-      push(line);
+      current.push(line);
       continue;
     }
 
@@ -182,7 +159,7 @@ export function splitMarkdownBlocks(input: string): MarkdownBlock[] {
       continue;
     }
 
-    push(escapeFrameTagsOutsideCode(line));
+    current.push(escapeFrameTagsOutsideCode(line));
   }
 
   flush();

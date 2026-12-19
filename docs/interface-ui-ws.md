@@ -21,7 +21,7 @@ The web UI's live connection: the session list, timelines, prompts, permissions,
 | `session.launched`, `launch.failed` | The answer to this browser's launch or continue. |
 | `timeline.upsert` | A timeline item was added or replaced. |
 | `timeline.delta` | Text appended to a streaming item. |
-| `timeline.block` | A reply's compiled block count, and a new or changed block as a data tree with its `end` offset in the text. The browser shows the text after the last block's `end` as a preview. |
+| `timeline.block` | The compiled block count of a reply or a notice's details, and a new or changed block as a data tree. While a reply streams, the server compiles it whole, the growing block too, at most every 50 ms. |
 | `artifact.upsert` | An artifact was added or revised. |
 
 ## Browser → server

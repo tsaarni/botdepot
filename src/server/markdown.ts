@@ -375,10 +375,28 @@ function jsxProperties(node: JsxNode): Record<string, unknown> {
   return { ...properties, ...node.computed };
 }
 
+/** URL schemes a link or image may use: web, mail, workspace files, and artifacts. */
+const SAFE_SCHEMES = new Set(["http", "https", "mailto", "file", "artifact"]);
+
+/** Whether `url` is relative, an anchor, or uses a safe scheme, so it can never run script. */
+function isSafeUrl(url: unknown): boolean {
+  if (typeof url !== "string") return false;
+  const scheme = /^\s*([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(url)?.[1];
+  return scheme === undefined || SAFE_SCHEMES.has(scheme.toLowerCase());
+}
+
+/** `properties` without an `href` or `src` whose scheme could run script, such as `javascript:`. */
+function safeProperties(properties: Record<string, unknown>): Record<string, unknown> {
+  const unsafe = ["href", "src"].filter((k) => k in properties && !isSafeUrl(properties[k]));
+  if (!unsafe.length) return properties;
+  return Object.fromEntries(Object.entries(properties).filter(([k]) => !unsafe.includes(k)));
+}
+
 /**
  * The tree as plain data for the browser: a BotDepot component becomes an element named after it,
  * any other JSX tag gives way to its children, and source positions are left out. Expression
- * attributes have no value without running code, so they become no prop.
+ * attributes have no value without running code, so they become no prop, and a link or image
+ * with an unsafe URL loses it.
  */
 function plainTree(node: HastNode): MarkdownNode[] {
   const children = (node.children ?? []).flatMap(plainTree);
@@ -390,7 +408,7 @@ function plainTree(node: HastNode): MarkdownNode[] {
     {
       type: node.type,
       ...(node.tagName !== undefined ? { tagName: node.tagName } : {}),
-      ...(node.properties !== undefined ? { properties: node.properties } : {}),
+      ...(node.properties !== undefined ? { properties: safeProperties(node.properties) } : {}),
       ...(node.value !== undefined ? { value: node.value } : {}),
       ...(node.children !== undefined ? { children } : {}),
     },
@@ -428,50 +446,38 @@ async function blockTree(source: string, jsx: boolean, fileMdx = false): Promise
 /**
  * Parse one Markdown block to a tree the browser renders without running code. `plainMarkdownOnly`
  * parses it as Markdown; `fileMdx` compiles the fenced JSON in each `<Diagram>` of an `.mdx` file. A block that
- * fails with JSX tags falls back to Markdown. `end` is where the block ends in its text, by
- * default the length of `source`.
+ * fails with JSX tags falls back to Markdown.
  */
 export async function compileBlock(
   source: string,
   index: number,
-  opts?: { plainMarkdownOnly?: boolean; fileMdx?: boolean; end?: number },
+  opts?: { plainMarkdownOnly?: boolean; fileMdx?: boolean },
 ): Promise<CompiledBlock> {
   const key = blockCacheKey(index, source);
-  const end = opts?.end ?? source.length;
   if (!opts?.plainMarkdownOnly) {
     try {
       const tree = await blockTree(source, true, opts?.fileMdx);
-      return { key, index, end, source, tree };
+      return { key, index, source, tree };
     } catch {
       // Retry only this block as plain Markdown, so an unclosed `<T>` never breaks the message.
     }
   }
-  return { key, index, end, source, tree: await blockTree(source, false) };
+  return { key, index, source, tree: await blockTree(source, false) };
 }
 
 /**
- * Compile a reply's blocks, reusing each of `prev`, the reply's blocks from the last compile, that
- * kept its index and content. `settledOnly` leaves out the last block, which may still grow while
- * the reply streams; the browser shows the text after the last compiled block's `end` as a preview.
+ * Compile a message's blocks, the last one too while it still grows, reusing each of `prev`, the
+ * blocks from the last compile, that kept its index and content.
  */
 export async function compileMarkdownBlocks(
   markdown: string,
   prev: readonly CompiledBlock[],
-  settledOnly: boolean,
 ): Promise<CompiledBlock[]> {
-  const rawBlocks = splitMarkdownBlocks(markdown);
-  const count = settledOnly ? Math.max(0, rawBlocks.length - 1) : rawBlocks.length;
   const compiled: CompiledBlock[] = [];
-
-  for (let i = 0; i < count; i += 1) {
-    const { source, end } = rawBlocks[i];
-    const key = blockCacheKey(i, source);
+  for (const [i, source] of splitMarkdownBlocks(markdown).entries()) {
     const old = prev[i];
-    if (old?.key !== key) compiled.push(await compileBlock(source, i, { end }));
-    // The same block can end elsewhere, as when a line ending earlier in the text changes.
-    else compiled.push(old.end === end ? old : { ...old, end });
+    compiled.push(old?.key === blockCacheKey(i, source) ? old : await compileBlock(source, i));
   }
-
   return compiled;
 }
 
@@ -485,8 +491,8 @@ export function compileFileMarkdownBlocks(
 ): Promise<CompiledBlock[]> {
   const plainMarkdownOnly = format === "md";
   return Promise.all(
-    splitMarkdownBlocks(markdown).map(({ source, end }, i) =>
-      compileBlock(source, i, { plainMarkdownOnly, fileMdx: !plainMarkdownOnly, end }),
+    splitMarkdownBlocks(markdown).map((source, i) =>
+      compileBlock(source, i, { plainMarkdownOnly, fileMdx: !plainMarkdownOnly }),
     ),
   );
 }

@@ -356,8 +356,6 @@ export interface MarkdownNode {
 export interface CompiledBlock {
   key: string;
   index: number;
-  /** Where the block ends in the message text; the text after the last block is not compiled yet. */
-  end: number;
   source: string;
   /** The block's tree, which the browser renders without running code. */
   tree: MarkdownNode;
@@ -506,6 +504,8 @@ export type TimelineItem =
       message: string;
       /** Markdown the reader can open under the notice, such as a compaction's summary. */
       details?: string;
+      /** `details` compiled on the server, like an agent message's `blocks`. */
+      blocks?: CompiledBlock[];
       /** The slash command BotDepot ran itself that led to this notice, as the user typed it. */
       command?: string;
       timestamp: number;

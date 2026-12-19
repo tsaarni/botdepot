@@ -173,6 +173,19 @@ export interface SessionInit {
   continueFrom?: Session;
 }
 
+/** How often a streaming reply is compiled, so formatting follows the text within this time (ms). */
+const STREAM_COMPILE_MS = 50;
+
+/** Give a reply or a notice's details its compiled blocks, unless it has them already. */
+async function compileItemMarkdown(item: TimelineItem): Promise<void> {
+  const text =
+    item.kind === "agent_message" ? item.text : item.kind === "notice" ? item.details : "";
+  if (!text?.trim() || (item.kind !== "agent_message" && item.kind !== "notice") || item.blocks) {
+    return;
+  }
+  item.blocks = await compileMarkdownBlocks(text, []);
+}
+
 export class Session {
   readonly id: string;
   readonly cwd: string;
@@ -274,6 +287,8 @@ export class Session {
   private dirtyToolCalls = new Set<string>();
   readonly artifacts: SessionArtifacts;
   private compileQueue: Promise<void> = Promise.resolve();
+  /** The pending compile of a streaming reply, and when its last compile started (ms). */
+  private streamCompile: { itemId: string; timer?: NodeJS.Timeout; at: number } | undefined;
   private permissionRequests = new PendingRequests<PendingPermissionRequest, PermissionDecision>(
     { outcome: "cancelled" },
     () => this.emitPermissionRequests(),
@@ -610,13 +625,9 @@ export class Session {
     return [...this.plans.values()];
   }
 
-  /** Compile any agent_message items that do not yet have compiled Markdown blocks (e.g. archived sessions). */
+  /** Compile the Markdown of replies and notice details that have no blocks yet, as in archived sessions. */
   async ensureCompiledBlocks(): Promise<void> {
-    for (const item of this.items) {
-      if (item.kind === "agent_message" && !item.blocks && item.text.trim()) {
-        item.blocks = await compileMarkdownBlocks(item.text, [], false);
-      }
-    }
+    for (const item of this.items) await compileItemMarkdown(item);
   }
 
   canResume(): boolean {
@@ -1152,7 +1163,7 @@ export class Session {
   appendGuestMessage(item: Extract<TimelineItem, { kind: "agent_message" }>): void {
     this.pushItem(item);
     this.logRecord(timelineLogRecord(item));
-    void this.scheduleMarkdownCompile(item.id, false);
+    void this.scheduleMarkdownCompile(item.id);
   }
 
   /**
@@ -1448,11 +1459,7 @@ export class Session {
   async readEarlierConversation(conversationId: string): Promise<TimelineItem[] | undefined> {
     const archived = replayConversation(this.id, conversationId);
     if (!archived) return undefined;
-    for (const item of archived.data.items) {
-      if (item.kind === "agent_message" && item.text.trim()) {
-        item.blocks = await compileMarkdownBlocks(item.text, [], false);
-      }
-    }
+    for (const item of archived.data.items) await compileItemMarkdown(item);
     return archived.data.items;
   }
 
@@ -2131,7 +2138,7 @@ export class Session {
       case "agent_message_delta": {
         this.flushActiveThought();
         const itemId = this.appendStreamText("agent_message", event.text);
-        void this.scheduleMarkdownCompile(itemId, true);
+        this.compileStreamSoon(itemId);
         return;
       }
       case "rewind_point": {
@@ -2336,7 +2343,9 @@ export class Session {
       this.touch(completed.completedAt);
       this.logRecord(timelineLogRecord(completed));
     }
-    return this.scheduleMarkdownCompile(id, false);
+    if (this.streamCompile?.itemId === id) clearTimeout(this.streamCompile.timer);
+    this.streamCompile = undefined;
+    return this.scheduleMarkdownCompile(id);
   }
 
   private flushActiveThought(): void {
@@ -2375,19 +2384,37 @@ export class Session {
     }
   }
 
-  private scheduleMarkdownCompile(itemId: string, settledOnly: boolean): Promise<void> {
+  /**
+   * Compile a streaming reply at most every `STREAM_COMPILE_MS`: at once after a pause, else when
+   * the interval since the last compile ends. Each compile reads the reply's text as it is then.
+   */
+  private compileStreamSoon(itemId: string): void {
+    if (this.streamCompile?.itemId !== itemId) this.streamCompile = { itemId, at: 0 };
+    const pending = this.streamCompile;
+    if (pending.timer) return;
+    const wait = Math.max(0, pending.at + STREAM_COMPILE_MS - Date.now());
+    pending.timer = setTimeout(() => {
+      pending.timer = undefined;
+      pending.at = Date.now();
+      void this.scheduleMarkdownCompile(itemId);
+    }, wait);
+  }
+
+  /** Compile the Markdown of a reply or a notice's details, and send the blocks that changed. */
+  private scheduleMarkdownCompile(itemId: string): Promise<void> {
     this.compileQueue = this.compileQueue
       .then(async () => {
         const item = this.items.find((i) => i.id === itemId);
-        if (item?.kind !== "agent_message") return;
-        const blocks = await compileMarkdownBlocks(item.text, item.blocks ?? [], settledOnly);
+        const text =
+          item?.kind === "agent_message" ? item.text : item?.kind === "notice" ? item.details : "";
+        if (!item || !text || (item.kind !== "agent_message" && item.kind !== "notice")) return;
         const prev = item.blocks ?? [];
+        const blocks = await compileMarkdownBlocks(text, prev);
         item.blocks = blocks;
         const count = blocks.length;
         let sent = false;
         for (const block of blocks) {
-          const old = prev[block.index];
-          if (old?.key !== block.key || old.end !== block.end) {
+          if (prev[block.index]?.key !== block.key) {
             this.emit({ type: "timeline.block", sessionId: this.id, itemId, count, block });
             sent = true;
           }
@@ -2397,7 +2424,7 @@ export class Session {
         }
       })
       .catch(() => {
-        // Non-fatal compile error; client still renders raw Markdown fallback.
+        // Non-fatal compile error; the browser shows the message's text as it is.
       });
     return this.compileQueue;
   }
@@ -2526,6 +2553,7 @@ export class Session {
     };
     this.pushItem(item);
     this.logRecord(timelineLogRecord(item));
+    if (details) void this.scheduleMarkdownCompile(item.id);
   }
 
   /**

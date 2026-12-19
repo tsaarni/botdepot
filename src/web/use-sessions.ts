@@ -220,7 +220,12 @@ export function useSessions(selectedSessionId: string | null) {
             setSession((prev) => {
               if (!prev || prev.id !== msg.sessionId) return prev;
               const items = prev.items.map((item) => {
-                if (item.id !== msg.itemId || item.kind !== "agent_message") return item;
+                if (
+                  item.id !== msg.itemId ||
+                  (item.kind !== "agent_message" && item.kind !== "notice")
+                ) {
+                  return item;
+                }
                 const nextBlocks = (item.blocks ?? []).slice(0, msg.count);
                 if (msg.block) nextBlocks[msg.block.index] = msg.block;
                 return { ...item, blocks: nextBlocks };

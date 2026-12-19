@@ -85,7 +85,7 @@ test("FileTree compiles a Markdown list into structured entries", async () => {
     "</FileTree>",
   ].join("\n");
 
-  assert.deepEqual(splitMarkdownBlocks(source), [{ source, end: source.length }]);
+  assert.deepEqual(splitMarkdownBlocks(source), [source]);
 
   const block = await compileBlock(source, 0);
 
@@ -129,7 +129,7 @@ test("Columns preserves nested Shiki code blocks and FileTree", async () => {
     "</Columns>",
   ].join("\n");
 
-  assert.deepEqual(splitMarkdownBlocks(source), [{ source, end: source.length }]);
+  assert.deepEqual(splitMarkdownBlocks(source), [source]);
 
   const block = await compileBlock(source, 0);
 
@@ -232,7 +232,7 @@ test("Agent text never becomes code or raw HTML; components keep literal attribu
     "</Diagram>",
   ].join("\n");
   for (const blocks of [
-    await Promise.all(splitMarkdownBlocks(source).map((b, i) => compileBlock(b.source, i))),
+    await Promise.all(splitMarkdownBlocks(source).map((b, i) => compileBlock(b, i))),
     await compileFileMarkdownBlocks(source, "mdx"),
   ]) {
     resetStubs();
@@ -286,15 +286,28 @@ test("An .mdx file reports a diagram that fails and names an untitled one", asyn
   assert.deepEqual(diagram?.children?.flatMap(tags), ["p", "Step"]);
 });
 
-test("Settled blocks end where the preview starts, and drop when a list continues", async () => {
-  const streaming = "- one\n\nmore";
-  const settled = await compileMarkdownBlocks(streaming, [], true);
-  const [list, ...rest] = settled;
-  assert.equal(rest.length, 0);
-  assert.equal(streaming.slice(list?.end), "\n\nmore");
-  // A block that kept its index and content is reused, not compiled again.
-  const [again] = await compileMarkdownBlocks(`${streaming} too`, settled, true);
-  assert.equal(again, list);
-  // The indented line makes `more` part of the list item, so nothing is settled any more.
-  assert.deepEqual(await compileMarkdownBlocks("- one\n\n  more", settled, true), []);
+test("A message compiles whole, reusing unchanged blocks, and shrinks when blocks join", async () => {
+  const first = await compileMarkdownBlocks("- one\n\nmo", []);
+  assert.deepEqual(
+    first.map((b) => b.source),
+    ["- one", "mo"],
+  );
+  // The list kept its index and content, so it is reused; the growing block is compiled again.
+  const [list, more] = await compileMarkdownBlocks("- one\n\nmore", first);
+  assert.equal(list, first[0]);
+  assert.equal(more?.source, "more");
+  // The indented line makes `more` part of the list item: one block instead of two.
+  assert.equal((await compileMarkdownBlocks("- one\n\n  more", first)).length, 1);
+});
+
+test("Links and images keep only safe URLs", async () => {
+  const block = await compileBlock(
+    "[a](javascript:alert(1)) [b](https://x.test) [c](src/a.ts#L2) [d](artifact:x) ![e](data:text/html,1)",
+    0,
+  );
+  const html = render(block);
+  assert.doesNotMatch(html, /javascript:|data:/);
+  assert.match(html, /href="https:\/\/x.test"/);
+  assert.match(html, /href="src\/a.ts#L2"/);
+  assert.match(html, /href="artifact:x"/);
 });
