@@ -8,6 +8,40 @@ import { ActionBar, type BarAction } from "../controls/action-bar.tsx";
 import type { ConfirmRequest } from "../controls/confirm-popover.tsx";
 import { matchingAgent } from "../matching-agent.ts";
 
+/** The confirmation for ending the agent `agentLabel` of session `sessionId`, which keeps the session. */
+export function terminateRequest(
+  sessionId: string,
+  agentLabel: string,
+  anchor: HTMLElement,
+  onConfirm: () => void,
+): ConfirmRequest {
+  return {
+    key: `terminate:${sessionId}`,
+    anchor,
+    title: `Terminate ${agentLabel}?`,
+    body: "Keeps the transcript, so you can continue later.",
+    confirmLabel: "Terminate",
+    onConfirm,
+  };
+}
+
+/** The confirmation for deleting the ended session `sessionId`, titled `title`. */
+export function deleteRequest(
+  sessionId: string,
+  title: string,
+  anchor: HTMLElement,
+  onConfirm: () => void,
+): ConfirmRequest {
+  return {
+    key: `delete:${sessionId}`,
+    anchor,
+    title: `Delete “${title}”?`,
+    body: "Removes its transcript and artifacts. This cannot be undone.",
+    confirmLabel: "Delete",
+    onConfirm,
+  };
+}
+
 export interface SessionActionHandlers {
   /** Agents this browser may launch, for continuing an ended session. */
   launchAgents: readonly LaunchAgent[];
@@ -62,14 +96,9 @@ export function SessionActions({
         menuLabel: "Terminate agent…",
         priority: 0,
         onRun: (anchor) =>
-          onConfirm({
-            key: `terminate:${s.id}`,
-            anchor,
-            title: `Terminate ${s.agentName ?? s.command}?`,
-            body: "Keeps the transcript, so you can continue later.",
-            confirmLabel: "Terminate",
-            onConfirm: () => onTerminate(s.id),
-          }),
+          onConfirm(
+            terminateRequest(s.id, s.agentName ?? s.command, anchor, () => onTerminate(s.id)),
+          ),
       }
     : agent
       ? {
@@ -119,15 +148,7 @@ export function SessionActions({
         menuLabel: "Delete session…",
         priority: 2,
         tone: "danger",
-        onRun: (anchor) =>
-          onConfirm({
-            key: `delete:${s.id}`,
-            anchor,
-            title: `Delete “${s.title}”?`,
-            body: "Removes its transcript and artifacts. This cannot be undone.",
-            confirmLabel: "Delete",
-            onConfirm: () => onDelete(s.id),
-          }),
+        onRun: (anchor) => onConfirm(deleteRequest(s.id, s.title, anchor, () => onDelete(s.id))),
       };
 
   return <ActionBar actions={[copy, lifecycle, remove]} budget={budget} label={s.title} />;

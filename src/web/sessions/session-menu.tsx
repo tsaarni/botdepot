@@ -1,4 +1,4 @@
-/** Compact `⋯` menu in the top bar: Export Markdown, Settings, About BotDepot, and Quit/Delete confirmation. */
+/** Compact `⋯` menu in the top bar: Export Markdown, Settings, About BotDepot, and Terminate/Delete confirmation. */
 
 import * as stylex from "@stylexjs/stylex";
 import {
@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 import { packageVersion, projectUrl } from "../../shared/cli-command.ts";
+import { deleteRequest, terminateRequest } from "../components/session-actions.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { looks } from "../controls/looks.ts";
@@ -239,23 +240,9 @@ export function SessionMenu({
     setView("closed");
     if (!anchor || !session) return;
     if (session.live && onTerminate) {
-      confirm.ask({
-        key: `${session.id}-quit`,
-        anchor,
-        title: `Quit ${session.agentLabel}?`,
-        body: "Keeps the transcript, so you can continue later.",
-        confirmLabel: "Quit",
-        onConfirm: onTerminate,
-      });
+      confirm.ask(terminateRequest(session.id, session.agentLabel, anchor, onTerminate));
     } else if (!session.live && onDelete) {
-      confirm.ask({
-        key: `${session.id}-delete`,
-        anchor,
-        title: `Delete “${session.title}”?`,
-        body: "Removes its transcript and artifacts. This cannot be undone.",
-        confirmLabel: "Delete",
-        onConfirm: onDelete,
-      });
+      confirm.ask(deleteRequest(session.id, session.title, anchor, onDelete));
     }
   }
 
@@ -322,7 +309,7 @@ export function SessionMenu({
                   data-ui-spot="session-terminate"
                   onClick={openConfirm}
                 >
-                  {session.live ? "Quit agent…" : "Delete session…"}
+                  {session.live ? "Terminate agent…" : "Delete session…"}
                 </MenuItem>
               </>
             )}

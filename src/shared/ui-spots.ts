@@ -30,7 +30,7 @@ export const UI_SPOTS = {
   "settings-button": { label: "Settings", fallback: "session-action", opensMenu: true },
   "about-button": { label: "About BotDepot", fallback: "session-action", opensMenu: true },
   "session-terminate": {
-    label: "Quit agent or Delete session",
+    label: "Terminate agent or Delete session",
     fallback: "session-action",
     opensMenu: true,
   },
