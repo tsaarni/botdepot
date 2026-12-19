@@ -2,12 +2,8 @@
  * The outlines of drawn shapes as SVG path data. The web app's views and the picture writer
  * draw with the same functions, so a shape looks the same in both.
  */
-import type { Shape } from "./elements.ts";
 import type { Rect, Vec } from "./geometry.ts";
 import { cylinderCap, fragment, shapes } from "./metrics.ts";
-
-/** Legs that a curve of an outline is sampled into for its attachment polygon. */
-const curveLegs = 16;
 
 /** A polyline whose bends are rounded by up to `radius`. */
 export function roundedPath(points: Vec[], radius: number): string {
@@ -98,14 +94,6 @@ export function cylinder(r: Rect) {
   };
 }
 
-/** Points along an ellipse from angle `from` to `to`, in radians, with y growing downward. */
-function arc(c: Vec, rx: number, ry: number, from: number, to: number): Vec[] {
-  return Array.from({ length: curveLegs + 1 }, (_, i) => {
-    const a = from + ((to - from) * i) / curveLegs;
-    return { x: c.x + rx * Math.cos(a), y: c.y + ry * Math.sin(a) };
-  });
-}
-
 /** A queue's caps: the ellipse of its right cap, and the center of its left curve. */
 function queueCaps(r: Rect) {
   const rx = cylinderCap(r.height);
@@ -157,23 +145,6 @@ export function page(r: Rect): string {
   return `M${x} ${y}H${x + w}V${r.y + r.height}C${c1.x} ${c1.y} ${c2.x} ${c2.y} ${end.x} ${end.y}Z`;
 }
 
-/** Points along a cubic curve, from its start to the fraction `to` of the way. */
-function cubic([a, b, c, d]: [Vec, Vec, Vec, Vec], to = 1): Vec[] {
-  return Array.from({ length: curveLegs + 1 }, (_, i) => {
-    const t = (i / curveLegs) * to;
-    const u = 1 - t;
-    const at = (p: number, q: number, s: number, e: number) =>
-      u * u * u * p + 3 * u * u * t * q + 3 * u * t * t * s + t * t * t * e;
-    return { x: at(a.x, b.x, c.x, d.x), y: at(a.y, b.y, c.y, d.y) };
-  });
-}
-
-/** A shape, and how many of it a stack of replicas draws; one when `replicas` is not set. */
-export interface Form {
-  shape: Shape;
-  replicas?: number | undefined;
-}
-
 /** How much wider and taller a stack of replicas is than the shape in front. */
 export function stackRoom(replicas = 1): number {
   return (replicas - 1) * shapes.stack.offset;
@@ -192,29 +163,6 @@ export function stack(r: Rect, replicas = 1): Rect[] {
     width: r.width - extra,
     height: r.height - extra,
   }));
-}
-
-/**
- * The room a shape's outline takes beyond the padding, and how far it moves the text's center
- * from the rectangle's. The room on one axis depends only on the size across it.
- */
-export function room(kind: Shape, size: { width: number; height: number }) {
-  switch (kind) {
-    case "cylinder": {
-      const cap = cylinderCap(size.width);
-      return { width: 0, height: 2 * cap, dx: 0, dy: cap / 2 };
-    }
-    case "queue": {
-      const cap = cylinderCap(size.height);
-      return { width: 2 * cap, height: 0, dx: -cap / 2, dy: 0 };
-    }
-    case "io":
-      return { width: shapes.io.slant, height: 0, dx: 0, dy: 0 };
-    case "doc":
-      return { width: 0, height: shapes.doc.wave, dx: 0, dy: -shapes.doc.wave / 2 };
-    default:
-      return { width: 0, height: 0, dx: 0, dy: 0 };
-  }
 }
 
 /** A stick figure: its head as a circle, and its body, arms, and legs as one path. */
@@ -261,80 +209,6 @@ export function diamond(r: Rect): Vec[] {
     { x: x + w / 2, y: y + h },
     { x, y: y + h / 2 },
   ];
-}
-
-/** The corners of a rectangle, clockwise from the top left. */
-function corners(r: Rect): Vec[] {
-  const { x, y, width: w, height: h } = r;
-  return [
-    { x, y },
-    { x: x + w, y },
-    { x: x + w, y: y + h },
-    { x, y: y + h },
-  ];
-}
-
-/** The points along a box's or page's bottom, from its bottom-right corner leftward to `x`. */
-function bottom(kind: Shape, r: Rect, x: number): Vec[] {
-  const right = r.x + r.width;
-  if (kind === "doc") return cubic(wave(r), (right - x) / r.width);
-  return [
-    { x: right, y: r.y + r.height },
-    { x, y: r.y + r.height },
-  ];
-}
-
-/**
- * The outline of a stack of boxes or pages, clockwise from the front one's top-left corner: steps
- * up its top-left, and down its bottom-right, where a shape behind shows its bottom on its right.
- */
-function stackOutline(kind: Shape, rects: Rect[]): Vec[] {
-  const points: Vec[] = [];
-  for (let i = rects.length - 1; i >= 0; i--) {
-    const r = rects[i] as Rect;
-    const next = rects[i - 1];
-    points.push({ x: r.x, y: r.y }, next ? { x: next.x, y: r.y } : { x: r.x + r.width, y: r.y });
-  }
-  rects.forEach((r, i) => {
-    const before = rects[i + 1];
-    points.push(...bottom(kind, r, before ? before.x + before.width : r.x));
-  });
-  return points;
-}
-
-/**
- * The outline that edges attach to, as a polygon that follows the drawn outline. Starts and ends
- * attach to their circle, so they and every shape without an outline of its own give the bounds.
- */
-export function attachment(form: Form, r: Rect): Vec[] {
-  const kind = form.shape;
-  switch (kind) {
-    case "box":
-    case "doc":
-      return stackOutline(kind, stack(r, form.replicas));
-    case "decision":
-      return diamond(r);
-    case "note":
-      return noteOutline(r);
-    case "cylinder": {
-      const { cx, top, bottom, rx, ry } = cylinderCaps(r);
-      return [
-        ...arc({ x: cx, y: top }, rx, ry, Math.PI, 2 * Math.PI),
-        ...arc({ x: cx, y: bottom }, rx, ry, 0, Math.PI),
-      ];
-    }
-    case "queue": {
-      const { left, right, cy, rx, ry } = queueCaps(r);
-      return [
-        ...arc({ x: right, y: cy }, rx, ry, -Math.PI / 2, Math.PI / 2),
-        ...arc({ x: left, y: cy }, rx, ry, Math.PI / 2, (3 * Math.PI) / 2),
-      ];
-    }
-    case "io":
-      return parallelogram(r);
-    default:
-      return corners(r);
-  }
 }
 
 /** Where a warning badge sits: on the element's top-right corner. */

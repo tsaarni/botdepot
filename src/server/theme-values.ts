@@ -28,9 +28,6 @@ export interface Themes {
 /** A theme a picture is painted in. */
 export type PictureTheme = "light" | "dark";
 
-/** The themes a picture can be painted in. */
-export const pictureThemes: readonly PictureTheme[] = ["light", "dark"];
-
 /**
  * The roles and constants of the theme file at `themeFile`. The file is copied to a temporary
  * directory first, because Node strips types only from files outside node_modules.

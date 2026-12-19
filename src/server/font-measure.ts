@@ -158,17 +158,6 @@ function pathData(path: fontkit.Path): string {
 const outlineNumber = (value: number) => String(Math.round(value * 10) / 10 || 0);
 
 /**
- * The ascent and descent of a family's text, in em: how far a line reaches above and below its
- * baseline, from the first face's line metrics, as a browser sets SVG text.
- */
-export function fontExtent(family: string): { ascent: number; descent: number } {
-  const face = faceFor(familyFaces(family), " ");
-  if (!face) throw new Error(`No font file of ${family} has a space.`);
-  const font = fontFile(face.file);
-  return { ascent: font.ascent / font.unitsPerEm, descent: -font.descent / font.unitsPerEm };
-}
-
-/**
  * The face that draws a character. A browser checks the faces whose range has the character,
  * the last defined first, and takes the first whose file has a glyph for it.
  */

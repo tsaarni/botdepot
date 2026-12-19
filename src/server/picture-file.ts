@@ -16,9 +16,6 @@ export interface PictureFile {
   height: number;
 }
 
-/** The formats a picture can be saved in. */
-export const pictureFormats: readonly PictureFormat[] = ["png", "svg"];
-
 /** The widths in pixels a caller may ask a picture for. */
 export const pictureWidth = { min: 16, max: 4096 } as const;
 

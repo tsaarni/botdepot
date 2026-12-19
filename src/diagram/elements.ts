@@ -12,9 +12,6 @@ export type { AnchorName, Side };
 export type Role = "default" | "accent" | "muted" | "warning" | "external";
 /** Where a grid cell sits in its track, or a placed element across its reference. */
 export type Align = "start" | "center" | "end";
-/** A corner of an element, such as where an enclosure holds its title. */
-export type Corner = "topLeft" | "topRight" | "bottomLeft" | "bottomRight";
-
 /** A problem in a diagram. Its severity is its code's, in `diagnosticCodes`. */
 export interface Diagnostic {
   code: DiagnosticCode;
@@ -220,12 +217,6 @@ export interface TerminalOptions
   labelSide?: Side;
 }
 
-/** Options of a timeline lane. */
-export interface LaneOptions extends Pick<NodeOptions, "id" | "role" | "category" | "stepOnly"> {
-  /** A Lucide icon's name, such as `"lock"`, drawn left of the label. */
-  icon?: string;
-}
-
 /** What a timeline span shows its lane doing: working, ready to run, or waiting. */
 export type SpanState = "running" | "ready" | "waiting";
 
@@ -239,32 +230,6 @@ export interface AxisSpec {
   rules: number[];
   baselines: number[];
 }
-
-/** Options of one member: a record cell or a text mark. */
-export interface MemberOptions {
-  /** The member's own id, after the parent's: `users.id`. Default: derived from the label. */
-  id?: string;
-  role?: Role;
-  category?: string;
-  stepOnly?: boolean;
-  /**
-   * A numbered badge on the member's corner, for a remark the text or a note refers to by
-   * number. It stands in for a pointer where no line can reach, such as an inner packet field.
-   */
-  pin?: number;
-}
-
-/** Options of one record cell. */
-export interface CellOptions extends MemberOptions {
-  /** Grid columns the cell covers. Default: 1. Whole rows make it taller: 64 of 32 is two rows. */
-  span?: number;
-}
-
-/**
- * A record cell: its text, with its span or its options. Tabs in the text line up with the
- * tabs of the other cells, which makes columns in a table.
- */
-export type Cell = string | [label: string, span: number] | [label: string, options: CellOptions];
 
 /** Options of a record: a title over a grid of cells. Its size comes from the cells and `width`. */
 export interface RecordOptions
@@ -283,17 +248,6 @@ export interface RecordOptions
 
 /** Whole lines of a text, from 1: one line, or the first and the last, such as `[2, 4]`. */
 export type Lines = number | [number, number];
-/** A highlighted span of a text: a substring that occurs once, or whole lines. */
-export type Mark = Omit<MemberOptions, "id"> & ({ text: string } | { lines: Lines });
-/** A mark's options as one object, with one of `text` and `lines`. Its name is its id. */
-export type MarkOptions = Omit<MemberOptions, "id"> & { text?: string; lines?: Lines };
-
-/** Options of a text node, with its marked spans. */
-export interface TextOptions extends NodeOptions {
-  /** Named spans or lines, each a member: `t.member("path")`. A string is the text to mark. */
-  marks?: Record<string, string | Mark>;
-}
-
 /** What the library sets on nodes it draws itself; outside the authoring API. */
 export interface NodeInternals {
   /** A derived id that is not the label's slug, such as `start-1`. */
@@ -385,13 +339,6 @@ export interface GridOptions {
   align?: Align | [Align, Align];
 }
 
-/** Options of a row or column: the gap between its cells, and their alignment across it. */
-export interface LineOptions {
-  id?: string;
-  gap?: number;
-  align?: Align;
-}
-
 /**
  * Rows of cells on shared tracks: columns as wide as their widest cell, rows as tall as their
  * tallest. A row and a column are grids too. It owns its cells' positions and is placeable.
@@ -459,36 +406,6 @@ export class Grid extends Element {
       () => `${this.id} has ${count}, so gutter${axis.toUpperCase()} ${range}; got ${String(i)}.`,
     );
     return this.center;
-  }
-}
-
-/** Options of an enclosure. */
-export interface EncloseOptions {
-  id?: string;
-  title?: string;
-  /** The corner that holds the title. Default: topLeft. */
-  titleCorner?: Corner;
-  padding?: number;
-  /** Default: muted. */
-  role?: Role;
-  /**
-   * What sets this element apart, in a few words, such as "New" or "To be removed". Elements with
-   * the same category share a color, and a legend under the figure explains each color.
-   */
-  category?: string;
-  /** Show only while a step focuses it, such as a boundary that one step points out. */
-  stepOnly?: boolean;
-}
-
-/** A boundary drawn around elements positioned elsewhere. It never moves them. */
-export class Enclosure extends Element {
-  readonly members: Element[];
-  readonly options: EncloseOptions;
-  /** `name` is the id without an `id` or a title, such as `enclosure-1`. */
-  constructor(members: Element[], options: EncloseOptions, name: string) {
-    super(options.id ?? (options.title ? slug(options.title) : name), !!options.id);
-    this.members = members;
-    this.options = options;
   }
 }
 
@@ -610,86 +527,6 @@ export class Edge {
   }
 }
 
-/** Options of a frame, such as a sequence diagram's `alt` or `loop` fragment. */
-export interface FrameOptions {
-  id?: string;
-  /** Tab label in the top-left corner, such as "alt" or "loop". */
-  tab?: string;
-  /** Text after the tab, such as a guard condition. */
-  title?: string;
-  /** Dashed horizontal dividers, each with an optional label, at these points' y. */
-  dividers?: Array<{ at: PointLike; label?: string }>;
-  /** Default: none, which draws the frame's own hairline look. */
-  role?: Role;
-  /**
-   * What sets this element apart, in a few words, such as "New" or "To be removed". Elements with
-   * the same category share a color, and a legend under the figure explains each color.
-   */
-  category?: string;
-  /** Show only while a step focuses it, such as a region that one step points out. */
-  stepOnly?: boolean;
-}
-
-/**
- * A titled region between two corner points. It neither owns nor moves anything. Its derived
- * id is its tab and title as a slug, such as `loop-until-empty`, or `name` without them.
- */
-export class Frame extends Element {
-  readonly from: PointLike;
-  readonly to: PointLike;
-  readonly options: FrameOptions;
-  constructor(from: PointLike, to: PointLike, options: FrameOptions, name: string) {
-    const text = [options.tab, options.title].filter(Boolean).join(" ");
-    super(options.id ?? (text ? slug(text) : name), options.id !== undefined);
-    this.from = from;
-    this.to = to;
-    this.options = options;
-  }
-}
-
-/** Where an element is put: next to a reference element, or with an anchor at a point. */
-export type Placement =
-  | {
-      kind: "relative";
-      dir: "below" | "above" | "leftOf" | "rightOf";
-      ref: Element;
-      gap: number;
-      align: Align;
-    }
-  | { kind: "at"; at: PointLike; anchor: AnchorName };
-
-/** Options of `place()`: one reference direction, or `at` a point. */
-export interface PlaceOptions {
-  below?: Element;
-  above?: Element;
-  leftOf?: Element;
-  rightOf?: Element;
-  /** Boundary-to-boundary distance. Default: 64 vertically, 88 horizontally, as in a grid. */
-  gap?: number;
-  /** Cross-axis alignment with the reference. Default: center. */
-  align?: Align;
-  /** Put the element's `anchor` (default: center) at this point. */
-  at?: PointLike;
-  anchor?: AnchorName;
-}
-
-/** The expression of a point; an element stands for its center. */
-export function toExpr(p: PointLike): PointExpr {
-  if (p instanceof Point) return p.expr;
-  if (Array.isArray(p)) return { k: "abs", x: p[0], y: p[1] };
-  return { k: "anchor", el: p, name: "center" };
-}
-
-/** The point with the x coordinate of `x` and the y coordinate of `y`. */
-export function xy(x: PointLike, y: PointLike): Point {
-  return new Point({ k: "xy", x: toExpr(x), y: toExpr(y) });
-}
-
-/** The point between `a` and `b` by linear interpolation: t = 0 at a, 1 at b. */
-export function lerp(a: PointLike, b: PointLike, t = 0.5): Point {
-  return new Point({ k: "lerp", a: toExpr(a), b: toExpr(b), t });
-}
-
 /** Whether an edge goes from an element to itself: both ends are the same element object. */
 export function isSelfEdge(from: PointLike, to: PointLike): boolean {
   return from === to && !(from instanceof Point) && !Array.isArray(from);
@@ -712,15 +549,6 @@ export function elementOf(p: PointLike): Element | undefined {
     else break;
   }
   if (e.k === "gutter") return e.grid;
-  return e.k === "anchor" || e.k === "port" ? e.el : undefined;
-}
-
-/** The element an edge end stands for: itself, or that of an anchor, port, or offset of one. */
-export function elementAt(p: PointLike): Element | undefined {
-  if (Array.isArray(p)) return;
-  if (!(p instanceof Point)) return p;
-  let e = p.expr;
-  while (e.k === "offset") e = e.base;
   return e.k === "anchor" || e.k === "port" ? e.el : undefined;
 }
 

@@ -1,17 +1,4 @@
-/** Problems in the document: their codes, severities, and who found them. */
-
-/**
- * Who found a diagnostic. The server compiles pages and checks links and `document.json`; the
- * browser finds what exists only when a page runs: charts, render and runtime errors, replies.
- */
-export type DiagnosticOrigin =
-  | "compile"
-  | "link"
-  | "pages"
-  | "chart"
-  | "render"
-  | "runtime"
-  | "reply";
+/** Problems in the document: their codes and severities. */
 
 /** `error`: the result is not what the author wrote. `warning`: it renders but reads badly. */
 export type Severity = "error" | "warning";
@@ -226,28 +213,3 @@ export const diagnosticCodes = {
 
 /** A name from `diagnosticCodes`. */
 export type DiagnosticCode = keyof typeof diagnosticCodes;
-
-/** Whether a string, such as one the browser sent, is a known diagnostic code. */
-export function isDiagnosticCode(code: string): code is DiagnosticCode {
-  return Object.hasOwn(diagnosticCodes, code);
-}
-
-/** An error or warning in the document, with where it is. Its severity is its code's. */
-export interface Diagnostic {
-  origin: DiagnosticOrigin;
-  code: DiagnosticCode;
-  message: string;
-  /** The file it is in, relative to the project folder, when known. */
-  source?: string;
-  /** The line in that file, when known. */
-  line?: number;
-  /** A figure id, or a reply's message number, inside that source. */
-  target?: string;
-  /**
-   * What it is about, such as a link's target. With the code, source, and target it identifies
-   * the diagnostic, so the message may change wording; without it, the message identifies it.
-   */
-  subject?: string;
-  /** Diagram element ids involved. */
-  elements?: string[];
-}

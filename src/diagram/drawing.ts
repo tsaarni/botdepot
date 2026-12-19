@@ -161,41 +161,12 @@ export interface CompiledDiagram {
   icons: Record<string, string>;
 }
 
-/** The elements named, with every container replaced by itself plus all it holds. */
-export function expand(ids: string[], groups: Record<string, string[]>): Set<string> {
-  const elements = new Set<string>();
-  const visit = (id: string) => {
-    if (elements.has(id)) return;
-    elements.add(id);
-    for (const member of groups[id] ?? []) visit(member);
-  };
-  for (const id of ids) visit(id);
-  return elements;
-}
-
 /** What a step focuses, as one place computes it for the view, the checks, and the links. */
 export interface StepFocus {
   /** The ids named, containers and categories expanded, and the edges that follow their ends. */
   elements: Set<string>;
   /** A step without `focus`: it shows the whole figure plain, and focuses nothing. */
   whole: boolean;
-}
-
-/**
- * The elements a step focuses. An edge with `ends` is focused when both its ends are. A step
- * without `focus` focuses nothing, so it changes no other step.
- */
-export function stepFocus(focus: string[], diagram: CompiledDiagram): StepFocus {
-  if (!focus.length) return { elements: new Set(), whole: true };
-  const elements = expand(focus, diagram.groups);
-  for (const edge of diagram.edges)
-    if (edge.ends?.every((end) => elements.has(end))) elements.add(edge.id);
-  return { elements, whole: false };
-}
-
-/** Each edge that follows its ends, with the elements at them. */
-export function edgeEnds(diagram: CompiledDiagram): Map<string, [string, string]> {
-  return new Map(diagram.edges.flatMap((e) => (e.ends ? [[e.id, e.ends] as const] : [])));
 }
 
 /** How an element looks in a step. "absent" is a step-only element outside its steps. */
