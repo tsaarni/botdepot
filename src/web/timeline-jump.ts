@@ -1,20 +1,13 @@
 /** Jumps within a session's timeline: to `#anchor` targets and to quoted prompt references. */
-import * as stylex from "@stylexjs/stylex";
 import type { PromptReference } from "../protocol/ws-ui.ts";
-import { diagramElements, flashDiagramElement } from "./diagram/svg-diagram-view.tsx";
+import { diagramElements } from "./diagram/svg-diagram-view.tsx";
+import { flash } from "./flash.ts";
 import { unclipQuote } from "./prompt-references.ts";
 import { parseAnchorTarget } from "./prose/anchors.ts";
-import { radius, theme } from "./style/theme.stylex.ts";
 
-/** Briefly highlight an HTML element using StyleX theme tokens (never clipped by `contain: paint`). */
-function flashHtmlElement(el: HTMLElement): void {
-  const card = el.tagName === "FIGURE" ? el.querySelector<HTMLElement>(".figure-card") : null;
-  const target = card ?? el;
-  const style = card ? styles.arrivedCard : styles.arrived;
-  const classes = stylex.props(style).className?.split(" ").filter(Boolean) ?? [];
-  if (classes.length === 0) return;
-  target.classList.add(...classes);
-  window.setTimeout(() => target.classList.remove(...classes), 1800);
+/** What a flash covers for `el`: a figure's card rather than the figure with its caption. */
+function flashTarget(el: Element): Element {
+  return (el.tagName === "FIGURE" && el.querySelector(".figure-card")) || el;
 }
 
 /** Scroll `scroller` vertically so `box` is centered, without calling `scrollIntoView`. */
@@ -41,12 +34,8 @@ function revealAndFlash(scroller: HTMLElement, el: Element): void {
   const view = scroller.getBoundingClientRect();
   const box = el.getBoundingClientRect();
   if (box.bottom < view.top || box.top > view.bottom) scrollContainerToBox(scroller, box);
-  if (el instanceof SVGElement) {
-    scrollFigureHorizontally(el);
-    flashDiagramElement(el);
-  } else if (el instanceof HTMLElement) {
-    flashHtmlElement(el);
-  }
+  if (el instanceof SVGElement) scrollFigureHorizontally(el);
+  flash(flashTarget(el), scroller);
 }
 
 /** Pick the most recent candidate before `origin` in document order, else the first after it. */
@@ -107,9 +96,6 @@ export function jumpToAnchor(linkEl: HTMLElement, rawHash: string): boolean {
   return true;
 }
 
-const HIGHLIGHT_NAME = "botdepot-quote-flash";
-let highlightTimer: number | undefined;
-
 /** Find a DOM `Range` matching `needle` inside `root`, normalizing runs of whitespace. */
 function findTextRange(root: Element, rawNeedle: string): Range | null {
   const needle = unclipQuote(rawNeedle).replace(/\s+/g, " ").trim();
@@ -166,44 +152,6 @@ function findTextRange(root: Element, rawNeedle: string): Range | null {
   return range;
 }
 
-/** Ensure the `::highlight` rule exists and matches the current light/dark theme token. */
-function ensureHighlightStyle(): void {
-  const probe = document.createElement("span");
-  probe.className = stylex.props(styles.highlightProbe).className ?? "";
-  document.body.appendChild(probe);
-  const bg = getComputedStyle(probe).backgroundColor;
-  probe.remove();
-
-  let styleEl = document.getElementById("botdepot-quote-highlight-style");
-  if (!styleEl) {
-    styleEl = document.createElement("style");
-    styleEl.id = "botdepot-quote-highlight-style";
-    document.head.appendChild(styleEl);
-  }
-  styleEl.textContent = `::highlight(${HIGHLIGHT_NAME}) { background-color: ${bg}; }`;
-}
-
-/** Briefly highlight a DOM `Range` using CSS Custom Highlights, falling back to flashing its block. */
-function flashRange(range: Range, fallbackEl: HTMLElement): void {
-  if (typeof CSS !== "undefined" && "highlights" in CSS && typeof Highlight !== "undefined") {
-    ensureHighlightStyle();
-    const highlights = CSS.highlights;
-    highlights.set(HIGHLIGHT_NAME, new Highlight(range));
-    if (highlightTimer !== undefined) window.clearTimeout(highlightTimer);
-    highlightTimer = window.setTimeout(() => {
-      highlights.delete(HIGHLIGHT_NAME);
-      highlightTimer = undefined;
-    }, 1800);
-    return;
-  }
-  const block =
-    (range.startContainer instanceof Element
-      ? range.startContainer
-      : range.startContainer.parentElement
-    )?.closest<HTMLElement>("p, li, blockquote, pre, tr") ?? fallbackEl;
-  flashHtmlElement(block);
-}
-
 /** Scroll `.timeline-scroller` directly (never `scrollIntoView`) to reveal `ref`, then flash it. */
 export function jumpToReferenceInTimeline(ref: Exclude<PromptReference, { kind: "lines" }>): void {
   const scroller = document.querySelector<HTMLElement>(".timeline-scroller");
@@ -245,27 +193,9 @@ export function jumpToReferenceInTimeline(ref: Exclude<PromptReference, { kind: 
       if (box.bottom < view.top || box.top > view.bottom) {
         scrollContainerToBox(scroller, box);
       }
-      if (range) flashRange(range, settled);
-      else flashHtmlElement(settled);
+      flash(range ?? settled, scroller);
       return;
     }
     revealAndFlash(scroller, settled);
   });
 }
-
-const styles = stylex.create({
-  arrived: {
-    backgroundColor: `color-mix(in srgb, ${theme.accent} 22%, transparent)`,
-    borderRadius: radius.sm,
-  },
-  arrivedCard: {
-    borderColor: theme.accentStrong,
-    boxShadow: `inset 0 0 0 1px ${theme.accentStrong}`,
-  },
-  highlightProbe: {
-    position: "fixed",
-    visibility: "hidden",
-    pointerEvents: "none",
-    backgroundColor: `color-mix(in srgb, ${theme.accent} 28%, transparent)`,
-  },
-});

@@ -12,6 +12,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { UI_SPOTS, type UiSpotId } from "../../shared/ui-spots.ts";
+import { FLASH_MS, flashRing, RING_PAD_PX } from "../flash.ts";
 import { styled } from "../style/styled.ts";
 import {
   duration,
@@ -45,10 +46,6 @@ type SpotlightTarget =
   | { kind: "file-viewer-placeholder" };
 
 type SpotlightRect = SpotlightTarget & { mode: "preview" | "flash"; spot: UiSpotId };
-
-const FLASH_DURATION_MS = 1800;
-/** Gap between the target and the ring: `space.xs`. */
-const RING_PAD_PX = 4;
 
 /** Find a visible `[data-ui-spot]` element, falling back to its configured fallback spot if hidden. */
 function findSpotElement(spot: UiSpotId): HTMLElement | null {
@@ -103,6 +100,8 @@ export interface UiSpotlightProviderProps {
 
 export function UiSpotlightProvider({ onRevealSpot, children }: UiSpotlightProviderProps) {
   const [rect, setRect] = useState<SpotlightRect | null>(null);
+  /** Counts flashes, so a repeated flash draws a new ring that pulses again. */
+  const [flashCount, setFlashCount] = useState(0);
   const flashTimerRef = useRef<number | null>(null);
   const rafRef = useRef<number | null>(null);
 
@@ -169,10 +168,11 @@ export function UiSpotlightProvider({ onRevealSpot, children }: UiSpotlightProvi
           const measured = measureSpot(spot, "flash");
           setRect(measured);
           if (!measured) return;
+          setFlashCount((n) => n + 1);
           flashTimerRef.current = window.setTimeout(() => {
             flashTimerRef.current = null;
             setRect(null);
-          }, FLASH_DURATION_MS);
+          }, FLASH_MS);
         });
       });
     },
@@ -191,13 +191,14 @@ export function UiSpotlightProvider({ onRevealSpot, children }: UiSpotlightProvi
         typeof document !== "undefined" &&
         createPortal(
           <div
+            key={flashCount}
             aria-hidden="true"
             data-ui-spotlight={rect.spot}
             data-spotlight-mode={rect.mode}
             {...styled(
               "ui-spotlight-ring",
               styles.ring,
-              rect.mode === "flash" ? styles.flash : styles.preview,
+              rect.mode === "flash" ? flashRing.ring : styles.preview,
               rect.kind === "element" && styles.animated,
               rect.kind === "element" &&
                 styles.at(`${rect.top}px`, `${rect.left}px`, `${rect.width}px`, `${rect.height}px`),
@@ -228,11 +229,6 @@ const styles = stylex.create({
     borderColor: theme.accent,
     backgroundColor: `color-mix(in srgb, ${theme.accent} 8%, transparent)`,
     boxShadow: `0 0 0 1px color-mix(in srgb, ${theme.accent} 25%, transparent)`,
-  },
-  flash: {
-    borderColor: theme.accentStrong,
-    backgroundColor: `color-mix(in srgb, ${theme.accent} 16%, transparent)`,
-    boxShadow: `0 0 0 3px color-mix(in srgb, ${theme.accent} 28%, transparent)`,
   },
   /** Where `FileDrawer` opens: its default width, capped like the pane, full width on small screens. */
   placeholder: {

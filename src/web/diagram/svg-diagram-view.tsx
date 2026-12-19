@@ -20,18 +20,7 @@ const stateCss = [
   "[data-state=dim]{opacity:0.3}",
   "[data-state=hidden],[data-state=absent]{visibility:hidden}",
   ".pick [data-id]{cursor:pointer}",
-  // The element the reader jumped to takes the accent tint that a quoted text range gets. It
-  // overrides every role and state look while it lasts, hence `!important`.
-  // A record's rim is drawn over its rows, so it keeps no fill.
-  "[data-id].arrived:not(.rim) .body{fill:color-mix(in srgb,var(--diagram-accent) 22%,var(--diagram-surfaceRaised))!important}",
-  "[data-id].arrived .body{stroke:var(--diagram-accent)!important}",
-  "[data-id].arrived :is(.line,.open,.edge,.divider){stroke:var(--diagram-accent)!important}",
-  "[data-id].arrived .head{fill:var(--diagram-accent)!important}",
 ].join("");
-
-/** How long a jump's highlight stays, in ms. */
-const ARRIVE_MS = 1800;
-const arriveTimers = new WeakMap<SVGElement, number>();
 
 /** The element under a pointer or key event: its `data-id` group, found through the shadow root. */
 export function eventElement(event: { nativeEvent: Event }): SVGElement | undefined {
@@ -49,16 +38,6 @@ export function diagramElements(scope: ParentNode, figures: string, id: string):
     const el = host.shadowRoot?.querySelector<SVGElement>(`[data-id="${CSS.escape(id)}"]`);
     return el ? [el] : [];
   });
-}
-
-/** Briefly tint an element the reader arrived at, as a quoted text range is tinted. */
-export function flashDiagramElement(el: SVGElement) {
-  window.clearTimeout(arriveTimers.get(el));
-  el.classList.add("arrived");
-  arriveTimers.set(
-    el,
-    window.setTimeout(() => el.classList.remove("arrived"), ARRIVE_MS),
-  );
 }
 
 export function SvgDiagramView({
