@@ -1,7 +1,4 @@
-/**
- * How the picture writer paints each role, as theme token names. The web app paints the same
- * roles in `web/diagram/element.tsx`, and a unit test checks that the two agree.
- */
+/** How the picture writer paints each role, as theme token names. */
 import type { Role } from "./elements.ts";
 
 /** The theme's color roles that a picture paints with. */
