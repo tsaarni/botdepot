@@ -10,24 +10,19 @@ import type {
 } from "../protocol/ws-ui.ts";
 import { waitsForUser } from "../shared/session-status.ts";
 import { UI_SPOTS, type UiSpotId } from "../shared/ui-spots.ts";
-import { Composer } from "./chat/composer.tsx";
-import { ContinueCard } from "./chat/continue-card.tsx";
-import { Dock, type DockHandle } from "./chat/dock.tsx";
-import { FileDrawer } from "./chat/file-drawer.tsx";
-import { PlanBar } from "./chat/plan-bar.tsx";
-import { ReadingCard } from "./chat/reading-card.tsx";
-import { RequestCard } from "./chat/request-card.tsx";
-import { SessionHeader } from "./chat/session-header.tsx";
-import type { SessionMenuHandle } from "./chat/session-menu.tsx";
-import { SettingsPage } from "./chat/settings-page.tsx";
-import { Sidebar } from "./chat/sidebar.tsx";
-import { StartScreen } from "./chat/start-screen.tsx";
-import { Timeline } from "./chat/timeline.tsx";
-import { composerDrafts, useDraftEditing } from "./composer-drafts.ts";
+import { Composer } from "./composer/composer.tsx";
+import { composerDrafts, useDraftEditing } from "./composer/composer-drafts.ts";
+import { teamMembers } from "./composer/team-members.ts";
 import { continueCommand } from "./continue-command.ts";
+import { ContinueCard } from "./dock/continue-card.tsx";
+import { Dock, type DockHandle } from "./dock/dock.tsx";
+import { PlanBar } from "./dock/plan-bar.tsx";
+import { ReadingCard } from "./dock/reading-card.tsx";
+import { RequestCard } from "./dock/request-card.tsx";
 import { openPlace, stepBack, stepForward } from "./file-history.ts";
 import type { FileTarget } from "./file-links.ts";
 import { FileViewerContext, type OpenFileOptions } from "./file-viewer-context.tsx";
+import { FileDrawer } from "./files/file-drawer.tsx";
 import { matchingAgent } from "./matching-agent.ts";
 import { isModKey } from "./mod-key.ts";
 import { hasOpenOverlay } from "./open-overlay.ts";
@@ -40,6 +35,11 @@ import {
   updateSessionView,
   useSessionView,
 } from "./session-views.ts";
+import { SessionHeader } from "./sessions/session-header.tsx";
+import type { SessionMenuHandle } from "./sessions/session-menu.tsx";
+import { Sidebar } from "./sessions/sidebar.tsx";
+import { SettingsPage } from "./settings/settings-page.tsx";
+import { StartScreen } from "./start/start-screen.tsx";
 import { styled } from "./style/styled.ts";
 import {
   fontSize,
@@ -52,7 +52,7 @@ import {
   theme,
   when,
 } from "./style/theme.stylex.ts";
-import { teamMembers } from "./team-members.ts";
+import { Timeline } from "./timeline/timeline.tsx";
 import { jumpToReferenceInTimeline } from "./timeline-jump.ts";
 import { UiSpotlightProvider } from "./ui-spotlight.tsx";
 import { useSessions } from "./use-sessions.ts";

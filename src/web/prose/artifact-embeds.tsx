@@ -4,7 +4,6 @@ import { type ComponentProps, type MouseEvent, type ReactNode, useContext, useSt
 import { isSvgDiagram } from "../../diagram-next/svg-diagram.ts";
 import { sessionFileUrl } from "../../protocol/rest-api.ts";
 import type { ArtifactDiagnostic, ArtifactEntry } from "../../protocol/ws-ui.ts";
-import { artifactDataUrl, parseArtifactHref } from "../artifact-links.ts";
 import { useArtifact } from "../artifact-store.ts";
 import { formatBytes } from "../components/file-view.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
@@ -12,6 +11,7 @@ import { looks } from "../controls/looks.ts";
 import { DiagramFigure } from "../diagram/diagram.tsx";
 import { type FileViewerContextValue, useFileViewer } from "../file-viewer-context.tsx";
 import { fontSize, radius, space, theme } from "../style/theme.stylex.ts";
+import { artifactDataUrl, parseArtifactHref } from "./artifact-links.ts";
 import { StreamingContext } from "./streaming-context.ts";
 import { WideBlock } from "./wide-block.tsx";
 

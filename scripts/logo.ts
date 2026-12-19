@@ -1,6 +1,6 @@
 /**
  * Writes the README logo files in assets/: `node scripts/logo.ts`. The drawing copies
- * `src/web/chat/logo.tsx` and adds the name beside it, as on the start screen. The robots only
+ * `src/web/start/logo.tsx` and adds the name beside it, as on the start screen. The robots only
  * blink.
  */
 

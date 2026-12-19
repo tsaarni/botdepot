@@ -17,10 +17,10 @@ import {
   useState,
 } from "react";
 import type { HighlightedLine, HighlightToken } from "../../protocol/rest-api.ts";
-import { paintCodeHighlights } from "../code-highlights.ts";
 import { type CodeRange, type FileMark, sameCodeRange } from "../file-links.ts";
-import { markColorVars } from "../mark-kinds.ts";
 import { fontSize, lineHeight, space, theme } from "../style/theme.stylex.ts";
+import { paintCodeHighlights } from "./code-highlights.ts";
+import { markColorVars } from "./mark-kinds.ts";
 import { QuietMark } from "./quiet-mark.tsx";
 
 const CHUNK_SIZE = 50;

@@ -7,7 +7,7 @@ import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { looks } from "../controls/looks.ts";
 import type { FileTarget } from "../file-links.ts";
-import { Markdown } from "../markdown-renderer.tsx";
+import { Markdown } from "../prose/markdown-renderer.tsx";
 import { focus } from "../style/focus.ts";
 import { fontSize, lineHeight, radius, sizes, space, theme } from "../style/theme.stylex.ts";
 import { DiffCard } from "./diff-view.tsx";

@@ -3,7 +3,7 @@ import * as stylex from "@stylexjs/stylex";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { styled } from "../style/styled.ts";
 import { sizes } from "../style/theme.stylex.ts";
-import { widthStep } from "../width-step.ts";
+import { widthStep } from "./width-step.ts";
 
 /**
  * Marks the element whose left edge the width steps are measured from: the timeline frame. It

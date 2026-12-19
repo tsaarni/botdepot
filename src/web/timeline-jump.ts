@@ -1,8 +1,8 @@
 /** Jumps within a session's timeline: to `#anchor` targets and to quoted prompt references. */
 import * as stylex from "@stylexjs/stylex";
 import type { PromptReference } from "../protocol/ws-ui.ts";
-import { parseAnchorTarget } from "./anchors.ts";
 import { diagramElements, flashDiagramElement } from "./diagram/svg-diagram-view.tsx";
+import { parseAnchorTarget } from "./prose/anchors.ts";
 import { radius, theme } from "./style/theme.stylex.ts";
 
 /** Briefly highlight an HTML element using StyleX theme tokens (never clipped by `contain: paint`). */

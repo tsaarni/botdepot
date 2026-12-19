@@ -1,8 +1,8 @@
 /** A line's gutter mark: the number while open or pointed at, a small dot otherwise. */
 import * as stylex from "@stylexjs/stylex";
 import type { FileMark } from "../file-links.ts";
-import { markColorVars, markLabel } from "../mark-kinds.ts";
 import { duration, radius } from "../style/theme.stylex.ts";
+import { markColorVars, markLabel } from "./mark-kinds.ts";
 import { MarkNumber } from "./mark-number.tsx";
 
 export interface QuietMarkProps {
