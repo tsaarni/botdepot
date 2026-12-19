@@ -13,6 +13,13 @@ import { looks } from "../controls/looks.ts";
 import { Popover } from "../controls/popover.tsx";
 import { costLabel } from "../format.ts";
 import { IS_APPLE, modShortcut } from "../keys.ts";
+import {
+  deleteSessions,
+  openSessionActions,
+  terminateSession,
+  useConnected,
+  useSessionList,
+} from "../state/session-store.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {
@@ -44,13 +51,11 @@ export interface SessionAttention {
 
 export interface SessionHeaderProps {
   drawerOpen: boolean;
-  sessionCount: number;
   attention: SessionAttention;
   onToggleDrawer: () => void;
   onGoHome: () => void;
   onOpenSettings: () => void;
   onJumpToSession: (id: string) => void;
-  connected: boolean;
   session:
     | Pick<
         SessionData,
@@ -72,14 +77,6 @@ export interface SessionHeaderProps {
     | undefined;
   /** Imperative handle for opening the `⋯` menu from `#ui:` spotlight links. */
   menuRef?: Ref<SessionMenuHandle>;
-  /** Name the open session. */
-  onRename: (title: string) => void;
-  /** Ask the agent for the account's limits, when the usage popover opens. */
-  onRefreshQuota: () => void;
-  /** End the open session's live agent while keeping the transcript. */
-  onTerminate?: () => void;
-  /** Delete the open stopped session. */
-  onDelete?: () => void;
 }
 
 function menuTooltip(
@@ -178,20 +175,20 @@ function SessionTitle({
 
 export const SessionHeader = memo(function SessionHeader({
   drawerOpen,
-  sessionCount,
   attention,
   onToggleDrawer,
   onGoHome,
   onOpenSettings,
   onJumpToSession,
-  connected,
   session,
   menuRef,
-  onRename,
-  onRefreshQuota,
-  onTerminate,
-  onDelete,
 }: SessionHeaderProps) {
+  const connected = useConnected();
+  const sessionCount = useSessionList().length;
+  const { rename: onRename, refreshQuota: onRefreshQuota } = openSessionActions;
+  const sessionId = session?.id;
+  const onTerminate = sessionId ? () => terminateSession(sessionId) : undefined;
+  const onDelete = sessionId ? () => deleteSessions([sessionId]) : undefined;
   const live = Boolean(session && !isStopped(session.status));
   // `features` outlives the agent; only a connected one can answer a quota read.
   const readsQuota =

@@ -1,12 +1,7 @@
 /** The composer's completion menu: slash commands, `/invite` and `/part` targets, `@` mentions, and paths. */
 
 import { type KeyboardEvent, type RefObject, useState } from "react";
-import type {
-  AvailableCommand,
-  SessionInfo,
-  SessionStatus,
-  TeamMember,
-} from "../../protocol/ws-ui.ts";
+import type { AvailableCommand, SessionStatus, TeamMember } from "../../protocol/ws-ui.ts";
 import { isStopped } from "../../shared/session-status.ts";
 import { type Candidate, completionAction, menuKey } from "../completion/completion.ts";
 import {
@@ -24,6 +19,7 @@ import {
 } from "../completion/path-completion.ts";
 import { useCompletionMenu } from "../completion/use-completion-menu.ts";
 import { replaceText } from "../editing/text-field-edit.ts";
+import { getSessionList } from "../state/session-store.ts";
 import { completeCommand, matchCommands } from "./slash-commands.ts";
 import { useWorkspaceEntries } from "./use-workspace-entries.ts";
 
@@ -40,8 +36,8 @@ const COMMAND_TAGS: Record<AvailableCommand["kind"], string | undefined> = {
 /**
  * Completion for the draft at `caret`. Picking a command that takes no input runs it with `onRun`;
  * every other pick edits the textarea in `inputRef` as typing would, so undo works.
- * `members` are the handles `@` completes and `/part` offers; `getSessions` lists the sessions
- * `/invite` offers, leaving out this one, ended ones, and `guests`.
+ * `members` are the handles `@` completes and `/part` offers. `/invite` offers the known sessions,
+ * leaving out this one, ended ones, and `guests`.
  */
 export function useComposerCompletion({
   sessionId,
@@ -51,7 +47,6 @@ export function useComposerCompletion({
   commands,
   members,
   guests,
-  getSessions,
   inputRef,
   onRun,
 }: {
@@ -62,7 +57,6 @@ export function useComposerCompletion({
   commands: AvailableCommand[];
   members: TeamMember[];
   guests: TeamMember[] | undefined;
-  getSessions: (() => SessionInfo[]) | undefined;
   inputRef: RefObject<HTMLTextAreaElement | null>;
   onRun: (text: string) => void;
 }) {
@@ -74,7 +68,7 @@ export function useComposerCompletion({
   const commandMatches = trigger?.kind === "command" ? matchCommands(commands, trigger.query) : [];
   const inviteMatches =
     trigger?.kind === "command_arg" && trigger.command === "invite"
-      ? (getSessions?.() ?? []).filter((s) => {
+      ? getSessionList().filter((s) => {
           if (s.id === sessionId || isStopped(s.status)) return false;
           if (linkedGuestIds.has(s.id)) return false;
           const query = trigger.query.replace(/^@/, "");

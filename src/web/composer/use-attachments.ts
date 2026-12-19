@@ -2,7 +2,7 @@
 import { type ChangeEvent, type ClipboardEvent, type DragEvent, useState } from "react";
 import type { PromptAttachment } from "../../protocol/ws-ui.ts";
 import { resolveFileMimeType, uploadAttachment } from "../attachments.ts";
-import { composerDrafts } from "./composer-drafts.ts";
+import { composerDrafts } from "../state/composer-drafts.ts";
 
 /**
  * The draft's attachments, kept in the session's saved draft. Files of a type not in

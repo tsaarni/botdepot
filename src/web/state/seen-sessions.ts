@@ -31,6 +31,11 @@ export function isSessionUnread(
   return session.updatedAt > seen;
 }
 
+/** When the user last saw each session, by id. */
+export function useSeenAt(): SeenMap {
+  return useStoredValue(seenSessions);
+}
+
 /** Track seen timestamps in localStorage, syncing across tabs and marking the visible session seen. */
 export function useSeenSessions(activeId: string | null, activeUpdatedAt: number | undefined) {
   const seenAt = useStoredValue(seenSessions);

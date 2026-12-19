@@ -15,7 +15,17 @@ import { looks } from "../controls/looks.ts";
 import { useConfirm } from "../controls/use-confirm.tsx";
 import { focusStep } from "../keys.ts";
 import { matchingAgent } from "../matching-agent.ts";
-import { isSessionUnread, type SeenMap } from "../state/seen-sessions.ts";
+import { isSessionUnread, useSeenAt } from "../state/seen-sessions.ts";
+import {
+  clearEndedSessions,
+  continueSession,
+  copySession,
+  deleteSessions,
+  launchSession,
+  terminateSession,
+  useServerState,
+  useSessionList,
+} from "../state/session-store.ts";
 import { browserPreferences, createStoredValue, useStoredValue } from "../state/stored-value.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
@@ -57,24 +67,8 @@ const actionsWidth = `calc(${sizes.controlSmall} * 2 + ${space.xs} * 2)`;
 const HEADER_HEIGHT = `calc(${sizes.control} + ${space.sm})`;
 
 export interface SidebarProps {
-  sessions: SessionInfo[];
   selectedId: string | null;
-  seenAt: SeenMap;
   onSelectSession: (id: string) => void;
-  onDeleteSessions: (ids: string[]) => void;
-  /** Copy a whole session into a new one, named "*title* (copy)". */
-  onCopySession: (id: string) => void;
-  /** End a live session's agent and keep the session. */
-  onTerminateSession: (id: string) => void;
-  /** Agents this browser may launch, for continuing ended sessions and starting new ones; empty when launching is off. */
-  launchAgents: LaunchAgent[];
-  /** The server host, the only one whose folders offer New session. */
-  launchHostname?: string;
-  /** Start `agentId` in `cwd`; resolves with the new session's id. */
-  onLaunch: (agentId: string, cwd: string) => Promise<string>;
-  /** Restart an ended session's configured agent in its directory. */
-  onContinueSession: (id: string) => Promise<string>;
-  onClearEnded: () => void;
 }
 
 /** How long the hover card stays after the pointer leaves, so it can cross the gap to the card. */
@@ -135,20 +129,12 @@ function teamLabel(s: SessionInfo): string {
   return parts.join(" · ");
 }
 
-export const Sidebar = memo(function Sidebar({
-  sessions,
-  selectedId,
-  seenAt,
-  onSelectSession,
-  onDeleteSessions,
-  onCopySession,
-  onTerminateSession,
-  launchAgents,
-  launchHostname,
-  onLaunch,
-  onContinueSession,
-  onClearEnded,
-}: SidebarProps) {
+export const Sidebar = memo(function Sidebar({ selectedId, onSelectSession }: SidebarProps) {
+  const sessions = useSessionList();
+  const seenAt = useSeenAt();
+  // Launch agents continue ended sessions and start new ones; only the server host's folders offer
+  // New session.
+  const { launchAgents, launchHostname } = useServerState();
   const [hovered, setHovered] = useState<HoveredSession | null>(null);
   /** The pending close or row switch of the hover card. */
   const cardTimer = useRef<number | undefined>(undefined);
@@ -233,10 +219,10 @@ export const Sidebar = memo(function Sidebar({
 
   const actionHandlers = {
     launchAgents,
-    onCopy: onCopySession,
-    onContinue: onContinueSession,
-    onTerminate: onTerminateSession,
-    onDelete: (id: string) => onDeleteSessions([id]),
+    onCopy: copySession,
+    onContinue: continueSession,
+    onTerminate: terminateSession,
+    onDelete: (id: string) => deleteSessions([id]),
     onConfirm: ask,
   };
 
@@ -413,7 +399,7 @@ export const Sidebar = memo(function Sidebar({
                         agents={launchAgents}
                         agentId={folderAgent(launchAgents, group.sessions)}
                         label={group.label}
-                        onLaunch={(agentId) => onLaunch(agentId, first.cwd)}
+                        onLaunch={(agentId) => launchSession(agentId, first.cwd)}
                         onLaunched={onSelectSession}
                       />
                     )}
@@ -428,7 +414,7 @@ export const Sidebar = memo(function Sidebar({
                           anchor: ev.currentTarget,
                           ...deleteGroupPrompt(group.label, group.sessions),
                           confirmLabel: "Delete",
-                          onConfirm: () => onDeleteSessions(group.sessions.map((s) => s.id)),
+                          onConfirm: () => deleteSessions(group.sessions.map((s) => s.id)),
                         })
                       }
                       {...styled("session-group-delete", styles.deleteBtn, focus.ring)}
@@ -466,7 +452,7 @@ export const Sidebar = memo(function Sidebar({
                   title: `Clear ${endedCount} ended session${endedCount === 1 ? "" : "s"}?`,
                   body: "Removes their transcripts and artifacts. This cannot be undone.",
                   confirmLabel: "Clear",
-                  onConfirm: onClearEnded,
+                  onConfirm: clearEndedSessions,
                 })
               }
             >

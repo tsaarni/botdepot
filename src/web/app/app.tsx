@@ -12,7 +12,6 @@ import { isStopped, waitsForUser } from "../../shared/session-status.ts";
 import { UI_SPOTS, type UiSpotId } from "../../shared/ui-spots.ts";
 import { UiSpotlightProvider } from "../components/ui-spotlight.tsx";
 import { Composer } from "../composer/composer.tsx";
-import { composerDrafts, useDraftEditing } from "../composer/composer-drafts.ts";
 import { teamMembers } from "../composer/team-members.ts";
 import { ContinueCard } from "../dock/continue-card.tsx";
 import { Dock, type DockHandle } from "../dock/dock.tsx";
@@ -32,13 +31,18 @@ import { Sidebar } from "../sessions/sidebar.tsx";
 import { SettingsPage } from "../settings/settings-page.tsx";
 import { continueCommand } from "../shell-commands.ts";
 import { StartScreen } from "../start/start-screen.tsx";
+import { composerDrafts, useDraftEditing } from "../state/composer-drafts.ts";
 import { isSessionUnread, useSeenSessions } from "../state/seen-sessions.ts";
 import {
-  forgetSessionViews,
-  sessionView,
-  updateSessionView,
-  useSessionView,
-} from "../state/session-views.ts";
+  connectSessions,
+  continueSession,
+  openSessionActions,
+  selectSession,
+  useOpenSession,
+  useServerState,
+  useSessionList,
+} from "../state/session-store.ts";
+import { sessionView, updateSessionView, useSessionView } from "../state/session-views.ts";
 import { styled } from "../style/styled.ts";
 import {
   fontSize,
@@ -53,7 +57,6 @@ import {
 } from "../style/theme.stylex.ts";
 import { Timeline } from "../timeline/timeline.tsx";
 import { jumpToReferenceInTimeline } from "../timeline-jump.ts";
-import { useSessions } from "../use-sessions.ts";
 import { useAppRoute } from "./use-app-route.ts";
 
 /** Top bar height: 32px control + 4px top/bottom padding = 40px. */
@@ -100,29 +103,13 @@ export function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [drawerOpen]);
 
-  const {
-    connected,
-    connectInfo,
-    userName,
-    launchAgents,
-    launchHostname,
-    launchEnabled,
-    sessions,
-    effectiveSessionId,
-    session: active,
-    notFound,
-    active: actions,
-    deleteSessions,
-    clearEndedSessions,
-    copySession,
-    launchSession,
-    continueSession,
-    terminateSession,
-  } = useSessions(selectedId);
-
-  const sessionsRef = useRef(sessions);
-  sessionsRef.current = sessions;
-  const getSessions = useCallback(() => sessionsRef.current, []);
+  // The store leaves a session the user deleted; `go` is stable, so this connects once.
+  useEffect(() => connectSessions({ onRemoved: () => go("home", { replace: true }) }), [go]);
+  useEffect(() => selectSession(selectedId), [selectedId]);
+  const sessions = useSessionList();
+  const { userName, launchAgents, launchEnabled } = useServerState();
+  const { session: active, notFound } = useOpenSession(selectedId);
+  const effectiveSessionId = selectedId;
 
   const activeInfo = sessions.find((s) => s.id === effectiveSessionId);
   const members = useMemo(
@@ -134,7 +121,7 @@ export function App() {
   const resumeCommand = active && isStopped(active.status) ? continueCommand(active) : undefined;
   const handleLaunchAgent = useCallback(
     () => (effectiveSessionId ? continueSession(effectiveSessionId) : Promise.resolve()),
-    [continueSession, effectiveSessionId],
+    [effectiveSessionId],
   );
   const { seenAt, markSeen } = useSeenSessions(effectiveSessionId, activeInfo?.updatedAt);
 
@@ -143,26 +130,7 @@ export function App() {
     setDrawerOpen(false);
   }, [go]);
 
-  const handleDeleteSessions = useCallback(
-    (ids: string[]) => {
-      deleteSessions(ids);
-      composerDrafts.deleteMany(ids);
-      forgetSessionViews(ids);
-      if (selectedId && ids.includes(selectedId)) go("home", { replace: true });
-    },
-    [deleteSessions, selectedId, go],
-  );
-
-  const handleClearEnded = useCallback(() => {
-    const endedIds = sessions.filter((s) => isStopped(s.status)).map((s) => s.id);
-    const activeEnded = activeInfo && isStopped(activeInfo.status);
-    clearEndedSessions();
-    composerDrafts.deleteMany(endedIds);
-    forgetSessionViews(endedIds);
-    if (activeEnded) go("home", { replace: true });
-  }, [clearEndedSessions, activeInfo, sessions, go]);
-
-  const selectSession = useCallback(
+  const openSession = useCallback(
     (id: string) => {
       go({ sessionId: id });
       setDrawerOpen(false);
@@ -287,10 +255,11 @@ export function App() {
       attachments?: PromptAttachment[],
       promptReferences?: PromptReference[],
     ) => {
-      if (editingItemId) actions.editPrompt(editingItemId, text, attachments, promptReferences);
-      else actions.sendPrompt(text, steer, attachments, promptReferences);
+      if (editingItemId)
+        openSessionActions.editPrompt(editingItemId, text, attachments, promptReferences);
+      else openSessionActions.sendPrompt(text, steer, attachments, promptReferences);
     },
-    [editingItemId, actions],
+    [editingItemId],
   );
 
   const attachReference = useCallback(
@@ -356,9 +325,9 @@ export function App() {
 
   /** Stop the turn and return focus to the prompt, where ↑ recalls the prompt just stopped. */
   const handleCancel = useCallback(() => {
-    actions.cancelPrompt();
+    openSessionActions.cancelPrompt();
     dockRef.current?.focusPrompt();
-  }, [actions]);
+  }, []);
 
   // Escape stops a running turn when nothing else used it: no text field has focus, no overlay is
   // open, and no other handler (Dock, drawers, menus, permission cards) prevented the default.
@@ -388,14 +357,6 @@ export function App() {
     };
   }, [turnRunning, handleCancel]);
 
-  const handleTerminate = useCallback(() => {
-    if (activeId) terminateSession(activeId);
-  }, [activeId, terminateSession]);
-
-  const handleDeleteActive = useCallback(() => {
-    if (activeId) handleDeleteSessions([activeId]);
-  }, [activeId, handleDeleteSessions]);
-
   const handleRevealSpot = useCallback((spot: UiSpotId) => {
     if (spot === "sessions-drawer") {
       setDrawerOpen(true);
@@ -412,37 +373,18 @@ export function App() {
         <div {...styled("app-slot", styles.appSlot)}>
           <SessionHeader
             drawerOpen={drawerOpen}
-            sessionCount={sessions.length}
             attention={attention}
             onToggleDrawer={toggleDrawer}
             onGoHome={goHome}
             onOpenSettings={openSettings}
-            onJumpToSession={selectSession}
-            connected={connected}
+            onJumpToSession={openSession}
             session={active}
             menuRef={menuRef}
-            onRename={actions.rename}
-            onRefreshQuota={actions.refreshQuota}
-            onTerminate={handleTerminate}
-            onDelete={handleDeleteActive}
           />
 
           {drawerOpen && (
             <>
-              <Sidebar
-                sessions={sessions}
-                selectedId={effectiveSessionId}
-                seenAt={seenAt}
-                onSelectSession={selectSession}
-                onDeleteSessions={handleDeleteSessions}
-                onCopySession={copySession}
-                onTerminateSession={terminateSession}
-                launchAgents={launchAgents}
-                launchHostname={launchHostname}
-                onLaunch={launchSession}
-                onContinueSession={continueSession}
-                onClearEnded={handleClearEnded}
-              />
+              <Sidebar selectedId={effectiveSessionId} onSelectSession={openSession} />
               <button
                 type="button"
                 aria-label="Close sessions"
@@ -460,21 +402,7 @@ export function App() {
               // Wait for the first `server.info`, so the start screen appears whole instead of
               // drawing the launch section in a moment later.
               launchEnabled !== undefined && (
-                <StartScreen
-                  sessions={sessions}
-                  seenAt={seenAt}
-                  launchAgents={launchAgents}
-                  launchHostname={launchHostname}
-                  onLaunch={launchSession}
-                  onSelectSession={selectSession}
-                  onDeleteSessions={handleDeleteSessions}
-                  onTerminateSession={terminateSession}
-                  onCopySession={copySession}
-                  onContinueSession={continueSession}
-                  launchEnabled={launchEnabled}
-                  onOpenSettings={openSettings}
-                  connectInfo={connectInfo}
-                />
+                <StartScreen onSelectSession={openSession} onOpenSettings={openSettings} />
               )
             ) : notFound ? (
               <div {...stylex.props(styles.emptyMain)}>
@@ -495,16 +423,16 @@ export function App() {
                     userName={userName}
                     inTeam={Boolean(active.guests?.length || active.hosts?.length)}
                     isBusy={isBusy}
-                    onRewind={actions.rewindPrompt}
+                    onRewind={openSessionActions.rewindPrompt}
                     onEditPrompt={handleEditPrompt}
                     copiedFrom={active.copiedFrom}
-                    onOpenSession={selectSession}
+                    onOpenSession={openSession}
                     earlier={active.earlierConversations}
                     reading={reading}
                     onRead={readConversation}
                     canResume={canResumeConversation}
-                    onResumeConversation={actions.resumeConversation}
-                    onDeleteConversations={actions.deleteConversations}
+                    onResumeConversation={openSessionActions.resumeConversation}
+                    onDeleteConversations={openSessionActions.deleteConversations}
                   />
                   <Dock key={`dock-${active.id}`} sessionId={active.id} dockRef={dockRef}>
                     {({ expanded, expand, minimize }) => (
@@ -514,8 +442,8 @@ export function App() {
                           permissionRequests={active.permissionRequests}
                           elicitationRequests={active.elicitationRequests}
                           agentName={active.agentName}
-                          onRespondPermission={actions.respondPermission}
-                          onRespondElicitation={actions.respondElicitation}
+                          onRespondPermission={openSessionActions.respondPermission}
+                          onRespondElicitation={openSessionActions.respondElicitation}
                         />
                         {reading ? (
                           <ReadingCard
@@ -523,7 +451,7 @@ export function App() {
                             canResume={canResumeConversation}
                             onResume={() => {
                               readConversation(null);
-                              actions.resumeConversation(reading.id);
+                              openSessionActions.resumeConversation(reading.id);
                             }}
                             onBack={() => readConversation(null)}
                           />
@@ -548,7 +476,6 @@ export function App() {
                             commands={active.availableCommands}
                             guests={active.guests}
                             hosts={active.hosts}
-                            getSessions={getSessions}
                             queuedPrompts={active.queuedPrompts}
                             history={active.promptHistory}
                             canSteer={active.features?.canSteer ?? false}
@@ -559,13 +486,13 @@ export function App() {
                             onExpand={expand}
                             onMinimize={minimize}
                             onSend={handleSend}
-                            onSteerQueued={actions.steerQueuedPrompt}
-                            onDequeue={actions.dequeuePrompt}
+                            onSteerQueued={openSessionActions.steerQueuedPrompt}
+                            onDequeue={openSessionActions.dequeuePrompt}
                             editing={Boolean(editingItemId)}
                             onCancelEdit={handleCancelEdit}
                             onCancel={handleCancel}
-                            onSetConfig={actions.setConfig}
-                            onSetDefault={actions.setConfigDefault}
+                            onSetConfig={openSessionActions.setConfig}
+                            onSetDefault={openSessionActions.setConfigDefault}
                           />
                         )}
                       </>

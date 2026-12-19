@@ -43,6 +43,7 @@ Each directory targets one runtime. Keep imports, type-only ones included, withi
 - StyleX: longhand properties only; shorthands with theme variables are dropped silently. Use `styled("name", ...)` from `src/web/style/styled.ts` for semantic classes (`stylex.props()` overwrites `className`). Use tokens from `theme.stylex.ts`, never literal colors or sizes; `borderControl` for control edges, `border` for dividers. No global CSS.
 - Reuse `src/web/controls/`, `controls/looks.ts`, `Breakout`, and `AppIcon` before adding styles. Pair status color with an icon or text.
 - React: keep fast-changing state in leaf components, and per-artifact updates in `artifactStore`, so a redraw re-renders only its diagram.
+- Server and session state live in module stores in `state/` (`session-store.ts`), read through hooks that select a slice. Components read them directly instead of taking them as props from `app/`.
 
 ## Security boundaries
 

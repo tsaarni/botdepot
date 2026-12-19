@@ -17,7 +17,6 @@ import type {
   PromptAttachment,
   PromptReference,
   QueuedPrompt,
-  SessionInfo,
   SessionStatus,
   TeamMember,
 } from "../../protocol/ws-ui.ts";
@@ -35,6 +34,7 @@ import { handleLineEditingKey } from "../editing/line-editor.ts";
 import { replaceText } from "../editing/text-field-edit.ts";
 import { MOD_LABEL, modShortcut } from "../keys.ts";
 import { mergeReferences, referenceKey } from "../prompt-references.ts";
+import { composerDrafts, useDraftReferences } from "../state/composer-drafts.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {
@@ -49,7 +49,6 @@ import {
   when,
 } from "../style/theme.stylex.ts";
 import { AttachmentList } from "./attachment-list.tsx";
-import { composerDrafts, useDraftReferences } from "./composer-drafts.ts";
 import { ConfigPicker } from "./config-picker.tsx";
 import { placeConfigOptions } from "./config-placement.ts";
 import { continueList } from "./list-continuation.ts";
@@ -79,8 +78,6 @@ export interface ComposerProps {
   guests?: TeamMember[];
   /** Sessions that invited this one, which `/part` can leave. */
   hosts?: TeamMember[];
-  /** Stable getter for all known sessions, read only while `/invite ` completion is active. */
-  getSessions?: () => SessionInfo[];
   queuedPrompts: QueuedPrompt[];
   /** The session's sent prompts, oldest first, recalled with ↑/↓. */
   history: string[];
@@ -136,7 +133,6 @@ export const Composer = memo(function Composer({
   commands,
   guests,
   hosts,
-  getSessions,
   queuedPrompts,
   history,
   canSteer,
@@ -217,7 +213,6 @@ export const Composer = memo(function Composer({
     commands,
     members,
     guests,
-    getSessions,
     inputRef,
     onRun: (text) => send(text),
   });

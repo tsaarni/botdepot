@@ -2,7 +2,6 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
-import type { ConnectInfo, LaunchAgent, SessionInfo } from "../../protocol/ws-ui.ts";
 import { formatShortRelative } from "../../shared/turns.ts";
 import { AgentLogo } from "../components/agent-logo.tsx";
 import { AgentPicker } from "../components/agent-picker.tsx";
@@ -15,7 +14,16 @@ import { looks } from "../controls/looks.ts";
 import { Tabs } from "../controls/tabs.tsx";
 import { useConfirm } from "../controls/use-confirm.tsx";
 import { focusStep, hasOpenOverlay } from "../keys.ts";
-import { isSessionUnread, type SeenMap } from "../state/seen-sessions.ts";
+import { isSessionUnread, useSeenAt } from "../state/seen-sessions.ts";
+import {
+  continueSession,
+  copySession,
+  deleteSessions,
+  launchSession,
+  terminateSession,
+  useServerState,
+  useSessionList,
+} from "../state/session-store.ts";
 import { useStoredValue } from "../state/stored-value.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
@@ -43,49 +51,24 @@ const START_ACTION_BUDGET = 3;
 const RECENT_DIR_LIMIT = 5;
 
 export interface StartScreenProps {
-  sessions: SessionInfo[];
-  seenAt: SeenMap;
-  /** Agents this browser may launch; empty hides the launch form. */
-  launchAgents: LaunchAgent[];
-  /** The server host, whose earlier session directories the launch form offers. */
-  launchHostname?: string;
-  onLaunch: (agentId: string, cwd: string) => Promise<string>;
   onSelectSession: (id: string) => void;
-  /** Delete one or more sessions. */
-  onDeleteSessions: (ids: string[]) => void;
-  /** End a live session's agent and keep the session. */
-  onTerminateSession: (id: string) => void;
-  /** Copy a whole session into a new one, named "*title* (copy)". */
-  onCopySession: (id: string) => void;
-  /** Restart an ended session's configured agent in its directory, staying on the start screen. */
-  onContinueSession: (id: string) => Promise<string>;
-  /** The server lets the web UI start agents; off hides the launch section. */
-  launchEnabled: boolean;
   onOpenSettings: () => void;
-  /** How agents run by hand attach; set once the server has sent it. */
-  connectInfo?: ConnectInfo;
 }
 
 /** The page shown when no session is open. */
 export const StartScreen = memo(function StartScreen({
-  sessions,
-  seenAt,
-  launchAgents,
-  launchHostname,
-  onLaunch,
   onSelectSession,
-  onDeleteSessions,
-  onTerminateSession,
-  onCopySession,
-  onContinueSession,
-  launchEnabled,
   onOpenSettings,
-  connectInfo,
 }: StartScreenProps) {
+  const sessions = useSessionList();
+  const seenAt = useSeenAt();
+  // `connectInfo` tells how agents run by hand attach; `launchHostname` is the server host, whose
+  // earlier session directories the launch form offers.
+  const { launchAgents, launchHostname, launchEnabled, connectInfo } = useServerState();
   /** The destructive action that waits for confirmation in a popover. */
   const confirm = useConfirm();
   const listRef = useRef<HTMLUListElement>(null);
-  const deleteOne = useCallback((id: string) => onDeleteSessions([id]), [onDeleteSessions]);
+  const deleteOne = useCallback((id: string) => deleteSessions([id]), []);
 
   // On the start screen, ArrowDown/ArrowUp jumps directly into Recent sessions when focus is
   // outside the launch form, tabs, or any open overlay.
@@ -130,7 +113,7 @@ export const StartScreen = memo(function StartScreen({
         <LaunchForm
           agent={agent}
           recentDirs={recentDirs(sessions, launchHostname, RECENT_DIR_LIMIT)}
-          onLaunch={onLaunch}
+          onLaunch={launchSession}
           onLaunched={onSelectSession}
         />
       ) : (
@@ -237,9 +220,9 @@ export const StartScreen = memo(function StartScreen({
                         session={s}
                         budget={START_ACTION_BUDGET}
                         launchAgents={launchAgents}
-                        onCopy={onCopySession}
-                        onContinue={onContinueSession}
-                        onTerminate={onTerminateSession}
+                        onCopy={copySession}
+                        onContinue={continueSession}
+                        onTerminate={terminateSession}
                         onDelete={deleteOne}
                         onConfirm={confirm.ask}
                       />
