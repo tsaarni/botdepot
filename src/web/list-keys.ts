@@ -26,9 +26,19 @@ export function stepIndex(
         : ["ArrowUp"];
   if (key === "Home") return 0;
   if (key === "End") return count - 1;
-  if (forward.includes(key)) return current < 0 ? 0 : (current + 1) % count;
-  if (back.includes(key)) return current < 0 ? count - 1 : (current - 1 + count) % count;
+  if (forward.includes(key)) return wrapStep(current, count, 1);
+  if (back.includes(key)) return wrapStep(current, count, -1);
   return undefined;
+}
+
+/**
+ * The index one `step` from `current` among `count` items, wrapping at the ends; from no item
+ * (`current < 0`), forward starts at the first and back at the last. `-1` when there are none.
+ */
+export function wrapStep(current: number, count: number, step: 1 | -1): number {
+  if (count === 0) return -1;
+  if (current < 0) return step === 1 ? 0 : count - 1;
+  return (current + step + count) % count;
 }
 
 /**

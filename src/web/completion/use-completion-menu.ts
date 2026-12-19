@@ -1,6 +1,6 @@
 /** Hook for a completion menu's active row and dismissal, reset whenever its trigger changes. */
 import { useState } from "react";
-import { stepActive } from "./completion.ts";
+import { wrapStep } from "../list-keys.ts";
 
 /** The menu's state and how to change it. */
 export interface CompletionMenuState {
@@ -42,7 +42,7 @@ export function useCompletionMenu(
     open,
     active,
     setActive: (index) => setNav((n) => ({ ...n, key, active: index })),
-    move: (step) => setNav((n) => ({ ...n, key, active: stepActive(active, count, step) })),
+    move: (step) => setNav((n) => ({ ...n, key, active: wrapStep(active, count, step) })),
     dismiss: (dismissKey = key) => setNav((n) => ({ ...n, dismissed: dismissKey })),
   };
 }

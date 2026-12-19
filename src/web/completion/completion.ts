@@ -73,13 +73,6 @@ export function completionAction(e: MenuKey): CompletionAction | undefined {
   }
 }
 
-/** The active row after one step down (`1`) or up (`-1`), wrapping; from no row (`-1`) to the first or last. */
-export function stepActive(active: number, count: number, step: 1 | -1): number {
-  if (count === 0) return -1;
-  if (active < 0) return step === 1 ? 0 : count - 1;
-  return (active + step + count) % count;
-}
-
 /** A run of a candidate label, matched or not. */
 export interface LabelRun {
   /** Index of the run's first character in the label. */

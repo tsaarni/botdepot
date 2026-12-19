@@ -18,6 +18,7 @@ import { Keycap } from "../controls/keycap.tsx";
 import { looks } from "../controls/looks.ts";
 import { Segmented } from "../controls/segmented.tsx";
 import { Toggle } from "../controls/toggle.tsx";
+import { wrapStep } from "../list-keys.ts";
 import { IS_APPLE } from "../mod-key.ts";
 import { focus } from "../style/focus.ts";
 import {
@@ -146,7 +147,7 @@ function ChoiceQuestion({
   }
 
   function move(delta: 1 | -1) {
-    const next = (highlight + delta + choices.length) % choices.length;
+    const next = wrapStep(highlight, choices.length, delta);
     setHighlight(next);
     const rows = listRef.current?.querySelectorAll<HTMLElement>('[role="radio"]');
     const row = rows?.[next];

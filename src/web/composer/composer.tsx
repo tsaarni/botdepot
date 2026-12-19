@@ -24,7 +24,7 @@ import type {
 import { waitsForUser } from "../../shared/session-status.ts";
 import { parseLeadingMentions } from "../../shared/team-frame.ts";
 import { filePickerAccept } from "../attachments.ts";
-import { CompletionMenu, completionOptionId } from "../completion/completion-menu.tsx";
+import { CompletionMenu, comboboxProps } from "../completion/completion-menu.tsx";
 import { PresenceDot } from "../components/presence-dot.tsx";
 import { ReferenceChips } from "../components/reference-chips.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
@@ -502,15 +502,7 @@ export const Composer = memo(function Composer({
                 ref={inputRef}
                 rows={1}
                 aria-label="Prompt"
-                role="combobox"
-                aria-autocomplete="list"
-                aria-expanded={completion.showMenu}
-                aria-controls={completion.showMenu ? menuId : undefined}
-                aria-activedescendant={
-                  completion.showMenu && completion.menu.active >= 0
-                    ? completionOptionId(menuId, completion.menu.active)
-                    : undefined
-                }
+                {...comboboxProps(menuId, completion.showMenu, completion.menu.active)}
                 value={draft}
                 placeholder={sessionPrompt(status)}
                 onChange={handleChange}

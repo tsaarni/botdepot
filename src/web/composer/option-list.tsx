@@ -8,6 +8,7 @@ import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from "re
 import type { ConfigOption, ConfigOptionChoice } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { looks } from "../controls/looks.ts";
+import { stepIndex } from "../list-keys.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {
@@ -19,6 +20,7 @@ import {
   space,
   theme,
 } from "../style/theme.stylex.ts";
+import { useScrollIntoView } from "../use-scroll-into-view.ts";
 import { filterChoices, groupChoices, SEARCH_THRESHOLD } from "./config-placement.ts";
 
 export interface OptionListProps {
@@ -60,12 +62,7 @@ export function OptionList({
     (inputRef.current ?? listRef.current)?.focus({ preventScroll: true });
   }, []);
 
-  useLayoutEffect(() => {
-    if (active < 0) return;
-    listRef.current
-      ?.querySelector(`#${CSS.escape(optionId(active))}`)
-      ?.scrollIntoView({ block: "nearest" });
-  });
+  useScrollIntoView(listRef, active >= 0 ? optionId(active) : undefined);
 
   function activate(index: number) {
     setActiveIndex(index);
@@ -74,21 +71,15 @@ export function OptionList({
 
   function onKeyDown(e: KeyboardEvent<HTMLElement>) {
     if (shown.length === 0) return;
+    // In a searchable list, Home and End move the caret in the search field.
+    const homeOrEnd = e.key === "Home" || e.key === "End";
+    const next = searchable && homeOrEnd ? undefined : stepIndex(e.key, active, shown.length);
+    if (next !== undefined) {
+      e.preventDefault();
+      activate(next);
+      return;
+    }
     switch (e.key) {
-      case "ArrowDown":
-        activate((active + 1) % shown.length);
-        break;
-      case "ArrowUp":
-        activate((active - 1 + shown.length) % shown.length);
-        break;
-      case "Home":
-        if (searchable) return;
-        activate(0);
-        break;
-      case "End":
-        if (searchable) return;
-        activate(shown.length - 1);
-        break;
       case "Enter":
         if (e.nativeEvent.isComposing) return;
         onPick(shown[active].value);
@@ -165,6 +156,8 @@ export function OptionList({
             onChange={(e) => {
               setQuery(e.target.value);
               setActiveIndex(0);
+              // A new filter starts at the top, also when row 0 was already active.
+              if (listRef.current) listRef.current.scrollTop = 0;
             }}
             {...stylex.props(styles.searchInput, focus.ring)}
           />

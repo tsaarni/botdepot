@@ -1,11 +1,7 @@
 /** Unit tests for the completion menu's keys and active row. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-  completionAction,
-  type MenuKey,
-  stepActive,
-} from "../../../../src/web/completion/completion.ts";
+import { completionAction, type MenuKey } from "../../../../src/web/completion/completion.ts";
 
 function key(name: string, mods: Partial<MenuKey> = {}): MenuKey {
   return {
@@ -34,15 +30,5 @@ describe("completionAction", () => {
     assert.equal(completionAction(key("Enter", { shiftKey: true })), undefined);
     assert.equal(completionAction(key("Enter", { isComposing: true })), undefined);
     assert.equal(completionAction(key("a")), undefined);
-  });
-});
-
-describe("stepActive", () => {
-  it("wraps and starts from no row at either end", () => {
-    assert.equal(stepActive(-1, 3, 1), 0);
-    assert.equal(stepActive(-1, 3, -1), 2);
-    assert.equal(stepActive(2, 3, 1), 0);
-    assert.equal(stepActive(0, 3, -1), 2);
-    assert.equal(stepActive(0, 0, 1), -1);
   });
 });

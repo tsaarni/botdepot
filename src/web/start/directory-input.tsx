@@ -5,7 +5,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { type KeyboardEvent, useId, useRef, useState } from "react";
 import { type Candidate, completionAction, menuKey } from "../completion/completion.ts";
-import { CompletionMenu, completionOptionId } from "../completion/completion-menu.tsx";
+import { CompletionMenu, comboboxProps } from "../completion/completion-menu.tsx";
 import { fuzzyMatch } from "../completion/fuzzy-match.ts";
 import {
   completePath,
@@ -170,14 +170,8 @@ export function DirectoryInput({ id, value, onChange, onSubmit, recent }: Direct
         <input
           id={id}
           ref={inputRef}
-          role="combobox"
           aria-label="Project directory"
-          aria-expanded={open}
-          aria-controls={open ? listId : undefined}
-          aria-autocomplete="list"
-          aria-activedescendant={
-            open && menu.active >= 0 ? completionOptionId(listId, menu.active) : undefined
-          }
+          {...comboboxProps(listId, open, menu.active)}
           spellCheck={false}
           autoComplete="off"
           value={value}

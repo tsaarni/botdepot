@@ -1,6 +1,6 @@
 /** Popup listbox of completion candidates for a text field: slash commands, sessions, `@` guests, and paths. */
 import * as stylex from "@stylexjs/stylex";
-import { Fragment, useLayoutEffect, useRef } from "react";
+import { Fragment, useRef } from "react";
 import { AgentLogo } from "../components/agent-logo.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { looks } from "../controls/looks.ts";
@@ -15,6 +15,7 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
+import { useScrollIntoView } from "../use-scroll-into-view.ts";
 import { type Candidate, labelRuns } from "./completion.ts";
 
 export interface CompletionMenuProps {
@@ -39,6 +40,20 @@ export function completionOptionId(listId: string, index: number): string {
   return `${listId}-${index}`;
 }
 
+/**
+ * The attributes of the text field that opens a completion menu: a combobox that controls the
+ * list `listId` while `open`, with row `active` (`-1` for none) as its active descendant.
+ */
+export function comboboxProps(listId: string, open: boolean, active: number) {
+  return {
+    role: "combobox",
+    "aria-autocomplete": "list",
+    "aria-expanded": open,
+    "aria-controls": open ? listId : undefined,
+    "aria-activedescendant": open && active >= 0 ? completionOptionId(listId, active) : undefined,
+  } as const;
+}
+
 export function CompletionMenu({
   id,
   label,
@@ -52,12 +67,7 @@ export function CompletionMenu({
 }: CompletionMenuProps) {
   const listRef = useRef<HTMLDivElement>(null);
 
-  useLayoutEffect(() => {
-    if (activeIndex < 0) return;
-    listRef.current
-      ?.querySelector(`#${CSS.escape(completionOptionId(id, activeIndex))}`)
-      ?.scrollIntoView({ block: "nearest" });
-  }, [id, activeIndex]);
+  useScrollIntoView(listRef, activeIndex >= 0 ? completionOptionId(id, activeIndex) : undefined);
 
   return (
     <div
