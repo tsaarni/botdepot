@@ -1,0 +1,309 @@
+/** Artifacts and workspace files shown in a message: diagrams, images, media, and file cards. */
+import * as stylex from "@stylexjs/stylex";
+import { type ComponentProps, type MouseEvent, type ReactNode, useContext, useState } from "react";
+import { isSvgDiagram } from "../../diagram-next/svg-diagram.ts";
+import { sessionFileUrl } from "../../protocol/rest-api.ts";
+import type { ArtifactDiagnostic, ArtifactEntry } from "../../protocol/ws-ui.ts";
+import { artifactDataUrl, parseArtifactHref } from "../artifact-links.ts";
+import { useArtifact } from "../artifact-store.ts";
+import { formatBytes } from "../components/file-view.tsx";
+import { AppIcon } from "../controls/app-icon.tsx";
+import { looks } from "../controls/looks.ts";
+import { DiagramFigure } from "../diagram/diagram.tsx";
+import { type FileViewerContextValue, useFileViewer } from "../file-viewer-context.tsx";
+import { fontSize, radius, space, theme } from "../style/theme.stylex.ts";
+import { StreamingContext } from "./streaming-context.ts";
+import { WideBlock } from "./wide-block.tsx";
+
+/** A diagram compiled from a file's own `source`: its drawing (null when it failed) and diagnostics. */
+interface InlineDrawing {
+  compiled: unknown;
+  diagnostics: ArtifactDiagnostic[];
+}
+
+interface DiagramSlotProps {
+  id: string;
+  caption?: string;
+  build?: boolean;
+  /** The server compiled this diagram from the fenced JSON in an `.mdx` file; absent for an artifact. */
+  drawn?: InlineDrawing;
+  children?: ReactNode;
+}
+
+/** The drawing of a compiled diagram, or undefined when there is none to show. */
+const drawingOf = (compiled: unknown) => (isSvgDiagram(compiled) ? compiled : undefined);
+
+export function DiagramSlot(props: DiagramSlotProps) {
+  return props.drawn ? (
+    <InlineDiagram {...props} drawn={props.drawn} />
+  ) : (
+    <ArtifactDiagram {...props} />
+  );
+}
+
+/** A diagram the file compiles itself; it has no revisions. */
+function InlineDiagram({
+  id,
+  caption,
+  build,
+  drawn,
+  children,
+}: DiagramSlotProps & { drawn: InlineDrawing }) {
+  const drawing = drawingOf(drawn.compiled);
+  return (
+    <WideBlock>
+      <DiagramFigure
+        drawing={drawing}
+        id={id}
+        caption={caption}
+        revision={1}
+        build={build}
+        diagnostics={drawn.diagnostics}
+      >
+        {drawing && children}
+      </DiagramFigure>
+    </WideBlock>
+  );
+}
+
+function ArtifactDiagram({ id, caption, build, children }: DiagramSlotProps) {
+  const isStreaming = useContext(StreamingContext);
+  const entry = useArtifact(id);
+
+  if (!entry) {
+    return (
+      <div {...stylex.props(styles.placeholder)}>
+        {isStreaming
+          ? `Waiting for diagram "${id}"…`
+          : `Diagram "${id}" was not submitted in this session.`}
+      </div>
+    );
+  }
+  if (entry.kind !== "diagram") return <FileArtifact entry={entry} caption={caption} />;
+
+  const drawing = drawingOf(entry.compiled);
+  return (
+    <WideBlock>
+      <DiagramFigure
+        drawing={drawing}
+        id={entry.id}
+        caption={caption ?? entry.caption}
+        revision={entry.rev}
+        failedRevision={entry.error?.rev}
+        build={build}
+        stale={Boolean(entry.error)}
+        diagnostics={entry.error ? entry.error.diagnostics : entry.diagnostics}
+      >
+        {drawing && children}
+      </DiagramFigure>
+    </WideBlock>
+  );
+}
+
+/**
+ * A Markdown image. `![caption](artifact:<id>)` shows a session artifact by its kind: a diagram,
+ * an image, a player, or a file card; a path into the workspace shows the file as it is now;
+ * anything else is a plain URL.
+ */
+export function ProseImage({ src, alt, ...rest }: ComponentProps<"img">) {
+  const viewer = useFileViewer();
+  const href = typeof src === "string" ? src.trim() : undefined;
+  const id = parseArtifactHref(href);
+  if (id) return <ArtifactImage id={id} caption={alt || undefined} />;
+  if (href && viewer && !/^([a-z][a-z0-9+.-]*:|\/\/)/i.test(href)) {
+    return <WorkspaceImage sessionId={viewer.sessionId} path={href} alt={alt} />;
+  }
+  return <img {...rest} src={src} alt={alt} {...stylex.props(styles.image)} />;
+}
+
+/** A workspace image, or a note naming the path when it cannot load. */
+function WorkspaceImage({
+  sessionId,
+  path,
+  alt,
+}: {
+  sessionId: string;
+  path: string;
+  alt?: string;
+}) {
+  const [failed, setFailed] = useState(false);
+  if (failed) {
+    return <span {...stylex.props(styles.missingImage)}>{`Image not found: ${path}`}</span>;
+  }
+  return (
+    <img
+      src={sessionFileUrl(sessionId, path)}
+      alt={alt}
+      onError={() => setFailed(true)}
+      {...stylex.props(styles.image)}
+    />
+  );
+}
+
+function ArtifactImage({ id, caption }: { id: string; caption?: string }) {
+  const isStreaming = useContext(StreamingContext);
+  const entry = useArtifact(id);
+  if (!entry) {
+    return (
+      <div {...stylex.props(styles.placeholder)}>
+        {isStreaming
+          ? `Waiting for artifact "${id}"…`
+          : `Artifact "${id}" was not submitted in this session.`}
+      </div>
+    );
+  }
+  if (entry.kind === "diagram") return <DiagramSlot id={id} caption={caption} />;
+  return <FileArtifact entry={entry} caption={caption} />;
+}
+
+const FILE_CARD_ICONS: Partial<Record<ArtifactEntry["kind"], "page" | "globe" | "file">> = {
+  pdf: "page",
+  html: "globe",
+};
+
+/**
+ * A file artifact's stored copy: inline for images and media, a card for PDFs, HTML pages, and
+ * other files. An HTML page opens in its own tab, away from BotDepot's styles; other files open
+ * in the file side panel.
+ */
+function FileArtifact({ entry, caption }: { entry: ArtifactEntry; caption?: string }) {
+  const viewer = useFileViewer();
+  if (!entry.file || !viewer) {
+    const message = entry.error?.diagnostics[0]?.message;
+    return (
+      <div {...stylex.props(styles.placeholder)}>
+        {`Artifact "${entry.id}" has no stored file${message ? `: ${message}` : "."}`}
+      </div>
+    );
+  }
+  const url = artifactDataUrl(viewer.sessionId, entry);
+  const label = caption ?? entry.caption;
+  if (entry.kind === "image") {
+    return (
+      <WideBlock>
+        <figure {...stylex.props(styles.artifactFigure)}>
+          <a href={url} target="_blank" rel="noreferrer" title="Open full size">
+            <img src={url} alt={label ?? entry.file.name} {...stylex.props(styles.artifactImage)} />
+          </a>
+          {label && <figcaption {...stylex.props(styles.artifactCaption)}>{label}</figcaption>}
+        </figure>
+      </WideBlock>
+    );
+  }
+  if (entry.kind === "video") {
+    return (
+      <WideBlock>
+        <figure {...stylex.props(styles.artifactFigure)}>
+          <video src={url} controls preload="metadata" {...stylex.props(styles.artifactImage)} />
+          {label && <figcaption {...stylex.props(styles.artifactCaption)}>{label}</figcaption>}
+        </figure>
+      </WideBlock>
+    );
+  }
+  if (entry.kind === "audio") {
+    return (
+      <figure {...stylex.props(styles.artifactBlock)}>
+        <audio src={url} controls preload="metadata" {...stylex.props(styles.artifactAudio)} />
+        {label && <figcaption {...stylex.props(styles.artifactCaption)}>{label}</figcaption>}
+      </figure>
+    );
+  }
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noreferrer"
+      onClick={openInPanel(viewer, entry)}
+      {...stylex.props(styles.artifactBlock, styles.fileCard)}
+    >
+      <AppIcon name={FILE_CARD_ICONS[entry.kind] ?? "file"} size={16} />
+      <span {...stylex.props(looks.truncate, styles.fileCardName)}>{label ?? entry.file.name}</span>
+      <span {...stylex.props(styles.fileCardMeta)}>{formatBytes(entry.file.size)} · Open</span>
+    </a>
+  );
+}
+
+/**
+ * Click handler that shows a generic file artifact's stored copy in the file side panel; other
+ * kinds, and modified clicks, follow the link's own `href`.
+ */
+export function openInPanel(
+  viewer: FileViewerContextValue,
+  entry: ArtifactEntry,
+): ((ev: MouseEvent<HTMLAnchorElement>) => void) | undefined {
+  const file = entry.file;
+  if (entry.kind !== "file" || !file) return undefined;
+  return (ev) => {
+    if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+    ev.preventDefault();
+    viewer.openFile({ path: file.name, artifactId: entry.id });
+  };
+}
+
+const styles = stylex.create({
+  artifactAudio: {
+    display: "block",
+    width: "100%",
+  },
+  artifactBlock: {
+    gridColumn: "text-start / text-end",
+    marginBlock: space.md,
+    marginInline: 0,
+  },
+  artifactCaption: {
+    marginTop: space.sm,
+    color: theme.textMuted,
+    fontSize: fontSize.sm,
+  },
+  artifactFigure: {
+    marginBlock: space.md,
+    marginInline: 0,
+  },
+  artifactImage: {
+    display: "block",
+    maxWidth: "100%",
+    height: "auto",
+    borderRadius: radius.md,
+  },
+  fileCard: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.sm,
+    paddingBlock: space.sm,
+    paddingInline: space.md,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: { default: theme.border, ":hover": theme.borderControl },
+    borderRadius: radius.lg,
+    color: theme.text,
+    textDecoration: "none",
+  },
+  fileCardMeta: {
+    color: theme.textMuted,
+    fontSize: fontSize.sm,
+  },
+  fileCardName: {
+    flexGrow: 1,
+    minWidth: 0,
+  },
+  image: {
+    maxWidth: "100%",
+    height: "auto",
+  },
+  missingImage: {
+    color: theme.textMuted,
+    fontSize: fontSize.sm,
+  },
+  placeholder: {
+    gridColumn: "text-start / text-end",
+    marginBlock: space.md,
+    paddingBlock: space.md,
+    paddingInline: space.lg,
+    borderWidth: 1,
+    borderStyle: "dashed",
+    borderColor: theme.border,
+    borderRadius: radius.lg,
+    color: theme.textMuted,
+    fontSize: fontSize.sm,
+  },
+});

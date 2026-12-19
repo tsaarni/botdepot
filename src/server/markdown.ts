@@ -16,6 +16,7 @@ import temml from "temml";
 import { type Processor, unified } from "unified";
 import { alertKinds, type FileTreeEntry } from "../document/page-module.ts";
 import type { CompiledBlock, MarkdownNode } from "../protocol/ws-ui.ts";
+import { markdownComponentNames } from "../shared/markdown-components.ts";
 import { compileDiagram } from "./artifacts.ts";
 import { splitMarkdownBlocks } from "./blocks.ts";
 import { highlightCodeLines } from "./highlight.ts";
@@ -322,17 +323,7 @@ function blockCacheKey(index: number, source: string): string {
   return `${index}:${digest}`;
 }
 
-/** Component names the web renderer maps (`markdownComponents` in `src/web/markdown-renderer.tsx`). */
-const MARKDOWN_COMPONENTS = new Set([
-  "Icon",
-  "SessionStatus",
-  "Diagram",
-  "Step",
-  "Excerpt",
-  "FileTree",
-  "Columns",
-  "Panel",
-]);
+const MARKDOWN_COMPONENTS = new Set<string>(markdownComponentNames);
 
 /**
  * Takes the fenced code block out of a `<Diagram>` and returns its text, the diagram's JSON, or
@@ -381,7 +372,9 @@ const SAFE_SCHEMES = new Set(["http", "https", "mailto", "file", "artifact"]);
 /** Whether `url` is relative, an anchor, or uses a safe scheme, so it can never run script. */
 function isSafeUrl(url: unknown): boolean {
   if (typeof url !== "string") return false;
-  const scheme = /^\s*([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(url)?.[1];
+  // Browsers drop control characters, such as a tab in `java\tscript:`, before reading the scheme.
+  const cleaned = [...url].filter((c) => c > "\u001f" && c !== "\u007f").join("");
+  const scheme = /^\s*([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(cleaned)?.[1];
   return scheme === undefined || SAFE_SCHEMES.has(scheme.toLowerCase());
 }
 

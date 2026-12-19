@@ -176,14 +176,22 @@ export interface SessionInit {
 /** How often a streaming reply is compiled, so formatting follows the text within this time (ms). */
 const STREAM_COMPILE_MS = 50;
 
+/** A timeline item that shows Markdown: a reply, or a notice with details. */
+type MarkdownItem = Extract<TimelineItem, { kind: "agent_message" | "notice" }>;
+
+/** The Markdown `item` shows, or undefined when it shows none. */
+function markdownOf(
+  item: TimelineItem | undefined,
+): { item: MarkdownItem; text: string } | undefined {
+  if (item?.kind === "agent_message" && item.text.trim()) return { item, text: item.text };
+  if (item?.kind === "notice" && item.details?.trim()) return { item, text: item.details };
+  return undefined;
+}
+
 /** Give a reply or a notice's details its compiled blocks, unless it has them already. */
 async function compileItemMarkdown(item: TimelineItem): Promise<void> {
-  const text =
-    item.kind === "agent_message" ? item.text : item.kind === "notice" ? item.details : "";
-  if (!text?.trim() || (item.kind !== "agent_message" && item.kind !== "notice") || item.blocks) {
-    return;
-  }
-  item.blocks = await compileMarkdownBlocks(text, []);
+  const md = markdownOf(item);
+  if (md && !md.item.blocks) md.item.blocks = await compileMarkdownBlocks(md.text, []);
 }
 
 export class Session {
@@ -2389,7 +2397,10 @@ export class Session {
    * the interval since the last compile ends. Each compile reads the reply's text as it is then.
    */
   private compileStreamSoon(itemId: string): void {
-    if (this.streamCompile?.itemId !== itemId) this.streamCompile = { itemId, at: 0 };
+    if (this.streamCompile?.itemId !== itemId) {
+      clearTimeout(this.streamCompile?.timer);
+      this.streamCompile = { itemId, at: 0 };
+    }
     const pending = this.streamCompile;
     if (pending.timer) return;
     const wait = Math.max(0, pending.at + STREAM_COMPILE_MS - Date.now());
@@ -2404,13 +2415,11 @@ export class Session {
   private scheduleMarkdownCompile(itemId: string): Promise<void> {
     this.compileQueue = this.compileQueue
       .then(async () => {
-        const item = this.items.find((i) => i.id === itemId);
-        const text =
-          item?.kind === "agent_message" ? item.text : item?.kind === "notice" ? item.details : "";
-        if (!item || !text || (item.kind !== "agent_message" && item.kind !== "notice")) return;
-        const prev = item.blocks ?? [];
-        const blocks = await compileMarkdownBlocks(text, prev);
-        item.blocks = blocks;
+        const md = markdownOf(this.items.find((i) => i.id === itemId));
+        if (!md) return;
+        const prev = md.item.blocks ?? [];
+        const blocks = await compileMarkdownBlocks(md.text, prev);
+        md.item.blocks = blocks;
         const count = blocks.length;
         let sent = false;
         for (const block of blocks) {

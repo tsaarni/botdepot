@@ -1,4 +1,4 @@
-/** Progressive Markdown assistant renderer with breakout grid and live `<Diagram />`. */
+/** Compiled Markdown in the browser: prose elements, code blocks, links, and the block tree of a message or file. */
 
 import * as stylex from "@stylexjs/stylex";
 import { type Components, toJsxRuntime } from "hast-util-to-jsx-runtime";
@@ -6,25 +6,17 @@ import {
   Children,
   Component,
   type ComponentProps,
-  createContext,
   createElement,
   isValidElement,
-  type MouseEvent,
   memo,
   type ReactNode,
   useContext,
   useMemo,
-  useState,
 } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
-import { isSvgDiagram } from "../diagram-next/svg-diagram.ts";
-import { type HighlightedLine, sessionFileUrl } from "../protocol/rest-api.ts";
-import type {
-  ArtifactDiagnostic,
-  ArtifactEntry,
-  CompiledBlock,
-  SessionStatus,
-} from "../protocol/ws-ui.ts";
+import type { HighlightedLine } from "../protocol/rest-api.ts";
+import type { CompiledBlock, SessionStatus } from "../protocol/ws-ui.ts";
+import type { MarkdownComponentName } from "../shared/markdown-components.ts";
 import { parseUiSpotHref } from "../shared/ui-spots.ts";
 import { headingSlug } from "./anchors.ts";
 import { artifactDataUrl, parseArtifactHref } from "./artifact-links.ts";
@@ -34,7 +26,6 @@ import { Columns, Panel } from "./components/alternatives.tsx";
 import { codeCard } from "./components/code-card.tsx";
 import { Excerpt } from "./components/excerpt.tsx";
 import { FileTree } from "./components/file-tree.tsx";
-import { formatBytes } from "./components/file-view.tsx";
 import { SourceView } from "./components/source-view.tsx";
 import {
   WalkthroughLinkContext,
@@ -44,17 +35,15 @@ import {
 import { AppIcon } from "./controls/app-icon.tsx";
 import { IconAction } from "./controls/icon-action.tsx";
 import { looks } from "./controls/looks.ts";
-import { DiagramFigure, Step } from "./diagram/diagram.tsx";
+import { Step } from "./diagram/diagram.tsx";
 import { targetRange } from "./file-links.ts";
-import {
-  type FileViewerContextValue,
-  parseFileLinkHref,
-  useFileViewer,
-} from "./file-viewer-context.tsx";
+import { parseFileLinkHref, useFileViewer } from "./file-viewer-context.tsx";
 import { hoveredCodeLink } from "./hovered-code-link.ts";
+import { DiagramSlot, openInPanel, ProseImage } from "./prose/artifact-embeds.tsx";
 import { Blockquote } from "./prose/blockquote.tsx";
-import { Breakout } from "./prose/breakout.tsx";
 import type { Breakout as FlowBreakout } from "./prose/flow.tsx";
+import { StreamingContext } from "./prose/streaming-context.ts";
+import { NestedBlockContext, WideBlock } from "./prose/wide-block.tsx";
 import { styled } from "./style/styled.ts";
 import {
   fontSize,
@@ -71,219 +60,6 @@ import { useUiSpotlight } from "./ui-spotlight.tsx";
 import { useCopy } from "./use-copy.ts";
 import { useWrap } from "./wrap-preference.ts";
 
-/** A diagram compiled from a file's own `source`: its drawing (null when it failed) and diagnostics. */
-interface InlineDrawing {
-  compiled: unknown;
-  diagnostics: ArtifactDiagnostic[];
-}
-
-interface DiagramSlotProps {
-  id: string;
-  caption?: string;
-  build?: boolean;
-  /** The server compiled this diagram from the fenced JSON in an `.mdx` file; absent for an artifact. */
-  drawn?: InlineDrawing;
-  children?: ReactNode;
-}
-
-const StreamingContext = createContext(false);
-
-/** The drawing of a compiled diagram, or undefined when there is none to show. */
-const drawingOf = (compiled: unknown) => (isSvgDiagram(compiled) ? compiled : undefined);
-
-function DiagramSlot(props: DiagramSlotProps) {
-  return props.drawn ? (
-    <InlineDiagram {...props} drawn={props.drawn} />
-  ) : (
-    <ArtifactDiagram {...props} />
-  );
-}
-
-/** A diagram the file compiles itself; it has no revisions. */
-function InlineDiagram({
-  id,
-  caption,
-  build,
-  drawn,
-  children,
-}: DiagramSlotProps & { drawn: InlineDrawing }) {
-  const drawing = drawingOf(drawn.compiled);
-  return (
-    <WideBlock>
-      <DiagramFigure
-        drawing={drawing}
-        id={id}
-        caption={caption}
-        revision={1}
-        build={build}
-        diagnostics={drawn.diagnostics}
-      >
-        {drawing && children}
-      </DiagramFigure>
-    </WideBlock>
-  );
-}
-
-function ArtifactDiagram({ id, caption, build, children }: DiagramSlotProps) {
-  const isStreaming = useContext(StreamingContext);
-  const entry = useArtifact(id);
-
-  if (!entry) {
-    return (
-      <div {...stylex.props(styles.placeholder)}>
-        {isStreaming
-          ? `Waiting for diagram "${id}"…`
-          : `Diagram "${id}" was not submitted in this session.`}
-      </div>
-    );
-  }
-  if (entry.kind !== "diagram") return <FileArtifact entry={entry} caption={caption} />;
-
-  const drawing = drawingOf(entry.compiled);
-  return (
-    <WideBlock>
-      <DiagramFigure
-        drawing={drawing}
-        id={entry.id}
-        caption={caption ?? entry.caption}
-        revision={entry.rev}
-        failedRevision={entry.error?.rev}
-        build={build}
-        stale={Boolean(entry.error)}
-        diagnostics={entry.error ? entry.error.diagnostics : entry.diagnostics}
-      >
-        {drawing && children}
-      </DiagramFigure>
-    </WideBlock>
-  );
-}
-
-/**
- * A Markdown image. `![caption](artifact:<id>)` shows a session artifact by its kind: a diagram,
- * an image, a player, or a file card; any other source is an ordinary image.
- */
-/**
- * An `artifact:` image shows the submitted copy; a path into the workspace shows the file as it is
- * now; anything else is a plain URL.
- */
-function ProseImage({ src, alt, ...rest }: ComponentProps<"img">) {
-  const viewer = useFileViewer();
-  const href = typeof src === "string" ? src.trim() : undefined;
-  const id = parseArtifactHref(href);
-  if (id) return <ArtifactImage id={id} caption={alt || undefined} />;
-  if (href && viewer && !/^([a-z][a-z0-9+.-]*:|\/\/)/i.test(href)) {
-    return <WorkspaceImage sessionId={viewer.sessionId} path={href} alt={alt} />;
-  }
-  return <img {...rest} src={src} alt={alt} {...stylex.props(styles.image)} />;
-}
-
-/** A workspace image, or a note naming the path when it cannot load. */
-function WorkspaceImage({
-  sessionId,
-  path,
-  alt,
-}: {
-  sessionId: string;
-  path: string;
-  alt?: string;
-}) {
-  const [failed, setFailed] = useState(false);
-  if (failed) {
-    return <span {...stylex.props(styles.missingImage)}>{`Image not found: ${path}`}</span>;
-  }
-  return (
-    <img
-      src={sessionFileUrl(sessionId, path)}
-      alt={alt}
-      onError={() => setFailed(true)}
-      {...stylex.props(styles.image)}
-    />
-  );
-}
-
-function ArtifactImage({ id, caption }: { id: string; caption?: string }) {
-  const isStreaming = useContext(StreamingContext);
-  const entry = useArtifact(id);
-  if (!entry) {
-    return (
-      <div {...stylex.props(styles.placeholder)}>
-        {isStreaming
-          ? `Waiting for artifact "${id}"…`
-          : `Artifact "${id}" was not submitted in this session.`}
-      </div>
-    );
-  }
-  if (entry.kind === "diagram") return <DiagramSlot id={id} caption={caption} />;
-  return <FileArtifact entry={entry} caption={caption} />;
-}
-
-const FILE_CARD_ICONS: Partial<Record<ArtifactEntry["kind"], "page" | "globe" | "file">> = {
-  pdf: "page",
-  html: "globe",
-};
-
-/**
- * A file artifact's stored copy: inline for images and media, a card for PDFs, HTML pages, and
- * other files. An HTML page opens in its own tab, away from BotDepot's styles; other files open
- * in the file side panel.
- */
-function FileArtifact({ entry, caption }: { entry: ArtifactEntry; caption?: string }) {
-  const viewer = useFileViewer();
-  if (!entry.file || !viewer) {
-    const message = entry.error?.diagnostics[0]?.message;
-    return (
-      <div {...stylex.props(styles.placeholder)}>
-        {`Artifact "${entry.id}" has no stored file${message ? `: ${message}` : "."}`}
-      </div>
-    );
-  }
-  const url = artifactDataUrl(viewer.sessionId, entry);
-  const label = caption ?? entry.caption;
-  if (entry.kind === "image") {
-    return (
-      <WideBlock>
-        <figure {...stylex.props(styles.artifactFigure)}>
-          <a href={url} target="_blank" rel="noreferrer" title="Open full size">
-            <img src={url} alt={label ?? entry.file.name} {...stylex.props(styles.artifactImage)} />
-          </a>
-          {label && <figcaption {...stylex.props(styles.artifactCaption)}>{label}</figcaption>}
-        </figure>
-      </WideBlock>
-    );
-  }
-  if (entry.kind === "video") {
-    return (
-      <WideBlock>
-        <figure {...stylex.props(styles.artifactFigure)}>
-          <video src={url} controls preload="metadata" {...stylex.props(styles.artifactImage)} />
-          {label && <figcaption {...stylex.props(styles.artifactCaption)}>{label}</figcaption>}
-        </figure>
-      </WideBlock>
-    );
-  }
-  if (entry.kind === "audio") {
-    return (
-      <figure {...stylex.props(styles.artifactBlock)}>
-        <audio src={url} controls preload="metadata" {...stylex.props(styles.artifactAudio)} />
-        {label && <figcaption {...stylex.props(styles.artifactCaption)}>{label}</figcaption>}
-      </figure>
-    );
-  }
-  return (
-    <a
-      href={url}
-      target="_blank"
-      rel="noreferrer"
-      onClick={openInPanel(viewer, entry)}
-      {...stylex.props(styles.artifactBlock, styles.fileCard)}
-    >
-      <AppIcon name={FILE_CARD_ICONS[entry.kind] ?? "file"} size={16} />
-      <span {...stylex.props(looks.truncate, styles.fileCardName)}>{label ?? entry.file.name}</span>
-      <span {...stylex.props(styles.fileCardMeta)}>{formatBytes(entry.file.size)} · Open</span>
-    </a>
-  );
-}
-
 /** A paragraph; one that holds only an artifact image yields to the block the image shows. */
 function ProseParagraph({ children, ...props }: ComponentProps<"p">) {
   const parts = Children.toArray(children);
@@ -296,23 +72,6 @@ function ProseParagraph({ children, ...props }: ComponentProps<"p">) {
       {children}
     </p>
   );
-}
-
-/**
- * Click handler that shows a generic file artifact's stored copy in the file side panel; other
- * kinds, and modified clicks, follow the link's own `href`.
- */
-function openInPanel(
-  viewer: FileViewerContextValue,
-  entry: ArtifactEntry,
-): ((ev: MouseEvent<HTMLAnchorElement>) => void) | undefined {
-  const file = entry.file;
-  if (entry.kind !== "file" || !file) return undefined;
-  return (ev) => {
-    if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
-    ev.preventDefault();
-    viewer.openFile({ path: file.name, artifactId: entry.id });
-  };
 }
 
 /** A link to `artifact:<id>`: opens a file artifact's stored copy in the side panel or a new tab. */
@@ -330,23 +89,6 @@ function ArtifactLink({ id, children }: { id: string; children?: ReactNode }) {
     >
       {children}
     </a>
-  );
-}
-
-/** True inside a tab or column panel, whose container already sizes and spaces the block. */
-const NestedBlockContext = createContext(false);
-
-/**
- * A wide block in the reply: it sits on the breakout track and snaps its width with `Breakout`.
- * Inside a tab or column panel it fills the panel instead, directly under the tab strip.
- */
-function WideBlock({ children }: { children: ReactNode }) {
-  const nested = useContext(NestedBlockContext);
-  if (nested) return <div {...stylex.props(styles.nested)}>{children}</div>;
-  return (
-    <div {...stylex.props(styles.breakout)}>
-      <Breakout>{children}</Breakout>
-    </div>
   );
 }
 
@@ -611,7 +353,8 @@ function headingAnchor(children: ReactNode): string | undefined {
   return slug || undefined;
 }
 
-const proseComponents = {
+/** What each element and component of a compiled tree renders as. */
+const markdownComponents = {
   h1: (props: ComponentProps<"h1">) => (
     <h1 {...props} data-anchor={headingAnchor(props.children)} {...stylex.props(styles.h1)} />
   ),
@@ -643,7 +386,15 @@ const proseComponents = {
   math: ProseMath,
   th: (props: ComponentProps<"th">) => <th {...props} {...stylex.props(styles.th)} />,
   td: (props: ComponentProps<"td">) => <td {...props} {...stylex.props(styles.td)} />,
-};
+  Icon: ProseIcon,
+  SessionStatus: ProseSessionStatus,
+  Diagram: DiagramSlot,
+  Step,
+  Excerpt: BreakoutExcerpt,
+  FileTree: BreakoutFileTree,
+  Columns: BreakoutColumns,
+  Panel,
+} satisfies Record<MarkdownComponentName, unknown> & Record<string, unknown>;
 
 /**
  * Temml MathML, scaled up to match Inter's x-height; display math is placed on the text
@@ -663,7 +414,9 @@ function ProseMath({
   return createElement("math", { ...props, display, ...placed });
 }
 
-const compactComponents = {
+/** Narration and notice details: the reply components, with compact text, headings, and code. */
+const compactMarkdownComponents = {
+  ...markdownComponents,
   h1: (props: ComponentProps<"h1">) => <p {...props} {...stylex.props(styles.compactHeading)} />,
   h2: (props: ComponentProps<"h2">) => <p {...props} {...stylex.props(styles.compactHeading)} />,
   h3: (props: ComponentProps<"h3">) => <p {...props} {...stylex.props(styles.compactHeading)} />,
@@ -671,11 +424,9 @@ const compactComponents = {
   h5: (props: ComponentProps<"h5">) => <p {...props} {...stylex.props(styles.compactHeading)} />,
   h6: (props: ComponentProps<"h6">) => <p {...props} {...stylex.props(styles.compactHeading)} />,
   p: (props: ComponentProps<"p">) => <p {...props} {...stylex.props(styles.compactP)} />,
-  a: ProseLink,
   ul: (props: ComponentProps<"ul">) => <ul {...props} {...stylex.props(styles.compactList)} />,
   ol: (props: ComponentProps<"ol">) => <ol {...props} {...stylex.props(styles.compactList)} />,
   blockquote: Blockquote,
-  code: (props: ComponentProps<"code">) => <code {...props} {...stylex.props(styles.code)} />,
   // A compiled fence carries highlighted lines as data attributes; narration shows plain code.
   pre: ({ children }: ComponentProps<"pre">) => <pre {...stylex.props(styles.pre)}>{children}</pre>,
 };
@@ -761,21 +512,6 @@ function ProseOrderedList(props: ComponentProps<"ol">) {
   const digits = String(Math.max(1, (start ?? 1) + count - 1)).length;
   return <ol {...props} {...stylex.props(styles.list, styles.numberedList(digits))} />;
 }
-
-const markdownComponents = {
-  ...proseComponents,
-  Icon: ProseIcon,
-  SessionStatus: ProseSessionStatus,
-  Diagram: DiagramSlot,
-  Step,
-  Excerpt: BreakoutExcerpt,
-  FileTree: BreakoutFileTree,
-  Columns: BreakoutColumns,
-  Panel,
-};
-
-/** Narration and notice details: the reply components, with compact text, headings, and code. */
-const compactMarkdownComponents = { ...markdownComponents, ...compactComponents };
 
 /** Text not compiled yet, or a block that failed, as it was written. */
 function PlainText({ text }: { text: string }) {
@@ -868,33 +604,19 @@ export const CompactMarkdown = memo(function CompactMarkdown({
   );
 });
 
-/** Render precompiled file blocks (`.md`, `.mdx`, and tables) in `FileDrawer`. */
-export const FileMarkdownBlocks = memo(function FileMarkdownBlocks({
-  blocks,
-}: {
-  blocks: CompiledBlock[];
-}) {
-  return (
-    <div {...styled("prose", styles.prose)}>
-      {blocks.map((block) => (
-        <CompiledMarkdownBlock key={block.key} block={block} />
-      ))}
-    </div>
-  );
-});
-
 /**
- * A message as Markdown with components. The server compiles it, the block still being written
- * too, a few times a second while it streams.
+ * Compiled Markdown on the prose grid: a message, or a `.md`, `.mdx`, or table file. A message
+ * shows its `text` as written until the server has compiled it, and while it is `isStreaming`,
+ * components can wait for what the agent has not submitted yet.
  */
-export const AssistantMessage = memo(function AssistantMessage({
-  text,
+export const Markdown = memo(function Markdown({
   blocks,
-  isStreaming,
+  text = "",
+  isStreaming = false,
 }: {
-  text: string;
   blocks?: CompiledBlock[];
-  isStreaming: boolean;
+  text?: string;
+  isStreaming?: boolean;
 }) {
   return (
     <StreamingContext value={isStreaming}>
@@ -936,15 +658,6 @@ const styles = stylex.create({
     lineHeight: lineHeight.relaxed,
     overflowWrap: "break-word",
     minWidth: 0,
-  },
-  breakout: {
-    gridColumn: "text-start / wide-end",
-    minWidth: 0,
-    marginBlock: space.md,
-  },
-  nested: {
-    minWidth: 0,
-    marginTop: space.sm,
   },
   textBlock: {
     gridColumn: "text-start / text-end",
@@ -1033,59 +746,6 @@ const styles = stylex.create({
     display: "inline-flex",
     verticalAlign: "-0.1em",
     marginInlineEnd: space.xxs,
-  },
-  image: {
-    maxWidth: "100%",
-    height: "auto",
-  },
-  missingImage: {
-    color: theme.textMuted,
-    fontSize: fontSize.sm,
-  },
-  artifactFigure: {
-    marginBlock: space.md,
-    marginInline: 0,
-  },
-  artifactImage: {
-    display: "block",
-    maxWidth: "100%",
-    height: "auto",
-    borderRadius: radius.md,
-  },
-  artifactBlock: {
-    gridColumn: "text-start / text-end",
-    marginBlock: space.md,
-    marginInline: 0,
-  },
-  artifactAudio: {
-    display: "block",
-    width: "100%",
-  },
-  artifactCaption: {
-    marginTop: space.sm,
-    color: theme.textMuted,
-    fontSize: fontSize.sm,
-  },
-  fileCard: {
-    display: "flex",
-    alignItems: "center",
-    gap: space.sm,
-    paddingBlock: space.sm,
-    paddingInline: space.md,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: { default: theme.border, ":hover": theme.borderControl },
-    borderRadius: radius.lg,
-    color: theme.text,
-    textDecoration: "none",
-  },
-  fileCardName: {
-    flexGrow: 1,
-    minWidth: 0,
-  },
-  fileCardMeta: {
-    color: theme.textMuted,
-    fontSize: fontSize.sm,
   },
   /** Nested lists indent by one bullet, so deep items keep most of the column. */
   quote: {
@@ -1184,17 +844,5 @@ const styles = stylex.create({
   compactList: {
     marginBlock: 0,
     paddingInlineStart: space.lg,
-  },
-  placeholder: {
-    gridColumn: "text-start / text-end",
-    marginBlock: space.md,
-    paddingBlock: space.md,
-    paddingInline: space.lg,
-    borderWidth: 1,
-    borderStyle: "dashed",
-    borderColor: theme.border,
-    borderRadius: radius.lg,
-    color: theme.textMuted,
-    fontSize: fontSize.sm,
   },
 });

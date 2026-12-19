@@ -32,7 +32,7 @@ import { AppIcon, type AppIconName } from "../controls/app-icon.tsx";
 import { looks } from "../controls/looks.ts";
 import { isEditableTarget } from "../editable-target.ts";
 import { FileViewerContext, useFileViewer } from "../file-viewer-context.tsx";
-import { AssistantMessage } from "../markdown-renderer.tsx";
+import { Markdown } from "../markdown-renderer.tsx";
 import { hasOpenOverlay } from "../open-overlay.ts";
 import { PromptReferenceContext, usePromptReferences } from "../prompt-reference-context.tsx";
 import { widthFrameAttribute } from "../prose/breakout.tsx";
@@ -828,7 +828,7 @@ function TeamMessage({
       wholeReply: true,
     });
   }, [promptRefs, item, from, sessionId]);
-  const body = <AssistantMessage text={item.text} blocks={item.blocks} isStreaming={false} />;
+  const body = <Markdown text={item.text} blocks={item.blocks} />;
   return (
     <article
       aria-label={from ? `Message from ${from.name}` : "Message"}
@@ -951,20 +951,12 @@ const TurnView = memo(function TurnView({
           footer={replyMeta}
         >
           <ScopedFileViewer sessionId={finalMsg.from.sessionId}>
-            <AssistantMessage
-              text={finalMsg.text}
-              blocks={finalMsg.blocks}
-              isStreaming={turn.isActive}
-            />
+            <Markdown text={finalMsg.text} blocks={finalMsg.blocks} isStreaming={turn.isActive} />
           </ScopedFileViewer>
         </MessageStep>
       ) : (
         <>
-          <AssistantMessage
-            text={finalMsg.text}
-            blocks={finalMsg.blocks}
-            isStreaming={turn.isActive}
-          />
+          <Markdown text={finalMsg.text} blocks={finalMsg.blocks} isStreaming={turn.isActive} />
           {replyMeta}
         </>
       )}
