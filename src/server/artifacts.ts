@@ -29,15 +29,18 @@ export interface SubmitArtifactResult {
   reference?: string;
 }
 
-/** The Markdown that shows an artifact in a reply: `<Diagram>` for a diagram, else a standard image or link. */
-export function artifactReference(
-  entry: Pick<ArtifactEntry, "kind" | "id" | "caption" | "file">,
-): string {
+/**
+ * The Markdown that shows an artifact in a reply: `<Diagram>` for a diagram, a link named after
+ * the file for a PDF, HTML page, or other file, else an image with empty alt text. The agent adds
+ * the caption to the reference; without one, nothing shows below the artifact.
+ */
+export function artifactReference(entry: Pick<ArtifactEntry, "kind" | "id" | "file">): string {
   if (entry.kind === "diagram") return `<Diagram id="${entry.id}" />`;
-  const label = (entry.caption ?? entry.file?.name ?? entry.id).replace(/[[\]\r\n]/g, " ");
-  if (entry.kind === "pdf" || entry.kind === "html" || entry.kind === "file")
+  if (entry.kind === "pdf" || entry.kind === "html" || entry.kind === "file") {
+    const label = (entry.file?.name ?? entry.id).replace(/[[\]\r\n]/g, " ");
     return `[${label}](artifact:${entry.id})`;
-  return `![${label}](artifact:${entry.id})`;
+  }
+  return `![](artifact:${entry.id})`;
 }
 
 /** Compile source text of a source kind; never rejects, since a failure comes back as diagnostics. */

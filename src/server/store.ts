@@ -302,7 +302,10 @@ export function loadSessionArtifacts(sessionId: string): ArtifactEntry[] {
   for (const name of readdirSync(dir)) {
     if (!name.endsWith(".json")) continue;
     try {
-      const entry = JSON.parse(readFileSync(path.join(dir, name), "utf8")) as ArtifactEntry;
+      // Captions now live in the reply's reference; drop one saved by an older version.
+      const { caption: _caption, ...entry } = JSON.parse(
+        readFileSync(path.join(dir, name), "utf8"),
+      ) as ArtifactEntry & { caption?: unknown };
       const known = byId.get(entry.id);
       if (!known || entry.updatedAt > known.updatedAt) byId.set(entry.id, entry);
     } catch {

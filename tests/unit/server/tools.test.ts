@@ -19,8 +19,8 @@ function makeStubSession(
     id: "sess-1",
     calls,
     artifacts: {
-      async submitSource(kind, id, source, caption) {
-        calls.push({ method: "submitSource", kind, id, source, caption });
+      async submitSource(kind, id, source) {
+        calls.push({ method: "submitSource", kind, id, source });
         return {
           ok: true,
           kind,
@@ -29,14 +29,14 @@ function makeStubSession(
           reference: `<Diagram id="${id}" />`,
         };
       },
-      async submitFile(id, filePath, caption) {
-        calls.push({ method: "submitFile", id, path: filePath, caption });
+      async submitFile(id, filePath) {
+        calls.push({ method: "submitFile", id, path: filePath });
         return {
           ok: true,
           kind: "image",
           rev: 2,
           diagnostics: [],
-          reference: `![${caption ?? id}](artifact:${id})`,
+          reference: `![](artifact:${id})`,
         };
       },
       async savePicture(id, filePath, theme, width) {
@@ -94,7 +94,7 @@ describe("server tool registry", () => {
     const okSource = await executeTool(
       "submit_artifact_source",
       { session },
-      { id: " flow ", kind: "diagram", source: "{}", caption: "Flow" },
+      { id: " flow ", kind: "diagram", source: "{}" },
     );
     assert.ok(okSource);
     assert.equal(okSource.isError, undefined);
@@ -104,17 +104,16 @@ describe("server tool registry", () => {
     const okFile = await executeTool(
       "submit_artifact_file",
       { session },
-      { id: "shot", path: "./shot.png", caption: "Screen" },
+      { id: "shot", path: "./shot.png" },
     );
     assert.ok(okFile);
     assert.equal(okFile.isError, undefined);
     assert.match(okFile.text, /Submitted image "shot" revision 2\./);
-    assert.match(okFile.text, /Reference: !\[Screen\]\(artifact:shot\)/);
+    assert.match(okFile.text, /Reference: !\[\]\(artifact:shot\)/);
     assert.deepEqual(session.calls[1], {
       method: "submitFile",
       id: "shot",
       path: "./shot.png",
-      caption: "Screen",
     });
 
     const failed = formatSubmitReport("broken", {
@@ -147,12 +146,10 @@ describe("server tool registry", () => {
     assert.ok(sourceTool);
     const idParam = sourceTool.params.find((p) => p.name === "id");
     const kindParam = sourceTool.params.find((p) => p.name === "kind");
-    const captionParam = sourceTool.params.find((p) => p.name === "caption");
     assert.equal(idParam?.required, true);
     assert.ok(idParam?.description);
     assert.equal(kindParam?.required, true);
     assert.deepEqual(kindParam?.enum, ["diagram"]);
-    assert.equal(captionParam?.required, false);
   });
 
   it("auto-approves BotDepot's tools by MCP server and name, else by a title that names them", () => {

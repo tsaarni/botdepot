@@ -291,7 +291,7 @@ async function rewriteMarkdownSegment(
     const id = attrs.id;
     if (!id) return "";
     const entry = source.getArtifact(id, ownerSessionId);
-    const caption = attrs.caption ?? entry?.caption ?? id;
+    const caption = attrs.caption ?? id;
     const steps = isSvgDiagram(entry?.compiled) ? entry.compiled.steps.map((s) => s.text) : [];
 
     let imageLine = `*Diagram: ${caption}*`;
@@ -326,7 +326,7 @@ async function rewriteMarkdownSegment(
     const preferred = entry?.file?.name ? `${id}-${entry.file.name}` : `${id}${ext}`;
     const relPath = assets.add(`artifact:${ownerSessionId}:${id}`, preferred, data);
     const isImage = entry?.kind === "image" || bang === "!";
-    return `${isImage ? "!" : ""}[${label || entry?.caption || id}](${relPath})`;
+    return `${isImage ? "!" : ""}[${label || id}](${relPath})`;
   });
 
   // 3. <Excerpt path="..." lines="..." caption="..." />

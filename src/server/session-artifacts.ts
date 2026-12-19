@@ -97,7 +97,6 @@ export class SessionArtifacts {
     kind: SourceArtifactKind,
     id: string,
     source: string,
-    caption?: string,
   ): Promise<SubmitArtifactResult> {
     const invalid = invalidArtifactId(id);
     if (invalid) return invalid;
@@ -105,12 +104,11 @@ export class SessionArtifacts {
     // Read the revision after compiling, since another submit of `id` may have finished meanwhile.
     const prev = this.byId.get(id);
     const rev = nextArtifactRev(prev);
-    if (!compiled.ok) return this.fail(id, rev, compiled.diagnostics, caption, kind);
+    if (!compiled.ok) return this.fail(id, rev, compiled.diagnostics, kind);
     if (prev?.file) removeArtifactData(this.hooks.sessionId, id);
     return this.store({
       kind,
       id,
-      caption: caption ?? prev?.caption,
       rev,
       source,
       compiled: compiled.compiled,
@@ -123,7 +121,7 @@ export class SessionArtifacts {
    * Store a copy of the file at `filePath` on the session's host as artifact `id`, with its kind
    * detected from the content; a file that cannot be read keeps the last good revision.
    */
-  async submitFile(id: string, filePath: string, caption?: string): Promise<SubmitArtifactResult> {
+  async submitFile(id: string, filePath: string): Promise<SubmitArtifactResult> {
     const invalid = invalidArtifactId(id);
     if (invalid) return invalid;
     // Read after any await, so overlapping submits of `id` get distinct revisions.
@@ -150,13 +148,11 @@ export class SessionArtifacts {
         { severity: "error", code: "FILE_EMPTY", message: `${read.displayPath} is empty.` },
       ]);
     }
-    const prev = this.byId.get(id);
     const { kind, mimeType } = detectFile(read.data);
     this.hooks.persist(() => writeArtifactData(this.hooks.sessionId, id, read.data));
     return this.store({
       kind,
       id,
-      caption: caption ?? prev?.caption,
       rev: rev(),
       file: { name: path.basename(read.resolvedPath), mimeType, size: read.data.length },
       diagnostics: [],
@@ -231,18 +227,16 @@ export class SessionArtifacts {
     id: string,
     rev: number,
     diagnostics: ArtifactDiagnostic[],
-    caption?: string,
     kind?: SourceArtifactKind,
   ): SubmitArtifactResult {
     const prev = this.byId.get(id);
     if (!prev && !kind) return { ok: false, rev, diagnostics };
     const updatedAt = Date.now();
     const entry: ArtifactEntry = prev
-      ? { ...prev, caption: caption ?? prev.caption, error: { rev, diagnostics }, updatedAt }
+      ? { ...prev, error: { rev, diagnostics }, updatedAt }
       : {
           kind: kind ?? "diagram",
           id,
-          caption,
           rev,
           diagnostics,
           error: { rev, diagnostics },

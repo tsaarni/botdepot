@@ -38,9 +38,9 @@ Ids are the keys you write: lowercase letters, digits, `_`, `-`. Steps focus the
 
 ## Workflow
 
-1. Submit the diagram with an `id`, its JSON `source`, and an optional `caption` (one sentence on what the figure shows).
+1. Submit the diagram with an `id` and its JSON `source`.
 2. Fix every error and warning in `diagnostics` and resubmit with the same `id`; a broken revision never replaces a working one. A message states the fix; apply it as given.
-3. Put the reference on its own line in the reply.
+3. Put the reference on its own line in the reply, with an optional `caption` attribute (one sentence on what the figure shows): `<Diagram id="checkout-flow" caption="..." />`.
 
 The `id` is the figure's title, shown above it: unique in the session, in short lowercase words with dashes (`checkout-flow` shows as "Checkout flow"). Name the figure by it in prose. The user refers to a figure or one of its elements by these ids. To change a figure later, resubmit its `id`: it updates in every reply that shows it, so avoid placing its reference again. A new figure needs a new `id`.
 
@@ -219,7 +219,6 @@ Use steps when the text would say "first … then … finally". Skip them for fo
 - No `focus`: the whole figure.
 - `stepOnly` elements (callouts, a note that changes between steps) show only in their steps. Never mark the main shapes stepOnly: outside the steps the figure would be empty. Use `build` to reveal them.
 - `build` grows the figure: each element is hidden until a step focuses it and stays visible after, and an edge is hidden while an end is; a step without `focus` reveals nothing. Under `build`, focus both ends of the edge a step talks about.
-- `caption` on `<Diagram>` overrides the submitted one.
 
 Start with the whole cast, revisit an element when the story returns to it, and say what the drawing cannot: the reason or the consequence.
 

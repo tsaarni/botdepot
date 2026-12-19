@@ -50,12 +50,12 @@ describe("parseToolArgs", () => {
       },
     );
 
-    assert.deepEqual(parseToolArgs(["submit_artifact_source", "--caption", "-5% latency"]), {
+    assert.deepEqual(parseToolArgs(["submit_artifact_source", "--id", "-5% latency"]), {
       kind: "call",
       name: "submit_artifact_source",
       sessionId: undefined,
       configDir: undefined,
-      params: { caption: "-5% latency" },
+      params: { id: "-5% latency" },
       stdinParam: undefined,
     });
   });
@@ -70,7 +70,7 @@ describe("parseToolArgs", () => {
       /Duplicate option/,
     );
     assert.throws(
-      () => parseToolArgs(["submit_artifact_source", "--source", "-", "--caption", "-"]),
+      () => parseToolArgs(["submit_artifact_source", "--source", "-", "--id", "-"]),
       /Only one parameter may read from stdin/,
     );
   });

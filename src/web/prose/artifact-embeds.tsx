@@ -90,7 +90,7 @@ function ArtifactDiagram({ id, caption }: DiagramSlotProps) {
       <DiagramFigure
         drawing={drawing}
         id={entry.id}
-        caption={caption ?? entry.caption}
+        caption={caption}
         revision={entry.rev}
         failedRevision={entry.error?.rev}
         steps={steps}
@@ -178,15 +178,18 @@ function FileArtifact({ entry, caption }: { entry: ArtifactEntry; caption?: stri
     );
   }
   const url = artifactDataUrl(viewer.sessionId, entry);
-  const label = caption ?? entry.caption;
   if (entry.kind === "image") {
     return (
       <WideBlock>
         <figure {...stylex.props(styles.artifactFigure)}>
           <a href={url} target="_blank" rel="noreferrer" title="Open full size">
-            <img src={url} alt={label ?? entry.file.name} {...stylex.props(styles.artifactImage)} />
+            <img
+              src={url}
+              alt={caption ?? entry.file.name}
+              {...stylex.props(styles.artifactImage)}
+            />
           </a>
-          {label && <figcaption {...stylex.props(styles.artifactCaption)}>{label}</figcaption>}
+          {caption && <figcaption {...stylex.props(styles.artifactCaption)}>{caption}</figcaption>}
         </figure>
       </WideBlock>
     );
@@ -196,7 +199,7 @@ function FileArtifact({ entry, caption }: { entry: ArtifactEntry; caption?: stri
       <WideBlock>
         <figure {...stylex.props(styles.artifactFigure)}>
           <video src={url} controls preload="metadata" {...stylex.props(styles.artifactImage)} />
-          {label && <figcaption {...stylex.props(styles.artifactCaption)}>{label}</figcaption>}
+          {caption && <figcaption {...stylex.props(styles.artifactCaption)}>{caption}</figcaption>}
         </figure>
       </WideBlock>
     );
@@ -205,7 +208,7 @@ function FileArtifact({ entry, caption }: { entry: ArtifactEntry; caption?: stri
     return (
       <figure {...stylex.props(styles.artifactBlock)}>
         <audio src={url} controls preload="metadata" {...stylex.props(styles.artifactAudio)} />
-        {label && <figcaption {...stylex.props(styles.artifactCaption)}>{label}</figcaption>}
+        {caption && <figcaption {...stylex.props(styles.artifactCaption)}>{caption}</figcaption>}
       </figure>
     );
   }
@@ -218,7 +221,9 @@ function FileArtifact({ entry, caption }: { entry: ArtifactEntry; caption?: stri
       {...stylex.props(styles.artifactBlock, styles.fileCard)}
     >
       <AppIcon name={FILE_CARD_ICONS[entry.kind] ?? "file"} size={16} />
-      <span {...stylex.props(looks.truncate, styles.fileCardName)}>{label ?? entry.file.name}</span>
+      <span {...stylex.props(looks.truncate, styles.fileCardName)}>
+        {caption ?? entry.file.name}
+      </span>
       <span {...stylex.props(styles.fileCardMeta)}>{formatBytes(entry.file.size)} · Open</span>
     </a>
   );

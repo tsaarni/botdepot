@@ -58,13 +58,13 @@ describe("file artifacts", () => {
   it("stores a copy of a submitted file with its detected kind and returns a Markdown image", async () => {
     const upserts: ArtifactEntry[] = [];
     const session = makeSession("files-1", upserts);
-    const result = await session.artifacts.submitFile("shot", "shot.png", "The shot");
+    const result = await session.artifacts.submitFile("shot", "shot.png");
     assert.deepEqual(result, {
       ok: true,
       kind: "image",
       rev: 1,
       diagnostics: [],
-      reference: "![The shot](artifact:shot)",
+      reference: "![](artifact:shot)",
     });
     assert.deepEqual(upserts[0]?.file, {
       name: "shot.png",
@@ -128,7 +128,7 @@ describe("file artifacts", () => {
   it("references each kind with the Markdown a reply uses", () => {
     const file = { name: "r.pdf", mimeType: "application/pdf", size: 1 };
     assert.equal(artifactReference({ kind: "diagram", id: "flow" }), '<Diagram id="flow" />');
-    assert.equal(artifactReference({ kind: "video", id: "demo" }), "![demo](artifact:demo)");
+    assert.equal(artifactReference({ kind: "video", id: "demo" }), "![](artifact:demo)");
     assert.equal(artifactReference({ kind: "pdf", id: "r", file }), "[r.pdf](artifact:r)");
   });
 

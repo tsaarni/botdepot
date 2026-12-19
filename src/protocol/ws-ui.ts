@@ -329,7 +329,6 @@ export interface ArtifactFile {
 export interface ArtifactEntry {
   kind: ArtifactKind;
   id: string;
-  caption?: string;
   rev: number;
   /** Source text of a source kind. */
   source?: string;

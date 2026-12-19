@@ -60,11 +60,6 @@ const idSchema = z
     "Short kebab-case identifier, unique in the session (e.g. 'request-flow'). Reusing an id updates that artifact in every reply that shows it.",
   );
 
-const captionSchema = z
-  .string()
-  .optional()
-  .describe("Optional short caption shown below the artifact.");
-
 /** Format an artifact submission result as concise plain text: status, diagnostics, reference. */
 export function formatSubmitReport(id: string, result: SubmitArtifactResult): ToolResult {
   const lines = [
@@ -121,20 +116,19 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
     name: "submit_artifact_source",
     title: "Submit Artifact Source",
     description:
-      "Submit or update an artifact that BotDepot compiles from source text and shows in the chat. Kind 'diagram' takes a JSON document: read guide 'diagram' first. On success, put the returned Reference on its own line in your reply. On error or warnings, fix the diagnostics and resubmit with the same id.",
+      "Submit or update an artifact that BotDepot compiles from source text and shows in the chat. Kind 'diagram' takes a JSON document: read guide 'diagram' first. On success, put the returned Reference on its own line in your reply, adding a `caption` attribute if the figure needs one. On error or warnings, fix the diagnostics and resubmit with the same id.",
     autoApprove: true,
     inputSchema: {
       id: idSchema,
       kind: z.enum(["diagram"]).describe("What the source is."),
       source: z.string().describe("The source text, such as a diagram's JSON."),
-      caption: captionSchema,
     },
-    async execute(ctx, { id, kind, source, caption }) {
+    async execute(ctx, { id, kind, source }) {
       if (!ctx.session) return NO_SESSION_RESULT;
       const trimmedId = id.trim();
       return formatSubmitReport(
         trimmedId,
-        await ctx.session.artifacts.submitSource(kind, trimmedId, source, caption),
+        await ctx.session.artifacts.submitSource(kind, trimmedId, source),
       );
     },
   }),
@@ -143,7 +137,7 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
     name: "submit_artifact_file",
     title: "Submit Artifact File",
     description:
-      "Submit or update an artifact from a file in the workspace, such as a screenshot, video, audio, PDF, single-file HTML mockup, or `.mdx` document. BotDepot keeps a copy to show in the chat and detects its kind from the content. On success, put the returned Reference on its own line in your reply.",
+      "Submit or update an artifact from a file in the workspace, such as a screenshot, video, audio, PDF, single-file HTML mockup, or `.mdx` document. BotDepot keeps a copy to show in the chat and detects its kind from the content. On success, put the returned Reference on its own line in your reply, adding a caption as the image's alt text or the link's text.",
     autoApprove: true,
     inputSchema: {
       id: idSchema,
@@ -151,12 +145,11 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
         .string()
         .min(1)
         .describe("File path, relative to the session's directory or absolute. At most 10 MB."),
-      caption: captionSchema,
     },
-    async execute(ctx, { id, path, caption }) {
+    async execute(ctx, { id, path }) {
       if (!ctx.session) return NO_SESSION_RESULT;
       const trimmedId = id.trim();
-      const result = await ctx.session.artifacts.submitFile(trimmedId, path, caption);
+      const result = await ctx.session.artifacts.submitFile(trimmedId, path);
       return formatSubmitReport(trimmedId, result);
     },
   }),
