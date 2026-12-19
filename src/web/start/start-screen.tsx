@@ -11,9 +11,9 @@ import { SessionActions } from "../components/session-actions.tsx";
 import { formatStatus } from "../components/status-label.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
-import { ConfirmPopover, type ConfirmRequest } from "../controls/confirm-popover.tsx";
 import { looks } from "../controls/looks.ts";
 import { Tabs } from "../controls/tabs.tsx";
+import { useConfirm } from "../controls/use-confirm.tsx";
 import { focusStep } from "../list-keys.ts";
 import { hasOpenOverlay } from "../open-overlay.ts";
 import { isSessionUnread, type SeenMap } from "../seen-sessions.ts";
@@ -84,11 +84,7 @@ export const StartScreen = memo(function StartScreen({
   connectInfo,
 }: StartScreenProps) {
   /** The destructive action that waits for confirmation in a popover. */
-  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
-  const closeConfirm = useCallback(() => setConfirm(null), []);
-  /** Opens the popover for a request, or closes it when its trigger is pressed again. */
-  const ask = (request: ConfirmRequest) =>
-    setConfirm((current) => (current?.key === request.key ? null : request));
+  const confirm = useConfirm();
   const listRef = useRef<HTMLUListElement>(null);
   const deleteOne = useCallback((id: string) => onDeleteSessions([id]), [onDeleteSessions]);
 
@@ -246,14 +242,14 @@ export const StartScreen = memo(function StartScreen({
                         onContinue={onContinueSession}
                         onTerminate={onTerminateSession}
                         onDelete={deleteOne}
-                        onConfirm={ask}
+                        onConfirm={confirm.ask}
                       />
                     </span>
                   </li>
                 );
               })}
             </ul>
-            {confirm && <ConfirmPopover request={confirm} onClose={closeConfirm} />}
+            {confirm.popover}
           </section>
         )}
         <section aria-labelledby="new-session" {...stylex.props(styles.section)}>

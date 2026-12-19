@@ -1,7 +1,7 @@
 /** Foldable sessions drawer: sessions by recent activity or by directory, hover details, and cleanup. */
 
 import * as stylex from "@stylexjs/stylex";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { LaunchAgent, SessionInfo } from "../../protocol/ws-ui.ts";
 import { waitsForUser } from "../../shared/session-status.ts";
 import { formatShortRelative } from "../../shared/turns.ts";
@@ -10,8 +10,9 @@ import { PresenceDot } from "../components/presence-dot.tsx";
 import { SessionActions } from "../components/session-actions.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
-import { ConfirmPopover, type ConfirmRequest } from "../controls/confirm-popover.tsx";
+import type { ConfirmRequest } from "../controls/confirm-popover.tsx";
 import { looks } from "../controls/looks.ts";
+import { useConfirm } from "../controls/use-confirm.tsx";
 import { focusStep } from "../list-keys.ts";
 import { matchingAgent } from "../matching-agent.ts";
 import { isSessionUnread, type SeenMap } from "../seen-sessions.ts";
@@ -183,12 +184,10 @@ export const Sidebar = memo(function Sidebar({
     if (focusStep(ev.key, open, true)) ev.preventDefault();
   }
   /** The destructive action that waits for confirmation in a popover. */
-  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
-  const closeConfirm = useCallback(() => setConfirm(null), []);
-  /** Opens the popover for a request, or closes it when its trigger is pressed again. */
+  const confirm = useConfirm();
   const ask = (request: ConfirmRequest) => {
     showCard(null);
-    setConfirm((current) => (current?.key === request.key ? null : request));
+    confirm.ask(request);
   };
   const sort = useStoredValue(drawerSort);
   const collapsedKeys = useStoredValue(drawerCollapsed);
@@ -260,7 +259,7 @@ export const Sidebar = memo(function Sidebar({
       <li
         key={s.id}
         onPointerEnter={(ev) => {
-          if (confirm) return;
+          if (confirm.request) return;
           const rect = ev.currentTarget.getBoundingClientRect();
           // While a card is open, wait a moment: the pointer may only be crossing toward it.
           const switching = hovered !== null && hovered.session.id !== s.id;
@@ -423,7 +422,7 @@ export const Sidebar = memo(function Sidebar({
                     )}
                     <button
                       type="button"
-                      aria-expanded={confirm?.key === `group:${group.key}`}
+                      aria-expanded={confirm.request?.key === `group:${group.key}`}
                       aria-label={`Delete ${group.sessions.length} sessions in ${group.label}`}
                       title={`Delete ${group.sessions.length} sessions`}
                       onClick={(ev) =>
@@ -462,7 +461,7 @@ export const Sidebar = memo(function Sidebar({
             <Button
               variant="ghost"
               size="small"
-              aria-expanded={confirm?.key === "clear"}
+              aria-expanded={confirm.request?.key === "clear"}
               onClick={(ev) =>
                 ask({
                   key: "clear",
@@ -480,9 +479,9 @@ export const Sidebar = memo(function Sidebar({
           </div>
         )}
       </nav>
-      {confirm && <ConfirmPopover request={confirm} onClose={closeConfirm} />}
+      {confirm.popover}
 
-      {hoveredSession && !confirm && (
+      {hoveredSession && !confirm.request && (
         <SessionCard
           session={hoveredSession.session}
           top={hoveredSession.top}

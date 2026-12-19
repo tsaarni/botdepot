@@ -12,9 +12,9 @@ import type {
   TimelineItem,
 } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
-import { ConfirmPopover, type ConfirmRequest } from "../controls/confirm-popover.tsx";
 import { looks } from "../controls/looks.ts";
 import { Popover } from "../controls/popover.tsx";
+import { useConfirm } from "../controls/use-confirm.tsx";
 import { costLabel } from "../cost-label.ts";
 import { formatStart } from "../start-time.ts";
 import { focus } from "../style/focus.ts";
@@ -97,7 +97,7 @@ export function ConversationSwitcher({
 }: ConversationSwitcherProps) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const confirm = useConfirm();
   const [list, setList] = useState<EarlierConversation[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const close = () => setOpen(false);
@@ -122,7 +122,7 @@ export function ConversationSwitcher({
   const askDeleteOthers = () => {
     close();
     if (!triggerRef.current) return;
-    setConfirm({
+    confirm.ask({
       key: "delete-others",
       anchor: triggerRef.current,
       title: `Delete ${plural(earlier.count, "conversation", "conversations")}?`,
@@ -189,7 +189,7 @@ export function ConversationSwitcher({
           />
         </Popover>
       )}
-      {confirm && <ConfirmPopover request={confirm} onClose={() => setConfirm(null)} />}
+      {confirm.popover}
     </div>
   );
 }

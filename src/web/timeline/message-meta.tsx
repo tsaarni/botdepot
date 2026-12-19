@@ -5,10 +5,10 @@
  */
 
 import * as stylex from "@stylexjs/stylex";
-import { memo, useCallback, useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { formatDuration, messageTimeLabel } from "../../shared/turns.ts";
-import { ConfirmPopover, type ConfirmRequest } from "../controls/confirm-popover.tsx";
 import { IconAction } from "../controls/icon-action.tsx";
+import { useConfirm } from "../controls/use-confirm.tsx";
 import { styled } from "../style/styled.ts";
 import { duration, fontSize, lineHeight, space, theme, when } from "../style/theme.stylex.ts";
 import { useCopy } from "../use-copy.ts";
@@ -46,8 +46,7 @@ export const MessageMeta = memo(function MessageMeta({
 }: MessageMetaProps) {
   const [now, setNow] = useState(() => Date.now());
   const [copied, copy] = useCopy();
-  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
-  const closeConfirm = useCallback(() => setConfirm(null), []);
+  const confirm = useConfirm();
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), REFRESH_MS);
@@ -61,7 +60,7 @@ export const MessageMeta = memo(function MessageMeta({
         styles.row,
         align === "end" && styles.rowEnd,
         align === "start" && styles.rowStart,
-        (confirm || copied) && styles.rowShown,
+        (confirm.request || copied) && styles.rowShown,
       )}
     >
       <time
@@ -88,26 +87,22 @@ export const MessageMeta = memo(function MessageMeta({
           icon="rewind"
           label={rewind.disabled ? "Rewind (wait for the agent to finish)" : "Rewind to this reply"}
           disabled={rewind.disabled}
-          expanded={confirm !== null}
+          expanded={confirm.request !== null}
           onClick={(ev) =>
-            setConfirm(
-              confirm
-                ? null
-                : {
-                    key: "rewind",
-                    anchor: ev.currentTarget,
-                    title: "Rewind to this reply?",
-                    body: rewind.hasGuestMessages
-                      ? "Keeps this reply and drops every prompt and reply after it (including guest messages in this timeline; guest sessions stay untouched)."
-                      : "Keeps this reply and drops every prompt and reply after it.",
-                    confirmLabel: "Rewind",
-                    onConfirm: rewind.onRewind,
-                  },
-            )
+            confirm.ask({
+              key: "rewind",
+              anchor: ev.currentTarget,
+              title: "Rewind to this reply?",
+              body: rewind.hasGuestMessages
+                ? "Keeps this reply and drops every prompt and reply after it (including guest messages in this timeline; guest sessions stay untouched)."
+                : "Keeps this reply and drops every prompt and reply after it.",
+              confirmLabel: "Rewind",
+              onConfirm: rewind.onRewind,
+            })
           }
         />
       )}
-      {confirm && <ConfirmPopover request={confirm} onClose={closeConfirm} />}
+      {confirm.popover}
     </div>
   );
 });

@@ -13,11 +13,11 @@ import {
 import { packageVersion, projectUrl } from "../../shared/cli-command.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
-import { ConfirmPopover, type ConfirmRequest } from "../controls/confirm-popover.tsx";
 import { looks } from "../controls/looks.ts";
 import { MenuDivider, MenuItem } from "../controls/menu-item.tsx";
 import { Popover } from "../controls/popover.tsx";
 import { Segmented } from "../controls/segmented.tsx";
+import { useConfirm } from "../controls/use-confirm.tsx";
 import { focus } from "../style/focus.ts";
 import { fontSize, fontWeight, lineHeight, radius, space, theme } from "../style/theme.stylex.ts";
 import { useCopy } from "../use-copy.ts";
@@ -177,7 +177,7 @@ export function SessionMenu({
   onDelete,
 }: SessionMenuProps) {
   const [view, setView] = useState<MenuView>("closed");
-  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const confirm = useConfirm();
   const [diagramFormat, setDiagramFormat] = useState<"svg" | "png">("svg");
   const [diagramTheme, setDiagramTheme] = useState<"light" | "dark">(() => currentAppearance());
   const [includeSteps, setIncludeSteps] = useState(false);
@@ -190,23 +190,22 @@ export function SessionMenu({
       : Boolean(onDelete)
     : false;
   const closeView = useCallback(() => setView("closed"), []);
-  const closeConfirm = useCallback(() => setConfirm(null), []);
 
   useImperativeHandle(
     ref,
     () => ({
       openMenu() {
-        setConfirm(null);
+        confirm.close();
         setDiagramTheme(currentAppearance());
         setView("menu");
       },
     }),
-    [],
+    [confirm.close],
   );
 
   function toggle() {
-    if (confirm) {
-      setConfirm(null);
+    if (confirm.request) {
+      confirm.close();
       return;
     }
     if (view !== "closed") {
@@ -240,7 +239,7 @@ export function SessionMenu({
     setView("closed");
     if (!anchor || !session) return;
     if (session.live && onTerminate) {
-      setConfirm({
+      confirm.ask({
         key: `${session.id}-quit`,
         anchor,
         title: `Quit ${session.agentLabel}?`,
@@ -249,7 +248,7 @@ export function SessionMenu({
         onConfirm: onTerminate,
       });
     } else if (!session.live && onDelete) {
-      setConfirm({
+      confirm.ask({
         key: `${session.id}-delete`,
         anchor,
         title: `Delete “${session.title}”?`,
@@ -275,7 +274,7 @@ export function SessionMenu({
         size="small"
         data-ui-spot="session-action"
         aria-label="More"
-        aria-expanded={view !== "closed" || confirm !== null}
+        aria-expanded={view !== "closed" || confirm.request !== null}
         aria-haspopup="menu"
         title="More"
         onClick={toggle}
@@ -412,7 +411,7 @@ export function SessionMenu({
         </Popover>
       )}
 
-      {confirm && <ConfirmPopover request={confirm} onClose={closeConfirm} />}
+      {confirm.popover}
     </>
   );
 }
