@@ -13,6 +13,7 @@ import {
 } from "react";
 import type { FileViewResponse } from "../../protocol/rest-api.ts";
 import type { PromptReference } from "../../protocol/ws-ui.ts";
+import { DiffBadge } from "../components/diff-badge.tsx";
 import { FileView, formatBytes } from "../components/file-view.tsx";
 import { RevisionBadge } from "../components/revision-badge.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
@@ -25,6 +26,7 @@ import { fileChanges } from "../file-changes.ts";
 import {
   type CodeRange,
   type FileMark,
+  fileKey,
   resolveLinkFromFile,
   sameCodeRange,
   targetRange,
@@ -111,8 +113,8 @@ export const FileDrawer = memo(function FileDrawer({
   const [view, setView] = useState<FileViewResponse | null>(null);
   // The file `view` shows; until a newly opened file loads, the old one stays without marks.
   const [viewFile, setViewFile] = useState<string | null>(null);
-  // A revision is part of the file: the same path at another commit is another file.
-  const file = target.artifactId ?? (target.rev ? `${target.path}?rev=${target.rev}` : target.path);
+  // A revision or diff is part of the file: the same path at another commit is another file.
+  const file = fileKey(target);
   const viewIsCurrent = viewFile === file;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -151,7 +153,7 @@ export const FileDrawer = memo(function FileDrawer({
       : fetchSessionFile(
           sessionId,
           target.path,
-          target.rev ? { rev: target.rev } : undefined,
+          target.diff ? { diff: target.diff } : target.rev ? { rev: target.rev } : undefined,
           ctrl.signal,
         );
     load
@@ -170,7 +172,7 @@ export const FileDrawer = memo(function FileDrawer({
         }
       });
     return () => ctrl.abort();
-  }, [sessionId, file, target.path, target.artifactId, target.rev, reloadTick]);
+  }, [sessionId, file, target.path, target.artifactId, target.rev, target.diff, reloadTick]);
 
   const sourceLines =
     view?.kind === "code" ||
@@ -184,7 +186,7 @@ export const FileDrawer = memo(function FileDrawer({
   const hovered = useSyncExternalStore(hoveredCodeLink.subscribe, hoveredCodeLink.get);
   const walkthrough = useSyncExternalStore(activeWalkthrough.subscribe, activeWalkthrough.get);
   const stepPlace = walkthrough?.stops[walkthrough.stop];
-  const stepFocus = stepPlace?.target.path === target.path && stepPlace.target.rev === target.rev;
+  const stepFocus = !!stepPlace && fileKey(stepPlace.target) === file;
   // Until a newly opened file loads, the old one shows no place.
   const shownRange = useMemo(
     () => (viewIsCurrent ? targetRange(target) : null),
@@ -194,18 +196,14 @@ export const FileDrawer = memo(function FileDrawer({
   const showsStep = Boolean(
     stepFocus && stepPlace && shownRange && sameCodeRange(stepPlace.range, shownRange),
   );
-  const hoverRange =
-    hovered && hovered.path === target.path && hovered.rev === target.rev ? hovered : null;
+  const hoverRange = hovered && fileKey(hovered) === file ? hovered : null;
   // Marks are walkthrough stops, so during a walkthrough a mark goes to its stop.
   const openMark = useCallback(
     (mark: FileMark) =>
       walkthrough && stepFocus
         ? walkthrough.go(
             walkthrough.stops.findIndex(
-              (stop) =>
-                stop.target.path === target.path &&
-                stop.target.rev === target.rev &&
-                sameCodeRange(stop.range, mark),
+              (stop) => fileKey(stop.target) === file && sameCodeRange(stop.range, mark),
             ),
           )
         : onOpenFile({
@@ -215,17 +213,23 @@ export const FileDrawer = memo(function FileDrawer({
             startColumn: mark.startColumn,
             endColumn: mark.endColumn,
           }),
-    [onOpenFile, target, walkthrough, stepFocus],
+    [onOpenFile, target, walkthrough, stepFocus, file],
   );
 
   const quoteSelection = useCallback(() => {
     if (!onQuote || !view || !sourceLines || !selection) return;
-    const ref = lineQuote(view.path, sourceLines, selection, target.sessionId, target.rev);
+    const ref = lineQuote(
+      view.path,
+      sourceLines,
+      selection,
+      target.sessionId,
+      quotedRev(view, target),
+    );
     if (!ref) return;
     onQuote(ref);
     window.getSelection()?.removeAllRanges();
     setSelection(null);
-  }, [onQuote, view, sourceLines, selection, target.sessionId, target.rev]);
+  }, [onQuote, view, sourceLines, selection, target]);
 
   // On release, text selected in the source view becomes the lines or exact characters Quote
   // sends, kept as a tint in place of the browser's selection. A plain click clears it.
@@ -338,9 +342,11 @@ export const FileDrawer = memo(function FileDrawer({
 
   const viewPath = view?.path;
 
-  // Reload the open file each time the agent may have changed it; a commit never changes.
+  // Reload the open file each time the agent may have changed it; a commit never changes, and
+  // neither does a diff between two commits.
+  const fixed = Boolean(target.rev || target.diff?.includes(".."));
   useEffect(() => {
-    if (!viewPath || target.artifactId || target.rev) return;
+    if (!viewPath || target.artifactId || fixed) return;
     let seen = fileChanges.version(sessionId, viewPath);
     return fileChanges.subscribe(() => {
       const now = fileChanges.version(sessionId, viewPath);
@@ -348,7 +354,7 @@ export const FileDrawer = memo(function FileDrawer({
       seen = now;
       setReloadTick((n) => n + 1);
     });
-  }, [sessionId, viewPath, target.artifactId, target.rev]);
+  }, [sessionId, viewPath, target.artifactId, fixed]);
   const openFromView = useCallback(
     (next: FileTarget, options?: OpenFileOptions) =>
       onOpenFile(
@@ -433,6 +439,7 @@ export const FileDrawer = memo(function FileDrawer({
             {displayPath}
           </span>
           {viewIsCurrent && view?.revision && <RevisionBadge revision={view.revision} />}
+          {viewIsCurrent && view?.diff && <DiffBadge diff={view.diff} />}
           {lineRange && <span {...stylex.props(styles.badge)}>{lineRange}</span>}
           {view?.kind === "code" && view.language !== "text" && (
             <span {...stylex.props(styles.badge)}>{view.language}</span>
@@ -668,6 +675,15 @@ const styles = stylex.create({
     width: "auto",
   },
 });
+
+/**
+ * The commit quoted lines come from: a diff's newer side (its older side for a deleted file), or
+ * the revision the file is shown at; unset for the file on disk.
+ */
+function quotedRev(view: FileViewResponse, target: FileTarget): string | undefined {
+  if (!view.diff) return target.rev;
+  return view.diff.status === "deleted" ? view.diff.base.commit : view.diff.head?.commit;
+}
 
 /** The language whose wrap preference a source view follows: a code file's own, else its kind's. */
 function sourceLanguage(view: FileViewResponse): string | undefined {

@@ -310,6 +310,67 @@ export async function computeHighlightedDiff(
   };
 }
 
+/**
+ * The whole file as a diff from `oldText` to `newText` (`null` for a missing side): every line of
+ * the newer side numbered as there, added lines marked `add`, and removed lines marked `remove`
+ * with line number 0 where they were. A deleted file shows the older side's lines, all removed,
+ * numbered as there. Highlighted like `computeHighlightedDiff`.
+ */
+export async function highlightFileDiff(
+  filePath: string,
+  oldText: string | null,
+  newText: string | null,
+): Promise<{ lines: HighlightedLine[]; language: string; additions: number; deletions: number }> {
+  const oldStr = (oldText ?? "").replace(/\r\n/g, "\n");
+  const newStr = (newText ?? "").replace(/\r\n/g, "\n");
+  const lang = await ensureLanguage(detectLanguage(filePath));
+  const canHighlight =
+    lang !== "text" &&
+    oldStr.length <= MAX_HIGHLIGHT_BYTES &&
+    newStr.length <= MAX_HIGHLIGHT_BYTES &&
+    splitLines(oldStr).length <= MAX_DIFF_HIGHLIGHT_LINES &&
+    splitLines(newStr).length <= MAX_DIFF_HIGHLIGHT_LINES;
+  let oldTokens: HighlightToken[][] | null = null;
+  let newTokens: HighlightToken[][] | null = null;
+  if (canHighlight) {
+    const highlighter = await getHighlighter();
+    if (oldStr.length > 0) oldTokens = extractShikiLines(oldStr, highlighter, lang);
+    if (newStr.length > 0) newTokens = extractShikiLines(newStr, highlighter, lang);
+  }
+  // Context as long as the file puts every line in one hunk.
+  const context = splitLines(oldStr).length + splitLines(newStr).length;
+  const patch = structuredPatch(filePath, filePath, oldStr, newStr, "", "", { context });
+  const { hunks, additions, deletions } = buildDiffHunks(
+    patch.hunks,
+    (line) => oldTokens?.[line - 1],
+    (line) => newTokens?.[line - 1],
+  );
+  const deleted = newText === null;
+  const lines: HighlightedLine[] =
+    hunks.length === 0
+      ? splitLines(newStr).map((text, i) => ({
+          lineNumber: i + 1,
+          tokens: newTokens?.[i] ?? plainTokens(text),
+        }))
+      : hunks.flatMap((hunk) =>
+          hunk.lines.map((line): HighlightedLine => {
+            if (line.type === "add") {
+              return { lineNumber: line.newLine ?? 0, tokens: line.tokens, change: "add" };
+            }
+            if (line.type === "remove") {
+              return {
+                lineNumber: deleted ? (line.oldLine ?? 0) : 0,
+                tokens: line.tokens,
+                change: "remove",
+                ...(line.oldLine !== undefined ? { oldLineNumber: line.oldLine } : {}),
+              };
+            }
+            return { lineNumber: line.newLine ?? 0, tokens: line.tokens };
+          }),
+        );
+  return { lines, language: lang, additions, deletions };
+}
+
 interface PatchHunk {
   oldStart: number;
   oldLines: number;

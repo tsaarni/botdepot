@@ -12,11 +12,13 @@ import {
 } from "../../../src/server/files.ts";
 import { computeHighlightedDiff, highlightCodeLines } from "../../../src/server/highlight.ts";
 import type { SessionFileProvider } from "../../../src/server/host-rpc.ts";
+import { LocalFileProvider } from "../../../src/server/local-file-provider.ts";
 import { compileBlock } from "../../../src/server/mdx.ts";
 import {
   decodeHostRpcResponse,
   encodeHostRpcResponse,
   handleHostRpc,
+  hostGitRevision,
   hostGitShow,
   hostRead,
   hostReaddir,
@@ -150,6 +152,90 @@ describe("host-fs RPC", () => {
     }
   });
 
+  it("shows a file's changes from the merge base, between commits, and to the file on disk", async () => {
+    const repo = mkdtempSync(path.join(os.tmpdir(), "botdepot-diff-"));
+    try {
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...args], {
+          encoding: "utf8",
+        }).trim();
+      const commit = (file: string, text: string) => {
+        writeFileSync(path.join(repo, file), text);
+        git("add", file);
+        git("commit", "-q", "-m", file);
+      };
+      git("init", "-q", "-b", "main");
+      commit("a.txt", "one\ntwo\nthree\n");
+      git("checkout", "-q", "-b", "pr");
+      commit("a.txt", "one\nTWO\nthree\nfour\n");
+      commit("new.txt", "fresh\n");
+      git("checkout", "-q", "main");
+      // main moves on; the pull request's diff still starts where the branches split.
+      commit("a.txt", "zero\none\ntwo\nthree\n");
+      const provider = new LocalFileProvider(repo);
+      const view = (diff: string, file = "a.txt", startLine?: number, endLine?: number) =>
+        loadSessionFileView("s", provider, { path: file, diff, startLine, endLine });
+
+      const pr = await view("main...pr");
+      assert.equal(pr.kind, "code");
+      assert.equal(pr.diff?.status, "modified");
+      assert.equal(pr.diff?.mergeBase, true);
+      assert.deepEqual([pr.diff?.additions, pr.diff?.deletions], [2, 1]);
+      const rows = pr.kind === "code" ? pr.lines : [];
+      assert.deepEqual(
+        rows.map((l) => [l.lineNumber, l.change ?? "", l.tokens.map((t) => t.content).join("")]),
+        [
+          [1, "", "one"],
+          [0, "remove", "two"],
+          [2, "add", "TWO"],
+          [3, "", "three"],
+          [4, "add", "four"],
+        ],
+      );
+      // Two dots compare the commits themselves, so main's own change shows too.
+      assert.equal((await view("main..pr")).diff?.deletions, 2);
+
+      const added = await view("main...pr", "new.txt");
+      assert.equal(added.diff?.status, "added");
+      const deleted = await view("pr..main", "new.txt");
+      assert.equal(deleted.diff?.status, "deleted");
+      assert.deepEqual(
+        deleted.kind === "code" ? deleted.lines.map((l) => [l.lineNumber, l.change]) : [],
+        [[1, "remove"]],
+      );
+
+      writeFileSync(path.join(repo, "a.txt"), "zero\none\ntwo\nthree\nlocal\n");
+      const onDisk = await view("main");
+      assert.equal(onDisk.diff?.head, undefined);
+      assert.equal(onDisk.diff?.additions, 1);
+
+      // An excerpt keeps the removed lines between its numbered ones.
+      const excerpt = await view("main...pr", "a.txt", 1, 2);
+      assert.deepEqual(
+        excerpt.kind === "code" ? excerpt.lines.map((l) => l.lineNumber) : [],
+        [1, 0, 2],
+      );
+      // A replaced first line keeps what it replaced.
+      const replaced = await view("main...pr", "a.txt", 2, 2);
+      assert.deepEqual(
+        replaced.kind === "code" ? replaced.lines.map((l) => l.lineNumber) : [],
+        [0, 2],
+      );
+      await assert.rejects(view("main....pr"), { code: "BAD_REVISION" });
+      await assert.rejects(view("...pr"), { code: "BAD_REVISION" });
+
+      // A modified binary file is a change, though it has no lines to count.
+      commit("b.bin", "\u0000one");
+      git("checkout", "-q", "-b", "bin");
+      commit("b.bin", "\u0000two");
+      const binary = await view("main...bin", "b.bin");
+      assert.equal(binary.kind, "binary");
+      assert.equal(binary.diff?.status, "modified");
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
   it("encodes fs.read responses as binary frames and non-read responses as JSON text", async () => {
     const readRes = await handleHostRpc(
       { id: 7, method: "fs.read", params: { path: "bin.dat" } },
@@ -182,6 +268,7 @@ describe("host-fs RPC", () => {
       stat: async (p) => hostStat(p, tmpDir),
       read: async (p, maxBytes) => hostRead(p, tmpDir, maxBytes),
       readAt: async (p, rev, maxBytes) => hostGitShow(p, rev, tmpDir, maxBytes),
+      revision: async (p, rev, mergeWith) => hostGitRevision(p, rev, tmpDir, mergeWith),
       readdir: async (p) => hostReaddir(p, tmpDir),
       write: async (p, data) => hostWrite(p, tmpDir, data),
     };

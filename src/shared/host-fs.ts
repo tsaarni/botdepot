@@ -270,22 +270,11 @@ function existingDir(target: string): string {
   return dir;
 }
 
-/**
- * Read a file as it is at the commit `rev`, from the git repository that holds its path (a
- * submodule's own repository for a file in one). The file need not exist on disk. Reads the
- * stored bytes with `git cat-file`, so no filters, `textconv`, or external drivers run. Throws a
- * `HostFsError`: `BAD_REVISION` for an unsafe `rev`, `NOT_IN_REPO`, `REV_NOT_FOUND` when the
- * commit is not in the repository (not fetched), `ENOENT` when the path is not in that commit,
- * `EISDIR`, or `FILE_TOO_LARGE` past `maxBytes`.
- */
-export async function hostGitShow(
-  rawPath: string,
-  rev: string,
-  cwd: string,
-  maxBytes = MAX_HOST_FILE_BYTES,
-): Promise<HostReadResult> {
-  const { resolvedPath, displayPath } = resolveHostPath(rawPath, cwd);
-  if (!isSafeRevision(rev)) throw new HostFsError("BAD_REVISION", `Not a revision: ${rev}`);
+/** The repository holding a path: its top directory and the path relative to it, with `/`. */
+async function repositoryOf(
+  resolvedPath: string,
+  displayPath: string,
+): Promise<{ top: string; rel: string }> {
   const dir = existingDir(resolvedPath);
   let top: string;
   try {
@@ -302,16 +291,89 @@ export async function hostGitShow(
   if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
     throw new HostFsError("NOT_IN_REPO", `${displayPath} is not in the repository at ${top}`);
   }
-  let commit: string;
+  return { top, rel: rel.split(path.sep).join("/") };
+}
+
+/** The full SHA of the commit `rev` names in the repository at `top`. */
+async function commitOf(top: string, rev: string): Promise<string> {
+  if (!isSafeRevision(rev)) throw new HostFsError("BAD_REVISION", `Not a revision: ${rev}`);
   try {
-    commit = await gitText(top, ["rev-parse", "--verify", "--end-of-options", `${rev}^{commit}`]);
+    return await gitText(top, ["rev-parse", "--verify", "--end-of-options", `${rev}^{commit}`]);
   } catch {
     throw new HostFsError(
       "REV_NOT_FOUND",
       `Revision ${rev} is not in the repository at ${tildePath(top, os.homedir())}; fetch it first`,
     );
   }
-  const object = `${commit}:${rel.split(path.sep).join("/")}`;
+}
+
+/** `commit` described for display: short SHA and the branches pointing at it. */
+async function describeCommit(top: string, rev: string, commit: string): Promise<HostRevision> {
+  const [shortCommit, refs] = await Promise.all([
+    gitText(top, ["rev-parse", "--short", commit]),
+    gitText(top, [
+      "for-each-ref",
+      `--points-at=${commit}`,
+      "--format=%(refname:short)",
+      "refs/heads",
+      "refs/remotes",
+    ]),
+  ]);
+  return {
+    rev,
+    commit,
+    shortCommit,
+    branches: refs ? refs.split("\n").filter((ref) => !ref.endsWith("/HEAD")) : [],
+  };
+}
+
+/**
+ * The commit `rev` names in the repository holding `rawPath`, or, with `mergeWith`, the merge base
+ * of the two: the newest commit both branches share, which a pull request's diff starts from.
+ * Throws a `HostFsError`: `BAD_REVISION`, `NOT_IN_REPO`, `REV_NOT_FOUND`, or
+ * `MERGE_BASE_NOT_FOUND` when the two share no commit here (such as in a shallow clone).
+ */
+export async function hostGitRevision(
+  rawPath: string,
+  rev: string,
+  cwd: string,
+  mergeWith?: string,
+): Promise<HostRevision> {
+  const { resolvedPath, displayPath } = resolveHostPath(rawPath, cwd);
+  const { top } = await repositoryOf(resolvedPath, displayPath);
+  const commit = await commitOf(top, rev);
+  if (mergeWith === undefined) return describeCommit(top, rev, commit);
+  const other = await commitOf(top, mergeWith);
+  let base: string;
+  try {
+    base = await gitText(top, ["merge-base", commit, other]);
+  } catch {
+    throw new HostFsError(
+      "MERGE_BASE_NOT_FOUND",
+      `${rev} and ${mergeWith} share no commit here; fetch more history (the clone may be shallow)`,
+    );
+  }
+  return describeCommit(top, rev, base);
+}
+
+/**
+ * Read a file as it is at the commit `rev`, from the git repository that holds its path (a
+ * submodule's own repository for a file in one). The file need not exist on disk. Reads the
+ * stored bytes with `git cat-file`, so no filters, `textconv`, or external drivers run. Throws a
+ * `HostFsError`: `BAD_REVISION` for an unsafe `rev`, `NOT_IN_REPO`, `REV_NOT_FOUND` when the
+ * commit is not in the repository (not fetched), `ENOENT` when the path is not in that commit,
+ * `EISDIR`, or `FILE_TOO_LARGE` past `maxBytes`.
+ */
+export async function hostGitShow(
+  rawPath: string,
+  rev: string,
+  cwd: string,
+  maxBytes = MAX_HOST_FILE_BYTES,
+): Promise<HostReadResult> {
+  const { resolvedPath, displayPath } = resolveHostPath(rawPath, cwd);
+  const { top, rel } = await repositoryOf(resolvedPath, displayPath);
+  const commit = await commitOf(top, rev);
+  const object = `${commit}:${rel}`;
   let type: string;
   try {
     type = await gitText(top, ["cat-file", "-t", object]);
@@ -327,23 +389,10 @@ export async function hostGitShow(
       size,
     );
   }
-  const [data, shortCommit, refs] = await Promise.all([
+  const [data, revision] = await Promise.all([
     git(top, ["cat-file", "blob", object], size + 1),
-    gitText(top, ["rev-parse", "--short", commit]),
-    gitText(top, [
-      "for-each-ref",
-      `--points-at=${commit}`,
-      "--format=%(refname:short)",
-      "refs/heads",
-      "refs/remotes",
-    ]),
+    describeCommit(top, rev, commit),
   ]);
-  const revision: HostRevision = {
-    rev,
-    commit,
-    shortCommit,
-    branches: refs ? refs.split("\n").filter((ref) => !ref.endsWith("/HEAD")) : [],
-  };
   return { resolvedPath, displayPath, size, mtimeMs: 0, revision, data };
 }
 
@@ -351,6 +400,12 @@ export async function hostGitShow(
 export async function handleHostRpc(req: HostRpcRequest, cwd: string): Promise<HostRpcResponse> {
   try {
     switch (req.method) {
+      case "git.revision": {
+        const { path: filePath, rev, mergeWith } = req.params;
+        if (typeof rev !== "string" || (mergeWith !== undefined && typeof mergeWith !== "string"))
+          throw new HostFsError("BAD_REQUEST", "git.revision needs rev");
+        return { id: req.id, result: await hostGitRevision(filePath, rev, cwd, mergeWith) };
+      }
       case "git.show": {
         const { path: filePath, rev, maxBytes } = req.params;
         if (typeof rev !== "string") throw new HostFsError("BAD_REQUEST", "git.show needs rev");

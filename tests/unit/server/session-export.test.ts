@@ -191,6 +191,9 @@ describe("exportSessionMarkdown", () => {
           readAt: async () => {
             throw new Error("unused");
           },
+          revision: async () => {
+            throw new Error("unused");
+          },
           write: async () => {
             throw new Error("unused");
           },

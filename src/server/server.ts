@@ -386,7 +386,7 @@ export class Server {
         }
       },
     },
-    // GET /api/sessions/:sessionId/file?path=...&start=...&end=...&rev=...
+    // GET /api/sessions/:sessionId/file?path=...&start=...&end=...&rev=...&diff=...
     {
       method: "GET",
       pattern: /^\/api\/sessions\/([^/]+)\/file$/,
@@ -398,11 +398,13 @@ export class Server {
         const endLine = parsePositiveInt(url.searchParams.get("end"));
         try {
           const rev = url.searchParams.get("rev") || undefined;
+          const diff = url.searchParams.get("diff") || undefined;
           const view = await loadSessionFileView(sessionId, file.provider, {
             path: file.path,
             startLine,
             endLine,
             ...(rev ? { rev } : {}),
+            ...(diff ? { diff } : {}),
           });
           sendJson(res, 200, view);
         } catch (err) {
@@ -1471,7 +1473,10 @@ function parsePositiveInt(raw: string | null): number | undefined {
 function sendFsError(res: ServerResponse, err: unknown): void {
   if (err instanceof HostFsError) {
     const status =
-      err.code === "ENOENT" || err.code === "REV_NOT_FOUND" || err.code === "NOT_IN_REPO"
+      err.code === "ENOENT" ||
+      err.code === "REV_NOT_FOUND" ||
+      err.code === "NOT_IN_REPO" ||
+      err.code === "MERGE_BASE_NOT_FOUND"
         ? 404
         : err.code === "BAD_REVISION"
           ? 400

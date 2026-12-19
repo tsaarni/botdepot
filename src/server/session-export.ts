@@ -10,7 +10,7 @@ import type {
   ToolCallState,
 } from "../protocol/ws-ui.ts";
 import { groupTimelineIntoTurns } from "../shared/turns.ts";
-import { loadSessionRawFile } from "./files.ts";
+import { loadSessionFileView, loadSessionRawFile } from "./files.ts";
 import { detectLanguage } from "./highlight.ts";
 import type { SessionFileProvider } from "./host-rpc.ts";
 import { diagramPictureFile } from "./picture.ts";
@@ -210,13 +210,31 @@ async function renderExcerpt(
   const end = rangeMatch ? Number(rangeMatch[2] ?? rangeMatch[1]) : undefined;
   const lineLabel =
     start !== undefined ? (end && end !== start ? `L${start}-${end}` : `L${start}`) : "";
-  const at = attrs.rev ? ` at ${attrs.rev}` : "";
+  const at = attrs.diff ? ` changes ${attrs.diff}` : attrs.rev ? ` at ${attrs.rev}` : "";
   const heading = attrs.caption
     ? `**${attrs.caption}** (\`${filePath}${at}${lineLabel ? `#${lineLabel}` : ""}\`)`
     : `\`${filePath}${at}${lineLabel ? `#${lineLabel}` : ""}\``;
 
   if (!provider) return heading;
   try {
+    if (attrs.diff) {
+      const view = await loadSessionFileView("", provider, {
+        path: filePath,
+        diff: attrs.diff,
+        startLine: start,
+        endLine: end,
+      });
+      if (view.kind !== "code") return heading;
+      const sign = { add: "+", remove: "-" } as const;
+      const body = view.lines
+        .map(
+          (line) =>
+            `${line.change ? sign[line.change] : " "}${line.tokens.map((t) => t.content).join("")}`,
+        )
+        .join("\n");
+      const fence = codeFence(body);
+      return `${heading}\n\n${fence}diff\n${body}\n${fence}`;
+    }
     const res = attrs.rev
       ? await provider.readAt(filePath, attrs.rev, MAX_EXCERPT_BYTES)
       : await provider.read(filePath, MAX_EXCERPT_BYTES);

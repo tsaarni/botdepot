@@ -3,6 +3,7 @@ import type { RawData, WebSocket } from "ws";
 import type {
   HostReaddirResult,
   HostReadResult,
+  HostRevision,
   HostRpcRequest,
   HostRpcResponse,
   HostStatResult,
@@ -32,6 +33,11 @@ export interface SessionFileProvider {
    * the path is not in a repository, the commit is not fetched, or the path is not in it.
    */
   readAt(filePath: string, rev: string, maxBytes?: number): Promise<HostReadResult>;
+  /**
+   * The commit `rev` names in the repository holding `filePath`, or the merge base of `rev` and
+   * `mergeWith`; fails as `readAt` does, or when the two share no commit.
+   */
+  revision(filePath: string, rev: string, mergeWith?: string): Promise<HostRevision>;
   readdir(dirPath: string): Promise<HostReaddirResult>;
   /** Write a file, creating parent directories; at most `MAX_HOST_FILE_BYTES`. */
   write(filePath: string, data: Uint8Array): Promise<HostWriteResult>;
@@ -106,6 +112,13 @@ export class HostRpcClient implements SessionFileProvider {
     return this.call<HostReadResult>({
       method: "git.show",
       params: { path: filePath, rev, maxBytes },
+    });
+  }
+
+  revision(filePath: string, rev: string, mergeWith?: string): Promise<HostRevision> {
+    return this.call<HostRevision>({
+      method: "git.revision",
+      params: { path: filePath, rev, ...(mergeWith !== undefined ? { mergeWith } : {}) },
     });
   }
 

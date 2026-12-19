@@ -19,8 +19,31 @@ export interface HighlightToken {
 }
 
 export interface HighlightedLine {
+  /**
+   * 1-based line number. In a diff view it is the newer side's, or the older side's when the file
+   * was deleted; a removed line shown between newer lines has 0, since it has no number there.
+   */
   lineNumber: number;
   tokens: HighlightToken[];
+  /** In a diff view: the line was added, or removed. */
+  change?: "add" | "remove";
+  /** In a diff view: a removed line's number in the older side. */
+  oldLineNumber?: number;
+}
+
+/** What a diff view compares, as `?diff=` names it. */
+export interface FileDiff {
+  /** The comparison as the link wrote it: `main...f7b263a`, `main..f7b263a`, or `main`. */
+  spec: string;
+  /** The older side: the merge base of the two for `A...B`, else `A`. */
+  base: HostRevision;
+  /** The newer side; unset when it is the file on disk. */
+  head?: HostRevision;
+  /** Whether `base` is the merge base of the two revisions (`A...B`). */
+  mergeBase: boolean;
+  status: "modified" | "added" | "deleted" | "unchanged";
+  additions: number;
+  deletions: number;
 }
 
 export interface DiffLine {
@@ -47,8 +70,11 @@ export interface HighlightedDiffResponse {
   isNewFile: boolean;
 }
 
-/** A file view; `revision` is set when it shows the file at a git commit instead of on disk. */
-export type FileViewResponse = { revision?: HostRevision } & (
+/**
+ * A file view; `revision` is set when it shows the file at a git commit instead of on disk, and
+ * `diff` when it shows changes, as a `code` view whose lines carry `change`.
+ */
+export type FileViewResponse = { revision?: HostRevision; diff?: FileDiff } & (
   | {
       kind: "code";
       path: string;

@@ -66,6 +66,7 @@ describe("parseFileLinkHref", () => {
     });
     assert.equal(parseFileLinkHref("a.go?rev=v1.0+rc1")?.rev, "v1.0+rc1");
     assert.equal(parseFileLinkHref("a.go?rev=pr%2F7703")?.rev, "pr/7703");
+    assert.equal(parseFileLinkHref("a.go?diff=main...pr%2F7703#L3")?.diff, "main...pr/7703");
     // Not a query of key=value pairs: part of the file name.
     assert.equal(parseFileLinkHref("what?.md")?.path, "what?.md");
   });

@@ -7,6 +7,8 @@ export interface CodeLinkPlace extends CodeRange {
   path: string;
   /** The git revision the link shows the file at; unset for the file on disk. */
   rev?: string;
+  /** The changes the link shows, as its `?diff=`. */
+  diff?: string;
 }
 
 type Listener = () => void;

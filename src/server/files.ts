@@ -1,9 +1,20 @@
 /** Session file viewer and raw streaming service backed by `SessionFileProvider` + Shiki. */
 import path from "node:path";
-import { type FileViewResponse, sessionFileUrl } from "../protocol/rest-api.ts";
-import { MAX_HOST_FILE_BYTES } from "../shared/host-fs.ts";
+import {
+  type FileDiff,
+  type FileViewResponse,
+  type HighlightedLine,
+  sessionFileUrl,
+} from "../protocol/rest-api.ts";
+import type { HostReadResult } from "../protocol/ws-host.ts";
+import { HostFsError, MAX_HOST_FILE_BYTES } from "../shared/host-fs.ts";
 import { delimitedToMarkdown } from "./delimited-table.ts";
-import { detectLanguage, highlightCodeLines, highlightPatch } from "./highlight.ts";
+import {
+  detectLanguage,
+  highlightCodeLines,
+  highlightFileDiff,
+  highlightPatch,
+} from "./highlight.ts";
 import type { SessionFileProvider } from "./host-rpc.ts";
 import { compileFileMarkdownBlocks } from "./mdx.ts";
 
@@ -77,17 +88,21 @@ interface FileViewQuery {
   endLine?: number;
   /** Show the file as it is at this git commit instead of on disk. */
   rev?: string;
+  /** Show the file's changes: `A...B` from the merge base, `A..B`, or `A` to the file on disk. */
+  diff?: string;
 }
 
 /**
- * The view of a session file on its host, or, with `query.rev`, of the file at that git commit
- * (with `revision` set). Throws the provider's `HostFsError` when it cannot be read.
+ * The view of a session file on its host; with `query.rev`, of the file at that git commit (with
+ * `revision` set); with `query.diff`, of its changes (with `diff` set). Throws the provider's
+ * `HostFsError` when it cannot be read.
  */
 export async function loadSessionFileView(
   sessionId: string,
   provider: SessionFileProvider,
   query: FileViewQuery,
 ): Promise<FileViewResponse> {
+  if (query.diff) return loadDiffFileView(sessionId, provider, { ...query, diff: query.diff });
   if (query.rev) return loadRevisionFileView(sessionId, provider, { ...query, rev: query.rev });
   const st = await provider.stat(query.path);
 
@@ -132,6 +147,130 @@ export async function loadSessionFileView(
     rawUrl,
     query,
   );
+}
+
+/** The two sides of a `?diff=` value; `null` when it is not one of the three forms. */
+export function parseDiffSpec(
+  spec: string,
+): { base: string; head?: string; mergeBase: boolean } | null {
+  const range = /^(.+?)(\.\.\.?)(.+)$/.exec(spec);
+  if (!range) return spec ? { base: spec, mergeBase: false } : null;
+  const [, base, dots, head] = range;
+  if (base.endsWith(".") || head.startsWith(".")) return null;
+  return { base, head, mergeBase: dots === "..." };
+}
+
+/** One side of a diff, or `null` when the file does not exist there. */
+async function readSide(read: () => Promise<HostReadResult>): Promise<HostReadResult | null> {
+  try {
+    return await read();
+  } catch (err) {
+    if (err instanceof HostFsError && err.code === "ENOENT") return null;
+    throw err;
+  }
+}
+
+/**
+ * The view of a file's changes between two commits, or from a commit to the file on disk: the
+ * whole newer side as code, with added and removed lines marked. With `startLine`/`endLine` (the
+ * newer side's numbers), only those lines and the removed lines between them.
+ */
+async function loadDiffFileView(
+  sessionId: string,
+  provider: SessionFileProvider,
+  query: FileViewQuery & { diff: string },
+): Promise<FileViewResponse> {
+  const spec = parseDiffSpec(query.diff);
+  if (!spec) throw new HostFsError("BAD_REVISION", `Not a diff: ${query.diff}`);
+  const head = spec.head;
+  const [base, headRevision] = await Promise.all([
+    provider.revision(query.path, spec.base, spec.mergeBase ? head : undefined),
+    head ? provider.revision(query.path, head) : Promise.resolve(undefined),
+  ]);
+  const [older, newer] = await Promise.all([
+    readSide(() => provider.readAt(query.path, base.commit, MAX_HOST_FILE_BYTES)),
+    readSide(() =>
+      headRevision
+        ? provider.readAt(query.path, headRevision.commit, MAX_HOST_FILE_BYTES)
+        : provider.read(query.path, MAX_HOST_FILE_BYTES),
+    ),
+  ]);
+  const shown = newer ?? older;
+  if (!shown) {
+    throw new HostFsError("ENOENT", `${query.path} exists on neither side of ${query.diff}`);
+  }
+  const oldBuf = older && toBuffer(older.data);
+  const newBuf = newer && toBuffer(newer.data);
+  const diffOf = (counts: { additions: number; deletions: number }): FileDiff => ({
+    spec: query.diff,
+    base,
+    ...(headRevision ? { head: headRevision } : {}),
+    mergeBase: spec.mergeBase,
+    // Bytes decide, since a binary file has no line counts.
+    status: !oldBuf
+      ? "added"
+      : !newBuf
+        ? "deleted"
+        : oldBuf.equals(newBuf)
+          ? "unchanged"
+          : "modified",
+    ...counts,
+  });
+  // Large or binary files show as a card, as they do outside a diff.
+  const asText = (buf: Buffer | null) =>
+    !buf || (buf.length <= MAX_TEXT_READ_BYTES && !isProbablyBinary(buf));
+  if (!asText(oldBuf) || !asText(newBuf)) {
+    const rev = newer ? headRevision?.commit : base.commit;
+    return {
+      kind: "binary",
+      path: shown.resolvedPath,
+      displayPath: shown.displayPath,
+      mimeType: detectMimeType(shown.resolvedPath),
+      size: shown.size,
+      rawUrl: sessionFileUrl(sessionId, shown.resolvedPath, rev),
+      diff: diffOf({ additions: 0, deletions: 0 }),
+    };
+  }
+  const { lines, language, additions, deletions } = await highlightFileDiff(
+    shown.resolvedPath,
+    oldBuf ? oldBuf.toString("utf8") : null,
+    newBuf ? newBuf.toString("utf8") : null,
+  );
+  const numbered = lines.filter((line) => line.lineNumber > 0);
+  const slice = sliceDiffLines(lines, query.startLine, query.endLine);
+  return {
+    kind: "code",
+    path: shown.resolvedPath,
+    displayPath: shown.displayPath,
+    language,
+    totalLines: numbered.length,
+    startLine: slice.find((line) => line.lineNumber > 0)?.lineNumber ?? 1,
+    endLine: slice.findLast((line) => line.lineNumber > 0)?.lineNumber ?? numbered.length,
+    lines: slice,
+    raw: slice
+      .filter((line) => line.lineNumber > 0)
+      .map((line) => line.tokens.map((tok) => tok.content).join(""))
+      .join("\n"),
+    diff: diffOf({ additions, deletions }),
+  };
+}
+
+/**
+ * The lines numbered `startLine`-`endLine` and the removed lines between them, with the removed
+ * lines just before `startLine` that it replaced; all lines without a range.
+ */
+function sliceDiffLines(
+  lines: HighlightedLine[],
+  startLine: number | undefined,
+  endLine: number | undefined,
+): HighlightedLine[] {
+  if (startLine === undefined && endLine === undefined) return lines;
+  const from = startLine ?? 1;
+  const to = endLine ?? Number.POSITIVE_INFINITY;
+  let first = lines.findIndex((line) => line.lineNumber >= from);
+  while (first > 0 && lines[first - 1].lineNumber === 0) first -= 1;
+  const last = lines.findLastIndex((line) => line.lineNumber > 0 && line.lineNumber <= to);
+  return first < 0 || last < first ? [] : lines.slice(first, last + 1);
 }
 
 /** The view of a file as it is at the commit `query.rev`. */

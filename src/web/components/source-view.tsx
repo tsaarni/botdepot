@@ -113,7 +113,9 @@ export const SourceView = memo(function SourceView({
   }, [lines]);
 
   // A place covering every line tints no rows.
-  const lastLine = lines.at(-1)?.lineNumber;
+  const lastLine = lines.findLast((line) => line.lineNumber > 0)?.lineNumber;
+  // A diff view shows a sign column on every row, so the code stays aligned.
+  const isDiff = useMemo(() => lines.some((line) => line.change), [lines]);
   const rowPlace =
     place && !(lastLine !== undefined && place.startLine <= 1 && place.endLine >= lastLine)
       ? place
@@ -192,8 +194,9 @@ export const SourceView = memo(function SourceView({
 
   return (
     <div ref={rootRef} {...stylex.props(styles.root, !wrap && styles.rootUnwrapped)}>
-      {chunks.map((chunk) => {
-        const chunkKey = chunk[0]?.lineNumber ?? 0;
+      {chunks.map((chunk, chunkIndex) => {
+        // Removed lines in a diff all have line number 0, so chunks go by position.
+        const chunkKey = chunkIndex;
         const useContentVis = lines.length > CHUNK_SIZE * 2;
         return (
           <div
@@ -210,8 +213,9 @@ export const SourceView = memo(function SourceView({
               const barMark = covering?.find(isActiveMark) ?? covering?.[0];
               return (
                 <SourceRow
-                  key={n}
+                  key={n || `removed-${line.oldLineNumber}`}
                   line={line}
+                  diffSign={isDiff}
                   rowRef={highlighted && n === placeStart ? firstHighlightRef : undefined}
                   highlighted={highlighted}
                   hovered={inRange(n, pointRange)}
@@ -250,6 +254,8 @@ const NO_MARKS: readonly FileMark[] = [];
 
 interface SourceRowProps {
   line: HighlightedLine;
+  /** Show a `+` or `−` column for added and removed lines, as in a diff. */
+  diffSign: boolean;
   rowRef?: Ref<HTMLDivElement>;
   highlighted: boolean;
   hovered: boolean;
@@ -272,6 +278,7 @@ interface SourceRowProps {
 /** One line; memoized on plain values so a new highlight or mark re-renders only the rows it changes. */
 const SourceRow = memo(function SourceRow({
   line,
+  diffSign,
   rowRef,
   highlighted,
   hovered,
@@ -291,15 +298,20 @@ const SourceRow = memo(function SourceRow({
   onOpenMark,
 }: SourceRowProps) {
   const n = line.lineNumber;
+  // A removed line between the newer lines has no number there: no place, selection, or quote.
+  const numbered = n > 0;
   return (
     <div
       ref={rowRef}
-      data-line={n}
+      data-line={numbered ? n : undefined}
+      data-change={line.change}
       data-highlighted={highlighted ? "" : undefined}
       {...stylex.props(
         styles.row,
         wrap && styles.rowWrapped,
         !showLineNumbers && styles.rowNoGutter,
+        line.change === "add" && styles.rowAdded,
+        line.change === "remove" && styles.rowRemoved,
         highlighted && styles.rowHighlighted,
         hovered && styles.rowHovered,
         rowSelected && styles.rowSelected,
@@ -331,15 +343,27 @@ const SourceRow = memo(function SourceRow({
         <span
           aria-hidden="true"
           data-line-gutter=""
-          onPointerDown={selectable ? (ev) => onGutterDown(ev, n) : undefined}
+          onPointerDown={selectable && numbered ? (ev) => onGutterDown(ev, n) : undefined}
           {...stylex.props(
             styles.gutter,
-            selectable && styles.gutterSelectable,
+            selectable && numbered && styles.gutterSelectable,
             highlighted && styles.gutterHighlighted,
             selected && styles.gutterSelected,
           )}
         >
-          {n}
+          {numbered ? n : ""}
+        </span>
+      )}
+      {diffSign && (
+        <span
+          aria-hidden="true"
+          {...stylex.props(
+            styles.sign,
+            line.change === "add" && styles.signAdded,
+            line.change === "remove" && styles.signRemoved,
+          )}
+        >
+          {line.change === "add" ? "+" : line.change === "remove" ? "−" : ""}
         </span>
       )}
       <span data-line-code="" {...stylex.props(styles.code, wrap && styles.codeWrapped)}>
@@ -438,6 +462,25 @@ const styles = stylex.create({
     "::before": {
       backgroundColor: "var(--mark)",
     },
+  },
+  rowAdded: {
+    backgroundColor: `color-mix(in srgb, ${theme.success} 14%, transparent)`,
+  },
+  rowRemoved: {
+    backgroundColor: `color-mix(in srgb, ${theme.error} 14%, transparent)`,
+  },
+  sign: {
+    width: 16,
+    textAlign: "center",
+    userSelect: "none",
+    flexShrink: 0,
+    color: theme.textMuted,
+  },
+  signAdded: {
+    color: theme.success,
+  },
+  signRemoved: {
+    color: theme.error,
   },
   rowSelected: {
     backgroundColor: `color-mix(in srgb, ${theme.accent} 35%, ${theme.canvas})`,

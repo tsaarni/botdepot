@@ -459,7 +459,12 @@ function ProseLink({ href, children, ...rest }: ComponentProps<"a">) {
     const current = walkthroughHref !== undefined && walkthroughHref === href;
     const range = targetRange(fileTarget);
     const place = range
-      ? { path: fileTarget.path, ...range, ...(fileTarget.rev ? { rev: fileTarget.rev } : {}) }
+      ? {
+          path: fileTarget.path,
+          ...range,
+          ...(fileTarget.rev ? { rev: fileTarget.rev } : {}),
+          ...(fileTarget.diff ? { diff: fileTarget.diff } : {}),
+        }
       : null;
     return (
       <a
@@ -475,12 +480,18 @@ function ProseLink({ href, children, ...rest }: ComponentProps<"a">) {
           viewer.openFile(fileTarget);
         }}
         aria-current={current ? "location" : undefined}
-        title={fileTarget.rev ? `At git revision ${fileTarget.rev}` : undefined}
+        title={
+          fileTarget.diff
+            ? `Changes ${fileTarget.diff}`
+            : fileTarget.rev
+              ? `At git revision ${fileTarget.rev}`
+              : undefined
+        }
         {...stylex.props(styles.a, current && styles.aCurrent)}
       >
-        {fileTarget.rev && (
+        {(fileTarget.diff || fileTarget.rev) && (
           <span {...stylex.props(styles.linkIcon)}>
-            <AppIcon name="commit" size={12} />
+            <AppIcon name={fileTarget.diff ? "compare" : "commit"} size={12} />
           </span>
         )}
         {children}
@@ -1089,7 +1100,8 @@ const styles = stylex.create({
     textDecoration: "underline 2px",
     textUnderlineOffset: "3px",
   },
-  // Marks a link to a file at a git revision, so it reads apart from the file on disk.
+  // Marks a link to a file at a git revision or to its changes, so it reads apart from the file
+  // on disk.
   linkIcon: {
     display: "inline-flex",
     verticalAlign: "-0.1em",

@@ -1,6 +1,6 @@
 /**
  * Pure parsers for host file links (`file://`, workspace paths, `#L10-L25`, `#L6C24-L6C44`,
- * `?rev=<commit>`) and excerpt line ranges.
+ * `?rev=<commit>`, `?diff=<base>...<head>`) and excerpt line ranges.
  */
 
 /** What a code link points out, from its Markdown title (`[x](a.ts#L3 "bug")`). */
@@ -66,13 +66,19 @@ export interface FileTarget {
   artifactId?: string;
   /** Show the file as it is at this git revision (commit, branch, tag) instead of on disk. */
   rev?: string;
+  /**
+   * Show the file's changes instead: `A...B` from where the branches split (as a pull request
+   * shows them), `A..B` between the two, or `A` to the file on disk. Lines are the newer side's.
+   */
+  diff?: string;
 }
 
-/** Whether two targets name the same file: same path, revision, artifact, and owning session. */
+/** Whether two targets name the same file: same path, revision or diff, artifact, and session. */
 export function sameFile(a: FileTarget, b: FileTarget): boolean {
   return (
     a.path === b.path &&
     a.rev === b.rev &&
+    a.diff === b.diff &&
     a.artifactId === b.artifactId &&
     a.sessionId === b.sessionId
   );
@@ -98,7 +104,8 @@ function parseLinkQuery(query: string): Map<string, string> | null {
  * (`file:///path#L10-L25`, `/abs/path`, `~/file`, or relative `src/foo.ts#L12`), returning
  * `null` for web/anchor URLs (`http:`, `https:`, `mailto:`, `#section`). GitHub's character
  * form `#L6C24-L6C44` also sets the columns; columns on only one end are ignored. A query of
- * `key=value` pairs before the `#` is dropped from the path; `rev=<revision>` sets `rev`.
+ * `key=value` pairs before the `#` is dropped from the path; `rev=<revision>` sets `rev` and
+ * `diff=<range>` sets `diff`.
  */
 export function parseFileLinkHref(href: string | undefined): FileTarget | null {
   if (!href) return null;
@@ -136,11 +143,13 @@ export function parseFileLinkHref(href: string | undefined): FileTarget | null {
   }
 
   let rev: string | undefined;
+  let diff: string | undefined;
   const queryIdx = pathPart.indexOf("?");
   const params = queryIdx >= 0 ? parseLinkQuery(pathPart.slice(queryIdx + 1)) : null;
   if (params) {
     pathPart = pathPart.slice(0, queryIdx);
     rev = params.get("rev") || undefined;
+    diff = params.get("diff") || undefined;
   }
 
   if (hashIdx < 0) {
@@ -162,7 +171,15 @@ export function parseFileLinkHref(href: string | undefined): FileTarget | null {
     ...(endLine !== undefined ? { endLine } : {}),
     ...(startColumn !== undefined && endColumn !== undefined ? { startColumn, endColumn } : {}),
     ...(rev ? { rev } : {}),
+    ...(diff ? { diff } : {}),
   };
+}
+
+/** The key of the file a target shows: its path with its revision or diff, as a link writes it. */
+export function fileKey(target: FileTarget): string {
+  if (target.artifactId) return target.artifactId;
+  if (target.diff) return `${target.path}?diff=${target.diff}`;
+  return target.rev ? `${target.path}?rev=${target.rev}` : target.path;
 }
 
 /** Parse a `lines` or `highlight` prop like `"10-25"` or `"42"` into `{ startLine, endLine }`. */

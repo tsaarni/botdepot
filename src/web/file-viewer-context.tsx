@@ -34,19 +34,20 @@ function diffCacheKey(
 }
 
 /**
- * Fetch the view of a host file, or of its lines `startLine`-`endLine`, as it is on disk or at the
- * git revision `rev`; throws with the server's message on failure.
+ * Fetch the view of a host file, or of its lines `startLine`-`endLine`, as it is on disk, at the
+ * git revision `rev`, or as its changes for `diff`; throws with the server's message on failure.
  */
 export async function fetchSessionFile(
   sessionId: string,
   filePath: string,
-  query?: { startLine?: number; endLine?: number; rev?: string },
+  query?: { startLine?: number; endLine?: number; rev?: string; diff?: string },
   signal?: AbortSignal,
 ): Promise<FileViewResponse> {
   const params = new URLSearchParams({ path: filePath });
   if (query?.startLine !== undefined) params.set("start", String(query.startLine));
   if (query?.endLine !== undefined) params.set("end", String(query.endLine));
   if (query?.rev) params.set("rev", query.rev);
+  if (query?.diff) params.set("diff", query.diff);
   const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/file?${params}`, {
     headers: { "X-Botdepot-UI": "1" },
     signal,

@@ -40,6 +40,7 @@ import Walkthrough from "~icons/lucide/footprints";
 import Gauge from "~icons/lucide/gauge";
 import Branch from "~icons/lucide/git-branch";
 import Commit from "~icons/lucide/git-commit-horizontal";
+import Compare from "~icons/lucide/git-compare";
 import Globe from "~icons/lucide/globe";
 import Grip from "~icons/lucide/grip-vertical";
 import Note from "~icons/lucide/info";
@@ -109,6 +110,7 @@ const appIcons = {
   clock: Clock,
   close: Close,
   commit: Commit,
+  compare: Compare,
   collapseAll: CollapseAll,
   copy: Copy,
   cost: Cost,

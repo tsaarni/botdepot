@@ -66,13 +66,15 @@ export interface HostWriteResult {
 
 /**
  * A request from the server; `fs.write` creates parent directories and overwrites the file.
- * `git.show` reads `path` as it is at the commit `rev` from the git repository holding `path`.
+ * `git.show` reads `path` as it is at the commit `rev` from the git repository holding `path`;
+ * `git.revision` resolves `rev` there, or the merge base of `rev` and `mergeWith`.
  */
 export type HostRpcRequest = { id: number } & (
   | { method: "fs.stat" | "fs.readdir"; params: { path: string } }
   | { method: "fs.read"; params: { path: string; maxBytes?: number } }
   | { method: "fs.write"; params: { path: string /** File bytes in base64. */; data: string } }
   | { method: "git.show"; params: { path: string; rev: string; maxBytes?: number } }
+  | { method: "git.revision"; params: { path: string; rev: string; mergeWith?: string } }
 );
 
 export interface HostRpcError {
