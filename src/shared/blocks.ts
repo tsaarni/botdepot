@@ -27,7 +27,7 @@ interface TagScan {
 
 /**
  * Scans one line of a JSX opening tag, which may hold `{expressions}` across lines, such as a
- * `draw` function with `=>` and blank lines. Returns the index after the tag's `>`, or -1 when the
+ * `source` JSON object with `->` and blank lines. Returns the index after the tag's `>`, or -1 when the
  * tag goes on to the next line.
  */
 function scanOpeningTag(line: string, scan: TagScan): number {

@@ -2,6 +2,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { createContext, useContext } from "react";
 import type { PromptReference } from "../protocol/ws-ui.ts";
+import { diagramElements } from "./diagram/svg-diagram-view.tsx";
 import { theme } from "./style/theme.stylex.ts";
 import { flashHtmlElement, revealAndFlash, scrollContainerToBox } from "./timeline-jump.ts";
 
@@ -132,17 +133,13 @@ export function jumpToReferenceInTimeline(ref: Exclude<PromptReference, { kind: 
 
   const findTarget = (): Element | null => {
     if (ref.kind === "diagram") {
-      const selector =
+      const item = ref.itemId ? `[data-item-id="${CSS.escape(ref.itemId)}"] ` : "";
+      const figure = `figure[data-figure-id="${CSS.escape(ref.diagramId)}"]`;
+      const find = (scope: string) =>
         ref.elementId === undefined
-          ? `figure[data-figure-id="${CSS.escape(ref.diagramId)}"]`
-          : `[data-element-id="${CSS.escape(ref.elementId)}"]`;
-      if (ref.itemId) {
-        const scoped = scroller.querySelector(
-          `[data-item-id="${CSS.escape(ref.itemId)}"] ${selector}`,
-        );
-        if (scoped) return scoped;
-      }
-      return scroller.querySelector(selector);
+          ? scroller.querySelector(`${scope}${figure}`)
+          : (diagramElements(scroller, `${scope}${figure}`, ref.elementId)[0] ?? null);
+      return (item && find(item)) || find("");
     }
     if (ref.itemId) {
       return scroller.querySelector(`[data-item-id="${CSS.escape(ref.itemId)}"]`);

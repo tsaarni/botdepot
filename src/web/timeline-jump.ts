@@ -1,7 +1,7 @@
 /** Shared in-session jump-and-flash helpers for prompt references and `#anchor` links. */
 import * as stylex from "@stylexjs/stylex";
 import { parseAnchorTarget } from "./anchors.ts";
-import { flashElement } from "./diagram/element.tsx";
+import { diagramElements, flashDiagramElement } from "./diagram/svg-diagram-view.tsx";
 import { radius, theme } from "./style/theme.stylex.ts";
 
 /** Briefly highlight an HTML element using StyleX theme tokens (never clipped by `contain: paint`). */
@@ -22,9 +22,11 @@ export function scrollContainerToBox(scroller: HTMLElement, box: DOMRect): void 
   scroller.scrollBy({ top: delta });
 }
 
-/** Scroll a wide `.figure-scroll` horizontally if `el` is outside its viewport. */
+/** Scroll a wide `.figure-scroll` horizontally if `el`, in a diagram's shadow root, is outside its viewport. */
 function scrollFigureHorizontally(el: Element): void {
-  const figScroller = el.closest<HTMLElement>(".figure-scroll");
+  const root = el.getRootNode();
+  const host = root instanceof ShadowRoot ? root.host : el;
+  const figScroller = host.closest<HTMLElement>(".figure-scroll");
   if (!figScroller || figScroller.scrollWidth <= figScroller.clientWidth) return;
   const view = figScroller.getBoundingClientRect();
   const box = el.getBoundingClientRect();
@@ -39,7 +41,7 @@ export function revealAndFlash(scroller: HTMLElement, el: Element): void {
   if (box.bottom < view.top || box.top > view.bottom) scrollContainerToBox(scroller, box);
   if (el instanceof SVGElement) {
     scrollFigureHorizontally(el);
-    flashElement(el);
+    flashDiagramElement(el);
   } else if (el instanceof HTMLElement) {
     flashHtmlElement(el);
   }
@@ -74,11 +76,7 @@ export function jumpToAnchor(linkEl: HTMLElement, rawHash: string): boolean {
   const findTarget = (): Element | null => {
     if (parsed.diagramElement) {
       const { figure, element } = parsed.diagramElement;
-      const scoped = [
-        ...scroller.querySelectorAll(
-          `[data-anchor="${CSS.escape(figure)}"] [data-element-id="${CSS.escape(element)}"]`,
-        ),
-      ];
+      const scoped = diagramElements(scroller, `[data-anchor="${CSS.escape(figure)}"]`, element);
       if (scoped.length > 0) return pickNearestTarget(scoped, linkEl);
     }
     const exact = [...scroller.querySelectorAll(`[data-anchor="${CSS.escape(parsed.target)}"]`)];

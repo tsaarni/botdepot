@@ -1,5 +1,5 @@
 /** Format attached chat quotes, quoted file lines, and diagram or diagram element picks into clear plain-text context for ACP prompts. */
-import type { CompiledDiagram } from "../diagram/drawing.ts";
+import { isSvgDiagram } from "../diagram-next/svg-diagram.ts";
 import type { ArtifactEntry, PromptReference } from "../protocol/ws-ui.ts";
 import { escapeFrameTags, formatPost } from "../shared/team-frame.ts";
 
@@ -27,34 +27,12 @@ function formatDiagramReference(
     const caption = ref.label === ref.diagramId ? "" : ` caption="${ref.label}"`;
     return `[Referenced diagram: id="${ref.diagramId}"${revPart}, whole diagram${caption}]`;
   }
-  if (entry?.compiled) {
-    const diagram = entry.compiled as CompiledDiagram;
-    const node = diagram.nodes.find((n) => n.id === ref.elementId);
-    if (node) {
-      const label = node.label || ref.label;
-      return `[Referenced diagram: id="${ref.diagramId}"${revPart}, node id="${ref.elementId}" label="${label}"]`;
-    }
-    const edge = diagram.edges.find((e) => e.id === ref.elementId);
-    if (edge) {
-      const labelText = edge.labels
-        .map((l) => l.lines.map((line) => line.text).join(" "))
-        .filter(Boolean)
-        .join(" / ");
-      const label = labelText || edge.ariaLabel || ref.label;
-      const ends = edge.ends ? ` (${edge.ends[0]} -> ${edge.ends[1]})` : "";
-      return `[Referenced diagram: id="${ref.diagramId}"${revPart}, edge id="${ref.elementId}" label="${label}"${ends}]`;
-    }
-    const enclosure = diagram.enclosures.find((e) => e.id === ref.elementId);
-    if (enclosure) {
-      const label = enclosure.title?.text || ref.label;
-      return `[Referenced diagram: id="${ref.diagramId}"${revPart}, enclosure id="${ref.elementId}" label="${label}"]`;
-    }
-    const frame = diagram.frames.find((f) => f.id === ref.elementId);
-    if (frame) {
-      const label =
-        [frame.tab?.line.text, frame.title?.text].filter(Boolean).join(" ") || ref.label;
-      return `[Referenced diagram: id="${ref.diagramId}"${revPart}, frame id="${ref.elementId}" label="${label}"]`;
-    }
+  const diagram = entry?.compiled;
+  if (isSvgDiagram(diagram)) {
+    const label = diagram.labels[ref.elementId] || ref.label;
+    const ends = diagram.ends[ref.elementId];
+    const joins = ends ? ` (${ends[0]} -> ${ends[1]})` : "";
+    return `[Referenced diagram: id="${ref.diagramId}"${revPart}, element id="${ref.elementId}" label="${label}"${joins}]`;
   }
   return `[Referenced diagram: id="${ref.diagramId}"${revPart}, element id="${ref.elementId}" label="${ref.label}"]`;
 }

@@ -1,0 +1,190 @@
+/**
+ * The look of every diagram in one place: colors, fonts, line weights and dashes, mark sizes,
+ * and each layout's default spacing, in SVG units. Change a value here to restyle all figures.
+ * A `Paint` (colors, weights, dashes) can also be given per render, as the server does with the
+ * app's light and dark themes; `lightPaint` is the default, and a unit test keeps it equal to
+ * the app's light theme.
+ * A document's own options (`gap`, `rowHeight`, ...) still override the spacing defaults, and a
+ * shape's padding and least size are in the shape table in `shapes.ts`.
+ */
+
+/** Theme colors by token name, as `src/diagram/paint.ts` names them. */
+export type Colors = Record<string, string>;
+
+/** The light theme's colors. */
+export const lightColors: Colors = {
+  text: "#11141b",
+  textBody: "#2b313d",
+  textMuted: "#4f5868",
+  canvas: "#ffffff",
+  surface: "#f5f6f8",
+  surfaceRaised: "#eceef2",
+  surfaceHover: "#e4e7ec",
+  diagramShade: "#0000001a",
+  borderControl: "#767f90",
+  borderStrong: "#868e9c",
+  border: "#c9ced8",
+  accent: "#3d4fd6",
+  accentSurface: "#ccd3f7",
+  warning: "#7a4f00",
+  warningSurface: "#ecd59f",
+  category1: "#a36e00",
+  category1Surface: "#e2d7bf",
+  category2: "#2173bf",
+  category2Surface: "#c8daec",
+  category3: "#ba0a53",
+  category3Surface: "#ecd0de",
+  category4: "#6e1a94",
+  category4Surface: "#dfd3e8",
+};
+
+export const fonts = {
+  sans: '"Inter Variable", sans-serif',
+  mono: '"JetBrains Mono Variable", "SFMono-Regular", Menlo, monospace',
+  label: { size: 13.5, weight: 600 },
+  small: { size: 12, weight: 400 },
+  edge: { size: 12, weight: 500 },
+  tab: { size: 11, weight: 600 },
+  /** Ruler and axis numbers, drawn muted. */
+  tick: { size: 11, weight: 400 },
+  lineHeight: 1.38,
+};
+
+/** What a render paints with, named as the app theme names them (`src/diagram/paint.ts`). */
+export interface Paint {
+  colors: Colors;
+  stroke: {
+    /** Fragments, dividers, lifelines, rules, and record rules. */
+    hairline: number;
+    /** Outlines, edges, detail lines, and chips. */
+    line: number;
+    /** Outlines and lines in the accent role. */
+    strong: number;
+  };
+  /** Dash patterns, as `stroke-dasharray`. */
+  dash: {
+    /** Dashed edges, external shapes, enclosures, dividers, waiting spans. */
+    dashed: string;
+    /** Lifelines, axis ticks, ready spans. */
+    dotted: string;
+  };
+}
+
+/** The default paint: the app's light theme. */
+export const lightPaint: Paint = {
+  colors: lightColors,
+  stroke: { hairline: 1, line: 1.5, strong: 2 },
+  dash: { dashed: "5 4", dotted: "2 3" },
+};
+
+/** Line weights that themes leave alone. */
+export const markStroke = {
+  /** The surface-colored ring around dots, pins, and badges. */
+  ring: 2,
+  /** The background-colored outline that keeps text readable over lines. */
+  halo: 5,
+  badgeMark: 1.8,
+};
+
+/** Corner radii. */
+export const corner = { shape: 6, enclosure: 10, fragment: 4 };
+
+/** An arrowhead: its length and width, and how far its notch reaches back, as a share of its length. */
+export const head = { length: 10, width: 8, notch: 0.72 };
+
+/** The warning badge's radius; a pin is one unit larger. */
+export const badgeR = 7;
+
+/** Room around the figure, and the legend row below it. */
+export const page = { margin: 16, legendRow: 28 };
+
+/** An enclosure's title chip: it straddles the top edge, inset from the left corner. */
+export const chip = { h: 20, padX: 8, inset: 14, gap: 4 };
+
+/** A fragment's operator tab in its top-left corner. */
+export const tab = { padX: 8, h: 19, slant: 6, textY: 10 };
+
+/** Each layout's spacing. Values a document can set are named as the option. */
+export const layout = {
+  grid: {
+    /** `gap`: [across, down]. */
+    gap: [88, 48] as [number, number],
+    /** An enclosure's padding around its members. */
+    enclosurePad: 20,
+    /** A fragment-style group's tab row. */
+    frameTitle: 24,
+    /** Room beside an edge label when a gap widens to fit it. */
+    labelPad: 28,
+    /** How far outside a grid its outer routing channels run. */
+    outerChannel: 32,
+  },
+  shape: {
+    icon: { left: 18, above: 30, gap: 8 },
+    /** The offset of each replica in a stack. */
+    stack: 5,
+    /** A queue's end caps, and a cylinder's extra height for its caps. */
+    cap: 7,
+    /** How far a timeline span stays in from its times, so neighbors stay apart. */
+    spanInset: 1.5,
+    /** An io shape's slant. */
+    slant: 14,
+    /** A doc's wavy bottom. */
+    wave: 5,
+    /** A note's folded corner. */
+    fold: 10,
+  },
+  sequence: {
+    /** `gap`: between participants. */
+    gap: 40,
+    /** `rowHeight`: between messages. */
+    rowHeight: 44,
+    /** An activation bar's width. */
+    barW: 10,
+    /** How far a self call loops out. */
+    selfW: 30,
+    /** A fragment's padding around what it holds. */
+    fragPad: 14,
+    /** A fragment's tab row. */
+    tabRow: 26,
+  },
+  timeline: {
+    /** The figure's time axis width when `scale` is unset. */
+    width: 600,
+    /** `laneHeight`, for a lane without events, and with them. */
+    laneHeight: 56,
+    eventLaneHeight: 64,
+    /** Room right of the lane headers. */
+    headPad: 16,
+    /** A span's or value's height. */
+    barH: 24,
+    /** The least room between axis ticks, for picking `step`. */
+    tickMin: 44,
+    /** The band above the lanes with the tick labels; tick lines start `tickTop` into it. */
+    axisH: 28,
+    tickTop: 20,
+    /** Text inset in a span, and in a value. */
+    spanPad: 9,
+    valuePad: 12,
+    /** A lane group heading's row. */
+    headingH: 24,
+  },
+  tree: {
+    /** `gap`: between siblings, and between rows of an `indent` tree. */
+    gap: 24,
+    indentGap: 8,
+    /** `levelGap`: between levels. */
+    levelGap: 48,
+    /** How far each level of an `indent` tree steps in. */
+    indentStep: 32,
+  },
+  record: {
+    pad: { x: 10, y: 6 },
+    rowH: 26,
+    /** Between table columns. */
+    colGap: 16,
+    titleH: 34,
+    rulerH: 18,
+    /** A left ruler's gutter. */
+    gutterW: 30,
+  },
+};

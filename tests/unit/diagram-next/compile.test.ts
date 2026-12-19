@@ -1,0 +1,358 @@
+/** The JSON diagram compiler: every guide example compiles clean, and the hints agents rely on. */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { parseArrow } from "../../../src/diagram-next/arrow.ts";
+import { compileNext } from "../../../src/diagram-next/compile.ts";
+import { lightPaint } from "../../../src/diagram-next/style.ts";
+import type { Lookups } from "../../../src/diagram-next/types.ts";
+
+const lookups: Lookups = {
+  measure: (text, font) => text.length * font.size * 0.55,
+  icons: {
+    body: (name) => (["lock", "server", "user"].includes(name) ? "<path/>" : undefined),
+    names: ["lock", "server", "user"],
+  },
+};
+const compile = (doc: unknown) => compileNext(JSON.stringify(doc), lookups);
+const codes = (doc: unknown) => compile(doc).diagnostics.map((d) => d.code);
+
+test("every JSON example in the guide compiles without diagnostics", () => {
+  const guide = readFileSync(
+    new URL("../../../src/server/guides/diagram.md", import.meta.url),
+    "utf8",
+  );
+  const blocks = [...guide.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1] as string);
+  assert.ok(blocks.length >= 7);
+  for (const block of blocks) {
+    const doc = JSON.parse(block);
+    // The marked text example is one node, shown without its document.
+    const source = doc.nodes ? block : JSON.stringify({ nodes: doc });
+    const result = compileNext(source, lookups);
+    assert.deepEqual(result.diagnostics, [], block);
+    assert.ok(result.svg.startsWith("<svg"));
+  }
+});
+
+test("arrow lines parse heads, dashes, fans, and chains", () => {
+  assert.deepEqual(parseArrow("db ..>> api: rows"), {
+    hops: [{ from: ["db"], to: ["api"] }],
+    dashed: true,
+    head: "open",
+    label: "rows",
+  });
+  assert.deepEqual(parseArrow("a, b -> c -> d"), {
+    hops: [
+      { from: ["a", "b"], to: ["c"] },
+      { from: ["c"], to: ["d"] },
+    ],
+    dashed: false,
+    head: "filled",
+  });
+  assert.deepEqual(parseArrow("orders-api->cache"), {
+    hops: [{ from: ["orders-api"], to: ["cache"] }],
+    dashed: false,
+    head: "filled",
+  });
+  assert.equal(typeof parseArrow("a => b"), "string");
+});
+
+test("ids are the keys, edges get from->to, and steps can name both", () => {
+  const result = compile({ nodes: { a: "A", b: "B" }, grid: ["a b"], edges: ["a -> b", "a -> b"] });
+  for (const id of ["a", "b", "a->b", "a->b-2"]) assert.ok(result.ids.includes(id), id);
+});
+
+test("hints name the nearest id, kind, and option", () => {
+  const result = compile({
+    nodes: { api: { cylnder: "A" }, db: { box: "B", rol: "x" } },
+    grid: ["api db"],
+    edges: ["api -> dbb"],
+  });
+  const text = result.diagnostics.map((d) => d.message).join("\n");
+  assert.match(text, /Did you mean "cylinder"/);
+  assert.match(text, /Did you mean "role"/);
+  assert.match(text, /Did you mean "db"/);
+  assert.equal(result.ok, false);
+});
+
+test("a crossing is routed away, or reported with the grid swap that removes it", () => {
+  const docs = [
+    {
+      nodes: { a: "A", b: "B", c: "C", d: "D" },
+      grid: ["a b", "c d"],
+      edges: ["a -> d", "b -> c"],
+    },
+    { nodes: { a: "A", b: "B", c: "C", d: "D" }, grid: ["a b c d"], edges: ["a -> c", "b -> d"] },
+  ];
+  for (const doc of docs) {
+    for (const d of compile(doc).diagnostics.filter((x) => x.code === "crossing"))
+      assert.match(d.message, /Swap "\w+" and "\w+" in grid row \d/);
+  }
+  assert.deepEqual(codes(docs[0]), []);
+});
+
+test("comments and trailing commas are allowed; broken JSON points at the spot", () => {
+  assert.ok(compileNext('{"nodes": {"a": "A",}, // note\n "grid": ["a"],}', lookups).ok);
+  const broken = compileNext('{"nodes": {"a": "A"} "grid": ["a"]}', lookups);
+  assert.equal(broken.ok, false);
+  assert.match(broken.diagnostics[0]?.message ?? "", /line 1, column/);
+});
+
+test("gaps widen so an edge label fits between its cells", () => {
+  const label = "a long label that needs room";
+  const narrow = compile({ nodes: { a: "A", b: "B" }, grid: ["a b"], edges: ["a -> b"] });
+  const wide = compile({ nodes: { a: "A", b: "B" }, grid: ["a b"], edges: [`a -> b: ${label}`] });
+  assert.ok(wide.width - narrow.width > 50);
+  assert.deepEqual(
+    codes({ nodes: { a: "A", b: "B" }, grid: ["a b"], edges: [`a -> b: ${label}`] }),
+    [],
+  );
+});
+
+test("timeline flows meet the entry at each named moment", () => {
+  const doc = {
+    nodes: {
+      a: { lane: "A" },
+      b: { lane: "B" },
+      t: { timeline: ["a", "b"], do: ["a 0-2: x", "b 2-4: y", "a@2 -> b@2", "a@1 -> b@1"] },
+    },
+    grid: ["t"],
+  };
+  const result = compile(doc);
+  assert.ok(result.ids.includes("a-x->b-y"));
+  assert.match(result.diagnostics.map((d) => d.message).join(), /no span, value, or event at b@1/);
+});
+
+test("bad option values are reported, not looped on or crashed on", () => {
+  const timeline = { nodes: { t: { timeline: ["w1 0-2: run"], step: 0 } } };
+  assert.ok(codes(timeline).includes("step"));
+  const ruler = {
+    nodes: { r: { record: ["a:4 | b:4"], columns: 8, ruler: { top: { every: -1 } } } },
+  };
+  assert.ok(codes(ruler).includes("every"));
+  const loop = { nodes: { a: "A" }, edges: ["a -> a"], set: { "a->a": { loop: "up" } } };
+  const result = compile(loop);
+  assert.ok(result.diagnostics.some((d) => d.code === "option" && d.ids.includes("a->a")));
+  assert.ok(result.svg.startsWith("<svg"));
+  for (const kid of [{}, null, 3])
+    assert.ok(codes({ nodes: { t: { tree: { Root: [kid] } } } }).includes("tree"));
+  assert.ok(codes({ nodes: { r: { record: ["Flag:0"], columns: 8 } } }).includes("record"));
+  const marks = { nodes: { m: { marks: { x: { lines: [3, 1] } }, text: "a\nb\nc" } } };
+  assert.ok(codes(marks).includes("mark"));
+});
+
+test("a note over an unknown participant is reported and leaves no NaN", () => {
+  const result = compile({ nodes: { s: { sequence: ["api", "db"], do: ["note typo: hi"] } } });
+  assert.ok(result.diagnostics.some((d) => d.code === "unknown-id"));
+  assert.ok(!result.svg.includes("NaN"));
+});
+
+test("derived ids never take a node's id", () => {
+  const result = compile({
+    nodes: { query: "Query", s: { sequence: ["api", "db"], do: ["api -> db: query"] } },
+    grid: ["query s"],
+  });
+  assert.equal(result.svg.match(/data-id="query"/g)?.length, 1);
+  assert.ok(result.ids.includes("query-2"));
+});
+
+test("set styles sequence notes", () => {
+  const result = compile({
+    nodes: { s: { sequence: ["api"], do: ["note api: hello"] } },
+    set: { "note-hello": { role: "warning" } },
+  });
+  assert.match(result.svg, /data-id="note-hello" class="[^"]*warning/);
+});
+
+test("the picture is wide enough for its labels and legend", () => {
+  const label = "a very long start label that reaches well past its cell";
+  const result = compile({ nodes: { a: { start: label } } });
+  assert.ok(result.width >= lookups.measure(label, { family: "", size: 11, weight: 400 }));
+});
+
+test("checks run without suggestions, and repeat edges keep their ends", () => {
+  const doc = { nodes: { a: "A" }, set: { b: { role: "accent" } } };
+  const quiet = compileNext(JSON.stringify(doc), lookups, { suggest: false });
+  assert.ok(quiet.diagnostics.some((d) => d.code === "unknown-id"));
+  const twice = { nodes: { a: "A", b: "B" }, edges: ["a -> b", "a -> b"] };
+  assert.ok(!codes(twice).includes("edge-through-shape"));
+});
+
+test("ids are escaped in the SVG", () => {
+  const result = compile({ nodes: { 'a"&<b': "A" } });
+  assert.ok(result.svg.includes('data-id="a&quot;&amp;&lt;b"'));
+});
+
+test("set gives every kind's wires the same options, and checks their keys", () => {
+  const result = compile({
+    nodes: {
+      s: { sequence: ["api", "db"], do: ["api -> db: query"] },
+      t: { timeline: ["w1", "w2"], do: ["w1 0-2: a", "w2 2-4: b", "w1@2 -> w2@2"] },
+      r: { tree: { Root: ["Leaf"] } },
+    },
+    grid: ["s", "t", "r"],
+    set: {
+      query: { dashed: true, label: "select" },
+      "w1-a->w2-b": { dashed: true },
+      "root->leaf": { dashd: true },
+    },
+  });
+  const wire = (id: string) => result.scene?.wires.find((w) => w.id === id);
+  assert.equal(wire("query")?.dashed, true);
+  assert.equal(wire("query")?.label?.text, "select");
+  assert.equal(wire("w1-a->w2-b")?.dashed, true);
+  assert.ok(result.diagnostics.some((d) => d.code === "option" && d.ids.includes("root->leaf")));
+});
+
+test("a text mark must occur exactly once", () => {
+  const marks = (m: unknown) => codes({ nodes: { t: { marks: { k: m }, text: "ab ab\ncd\nef" } } });
+  assert.ok(marks("ab").includes("mark"));
+  assert.ok(marks("b\nc").includes("mark"));
+  assert.ok(marks("zz").includes("mark"));
+  assert.ok(marks("").includes("mark"));
+  assert.deepEqual(marks("cd"), []);
+});
+
+test("markdown links draw as links, keep their label for ids and wrapping, and stay safe", () => {
+  const result = compile({
+    nodes: {
+      a: { box: "See [the auth docs](docs/auth.md) first", width: 120 },
+      b: "[API](https://x.io)",
+    },
+    edges: ["a -> b: [why](#why)"],
+  });
+  assert.deepEqual(result.diagnostics, []);
+  assert.match(result.svg, /<a href="docs\/auth.md">[\s\S]*?>the auth docs<\/text>/);
+  assert.match(result.svg, /<a href="https:\/\/x.io">/);
+  assert.match(result.svg, /<a href="#why">/);
+  assert.ok(!result.svg.includes("]("));
+  // The link's label stays on one line although the box wraps at 120 units.
+  assert.ok(
+    result.scene?.shapes
+      .find((s) => s.id === "a")
+      ?.lines.some((l) => l.text.includes("[the auth docs](docs/auth.md)")),
+  );
+  const named = compile({
+    nodes: { s: { sequence: ["[Auth](docs/auth.md)", "db"], do: ["auth -> db: q"] } },
+  });
+  assert.ok(named.ids.includes("auth"));
+  const unsafe = compile({ nodes: { a: "[click](javascript:alert(1))" } });
+  assert.ok(unsafe.diagnostics.some((d) => d.code === "link"));
+  assert.ok(!unsafe.svg.includes("<a "));
+  assert.ok(unsafe.diagnostics.some((d) => d.message.includes('"javascript:alert(1)"')));
+  assert.match(
+    compile({ nodes: { a: "[f](https://w.org/f_(x))" } }).svg,
+    /href="https:\/\/w.org\/f_\(x\)"/,
+  );
+});
+
+test("paint sets the colors, and darkPaint adds them for dark mode", () => {
+  const doc = JSON.stringify({ nodes: { a: { box: "A", role: "accent" } } });
+  const paint = { ...lightPaint, colors: { ...lightPaint.colors, accent: "#ff0000" } };
+  const dark = { ...lightPaint, colors: { ...lightPaint.colors, accent: "#00ff00" } };
+  const plain = compileNext(doc, lookups).svg;
+  assert.ok(plain.includes(lightPaint.colors.accent as string) && !plain.includes("@media"));
+  const custom = compileNext(doc, lookups, { paint, darkPaint: dark }).svg;
+  assert.ok(custom.includes("#ff0000"));
+  assert.match(custom, /@media \(prefers-color-scheme: dark\)\{[\s\S]*#00ff00/);
+});
+
+test("an edge along an enclosure's outline is reported with a grid fix that clears it", () => {
+  const doc = {
+    nodes: {
+      server: {
+        group: ["session splitter cache", "files remark rehype", ". . plain"],
+        title: "Server (Node)",
+      },
+      session: {
+        box: "session.ts",
+        sub: "compileQueue",
+      },
+      files: {
+        box: "files.ts",
+        sub: "md / mdx / csv",
+      },
+      splitter: {
+        box: "splitMarkdownBlocks",
+        sub: "shared/blocks.ts",
+      },
+      cache: {
+        cylinder: "blockCache",
+        sub: "index:sha1",
+      },
+      remark: {
+        box: "Remark stage",
+        sub: "parse, jsx, gfm, math",
+      },
+      rehype: {
+        box: "Rehype stage",
+        sub: "icons, alerts, temml, shiki",
+      },
+      plain: {
+        box: "plainTree()",
+        sub: "no code, no positions",
+      },
+      browser: {
+        group: ["split_ui trailing", "boundary compiled", "layout components"],
+        title: "Browser (React)",
+      },
+      split_ui: {
+        box: "splitMarkdownBlocks",
+        sub: "matches server",
+      },
+      compiled: {
+        box: "CompiledMdxBlock",
+        sub: "toJsxRuntime",
+      },
+      trailing: {
+        box: "Trailing text",
+        sub: "react-markdown",
+      },
+      boundary: {
+        box: "BlockErrorBoundary",
+        sub: "md fallback",
+      },
+      components: {
+        box: "mdxComponents",
+        sub: "links, code, diagrams",
+      },
+      layout: {
+        box: "Prose grid",
+        sub: "Breakout snapping",
+      },
+    },
+    grid: ["server", "browser"],
+    edges: [
+      "session -> splitter: raw text",
+      "files -> splitter: file text",
+      "splitter -> cache: lookup",
+      "cache -> remark: miss",
+      "remark -> rehype: mdast->hast",
+      "rehype -> plain: transform",
+      "plain -> compiled: MarkdownNode",
+      "plain -> cache: store",
+      "session -> split_ui: live text",
+      "split_ui -> trailing: active block",
+      "compiled -> components: render",
+      "compiled ..> boundary: throw",
+      "boundary -> trailing: fallback",
+      "components -> layout: wide blocks",
+    ],
+    set: {
+      rehype: {
+        role: "accent",
+      },
+      plain: {
+        role: "muted",
+      },
+      trailing: {
+        role: "warning",
+      },
+    },
+  };
+  const [hug] = compile(doc).diagnostics;
+  assert.equal(hug?.code, "edge-hugs-frame");
+  assert.deepEqual(hug?.ids, ["plain->compiled", "browser"]);
+  doc.nodes.server.group[2] = ". plain plain";
+  assert.ok(!codes(doc).includes("edge-hugs-frame"));
+});

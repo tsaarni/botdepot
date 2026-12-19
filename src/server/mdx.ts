@@ -18,7 +18,7 @@ import { type Processor, unified } from "unified";
 import { alertKinds, type FileTreeEntry } from "../document/page-module.ts";
 import type { CompiledBlock, MarkdownNode } from "../protocol/ws-ui.ts";
 import { splitMarkdownBlocks } from "../shared/blocks.ts";
-import { type DrawDiagram, withDiagramSandbox } from "./diagram-sandbox.ts";
+import { compileDiagram } from "./artifacts.ts";
 import { highlightCodeLines } from "./highlight.ts";
 import { lucideIcons } from "./lucide-icons.ts";
 
@@ -193,7 +193,7 @@ function remarkDollarPrices() {
  * Remark plugin that parses JSX tags (`<Diagram id="x" />`) and nothing else from MDX: no
  * `{expressions}` and no `import`/`export`, so such text stays text. Like MDX, it turns off raw
  * HTML, indented code, and `<url>` autolinks, which would read tags differently. With `acorn`,
- * attribute expressions are parsed as JavaScript (never run), so a `"}"` inside a `draw={...}`
+ * attribute expressions are parsed as JavaScript (never run), so a `"}"` inside a `source={{...}}`
  * does not end it; without, their braces are only counted.
  */
 function remarkJsx(this: Processor, options: { acorn: boolean }) {
@@ -352,32 +352,28 @@ const MDX_COMPONENTS = new Set([
   "Panel",
 ]);
 
-/** The source of a `<Diagram draw={(d) => ...}>` expression, or undefined when it has none. */
-function drawSource(node: HastNode): string | undefined {
-  const draw = node.attributes?.find((a) => a.type === "mdxJsxAttribute" && a.name === "draw");
-  return draw && typeof draw.value === "object" && draw.value ? draw.value.value : undefined;
+/** The JSON of a `<Diagram source={{...}}>` expression, or undefined when it has none. */
+function diagramSource(node: HastNode): string | undefined {
+  const attr = node.attributes?.find((a) => a.type === "mdxJsxAttribute" && a.name === "source");
+  return attr && typeof attr.value === "object" && attr.value ? attr.value.value : undefined;
 }
 
 /**
- * Rehype plugin for MDX read from files: draws each `<Diagram draw={...}>` with `draw` in the
- * QuickJS sandbox and gives it `drawn`, the result, and the `id` "diagram" when it has none.
+ * Rehype plugin for MDX read from files: compiles each `<Diagram source={{...}}>` and gives it
+ * `drawn`, the result, and the `id` "diagram" when it has none.
  */
-function rehypeDrawDiagrams(draw: DrawDiagram) {
-  return async (tree: HastNode) => {
-    const diagrams: { node: JsxNode; source: string }[] = [];
+function rehypeDrawDiagrams() {
+  return (tree: HastNode) => {
     const walk = (node: HastNode) => {
-      const source = isJsx(node) && node.name === "Diagram" ? drawSource(node) : undefined;
-      if (source !== undefined) diagrams.push({ node, source });
+      const source = isJsx(node) && node.name === "Diagram" ? diagramSource(node) : undefined;
+      if (source !== undefined) {
+        const { compiled, diagnostics } = compileDiagram(source);
+        if (!literalAttribute(node, "id")) compute(node, "id", "diagram");
+        compute(node, "drawn", { compiled: compiled ?? null, diagnostics });
+      }
       for (const child of node.children ?? []) walk(child);
     };
     walk(tree);
-    await Promise.all(
-      diagrams.map(async ({ node, source }) => {
-        const { compiled, diagnostics } = await draw(source);
-        if (!literalAttribute(node, "id")) compute(node, "id", "diagram");
-        compute(node, "drawn", { compiled: compiled ?? null, diagnostics });
-      }),
-    );
   };
 }
 
@@ -416,14 +412,14 @@ function plainTree(node: HastNode): MarkdownNode[] {
 }
 
 /** Parse one block to a tree: as Markdown with JSX tags when `jsx`, or as plain Markdown. */
-async function blockTree(source: string, jsx: boolean, draw?: DrawDiagram): Promise<MarkdownNode> {
+async function blockTree(source: string, jsx: boolean, fileMdx = false): Promise<MarkdownNode> {
   const processor = unified()
     .use(remarkParse)
-    .use(jsx ? [[remarkJsx, { acorn: Boolean(draw) }]] : [])
+    .use(jsx ? [[remarkJsx, { acorn: fileMdx }]] : [])
     .use([remarkGfm, remarkMath, remarkDollarPrices])
     .use(remarkRehype, { passThrough: ["mdxJsxFlowElement", "mdxJsxTextElement"] })
     .use(jsx ? [rehypeComponents] : [])
-    .use(jsx && draw ? [[rehypeDrawDiagrams, draw]] : [])
+    .use(jsx && fileMdx ? [rehypeDrawDiagrams] : [])
     .use([rehypeAlerts, rehypeMath, rehypeShiki]);
   const tree = await processor.run(processor.parse(source), source);
   const [root] = plainTree(tree as HastNode);
@@ -432,18 +428,18 @@ async function blockTree(source: string, jsx: boolean, draw?: DrawDiagram): Prom
 
 /**
  * Parse one Markdown block to a tree the browser renders without running code. `plainMarkdownOnly`
- * parses it as Markdown; `fileMdx` draws the `<Diagram draw={...}>` of an `.mdx` file. A block that
+ * parses it as Markdown; `fileMdx` compiles the `<Diagram source={{...}}>` of an `.mdx` file. A block that
  * fails with JSX tags falls back to Markdown.
  */
 export async function compileBlock(
   source: string,
   index: number,
-  opts?: { plainMarkdownOnly?: boolean; fileMdx?: { draw: DrawDiagram } },
+  opts?: { plainMarkdownOnly?: boolean; fileMdx?: boolean },
 ): Promise<CompiledBlock> {
   const key = blockCacheKey(index, source);
   if (!opts?.plainMarkdownOnly) {
     try {
-      const tree = await blockTree(source, true, opts?.fileMdx?.draw);
+      const tree = await blockTree(source, true, opts?.fileMdx);
       return { key, index, source, tree, format: "mdx" };
     } catch {
       // Retry only this block as plain Markdown, so an unclosed `<T>` never breaks the message.
@@ -476,8 +472,8 @@ export async function compileMarkdownBlocks(
 }
 
 /**
- * Compile a Markdown or MDX file for preview. `mdx` keeps BotDepot components and draws their
- * diagrams in the QuickJS sandbox; `md` compiles as plain Markdown.
+ * Compile a Markdown or MDX file for preview. `mdx` keeps BotDepot components and compiles
+ * their diagrams; `md` compiles as plain Markdown.
  */
 export function compileFileMarkdownBlocks(
   markdown: string,
@@ -489,7 +485,5 @@ export function compileFileMarkdownBlocks(
       rawBlocks.map((source, i) => compileBlock(source, i, { plainMarkdownOnly: true })),
     );
   }
-  return withDiagramSandbox((draw) =>
-    Promise.all(rawBlocks.map((source, i) => compileBlock(source, i, { fileMdx: { draw } }))),
-  );
+  return Promise.all(rawBlocks.map((source, i) => compileBlock(source, i, { fileMdx: true })));
 }

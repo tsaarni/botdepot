@@ -1,8 +1,7 @@
-/** Vite library build for the standalone production server (`dist/server.js`) with its `dist/guides/`, `dist/prompts/`, `dist/skills/`, and diagram engine. */
+/** Vite library build for the standalone production server (`dist/server.js`) with its `dist/guides/`, `dist/prompts/`, `dist/skills/`, and diagram paints. */
 import { readdirSync, readFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { defineConfig, type Plugin } from "vite";
-import { bundleDiagramEngine, DIAGRAM_ENGINE_FILE } from "./src/server/diagram-sandbox.ts";
 import { PICTURE_PAINTS_FILE } from "./src/server/picture.ts";
 import { loadThemes, picturePaints } from "./src/server/theme-values.ts";
 
@@ -42,26 +41,8 @@ function picturePaintsFile(): Plugin {
   };
 }
 
-/** Writes the diagram engine for the QuickJS sandbox beside `dist/server.js`. */
-function diagramEngineFile(): Plugin {
-  return {
-    name: "botdepot-diagram-engine",
-    async generateBundle() {
-      this.emitFile({
-        type: "asset",
-        fileName: DIAGRAM_ENGINE_FILE,
-        source: await bundleDiagramEngine(),
-      });
-    },
-  };
-}
-
 export default defineConfig({
-  plugins: [
-    markdownDirs(["guides", "prompts", "skills"]),
-    picturePaintsFile(),
-    diagramEngineFile(),
-  ],
+  plugins: [markdownDirs(["guides", "prompts", "skills"]), picturePaintsFile()],
   build: {
     outDir: "dist",
     emptyOutDir: false,

@@ -121,12 +121,12 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
     name: "submit_artifact_source",
     title: "Submit Artifact Source",
     description:
-      "Submit or update an artifact that BotDepot compiles from source text and shows in the chat. Kind 'diagram' takes a `(d) => { ... }` draw function: read guide 'diagram' first. On success, put the returned Reference on its own line in your reply; for a diagram it can take `<Step>` children. On error or warnings, fix the diagnostics and resubmit with the same id.",
+      "Submit or update an artifact that BotDepot compiles from source text and shows in the chat. Kind 'diagram' takes a JSON document: read guide 'diagram' first. On success, put the returned Reference on its own line in your reply; for a diagram it can take `<Step>` children. On error or warnings, fix the diagnostics and resubmit with the same id.",
     autoApprove: true,
     inputSchema: {
       id: idSchema,
       kind: z.enum(["diagram"]).describe("What the source is."),
-      source: z.string().describe("The source text, such as a diagram's draw function."),
+      source: z.string().describe("The source text, such as a diagram's JSON."),
       caption: captionSchema,
     },
     async execute(ctx, { id, kind, source, caption }) {

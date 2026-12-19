@@ -31,10 +31,10 @@ describe("splitMarkdownBlocks", () => {
 
   it("keeps a component whose opening tag spans blank lines in an expression, not text like <Ctrl", () => {
     const diagram = [
-      '<Diagram id="x" draw={(d) => {',
-      '  const a = d.box("A > B {") // it\'s a box',
+      '<Diagram id="x" source={{',
+      '  "nodes": {"a": "A > B {", "b": "it\'s B"},',
       "",
-      "  d.box(`B`)",
+      '  "edges": ["a -> b"]',
       "}}>",
       '  <Step focus="a">One.</Step>',
       "</Diagram>",

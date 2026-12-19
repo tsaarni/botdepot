@@ -33,10 +33,6 @@ test("the shipped guides load by file name, without their frontmatter", () => {
     listGuides().map((g) => g.topic),
     [
       "diagram",
-      "diagram-sequences",
-      "diagram-structures",
-      "diagram-timelines",
-      "diagram-trees",
       "manual",
       "manual-agents",
       "manual-settings",

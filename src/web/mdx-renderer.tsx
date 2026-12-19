@@ -19,7 +19,7 @@ import {
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import Markdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { CompiledDiagram } from "../diagram/drawing.ts";
+import { isSvgDiagram } from "../diagram-next/svg-diagram.ts";
 import { type HighlightedLine, sessionFileUrl } from "../protocol/rest-api.ts";
 import type {
   ArtifactDiagnostic,
@@ -74,9 +74,9 @@ import { useUiSpotlight } from "./ui-spotlight.tsx";
 import { useCopy } from "./use-copy.ts";
 import { useWrap } from "./wrap-preference.ts";
 
-/** A diagram drawn from a file's own `draw`: its drawing (null when it failed) and diagnostics. */
+/** A diagram compiled from a file's own `source`: its drawing (null when it failed) and diagnostics. */
 interface InlineDrawing {
-  compiled: CompiledDiagram | null;
+  compiled: unknown;
   diagnostics: ArtifactDiagnostic[];
 }
 
@@ -84,26 +84,15 @@ interface DiagramSlotProps {
   id: string;
   caption?: string;
   build?: boolean;
-  debug?: boolean;
-  /** The server drew this diagram from the `draw` in an `.mdx` file; absent for an artifact. */
+  /** The server compiled this diagram from the `source` in an `.mdx` file; absent for an artifact. */
   drawn?: InlineDrawing;
   children?: ReactNode;
 }
 
 const StreamingContext = createContext(false);
 
-const emptyFailedDiagram: CompiledDiagram = {
-  ok: false,
-  viewBox: { x: 0, y: 0, width: 0, height: 0 },
-  nodes: [],
-  edges: [],
-  enclosures: [],
-  frames: [],
-  legend: [],
-  diagnostics: [],
-  groups: {},
-  icons: {},
-};
+/** The drawing of a compiled diagram, or undefined when there is none to show. */
+const drawingOf = (compiled: unknown) => (isSvgDiagram(compiled) ? compiled : undefined);
 
 function DiagramSlot(props: DiagramSlotProps) {
   return props.drawn ? (
@@ -113,33 +102,32 @@ function DiagramSlot(props: DiagramSlotProps) {
   );
 }
 
-/** A diagram the file draws itself; it has no revisions. */
+/** A diagram the file compiles itself; it has no revisions. */
 function InlineDiagram({
   id,
   caption,
   build,
-  debug,
   drawn,
   children,
 }: DiagramSlotProps & { drawn: InlineDrawing }) {
+  const drawing = drawingOf(drawn.compiled);
   return (
     <WideBlock>
       <DiagramFigure
-        drawing={drawn.compiled ?? emptyFailedDiagram}
+        drawing={drawing}
         id={id}
         caption={caption}
         revision={1}
         build={build}
-        debug={debug}
         diagnostics={drawn.diagnostics}
       >
-        {drawn.compiled && children}
+        {drawing && children}
       </DiagramFigure>
     </WideBlock>
   );
 }
 
-function ArtifactDiagram({ id, caption, build, debug, children }: DiagramSlotProps) {
+function ArtifactDiagram({ id, caption, build, children }: DiagramSlotProps) {
   const isStreaming = useContext(StreamingContext);
   const entry = useArtifact(id);
 
@@ -154,35 +142,21 @@ function ArtifactDiagram({ id, caption, build, debug, children }: DiagramSlotPro
   }
   if (entry.kind !== "diagram") return <FileArtifact entry={entry} caption={caption} />;
 
-  const activeDiagnostics = entry.error ? entry.error.diagnostics : entry.diagnostics;
-  const displayCaption = caption ?? entry.caption;
-
+  const drawing = drawingOf(entry.compiled);
   return (
     <WideBlock>
-      {entry.compiled ? (
-        <DiagramFigure
-          drawing={entry.compiled as CompiledDiagram}
-          id={entry.id}
-          caption={displayCaption}
-          revision={entry.rev}
-          failedRevision={entry.error?.rev}
-          build={build}
-          debug={debug}
-          stale={Boolean(entry.error)}
-          diagnostics={activeDiagnostics}
-        >
-          {children}
-        </DiagramFigure>
-      ) : (
-        <DiagramFigure
-          drawing={emptyFailedDiagram}
-          id={entry.id}
-          caption={displayCaption}
-          revision={entry.rev}
-          failedRevision={entry.error?.rev}
-          diagnostics={activeDiagnostics}
-        />
-      )}
+      <DiagramFigure
+        drawing={drawing}
+        id={entry.id}
+        caption={caption ?? entry.caption}
+        revision={entry.rev}
+        failedRevision={entry.error?.rev}
+        build={build}
+        stale={Boolean(entry.error)}
+        diagnostics={entry.error ? entry.error.diagnostics : entry.diagnostics}
+      >
+        {drawing && children}
+      </DiagramFigure>
     </WideBlock>
   );
 }

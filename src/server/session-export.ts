@@ -1,6 +1,5 @@
 /** Export a session timeline as portable Markdown, bundled in a ZIP with diagram and file assets when present. */
 import path from "node:path";
-import type { CompiledDiagram } from "../diagram/drawing.ts";
 import type {
   ArtifactEntry,
   NoticeSeverity,
@@ -41,7 +40,7 @@ interface SessionExportOptions {
   includeSteps: boolean;
   /** Optional override for tests. */
   renderDiagram?: (
-    diagram: CompiledDiagram,
+    diagram: Pick<ArtifactEntry, "compiled" | "source">,
     theme: PictureTheme,
     format: PictureFormat,
   ) => Promise<{ data: Buffer; extension: string }>;
@@ -267,7 +266,11 @@ async function rewriteMdxSegment(
 ): Promise<string> {
   const renderDiagram =
     options.renderDiagram ??
-    (async (diagram: CompiledDiagram, theme: PictureTheme, format: PictureFormat) => {
+    (async (
+      diagram: Pick<ArtifactEntry, "compiled" | "source">,
+      theme: PictureTheme,
+      format: PictureFormat,
+    ) => {
       const pic = await diagramPictureFile(diagram, theme, format);
       return { data: Buffer.from(pic.data), extension: format };
     });
@@ -306,11 +309,7 @@ async function rewriteMdxSegment(
       let imageLine = `*Diagram: ${caption}*`;
       if (entry?.kind === "diagram" && entry.compiled) {
         try {
-          const pic = await renderDiagram(
-            entry.compiled as CompiledDiagram,
-            options.theme,
-            options.diagramFormat,
-          );
+          const pic = await renderDiagram(entry, options.theme, options.diagramFormat);
           const relPath = assets.add(
             `diagram:${ownerSessionId}:${id}`,
             `${id}.${pic.extension}`,

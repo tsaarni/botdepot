@@ -1,11 +1,19 @@
-/** Artifact references and the compiler for source kinds, which draws diagrams in the QuickJS sandbox. */
+/** Artifact references and the compiler for source kinds: a diagram is a JSON document. */
+import { compileSvgDiagram } from "../diagram-next/svg-diagram.ts";
 import type {
   ArtifactDiagnostic,
   ArtifactEntry,
   ArtifactKind,
   SourceArtifactKind,
 } from "../protocol/ws-ui.ts";
-import { type CompileArtifactResult, withDiagramSandbox } from "./diagram-sandbox.ts";
+import { fontMeasure } from "./font-measure.ts";
+import { lucideIcons } from "./lucide-icons.ts";
+
+export interface CompileArtifactResult {
+  ok: boolean;
+  compiled?: unknown;
+  diagnostics: ArtifactDiagnostic[];
+}
 
 export interface SubmitArtifactResult {
   ok: boolean;
@@ -29,12 +37,26 @@ export function artifactReference(
 }
 
 /** Compile source text of a source kind; never throws, since a failure comes back as diagnostics. */
-export function compileArtifact(
-  kind: SourceArtifactKind,
-  source: string,
-): Promise<CompileArtifactResult> {
+export function compileArtifact(kind: SourceArtifactKind, source: string): CompileArtifactResult {
   switch (kind) {
     case "diagram":
-      return withDiagramSandbox((draw) => draw(source));
+      return compileDiagram(source);
   }
+}
+
+/** Compile a JSON diagram source for the web app, with the server's fonts and icons. */
+export function compileDiagram(source: string): CompileArtifactResult {
+  const { result, diagram } = compileSvgDiagram(source, {
+    measure: fontMeasure().measure,
+    icons: lucideIcons(),
+  });
+  return {
+    ok: Boolean(diagram),
+    ...(diagram ? { compiled: diagram } : {}),
+    diagnostics: result.diagnostics.map(({ severity, code, message }) => ({
+      severity,
+      code,
+      message,
+    })),
+  };
 }

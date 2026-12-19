@@ -1,12 +1,11 @@
 /** Unit tests for session Markdown + assets export (`src/server/session-export.ts`). */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { CompiledDiagram } from "../../../src/diagram/drawing.ts";
 import type { ArtifactEntry, TimelineItem } from "../../../src/protocol/ws-ui.ts";
 import { exportSessionMarkdown, exportSlug } from "../../../src/server/session-export.ts";
 import { readZip } from "./zip-reader.ts";
 
-const fakeDiagram = { ok: true, nodes: [] } as unknown as CompiledDiagram;
+const fakeDiagram = { format: "svg" };
 
 describe("exportSlug", () => {
   it("normalizes titles and falls back when empty", () => {

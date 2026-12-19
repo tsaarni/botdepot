@@ -16,7 +16,7 @@
 - Add a test only for behavior likely to break and costly to miss. Browser tests only for core end-to-end flows no unit test can cover: extend an existing flow, wait on fixed mock-agent reply text, keep the suite under 30 seconds.
 - Done means `pnpm verify`, `pnpm test`, and `pnpm build` pass.
 - Run browser tests only via `pnpm test:browser`; never start `scripts/test-server.ts` by hand. To test against `pnpm dev`, use `pnpm mock-agent <preset>`, then `pnpm mock-agent clean`.
-- To see a diagram compiler change, put a draw function in a file and run `pnpm diagram <file> -o out.png`; it prints the diagnostics and saves the picture.
+- To see a diagram compiler change, put a JSON diagram in a file and run `pnpm diagram <file> -o out.png`; it prints the diagnostics and saves the picture.
 - Only `src/server/agent-adapter.ts` and `src/server/<agent>-extension.ts` know ACP; all other code gates on `AgentFeatures`, never on agent names or protocol versions.
 - Leave vendored `yapparatus` code alone unless needed, so it stays easy to sync: `src/diagram/`, `src/figure/`, `src/document/diagnostic.ts`, `src/server/{font-measure,lucide-icons,picture-file,theme-values}.ts`, `src/web/style/`, `src/web/controls/button.tsx`, `src/web/prose/{flow,blockquote}.tsx`, `src/web/components/{alternatives,figure-diagnostics,figure-legend,file-tree}.tsx`, `src/web/diagram/` (except `diagram.tsx`). When you change vendored code, offer to make the same change in `yapparatus`.
 
@@ -28,11 +28,12 @@ Each directory targets one runtime. Keep imports, type-only ones included, withi
 |---|---|---|
 | `protocol/`, `document/`, `figure/` | pure | nothing |
 | `diagram/` | pure | `document`, `figure` |
+| `diagram-next/` (JSON diagrams) | pure | `figure` |
 | `shared/paths.ts`, `shared/host-fs.ts` | node | `protocol` |
 | other `shared/` files | pure | each other, `protocol`, `package.json` |
 | `cli/` | node, built-ins only (bundled into a standalone Node 22+ `dist/cli.js`) | `protocol`, `shared/paths.ts`, `shared/host-fs.ts` |
-| `server/` | node | `protocol`, `shared`, `document`, `figure`, `diagram` |
-| `web/` | browser | `protocol`, the pure `shared/` files, `document`, `figure`, `diagram` |
+| `server/` | node | `protocol`, `shared`, `document`, `figure`, `diagram`, `diagram-next` |
+| `web/` | browser | `protocol`, the pure `shared/` files, `document`, `figure`, `diagram`, `diagram-next` |
 
 - Name each file after the one thing it defines, lowercase with dashes. No bucket files or barrels.
 

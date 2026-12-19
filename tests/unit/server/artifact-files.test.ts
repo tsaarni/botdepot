@@ -13,7 +13,7 @@ import { Session } from "../../../src/server/session.ts";
 import { artifactsDir, loadSessionArtifacts, readArtifactData } from "../../../src/server/store.ts";
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
-const DRAW = `(d) => { d.box("A") }`;
+const DRAW = '{"nodes": {"a": "A"}}';
 
 describe("file artifacts", () => {
   let prevStateDir: string | undefined;
@@ -163,14 +163,13 @@ describe("file artifacts", () => {
     assert.match(svg.text, /^Saved .*flow-dark\.svg: dark SVG, \d+ × \d+ px, [\d.]+ KB\.$/);
     const written = readFileSync(path.join(workspace, "docs", "flow-dark.svg"), "utf8");
     const { dark } = await picturePaintsOnce();
-    assert.ok(written.includes(`fill="${dark.colors.surface}"`));
-    assert.ok(!written.includes('data-layer="ids"'));
+    assert.ok(written.includes(`fill:${dark.colors.surface}`));
 
     const png = await session.artifacts.savePicture("flow", "flow.PNG", "light", 300);
     assert.match(png.text, /light PNG, 300 × \d+ px/);
     assert.equal(readFileSync(path.join(workspace, "flow.PNG")).subarray(1, 4).toString(), "PNG");
 
-    await session.artifacts.submitSource("diagram", "flow", "(d) => { d.nothing() }");
+    await session.artifacts.submitSource("diagram", "flow", "{ not json");
     const stale = await session.artifacts.savePicture("flow", "flow.svg", "light");
     assert.match(stale.text, /This is revision 1; revision 2 failed to compile\./);
 

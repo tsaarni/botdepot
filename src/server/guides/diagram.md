@@ -1,141 +1,215 @@
 ---
 title: Drawing Diagrams
-summary: Author diagrams as `(d) => { ... }`, submit them, and embed <Diagram id /> with <Step> walkthroughs. Read first; sequences, timelines, structures, and trees have their own guides.
+summary: Write a diagram as one JSON document (nodes, a text grid for layout, `a -> b: label` edges), submit it, and embed <Diagram id /> with <Step> walkthroughs.
 ---
 
-# Drawing Diagrams
+# Diagrams
 
-A diagram is a program `(d) => { ... }`. You choose the composition (rows, placement, routes); BotDepot measures text, sizes and places shapes, attaches edges, and reports problems. It never moves a node or reroutes an edge itself.
+A diagram is one JSON object. BotDepot measures text, sizes shapes, places them on your grid, routes edges around shapes, widens gaps for edge labels, and reports problems with the fix.
 
-Other guides: `diagram-sequences` (messages over time), `diagram-timelines` (what runs at once and what waits: threads, locks, scheduling), `diagram-structures` (tables, types, headers, registers, arrays, marked text), `diagram-trees` (org charts, class trees, mind maps, decision trees). A directory listing is `<FileTree>` (guide `mdx`).
+```json
+{
+  "nodes": {
+    "client": "Client",
+    "api": {"box": "Orders API", "sub": "Go"},
+    "cache": {"cylinder": "Cache"},
+    "db": {"cylinder": "Database"}
+  },
+  "grid": ["client api cache", ". . db"],
+  "edges": ["client -> api: request", "api -> cache: lookup", "cache -> db: miss"],
+  "set": {"api": {"role": "accent"}, "cache->db": {"role": "warning"}},
+  "same": true
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `nodes` | Id to node. A string is a box with that label; an object names its kind by key (`{"cylinder": "Cache"}`) |
+| `grid` | Layout rows. Cells are ids separated by spaces, `.` is empty; an id repeated in adjacent cells spans them |
+| `edges` | `"from -> to: label"` strings |
+| `set` | Id, or ids separated by spaces, to options. Styles anything, including derived elements |
+| `same` | `true`: the shapes in this grid get the largest size; `"width"` or `"height"` for one axis. Notes, text, actors, and dots keep their own |
+| `gap` | `[across, down]`, default `[88, 48]`. Gaps grow to fit edge labels |
+| `align` | `"start"`, `"center"` (default), `"end"`: cells in their row |
+
+Ids are the keys you write: lowercase letters, digits, `_`, `-`. Steps focus them: `<Step focus="api cache->db">`.
 
 ## Workflow
 
-1. Submit the diagram with an `id`, its `source`, and an optional `caption` (one sentence on what the figure shows). `source` uses only `d` and what it defines, runs within 1 second, and makes at most 2000 elements.
-2. Fix every error and warning in `diagnostics` (overlap, crossing, crowded label, unknown icon) and resubmit with the same `id`; a broken revision never replaces a working one. A message states the fix with its numbers, such as how far to move a shape, a `viaX` or `viaY` route, or how many units to cut; apply it as given.
+1. Submit the diagram with an `id`, its JSON `source`, and an optional `caption` (one sentence on what the figure shows).
+2. Fix every error and warning in `diagnostics` and resubmit with the same `id`; a broken revision never replaces a working one. A message states the fix; apply it as given.
 3. Put the reference on its own line in the reply.
 
 The `id` is the figure's title, shown above it: unique in the session, in short lowercase words with dashes (`checkout-flow` shows as "Checkout flow"). Name the figure by it in prose. The user refers to a figure or one of its elements by these ids. To change a figure later, resubmit its `id`: it updates in every reply that shows it, so avoid placing its reference again. A new figure needs a new `id`.
 
-```js
-(d) => {
-  const client = d.box("Client")
-  const api = d.box("Orders API", { role: "accent" }) // id "orders-api"
-  const cache = d.cylinder("Cache")
-  const db = d.cylinder("Database")
-  d.equalSize([client, api, cache, db])
-  d.row([client, api, cache])
-  d.place(db, { below: cache })
-  d.arrow(client, api, "request")
-  d.arrow(api, cache, "lookup") // id "orders-api->cache"
-  d.arrow(cache, db, { id: "miss", label: "miss" })
+## Nodes
+
+`box`, `cylinder` (database, cache), `queue`, `doc`, `io` (flow input/output), `actor` (person), `note`, `decision` (two or three words, `"Valid?"`), `text` (no outline), `start`, `end` (flow dots, label optional: `{"start": ""}`).
+
+Options on a node object or in `set`: `sub` (second line), `icon` (Lucide name: left of a box's label; above a `text` label, no outline), `role` (`accent` once per figure, `warning`, `muted`, `external`), `category` (colored, named in a legend, at most four), `width`, `height`, `mono`, `replicas` (2-4 stacked), `labelSide` (dots: `right`, `left`, `top`, `bottom`), `stepOnly` (shown only in steps that focus it).
+
+`\n` breaks a line. Labels wrap at 220 units (320 for `note` and `text`). Keep labels two or three words; details in `sub`.
+
+Any text can hold markdown links, `[label](target)`: the label shows underlined in the accent color, and opens the target when the SVG is viewed in a browser. A target is an `https:`, `http:`, or `mailto:` URL, or a relative path; any other is drawn as plain text, with a warning. A link's label never wraps, and ids use only the label: `"[Auth](docs/auth.md)"` is `auth`.
+
+## Groups
+
+A node `{"group": [rows]}` is a nested grid, placed as one cell. With `title` it draws an enclosure, such as a process or network. Groups take `gap`, `align`, `same`, `title`, `role`, `category`, and `frame` (a UML-style tab such as `"loop"` instead of an enclosure). Focusing a group focuses everything in it.
+
+```json
+{
+  "nodes": {
+    "browser": {"actor": "Browser"},
+    "web": {"group": ["api worker", "db db"], "title": "Backend"},
+    "api": "API", "worker": "Worker", "db": {"cylinder": "Postgres"}
+  },
+  "grid": ["browser web"],
+  "edges": ["browser -> api", "api -> worker: enqueue", "api, worker -> db"]
 }
 ```
 
-```mdx
-<Diagram id="cached-read" build>
-  <Step focus="client orders-api">The client sends a request to the API.</Step>
-  <Step focus="cache orders-api->cache">The API looks in the cache.</Step>
-  <Step focus="database miss">On a miss, the cache reads the database.</Step>
-</Diagram>
-```
-
-## Forms
-
-- **Components:** peers in a `row` with `equalSize`; `enclose` names a process, machine, or network.
-- **Flow:** main path down a `column` (`gap: 40`) from `start` to `end`; a branch `place`d `rightOf` its `decision`.
-- **Pipeline:** `io` where data enters or leaves, `queue` between steps, `cylinder` for stored data, `doc` for the output.
-- **State machine:** boxes in a `row` (`gap: 160`); opposite transitions take the same `route: { bend: 32 }`; `d.arrow(a, a, { route: { loop: "top" } })` loops.
-- **Layout or size:** boxes with fixed `width`/`height`, gaps matching the thing drawn.
-
-## Shapes
-
-`d.box(label, opts?)`: component, service, step. `cylinder`: database, cache. `queue`: queue, topic, stream. `doc`: document, report, file. `io`: flow input or output. `actor`: person or outside system. `note`: remark with a folded corner. `decision`: diamond that grows fast, so ask in two or three words (`"Valid?"`) and explain in prose. `text`: no outline, such as a heading over a group; an edge through it counts as crossing a shape. `d.icon(name, label, opts?)`: Lucide icon above its label, no outline, so the icon shows role and category. `d.start(label?, opts?)` / `d.end(...)`: flow dots. `d.record(cells, opts?)`: see `diagram-structures`.
-
-| Option | On | Meaning |
-|---|---|---|
-| `id` | all | See Ids |
-| `sub` | all | Second, smaller line |
-| `role` | all | `accent` (the one key element, once per figure), `warning` (failure or risk, badge), `muted`, `external` (dashed), `default` |
-| `category` | all | See Categories |
-| `stepOnly` | all | Shown only in steps that focus it |
-| `width`, `height`, `minWidth`, `minHeight` | not dots | Fixed or least size; text wraps at a fixed width |
-| `mono` | not dots | Monospace |
-| `replicas` | `box`, `doc` | Stack of 2–4 (pods, shards), each adding 5 units; for more, say so in the label |
-| `icon` | `box` | Lucide icon left of the label |
-| `labelSide` | dots | `right` (default), `left`, `top`, `bottom`; pick a side no edge leaves |
-
-Icons are Lucide names (`"user"`, `"server"`, `"database"`); an unknown one is reported with close matches. `\n` breaks a line. Labels wrap at 220 units (320 in `note`, `text`, and dot labels); `mono` text and edge labels wrap only at a fixed `width`, and `mono` keeps leading spaces, so indent code with them; a tab is one space. Keep labels to two or three words, details in `sub`; use ASCII such as `->`.
-
-## Ids
-
-An element's id is its `id` option, or else its label in lowercase with letters, digits, and `_` kept and every other run one `-`: `"Auth service"` → `auth-service`, `"GET /items"` → `get-items`. Variable names play no part.
-
-- Edge: its ends' ids joined by `->`, as `orders-api->cache`.
-- Record cell or text mark: parent id, `.`, own id, as `users.team_id`.
-- Without text: call name and count, as `row-1`, `start-1`, `enclosure-1`, `frame-1`, `timeline-1`. Enclosure titles and category names slug like labels.
-- Repeats: `box`, `box-2`.
-
-Set `id` when the derived one is long or unclear, or when two edges join the same shapes.
-
-## Layout
-
-Each shape has exactly one position owner: a grid, row, column, or `place`. Statement order does not matter. Grids, rows, and columns are elements that nest and can be placed.
-
-| Call | Meaning |
-|---|---|
-| `d.row([a, b], { gap?, align? })` | Left to right; gap 88 |
-| `d.column([a, b], { gap?, align? })` | Top to bottom; gap 64 |
-| `d.grid([[a, b], [null, c]], { gap?, align? })` | Rows on shared tracks; `null` empty; `gap` may be `[col, row]` |
-| `d.place(b, { below: a, gap?, align? })` | Or `above`, `leftOf`, `rightOf`, or `{ at: point, anchor? }`; exactly one |
-| `d.enclose([a, b], { title?, titleCorner?, padding?, role?, category?, id? })` | Boundary around placed shapes; muted by default |
-| `d.equalSize([a, b])`, `equalWidth`, `equalHeight` | Share the largest size; a smaller fixed size is reported |
-| `d.frame(p1, p2, { tab?, title?, dividers?: [{ at, label? }], role?, id? })` | Titled region between two points (zone, UML fragment); owns nothing |
-
-`gap` is between edges, not centers; negative overlaps and is reported. `align`: `start`, `center` (default), `end`, or `[h, v]` on a grid.
-
-Use a grid, not aligned rows, when rows must line up. Columns are as wide as their widest shape, rows as tall as their tallest; rows may differ in length; a cell holds one element (nest a row or column for more). `g.gutterX(i)` / `g.gutterY(i)` is the middle of the gap after column or row `i` (rows and columns have them too): route with `{ viaX: g.gutterX(0) }` so edges turn on one line. Forking or merging edges may share a gutter; unrelated ones take offsets, as `g.gutterX(0).offset(8, 0)`.
-
-A frame's points set its bounds: move it by moving them. Edges meet its outline, `place` and `enclose` accept it, and a step that focuses it focuses it alone (group shapes for steps with `enclose`). Enclosures, cells, and marks also follow their members or parent.
-
-**Points:** anchors `center`, `top`, `bottom`, `left`, `right`, `topLeft`, `topRight`, `bottomLeft`, `bottomRight`; `el.port("right", 0.25)`; `p.offset(dx, dy)` (y down); `d.xy(a, b)` (x of `a`, y of `b`); `d.lerp(a, b, t)`; `[x, y]`.
-
 ## Edges
 
-`d.arrow(from, to, label | opts)`; `d.line` is the same without a head. An end at a shape meets the outline facing the other end; an end at a point is exactly there.
+`from ARROW to[: label]`. Line: `-` solid, `.` dashed. Head: `>` filled, `>>` open; the same on the left (`<`, `<<`) points back. No head is a line.
 
-| Option | Values |
+| Arrow | Use |
 |---|---|
-| `route` | `"straight"` (default), `"hv"` (across, then down), `"vh"`, `{ viaX }`, `{ viaY }` (number, point, or shape), `{ via: [p1, p2] }`, `{ bend: units }`, `{ loop: side }` |
-| `head` / `tail` | `"filled"`, `"open"`, `"none"`. Head defaults to filled on `arrow`; `tail: "filled"` makes it two-way |
-| `dashed` | Returns and optional paths |
-| `label` | String, `{ text, segment?, along?, side?, gap? }`, or a list. `segment`: leg from 0; `along`: 0–1; `side`: `top`/`bottom`/`left`/`right` |
-| `id`, `role`, `category`, `stepOnly` | As on shapes |
+| `->` | Call, flow |
+| `->>` | Async send |
+| `..>>` | Reply, return |
+| `..>` | Optional or weak flow |
+| `<->` | Two-way |
+| `--`, `..` | Line |
 
-A route with corners leaves a shape at a right angle, in line with the first `via` point when the side reaches it, else from the side's middle; the last point sets the entry. `bend` curves left of the direction of travel, so A→B and B→A with the same `bend` curve apart. `loop` is the only route of a self-edge (default `right`). A label sits mid longest leg, above a horizontal leg, right of a vertical one, outside curves.
+- `a, b -> c` and `a -> b, c` fan in and out; `a -> b -> c` chains (no label). `b <- a` is `a -> b`.
+- Id: `from->to`, then `from->to-2` for a repeat. Members use dots: `orders.user_id -> users.id`.
+- Routing is automatic: straight when clear, else right angles through the gaps between cells. Opposite edges between two nodes curve apart; `a -> a` loops.
+- Edge options in `set`: `route` (`"straight"`, `"hv"`, `"vh"`), `bend` (units, curves left of travel), `loop` (side), `exit`, `enter` (sides), `role`, `category`, `stepOnly`.
 
-Filled head: call or flow. Open head: reply or async. Route an edge around a node through a channel (`{ viaY: group.bottom.offset(0, 28) }`); offset parallel edges (`a.top.offset(40, 0)`) or give them the same `bend`. Keep default gaps unless a label needs room.
+## Sequences
 
-## Categories
+```json
+{
+  "nodes": {
+    "you": {"actor": "Reader"}, "api": "API", "db": {"cylinder": "Database"},
+    "seq": {"sequence": ["you", "api", "db"], "do": [
+      "you -> api: GET /item",
+      "api -> db: query",
+      "db ..>> api: rows",
+      {"alt": {"found": ["api ..>> you: 200 OK"], "missing": ["api ..>> you: 404"]}},
+      "note api: Logged for audit"
+    ]}
+  },
+  "grid": ["seq"]
+}
+```
 
-Same `category`, same color, named in a legend; colors follow first use, and elements without one stay neutral. At most four per figure (a fifth gets no color). Name the difference (`"Runs in the browser"`), not the color. A category changes only the color: `accent` and `warning` keep their marks.
+- `->` is a call and opens an activation bar on the receiver; `..>>` replies and closes it; `->>` sends without waiting. `a -> a: label` is a self call.
+- Fragments: `{"alt": {"title": [...], "title 2": [...]}}`, `{"loop": {"until empty": [...]}}`, `{"opt": [...]}` without a title. Any operator works.
+- `"note api: text"`, or `"note api, db: text"` over two.
+- Options: `numbered`, `gap` (between participants, 40), `rowHeight` (44).
+- Ids: a message's id is its label slug (`get-item`, then `get-item-2`); a fragment `alt-found` (its first branch's title; it focuses the whole fragment), each later branch `alt-missing`, or `opt` without a title; a note `note-logged-for-audit`; lifelines `<participant>-lifeline`.
+
+## Timelines
+
+```json
+{
+  "nodes": {
+    "w1": {"lane": "Worker 1"}, "w2": {"lane": "Worker 2"}, "mu": {"lane": "mutex", "icon": "lock"},
+    "t": {"timeline": ["w1", "w2", "mu"], "do": [
+      "w1 0-3: critical section", "w1 3-6: write response",
+      "w2 0-1: parse", "w2 1-3 waiting: wait mutex", "w2 3-5: critical section",
+      "mu 0-3: held by W1", "mu 3-5: held by W2",
+      "w1@3 -> w2@3: unlock"
+    ], "unit": "ms"}
+  },
+  "grid": ["t"]
+}
+```
+
+- Span: `"lane from-to[ state]: label"`; state `running` (default, solid), `ready` (dotted), `waiting` (hatched).
+- Value: `"lane from-to = text"`, a band with the value in monospace (what a variable holds).
+- Event: `"lane @at: label"`, a dot. Its label goes above, or below when a flow comes from above; `labelSide` in `set` overrides.
+- Flow: `"lane@time -> lane@time[: label]"` names a moment on each lane and meets the span, value, or event there. Any arrow works: `..>` for a read.
+- Group lanes under headings: `"timeline": {"Requests": ["ra", "rb"], "Cores": ["c1", "c2"]}`.
+- Options: `scale` (units per time unit), `step` (tick spacing), `unit`, `laneHeight`.
+- Ids: an entry's id is its lane and label slug (`w2-wait-mutex`); a value's its lane and value (`n-0`); a flow joins its entries' ids (`w1-critical-section->w2-critical-section`).
+
+## Trees
+
+```json
+{
+  "nodes": {
+    "org": {"tree": {"CTO": {"Platform": ["Build", "Runtime"], "Product": ["Web", "Mobile"], "Security": []}}}
+  },
+  "grid": ["org"]
+}
+```
+
+- An object maps a node to its children; an array lists leaves. A name that is not in `nodes` becomes a box with that label, its id the label's slug (`build`).
+- `"yes: Check proxy"` labels the line to that child. A name in `nodes` uses that node, so kinds can mix; style a line by its id in `set`:
+
+```json
+{
+  "nodes": {
+    "q1": {"decision": "5xx?"}, "q2": {"decision": "Upstream up?"},
+    "t": {"tree": {"q1": {"yes: q2": ["yes: Check proxy", "no: Restart"], "no: Check client": []}}}
+  },
+  "grid": ["t"],
+  "set": {"q1->check-client": {"dashed": true}, "restart": {"role": "warning"}}
+}
+```
+- Options: `layout` (`down`, `right`, `both`, `indent`), `gap` (24), `levelGap` (48), `shape` (kind of the named nodes, such as `"text"`), `mono`, `edge` (arrow for every line, default `--`; `<-` puts the head at the parent).
+- Line ids: `parent->child`.
+
+## Records
+
+```json
+{
+  "nodes": {
+    "orders": {"record": ["id | uuid | PK", "user_id | uuid | FK", "total | numeric"], "header": "column | type | key", "mono": true},
+    "users": {"record": ["id | uuid | PK", "email | text"], "header": "column | type | key", "mono": true}
+  },
+  "grid": ["orders users"],
+  "align": "start",
+  "edges": ["orders.user_id -> users.id"]
+}
+```
+
+- A record's title is its id unless `title` says otherwise. Rows are strings; ` | ` separates columns. A row's id is its first column's slug: `orders.user_id`.
+- Bit fields: `"columns": 32` and fields `"label:bits"`, one row per string with ` | ` between fields: `["Source port:16 | Destination port:16", "Sequence number:32"]`. A field fits the rest of its row or covers whole rows.
+- `ruler`: `{"top": {"every": 8}, "left": {"step": 4}}`; `"from": "msb"` numbers bits from the left down.
+- Arrays: `"columns": 8` and slots as fields: `["0 | 1 | 2 | 3 | 4 | 5 | 6 | 7"]`.
+- Style a row or field with `set`: `{"orders.user_id": {"role": "accent"}, "tcp.flags": {"pin": 1}}`. `pin` puts a numbered badge on an inner field for a note to refer to.
+
+## Marked text
+
+```json
+{"req": {"text": "GET /users/42 HTTP/1.1\nHost: api.example.com", "mono": true, "marks": {"path": "/users/42", "host": {"lines": 2}}}}
+```
+
+A mark is a substring that occurs once, or `{"lines": n}` / `{"lines": [from, to]}` (from 1). Its id is `req.path`; style it with `set`.
+
+## Checks
+
+The compiler reports each problem with the change that fixes it: an unknown id with the nearest match, an edge crossing that a swap in a grid row removes, a figure wider than 926 units, an edge running along an enclosure's outline, a label that does not fit its span. Fix every one and resubmit.
 
 ## Steps
 
-Use steps when the text would say "first … then … finally". Skip them for four elements or fewer, or a structure with no order. Each `<Step>` holds one or two sentences; focused elements are highlighted, the rest fade.
+Use steps when the text would say "first … then … finally". Skip them for four elements or fewer, or a structure with no order. Each `<Step>` holds one or two sentences; focused elements stay, the rest fade.
 
-- `focus`: ids separated by spaces, as plain text, never `focus={…}`. An edge brings both ends (an end at an anchor, port, or offset counts as its shape). Name the edge when only one end is meant, when an end is a computed point, and for `stepOnly` edges.
-- Focusing an enclosure, grid, row, column, sequence, fragment, timeline lane or heading, tree branch, or category focuses all it holds.
+- `focus`: ids separated by spaces, as plain text, never `focus={…}`. Focusing both ends of an edge focuses the edge; name the edge when only it is meant, and for `stepOnly` edges.
+- Focusing a group focuses all it holds.
 - No `focus`: the whole figure.
-- `stepOnly` elements (callouts, a label that changes between steps) show only in their steps and may overlap others unless one step shows both.
-- `build` on `<Diagram>` hides each element until a step focuses it, and an edge while an end is hidden; a step without `focus` reveals nothing. Unfocused elements show faded: focus every shape that has an edge, leaving only edge-less shapes and enclosures as scenery.
-- `caption` on `<Diagram>` overrides the submitted one; `debug` shows bounds, ids, and routes.
+- `stepOnly` elements (callouts, a note that changes between steps) show only in their steps.
+- `build` on `<Diagram>` hides each element until a step focuses it, and an edge while an end is hidden; a step without `focus` reveals nothing.
+- `caption` on `<Diagram>` overrides the submitted one.
 
-Start with the whole cast, revisit an element when the story returns to it, put short remarks on the drawing as `stepOnly` notes, and say what the drawing cannot: the reason or the consequence.
+Start with the whole cast, revisit an element when the story returns to it, and say what the drawing cannot: the reason or the consequence.
 
 ## Pictures
 
-A submitted diagram can be saved as a file in the workspace, such as for a README: SVG (sharp and small) or PNG, by the file's extension, in the light (default) or dark theme, optionally at a width in pixels that the height follows. The picture shows the diagram before any step, with its legend, on the theme's background. A failed later revision saves the last good one. For GitHub, save both themes and let the reader's color scheme pick:
+A submitted diagram can be saved as a file in the workspace, such as for a README: SVG (sharp and small) or PNG, by the file's extension, in the light (default) or dark theme, optionally at a width in pixels that the height follows. The picture shows the diagram before any step. A failed later revision saves the last good one. For GitHub, save both themes and let the reader's color scheme pick:
 
 ```html
 <picture>
@@ -146,7 +220,7 @@ A submitted diagram can be saved as a file in the workspace, such as for a READM
 
 ## Checklist
 
-- Under 926 units wide, the most a chat shows at full size (stack rows into columns); 600 is the minimum. Past 1028 units text shrinks below a readable size.
+- Under 926 units wide, the most a chat shows at full size: stack wide rows into more grid rows.
 - No diagnostics.
 - At most one `accent`, on the element the text is about.
 - Labels of two or three words.

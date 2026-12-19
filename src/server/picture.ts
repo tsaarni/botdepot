@@ -5,7 +5,12 @@ import { fileURLToPath } from "node:url";
 import type { CompiledDiagram } from "../diagram/drawing.ts";
 import type { Paint } from "../diagram/paint.ts";
 import { pictureOf } from "../diagram/picture.ts";
+import { type CompileResult, compileNext } from "../diagram-next/compile.ts";
+import { isSvgDiagram } from "../diagram-next/svg-diagram.ts";
+import { Typesetter } from "../diagram-next/text.ts";
+import type { ArtifactEntry } from "../protocol/ws-ui.ts";
 import { fontMeasure, textGlyphs } from "./font-measure.ts";
+import { lucideIcons } from "./lucide-icons.ts";
 import { encodePicture, type PictureFile, type PictureFormat } from "./picture-file.ts";
 import { loadThemes, type PictureTheme, picturePaints } from "./theme-values.ts";
 
@@ -36,16 +41,58 @@ async function loadPaints(): Promise<Record<PictureTheme, Paint>> {
 }
 
 /**
- * A compiled diagram as a file: before any step, without element ids, `width` pixels wide with the
- * height in proportion, or at its natural size (SVG) or twice it (PNG).
+ * A diagram artifact as a file: before any step, `width` pixels wide with the height in
+ * proportion, or at its natural size (SVG) or twice it (PNG). A JSON diagram compiles its source
+ * again in `theme`. Throws when the entry has no picture.
  */
 export async function diagramPictureFile(
-  diagram: CompiledDiagram,
+  entry: Pick<ArtifactEntry, "compiled" | "source">,
   theme: PictureTheme,
   format: PictureFormat,
   width?: number,
 ): Promise<PictureFile> {
+  if (isSvgDiagram(entry.compiled)) {
+    const { file } = await compileNextPicture(entry.source ?? "", theme, format, width);
+    if (!file) throw new Error("The diagram no longer compiles.");
+    return file;
+  }
   const paint = (await picturePaintsOnce())[theme];
   const fonts = { measure: fontMeasure().measure, glyphs: textGlyphs };
-  return encodePicture(pictureOf(diagram, { ids: false }, fonts, paint), format, width);
+  return encodePicture(
+    pictureOf(entry.compiled as CompiledDiagram, { ids: false }, fonts, paint),
+    format,
+    width,
+  );
+}
+
+/**
+ * Compile a JSON diagram source (`src/diagram-next/`) with text as glyph outlines in `theme`, and
+ * encode it when it compiled. `auto` paints light, with the dark theme for viewers in dark mode;
+ * that works in an SVG only, so an `auto` PNG is light.
+ */
+export async function compileNextPicture(
+  source: string,
+  theme: PictureTheme | "auto" = "light",
+  format: PictureFormat = "png",
+  width?: number,
+): Promise<{ result: CompileResult; file?: PictureFile }> {
+  const { measure } = fontMeasure();
+  const ts = new Typesetter(measure);
+  const paints = await picturePaintsOnce();
+  const result = compileNext(
+    source,
+    { measure, icons: lucideIcons() },
+    {
+      paint: paints[theme === "auto" ? "light" : theme],
+      ...(theme === "auto" && { darkPaint: paints.dark }),
+      glyphs: { place: textGlyphs, width: (line) => ts.width(line.text, line) },
+    },
+  );
+  if (!result.svg) return { result };
+  const file = encodePicture(
+    { svg: result.svg, width: result.width, height: result.height },
+    format,
+    width,
+  );
+  return { result, file };
 }

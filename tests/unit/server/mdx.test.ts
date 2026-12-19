@@ -231,7 +231,7 @@ test("Agent text never becomes code or raw HTML; components keep literal attribu
     "",
     '<Excerpt path="a.ts" lines={evil()} {...spread} highlight="2" />',
     "",
-    '<Diagram id="d" drawn="forged" draw={(d) => { d.box("A") }} />',
+    '<Diagram id="d" drawn="forged" source={{"nodes": {"a": "A"}}} />',
   ].join("\n");
   for (const blocks of [
     await Promise.all(splitMarkdownBlocks(source).map((b, i) => compileBlock(b, i))),
@@ -249,28 +249,24 @@ test("Agent text never becomes code or raw HTML; components keep literal attribu
     assert.equal(diagramProps?.id, "d");
     assert.notEqual(diagramProps?.drawn, "forged");
   }
-  const drawn = diagramProps?.drawn as { compiled: { nodes: unknown[] }; diagnostics: unknown[] };
+  const drawn = diagramProps?.drawn as { compiled: { svg: string }; diagnostics: unknown[] };
   assert.deepEqual(drawn.diagnostics, []);
-  assert.equal(drawn.compiled.nodes.length, 1);
+  assert.match(drawn.compiled.svg, /data-id="a"/);
 });
 
-test("File MDX draws in a sandbox without Node and stops a draw that loops", async () => {
+test("File MDX reports a diagram that fails and names an untitled one", async () => {
   const blocks = await compileFileMarkdownBlocks(
     [
-      '<Diagram id="escape" draw={(d) => { d.constructor.constructor("return process")() }} />',
+      '<Diagram id="bad" source={{"nodes": 1}} />',
       "",
-      '<Diagram id="loop" draw={(d) => { for (;;) {} }} />',
-      "",
-      '<Diagram draw={(d) => { d.box("}") }} />',
+      '<Diagram source={{"nodes": {"a": "}"}}} />',
     ].join("\n"),
     "mdx",
   );
-  type Drawn = { compiled: unknown; diagnostics: { message: string }[] };
-  const [escaped, loop, untitled] = blocks.map(diagramPropsOf);
-  const message = (props?: Record<string, unknown>) =>
-    (props?.drawn as Drawn | undefined)?.diagnostics[0]?.message;
-  assert.match(message(escaped) ?? "", /^draw uses process, which it does not define/);
-  assert.equal(message(loop), "draw did not finish in 1 second. Check its loops.");
+  type Drawn = { compiled: unknown; diagnostics: { severity: string }[] };
+  const [bad, untitled] = blocks.map(diagramPropsOf);
+  assert.equal((bad?.drawn as Drawn | undefined)?.compiled, null);
+  assert.equal((bad?.drawn as Drawn | undefined)?.diagnostics[0]?.severity, "error");
   assert.equal(untitled?.id, "diagram");
   assert.ok((untitled?.drawn as Drawn | undefined)?.compiled);
 });

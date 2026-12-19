@@ -1,4 +1,4 @@
-/** Adapted `<Diagram>` and `<Step>` components from `yapparatus` for BotDepot chat artifacts. */
+/** The `<Diagram>` and `<Step>` components that show compiled JSON diagrams in chat artifacts. */
 import * as stylex from "@stylexjs/stylex";
 import {
   Children,
@@ -11,17 +11,13 @@ import {
   useState,
 } from "react";
 import {
-  type CompiledDiagram,
   type ElementState,
-  edgeEnds,
   elementState,
+  type StepFocus,
   type StepView,
-  stepFocus,
-  stepOnlyElements,
 } from "../../diagram/drawing.ts";
-import { isDiagnosticCode } from "../../document/diagnostic.ts";
+import type { SvgDiagram } from "../../diagram-next/svg-diagram.ts";
 import type { ArtifactDiagnostic, PromptReference } from "../../protocol/ws-ui.ts";
-import { Diagnostics } from "../components/figure-diagnostics.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { figureTitle } from "../figure-title.ts";
 import { useFileViewer } from "../file-viewer-context.tsx";
@@ -37,9 +33,8 @@ import {
   space,
   theme,
 } from "../style/theme.stylex.ts";
-import { DiagramView } from "./diagram-view.tsx";
-import { Legend } from "./legend.tsx";
 import { StepControls, type StepItem } from "./step-controls.tsx";
+import { eventElement, SvgDiagramView } from "./svg-diagram-view.tsx";
 
 export interface StepProps {
   id?: string;
@@ -55,7 +50,8 @@ export function Step(_props: StepProps) {
 Step.diagramStep = true;
 
 export interface DiagramFigureProps {
-  drawing: CompiledDiagram;
+  /** The drawing; undefined when it failed to compile, which shows its diagnostics. */
+  drawing: SvgDiagram | undefined;
   id?: string;
   caption?: string;
   /** The revision shown; the header names it from 2 on. */
@@ -63,7 +59,6 @@ export interface DiagramFigureProps {
   /** A later revision that failed to compile, while `revision` stays on screen. */
   failedRevision?: number;
   build?: boolean;
-  debug?: boolean;
   stale?: boolean;
   diagnostics?: ArtifactDiagnostic[];
   children?: ReactNode;
@@ -76,7 +71,6 @@ export function DiagramFigure({
   revision,
   failedRevision,
   build,
-  debug,
   stale = false,
   diagnostics,
   children,
@@ -92,15 +86,13 @@ export function DiagramFigure({
   const stepsOf = (element: string) =>
     steps.flatMap((step, i) => (step.elements.has(element) ? [i] : []));
   const [active, setActive] = useState<number | undefined>(undefined);
-  const [preview, setPreview] = useState<string[]>();
 
   const view: StepView = {
     steps,
     active,
     build: build ?? false,
-    stepOnly: stepOnlyElements(drawing),
-    ends: edgeEnds(drawing),
-    ...(preview ? { preview } : {}),
+    stepOnly: new Set(drawing?.stepOnly),
+    ends: new Map(Object.entries(drawing?.ends ?? {})),
   };
   const stateOf = (element: string): ElementState => elementState(element, view);
 
@@ -109,10 +101,6 @@ export function DiagramFigure({
   }, [active, marker]);
 
   const label = caption ?? id ?? "Diagram";
-  const elementOf = (target: EventTarget) =>
-    target instanceof Element
-      ? target.closest<SVGElement>("[data-element-id]")?.dataset.elementId
-      : undefined;
   const openElement = (element: string | undefined) => {
     const about = element === undefined ? [] : stepsOf(element);
     const next = about.find((i) => active === undefined || i > active) ?? about[0];
@@ -149,40 +137,27 @@ export function DiagramFigure({
       promptRefs.attachReference(ref);
     }
   };
-  const offerElement = (target: EventTarget, point?: { left: number; top: number }) => {
+  const offerElement = (el: SVGElement | undefined, point?: { left: number; top: number }) => {
     const selection = window.getSelection();
     if (selection && !selection.isCollapsed) return;
-    const el = target instanceof Element ? target.closest<SVGElement>("[data-element-id]") : null;
-    const elementId = el?.dataset.elementId;
+    const elementId = el?.dataset.id;
     if (!el || !elementId) return;
-    offer(el, { elementId, label: el.dataset.title || elementId }, point);
+    offer(el, { elementId, label: drawing?.labels[elementId] || elementId }, point);
   };
   const go = (step: number | undefined) =>
     setActive(step === undefined ? undefined : Math.max(0, Math.min(steps.length - 1, step)));
   const handleClick = (event: MouseEvent) => {
-    if (steps.length) openElement(elementOf(event.target));
-    if (canSelectElements) offerElement(event.target, { left: event.clientX, top: event.clientY });
+    const el = eventElement(event);
+    if (steps.length) openElement(el?.dataset.id);
+    if (canSelectElements) offerElement(el, { left: event.clientX, top: event.clientY });
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "Enter" || event.key === " ") {
-      const element = elementOf(event.target);
-      if (!element) return;
-      event.preventDefault();
-      if (steps.length) openElement(element);
-      if (canSelectElements) offerElement(event.target);
-      return;
-    }
-    if (!steps.length) return;
     if (event.key === "Escape" && active !== undefined) go(undefined);
     else if (event.key === "ArrowRight") go(active === undefined ? 0 : active + 1);
     else if (event.key === "ArrowLeft" && active !== undefined) go(active - 1);
     else return;
     event.preventDefault();
   };
-
-  const yapparatusDiagnostics = (diagnostics ?? []).flatMap((d) =>
-    isDiagnosticCode(d.code) ? [{ code: d.code, message: d.message }] : [],
-  );
 
   return (
     <figure data-anchor={id?.toLowerCase()} data-figure-id={id} {...stylex.props(styles.figure)}>
@@ -218,25 +193,59 @@ export function DiagramFigure({
       )}
       <div {...styled("figure-card", styles.card)}>
         <div {...styled("figure-scroll", styles.body)}>
-          <DiagramView
-            diagram={drawing}
-            title={label}
-            debug={debug ?? false}
-            stale={stale}
-            selectable={canSelectElements}
-            marker={marker}
-            figure={id}
-            stateOf={stateOf}
-            stepped={(element) => stepsOf(element).length > 0}
-            {...(steps.length || canSelectElements ? { onClick: handleClick, onKeyDown } : {})}
-          />
-          {drawing.legend.length > 0 && <Legend legend={drawing.legend} preview={setPreview} />}
-          {steps.length > 0 && <StepControls steps={steps} active={active} go={go} />}
-          {yapparatusDiagnostics.length > 0 && <Diagnostics items={yapparatusDiagnostics} />}
+          {drawing ? (
+            <SvgDiagramView
+              diagram={drawing}
+              title={label}
+              marker={marker}
+              stale={stale}
+              interactive={steps.length > 0 || canSelectElements}
+              stateOf={stateOf}
+              {...(steps.length || canSelectElements ? { onClick: handleClick } : {})}
+              {...(steps.length ? { onKeyDown } : {})}
+            />
+          ) : (
+            <FailedDiagram diagnostics={diagnostics ?? []} />
+          )}
+          {drawing && steps.length > 0 && <StepControls steps={steps} active={active} go={go} />}
         </div>
       </div>
       {caption && <figcaption {...stylex.props(styles.caption)}>{caption}</figcaption>}
     </figure>
+  );
+}
+
+/** What a step's `focus` ids light up: each id, a group's members, and edges between lit ends. */
+function stepFocus(focus: string[], drawing: SvgDiagram | undefined): StepFocus {
+  if (!focus.length || !drawing) return { elements: new Set(), whole: true };
+  const elements = new Set<string>();
+  const add = (id: string) => {
+    if (elements.has(id)) return;
+    elements.add(id);
+    for (const member of drawing.groups[id] ?? []) add(member);
+  };
+  for (const id of focus) add(id);
+  for (const [edge, ends] of Object.entries(drawing.ends))
+    if (ends.every((end) => elements.has(end))) elements.add(edge);
+  return { elements, whole: false };
+}
+
+/** In place of a diagram that did not compile: its errors, so the reader sees why. */
+function FailedDiagram({ diagnostics }: { diagnostics: ArtifactDiagnostic[] }) {
+  return (
+    <div {...stylex.props(styles.failedBody)}>
+      This diagram could not be drawn.
+      {diagnostics.length > 0 && (
+        <ul aria-label="Diagram diagnostics" {...stylex.props(styles.failedList)}>
+          {diagnostics.map((d, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: Diagnostics can repeat.
+            <li key={i}>
+              <code>{d.code}</code> {d.message}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -255,10 +264,10 @@ function collectSteps(children: ReactNode): StepItem[] {
 }
 
 function revealFocused(marker: string) {
-  const svg = document.querySelector(`svg[data-figure="${CSS.escape(marker)}"]`);
+  const svg = document.querySelector(`[data-figure="${CSS.escape(marker)}"]`);
   const scroller = svg?.closest<HTMLElement>(".figure-scroll");
   if (!svg || !scroller || scroller.scrollWidth <= scroller.clientWidth) return;
-  const boxes = [...svg.querySelectorAll("[data-state=focus]")].map((e) =>
+  const boxes = [...(svg.shadowRoot?.querySelectorAll("[data-state=focus]") ?? [])].map((e) =>
     e.getBoundingClientRect(),
   );
   if (!boxes.length) return;
@@ -337,5 +346,15 @@ const styles = stylex.create({
   },
   failed: {
     color: theme.warning,
+  },
+  failedBody: {
+    fontSize: fontSize.sm,
+    lineHeight: lineHeight.normal,
+    color: theme.textMuted,
+  },
+  failedList: {
+    marginTop: space.sm,
+    marginBottom: 0,
+    paddingInlineStart: space.lg,
   },
 });

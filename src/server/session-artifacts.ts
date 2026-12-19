@@ -1,6 +1,5 @@
 /** A session's artifacts: agent-submitted diagrams, documents, and files, and pictures saved from diagrams. */
 import path from "node:path";
-import type { CompiledDiagram } from "../diagram/drawing.ts";
 import type { HostWriteResult } from "../protocol/ws-host.ts";
 import type {
   ArtifactDiagnostic,
@@ -101,7 +100,7 @@ export class SessionArtifacts {
   ): Promise<SubmitArtifactResult> {
     const invalid = invalidArtifactId(id);
     if (invalid) return invalid;
-    const compiled = await compileArtifact(kind, source);
+    const compiled = compileArtifact(kind, source);
     // Read the revision after compiling, since another submit of `id` may have finished meanwhile.
     const prev = this.byId.get(id);
     const rev = nextArtifactRev(prev);
@@ -204,7 +203,7 @@ export class SessionArtifacts {
     let picture: PictureFile;
     let written: HostWriteResult;
     try {
-      picture = await diagramPictureFile(entry.compiled as CompiledDiagram, theme, format, width);
+      picture = await diagramPictureFile(entry, theme, format, width);
       written = await provider.write(filePath, picture.data);
     } catch (err) {
       if (err instanceof HostFsError && err.code === "METHOD_NOT_FOUND") {

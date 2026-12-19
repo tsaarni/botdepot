@@ -84,7 +84,7 @@ describe("server tool registry", () => {
     const missing = await executeTool(
       "submit_artifact_source",
       {},
-      { id: "flow", kind: "diagram", source: "(d) => {}" },
+      { id: "flow", kind: "diagram", source: "{}" },
     );
     assert.ok(missing);
     assert.equal(missing.isError, true);
@@ -94,7 +94,7 @@ describe("server tool registry", () => {
     const okSource = await executeTool(
       "submit_artifact_source",
       { session },
-      { id: " flow ", kind: "diagram", source: "(d) => {}", caption: "Flow" },
+      { id: " flow ", kind: "diagram", source: "{}", caption: "Flow" },
     );
     assert.ok(okSource);
     assert.equal(okSource.isError, undefined);

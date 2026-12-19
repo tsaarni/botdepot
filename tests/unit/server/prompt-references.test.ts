@@ -8,19 +8,16 @@ import {
   formatPromptWithReferences,
 } from "../../../src/server/prompt-references.ts";
 
-const source = `(d) => {
-    const gw = d.box("API Gateway", { id: "api-gateway" });
-    const auth = d.box("Auth Service", { id: "auth-service" });
-    d.row([gw, auth], { gap: 72 });
-    d.enclose([gw, auth], { id: "backend-cluster", title: "Backend Cluster" });
-    d.frame(auth.topLeft.offset(-12, -20), auth.bottomRight.offset(12, 12), {
-      id: "auth-path",
-      tab: "zone",
-      title: "Auth Path",
-    });
-    d.arrow(gw, auth, "verify");
-  }`;
-const res = await compileArtifact("diagram", source);
+const source = JSON.stringify({
+  nodes: {
+    "api-gateway": "API Gateway",
+    "auth-service": "Auth Service",
+    "backend-cluster": { group: ["api-gateway auth-service"], title: "Backend Cluster" },
+  },
+  grid: ["backend-cluster"],
+  edges: ["api-gateway -> auth-service: verify"],
+});
+const res = compileArtifact("diagram", source);
 assert.equal(res.ok, true);
 
 function makeDiagramArtifacts(): Map<string, ArtifactEntry> {
@@ -43,7 +40,7 @@ describe("formatPromptWithReferences", () => {
     assert.equal(formatPromptWithReferences("hello", [], artifacts), "hello");
   });
 
-  it("enriches diagram node, edge, enclosure, and frame references from compiled artifacts", () => {
+  it("enriches diagram element references with labels and edge ends from compiled artifacts", () => {
     const artifacts = makeDiagramArtifacts();
     const refs: PromptReference[] = [
       {
@@ -64,22 +61,15 @@ describe("formatPromptWithReferences", () => {
         elementId: "backend-cluster",
         label: "Backend Cluster",
       },
-      {
-        kind: "diagram",
-        diagramId: "request-flow",
-        elementId: "auth-path",
-        label: "zone Auth Path",
-      },
     ];
 
     const out = formatPromptWithReferences("Explain these", refs, artifacts);
     assert.equal(
       out,
       [
-        '[Referenced diagram: id="request-flow" (rev 2), node id="auth-service" label="Auth Service"]',
-        '[Referenced diagram: id="request-flow" (rev 2), edge id="api-gateway->auth-service" label="verify" (api-gateway -> auth-service)]',
-        '[Referenced diagram: id="request-flow" (rev 2), enclosure id="backend-cluster" label="Backend Cluster"]',
-        '[Referenced diagram: id="request-flow" (rev 2), frame id="auth-path" label="zone Auth Path"]',
+        '[Referenced diagram: id="request-flow" (rev 2), element id="auth-service" label="Auth Service"]',
+        '[Referenced diagram: id="request-flow" (rev 2), element id="api-gateway->auth-service" label="verify" (api-gateway -> auth-service)]',
+        '[Referenced diagram: id="request-flow" (rev 2), element id="backend-cluster" label="Backend Cluster"]',
         "Explain these",
       ].join("\n\n"),
     );
