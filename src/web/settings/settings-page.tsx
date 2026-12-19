@@ -2,6 +2,7 @@
  * The settings page: edit `config.yaml` from the web UI in five sections (agents, artifacts, team
  * chat, web UI, remote access), each a panel of rows. A save bar appears while there are unsaved changes.
  */
+
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 import type { BuiltinAgentInfo, Settings, SettingsResponse } from "../../protocol/rest-api.ts";
@@ -9,6 +10,7 @@ import type { ConfigOptionChoice } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { ErrorBox } from "../controls/error-box.tsx";
+import { InlineError } from "../controls/inline-error.tsx";
 import { Segmented } from "../controls/segmented.tsx";
 import { TextInput } from "../controls/text-input.tsx";
 import { Toggle } from "../controls/toggle.tsx";
@@ -427,20 +429,12 @@ export function SettingsPage() {
           </>
         )}
 
-        {!loaded && error && (
-          <p role="alert" {...stylex.props(styles.status, styles.error)}>
-            <AppIcon name="failed" />
-            {error}
-          </p>
-        )}
+        {!loaded && error && <InlineError style={styles.statusSlot}>{error}</InlineError>}
 
         {loaded && (dirty || error) && (
           <div {...styled("save-bar", styles.saveBar)}>
             {error ? (
-              <p role="alert" {...stylex.props(styles.status, styles.error)}>
-                <AppIcon name="failed" />
-                {error}
-              </p>
+              <InlineError style={styles.statusSlot}>{error}</InlineError>
             ) : (
               <p role="status" {...stylex.props(styles.status)}>
                 Unsaved changes
@@ -610,6 +604,11 @@ const styles = stylex.create({
     backgroundColor: theme.surfaceRaised,
     boxShadow: theme.shadowRaised,
   },
+  /** The error's place in the status line: the room `status` takes. */
+  statusSlot: {
+    flex: 1,
+    minWidth: 0,
+  },
   status: {
     display: "flex",
     alignItems: "center",
@@ -619,8 +618,5 @@ const styles = stylex.create({
     margin: 0,
     color: theme.textBody,
     fontSize: fontSize.sm,
-  },
-  error: {
-    color: theme.error,
   },
 });

@@ -2,14 +2,14 @@
  * `ContinueCard`, the composer's place when a session has no agent: one Dock card row that says
  * what happened and launches the agent again, with the terminal command in the launch menu.
  */
-import * as stylex from "@stylexjs/stylex";
+
 import { useState } from "react";
 import { CommandLine } from "../components/command-line.tsx";
 import type { AppIconName } from "../controls/app-icon.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
+import { InlineError } from "../controls/inline-error.tsx";
 import { KeyHints } from "../controls/key-hints.tsx";
 import { SplitButton } from "../controls/split-button.tsx";
-import { fontSize, lineHeight, space, theme } from "../style/theme.stylex.ts";
 import { usePendingTask } from "../use-pending-task.ts";
 import { DockCard, type DockCardTone } from "./dock-card.tsx";
 import { useRequestKeys } from "./use-request-keys.ts";
@@ -130,26 +130,9 @@ export function ContinueCard({
       {(!canLaunch || showCommand || error) && (
         <>
           {(!canLaunch || showCommand) && <CommandLine command={command} />}
-          {error && (
-            <p role="alert" {...stylex.props(styles.error)}>
-              <AppIcon name="failed" />
-              {error}
-            </p>
-          )}
+          {error && <InlineError>{error}</InlineError>}
         </>
       )}
     </DockCard>
   );
 }
-
-const styles = stylex.create({
-  error: {
-    display: "flex",
-    alignItems: "center",
-    gap: space.xs,
-    margin: 0,
-    color: theme.error,
-    fontSize: fontSize.sm,
-    lineHeight: lineHeight.normal,
-  },
-});

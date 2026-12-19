@@ -174,9 +174,8 @@ function ChoiceQuestion({
       title={title}
       context={context}
       aside={pager}
-      actions={
+      endActions={
         <>
-          <span {...stylex.props(styles.spacer)} />
           <KeyHints
             hints={[
               ["↑↓", "move"],
@@ -252,7 +251,10 @@ function UrlQuestion({
             Continue
           </Button>
           <DeclineButton respond={respond} />
-          <span {...stylex.props(styles.spacer)} />
+        </>
+      }
+      endActions={
+        <>
           <KeyHints hints={[["Esc", "skip"]]} />
           <SkipButton respond={respond} />
         </>
@@ -351,7 +353,10 @@ function FormQuestion({
             Answer
           </Button>
           <DeclineButton respond={respond} />
-          <span {...stylex.props(styles.spacer)} />
+        </>
+      }
+      endActions={
+        <>
           <KeyHints
             hints={[
               [MOD_ENTER, "answer"],
@@ -589,9 +594,6 @@ function FieldControl({
 }
 
 const styles = stylex.create({
-  spacer: {
-    flex: 1,
-  },
   choices: {
     display: "flex",
     flexDirection: "column",

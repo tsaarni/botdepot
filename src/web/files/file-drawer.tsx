@@ -13,7 +13,7 @@ import {
 import type { FileViewResponse } from "../../protocol/rest-api.ts";
 import type { PromptReference } from "../../protocol/ws-ui.ts";
 import { DiffBadge } from "../components/diff-badge.tsx";
-import { FileView, formatBytes } from "../components/file-view.tsx";
+import { FileView } from "../components/file-view.tsx";
 import { QuotePill } from "../components/quote-pill.tsx";
 import { RevisionBadge } from "../components/revision-badge.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
@@ -35,6 +35,7 @@ import {
   type OpenFileOptions,
 } from "../file-viewer-context.tsx";
 import { activeWalkthrough } from "../file-walkthrough.ts";
+import { formatBytes } from "../format-bytes.ts";
 import { hoveredCodeLink } from "../hovered-code-link.ts";
 import { browserPreferences, createStoredValue, useStoredValue } from "../stored-value.ts";
 import { styled } from "../style/styled.ts";

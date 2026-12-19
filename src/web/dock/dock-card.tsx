@@ -36,6 +36,8 @@ export interface DockCardProps {
   children?: ReactNode;
   /** The footer row of actions. */
   actions?: ReactNode;
+  /** Footer items pushed to its end, after `actions`: key hints and the button that dismisses. */
+  endActions?: ReactNode;
   /** Marks a card that waits for an answer, so the page's keys go to it (`request-keys.ts`). */
   request?: boolean;
   /** The card ends the Dock in the composer's place, so it keeps the composer's bottom margin. */
@@ -53,6 +55,7 @@ export function DockCard({
   aside,
   children,
   actions,
+  endActions,
   request,
   last,
   uiSpot,
@@ -79,7 +82,17 @@ export function DockCard({
           {aside && <div {...stylex.props(styles.aside)}>{aside}</div>}
         </div>
         {children && <div {...stylex.props(styles.body)}>{children}</div>}
-        {actions && <div {...stylex.props(styles.actions)}>{actions}</div>}
+        {(actions || endActions) && (
+          <div {...stylex.props(styles.actions)}>
+            {actions}
+            {endActions && (
+              <>
+                <span {...stylex.props(styles.spacer)} />
+                {endActions}
+              </>
+            )}
+          </div>
+        )}
       </section>
     </div>
   );
@@ -177,6 +190,9 @@ const styles = stylex.create({
     paddingBlockEnd: space.md,
     paddingInlineStart: { default: INDENT, [when.narrow]: space.md },
     paddingInlineEnd: space.md,
+  },
+  spacer: {
+    flex: 1,
   },
   actions: {
     display: "flex",

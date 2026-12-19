@@ -99,7 +99,10 @@ export const PermissionCard = memo(function PermissionCard({
               </Button>
             ),
           )}
-          <span {...stylex.props(styles.spacer)} />
+        </>
+      }
+      endActions={
+        <>
           <KeyHints
             hints={[
               ...(primary ? [["Enter", primary.name.toLowerCase()] as [string, string]] : []),
@@ -232,8 +235,5 @@ const styles = stylex.create({
     fontFamily: theme.mono,
     fontSize: fontSize.xs,
     lineHeight: lineHeight.normal,
-  },
-  spacer: {
-    flex: 1,
   },
 });

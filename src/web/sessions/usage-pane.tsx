@@ -8,6 +8,7 @@ import { looks } from "../controls/looks.ts";
 import { costLabel } from "../cost-label.ts";
 import { focus } from "../style/focus.ts";
 import { fontSize, fontWeight, lineHeight, radius, space, theme } from "../style/theme.stylex.ts";
+import { formatTokens } from "./format-tokens.ts";
 
 /** Share of a limit above which its meter turns to the warning color. */
 const WARNING_SHARE = 0.8;
@@ -207,7 +208,7 @@ export function UsagePane({
               tone={contextShare >= WARNING_SHARE ? "warning" : "normal"}
               detail={
                 context.used !== undefined && context.size !== undefined
-                  ? `${Math.round(context.used / 1000)}k of ${Math.round(context.size / 1000)}k tokens`
+                  ? `${formatTokens(context.used)} of ${formatTokens(context.size)} tokens`
                   : undefined
               }
             />

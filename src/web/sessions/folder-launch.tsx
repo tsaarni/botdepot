@@ -4,11 +4,12 @@ import * as stylex from "@stylexjs/stylex";
 import type { LaunchAgent } from "../../protocol/ws-ui.ts";
 import { AgentOptions } from "../components/agent-picker.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
+import { InlineError } from "../controls/inline-error.tsx";
 import { looks } from "../controls/looks.ts";
 import { PickerPopover, usePicker } from "../controls/picker-popover.tsx";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
-import { fontSize, radius, sizes, space, theme } from "../style/theme.stylex.ts";
+import { radius, sizes, space, theme } from "../style/theme.stylex.ts";
 import { usePendingTask } from "../use-pending-task.ts";
 
 export interface FolderLaunchProps {
@@ -70,12 +71,7 @@ export function FolderLaunch({ agents, agentId, label, onLaunch, onLaunched }: F
             New session in {label}
           </p>
           <AgentOptions agents={agents} agentId={agentId} onPick={pick} />
-          {error && (
-            <p role="alert" {...stylex.props(styles.error)}>
-              <AppIcon name="failed" size={14} />
-              {error}
-            </p>
-          )}
+          {error && <InlineError style={styles.error}>{error}</InlineError>}
         </PickerPopover>
       )}
     </div>
@@ -115,13 +111,7 @@ const styles = stylex.create({
     paddingInlineEnd: space.sm,
   },
   error: {
-    display: "flex",
-    alignItems: "center",
-    gap: space.sm,
-    margin: 0,
     paddingBlock: space.xs,
     paddingInline: space.sm,
-    color: theme.error,
-    fontSize: fontSize.sm,
   },
 });

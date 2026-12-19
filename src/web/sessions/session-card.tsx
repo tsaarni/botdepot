@@ -23,16 +23,10 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
+import { formatTokens } from "./format-tokens.ts";
 
 /** Space kept between the card and the window edges. */
 const EDGE = 8;
-
-/** A compact token count: `812`, `84k`, `1.2M`. */
-function formatTokens(n: number): string {
-  if (n < 1000) return String(n);
-  if (n < 1_000_000) return `${Math.round(n / 1000)}k`;
-  return `${(n / 1_000_000).toFixed(1)}M`;
-}
 
 /** A span of time as `45s`, `12m`, `3h 12m`, or `2d 4h`. */
 function formatSpan(ms: number): string {

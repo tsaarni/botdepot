@@ -7,6 +7,7 @@ import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { looks } from "../controls/looks.ts";
 import type { FileTarget } from "../file-links.ts";
+import { formatBytes } from "../format-bytes.ts";
 import { Markdown } from "../prose/markdown-renderer.tsx";
 import { focus } from "../style/focus.ts";
 import { fontSize, lineHeight, radius, sizes, space, theme } from "../style/theme.stylex.ts";
@@ -19,12 +20,6 @@ export interface FileViewProps extends Omit<SourceViewProps, "lines"> {
   /** Preview or source for kinds that have both (`markdown`, `patch`, `html`). */
   mode?: "preview" | "source";
   onOpenFile?: (target: FileTarget) => void;
-}
-
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 export const FileView = memo(function FileView({

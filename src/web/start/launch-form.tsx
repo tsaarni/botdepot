@@ -1,9 +1,11 @@
 /** The start screen's launch form: pick a directory, and the server starts the agent there. */
+
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 import type { LaunchAgent } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
+import { InlineError } from "../controls/inline-error.tsx";
 import { styled } from "../style/styled.ts";
 import { fontSize, fontWeight, space, theme } from "../style/theme.stylex.ts";
 import { usePendingTask } from "../use-pending-task.ts";
@@ -60,12 +62,7 @@ export function LaunchForm({ agent, recentDirs, onLaunch, onLaunched }: LaunchFo
         </div>
       </div>
 
-      {error && (
-        <p role="alert" {...stylex.props(styles.error)}>
-          <AppIcon name="failed" size={14} />
-          {error}
-        </p>
-      )}
+      {error && <InlineError>{error}</InlineError>}
     </form>
   );
 }
@@ -97,13 +94,5 @@ const styles = stylex.create({
   grow: {
     flex: 1,
     minWidth: 0,
-  },
-  error: {
-    display: "flex",
-    alignItems: "center",
-    gap: space.sm,
-    margin: 0,
-    color: theme.error,
-    fontSize: fontSize.sm,
   },
 });

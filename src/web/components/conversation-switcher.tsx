@@ -16,11 +16,11 @@ import { looks } from "../controls/looks.ts";
 import { Popover } from "../controls/popover.tsx";
 import { useConfirm } from "../controls/use-confirm.tsx";
 import { costLabel } from "../cost-label.ts";
+import { formatBytes } from "../format-bytes.ts";
 import { formatStart } from "../start-time.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import { fontSize, lineHeight, radius, space, theme, when } from "../style/theme.stylex.ts";
-import { formatBytes } from "./file-view.tsx";
 
 /** A list row, whose hover shows its Resume and Delete buttons. */
 const rowHost = stylex.defaultMarker();
