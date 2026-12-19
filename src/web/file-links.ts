@@ -1,6 +1,6 @@
 /**
- * Pure parsers for host file links (`file://`, workspace paths, `#L10-L25`, `#L6C24-L6C44`) and
- * excerpt line ranges.
+ * Pure parsers for host file links (`file://`, workspace paths, `#L10-L25`, `#L6C24-L6C44`,
+ * `?rev=<commit>`) and excerpt line ranges.
  */
 
 /** What a code link points out, from its Markdown title (`[x](a.ts#L3 "bug")`). */
@@ -64,13 +64,41 @@ export interface FileTarget {
   sessionId?: string;
   /** A file artifact whose stored copy to show; `path` is then its file name. */
   artifactId?: string;
+  /** Show the file as it is at this git revision (commit, branch, tag) instead of on disk. */
+  rev?: string;
+}
+
+/** Whether two targets name the same file: same path, revision, artifact, and owning session. */
+export function sameFile(a: FileTarget, b: FileTarget): boolean {
+  return (
+    a.path === b.path &&
+    a.rev === b.rev &&
+    a.artifactId === b.artifactId &&
+    a.sessionId === b.sessionId
+  );
+}
+
+/** A link's query (`rev=main`), when it is only `key=value` pairs; values decode without `+` as space. */
+function parseLinkQuery(query: string): Map<string, string> | null {
+  if (!/^[a-z]+=[^&=]*(?:&[a-z]+=[^&=]*)*$/i.test(query)) return null;
+  const params = new Map<string, string>();
+  for (const pair of query.split("&")) {
+    const eq = pair.indexOf("=");
+    try {
+      params.set(pair.slice(0, eq).toLowerCase(), decodeURIComponent(pair.slice(eq + 1)));
+    } catch {
+      return null;
+    }
+  }
+  return params;
 }
 
 /**
  * Parse a Markdown link href into a host `FileTarget` when it refers to a local/host file
  * (`file:///path#L10-L25`, `/abs/path`, `~/file`, or relative `src/foo.ts#L12`), returning
  * `null` for web/anchor URLs (`http:`, `https:`, `mailto:`, `#section`). GitHub's character
- * form `#L6C24-L6C44` also sets the columns; columns on only one end are ignored.
+ * form `#L6C24-L6C44` also sets the columns; columns on only one end are ignored. A query of
+ * `key=value` pairs before the `#` is dropped from the path; `rev=<revision>` sets `rev`.
  */
 export function parseFileLinkHref(href: string | undefined): FileTarget | null {
   if (!href) return null;
@@ -105,7 +133,17 @@ export function parseFileLinkHref(href: string | undefined): FileTarget | null {
         }
       }
     }
-  } else {
+  }
+
+  let rev: string | undefined;
+  const queryIdx = pathPart.indexOf("?");
+  const params = queryIdx >= 0 ? parseLinkQuery(pathPart.slice(queryIdx + 1)) : null;
+  if (params) {
+    pathPart = pathPart.slice(0, queryIdx);
+    rev = params.get("rev") || undefined;
+  }
+
+  if (hashIdx < 0) {
     const colonMatch = /:(\d+)(?:-(\d+))?$/.exec(pathPart);
     if (colonMatch) {
       pathPart = pathPart.slice(0, colonMatch.index);
@@ -123,6 +161,7 @@ export function parseFileLinkHref(href: string | undefined): FileTarget | null {
     ...(startLine !== undefined ? { startLine } : {}),
     ...(endLine !== undefined ? { endLine } : {}),
     ...(startColumn !== undefined && endColumn !== undefined ? { startColumn, endColumn } : {}),
+    ...(rev ? { rev } : {}),
   };
 }
 
@@ -146,11 +185,20 @@ export function parseLineRange(spec: string | number | undefined): {
 /**
  * Resolve a link found inside the host file at `fromFile` (an absolute path) the way Markdown
  * readers do: relative paths start from that file's directory; absolute, `~`, and `file:` paths
- * stay as they are.
+ * stay as they are. A relative link in a file shown at the revision `fromRev` stays at that
+ * revision unless it names its own.
  */
-export function resolveLinkFromFile(target: FileTarget, fromFile: string): FileTarget {
+export function resolveLinkFromFile(
+  target: FileTarget,
+  fromFile: string,
+  fromRev?: string,
+): FileTarget {
   const { path } = target;
   if (path.startsWith("/") || path.startsWith("~") || /^file:/i.test(path)) return target;
   const dir = fromFile.slice(0, fromFile.lastIndexOf("/") + 1);
-  return { ...target, path: `${dir}${path.replace(/^\.\//, "")}` };
+  return {
+    ...target,
+    path: `${dir}${path.replace(/^\.\//, "")}`,
+    ...(fromRev && !target.rev ? { rev: fromRev } : {}),
+  };
 }

@@ -33,15 +33,20 @@ function diffCacheKey(
   return `${sessionId}\0${path}\0${oldText?.length ?? -1}:${oldText?.slice(0, 64) ?? ""}\0${newText.length}:${newText.slice(0, 64)}:${newText.slice(-64)}`;
 }
 
+/**
+ * Fetch the view of a host file, or of its lines `startLine`-`endLine`, as it is on disk or at the
+ * git revision `rev`; throws with the server's message on failure.
+ */
 export async function fetchSessionFile(
   sessionId: string,
   filePath: string,
-  range?: { startLine?: number; endLine?: number },
+  query?: { startLine?: number; endLine?: number; rev?: string },
   signal?: AbortSignal,
 ): Promise<FileViewResponse> {
   const params = new URLSearchParams({ path: filePath });
-  if (range?.startLine !== undefined) params.set("start", String(range.startLine));
-  if (range?.endLine !== undefined) params.set("end", String(range.endLine));
+  if (query?.startLine !== undefined) params.set("start", String(query.startLine));
+  if (query?.endLine !== undefined) params.set("end", String(query.endLine));
+  if (query?.rev) params.set("rev", query.rev);
   const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/file?${params}`, {
     headers: { "X-Botdepot-UI": "1" },
     signal,

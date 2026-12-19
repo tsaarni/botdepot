@@ -421,6 +421,8 @@ export type PromptReference =
       text: string;
       /** Session whose host owns the file when quoted from a guest's file. */
       fromSessionId?: string;
+      /** The git revision the file was shown at; unset for the file on disk. */
+      rev?: string;
     };
 
 /**

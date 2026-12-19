@@ -6,6 +6,7 @@ import type {
   HostWriteResult,
 } from "../protocol/ws-host.ts";
 import {
+  hostGitShow,
   hostRead,
   hostReaddir,
   hostStat,
@@ -28,6 +29,10 @@ export class LocalFileProvider implements SessionFileProvider {
 
   async read(filePath: string, maxBytes = MAX_HOST_FILE_BYTES): Promise<HostReadResult> {
     return hostRead(filePath, this.cwd, maxBytes);
+  }
+
+  readAt(filePath: string, rev: string, maxBytes = MAX_HOST_FILE_BYTES): Promise<HostReadResult> {
+    return hostGitShow(filePath, rev, this.cwd, maxBytes);
   }
 
   async readdir(dirPath: string): Promise<HostReaddirResult> {

@@ -27,6 +27,11 @@ function rawDataToBuffer(raw: RawData): Buffer {
 export interface SessionFileProvider {
   stat(filePath: string): Promise<HostStatResult>;
   read(filePath: string, maxBytes?: number): Promise<HostReadResult>;
+  /**
+   * Read a file as it is at the git commit `rev`, with `revision` set on the result. Fails when
+   * the path is not in a repository, the commit is not fetched, or the path is not in it.
+   */
+  readAt(filePath: string, rev: string, maxBytes?: number): Promise<HostReadResult>;
   readdir(dirPath: string): Promise<HostReaddirResult>;
   /** Write a file, creating parent directories; at most `MAX_HOST_FILE_BYTES`. */
   write(filePath: string, data: Uint8Array): Promise<HostWriteResult>;
@@ -95,6 +100,13 @@ export class HostRpcClient implements SessionFileProvider {
 
   read(filePath: string, maxBytes = MAX_HOST_FILE_BYTES): Promise<HostReadResult> {
     return this.call<HostReadResult>({ method: "fs.read", params: { path: filePath, maxBytes } });
+  }
+
+  readAt(filePath: string, rev: string, maxBytes = MAX_HOST_FILE_BYTES): Promise<HostReadResult> {
+    return this.call<HostReadResult>({
+      method: "git.show",
+      params: { path: filePath, rev, maxBytes },
+    });
   }
 
   readdir(dirPath: string): Promise<HostReaddirResult> {

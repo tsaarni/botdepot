@@ -12,7 +12,7 @@ Replies render as GitHub Flavored Markdown plus the MDX components below. Attrib
 - `<Diagram id="..." />` — on its own line with blank lines around it. Steps, `build`, and `caption` are in guide `diagram`.
 - Artifacts — after submitting a file, `![caption](artifact:<id>)` on its own line shows it: an image inline, video or audio with a player, a diagram (without steps), any other file as a card; `[text](artifact:<id>)` links to it in a sentence. An HTML page (a mockup, a proof of concept) opens sandboxed in its own tab: scripts and `https:` CDNs work, but it must be one file (relative links do not load) and has no `localStorage` or cookies. Replies show the copy kept at submission; resubmitting the `id` updates every reply. For a long document (a report, a design write-up), submit an `.mdx` file: it can use every component here, and `<Diagram id="..." draw={(d) => { ... }}>` with the draw function of guide `diagram`.
 - Workspace images — `![alt](path/to/shot.png)`, relative to the session directory or absolute, shows the file as it is now; submit it as an artifact to keep this version.
-- `<Excerpt path lines highlight caption />` — `path` is relative to the session directory or absolute; `lines` and `highlight` take `N` or `N-M`; `caption` is optional.
+- `<Excerpt path lines highlight caption rev />` — `path` is relative to the session directory or absolute; `lines` and `highlight` take `N` or `N-M`; `caption` is optional; `rev` shows the lines as they are at a git commit, as for links.
 - `<FileTree>` — a directory layout from a nested list:
   ```mdx
   <FileTree>
@@ -52,6 +52,7 @@ Replies render as GitHub Flavored Markdown plus the MDX components below. Attrib
 ## Links
 
 - File links open the file viewer and highlight the linked lines or characters: `[timeline.tsx](src/web/chat/timeline.tsx#L38-L55)`, `#L42C17-L42C25` for characters (1-based, inclusive, may span lines as `#L42C17-L44C3`), `[README.md](file:///abs/path/README.md)`.
+- A file at a git commit, branch, or tag: add `?rev=<revision>` before the line range, as `[listener.go](internal/listener.go?rev=f7b263a#L773-L782)`. It reads the file from the repository that holds the path, so the commit must be fetched (`git fetch origin pull/7703/head`) but need not be checked out. Link a commit rather than a branch when the code may change later, such as a pull request under review: a commit never moves, so the link keeps pointing at the lines you meant. Line numbers are the file's at that commit.
 - File walkthroughs — a numbered list where two or more items link to lines in a file, such as a code walkthrough or a tour of a config file; the reader steps from one line link to the next in the file viewer. Order the items in reading order, with one or two sentences per item explaining its links; items without one, such as a command to run, stay as context. A link title of `"bug"`, `"question"`, `"suggestion"`, or `"nit"` colors the item's number in the viewer:
   ```mdx
   1. The reply is parsed by [parseReply](src/a.ts#L45-L66).

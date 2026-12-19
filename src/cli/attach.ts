@@ -507,10 +507,9 @@ function openHostChannel(
       return;
     }
     if (typeof req.id !== "number" || typeof req.method !== "string") return;
-    const response = handleHostRpc(req, cwd);
-    if (hostWs.isOpen) {
-      hostWs.send(encodeHostRpcResponse(response));
-    }
+    void handleHostRpc(req, cwd).then((response) => {
+      if (hostWs.isOpen) hostWs.send(encodeHostRpcResponse(response));
+    });
   });
 
   // Host channel errors are non-fatal: never tear down the running ACP agent.

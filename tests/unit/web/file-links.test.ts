@@ -56,6 +56,19 @@ describe("parseFileLinkHref", () => {
     assert.equal(parseFileLinkHref("#section-1"), null);
     assert.equal(parseFileLinkHref("/s/a8f3k2"), null);
   });
+
+  it("reads ?rev= before the line range without turning + into a space", () => {
+    assert.deepEqual(parseFileLinkHref("src/a.go?rev=f7b263a#L773-L782"), {
+      path: "src/a.go",
+      startLine: 773,
+      endLine: 782,
+      rev: "f7b263a",
+    });
+    assert.equal(parseFileLinkHref("a.go?rev=v1.0+rc1")?.rev, "v1.0+rc1");
+    assert.equal(parseFileLinkHref("a.go?rev=pr%2F7703")?.rev, "pr/7703");
+    // Not a query of key=value pairs: part of the file name.
+    assert.equal(parseFileLinkHref("what?.md")?.path, "what?.md");
+  });
 });
 
 describe("parseLineRange", () => {
@@ -81,5 +94,12 @@ describe("resolveLinkFromFile", () => {
     );
     assert.equal(resolveLinkFromFile({ path: "/etc/hosts" }, from).path, "/etc/hosts");
     assert.equal(resolveLinkFromFile({ path: "~/x.md" }, from).path, "~/x.md");
+  });
+
+  it("keeps a relative link at the revision of the file it is in", () => {
+    const from = "/home/me/app/docs/guide.md";
+    assert.equal(resolveLinkFromFile({ path: "a.md" }, from, "main").rev, "main");
+    assert.equal(resolveLinkFromFile({ path: "a.md", rev: "v2" }, from, "main").rev, "v2");
+    assert.equal(resolveLinkFromFile({ path: "/etc/hosts" }, from, "main").rev, undefined);
   });
 });

@@ -1,5 +1,16 @@
-/** Zero-dependency host filesystem helpers for `/ws/host` RPC served by `botdepot attach`. */
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+/**
+ * Zero-dependency host filesystem helpers for `/ws/host` RPC served by `botdepot attach`: files on
+ * disk, and files as they are at a git commit.
+ */
+import { execFile } from "node:child_process";
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,6 +18,7 @@ import type {
   HostDirEntry,
   HostReaddirResult,
   HostReadResult,
+  HostRevision,
   HostRpcBinaryHeader,
   HostRpcError,
   HostRpcRequest,
@@ -184,9 +196,169 @@ export function hostReaddir(rawPath: string, cwd: string): HostReaddirResult {
   }
 }
 
-export function handleHostRpc(req: HostRpcRequest, cwd: string): HostRpcResponse {
+/** Longest revision `git.show` accepts. */
+const MAX_REV_LENGTH = 256;
+const GIT_TIMEOUT_MS = 5_000;
+
+/**
+ * Whether `rev` is safe to hand to git as a revision: not empty, no leading `-` (which git would
+ * read as an option), no whitespace or control characters, and no `:` or `..`, which would make
+ * it a path or a range.
+ */
+export function isSafeRevision(rev: string): boolean {
+  return (
+    rev.length > 0 &&
+    rev.length <= MAX_REV_LENGTH &&
+    !rev.startsWith("-") &&
+    !rev.includes(":") &&
+    !rev.includes("..") &&
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it rejects
+    !/[\s\u0000-\u001f\u007f]/.test(rev)
+  );
+}
+
+/** Run git without a shell in `cwd`; resolves to stdout, rejects with git's first stderr line. */
+function git(cwd: string, args: string[], maxBuffer = 1024 * 1024): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    execFile(
+      "git",
+      ["-C", cwd, ...args],
+      {
+        encoding: "buffer",
+        maxBuffer,
+        timeout: GIT_TIMEOUT_MS,
+        env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" },
+      },
+      (err, stdout, stderr) => {
+        if (!err) {
+          resolve(stdout);
+          return;
+        }
+        const nodeErr = err as NodeJS.ErrnoException & { killed?: boolean };
+        if (nodeErr.code === "ENOENT") {
+          reject(new HostFsError("GIT_NOT_FOUND", "git is not installed on this host"));
+          return;
+        }
+        const message = stderr.toString("utf8").trim().split("\n")[0] || err.message;
+        reject(new HostFsError(nodeErr.killed ? "GIT_TIMEOUT" : "GIT_ERROR", message));
+      },
+    );
+  });
+}
+
+async function gitText(cwd: string, args: string[]): Promise<string> {
+  return (await git(cwd, args)).toString("utf8").trim();
+}
+
+function isDirectory(dir: string): boolean {
+  try {
+    return statSync(dir).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** The closest directory at or above `target` that exists; a file may exist only in history. */
+function existingDir(target: string): string {
+  let dir = path.dirname(target);
+  // A directory at the commit may be a file on disk now; git needs a directory to run in.
+  while (!isDirectory(dir)) {
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return dir;
+}
+
+/**
+ * Read a file as it is at the commit `rev`, from the git repository that holds its path (a
+ * submodule's own repository for a file in one). The file need not exist on disk. Reads the
+ * stored bytes with `git cat-file`, so no filters, `textconv`, or external drivers run. Throws a
+ * `HostFsError`: `BAD_REVISION` for an unsafe `rev`, `NOT_IN_REPO`, `REV_NOT_FOUND` when the
+ * commit is not in the repository (not fetched), `ENOENT` when the path is not in that commit,
+ * `EISDIR`, or `FILE_TOO_LARGE` past `maxBytes`.
+ */
+export async function hostGitShow(
+  rawPath: string,
+  rev: string,
+  cwd: string,
+  maxBytes = MAX_HOST_FILE_BYTES,
+): Promise<HostReadResult> {
+  const { resolvedPath, displayPath } = resolveHostPath(rawPath, cwd);
+  if (!isSafeRevision(rev)) throw new HostFsError("BAD_REVISION", `Not a revision: ${rev}`);
+  const dir = existingDir(resolvedPath);
+  let top: string;
+  try {
+    top = await gitText(dir, ["rev-parse", "--show-toplevel"]);
+  } catch (err) {
+    if (err instanceof HostFsError && err.code === "GIT_NOT_FOUND") throw err;
+    throw new HostFsError("NOT_IN_REPO", `${displayPath} is not in a git repository`);
+  }
+  // git names the top by its real path, so compare it with the real path of the file's directory.
+  const rel = path.relative(
+    realpathSync(top),
+    path.join(realpathSync(dir), path.relative(dir, resolvedPath)),
+  );
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
+    throw new HostFsError("NOT_IN_REPO", `${displayPath} is not in the repository at ${top}`);
+  }
+  let commit: string;
+  try {
+    commit = await gitText(top, ["rev-parse", "--verify", "--end-of-options", `${rev}^{commit}`]);
+  } catch {
+    throw new HostFsError(
+      "REV_NOT_FOUND",
+      `Revision ${rev} is not in the repository at ${tildePath(top, os.homedir())}; fetch it first`,
+    );
+  }
+  const object = `${commit}:${rel.split(path.sep).join("/")}`;
+  let type: string;
+  try {
+    type = await gitText(top, ["cat-file", "-t", object]);
+  } catch {
+    throw new HostFsError("ENOENT", `${displayPath} does not exist at ${commit.slice(0, 12)}`);
+  }
+  if (type !== "blob") throw new HostFsError("EISDIR", `${displayPath} is a directory`);
+  const size = Number(await gitText(top, ["cat-file", "-s", object]));
+  if (size > maxBytes) {
+    throw new HostFsError(
+      "FILE_TOO_LARGE",
+      `File exceeds ${Math.round(maxBytes / (1024 * 1024))} MB limit (${size} bytes)`,
+      size,
+    );
+  }
+  const [data, shortCommit, refs] = await Promise.all([
+    git(top, ["cat-file", "blob", object], size + 1),
+    gitText(top, ["rev-parse", "--short", commit]),
+    gitText(top, [
+      "for-each-ref",
+      `--points-at=${commit}`,
+      "--format=%(refname:short)",
+      "refs/heads",
+      "refs/remotes",
+    ]),
+  ]);
+  const revision: HostRevision = {
+    rev,
+    commit,
+    shortCommit,
+    branches: refs ? refs.split("\n").filter((ref) => !ref.endsWith("/HEAD")) : [],
+  };
+  return { resolvedPath, displayPath, size, mtimeMs: 0, revision, data };
+}
+
+/** Answer one `/ws/host` request; failures come back as the response's `error`. */
+export async function handleHostRpc(req: HostRpcRequest, cwd: string): Promise<HostRpcResponse> {
   try {
     switch (req.method) {
+      case "git.show": {
+        const { path: filePath, rev, maxBytes } = req.params;
+        if (typeof rev !== "string") throw new HostFsError("BAD_REQUEST", "git.show needs rev");
+        return {
+          id: req.id,
+          result: await hostGitShow(filePath, rev, cwd, maxBytes ?? MAX_HOST_FILE_BYTES),
+        };
+      }
       case "fs.stat":
         return { id: req.id, result: hostStat(req.params.path, cwd) };
       case "fs.read":
@@ -239,16 +411,13 @@ function isHostReadResult(value: unknown): value is HostReadResult {
 
 /**
  * Encode a `HostRpcResponse` for `/ws/host`:
- * - `fs.read` success -> binary frame `[4-byte uint32 BE headerLen][UTF-8 JSON header][raw bytes]`
+ * - `fs.read` or `git.show` success -> binary frame `[4-byte uint32 BE headerLen][UTF-8 JSON header][raw bytes]`
  * - all other responses -> JSON text frame
  */
 export function encodeHostRpcResponse(res: HostRpcResponse): string | Uint8Array {
   if (!res.error && isHostReadResult(res.result)) {
-    const { data, resolvedPath, displayPath, size, mtimeMs } = res.result;
-    const header: HostRpcBinaryHeader = {
-      id: res.id,
-      result: { resolvedPath, displayPath, size, mtimeMs },
-    };
+    const { data, ...meta } = res.result;
+    const header: HostRpcBinaryHeader = { id: res.id, result: meta };
     const headerBuf = Buffer.from(JSON.stringify(header), "utf8");
     const frame = Buffer.allocUnsafe(4 + headerBuf.byteLength + data.byteLength);
     frame.writeUInt32BE(headerBuf.byteLength, 0);

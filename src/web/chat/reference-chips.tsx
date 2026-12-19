@@ -20,10 +20,11 @@ export interface ReferenceChipsProps {
 
 /**
  * `server.ts:42-57`, or `server.ts:42` for one line; with columns `server.ts:42:5-20`, or
- * `server.ts:42:5-44:3` across lines.
+ * `server.ts:42:5-44:3` across lines. A file at a git revision shows it, as `server.ts@main:42`.
  */
 function linesLabel(ref: Extract<PromptReference, { kind: "lines" }>): string {
-  const name = ref.path.slice(ref.path.lastIndexOf("/") + 1);
+  const base = ref.path.slice(ref.path.lastIndexOf("/") + 1);
+  const name = ref.rev ? `${base}@${shortRev(ref.rev)}` : base;
   const { startLine, endLine, startColumn, endColumn } = ref;
   if (startColumn !== undefined && endColumn !== undefined) {
     return startLine === endLine
@@ -49,12 +50,18 @@ function chipLabel(ref: PromptReference): string {
   return `“${preview}”`;
 }
 
+/** A revision for a chip: a full SHA cut to 7 characters, other names as they are. */
+function shortRev(rev: string): string {
+  return /^[0-9a-f]{40}$/i.test(rev) ? rev.slice(0, 7) : rev;
+}
+
 function chipTitle(ref: PromptReference): string {
   if (ref.kind === "lines") {
     const { startLine, endLine, startColumn, endColumn } = ref;
+    const file = ref.rev ? `${ref.path}?rev=${ref.rev}` : ref.path;
     return startColumn !== undefined && endColumn !== undefined
-      ? `${ref.path}#L${startLine}C${startColumn}-L${endLine}C${endColumn}`
-      : `${ref.path}#L${startLine}-L${endLine}`;
+      ? `${file}#L${startLine}C${startColumn}-L${endLine}C${endColumn}`
+      : `${file}#L${startLine}-L${endLine}`;
   }
   if (ref.kind === "diagram") {
     return `diagram:${ref.diagramId}${ref.elementId === undefined ? "" : `#${ref.elementId}`}`;

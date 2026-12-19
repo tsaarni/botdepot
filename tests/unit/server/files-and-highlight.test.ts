@@ -1,6 +1,7 @@
 /** Unit tests for host-fs RPC, Shiki highlighting, unified diffs, and safe file viewing. */
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -16,6 +17,7 @@ import {
   decodeHostRpcResponse,
   encodeHostRpcResponse,
   handleHostRpc,
+  hostGitShow,
   hostRead,
   hostReaddir,
   hostStat,
@@ -52,49 +54,104 @@ describe("host-fs RPC", () => {
     assert.equal(fileUrl.displayPath, "hello.ts");
   });
 
-  it("handles fs.stat, fs.read, fs.readdir, ENOENT, and FILE_TOO_LARGE", () => {
-    const statRes = handleHostRpc(
+  it("handles fs.stat, fs.read, fs.readdir, ENOENT, and FILE_TOO_LARGE", async () => {
+    const statRes = await handleHostRpc(
       { id: 1, method: "fs.stat", params: { path: "hello.ts" } },
       tmpDir,
     );
     assert.equal(statRes.error, undefined);
     assert.equal((statRes.result as { isFile: boolean }).isFile, true);
 
-    const tooBig = handleHostRpc(
+    const tooBig = await handleHostRpc(
       { id: 2, method: "fs.read", params: { path: "hello.ts", maxBytes: 4 } },
       tmpDir,
     );
     assert.equal(tooBig.error?.code, "FILE_TOO_LARGE");
 
-    const missing = handleHostRpc(
+    const missing = await handleHostRpc(
       { id: 3, method: "fs.stat", params: { path: "nope.ts" } },
       tmpDir,
     );
     assert.equal(missing.error?.code, "ENOENT");
 
-    const dirRes = handleHostRpc({ id: 4, method: "fs.readdir", params: { path: "." } }, tmpDir);
+    const dirRes = await handleHostRpc(
+      { id: 4, method: "fs.readdir", params: { path: "." } },
+      tmpDir,
+    );
     assert.equal(dirRes.error, undefined);
     const entries = (dirRes.result as { entries: Array<{ name: string }> }).entries;
     assert.ok(entries.some((e) => e.name === "hello.ts"));
   });
 
-  it("handles fs.write: creates parent directories, replaces files, and rejects bad or large data", () => {
+  it("handles fs.write: creates parent directories, replaces files, and rejects bad or large data", async () => {
     const write = (data: unknown) =>
       handleHostRpc(
         { id: 9, method: "fs.write", params: { path: "out/a/b.svg", data } } as never,
         tmpDir,
       );
-    const ok = write(Buffer.from("<svg/>").toString("base64"));
+    const ok = await write(Buffer.from("<svg/>").toString("base64"));
     assert.equal((ok.result as { size: number }).size, 6);
     assert.equal(readFileSync(path.join(tmpDir, "out/a/b.svg"), "utf8"), "<svg/>");
-    write(Buffer.from("<svg></svg>").toString("base64"));
+    await write(Buffer.from("<svg></svg>").toString("base64"));
     assert.equal(readFileSync(path.join(tmpDir, "out/a/b.svg"), "utf8"), "<svg></svg>");
-    assert.equal(write(42).error?.code, "BAD_REQUEST");
-    assert.equal(write("A".repeat(MAX_HOST_FILE_BYTES * 2)).error?.code, "FILE_TOO_LARGE");
+    assert.equal((await write(42)).error?.code, "BAD_REQUEST");
+    assert.equal((await write("A".repeat(MAX_HOST_FILE_BYTES * 2))).error?.code, "FILE_TOO_LARGE");
   });
 
-  it("encodes fs.read responses as binary frames and non-read responses as JSON text", () => {
-    const readRes = handleHostRpc(
+  it("reads a file at a git commit, names its branch, and refuses unsafe or unknown revisions", async () => {
+    const repo = mkdtempSync(path.join(os.tmpdir(), "botdepot-git-"));
+    try {
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...args], {
+          encoding: "utf8",
+        }).trim();
+      git("init", "-q", "-b", "main");
+      writeFileSync(path.join(repo, "a.txt"), "first\n");
+      git("add", "a.txt");
+      git("commit", "-q", "-m", "one");
+      const first = git("rev-parse", "HEAD");
+      mkdirSync(path.join(repo, "d"));
+      writeFileSync(path.join(repo, "d", "b.txt"), "in d\n");
+      git("add", "d/b.txt");
+      git("commit", "-q", "-m", "d");
+      git("rm", "-q", "a.txt", "d/b.txt");
+      git("commit", "-q", "-m", "two");
+      // The directory `d` at that commit is a file on disk now.
+      writeFileSync(path.join(repo, "d"), "now a file\n");
+      const inDir = await hostGitShow("d/b.txt", "main~1", repo);
+      assert.equal(Buffer.from(inDir.data).toString("utf8"), "in d\n");
+
+      // The file exists only in history.
+      const res = await hostGitShow("a.txt", first, repo);
+      assert.equal(Buffer.from(res.data).toString("utf8"), "first\n");
+      assert.equal(res.revision?.commit, first);
+      assert.deepEqual(res.revision?.branches, []);
+      assert.deepEqual((await hostGitShow("a.txt", "main~1", repo)).revision?.rev, "main~1");
+      await assert.rejects(hostGitShow("a.txt", "main", repo), { code: "ENOENT" });
+
+      const code = async (rev: string) =>
+        (await handleHostRpc({ id: 1, method: "git.show", params: { path: "a.txt", rev } }, repo))
+          .error?.code;
+      assert.equal(await code("--output=/tmp/x"), "BAD_REVISION");
+      assert.equal(await code("main..HEAD"), "BAD_REVISION");
+      assert.equal(await code("main:a.txt"), "BAD_REVISION");
+      assert.equal(await code("no-such-branch"), "REV_NOT_FOUND");
+      assert.equal(
+        (
+          await handleHostRpc(
+            { id: 2, method: "git.show", params: { path: "x", rev: "HEAD" } },
+            tmpDir,
+          )
+        ).error?.code,
+        "NOT_IN_REPO",
+      );
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("encodes fs.read responses as binary frames and non-read responses as JSON text", async () => {
+    const readRes = await handleHostRpc(
       { id: 7, method: "fs.read", params: { path: "bin.dat" } },
       tmpDir,
     );
@@ -109,7 +166,7 @@ describe("host-fs RPC", () => {
     assert.equal(result.size, 6);
     assert.deepEqual([...result.data], [0, 1, 2, 3, 0, 255]);
 
-    const statRes = handleHostRpc(
+    const statRes = await handleHostRpc(
       { id: 8, method: "fs.stat", params: { path: "hello.ts" } },
       tmpDir,
     );
@@ -124,6 +181,7 @@ describe("host-fs RPC", () => {
     const provider: SessionFileProvider = {
       stat: async (p) => hostStat(p, tmpDir),
       read: async (p, maxBytes) => hostRead(p, tmpDir, maxBytes),
+      readAt: async (p, rev, maxBytes) => hostGitShow(p, rev, tmpDir, maxBytes),
       readdir: async (p) => hostReaddir(p, tmpDir),
       write: async (p, data) => hostWrite(p, tmpDir, data),
     };

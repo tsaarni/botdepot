@@ -377,6 +377,7 @@ export function App() {
           ? { startColumn: ref.startColumn, endColumn: ref.endColumn }
           : {}),
         ...(ref.fromSessionId ? { sessionId: ref.fromSessionId } : {}),
+        ...(ref.rev ? { rev: ref.rev } : {}),
       });
     },
     [openFile],

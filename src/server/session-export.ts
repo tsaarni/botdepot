@@ -210,13 +210,16 @@ async function renderExcerpt(
   const end = rangeMatch ? Number(rangeMatch[2] ?? rangeMatch[1]) : undefined;
   const lineLabel =
     start !== undefined ? (end && end !== start ? `L${start}-${end}` : `L${start}`) : "";
+  const at = attrs.rev ? ` at ${attrs.rev}` : "";
   const heading = attrs.caption
-    ? `**${attrs.caption}** (\`${filePath}${lineLabel ? `#${lineLabel}` : ""}\`)`
-    : `\`${filePath}${lineLabel ? `#${lineLabel}` : ""}\``;
+    ? `**${attrs.caption}** (\`${filePath}${at}${lineLabel ? `#${lineLabel}` : ""}\`)`
+    : `\`${filePath}${at}${lineLabel ? `#${lineLabel}` : ""}\``;
 
   if (!provider) return heading;
   try {
-    const res = await provider.read(filePath, MAX_EXCERPT_BYTES);
+    const res = attrs.rev
+      ? await provider.readAt(filePath, attrs.rev, MAX_EXCERPT_BYTES)
+      : await provider.read(filePath, MAX_EXCERPT_BYTES);
     const allLines = Buffer.from(res.data).toString("utf8").split("\n");
     const slice =
       start !== undefined

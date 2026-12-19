@@ -72,7 +72,8 @@ function isPromptReference(value: unknown): value is PromptReference {
       typeof value.path === "string" &&
       typeof value.startLine === "number" &&
       typeof value.endLine === "number" &&
-      typeof value.text === "string"
+      typeof value.text === "string" &&
+      (value.rev === undefined || typeof value.rev === "string")
     );
   }
   return (

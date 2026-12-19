@@ -14,6 +14,7 @@ import {
 import type { FileViewResponse } from "../../protocol/rest-api.ts";
 import type { PromptReference } from "../../protocol/ws-ui.ts";
 import { FileView, formatBytes } from "../components/file-view.tsx";
+import { RevisionBadge } from "../components/revision-badge.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { ErrorBox } from "../controls/error-box.tsx";
@@ -110,7 +111,8 @@ export const FileDrawer = memo(function FileDrawer({
   const [view, setView] = useState<FileViewResponse | null>(null);
   // The file `view` shows; until a newly opened file loads, the old one stays without marks.
   const [viewFile, setViewFile] = useState<string | null>(null);
-  const file = target.artifactId ?? target.path;
+  // A revision is part of the file: the same path at another commit is another file.
+  const file = target.artifactId ?? (target.rev ? `${target.path}?rev=${target.rev}` : target.path);
   const viewIsCurrent = viewFile === file;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -146,7 +148,12 @@ export const FileDrawer = memo(function FileDrawer({
     setError(null);
     const load = target.artifactId
       ? fetchArtifactView(sessionId, target.artifactId, ctrl.signal)
-      : fetchSessionFile(sessionId, target.path, undefined, ctrl.signal);
+      : fetchSessionFile(
+          sessionId,
+          target.path,
+          target.rev ? { rev: target.rev } : undefined,
+          ctrl.signal,
+        );
     load
       .then((res) => {
         if (!ctrl.signal.aborted) {
@@ -163,7 +170,7 @@ export const FileDrawer = memo(function FileDrawer({
         }
       });
     return () => ctrl.abort();
-  }, [sessionId, file, target.path, target.artifactId, reloadTick]);
+  }, [sessionId, file, target.path, target.artifactId, target.rev, reloadTick]);
 
   const sourceLines =
     view?.kind === "code" ||
@@ -177,7 +184,7 @@ export const FileDrawer = memo(function FileDrawer({
   const hovered = useSyncExternalStore(hoveredCodeLink.subscribe, hoveredCodeLink.get);
   const walkthrough = useSyncExternalStore(activeWalkthrough.subscribe, activeWalkthrough.get);
   const stepPlace = walkthrough?.stops[walkthrough.stop];
-  const stepFocus = stepPlace?.target.path === target.path;
+  const stepFocus = stepPlace?.target.path === target.path && stepPlace.target.rev === target.rev;
   // Until a newly opened file loads, the old one shows no place.
   const shownRange = useMemo(
     () => (viewIsCurrent ? targetRange(target) : null),
@@ -187,14 +194,18 @@ export const FileDrawer = memo(function FileDrawer({
   const showsStep = Boolean(
     stepFocus && stepPlace && shownRange && sameCodeRange(stepPlace.range, shownRange),
   );
-  const hoverRange = hovered && hovered.path === target.path ? hovered : null;
+  const hoverRange =
+    hovered && hovered.path === target.path && hovered.rev === target.rev ? hovered : null;
   // Marks are walkthrough stops, so during a walkthrough a mark goes to its stop.
   const openMark = useCallback(
     (mark: FileMark) =>
       walkthrough && stepFocus
         ? walkthrough.go(
             walkthrough.stops.findIndex(
-              (stop) => stop.target.path === target.path && sameCodeRange(stop.range, mark),
+              (stop) =>
+                stop.target.path === target.path &&
+                stop.target.rev === target.rev &&
+                sameCodeRange(stop.range, mark),
             ),
           )
         : onOpenFile({
@@ -209,12 +220,12 @@ export const FileDrawer = memo(function FileDrawer({
 
   const quoteSelection = useCallback(() => {
     if (!onQuote || !view || !sourceLines || !selection) return;
-    const ref = lineQuote(view.path, sourceLines, selection, target.sessionId);
+    const ref = lineQuote(view.path, sourceLines, selection, target.sessionId, target.rev);
     if (!ref) return;
     onQuote(ref);
     window.getSelection()?.removeAllRanges();
     setSelection(null);
-  }, [onQuote, view, sourceLines, selection, target.sessionId]);
+  }, [onQuote, view, sourceLines, selection, target.sessionId, target.rev]);
 
   // On release, text selected in the source view becomes the lines or exact characters Quote
   // sends, kept as a tint in place of the browser's selection. A plain click clears it.
@@ -327,9 +338,9 @@ export const FileDrawer = memo(function FileDrawer({
 
   const viewPath = view?.path;
 
-  // Reload the open file each time the agent may have changed it.
+  // Reload the open file each time the agent may have changed it; a commit never changes.
   useEffect(() => {
-    if (!viewPath || target.artifactId) return;
+    if (!viewPath || target.artifactId || target.rev) return;
     let seen = fileChanges.version(sessionId, viewPath);
     return fileChanges.subscribe(() => {
       const now = fileChanges.version(sessionId, viewPath);
@@ -337,17 +348,17 @@ export const FileDrawer = memo(function FileDrawer({
       seen = now;
       setReloadTick((n) => n + 1);
     });
-  }, [sessionId, viewPath, target.artifactId]);
+  }, [sessionId, viewPath, target.artifactId, target.rev]);
   const openFromView = useCallback(
     (next: FileTarget, options?: OpenFileOptions) =>
       onOpenFile(
         {
-          ...(viewPath ? resolveLinkFromFile(next, viewPath) : next),
+          ...(viewPath ? resolveLinkFromFile(next, viewPath, target.rev) : next),
           ...(target.sessionId && !next.sessionId ? { sessionId: target.sessionId } : {}),
         },
         options,
       ),
-    [onOpenFile, viewPath, target.sessionId],
+    [onOpenFile, viewPath, target.sessionId, target.rev],
   );
   // Links in a Markdown preview open in this drawer instead of navigating the browser to the path.
   const viewerContext = useMemo<FileViewerContextValue>(
@@ -421,6 +432,7 @@ export const FileDrawer = memo(function FileDrawer({
           <span title={view?.path ?? target.path} {...stylex.props(looks.truncate, styles.title)}>
             {displayPath}
           </span>
+          {viewIsCurrent && view?.revision && <RevisionBadge revision={view.revision} />}
           {lineRange && <span {...stylex.props(styles.badge)}>{lineRange}</span>}
           {view?.kind === "code" && view.language !== "text" && (
             <span {...stylex.props(styles.badge)}>{view.language}</span>

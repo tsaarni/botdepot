@@ -9,13 +9,15 @@ const MAX_QUOTE_CHARS = 4000;
  * A reference to `range` of the file at `path`, holding its text as shown: whole lines, or from
  * `startColumn` on the first line to `endColumn` on the last when both are set. Text past 4000
  * characters is cut and marked `… (truncated)`. A range running past the shown lines is clamped
- * to them, dropping the columns of the clamped end. Returns `null` when no shown line falls in it.
+ * to them, dropping the columns of the clamped end. With `rev`, the file is shown at that git
+ * revision. Returns `null` when no shown line falls in it.
  */
 export function lineQuote(
   path: string,
   lines: readonly HighlightedLine[],
   range: CodeRange,
   fromSessionId?: string,
+  rev?: string,
 ): Extract<PromptReference, { kind: "lines" }> | null {
   const picked = lines.filter(
     (line) => line.lineNumber >= range.startLine && line.lineNumber <= range.endLine,
@@ -44,6 +46,7 @@ export function lineQuote(
     ...(columns ? { startColumn: range.startColumn, endColumn: range.endColumn } : {}),
     text,
     ...(fromSessionId ? { fromSessionId } : {}),
+    ...(rev ? { rev } : {}),
   };
 }
 

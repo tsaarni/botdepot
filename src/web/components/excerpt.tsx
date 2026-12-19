@@ -1,4 +1,7 @@
-/** Inline `<Excerpt path="..." lines="10-30" highlight="15-18" />` card backed by the host file API. */
+/**
+ * Inline `<Excerpt path="..." lines="10-30" highlight="15-18" rev="main" />` card backed by the
+ * host file API; `rev` shows the lines as they are at that git revision.
+ */
 
 import * as stylex from "@stylexjs/stylex";
 import { memo, useEffect, useMemo, useState } from "react";
@@ -9,6 +12,7 @@ import { fontSize, fontWeight, sizes, space, theme } from "../style/theme.stylex
 import { useCopy } from "../use-copy.ts";
 import { useWrap } from "../wrap-preference.ts";
 import { CodeCardPath, codeCard } from "./code-card.tsx";
+import { RevisionBadge } from "./revision-badge.tsx";
 import { SourceView } from "./source-view.tsx";
 
 export interface ExcerptProps {
@@ -16,9 +20,17 @@ export interface ExcerptProps {
   lines?: string | number;
   highlight?: string | number;
   caption?: string;
+  /** Show the file as it is at this git revision instead of on disk. */
+  rev?: string;
 }
 
-export const Excerpt = memo(function Excerpt({ path, lines, highlight, caption }: ExcerptProps) {
+export const Excerpt = memo(function Excerpt({
+  path,
+  lines,
+  highlight,
+  caption,
+  rev,
+}: ExcerptProps) {
   const viewer = useFileViewer();
   const { startLine, endLine } = parseLineRange(lines);
   const hi = parseLineRange(highlight);
@@ -39,7 +51,7 @@ export const Excerpt = memo(function Excerpt({ path, lines, highlight, caption }
     if (!sessionId) return;
     const ctrl = new AbortController();
     setError(null);
-    fetchSessionFile(sessionId, path, { startLine, endLine }, ctrl.signal)
+    fetchSessionFile(sessionId, path, { startLine, endLine, ...(rev ? { rev } : {}) }, ctrl.signal)
       .then((res) => {
         if (!ctrl.signal.aborted) setView(res);
       })
@@ -49,7 +61,7 @@ export const Excerpt = memo(function Excerpt({ path, lines, highlight, caption }
         }
       });
     return () => ctrl.abort();
-  }, [sessionId, path, startLine, endLine]);
+  }, [sessionId, path, startLine, endLine, rev]);
 
   const displayPath = view?.displayPath ?? path;
   const lineBadge =
@@ -65,6 +77,7 @@ export const Excerpt = memo(function Excerpt({ path, lines, highlight, caption }
           path,
           startLine: hi.startLine ?? startLine,
           endLine: hi.endLine ?? endLine,
+          ...(rev ? { rev } : {}),
         })
     : undefined;
 
@@ -78,6 +91,7 @@ export const Excerpt = memo(function Excerpt({ path, lines, highlight, caption }
       <div {...stylex.props(codeCard.header)}>
         <CodeCardPath path={displayPath} title={`Open full file: ${displayPath}`} onOpen={openFull}>
           {lineBadge && <span {...stylex.props(styles.rangeBadge)}>{lineBadge}</span>}
+          {view?.revision && <RevisionBadge revision={view.revision} />}
         </CodeCardPath>
 
         <div {...stylex.props(codeCard.actions)}>

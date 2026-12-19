@@ -80,7 +80,8 @@ export function formatLinesReference(ref: Extract<PromptReference, { kind: "line
       : `line ${startLine} column ${startColumn} to line ${endLine} column ${endColumn}`;
   const longestRun = Math.max(0, ...(ref.text.match(/`+/g) ?? []).map((run) => run.length));
   const fence = "`".repeat(Math.max(3, longestRun + 1));
-  return `[Quoted ${range} of ${ref.path}]\n${fence}\n${ref.text}\n${fence}`;
+  const at = ref.rev ? ` at git revision ${ref.rev}` : "";
+  return `[Quoted ${range} of ${ref.path}${at}]\n${fence}\n${ref.text}\n${fence}`;
 }
 
 function formatReference(

@@ -6,6 +6,7 @@ import {
   type MarkKind,
   parseFileLinkHref,
   parseMarkKind,
+  sameFile,
   targetRange,
 } from "./file-links.ts";
 
@@ -46,7 +47,7 @@ export function walkthroughStops(
     }),
   );
   const marks = stops.map((stop) => ({
-    path: stop.target.path,
+    target: stop.target,
     mark: {
       number: start + stop.item,
       ...stop.range,
@@ -57,7 +58,7 @@ export function walkthroughStops(
     ...stop,
     target: {
       ...stop.target,
-      marks: marks.filter((m) => m.path === stop.target.path).map((m) => m.mark),
+      marks: marks.filter((m) => sameFile(m.target, stop.target)).map((m) => m.mark),
     },
   }));
 }

@@ -363,7 +363,7 @@ export class Server {
         sendFile(res, fileHeaders({ contentType: mimeType, cache: IMMUTABLE_CACHE }), data);
       },
     },
-    // GET /api/sessions/:sessionId/file/raw?path=...
+    // GET /api/sessions/:sessionId/file/raw?path=...&rev=...
     {
       method: "GET",
       pattern: /^\/api\/sessions\/([^/]+)\/file\/raw$/,
@@ -372,7 +372,8 @@ export class Server {
         const file = this.sessionFileOr4xx(res, sessionId, url);
         if (!file) return;
         try {
-          const raw = await loadSessionRawFile(file.provider, file.path);
+          const rev = url.searchParams.get("rev") || undefined;
+          const raw = await loadSessionRawFile(file.provider, file.path, rev);
           const headers = fileHeaders({
             contentType: raw.mimeType,
             cache: "no-store",
@@ -385,7 +386,7 @@ export class Server {
         }
       },
     },
-    // GET /api/sessions/:sessionId/file?path=...&start=...&end=...
+    // GET /api/sessions/:sessionId/file?path=...&start=...&end=...&rev=...
     {
       method: "GET",
       pattern: /^\/api\/sessions\/([^/]+)\/file$/,
@@ -396,10 +397,12 @@ export class Server {
         const startLine = parsePositiveInt(url.searchParams.get("start"));
         const endLine = parsePositiveInt(url.searchParams.get("end"));
         try {
+          const rev = url.searchParams.get("rev") || undefined;
           const view = await loadSessionFileView(sessionId, file.provider, {
             path: file.path,
             startLine,
             endLine,
+            ...(rev ? { rev } : {}),
           });
           sendJson(res, 200, view);
         } catch (err) {
@@ -1468,15 +1471,17 @@ function parsePositiveInt(raw: string | null): number | undefined {
 function sendFsError(res: ServerResponse, err: unknown): void {
   if (err instanceof HostFsError) {
     const status =
-      err.code === "ENOENT"
+      err.code === "ENOENT" || err.code === "REV_NOT_FOUND" || err.code === "NOT_IN_REPO"
         ? 404
-        : err.code === "EACCES" || err.code === "EPERM"
-          ? 403
-          : err.code === "FILE_TOO_LARGE"
-            ? 413
-            : err.code === "HOST_DISCONNECTED" || err.code === "HOST_TIMEOUT"
-              ? 503
-              : 500;
+        : err.code === "BAD_REVISION"
+          ? 400
+          : err.code === "EACCES" || err.code === "EPERM"
+            ? 403
+            : err.code === "FILE_TOO_LARGE"
+              ? 413
+              : err.code === "HOST_DISCONNECTED" || err.code === "HOST_TIMEOUT"
+                ? 503
+                : 500;
     sendJson(res, status, {
       error: err.message,
       code: err.code,

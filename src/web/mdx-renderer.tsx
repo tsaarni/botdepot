@@ -458,7 +458,9 @@ function ProseLink({ href, children, ...rest }: ComponentProps<"a">) {
   if (fileTarget && viewer) {
     const current = walkthroughHref !== undefined && walkthroughHref === href;
     const range = targetRange(fileTarget);
-    const place = range ? { path: fileTarget.path, ...range } : null;
+    const place = range
+      ? { path: fileTarget.path, ...range, ...(fileTarget.rev ? { rev: fileTarget.rev } : {}) }
+      : null;
     return (
       <a
         {...rest}
@@ -473,8 +475,14 @@ function ProseLink({ href, children, ...rest }: ComponentProps<"a">) {
           viewer.openFile(fileTarget);
         }}
         aria-current={current ? "location" : undefined}
+        title={fileTarget.rev ? `At git revision ${fileTarget.rev}` : undefined}
         {...stylex.props(styles.a, current && styles.aCurrent)}
       >
+        {fileTarget.rev && (
+          <span {...stylex.props(styles.linkIcon)}>
+            <AppIcon name="commit" size={12} />
+          </span>
+        )}
         {children}
       </a>
     );
@@ -1080,6 +1088,12 @@ const styles = stylex.create({
   aCurrent: {
     textDecoration: "underline 2px",
     textUnderlineOffset: "3px",
+  },
+  // Marks a link to a file at a git revision, so it reads apart from the file on disk.
+  linkIcon: {
+    display: "inline-flex",
+    verticalAlign: "-0.1em",
+    marginInlineEnd: space.xxs,
   },
   image: {
     maxWidth: "100%",

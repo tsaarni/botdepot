@@ -5,6 +5,8 @@ import type { CodeRange } from "./file-links.ts";
 export interface CodeLinkPlace extends CodeRange {
   /** The link's path as written in the reply. */
   path: string;
+  /** The git revision the link shows the file at; unset for the file on disk. */
+  rev?: string;
 }
 
 type Listener = () => void;

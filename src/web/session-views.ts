@@ -64,6 +64,7 @@ function parseFileTarget(raw: unknown): FileTarget | undefined {
   const line = (v: unknown) => (typeof v === "number" ? v : undefined);
   const sessionId = typeof raw.sessionId === "string" ? raw.sessionId : undefined;
   const artifactId = typeof raw.artifactId === "string" ? raw.artifactId : undefined;
+  const rev = typeof raw.rev === "string" ? raw.rev : undefined;
   const marks = Array.isArray(raw.marks)
     ? raw.marks.filter(isFileMark).map((m) => {
         const kind = parseMarkKind(m.kind);
@@ -84,6 +85,7 @@ function parseFileTarget(raw: unknown): FileTarget | undefined {
     ...(marks.length > 0 ? { marks } : {}),
     ...(sessionId ? { sessionId } : {}),
     ...(artifactId ? { artifactId } : {}),
+    ...(rev ? { rev } : {}),
   };
 }
 

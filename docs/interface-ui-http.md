@@ -36,8 +36,8 @@ Under `/api/sessions/<id>/`. File paths resolve on the session's host, through `
 |---|---|---|
 | `POST attachments` | JSON | Store a prompt attachment; the body is the file, `Content-Type` one the agent accepts. Answers its id. |
 | `GET attachments/<file>` | raw | An attachment's bytes. |
-| `GET file?path=&start=&end=` | JSON | A workspace file for the file viewer: highlighted code, Markdown, patch, HTML, media, directory listing, or binary info. |
-| `GET file/raw?path=` | raw | A workspace file's bytes, for images, media, PDF and HTML previews. |
+| `GET file?path=&start=&end=&rev=` | JSON | A workspace file for the file viewer: highlighted code, Markdown, patch, HTML, media, directory listing, or binary info. With `rev`, the file as it is at that git commit, with `revision` set (`400` for an unsafe revision, `404` when it is not fetched). |
+| `GET file/raw?path=&rev=` | raw | A workspace file's bytes, for images, media, PDF and HTML previews; at commit `rev` when given. |
 | `POST diff` | JSON | Highlight a tool call's diff: `path`, `oldText`, `newText`. |
 | `GET artifacts/<id>/data?rev=` | raw | A file artifact's stored copy. HTML opens sandboxed without same-origin, so its page cannot call BotDepot. |
 | `GET artifacts/<id>/view?start=&end=` | JSON | A file artifact for the file viewer. |

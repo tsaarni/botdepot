@@ -1,10 +1,14 @@
 /** `/api/*` HTTP REST payloads shared by the server, browser UI, CLI, and MCP handlers. */
-import type { HostDirEntry } from "./ws-host.ts";
+import type { HostDirEntry, HostRevision } from "./ws-host.ts";
 import type { CompiledBlock, UiSettings } from "./ws-ui.ts";
 
-/** The URL serving a workspace file's bytes, as an image or media source. */
-export function sessionFileUrl(sessionId: string, filePath: string): string {
-  return `/api/sessions/${encodeURIComponent(sessionId)}/file/raw?path=${encodeURIComponent(filePath)}`;
+/**
+ * The URL serving a workspace file's bytes, as an image or media source; with `rev`, the bytes
+ * as they are at that git commit.
+ */
+export function sessionFileUrl(sessionId: string, filePath: string, rev?: string): string {
+  const base = `/api/sessions/${encodeURIComponent(sessionId)}/file/raw?path=${encodeURIComponent(filePath)}`;
+  return rev ? `${base}&rev=${encodeURIComponent(rev)}` : base;
 }
 
 export interface HighlightToken {
@@ -43,7 +47,8 @@ export interface HighlightedDiffResponse {
   isNewFile: boolean;
 }
 
-export type FileViewResponse =
+/** A file view; `revision` is set when it shows the file at a git commit instead of on disk. */
+export type FileViewResponse = { revision?: HostRevision } & (
   | {
       kind: "code";
       path: string;
@@ -101,7 +106,8 @@ export type FileViewResponse =
       mimeType: string;
       size: number;
       rawUrl: string;
-    };
+    }
+);
 
 interface ToolParamDescriptor {
   name: string;

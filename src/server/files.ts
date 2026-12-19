@@ -75,13 +75,20 @@ interface FileViewQuery {
   path: string;
   startLine?: number;
   endLine?: number;
+  /** Show the file as it is at this git commit instead of on disk. */
+  rev?: string;
 }
 
+/**
+ * The view of a session file on its host, or, with `query.rev`, of the file at that git commit
+ * (with `revision` set). Throws the provider's `HostFsError` when it cannot be read.
+ */
 export async function loadSessionFileView(
   sessionId: string,
   provider: SessionFileProvider,
   query: FileViewQuery,
 ): Promise<FileViewResponse> {
+  if (query.rev) return loadRevisionFileView(sessionId, provider, { ...query, rev: query.rev });
   const st = await provider.stat(query.path);
 
   if (st.isDirectory) {
@@ -125,6 +132,36 @@ export async function loadSessionFileView(
     rawUrl,
     query,
   );
+}
+
+/** The view of a file as it is at the commit `query.rev`. */
+async function loadRevisionFileView(
+  sessionId: string,
+  provider: SessionFileProvider,
+  query: FileViewQuery & { rev: string },
+): Promise<FileViewResponse> {
+  const res = await provider.readAt(query.path, query.rev, MAX_HOST_FILE_BYTES);
+  const revision = res.revision;
+  const ext = path.extname(res.resolvedPath).toLowerCase();
+  // Pin the raw bytes to the commit resolved here, since a branch may move before they load.
+  const rawUrl = sessionFileUrl(sessionId, res.resolvedPath, revision?.commit ?? query.rev);
+  const file = { path: res.resolvedPath, displayPath: res.displayPath, size: res.size, rawUrl };
+  const at = revision ? { revision } : {};
+  if (IMAGE_MIME[ext]) return { kind: "image", mimeType: IMAGE_MIME[ext], ...file, ...at };
+  if (ext === ".pdf") return { kind: "pdf", mimeType: "application/pdf", ...file, ...at };
+  if (MEDIA_MIME[ext]) return { kind: "media", mimeType: MEDIA_MIME[ext], ...file, ...at };
+  const buf = toBuffer(res.data);
+  if (buf.length > MAX_TEXT_READ_BYTES || isProbablyBinary(buf)) {
+    return { kind: "binary", mimeType: detectMimeType(res.resolvedPath), ...file, ...at };
+  }
+  const view = await textFileView(
+    res.resolvedPath,
+    res.displayPath,
+    buf.toString("utf8"),
+    rawUrl,
+    query,
+  );
+  return { ...view, ...at };
 }
 
 /**
@@ -240,11 +277,15 @@ interface RawFilePayload {
   data: Buffer;
 }
 
+/** A session file's bytes for the raw route; with `rev`, as they are at that git commit. */
 export async function loadSessionRawFile(
   provider: SessionFileProvider,
   rawPath: string,
+  rev?: string,
 ): Promise<RawFilePayload> {
-  const readRes = await provider.read(rawPath, MAX_HOST_FILE_BYTES);
+  const readRes = rev
+    ? await provider.readAt(rawPath, rev, MAX_HOST_FILE_BYTES)
+    : await provider.read(rawPath, MAX_HOST_FILE_BYTES);
   const mimeType = detectMimeType(readRes.resolvedPath);
   const inlineAllowed = SAFE_INLINE_MIMES.has(mimeType);
   return {
