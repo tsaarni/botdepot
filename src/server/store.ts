@@ -227,6 +227,12 @@ export function readArtifactData(sessionId: string, id: string): Buffer | null {
   return existsSync(file) ? readFileSync(file) : null;
 }
 
+/** Remove the artifact `id`: its entry and any stored copy. */
+export function removeArtifact(sessionId: string, id: string): void {
+  rmSync(path.join(artifactsDir(sessionId), `${safeSegment(id)}.json`), { force: true });
+  removeArtifactData(sessionId, id);
+}
+
 /** Remove a stored copy, when an id that was a file becomes a source kind. */
 export function removeArtifactData(sessionId: string, id: string): void {
   rmSync(artifactDataPath(sessionId, id), { force: true });

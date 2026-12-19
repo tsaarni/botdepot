@@ -36,6 +36,7 @@ export const UI_SPOTS = {
   },
   "sessions-drawer": { label: "Sessions drawer", fallback: "sessions-toggle" },
   timeline: { label: "Conversation timeline" },
+  "earlier-conversations": { label: "Conversation switcher", fallback: "timeline" },
   "turn-rail": { label: "Turn rail" },
   dock: { label: "Dock", keepsDock: true },
   composer: { label: "Composer", fallback: "dock", keepsDock: true },

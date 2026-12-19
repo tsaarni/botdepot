@@ -79,6 +79,11 @@ export class SessionArtifacts {
     for (const entry of entries) this.byId.set(entry.id, entry);
   }
 
+  /** Drop artifacts whose files were deleted, without broadcasting. */
+  forget(ids: Iterable<string>): void {
+    for (const id of ids) this.byId.delete(id);
+  }
+
   get(id: string): ArtifactEntry | undefined {
     return this.byId.get(id);
   }

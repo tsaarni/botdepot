@@ -208,7 +208,7 @@ Because `session.jsonl` is append-only, later records update or supersede earlie
 
 `/clear` archives the current conversation once the agent's new ACP session is open, before anything of the new conversation is logged:
 
-1. Write `conversations/<id>.json`, the summary: `id`, `title` (the agent's latest title for the conversation, if it gave one), `firstPrompt` (first 200 characters), `startedAt`, `endedAt`, `prompts`, `cost`, `acpSessionId` (the ACP session the conversation last ran in), `canRestore` (the agent could reopen ACP sessions), and the `attachmentIds` and `artifactIds` it uses.
+1. Write `conversations/<id>.json`, the summary: `id`, `title` (the agent's latest title for the conversation, if it gave one), `firstPrompt` (the first prompt that is not a slash command, else the first, cut to 200 characters), `startedAt`, `endedAt`, `prompts`, `cost`, `acpSessionId` (the ACP session the conversation last ran in), `canRestore` (the agent could reopen ACP sessions), and the `attachmentIds` and `artifactIds` it uses.
 2. Write `session.jsonl.next` with the session's state as fresh records: `session` (with `copiedFrom` and the original `ts`), `agent`, `session_info`, `config`, `guest_invite` per linked guest, `prompt_history`, `acp_session`.
 3. Rename `session.jsonl` to `conversations/<id>.jsonl`.
 4. Rename `session.jsonl.next` to `session.jsonl`.
@@ -216,6 +216,10 @@ Because `session.jsonl` is append-only, later records update or supersede earlie
 A conversation holding only notices is not archived; step 3 is skipped and step 4 replaces its log. On load, a `session.jsonl.next` replaces a missing `session.jsonl` and is deleted beside an existing one, and a summary without its `.jsonl` is deleted. An archive replays like any log; its session metadata records are stale and ignored.
 
 Logs written before archiving hold `clear` records instead and are never rewritten. They replay as before; their next `/clear` archives the whole log as one earlier conversation.
+
+**Resume** reopens the archive's ACP session first and changes nothing if that fails. Then it archives the current conversation as above, except that the new log holds the replayed archive's conversation right after the `session` header: its timeline items, `rewind_point`s, `usage`, and `conversation_title`. Items a `rewind` or legacy `clear` had dropped are left out. The session's own records follow, so its `prompt_history` wins over the prompts in those items. Last, the archive's two files are deleted.
+
+**Delete** removes an archive's summary, then its log. Its attachments and artifacts go with it unless a remaining archive lists them or the current conversation uses them: its prompts' attachments and references, its replies' `artifact:` links and `<Diagram>`s, and artifacts updated since its first item.
 
 ## Examples
 

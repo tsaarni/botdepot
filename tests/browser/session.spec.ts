@@ -194,7 +194,7 @@ test("a queued prompt or a Ctrl+Enter draft steers the running turn", async ({ p
   }
 });
 
-test("slash commands complete from a popup, /clear starts a new conversation, and Edit replaces a prompt", async ({
+test("slash commands complete from a popup, /clear starts a new conversation, Edit replaces a prompt, and an earlier conversation resumes", async ({
   page,
 }) => {
   const { url, child } = await attach();
@@ -264,6 +264,34 @@ test("slash commands complete from a popup, /clear starts a new conversation, an
     await expect(timeline.getByText("to edit")).toHaveCount(0);
     await expect(prompt).toHaveValue("unsent draft");
     await expect(page.locator(".composer-editing")).toBeHidden();
+
+    // The switcher lists the current conversation and the one /clear set aside: read it, then
+    // resume it.
+    const line = page.locator('[data-ui-spot="earlier-conversations"]');
+    const switcher = page.getByRole("dialog", { name: "Conversations" });
+    await line.getByRole("button", { name: "2 conversations" }).click();
+    await expect(switcher.getByRole("button", { name: /Current/ })).toContainText("after clear");
+    await switcher.getByRole("button", { name: /^hello before clear/ }).click();
+    await expect(
+      page.locator(".earlier-conversation .user-message", { hasText: "hello before clear" }),
+    ).toBeVisible();
+    await expect(timeline.getByText("You said: edited")).toHaveCount(0);
+    // While reading, a card in the composer's place offers Resume.
+    await page.locator(".reading-card").getByRole("button", { name: "Resume" }).click();
+    await expect(timeline.getByText("Resumed an earlier conversation.")).toBeVisible();
+    // The composer comes back with the draft it held.
+    await expect(prompt).toHaveValue("unsent draft");
+    await prompt.fill("");
+    await prompt.fill("back again");
+    await prompt.press("Enter");
+    await expect(timeline.getByText("You said: back again")).toBeVisible();
+    await expect(timeline.getByText(/Turn [2-9] of this conversation/).last()).toBeVisible();
+
+    // Delete all but current, once confirmed, removes the conversation the resume set aside.
+    await line.getByRole("button", { name: "2 conversations" }).click();
+    await switcher.getByRole("button", { name: "Delete all but current…" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+    await expect(line).toBeHidden();
   } finally {
     if (!child.killed) child.kill("SIGTERM");
   }

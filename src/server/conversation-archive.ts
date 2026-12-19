@@ -18,18 +18,32 @@ import path from "node:path";
 import type {
   AgentFeatures,
   ArtifactEntry,
+  EarlierConversation,
   EarlierConversations,
   TimelineItem,
   UsageInfo,
 } from "../protocol/ws-ui.ts";
-import { attachmentPath, type SessionLogRecord, sessionDir, sessionLogPath } from "./store.ts";
+import {
+  type ArchivedSession,
+  attachmentMimeType,
+  attachmentPath,
+  removeArtifact,
+  replaySessionLog,
+  type SessionLogRecord,
+  sessionDir,
+  sessionLogPath,
+  timelineLogRecord,
+} from "./store.ts";
 
 /** What the list of earlier conversations shows of one, kept in `conversations/<id>.json`. */
 export interface ConversationSummary {
   id: string;
   /** The title the agent last gave the conversation; missing when it gave none. */
   title?: string;
-  /** The first prompt, cut to `FIRST_PROMPT_LIMIT` characters; missing when there was none. */
+  /**
+   * The first prompt that is not a slash command (else the first), cut to `FIRST_PROMPT_LIMIT`
+   * characters; missing when there was none.
+   */
   firstPrompt?: string;
   startedAt: number;
   endedAt: number;
@@ -56,6 +70,11 @@ export interface SessionState {
   guests: Iterable<string>;
   promptHistory: string[];
   acpSessionId?: string;
+  /**
+   * The records of the conversation the log starts with, for Resume. They follow the header, so
+   * the session's own records after them win: their prompts are already in `promptHistory`.
+   */
+  conversation?: readonly SessionLogRecord[];
 }
 
 const FIRST_PROMPT_LIMIT = 200;
@@ -79,6 +98,7 @@ function itemEnd(item: TimelineItem): number {
 
 /** What `summarizeConversation` reads of the current conversation. */
 export interface ConversationState {
+  sessionId: string;
   items: readonly TimelineItem[];
   usage?: UsageInfo;
   /** The agent's title for it, from its `session_info_update`s. */
@@ -89,39 +109,69 @@ export interface ConversationState {
   artifacts: readonly ArtifactEntry[];
 }
 
+/** The session files a conversation uses, by attachment and artifact id. */
+export interface UsedFiles {
+  attachmentIds: string[];
+  artifactIds: string[];
+}
+
+/**
+ * The attachments the prompts in `items` hold, and the artifacts of session `sessionId` they
+ * reference or that were submitted or updated from `from` to `to` (epoch ms). Messages from other
+ * sessions name their own artifacts, so they are skipped.
+ */
+export function usedFiles(
+  sessionId: string,
+  items: readonly TimelineItem[],
+  artifacts: readonly ArtifactEntry[],
+  from: number,
+  to: number,
+): UsedFiles {
+  const attachmentIds = new Set<string>();
+  const artifactIds = new Set<string>();
+  for (const item of items) {
+    if (item.kind === "user_message") {
+      for (const attachment of item.attachments ?? []) attachmentIds.add(attachment.id);
+      for (const ref of item.references ?? []) {
+        if (ref.kind === "diagram" && !ref.fromSessionId) artifactIds.add(ref.diagramId);
+      }
+    } else if (
+      item.kind === "agent_message" &&
+      (!item.from?.sessionId || item.from.sessionId === sessionId)
+    ) {
+      for (const match of item.text.matchAll(ARTIFACT_REF)) {
+        artifactIds.add(match[1] ?? match[2] ?? match[3]);
+      }
+    }
+  }
+  for (const artifact of artifacts) {
+    if (artifact.updatedAt >= from && artifact.updatedAt <= to) artifactIds.add(artifact.id);
+  }
+  return { attachmentIds: [...attachmentIds], artifactIds: [...artifactIds] };
+}
+
+/** The first prompt that is not a slash command, else the first prompt; cut for a label. */
+function firstPromptOf(items: readonly TimelineItem[]): string | undefined {
+  const prompts = items.flatMap((item) =>
+    item.kind === "user_message" && item.text.trim() ? [item.text.trim()] : [],
+  );
+  const first = prompts.find((text) => !text.startsWith("/")) ?? prompts[0];
+  return first?.slice(0, FIRST_PROMPT_LIMIT);
+}
+
 /**
  * The summary of the conversation `state` describes, or `undefined` when it holds nothing but
  * notices, which is not worth keeping.
  */
 export function summarizeConversation(state: ConversationState): ConversationSummary | undefined {
-  const { items, usage, title, acpSessionId, canRestore, artifacts } = state;
+  const { sessionId, items, usage, title, acpSessionId, canRestore, artifacts } = state;
   const content = items.filter((item) => item.kind !== "notice");
   if (content.length === 0) return undefined;
   // Notices left from the `/clear` that started it would date it too early.
   const startedAt = Math.min(...content.map((item) => item.timestamp));
   const endedAt = Math.max(...content.map(itemEnd));
-  let prompts = 0;
-  let firstPrompt: string | undefined;
-  const attachmentIds = new Set<string>();
-  const artifactIds = new Set<string>();
-  for (const item of items) {
-    if (item.kind === "user_message") {
-      prompts += 1;
-      firstPrompt ??= item.text.trim().slice(0, FIRST_PROMPT_LIMIT) || undefined;
-      for (const attachment of item.attachments ?? []) attachmentIds.add(attachment.id);
-      for (const ref of item.references ?? []) {
-        if (ref.kind === "diagram" && !ref.fromSessionId) artifactIds.add(ref.diagramId);
-      }
-    } else if (item.kind === "agent_message") {
-      for (const match of item.text.matchAll(ARTIFACT_REF))
-        artifactIds.add(match[1] ?? match[2] ?? match[3]);
-    }
-  }
-  for (const artifact of artifacts) {
-    if (artifact.updatedAt >= startedAt && artifact.updatedAt <= endedAt) {
-      artifactIds.add(artifact.id);
-    }
-  }
+  const prompts = items.filter((item) => item.kind === "user_message").length;
+  const firstPrompt = firstPromptOf(items);
   return {
     id: randomUUID(),
     ...(title ? { title } : {}),
@@ -132,15 +182,14 @@ export function summarizeConversation(state: ConversationState): ConversationSum
     ...(usage?.cost ? { cost: usage.cost } : {}),
     ...(acpSessionId ? { acpSessionId } : {}),
     canRestore,
-    attachmentIds: [...attachmentIds],
-    artifactIds: [...artifactIds],
+    ...usedFiles(sessionId, items, artifacts, startedAt, endedAt),
   };
 }
 
-/** The records a new log starts with: the header first, then the rest of `state`. */
+/** The records a new log starts with: the header, the conversation, then the rest of `state`. */
 export function sessionStateRecords(state: SessionState): SessionLogRecord[] {
   const ts = Date.now();
-  const records: SessionLogRecord[] = [state.header];
+  const records: SessionLogRecord[] = [state.header, ...(state.conversation ?? [])];
   if (state.agentName) {
     records.push({
       type: "agent",
@@ -167,6 +216,23 @@ export function sessionStateRecords(state: SessionState): SessionLogRecord[] {
   if (state.acpSessionId) {
     records.push({ type: "acp_session", acpSessionId: state.acpSessionId, ts });
   }
+  return records;
+}
+
+/**
+ * The records that bring back the replayed conversation `resumed` after `sessionStateRecords`:
+ * its items, rewind points, usage, and `title`. Records it held for the session are left out,
+ * as are items a rewind or legacy `clear` dropped.
+ */
+export function conversationRecords(resumed: ArchivedSession, title?: string): SessionLogRecord[] {
+  const ts = Date.now();
+  const records = resumed.data.items.map(timelineLogRecord);
+  // A rewind point follows its item, which replay needs to find it.
+  for (const [itemId, point] of resumed.rewindPoints) {
+    records.push({ type: "rewind_point", itemId, point, ts });
+  }
+  if (resumed.data.usage) records.push({ type: "usage", usage: resumed.data.usage, ts });
+  if (title) records.push({ type: "conversation_title", title, ts });
   return records;
 }
 
@@ -262,4 +328,107 @@ export function earlierConversations(
   }
   for (const id of attachmentIds) bytes += fileSize(attachmentPath(sessionId, id));
   return { count: summaries.length, bytes };
+}
+
+const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** Whether `id` has the shape of a conversation id, so it is safe in a file name. */
+export function isConversationId(id: string): boolean {
+  return CONVERSATION_ID.test(id);
+}
+
+function conversationLogPath(sessionId: string, id: string): string {
+  return path.join(conversationsDir(sessionId), `${id}.jsonl`);
+}
+
+/** The list entries for the session's earlier conversations, newest first. */
+export function earlierConversationList(sessionId: string): EarlierConversation[] {
+  return listConversations(sessionId).map((summary) => ({
+    id: summary.id,
+    ...(summary.title ? { title: summary.title } : {}),
+    ...(summary.firstPrompt ? { firstPrompt: summary.firstPrompt } : {}),
+    startedAt: summary.startedAt,
+    endedAt: summary.endedAt,
+    prompts: summary.prompts,
+    ...(summary.cost ? { cost: summary.cost } : {}),
+    resumable: Boolean(summary.canRestore && summary.acpSessionId),
+    bytes: fileSize(conversationLogPath(sessionId, summary.id)),
+  }));
+}
+
+/** The summary of the earlier conversation `id`, or `undefined` when there is none. */
+export function conversationSummary(
+  sessionId: string,
+  id: string,
+): ConversationSummary | undefined {
+  if (!isConversationId(id)) return undefined;
+  return listConversations(sessionId).find((summary) => summary.id === id);
+}
+
+/**
+ * Replay the earlier conversation `id`, without loading artifacts; `undefined` when there is no
+ * such conversation or its log cannot be read.
+ */
+export function replayConversation(sessionId: string, id: string): ArchivedSession | undefined {
+  if (!isConversationId(id)) return undefined;
+  try {
+    return (
+      replaySessionLog(readFileSync(conversationLogPath(sessionId, id), "utf8"), {
+        artifacts: false,
+      }) ?? undefined
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+/** Remove the files of the earlier conversation `id`, log last, so a crash leaves no orphan. */
+function removeConversationFiles(sessionId: string, id: string): void {
+  const dir = conversationsDir(sessionId);
+  rmSync(path.join(dir, `${id}.json`), { force: true });
+  rmSync(path.join(dir, `${id}.jsonl`), { force: true });
+}
+
+/** Drop the earlier conversation `id` after Resume made it current again; its files stay in use. */
+export function forgetConversation(sessionId: string, id: string): void {
+  if (isConversationId(id)) removeConversationFiles(sessionId, id);
+}
+
+/**
+ * Delete the earlier conversations `ids`, or all of them when `ids` is omitted, with the
+ * attachments and artifacts they use that neither `current` nor a remaining earlier conversation
+ * uses. Unknown ids are skipped. Returns the ids of the artifacts deleted. Throws when a file
+ * cannot be removed.
+ */
+export function deleteConversations(
+  sessionId: string,
+  ids: readonly string[] | undefined,
+  current: UsedFiles,
+): string[] {
+  const all = listConversations(sessionId);
+  const doomed = new Set(ids ?? all.map((summary) => summary.id));
+  const deleting = all.filter((summary) => doomed.has(summary.id));
+  if (deleting.length === 0) return [];
+  const keptAttachments = new Set(current.attachmentIds);
+  const keptArtifacts = new Set(current.artifactIds);
+  for (const summary of all) {
+    if (doomed.has(summary.id)) continue;
+    for (const id of summary.attachmentIds) keptAttachments.add(id);
+    for (const id of summary.artifactIds) keptArtifacts.add(id);
+  }
+  const removedArtifacts = new Set<string>();
+  for (const summary of deleting) {
+    removeConversationFiles(sessionId, summary.id);
+    for (const id of summary.attachmentIds) {
+      if (!keptAttachments.has(id) && attachmentMimeType(id)) {
+        rmSync(attachmentPath(sessionId, id), { force: true });
+      }
+    }
+    for (const id of summary.artifactIds) {
+      if (keptArtifacts.has(id) || removedArtifacts.has(id)) continue;
+      removeArtifact(sessionId, id);
+      removedArtifacts.add(id);
+    }
+  }
+  return [...removedArtifacts];
 }

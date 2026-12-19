@@ -10,6 +10,7 @@ import type {
   AvailableCommand,
   CompiledBlock,
   ConfigOption,
+  EarlierConversation,
   EarlierConversations,
   ElicitationRequest,
   ElicitationResponse,
@@ -60,9 +61,16 @@ import type { AgentTransport } from "./agent-transport.ts";
 import { type AppConfig, defaultConfig } from "./config.ts";
 import {
   archiveConversation,
+  conversationRecords,
+  conversationSummary,
+  deleteConversations,
+  earlierConversationList,
   earlierConversations,
+  forgetConversation,
+  replayConversation,
   sessionStateRecords,
   summarizeConversation,
+  usedFiles,
 } from "./conversation-archive.ts";
 import type { GuestSessionRef, Guests } from "./guests.ts";
 import type { HostRpcClient, SessionFileProvider } from "./host-rpc.ts";
@@ -181,6 +189,12 @@ export class Session {
   private titleByUser: boolean;
   /** The agent's title for the current conversation, for its summary; the name may differ. */
   private conversationTitle?: string;
+  /**
+   * While `replaceAcpSession` opens a session, the title the agent sent for it; it belongs to the
+   * conversation that follows, so it applies once the old one is archived, and not at all when
+   * the session fails to open. `null` while none came.
+   */
+  private heldTitle?: string | null;
   private agentName?: string;
   private features?: AgentFeatures;
   private status: SessionStatus = "connecting";
@@ -1378,13 +1392,13 @@ export class Session {
         this.forkedAt = undefined;
         this.toolCalls.clear();
         this.resetConversationState();
-        this.emit({ type: "session.cleared", sessionId: this.id });
+        this.emit({ type: "timeline.replaced", sessionId: this.id, items: [] });
       },
     );
     if (!opened) return;
     this.emitPatch({
       configOptions: this.configOptions,
-      ...(this.earlierConversations ? { earlierConversations: this.earlierConversations } : {}),
+      earlierConversations: this.earlierCount(),
     });
     this.pushNotice(
       "info",
@@ -1393,6 +1407,106 @@ export class Session {
       command,
     );
     await this.handleTurnState("idle");
+  }
+
+  /** The earlier conversations for the picker, newest first. */
+  listEarlierConversations(): EarlierConversation[] {
+    return earlierConversationList(this.id);
+  }
+
+  /**
+   * The timeline of the earlier conversation `conversationId`, to read; `undefined` when there is
+   * no such conversation.
+   */
+  async readEarlierConversation(conversationId: string): Promise<TimelineItem[] | undefined> {
+    const archived = replayConversation(this.id, conversationId);
+    if (!archived) return undefined;
+    for (const item of archived.data.items) {
+      if (item.kind === "agent_message" && item.text.trim()) {
+        item.blocks = await compileMarkdownBlocks(item.text, this.blockCache, false);
+      }
+    }
+    return archived.data.items;
+  }
+
+  /**
+   * Delete the earlier conversations `conversationIds`, or all of them when omitted, with the
+   * attachments and artifacts no other conversation uses. Unknown ids are skipped; a failure
+   * shows as a warning notice. Does nothing while a new ACP session opens.
+   */
+  deleteEarlierConversations(conversationIds?: readonly string[]): void {
+    // A Resume in progress may be about to make one of them current.
+    if (this.openingSession) return;
+    const content = this.items.filter((item) => item.kind !== "notice");
+    const since = content.length > 0 ? Math.min(...content.map((i) => i.timestamp)) : Infinity;
+    const current = usedFiles(this.id, this.items, this.artifacts.list(), since, Infinity);
+    this.persist(() => {
+      this.artifacts.forget(deleteConversations(this.id, conversationIds, current));
+      this.earlierConversations = earlierConversations(this.id);
+    });
+    this.emitPatch({ earlierConversations: this.earlierCount() });
+  }
+
+  /**
+   * Make the earlier conversation `conversationId` current again: the agent reopens its ACP
+   * session, the current conversation is archived in its place, and the timeline shows the
+   * resumed one. Only while no turn runs and the agent can reopen sessions. A failure shows as a
+   * notice and changes nothing. Resolves to whether it resumed.
+   */
+  async resumeConversation(conversationId: string): Promise<boolean> {
+    const adapter = this.adapter;
+    const summary = conversationSummary(this.id, conversationId);
+    const acpSessionId = summary?.acpSessionId;
+    if (
+      !adapter?.features.canRestore ||
+      !acpSessionId ||
+      this.turnActive ||
+      this.backgroundActive ||
+      this.hasPendingInteraction()
+    ) {
+      return false;
+    }
+    const resumed = replayConversation(this.id, conversationId);
+    if (!resumed) return false;
+    const title = summary.title ?? resumed.conversationTitle;
+    const opened = await this.replaceAcpSession(
+      adapter,
+      () => adapter.reopen(acpSessionId),
+      "Failed to resume the conversation",
+      async () => {
+        await this.flushActiveBlocks();
+        // Once the new log holds it, drop the archive; its attachments and artifacts stay.
+        if (this.archiveCurrentConversation(conversationRecords(resumed, title))) {
+          this.persist(() => {
+            forgetConversation(this.id, conversationId);
+            this.earlierConversations = earlierConversations(this.id);
+          });
+        }
+        this.conversationTitle = title;
+        this.items = resumed.data.items;
+        this.rewindPoints = resumed.rewindPoints;
+        this.forkedAt = undefined;
+        this.toolCalls.clear();
+        this.resetConversationState();
+        this.usage = resumed.data.usage;
+        await this.ensureCompiledBlocks();
+        this.emit({ type: "timeline.replaced", sessionId: this.id, items: this.items });
+      },
+    );
+    if (!opened) return false;
+    this.emitPatch({
+      configOptions: this.configOptions,
+      earlierConversations: this.earlierCount(),
+      ...(this.usage ? { usage: this.usage } : {}),
+    });
+    this.pushNotice("info", "Resumed an earlier conversation.");
+    await this.handleTurnState("idle");
+    return true;
+  }
+
+  /** The earlier conversations' count and size for a patch, zero when there are none. */
+  private earlierCount(): EarlierConversations {
+    return this.earlierConversations ?? { count: 0, bytes: 0 };
   }
 
   /**
@@ -1459,17 +1573,23 @@ export class Session {
     this.turnActive = true;
     this.setStatus("running");
     this.openingSession = true;
+    this.heldTitle = null;
     try {
       const options = await open();
       if (ended()) {
         this.openingSession = false;
+        this.heldTitle = undefined;
         return false;
       }
       this.configOptions = options;
       await opened?.();
+      const title = this.heldTitle;
+      this.heldTitle = undefined;
+      if (title) this.applyAgentTitle(title);
       this.recordAcpSession();
     } catch (err) {
       this.openingSession = false;
+      this.heldTitle = undefined;
       this.pushNotice("error", `${failure}: ${err instanceof Error ? err.message : String(err)}`);
       await this.handleTurnState("idle");
       return false;
@@ -1483,10 +1603,12 @@ export class Session {
    * Move the log of the conversation in `items` to `conversations/` and start a new log with the
    * session's own state and the adapter's new ACP session. Runs while `acpSessionId` still names
    * the old conversation's ACP session, and records the new one. A log with nothing but notices
-   * is deleted instead of kept.
+   * is deleted instead of kept. `conversation` starts the new log with a resumed conversation.
+   * Returns whether the new log was written.
    */
-  private archiveCurrentConversation(): void {
+  private archiveCurrentConversation(conversation: readonly SessionLogRecord[] = []): boolean {
     const summary = summarizeConversation({
+      sessionId: this.id,
       items: this.items,
       usage: this.usage,
       title: this.conversationTitle,
@@ -1494,7 +1616,7 @@ export class Session {
       canRestore: Boolean(this.features?.canRestore),
       artifacts: this.artifacts.list(),
     });
-    if (!this.sessionHeaderWritten) return;
+    if (!this.sessionHeaderWritten) return false;
     const acpSessionId = this.adapter?.acpSessionId;
     const records = sessionStateRecords({
       header: {
@@ -1509,13 +1631,27 @@ export class Session {
       guests: this.guests?.guestIdsOf(this.id) ?? [],
       promptHistory: this.promptHistory,
       acpSessionId,
+      conversation,
     });
-    this.persist(() => {
+    return this.persist(() => {
       archiveConversation(this.id, summary, records);
       this.earlierConversations = earlierConversations(this.id);
       // The new log names it already, so `recordAcpSession` does not log it again.
       this.acpSessionId = acpSessionId;
     });
+  }
+
+  /** Take the agent's `title` for the conversation, and as the session's name unless named. */
+  private applyAgentTitle(title: string): void {
+    if (title !== this.conversationTitle) {
+      this.conversationTitle = title;
+      this.logRecord({ type: "conversation_title", title, ts: Date.now() });
+    }
+    if (!this.titleByUser && !this.guests?.inTeam(this.id)) {
+      this.title = this.guests?.uniqueTitle(this.id, title) ?? title;
+      this.logRecord({ type: "session_info", title: this.title, ts: Date.now() });
+      this.emitInfo();
+    }
   }
 
   /** Forget the team chat, plans, and usage of a conversation the agent no longer has. */
@@ -2099,15 +2235,8 @@ export class Session {
         return;
       }
       case "session_info": {
-        if (event.title !== this.conversationTitle) {
-          this.conversationTitle = event.title;
-          this.logRecord({ type: "conversation_title", title: event.title, ts: Date.now() });
-        }
-        if (!this.titleByUser && !this.guests?.inTeam(this.id)) {
-          this.title = this.guests?.uniqueTitle(this.id, event.title) ?? event.title;
-          this.logRecord({ type: "session_info", title: this.title, ts: Date.now() });
-          this.emitInfo();
-        }
+        if (this.heldTitle !== undefined) this.heldTitle = event.title;
+        else this.applyAgentTitle(event.title);
         return;
       }
       case "quota": {
@@ -2446,14 +2575,15 @@ export class Session {
 
   /**
    * Run `write` to the session's files unless the session is deleted. The session goes on when it
-   * fails; the first failure shows as a warning notice.
+   * fails; the first failure shows as a warning notice. Returns whether `write` ran and succeeded.
    */
-  private persist(write: () => void): void {
-    if (this.disposed) return;
+  private persist(write: () => void): boolean {
+    if (this.disposed) return false;
     try {
       write();
+      return true;
     } catch (err) {
-      if (this.persistFailed) return;
+      if (this.persistFailed) return false;
       this.persistFailed = true;
       const reason = err instanceof Error ? err.message : String(err);
       // Later, so the notice does not land inside the update whose write failed.
@@ -2464,6 +2594,7 @@ export class Session {
           `Could not save this session: ${reason}. Changes from now on are lost when the server restarts.`,
         );
       });
+      return false;
     }
   }
 }

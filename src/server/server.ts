@@ -457,6 +457,27 @@ export class Server {
     },
     {
       method: "GET",
+      pattern: /^\/api\/sessions\/([^/]+)\/conversations$/,
+      allowed: isAllowedUiJsonRequest,
+      handle: (_req, res, [sessionId]) => {
+        const session = this.sessionOr404(res, sessionId);
+        if (session) sendJson(res, 200, session.listEarlierConversations());
+      },
+    },
+    {
+      method: "GET",
+      pattern: /^\/api\/sessions\/([^/]+)\/conversations\/([^/]+)$/,
+      allowed: isAllowedUiJsonRequest,
+      handle: async (_req, res, [sessionId, conversationId]) => {
+        const session = this.sessionOr404(res, sessionId);
+        if (!session) return;
+        const items = await session.readEarlierConversation(conversationId);
+        if (items) sendJson(res, 200, { items });
+        else sendJson(res, 404, { error: `Unknown conversation: ${conversationId}` });
+      },
+    },
+    {
+      method: "GET",
       pattern: /^\/api\/sessions\/([^/]+)\/export$/,
       allowed: isAllowedRawBrowserRequest,
       handle: async (_req, res, [sessionId], url) => {
@@ -1122,6 +1143,19 @@ export class Server {
         }
         case "prompt.rewind": {
           void session?.rewind(msg.itemId);
+          return;
+        }
+        case "conversations.delete": {
+          const ids = msg.conversationIds;
+          session?.deleteEarlierConversations(
+            Array.isArray(ids)
+              ? ids.filter((id): id is string => typeof id === "string")
+              : undefined,
+          );
+          return;
+        }
+        case "conversation.resume": {
+          void session?.resumeConversation(msg.conversationId);
           return;
         }
         case "prompt.edit": {

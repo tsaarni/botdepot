@@ -41,6 +41,8 @@ Under `/api/sessions/<id>/`. File paths resolve on the session's host, through `
 | `POST diff` | JSON | Highlight a tool call's diff: `path`, `oldText`, `newText`. |
 | `GET artifacts/<id>/data?rev=` | raw | A file artifact's stored copy. HTML opens sandboxed without same-origin, so its page cannot call BotDepot. |
 | `GET artifacts/<id>/view?start=&end=` | JSON | A file artifact for the file viewer. |
+| `GET conversations` | JSON | The earlier conversations `/clear` archived, newest first: title, first prompt, times, prompts, cost, whether it can be resumed, log size. |
+| `GET conversations/<id>` | JSON | An earlier conversation's timeline, `{ items }`, to read. |
 | `GET export?theme=&diagramFormat=&steps=` | raw | The session as Markdown, or a zip with its pictures. |
 
 ## Outbound

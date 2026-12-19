@@ -236,8 +236,8 @@ export class UiClient {
         if (msg.patch.queuedPrompts) v.queued = msg.patch.queuedPrompts.length;
         if (msg.patch.permissionRequests) v.permissions = msg.patch.permissionRequests.length;
         return;
-      case "session.cleared":
-        if (msg.sessionId === this.sessionId) v.items = [];
+      case "timeline.replaced":
+        if (msg.sessionId === this.sessionId) v.items = [...msg.items];
         return;
       case "timeline.upsert": {
         if (msg.sessionId !== this.sessionId) return;

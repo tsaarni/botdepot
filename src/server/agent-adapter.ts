@@ -275,6 +275,12 @@ export interface AgentAdapter {
    */
   forkAt(point: RewindPoint): Promise<ConfigOption[]>;
   /**
+   * Replace the ACP session with the earlier session `acpSessionId`, reopened with
+   * `session/resume` or `session/load`, for Resume. Throws when the agent cannot reopen it.
+   * Returns its config options.
+   */
+  reopen(acpSessionId: string): Promise<ConfigOption[]>;
+  /**
    * Send a message into the running turn. Call only when `features.canSteer`; throws when the agent
    * refuses it. The agent does not echo the message, so the caller adds it to the timeline.
    */
@@ -671,6 +677,7 @@ export async function connectAcpAgent(
     restore,
     openSession,
     forkSession,
+    reopenSession,
     readQuota,
     hooks,
     canClose: Boolean(initRes.agentCapabilities?.sessionCapabilities?.close),
@@ -697,6 +704,7 @@ interface AcpV1AdapterInit {
   restore?: RestoreOutcome;
   openSession: () => Promise<acp.NewSessionResponse>;
   forkSession: (point: ForkPoint) => Promise<SessionSetupResponse & { sessionId: string }>;
+  reopenSession: (sessionId: string) => Promise<SessionSetupResponse>;
   readQuota: (acpSessionId: string) => Promise<QuotaPool[]>;
   /** The extension's hooks: compaction and config option fixes. */
   hooks: AgentHooks;
@@ -756,6 +764,24 @@ class AcpV1Adapter implements AgentAdapter {
   async forkAt(point: RewindPoint): Promise<ConfigOption[]> {
     // The fork keeps the history before the cursor, which already holds the instructions.
     const res = await this.replaceSession(() => this.init.forkSession(point));
+    this.pendingInstructions = undefined;
+    return extractInitialConfigOptions(res, this.init.hooks);
+  }
+
+  async reopen(acpSessionId: string): Promise<ConfigOption[]> {
+    // `/clear` retired it, which would drop all of its updates; a failed reopen retires it again.
+    const wasRetired = this.init.retiredSessionIds.delete(acpSessionId);
+    let res: SessionSetupResponse & { sessionId: string };
+    try {
+      res = await this.replaceSession(async () => ({
+        ...(await this.init.reopenSession(acpSessionId)),
+        sessionId: acpSessionId,
+      }));
+    } catch (err) {
+      if (wasRetired) this.init.retiredSessionIds.add(acpSessionId);
+      throw err;
+    }
+    // A reopened conversation already holds the instructions.
     this.pendingInstructions = undefined;
     return extractInitialConfigOptions(res, this.init.hooks);
   }

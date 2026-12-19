@@ -16,7 +16,7 @@ The web UI's live connection: the session list, timelines, prompts, permissions,
 | `session.data` | The subscribed session in full: timeline, artifacts, live state. |
 | `session.not_found` | The subscribed session does not exist. |
 | `session.patch` | Part of a session's live state changed: options, commands, usage, quota, queue, permission and input requests, plans, earlier conversations' count and size. |
-| `session.cleared` | `/clear` started a new conversation. |
+| `timeline.replaced` | `/clear` or Resume switched to another conversation; `items` is the new timeline, plans and usage are dropped. |
 | `session.rewound` | A rewind dropped a prompt and everything after it. |
 | `session.launched`, `launch.failed` | The answer to this browser's launch or continue. |
 | `timeline.upsert` | A timeline item was added or replaced. |
@@ -36,6 +36,8 @@ The web UI's live connection: the session list, timelines, prompts, permissions,
 | `sessions.delete`, `sessions.clear_ended` | Delete sessions and their files. |
 | `prompt.send` | Send a prompt with attachments and references; `steer` sends it into the running turn. |
 | `prompt.steer`, `prompt.dequeue`, `prompt.cancel` | Steer or drop a queued prompt; stop the turn. |
+| `conversations.delete` | Delete earlier conversations (all without `conversationIds`), with the attachments and artifacts only they use. |
+| `conversation.resume` | Switch the agent back to an earlier conversation; the current one is archived. Needs an agent that can reopen sessions. |
 | `prompt.rewind`, `prompt.edit` | Drop a prompt and what follows; replace it with a new one. |
 | `config.set`, `config.default` | Set a session option (model, mode); pin or unpin its default for the agent. |
 | `quota.refresh` | Ask the agent for the account's usage limits. |

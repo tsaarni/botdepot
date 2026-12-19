@@ -215,9 +215,9 @@ class Ui {
         this.answerPermissions(msg.sessionId);
         return;
       }
-      case "session.cleared": {
+      case "timeline.replaced": {
         const s = this.sessions.get(msg.sessionId);
-        if (s) s.items = [];
+        if (s) s.items = [...msg.items];
         return;
       }
       case "timeline.upsert": {

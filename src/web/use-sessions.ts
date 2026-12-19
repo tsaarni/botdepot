@@ -165,11 +165,11 @@ export function useSessions(selectedSessionId: string | null) {
               prev && prev.id === msg.sessionId ? { ...prev, ...msg.patch } : prev,
             );
             break;
-          case "session.cleared":
+          case "timeline.replaced":
             pendingDeltas.clear();
             setSession((prev) =>
               prev && prev.id === msg.sessionId
-                ? { ...prev, items: [], plans: [], usage: undefined }
+                ? { ...prev, items: msg.items, plans: [], usage: undefined }
                 : prev,
             );
             break;
@@ -347,6 +347,11 @@ export function useSessions(selectedSessionId: string | null) {
         sendTo({ type: "prompt.dequeue", ...(promptId ? { promptId } : {}) }),
       cancelPrompt: () => sendTo({ type: "prompt.cancel" }),
       rewindPrompt: (itemId: string) => sendTo({ type: "prompt.rewind", itemId }),
+      /** Delete the earlier conversations `conversationIds`, or all of them when omitted. */
+      deleteConversations: (conversationIds?: string[]) =>
+        sendTo({ type: "conversations.delete", ...(conversationIds ? { conversationIds } : {}) }),
+      resumeConversation: (conversationId: string) =>
+        sendTo({ type: "conversation.resume", conversationId }),
       rename: (title: string) => sendTo({ type: "session.rename", title }),
       refreshQuota: () => sendTo({ type: "quota.refresh" }),
       setConfig: (configId: string, value: string) =>

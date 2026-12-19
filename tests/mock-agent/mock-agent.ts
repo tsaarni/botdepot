@@ -309,6 +309,8 @@ const app = acp
     if (readTurns(params.sessionId) === undefined) {
       throw acp.RequestError.sessionNotFound(params.sessionId);
     }
+    // Reopening a closed session makes it live again, as Resume after `/clear` needs.
+    closed.delete(params.sessionId);
     announceCommands(client, params.sessionId);
     return { configOptions: configOptions(session(params.sessionId)) };
   })
@@ -317,6 +319,8 @@ const app = acp
     if (readTurns(params.sessionId) === undefined) {
       throw acp.RequestError.sessionNotFound(params.sessionId);
     }
+    // Reopening a closed session makes it live again, as Resume after `/clear` needs.
+    closed.delete(params.sessionId);
     announceCommands(client, params.sessionId);
     return { configOptions: configOptions(session(params.sessionId)) };
   })

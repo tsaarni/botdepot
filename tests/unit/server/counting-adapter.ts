@@ -3,19 +3,21 @@ import type { AvailableCommand } from "../../../src/protocol/ws-ui.ts";
 import type { AgentAdapter, RewindPoint, SteerOutcome } from "../../../src/server/agent-adapter.ts";
 
 /**
- * A mock adapter that counts prompts, steers, `newSession()`, and extension command calls. `steer`
- * sets whether the agent can steer and how it answers; `commands`
- * the extension commands it offers, each answering with a notice that names it and its args.
+ * A mock adapter that records prompts, steers, `newSession()`, `reopen()`, and extension command
+ * calls. `steer` sets whether the agent can steer and how it answers; `commands` the extension
+ * commands it offers, each answering with a notice that names it and its args; `canRestore`
+ * whether it can reopen earlier sessions.
  */
 export function countingAdapter(
   steer?: SteerOutcome | "refuse",
-  { commands = [] as string[] } = {},
+  { commands = [] as string[], canRestore = false } = {},
 ) {
   const calls = {
     prompts: [] as string[],
     steers: [] as string[],
     newSessions: 0,
     forks: [] as RewindPoint[],
+    reopens: [] as string[],
     commands: [] as string[],
   };
   const adapter: AgentAdapter = {
@@ -23,7 +25,7 @@ export function countingAdapter(
     agentId: "mock",
     features: {
       canSteer: steer !== undefined,
-      canRestore: false,
+      canRestore,
       canFork: true,
       canReadQuota: false,
       acceptedAttachmentTypes: [],
@@ -40,10 +42,16 @@ export function countingAdapter(
     },
     newSession: async () => {
       calls.newSessions++;
+      (adapter as { acpSessionId: string }).acpSessionId = `agent-${calls.newSessions + 1}`;
       return [];
     },
     forkAt: async (point) => {
       calls.forks.push(point);
+      return [];
+    },
+    reopen: async (acpSessionId) => {
+      calls.reopens.push(acpSessionId);
+      (adapter as { acpSessionId: string }).acpSessionId = acpSessionId;
       return [];
     },
     readQuota: async () => [],

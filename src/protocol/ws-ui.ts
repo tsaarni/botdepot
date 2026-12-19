@@ -606,8 +606,25 @@ export interface SessionLiveState {
   plans: Plan[];
   /** The prompts sent in this session, oldest first, kept across `/clear` and rewind for ↑ recall. */
   promptHistory: string[];
-  /** Conversations `/clear` archived; missing when there are none. */
+  /** Conversations `/clear` archived; missing or a count of 0 when there are none. */
   earlierConversations?: EarlierConversations;
+}
+
+/** One conversation `/clear` archived, as the list of earlier conversations shows it. */
+export interface EarlierConversation {
+  id: string;
+  /** The title the agent gave it; missing when it gave none. */
+  title?: string;
+  /** Its first prompt that is not a slash command, cut to 200 characters. */
+  firstPrompt?: string;
+  startedAt: number;
+  endedAt: number;
+  prompts: number;
+  cost?: UsageInfo["cost"];
+  /** The agent could reopen it when it was archived; whether it still can shows on Resume. */
+  resumable: boolean;
+  /** Its log's size in bytes. */
+  bytes: number;
 }
 
 /** How many conversations `/clear` archived in a session, and the disk space they take. */
@@ -664,8 +681,11 @@ export type ServerToUiMessage =
   | { type: "session.data"; session: SessionData }
   | { type: "session.not_found"; sessionId: string }
   | { type: "session.patch"; sessionId: string; patch: Partial<SessionLiveState> }
-  /** `/clear` started a new agent conversation: drop the timeline, plans, and usage. */
-  | { type: "session.cleared"; sessionId: string }
+  /**
+   * `/clear` or Resume switched the agent to another conversation: the timeline is now `items`,
+   * and the plans and usage are dropped (Resume sends the resumed usage in a patch).
+   */
+  | { type: "timeline.replaced"; sessionId: string; items: TimelineItem[] }
   /** A rewind dropped the prompt `itemId` and everything after it, and the plans and usage. */
   | { type: "session.rewound"; sessionId: string; itemId: string }
   | { type: "timeline.upsert"; sessionId: string; item: TimelineItem; beforeId?: string }
@@ -706,6 +726,13 @@ export type UiToServerMessage =
   | { type: "session.copy"; sessionId: string }
   /** Name the session; the agent's titles no longer replace a name the user gave. */
   | { type: "session.rename"; sessionId: string; title: string }
+  /**
+   * Delete earlier conversations, all of them without `conversationIds`, with the attachments
+   * and artifacts only they use.
+   */
+  | { type: "conversations.delete"; sessionId: string; conversationIds?: string[] }
+  /** Switch the agent back to an earlier conversation, archiving the current one. */
+  | { type: "conversation.resume"; sessionId: string; conversationId: string }
   /** Rewind to the reply before the prompt `itemId`: drop that prompt and everything after it. */
   | { type: "prompt.rewind"; sessionId: string; itemId: string }
   /** Replace the prompt `itemId`: rewind to just before it, then send this prompt in its place. */

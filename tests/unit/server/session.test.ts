@@ -426,7 +426,7 @@ describe("Session /clear", () => {
       await session.sendPrompt("/clear");
       assert.equal(calls.newSessions, 1);
       assert.deepEqual(calls.prompts, ["first question"]);
-      assert.ok(emitted.some((m) => m.type === "session.cleared"));
+      assert.ok(emitted.some((m) => m.type === "timeline.replaced"));
 
       const items = session.data().items;
       assert.equal(items.length, 1);
@@ -439,7 +439,7 @@ describe("Session /clear", () => {
         ["notice"],
       );
       assert.deepEqual(replayed?.data.promptHistory, ["first question"]);
-      assert.equal(replayed?.acpSessionId, "agent-1");
+      assert.equal(replayed?.acpSessionId, "agent-2");
       assert.equal(replayed?.conversationTitle, undefined);
 
       // The archive holds the old conversation, and its summary the ACP session it ran in.
@@ -465,6 +465,59 @@ describe("Session /clear", () => {
         replaySessionLog(readFileSync(sessionLogPath("c1"), "utf8"))?.data.items.length,
         1,
       );
+    }),
+  );
+
+  it(
+    "resumes an earlier conversation and archives the current one in its place",
+    withStateDir(async () => {
+      const session = new Session({
+        id: "r1",
+        cwd: "/tmp",
+        command: "agy",
+        args: [],
+        emit: () => {},
+      });
+      const { adapter, calls } = countingAdapter(undefined, { canRestore: true });
+      await session.startAdapter(adapter);
+      const idle = () =>
+        (session as unknown as { handleTurnState(s: "idle"): Promise<void> }).handleTurnState(
+          "idle",
+        );
+      await session.sendPrompt("first question");
+      await idle();
+      agentSide(session).handleAgentEvent({ type: "session_info", title: "First topic" });
+      await session.sendPrompt("/clear");
+      await session.sendPrompt("second question");
+      await idle();
+
+      const [first] = session.listEarlierConversations();
+      assert.equal(first?.title, "First topic");
+      assert.equal(first?.resumable, true);
+      assert.equal(await session.resumeConversation(first.id), true);
+      assert.deepEqual(calls.reopens, ["agent-1"]);
+
+      // The resumed conversation is current, and the one it replaced is the only earlier one.
+      const texts = (items: TimelineItem[]) =>
+        items.flatMap((i) => (i.kind === "user_message" ? [i.text] : []));
+      assert.deepEqual(texts(session.data().items), ["first question"]);
+      const earlier = session.listEarlierConversations();
+      assert.deepEqual(
+        earlier.map((c) => c.firstPrompt),
+        ["second question"],
+      );
+      assert.equal(session.data().earlierConversations?.count, 1);
+
+      const replayed = replaySessionLog(readFileSync(sessionLogPath("r1"), "utf8"));
+      assert.deepEqual(texts(replayed?.data.items ?? []), ["first question"]);
+      assert.equal(replayed?.acpSessionId, "agent-1");
+      assert.equal(replayed?.conversationTitle, "First topic");
+      assert.deepEqual(replayed?.data.promptHistory, ["first question", "second question"]);
+
+      // Deleting the other one leaves none.
+      session.deleteEarlierConversations([earlier[0].id]);
+      assert.equal(session.data().earlierConversations, undefined);
+      assert.deepEqual(session.listEarlierConversations(), []);
     }),
   );
 

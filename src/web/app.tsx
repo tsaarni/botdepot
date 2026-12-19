@@ -2,13 +2,19 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { PromptAttachment, PromptReference, TimelineItem } from "../protocol/ws-ui.ts";
+import type {
+  EarlierConversation,
+  PromptAttachment,
+  PromptReference,
+  TimelineItem,
+} from "../protocol/ws-ui.ts";
 import { UI_SPOTS, type UiSpotId } from "../shared/ui-spots.ts";
 import { Composer } from "./chat/composer.tsx";
 import { ContinueCard } from "./chat/continue-card.tsx";
 import { Dock, type DockHandle } from "./chat/dock.tsx";
 import { FileDrawer } from "./chat/file-drawer.tsx";
 import { PlanBar } from "./chat/plan-bar.tsx";
+import { ReadingCard } from "./chat/reading-card.tsx";
 import { RequestCard } from "./chat/request-card.tsx";
 import { SessionHeader } from "./chat/session-header.tsx";
 import type { SessionMenuHandle } from "./chat/session-menu.tsx";
@@ -244,6 +250,23 @@ export function App() {
 
   const activeId = active?.id;
   const isBusy = !!active && (active.status === "running" || waitsForUser(active.status));
+  /** The earlier conversation read in place of the current one, by the session it belongs to. */
+  const [readingState, setReadingState] = useState<{
+    sessionId: string;
+    conversation: EarlierConversation;
+  } | null>(null);
+  const reading =
+    active && readingState?.sessionId === active.id ? readingState.conversation : undefined;
+  const activeSessionId = active?.id;
+  const readConversation = useCallback(
+    (conversation: EarlierConversation | null) =>
+      setReadingState(
+        conversation && activeSessionId ? { sessionId: activeSessionId, conversation } : null,
+      ),
+    [activeSessionId],
+  );
+  const canResumeConversation =
+    Boolean(active?.features?.canRestore) && active?.status === "idle" && !isBusy;
   // The sent prompt the composer edits, while it can still be replaced; otherwise the draft sends
   // as a new prompt.
   const draftEditingId = useDraftEditing(activeId);
@@ -531,6 +554,12 @@ export function App() {
                     onEditPrompt={handleEditPrompt}
                     copiedFrom={active.copiedFrom}
                     onOpenSession={selectSession}
+                    earlier={active.earlierConversations}
+                    reading={reading}
+                    onRead={readConversation}
+                    canResume={canResumeConversation}
+                    onResumeConversation={actions.resumeConversation}
+                    onDeleteConversations={actions.deleteConversations}
                   />
                   <Dock key={`dock-${active.id}`} sessionId={active.id} dockRef={dockRef}>
                     {({ expanded, expand, minimize }) => (
@@ -543,7 +572,17 @@ export function App() {
                           onRespondPermission={actions.respondPermission}
                           onRespondElicitation={actions.respondElicitation}
                         />
-                        {resumeCommand ? (
+                        {reading ? (
+                          <ReadingCard
+                            conversation={reading}
+                            canResume={canResumeConversation}
+                            onResume={() => {
+                              readConversation(null);
+                              actions.resumeConversation(reading.id);
+                            }}
+                            onBack={() => readConversation(null)}
+                          />
+                        ) : resumeCommand ? (
                           <ContinueCard
                             failed={active.status === "error"}
                             awaitingAgent={Boolean(active.awaitingAgent)}

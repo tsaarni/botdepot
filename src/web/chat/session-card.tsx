@@ -7,6 +7,7 @@ import { capitalize, formatRelative } from "../../shared/turns.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { looks } from "../controls/looks.ts";
 import { costAmount } from "../cost-label.ts";
+import { formatStart } from "../start-time.ts";
 import { styled } from "../style/styled.ts";
 import {
   fontSize,
@@ -40,14 +41,6 @@ function formatSpan(ms: number): string {
   const hrs = Math.floor(min / 60);
   if (hrs < 24) return `${hrs}h ${min % 60}m`;
   return `${Math.floor(hrs / 24)}d ${hrs % 24}h`;
-}
-
-/** A start time: `14:02` today, otherwise `Nov 27, 14:02`. */
-function formatStart(ts: number, now = Date.now()): string {
-  const d = new Date(ts);
-  const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-  if (new Date(now).toDateString() === d.toDateString()) return time;
-  return `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}, ${time}`;
 }
 
 /**

@@ -11,7 +11,13 @@ import {
   useRef,
   useState,
 } from "react";
-import type { PromptReference, TeamMember, TimelineItem } from "../../protocol/ws-ui.ts";
+import type {
+  EarlierConversation,
+  EarlierConversations,
+  PromptReference,
+  TeamMember,
+  TimelineItem,
+} from "../../protocol/ws-ui.ts";
 import {
   agentMessageRole,
   groupTimelineIntoTurns,
@@ -46,6 +52,7 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
+import { ConversationSwitcher } from "./conversation-switcher.tsx";
 import { MessageMeta, messageMetaHost } from "./message-meta.tsx";
 import { MessageStep } from "./message-step.tsx";
 import { Notice } from "./notice.tsx";
@@ -172,7 +179,42 @@ export interface TimelineProps {
   /** The session this one is a copy of; its name opens it. */
   copiedFrom?: { sessionId: string; title: string };
   onOpenSession: (sessionId: string) => void;
+  /** The conversations `/clear` archived; the bar shows while there are any. */
+  earlier?: EarlierConversations;
+  /** The earlier conversation shown in place of the current one, to read. */
+  reading?: EarlierConversation;
+  /** Show an earlier conversation, or the current one with `null`. */
+  onRead: (conversation: EarlierConversation | null) => void;
+  /** The agent can reopen an earlier conversation now. */
+  canResume: boolean;
+  onResumeConversation: (conversationId: string) => void;
+  /** Delete `conversationIds`, or all earlier conversations when omitted. */
+  onDeleteConversations: (conversationIds?: string[]) => void;
 }
+
+/** The turns of an earlier conversation, loaded to read. */
+interface LoadedConversation {
+  id: string;
+  turns: Turn[];
+}
+
+/** The timeline of an earlier conversation, with nothing to rewind or edit; throws when refused. */
+async function fetchConversationTurns(sessionId: string, conversationId: string): Promise<Turn[]> {
+  const res = await fetch(
+    `/api/sessions/${encodeURIComponent(sessionId)}/conversations/${encodeURIComponent(conversationId)}`,
+    { headers: { "X-Botdepot-UI": "1" } },
+  );
+  if (!res.ok) throw new Error(`Could not load the conversation (${res.status})`);
+  const { items } = (await res.json()) as { items: TimelineItem[] };
+  const readOnly = items.map((item): TimelineItem => {
+    if (item.kind !== "user_message" || !item.rewindable) return item;
+    const { rewindable: _, ...rest } = item;
+    return rest;
+  });
+  return groupTimelineIntoTurns(readOnly, false, sessionId);
+}
+
+const noop = () => {};
 
 export const Timeline = memo(function Timeline({
   sessionId,
@@ -185,6 +227,12 @@ export const Timeline = memo(function Timeline({
   onEditPrompt,
   copiedFrom,
   onOpenSession,
+  earlier,
+  reading,
+  onRead,
+  canResume,
+  onResumeConversation,
+  onDeleteConversations,
 }: TimelineProps) {
   const memberSessionIds = useMemo(
     () => new Map(members.map((m) => [m.name, m.sessionId])),
@@ -205,7 +253,8 @@ export const Timeline = memo(function Timeline({
   const [isPinned, setIsPinned] = useState(!savedScroll);
   const [pendingQuote, setPendingQuote] = useState<PendingQuote | null>(null);
   const promptRefs = usePromptReferences();
-  const canQuote = Boolean(promptRefs?.canAttach);
+  // An earlier conversation being read has no composer to quote into.
+  const canQuote = Boolean(promptRefs?.canAttach) && !reading;
 
   const offerReference = useCallback(
     (ref: PromptReference, anchor: { left: number; top: number }) => {
@@ -391,6 +440,8 @@ export const Timeline = memo(function Timeline({
   }, []);
 
   const lastScrollTopRef = useRef(0);
+  /** An earlier conversation is shown; it never grows, so nothing pins it to the end. */
+  const readingRef = useRef(false);
   const onScroll = useCallback(() => {
     const el = scrollerRef.current;
     if (!el) return;
@@ -402,12 +453,17 @@ export const Timeline = memo(function Timeline({
     // At the very end it stays pinned: content that shrinks (a folded card, a smaller dock) moves
     // the scroll position up to the new end, which is not the reader leaving it. Moving up near
     // the end, as the reader's wheel steps do, never pins again.
-    const pin = distance <= 1 || (nearBottom ? !movedUp : !byReader && pinnedRef.current);
+    const pin =
+      !readingRef.current &&
+      (distance <= 1 || (nearBottom ? !movedUp : !byReader && pinnedRef.current));
     if (pin !== pinnedRef.current && (pin || byReader)) {
       pinnedRef.current = pin;
       setIsPinned(pin);
     }
-    if (!saveTimerRef.current) saveTimerRef.current = window.setTimeout(saveScroll, SAVE_DELAY_MS);
+    // The saved place is in the current conversation, not one being read.
+    if (!readingRef.current && !saveTimerRef.current) {
+      saveTimerRef.current = window.setTimeout(saveScroll, SAVE_DELAY_MS);
+    }
   }, [saveScroll]);
 
   const jumpToLatest = useCallback(() => {
@@ -483,6 +539,57 @@ export const Timeline = memo(function Timeline({
     };
   }, [canQuote, isTeamTimeline]);
 
+  const [loaded, setLoaded] = useState<LoadedConversation | null>(null);
+  const readingId = reading?.id;
+  useEffect(() => {
+    if (!readingId) return;
+    let live = true;
+    fetchConversationTurns(sessionId, readingId).then(
+      (turns) => live && setLoaded({ id: readingId, turns }),
+      () => live && onRead(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [sessionId, readingId, onRead]);
+  const shownTurns = readingId && loaded?.id === readingId ? loaded.turns : undefined;
+  const noneLeft = !earlier?.count;
+  // Deleted elsewhere, such as in another tab.
+  useEffect(() => {
+    if (readingId && noneLeft) onRead(null);
+  }, [readingId, noneLeft, onRead]);
+  readingRef.current = readingId !== undefined;
+  // Open a conversation being read at its start, unpinned so the current conversation's updates
+  // do not scroll it; back on the current one, follow its latest turn.
+  const shownId = shownTurns ? readingId : undefined;
+  const wasReadingRef = useRef(false);
+  useLayoutEffect(() => {
+    if (shownId) {
+      wasReadingRef.current = true;
+      unpin();
+      if (scrollerRef.current) scrollerRef.current.scrollTop = 0;
+    } else if (!readingId && wasReadingRef.current) {
+      wasReadingRef.current = false;
+      jumpToLatest();
+    }
+  }, [shownId, readingId, unpin, jumpToLatest]);
+  const resumeConversation = useCallback(
+    (conversationId: string) => {
+      onRead(null);
+      onResumeConversation(conversationId);
+    },
+    [onRead, onResumeConversation],
+  );
+  /** Delete `conversationIds`, or all earlier conversations when omitted. */
+  const deleteConversations = useCallback(
+    (conversationIds?: string[]) => {
+      if (readingId && (!conversationIds || conversationIds.includes(readingId))) onRead(null);
+      onDeleteConversations(conversationIds);
+    },
+    [onDeleteConversations, readingId, onRead],
+  );
+  const backToCurrent = useCallback(() => onRead(null), [onRead]);
+
   const attachPendingQuote = useCallback(() => {
     if (!pendingQuote || !promptRefs) return;
     promptRefs.attachReference(pendingQuote.ref);
@@ -512,30 +619,65 @@ export const Timeline = memo(function Timeline({
                 </button>
               </p>
             )}
-            <PromptReferenceContext value={timelinePromptRefs}>
-              {turns.map((turn, idx) => {
-                const nextPrompt = nextRewindPrompts[idx];
-                const rewindHasGuestMessages = Boolean(
-                  nextPrompt?.rewindable && hasLaterGuest[idx],
-                );
-                return (
+            {earlier && earlier.count > 0 && (
+              <ConversationSwitcher
+                sessionId={sessionId}
+                items={items}
+                earlier={earlier}
+                reading={reading}
+                canResume={canResume}
+                onRead={onRead}
+                onBack={backToCurrent}
+                onResume={resumeConversation}
+                onDelete={deleteConversations}
+              />
+            )}
+            {shownTurns && (
+              <div {...styled("earlier-conversation")}>
+                {shownTurns.map((turn, idx) => (
                   <TurnView
                     key={turn.id}
                     sessionId={sessionId}
                     turn={turn}
                     isFirst={idx === 0}
-                    nextPrompt={nextPrompt}
-                    rewindHasGuestMessages={rewindHasGuestMessages}
-                    isBusy={isBusy}
-                    hasMembers={members.length > 0}
+                    nextPrompt={undefined}
+                    rewindHasGuestMessages={false}
+                    isBusy={false}
+                    hasMembers={false}
                     memberSessionIds={memberSessionIds}
                     userName={userName}
-                    onRewind={onRewind}
-                    onEditPrompt={onEditPrompt}
+                    onRewind={noop}
+                    onEditPrompt={noop}
                     onOpenSession={onOpenSession}
                   />
-                );
-              })}
+                ))}
+              </div>
+            )}
+            <PromptReferenceContext value={timelinePromptRefs}>
+              {!reading &&
+                turns.map((turn, idx) => {
+                  const nextPrompt = nextRewindPrompts[idx];
+                  const rewindHasGuestMessages = Boolean(
+                    nextPrompt?.rewindable && hasLaterGuest[idx],
+                  );
+                  return (
+                    <TurnView
+                      key={turn.id}
+                      sessionId={sessionId}
+                      turn={turn}
+                      isFirst={idx === 0}
+                      nextPrompt={nextPrompt}
+                      rewindHasGuestMessages={rewindHasGuestMessages}
+                      isBusy={isBusy}
+                      hasMembers={members.length > 0}
+                      memberSessionIds={memberSessionIds}
+                      userName={userName}
+                      onRewind={onRewind}
+                      onEditPrompt={onEditPrompt}
+                      onOpenSession={onOpenSession}
+                    />
+                  );
+                })}
             </PromptReferenceContext>
           </div>
         </div>
@@ -543,7 +685,7 @@ export const Timeline = memo(function Timeline({
 
       <div aria-hidden="true" {...stylex.props(styles.fade)} />
 
-      <TurnRail sessionId={sessionId} turns={turns} scrollerRef={scrollerRef} />
+      <TurnRail sessionId={sessionId} turns={shownTurns ?? turns} scrollerRef={scrollerRef} />
 
       {canQuote && pendingQuote && (
         <QuotePill
