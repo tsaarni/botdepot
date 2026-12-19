@@ -8,7 +8,35 @@
  * shape's padding and least size are in the shape table in `shapes.ts`.
  */
 
-/** Theme colors by token name, as `src/diagram/paint.ts` names them. */
+/** The app theme's color roles that a diagram paints with. */
+export const colorTokens = [
+  "accent",
+  "accentSurface",
+  "border",
+  "borderControl",
+  "borderStrong",
+  "canvas",
+  "category1",
+  "category1Surface",
+  "category2",
+  "category2Surface",
+  "category3",
+  "category3Surface",
+  "category4",
+  "category4Surface",
+  "diagramShade",
+  "error",
+  "surface",
+  "surfaceHover",
+  "surfaceRaised",
+  "text",
+  "textBody",
+  "textMuted",
+  "warning",
+  "warningSurface",
+] as const;
+
+/** Theme colors by token name. */
 export type Colors = Record<string, string>;
 
 /** The light theme's colors. */
@@ -50,7 +78,7 @@ export const fonts = {
   lineHeight: 1.38,
 };
 
-/** What a render paints with, named as the app theme names them (`src/diagram/paint.ts`). */
+/** What a render paints with, named as the app theme names them. */
 export interface Paint {
   colors: Colors;
   stroke: {
@@ -85,6 +113,9 @@ export const markStroke = {
   halo: 5,
   badgeMark: 1.8,
 };
+
+/** The size of the square grid icons are drawn on, as in their `viewBox`. */
+export const iconGrid = 24;
 
 /** Corner radii. */
 export const corner = { shape: 6, enclosure: 10, fragment: 4 };

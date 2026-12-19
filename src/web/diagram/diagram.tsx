@@ -15,7 +15,7 @@ import {
   elementState,
   type StepFocus,
   type StepView,
-} from "../../diagram/drawing.ts";
+} from "../../diagram-next/step-view.ts";
 import type { SvgDiagram } from "../../diagram-next/svg-diagram.ts";
 import type { ArtifactDiagnostic, PromptReference } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";

@@ -4,7 +4,7 @@
  */
 import * as stylex from "@stylexjs/stylex";
 import { type KeyboardEvent, type MouseEvent, useLayoutEffect, useRef } from "react";
-import type { ElementState } from "../../diagram/drawing.ts";
+import type { ElementState } from "../../diagram-next/step-view.ts";
 import type { SvgDiagram } from "../../diagram-next/svg-diagram.ts";
 import { focus } from "../style/focus.ts";
 import { theme } from "../style/theme.stylex.ts";

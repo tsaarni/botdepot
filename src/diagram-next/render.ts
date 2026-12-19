@@ -1,8 +1,7 @@
 /**
  * A scene as one SVG document. Elements carry their id in `data-id` and their look in classes;
  * one `<style>` maps the classes to theme colors, so the same markup serves any theme. Text is
- * `<text>`, or glyph outlines when `glyphs` is given, so a rasterizer needs no fonts. Weights,
- * dashes, corners, and arrowheads follow the JS renderer (`src/diagram/paint.ts`, `metrics.ts`).
+ * `<text>`, or glyph outlines when `glyphs` is given, so a rasterizer needs no fonts.
  */
 import { GlyphWriter, type TextGlyphs } from "../figure/picture.ts";
 import { chipRect } from "./geom.ts";
@@ -12,6 +11,7 @@ import {
   corner,
   fonts,
   head,
+  iconGrid,
   lightPaint,
   markStroke,
   type Paint,
@@ -254,7 +254,7 @@ function shape(
     const ir = s.icon.rect;
     if (body)
       parts.push(
-        `<svg class="icon" x="${n(ir.x)}" y="${n(ir.y)}" width="${n(ir.w)}" height="${n(ir.h)}" viewBox="0 0 24 24" overflow="visible">${body}</svg>`,
+        `<svg class="icon" x="${n(ir.x)}" y="${n(ir.y)}" width="${n(ir.w)}" height="${n(ir.h)}" viewBox="0 0 ${iconGrid} ${iconGrid}" overflow="visible">${body}</svg>`,
       );
   }
   const halo = s.look === "waiting";

@@ -153,7 +153,14 @@ export interface Box {
 /** What the compiler looks up outside itself. */
 export interface Lookups {
   measure: Measure;
-  icons: { body: (name: string) => string | undefined; names: readonly string[] };
+  icons: IconSet;
+}
+
+/** The icons a diagram may draw: each one's markup on the icon grid, and every name. */
+export interface IconSet {
+  /** The markup of a known icon; undefined for any other name. */
+  body: (name: string) => string | undefined;
+  names: readonly string[];
 }
 
 /** A new scene with nothing in it, for a layout to fill. */

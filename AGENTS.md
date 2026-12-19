@@ -18,7 +18,7 @@
 - Run browser tests only via `pnpm test:browser`; never start `scripts/test-server.ts` by hand. To test against `pnpm dev`, use `pnpm mock-agent <preset>`, then `pnpm mock-agent clean`.
 - To see a diagram compiler change, put a JSON diagram in a file and run `pnpm diagram <file> -o out.png`; it prints the diagnostics and saves the picture.
 - Only `src/server/agent-adapter.ts` and `src/server/<agent>-extension.ts` know ACP; all other code gates on `AgentFeatures`, never on agent names or protocol versions.
-- Leave vendored `yapparatus` code alone unless needed, so it stays easy to sync: `src/diagram/`, `src/figure/`, `src/document/diagnostic.ts`, `src/server/{font-measure,lucide-icons,picture-file,theme-values}.ts`, `src/web/style/`, `src/web/controls/button.tsx`, `src/web/prose/{flow,blockquote}.tsx`, `src/web/components/{alternatives,file-tree}.tsx`, `src/web/diagram/` (except `diagram.tsx`). When you change vendored code, offer to make the same change in `yapparatus`.
+- Leave vendored `yapparatus` code alone unless needed, so it stays easy to sync: `src/figure/`, `src/server/{font-measure,lucide-icons,picture-file,theme-values}.ts`, `src/web/style/`, `src/web/controls/button.tsx`, `src/web/prose/{flow,blockquote}.tsx`, `src/web/components/{alternatives,file-tree}.tsx`, `src/web/diagram/` (except `diagram.tsx`). When you change vendored code, offer to make the same change in `yapparatus`.
 
 ## Code layout
 
@@ -27,13 +27,12 @@ Each directory targets one runtime. Keep imports, type-only ones included, withi
 | Directory / File | Runtime | May import |
 |---|---|---|
 | `protocol/`, `document/`, `figure/` | pure | nothing |
-| `diagram/` | pure | `document`, `figure` |
 | `diagram-next/` (JSON diagrams) | pure | `figure` |
 | `shared/paths.ts`, `shared/host-fs.ts` | node | `protocol` |
 | other `shared/` files | pure | each other, `protocol`, `package.json` |
 | `cli/` | node, built-ins only (bundled into a standalone Node 22+ `dist/cli.js`) | `protocol`, `shared/paths.ts`, `shared/host-fs.ts` |
-| `server/` | node | `protocol`, `shared`, `document`, `figure`, `diagram`, `diagram-next` |
-| `web/` | browser | `protocol`, the pure `shared/` files, `document`, `figure`, `diagram`, `diagram-next` |
+| `server/` | node | `protocol`, `shared`, `document`, `figure`, `diagram-next` |
+| `web/` | browser | `protocol`, the pure `shared/` files, `document`, `figure`, `diagram-next` |
 
 - One concept per file, named after it, lowercase with dashes. Small related functions share one module (`format.ts`, `keys.ts`) instead of a file each. No `utils`, catch-all files, or barrels.
 - `src/web/` is split by feature: `composer/`, `timeline/`, `dock/`, `sessions/`, `start/`, `settings/`. A feature folder holds code that only it and `app/` use; features never import each other. Only `app/`, the shell, imports features. Shared code goes in `state/` (stores and saved preferences), `files/` (file links and the file viewer), `editing/` (text field editing), `components/` (UI), `controls/` (UI kit and its hooks), `prose/` (Markdown rendering), `completion/`, or a cross-app module at the `src/web/` root. Folders are one level deep.

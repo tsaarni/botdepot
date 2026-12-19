@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { colorTokens, type DashToken, type Paint, type StrokeToken } from "../diagram/paint.ts";
+import { colorTokens, type Paint } from "../diagram-next/style.ts";
 
 type Value = string | Record<string, string>;
 /** Theme roles by name: one value, or values by condition such as print. */
@@ -59,8 +59,8 @@ function colorOf(roles: Roles, token: string, theme: PictureTheme): string {
 export function picturePaints(themes: Themes): Record<PictureTheme, Paint> {
   const stroke = Object.fromEntries(
     Object.entries(themes.stroke).map(([name, value]) => [name, Number.parseFloat(value)]),
-  ) as Record<StrokeToken, number>;
-  const dash = themes.dash as Record<DashToken, string>;
+  ) as Paint["stroke"];
+  const dash = themes.dash as Paint["dash"];
   const paint = (roles: Roles, theme: PictureTheme): Paint => ({
     colors: Object.fromEntries(
       colorTokens.map((token) => [token, colorOf(roles, token, theme)]),

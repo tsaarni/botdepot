@@ -4,7 +4,8 @@
  */
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { type IconSet, iconGrid } from "../diagram/metrics.ts";
+import { iconGrid } from "../diagram-next/style.ts";
+import type { IconSet } from "../diagram-next/types.ts";
 
 /** The parts of an Iconify JSON file that the lookup reads. */
 interface IconifyJson {

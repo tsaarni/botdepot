@@ -2,10 +2,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { CompiledDiagram } from "../diagram/drawing.ts";
-import type { Paint } from "../diagram/paint.ts";
-import { pictureOf } from "../diagram/picture.ts";
 import { type CompileResult, compileNext } from "../diagram-next/compile.ts";
+import type { Paint } from "../diagram-next/style.ts";
 import { isSvgDiagram } from "../diagram-next/svg-diagram.ts";
 import { Typesetter } from "../diagram-next/text.ts";
 import type { ArtifactEntry } from "../protocol/ws-ui.ts";
@@ -42,8 +40,8 @@ async function loadPaints(): Promise<Record<PictureTheme, Paint>> {
 
 /**
  * A diagram artifact as a file: before any step, `width` pixels wide with the height in
- * proportion, or at its natural size (SVG) or twice it (PNG). A JSON diagram compiles its source
- * again in `theme`. Throws when the entry has no picture.
+ * proportion, or at its natural size (SVG) or twice it (PNG). Compiles the JSON diagram's source
+ * again in `theme`. Throws when the entry is not a JSON diagram or no longer compiles.
  */
 export async function diagramPictureFile(
   entry: Pick<ArtifactEntry, "compiled" | "source">,
@@ -51,18 +49,10 @@ export async function diagramPictureFile(
   format: PictureFormat,
   width?: number,
 ): Promise<PictureFile> {
-  if (isSvgDiagram(entry.compiled)) {
-    const { file } = await compileNextPicture(entry.source ?? "", theme, format, width);
-    if (!file) throw new Error("The diagram no longer compiles.");
-    return file;
-  }
-  const paint = (await picturePaintsOnce())[theme];
-  const fonts = { measure: fontMeasure().measure, glyphs: textGlyphs };
-  return encodePicture(
-    pictureOf(entry.compiled as CompiledDiagram, { ids: false }, fonts, paint),
-    format,
-    width,
-  );
+  if (!isSvgDiagram(entry.compiled)) throw new Error("The artifact is not a JSON diagram.");
+  const { file } = await compileNextPicture(entry.source ?? "", theme, format, width);
+  if (!file) throw new Error("The diagram no longer compiles.");
+  return file;
 }
 
 /**
