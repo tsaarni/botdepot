@@ -96,7 +96,12 @@ export function useSelectionQuote({
   );
 
   useEffect(() => {
-    if (!canQuote) return;
+    // A pill offered before quoting stopped, as when an earlier conversation opened, must not
+    // come back at its old place when quoting is possible again.
+    if (!canQuote) {
+      setPendingQuote(null);
+      return;
+    }
     const readSelection = () => {
       const frame = frameRef.current;
       const sel = window.getSelection();
