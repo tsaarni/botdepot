@@ -132,11 +132,12 @@ The `usage` object on `usage` records:
 | `name` | string | Original filename. |
 | `size` | number | Size in bytes. |
 
-**`references` element** (on `user_message`), either a text quote or a diagram element picked in the UI:
+**`references` element** (on `user_message`): a text quote, lines quoted from a file, or a diagram element picked in the UI:
 
 | `kind` | Required fields | Optional fields | Meaning |
 |---|---|---|---|
 | `"quote"` | `text`, `source` | `itemId`, `author`, `fromSessionId`, `wholeReply` | Selected text (or full reply when `wholeReply` is `true`). `source` is `"reply"`, `"prompt"`, `"thought"`, or `"tool"`. `itemId` links back to the source item; `author` and `fromSessionId` identify the sender when quoting across sessions. |
+| `"lines"` | `path`, `startLine`, `endLine`, `text` | `startColumn`, `endColumn`, `fromSessionId`, `rev` | Lines quoted from a file in the file viewer, 1-based and inclusive; with both columns, exactly those characters. `path` is absolute on the session's host; `text` is the quoted text as shown. `fromSessionId` names the guest session whose host owns the file; `rev` is the git commit the file was shown at (a diff's newer side), unset for the file on disk. |
 | `"diagram"` | `diagramId`, `elementId`, `label` | `itemId`, `fromSessionId` | An element inside a diagram artifact (`artifacts/<diagramId>.json`). `label` is the human-readable chip label; `itemId` links to the containing item; `fromSessionId` names the owning guest session when picked from a guest post. |
 
 **`fromSession`** (on `user_message` relayed to a guest session):
