@@ -5,7 +5,13 @@ import type { ArtifactEntry, TimelineItem } from "../../../src/protocol/ws-ui.ts
 import { exportSessionMarkdown, exportSlug } from "../../../src/server/session-export.ts";
 import { readZip } from "./zip-reader.ts";
 
-const fakeDiagram = { format: "svg" };
+const fakeDiagram = {
+  format: "svg",
+  steps: [
+    { focus: ["a"], text: "Client calls API." },
+    { focus: ["b"], text: "API queries DB." },
+  ],
+};
 
 describe("exportSlug", () => {
   it("normalizes titles and falls back when empty", () => {
@@ -145,10 +151,7 @@ describe("exportSessionMarkdown", () => {
         kind: "agent_message",
         id: "m1",
         text: [
-          '<Diagram id="flow">',
-          '  <Step focus="a">Client calls API.</Step>',
-          '  <Step focus="b">API queries DB.</Step>',
-          "</Diagram>",
+          '<Diagram id="flow" />',
           "",
           "![Screen](artifact:shot)",
           "",

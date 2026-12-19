@@ -52,3 +52,25 @@ function ownState(element: string, view: StepView): ElementState {
   if (later(element) || ends.get(element)?.some(later)) return "hidden";
   return undefined;
 }
+
+/**
+ * What a step's `focus` ids light up: each id, a group's members, and the edges whose ends are
+ * both lit. No ids is a step that shows the whole figure.
+ */
+export function stepFocus(
+  focus: readonly string[],
+  groups: Record<string, string[]>,
+  ends: Record<string, [string, string]>,
+): StepFocus {
+  if (!focus.length) return { elements: new Set(), whole: true };
+  const elements = new Set<string>();
+  const add = (id: string) => {
+    if (elements.has(id)) return;
+    elements.add(id);
+    for (const member of groups[id] ?? []) add(member);
+  };
+  for (const id of focus) add(id);
+  for (const [edge, pair] of Object.entries(ends))
+    if (pair.every((end) => elements.has(end))) elements.add(edge);
+  return { elements, whole: false };
+}

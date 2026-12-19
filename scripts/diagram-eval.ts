@@ -3,7 +3,7 @@
  * plain-language briefs, using `claude -p --output-format json` (or `agy` for Gemini models).
  *
  * Runs each brief x model in a temp directory outside the repository, feeds compiler diagnostics
- * (including unresolved `<Step focus>` ids) back for up to 3 fix rounds, counts picture defects
+ * (including step focus ids that name no element) back for up to 3 fix rounds, counts picture defects
  * (crossings, edges through shapes, label overlaps), saves sources, PNGs, and transcripts to
  * `.cache/diagram-eval/`, and prints a table.
  *
@@ -27,7 +27,7 @@ import { compileNextPicture } from "../src/server/picture.ts";
 interface Brief {
   id: string;
   title: string;
-  /** Whether the agent should also write `<Step focus="...">` walkthrough tags. */
+  /** Whether the agent should also write a `steps` walkthrough in the JSON. */
   steps: boolean;
   prompt: string;
 }
@@ -130,7 +130,7 @@ const BRIEFS: readonly Brief[] = [
     title: "Components with enclosure and gutter routing",
     steps: true,
     prompt:
-      "Draw a backend architecture diagram. Outside the backend boundary on the left are two actors/clients: Web App and Admin Portal. Inside a titled enclosure called 'Backend' are two rows: top row has API Gateway (accent), Orders Service, and Billing Service; bottom row has Auth Service, Event Bus (queue), and Postgres (database). Connect: Web App -> API Gateway ('HTTPS'), Admin Portal -> API Gateway ('HTTPS'), API Gateway -> Auth Service ('verify'), API Gateway -> Orders Service ('create order'), Orders Service -> Billing Service ('charge'), Orders Service -> Event Bus ('order.created'), Billing Service -> Postgres ('save invoice'), and a cross-cutting edge from API Gateway directly to Postgres ('read config') that must route cleanly around intermediate shapes without crossing them. Also write 4 `<Step focus=\"...\">` steps walking through: (1) clients entering the gateway, (2) auth check, (3) order creation and billing, (4) direct config read and persistence.",
+      "Draw a backend architecture diagram. Outside the backend boundary on the left are two actors/clients: Web App and Admin Portal. Inside a titled enclosure called 'Backend' are two rows: top row has API Gateway (accent), Orders Service, and Billing Service; bottom row has Auth Service, Event Bus (queue), and Postgres (database). Connect: Web App -> API Gateway ('HTTPS'), Admin Portal -> API Gateway ('HTTPS'), API Gateway -> Auth Service ('verify'), API Gateway -> Orders Service ('create order'), Orders Service -> Billing Service ('charge'), Orders Service -> Event Bus ('order.created'), Billing Service -> Postgres ('save invoice'), and a cross-cutting edge from API Gateway directly to Postgres ('read config') that must route cleanly around intermediate shapes without crossing them. Also add 4 steps walking through: (1) clients entering the gateway, (2) auth check, (3) order creation and billing, (4) direct config read and persistence.",
   },
   {
     id: "state-machine",
@@ -144,21 +144,21 @@ const BRIEFS: readonly Brief[] = [
     title: "Webhook processing flow with decision",
     steps: true,
     prompt:
-      "Draw a webhook processing flowchart from a start dot to an end dot. Main vertical flow: start ('POST /hook') -> 'Verify HMAC' (box) -> 'Valid?' (decision) -> 'Enqueue Job' (box, label 'yes') -> 'Return 202' (box) -> end. On the 'no' branch to the right of the decision: 'Log Rejected' (box, warning) -> 'Return 401' (box) -> end. Also write 4 `<Step focus=\"...\">` steps: (1) webhook arrives and signature is verified, (2) decision check, (3) valid webhook is enqueued and returns 202, (4) invalid webhook is logged and returns 401.",
+      "Draw a webhook processing flowchart from a start dot to an end dot. Main vertical flow: start ('POST /hook') -> 'Verify HMAC' (box) -> 'Valid?' (decision) -> 'Enqueue Job' (box, label 'yes') -> 'Return 202' (box) -> end. On the 'no' branch to the right of the decision: 'Log Rejected' (box, warning) -> 'Return 401' (box) -> end. Also add 4 steps: (1) webhook arrives and signature is verified, (2) decision check, (3) valid webhook is enqueued and returns 202, (4) invalid webhook is logged and returns 401.",
   },
   {
     id: "sequence",
     title: "Batch worker sequence with alt and loop",
     steps: true,
     prompt:
-      "Draw a sequence diagram with 4 participants: Client (actor), API (box), Queue (queue), and Worker (box). Flow: Client calls API ('POST /jobs'), API sends async to Queue ('enqueue'), API replies to Client ('202 Accepted'). Then a 'loop' fragment titled 'until empty': Worker calls Queue ('poll'), Queue replies to Worker ('job'). Inside the loop, an 'alt' fragment with two branches: 'valid' where Worker self-calls ('process') and adds a note over Worker ('Marks job done'), and 'invalid' where Worker sends async to Queue ('dead-letter'). Number the messages. Also write 3 `<Step focus=\"...\">` steps: (1) client submits job and gets 202, (2) worker polls in the loop, (3) alt branch handling valid vs invalid jobs.",
+      "Draw a sequence diagram with 4 participants: Client (actor), API (box), Queue (queue), and Worker (box). Flow: Client calls API ('POST /jobs'), API sends async to Queue ('enqueue'), API replies to Client ('202 Accepted'). Then a 'loop' fragment titled 'until empty': Worker calls Queue ('poll'), Queue replies to Worker ('job'). Inside the loop, an 'alt' fragment with two branches: 'valid' where Worker self-calls ('process') and adds a note over Worker ('Marks job done'), and 'invalid' where Worker sends async to Queue ('dead-letter'). Number the messages. Also add 3 steps: (1) client submits job and gets 202, (2) worker polls in the loop, (3) alt branch handling valid vs invalid jobs.",
   },
   {
     id: "timeline",
     title: "Lock contention timeline",
     steps: true,
     prompt:
-      "Draw a concurrency timeline in ms with 4 lanes: Worker 1, Worker 2, Worker 3, and mutex (with lock icon). Spans: Worker 1 runs 'critical section' 0-3 then 'write response' 3-6; Worker 2 runs 'parse' 0-1, 'wait mutex' (waiting) 1-3, 'critical section' 3-5; Worker 3 runs 'wait mutex' (waiting) 2-5, 'critical section' 5-7; mutex shows 'held by W1' 0-3, 'held by W2' 3-5, 'held by W3' 5-7. Add unlock/wake flows from Worker 1 at 3 to Worker 2 at 3 ('unlock'), and from Worker 2 at 5 to Worker 3 at 5 ('unlock'). Also write 3 `<Step focus=\"...\">` steps: (1) Worker 2 blocks while Worker 1 holds the mutex, (2) Worker 1 unlocks and wakes Worker 2, (3) Worker 3 waits behind both.",
+      "Draw a concurrency timeline in ms with 4 lanes: Worker 1, Worker 2, Worker 3, and mutex (with lock icon). Spans: Worker 1 runs 'critical section' 0-3 then 'write response' 3-6; Worker 2 runs 'parse' 0-1, 'wait mutex' (waiting) 1-3, 'critical section' 3-5; Worker 3 runs 'wait mutex' (waiting) 2-5, 'critical section' 5-7; mutex shows 'held by W1' 0-3, 'held by W2' 3-5, 'held by W3' 5-7. Add unlock/wake flows from Worker 1 at 3 to Worker 2 at 3 ('unlock'), and from Worker 2 at 5 to Worker 3 at 5 ('unlock'). Also add 3 steps: (1) Worker 2 blocks while Worker 1 holds the mutex, (2) Worker 1 unlocks and wakes Worker 2, (3) Worker 3 waits behind both.",
   },
   {
     id: "fk-tables",
@@ -272,9 +272,7 @@ function buildInitialPrompt(brief: Brief): string {
   const guide = readGuide("src/server/guides/diagram.md");
   const formatInstr =
     "Output the diagram as a single ```json fenced code block containing only the JSON object.";
-  const stepInstr = brief.steps
-    ? '\nAfter the diagram code block, output a ```mdx fenced code block containing the `<Step focus="...">...</Step>` tags.'
-    : "";
+  const stepInstr = brief.steps ? ' Put the steps in its "steps" array.' : "";
   return [
     "You are authoring a diagram following the guide below. Follow the guide strictly and aim for zero diagnostics on the first try.",
     "",
@@ -294,14 +292,9 @@ function buildInitialPrompt(brief: Brief): string {
 function buildFeedbackPrompt(
   brief: Brief,
   prevSource: string,
-  prevSteps: string[][],
   diagnostics: EvalDiagnostic[],
 ): string {
   const diagLines = diagnostics.map((d) => `- [${d.severity}] ${d.code}: ${d.message}`);
-  const prevStepBlock =
-    brief.steps && prevSteps.length
-      ? `\nPrevious steps:\n\`\`\`mdx\n${prevSteps.map((ids, i) => `<Step focus="${ids.join(" ")}">Step ${i + 1}</Step>`).join("\n")}\n\`\`\`\n`
-      : "";
   return [
     buildInitialPrompt(brief),
     "",
@@ -309,12 +302,11 @@ function buildFeedbackPrompt(
     "```json",
     prevSource,
     "```",
-    prevStepBlock,
     "Compiler diagnostics to fix:",
     ...diagLines,
     "</previous_attempt>",
     "",
-    "Fix every diagnostic above and output the complete updated diagram (and updated `<Step>` block if requested).",
+    "Fix every diagnostic above and output the complete updated diagram.",
   ].join("\n");
 }
 
@@ -325,15 +317,14 @@ function extractSource(reply: string): string {
   return reply.trim();
 }
 
-/** Extract each `<Step focus="...">` focus list from the agent reply. */
-function extractSteps(reply: string): string[][] {
-  const steps: string[][] = [];
-  const re = /<Step\b[^>]*\bfocus="([^"]*)"/g;
-  for (const match of reply.matchAll(re)) {
-    const ids = (match[1] ?? "").trim().split(/\s+/).filter(Boolean);
-    steps.push(ids);
+/** Each step's focus ids from the diagram's `steps`, or none when the source is not plain JSON. */
+function extractSteps(source: string): string[][] {
+  try {
+    const steps = (JSON.parse(source) as { steps?: Array<{ focus?: string }> }).steps ?? [];
+    return steps.map((step) => (step.focus ?? "").split(/\s+/).filter(Boolean));
+  } catch {
+    return [];
   }
-  return steps;
 }
 
 interface AgyJsonOutput {
@@ -482,11 +473,10 @@ async function runClaude(model: string, prompt: string): Promise<ModelReply> {
   });
 }
 
-/** Compile a JSON source and return diagnostics, focusable ids, and PNG bytes when it compiles. */
+/** Compile a JSON source and return diagnostics, and PNG bytes when it compiles. */
 async function compileSource(source: string): Promise<{
   ok: boolean;
   diagnostics: EvalDiagnostic[];
-  knownIds: Set<string>;
   renderPng: () => Promise<Uint8Array>;
   svg?: string;
   geometry?: Geometry;
@@ -495,7 +485,6 @@ async function compileSource(source: string): Promise<{
   return {
     ok: res.ok,
     diagnostics: res.diagnostics,
-    knownIds: new Set([...res.ids, ...Object.keys(res.groups)]),
     svg: res.svg || undefined,
     ...(res.scene && {
       geometry: {
@@ -514,43 +503,29 @@ async function compileSource(source: string): Promise<{
   };
 }
 
-/** Check `<Step focus>` ids against `knownIds`, returning unresolved ids and diagnostics. */
-function checkStepIds(
+/**
+ * The step focus ids the compiler found no element for, and a diagnostic when the brief asked for
+ * steps but the diagram has none.
+ */
+function checkSteps(
   brief: Brief,
   steps: string[][],
-  knownIds: Set<string>,
+  diagnostics: EvalDiagnostic[],
 ): { unresolved: string[]; diagnostics: EvalDiagnostic[] } {
   if (!brief.steps) return { unresolved: [], diagnostics: [] };
-  if (steps.length === 0) {
-    return {
-      unresolved: [],
-      diagnostics: [
-        {
-          severity: "error",
-          code: "MISSING_STEPS",
-          message: 'Brief requested `<Step focus="...">` tags, but none were found.',
-          ids: [],
-        },
-      ],
-    };
-  }
-  const unresolved: string[] = [];
-  const diagnostics: EvalDiagnostic[] = [];
-  const sample = [...knownIds].slice(0, 30).join(", ");
-  steps.forEach((focusIds, i) => {
-    for (const id of focusIds) {
-      if (!knownIds.has(id)) {
-        unresolved.push(id);
-        diagnostics.push({
-          severity: "error",
-          code: "UNKNOWN_STEP_ID",
-          message: `Step ${i + 1} focuses "${id}", which is not a known id in this diagram. Known ids: ${sample}.`,
-          ids: [id],
-        });
-      }
-    }
-  });
-  return { unresolved, diagnostics };
+  const unresolved = diagnostics.filter((d) => d.code === "step-focus").flatMap((d) => d.ids);
+  if (steps.length) return { unresolved, diagnostics: [] };
+  return {
+    unresolved,
+    diagnostics: [
+      {
+        severity: "error",
+        code: "MISSING_STEPS",
+        message: 'Brief requested steps, but the diagram has no "steps" array.',
+        ids: [],
+      },
+    ],
+  };
 }
 
 function estimateTokens(text: string): number {
@@ -568,7 +543,6 @@ async function runCase(model: string, brief: Brief, run: number): Promise<CaseRe
   let totalCostUsd = 0;
   let roundsToZero: number | null = null;
   let lastSource = "";
-  let lastSteps: string[][] = [];
   let lastDiagnostics: EvalDiagnostic[] = [];
   let lastUnresolved: string[] = [];
   let lastOk = false;
@@ -581,18 +555,16 @@ async function runCase(model: string, brief: Brief, run: number): Promise<CaseRe
     const prompt =
       round === 1
         ? buildInitialPrompt(brief)
-        : buildFeedbackPrompt(brief, lastSource, lastSteps, lastDiagnostics);
+        : buildFeedbackPrompt(brief, lastSource, lastDiagnostics);
     const reply = await runModel(model, prompt);
     totalOutputTokens += reply.outputTokens;
     totalInputTokens += reply.inputTokens;
     totalCostUsd += reply.costUsd;
 
     const source = extractSource(reply.text);
-    const steps = extractSteps(reply.text);
+    const steps = extractSteps(source);
     const compiled = await compileSource(source);
-    const stepCheck = compiled.ok
-      ? checkStepIds(brief, steps, compiled.knownIds)
-      : { unresolved: [], diagnostics: [] };
+    const stepCheck = checkSteps(brief, steps, compiled.diagnostics);
     const diagnostics = [...compiled.diagnostics, ...stepCheck.diagnostics];
 
     rounds.push({
@@ -610,7 +582,6 @@ async function runCase(model: string, brief: Brief, run: number): Promise<CaseRe
     });
 
     lastSource = source;
-    lastSteps = steps;
     lastDiagnostics = diagnostics;
     lastUnresolved = stepCheck.unresolved;
     lastOk = compiled.ok;

@@ -1,17 +1,19 @@
 /** Artifacts and workspace files shown in a message: diagrams, images, media, and file cards. */
 import * as stylex from "@stylexjs/stylex";
-import { type ComponentProps, type MouseEvent, type ReactNode, useContext, useState } from "react";
-import { isSvgDiagram } from "../../diagram-next/svg-diagram.ts";
+import { type ComponentProps, type MouseEvent, useContext, useState } from "react";
+import { isSvgDiagram, type SvgDiagram } from "../../diagram-next/svg-diagram.ts";
 import { sessionFileUrl } from "../../protocol/rest-api.ts";
-import type { ArtifactDiagnostic, ArtifactEntry } from "../../protocol/ws-ui.ts";
+import type { ArtifactDiagnostic, ArtifactEntry, MarkdownNode } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { looks } from "../controls/looks.ts";
 import { DiagramFigure } from "../diagram/diagram.tsx";
+import type { StepItem } from "../diagram/step-controls.tsx";
 import { type FileViewerContextValue, useFileViewer } from "../files/file-viewer-context.tsx";
 import { formatBytes } from "../format.ts";
 import { useArtifact } from "../state/artifact-store.ts";
 import { fontSize, radius, space, theme } from "../style/theme.stylex.ts";
 import { artifactDataUrl, parseArtifactHref } from "./artifact-links.ts";
+import { StepTextContext } from "./step-text-context.ts";
 import { StreamingContext } from "./streaming-context.ts";
 import { WideBlock } from "./wide-block.tsx";
 
@@ -24,14 +26,21 @@ interface InlineDrawing {
 interface DiagramSlotProps {
   id: string;
   caption?: string;
-  build?: boolean;
   /** The server compiled this diagram from the fenced JSON in an `.mdx` file; absent for an artifact. */
   drawn?: InlineDrawing;
-  children?: ReactNode;
 }
 
 /** The drawing of a compiled diagram, or undefined when there is none to show. */
 const drawingOf = (compiled: unknown) => (isSvgDiagram(compiled) ? compiled : undefined);
+
+/** The drawing's steps, each with its text rendered by the Markdown around the diagram. */
+function useSteps(drawing: SvgDiagram | undefined): StepItem[] {
+  const render = useContext(StepTextContext);
+  return (drawing?.steps ?? []).map((step) => ({
+    focus: step.focus,
+    content: step.tree ? render(step.tree as MarkdownNode, step.text) : step.text,
+  }));
+}
 
 export function DiagramSlot(props: DiagramSlotProps) {
   return props.drawn ? (
@@ -42,14 +51,9 @@ export function DiagramSlot(props: DiagramSlotProps) {
 }
 
 /** A diagram the file compiles itself; it has no revisions. */
-function InlineDiagram({
-  id,
-  caption,
-  build,
-  drawn,
-  children,
-}: DiagramSlotProps & { drawn: InlineDrawing }) {
+function InlineDiagram({ id, caption, drawn }: DiagramSlotProps & { drawn: InlineDrawing }) {
   const drawing = drawingOf(drawn.compiled);
+  const steps = useSteps(drawing);
   return (
     <WideBlock>
       <DiagramFigure
@@ -57,18 +61,18 @@ function InlineDiagram({
         id={id}
         caption={caption}
         revision={1}
-        build={build}
+        steps={steps}
         diagnostics={drawn.diagnostics}
-      >
-        {drawing && children}
-      </DiagramFigure>
+      />
     </WideBlock>
   );
 }
 
-function ArtifactDiagram({ id, caption, build, children }: DiagramSlotProps) {
+function ArtifactDiagram({ id, caption }: DiagramSlotProps) {
   const isStreaming = useContext(StreamingContext);
   const entry = useArtifact(id);
+  const drawing = entry?.kind === "diagram" ? drawingOf(entry.compiled) : undefined;
+  const steps = useSteps(drawing);
 
   if (!entry) {
     return (
@@ -81,7 +85,6 @@ function ArtifactDiagram({ id, caption, build, children }: DiagramSlotProps) {
   }
   if (entry.kind !== "diagram") return <FileArtifact entry={entry} caption={caption} />;
 
-  const drawing = drawingOf(entry.compiled);
   return (
     <WideBlock>
       <DiagramFigure
@@ -90,12 +93,10 @@ function ArtifactDiagram({ id, caption, build, children }: DiagramSlotProps) {
         caption={caption ?? entry.caption}
         revision={entry.rev}
         failedRevision={entry.error?.rev}
-        build={build}
+        steps={steps}
         stale={Boolean(entry.error)}
         diagnostics={entry.error ? entry.error.diagnostics : entry.diagnostics}
-      >
-        {drawing && children}
-      </DiagramFigure>
+      />
     </WideBlock>
   );
 }

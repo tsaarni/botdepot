@@ -1,20 +1,11 @@
-/** The `<Diagram>` and `<Step>` components that show compiled JSON diagrams in chat artifacts. */
+/** The figure that shows a compiled JSON diagram in chat, with its walkthrough steps. */
 import * as stylex from "@stylexjs/stylex";
-import {
-  Children,
-  isValidElement,
-  type KeyboardEvent,
-  type MouseEvent,
-  type ReactNode,
-  useEffect,
-  useId,
-  useState,
-} from "react";
+import { type KeyboardEvent, type MouseEvent, useEffect, useId, useState } from "react";
 import {
   type ElementState,
   elementState,
-  type StepFocus,
   type StepView,
+  stepFocus,
 } from "../../diagram-next/step-view.ts";
 import type { SvgDiagram } from "../../diagram-next/svg-diagram.ts";
 import type { ArtifactDiagnostic, PromptReference } from "../../protocol/ws-ui.ts";
@@ -36,19 +27,6 @@ import {
 import { StepControls, type StepItem } from "./step-controls.tsx";
 import { eventElement, SvgDiagramView } from "./svg-diagram-view.tsx";
 
-export interface StepProps {
-  id?: string;
-  /** Space-separated element or category IDs focused by this step. */
-  focus?: string;
-  children?: ReactNode;
-}
-
-/** One step of a diagram's explanation. Rendered by `<Diagram>`, never by itself. */
-export function Step(_props: StepProps) {
-  return null;
-}
-Step.diagramStep = true;
-
 export interface DiagramFigureProps {
   /** The drawing; undefined when it failed to compile, which shows its diagnostics. */
   drawing: SvgDiagram | undefined;
@@ -58,10 +36,10 @@ export interface DiagramFigureProps {
   revision?: number;
   /** A later revision that failed to compile, while `revision` stays on screen. */
   failedRevision?: number;
-  build?: boolean;
+  /** The walkthrough, with each step's text rendered; empty without steps. */
+  steps: StepItem[];
   stale?: boolean;
   diagnostics?: ArtifactDiagnostic[];
-  children?: ReactNode;
 }
 
 export function DiagramFigure({
@@ -70,18 +48,16 @@ export function DiagramFigure({
   caption,
   revision,
   failedRevision,
-  build,
+  steps: items,
   stale = false,
   diagnostics,
-  children,
 }: DiagramFigureProps) {
   const marker = useId();
   const promptRefs = usePromptReferences();
   const viewer = useFileViewer();
-  const steps = collectSteps(children).map((step) => ({
-    ...step,
-    ...stepFocus(step.focus, drawing),
-  }));
+  const steps = drawing
+    ? items.map((step) => ({ ...step, ...stepFocus(step.focus, drawing.groups, drawing.ends) }))
+    : [];
   const canSelectElements = Boolean(id) && Boolean(promptRefs?.canAttach);
   const stepsOf = (element: string) =>
     steps.flatMap((step, i) => (step.elements.has(element) ? [i] : []));
@@ -90,7 +66,7 @@ export function DiagramFigure({
   const view: StepView = {
     steps,
     active,
-    build: build ?? false,
+    build: drawing?.build ?? false,
     stepOnly: new Set(drawing?.stepOnly),
     ends: new Map(Object.entries(drawing?.ends ?? {})),
   };
@@ -215,21 +191,6 @@ export function DiagramFigure({
   );
 }
 
-/** What a step's `focus` ids light up: each id, a group's members, and edges between lit ends. */
-function stepFocus(focus: string[], drawing: SvgDiagram | undefined): StepFocus {
-  if (!focus.length || !drawing) return { elements: new Set(), whole: true };
-  const elements = new Set<string>();
-  const add = (id: string) => {
-    if (elements.has(id)) return;
-    elements.add(id);
-    for (const member of drawing.groups[id] ?? []) add(member);
-  };
-  for (const id of focus) add(id);
-  for (const [edge, ends] of Object.entries(drawing.ends))
-    if (ends.every((end) => elements.has(end))) elements.add(edge);
-  return { elements, whole: false };
-}
-
 /** In place of a diagram that did not compile: its errors, so the reader sees why. */
 function FailedDiagram({ diagnostics }: { diagnostics: ArtifactDiagnostic[] }) {
   return (
@@ -247,20 +208,6 @@ function FailedDiagram({ diagnostics }: { diagnostics: ArtifactDiagnostic[] }) {
       )}
     </div>
   );
-}
-
-function collectSteps(children: ReactNode): StepItem[] {
-  return Children.toArray(children).flatMap((child) => {
-    if (!isValidElement<StepProps>(child)) return [];
-    if (!(child.type as { diagramStep?: boolean }).diagramStep) return [];
-    return [
-      {
-        ...(child.props.id ? { id: child.props.id } : {}),
-        focus: (child.props.focus ?? "").split(/\s+/).filter(Boolean),
-        content: child.props.children,
-      },
-    ];
-  });
 }
 
 function revealFocused(marker: string) {

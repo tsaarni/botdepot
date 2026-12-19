@@ -4,6 +4,7 @@ import type {
   ArtifactDiagnostic,
   ArtifactEntry,
   ArtifactKind,
+  MarkdownNode,
   SourceArtifactKind,
 } from "../protocol/ws-ui.ts";
 import { fontMeasure } from "./font-measure.ts";
@@ -15,6 +16,9 @@ export interface CompileArtifactResult {
   diagnostics: ArtifactDiagnostic[];
 }
 
+/** Turns a diagram step's Markdown text into the tree the browser renders. */
+export type RenderStepText = (text: string) => Promise<MarkdownNode>;
+
 export interface SubmitArtifactResult {
   ok: boolean;
   /** The artifact's kind after this submit; absent when a file could not be read. */
@@ -25,7 +29,7 @@ export interface SubmitArtifactResult {
   reference?: string;
 }
 
-/** The Markdown that shows an artifact in a reply: `<Diagram>` for walkthrough steps, else a standard image or link. */
+/** The Markdown that shows an artifact in a reply: `<Diagram>` for a diagram, else a standard image or link. */
 export function artifactReference(
   entry: Pick<ArtifactEntry, "kind" | "id" | "caption" | "file">,
 ): string {
@@ -36,20 +40,34 @@ export function artifactReference(
   return `![${label}](artifact:${entry.id})`;
 }
 
-/** Compile source text of a source kind; never throws, since a failure comes back as diagnostics. */
-export function compileArtifact(kind: SourceArtifactKind, source: string): CompileArtifactResult {
+/** Compile source text of a source kind; never rejects, since a failure comes back as diagnostics. */
+export function compileArtifact(
+  kind: SourceArtifactKind,
+  source: string,
+  renderText: RenderStepText,
+): Promise<CompileArtifactResult> {
   switch (kind) {
     case "diagram":
-      return compileDiagram(source);
+      return compileDiagram(source, renderText);
   }
 }
 
-/** Compile a JSON diagram source for the web app, with the server's fonts and icons. */
-export function compileDiagram(source: string): CompileArtifactResult {
+/**
+ * Compile a JSON diagram source for the web app, with the server's fonts and icons, and each
+ * step's text rendered by `renderText`.
+ */
+export async function compileDiagram(
+  source: string,
+  renderText: RenderStepText,
+): Promise<CompileArtifactResult> {
   const { result, diagram } = compileSvgDiagram(source, {
     measure: fontMeasure().measure,
     icons: lucideIcons(),
   });
+  if (diagram)
+    diagram.steps = await Promise.all(
+      diagram.steps.map(async (step) => ({ ...step, tree: await renderText(step.text) })),
+    );
   return {
     ok: Boolean(diagram),
     ...(diagram ? { compiled: diagram } : {}),

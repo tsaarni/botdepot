@@ -6,10 +6,8 @@ import { Button } from "../controls/button.tsx";
 import { styled } from "../style/styled.ts";
 import { fontSize, lineHeight, sizes, space, theme, when } from "../style/theme.stylex.ts";
 
-/** One step, as the diagram collected it from its `<Step>` children. */
+/** One step: the ids it focuses, as written, and its rendered text. */
 export interface StepItem {
-  id?: string;
-  /** The ids as written. */
   focus: string[];
   content: ReactNode;
 }
@@ -30,7 +28,7 @@ export function StepControls({
       {...(active === undefined
         ? {}
         : {
-            "data-step": `Step ${active + 1} of ${steps.length}${steps[active]?.id ? ` (${steps[active]?.id})` : ""}`,
+            "data-step": `Step ${active + 1} of ${steps.length}`,
           })}
     >
       <div {...stylex.props(styles.stepBar)}>

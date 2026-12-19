@@ -370,3 +370,19 @@ test("a figure whose every shape is stepOnly is rejected, since it is empty outs
   );
   assert.ok(!codes(doc(false)).includes("all-step-only"));
 });
+
+test("steps are checked against the figure when it compiles", () => {
+  const doc = (steps: unknown, extra = {}) => ({
+    nodes: { api: "API", note: { box: "Note", stepOnly: true } },
+    grid: ["api note"],
+    steps,
+    ...extra,
+  });
+  assert.deepEqual(codes(doc([{ focus: "api note", text: "Both." }])), []);
+  const unknown = compile(doc([{ focus: "apo note", text: "Typo." }]));
+  assert.equal(unknown.ok, false);
+  assert.match(unknown.diagnostics[0]?.message ?? "", /Did you mean "api"/);
+  assert.deepEqual(codes(doc([{ focus: "api", text: "Only the API." }])), ["step-only-unused"]);
+  assert.deepEqual(codes(doc([{ focus: "api" }])), ["type"]);
+  assert.deepEqual(codes(doc(undefined, { build: true })), ["build-without-steps"]);
+});

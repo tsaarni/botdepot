@@ -195,11 +195,11 @@ function remarkJsx(this: Processor) {
 }
 
 /** Components that stand as blocks; inline ones (`<Icon>`, `<SessionStatus>`) stay in their `<p>`. */
-const BLOCK_COMPONENTS = new Set(["Diagram", "Step", "Excerpt", "FileTree", "Columns", "Panel"]);
+const BLOCK_COMPONENTS = new Set(["Diagram", "Excerpt", "FileTree", "Columns", "Panel"]);
 
 /**
  * Like MDX, lift block components out of a paragraph that holds only them and whitespace, so a
- * line such as `<Step focus="a">Text.</Step>` is a child of its `<Diagram>`, not of a `<p>` inside it.
+ * line such as `<Panel label="a">Text.</Panel>` is a child of its `<Columns>`, not of a `<p>`.
  */
 function unravelJsxParagraphs(tree: HastNode): void {
   visit(tree, (node) => {
@@ -370,14 +370,17 @@ function takeDiagramSource(node: HastNode): string | undefined {
  * fence is never highlighted as code.
  */
 function rehypeDrawDiagrams() {
-  return (tree: HastNode) => {
+  return async (tree: HastNode) => {
+    const diagrams: Array<{ node: JsxNode; source: string }> = [];
     visit(tree, (node) => {
       const source = isJsx(node) && node.name === "Diagram" ? takeDiagramSource(node) : undefined;
-      if (source === undefined) return;
-      const { compiled, diagnostics } = compileDiagram(source);
+      if (source !== undefined) diagrams.push({ node, source });
+    });
+    for (const { node, source } of diagrams) {
+      const { compiled, diagnostics } = await compileDiagram(source, stepTextTree);
       if (!literalAttribute(node, "id")) compute(node, "id", "diagram");
       compute(node, "drawn", { compiled: compiled ?? null, diagnostics });
-    });
+    }
   };
 }
 
@@ -483,6 +486,11 @@ export async function compileBlock(
     }
   }
   return { key, index, source, tree: await blockTree(source, false) };
+}
+
+/** A diagram step's text as the tree the browser renders, with the components a reply may use. */
+export async function stepTextTree(text: string): Promise<MarkdownNode> {
+  return (await compileBlock(text, 0)).tree;
 }
 
 /**

@@ -1,5 +1,6 @@
 /** Export a session timeline as portable Markdown, bundled in a ZIP with diagram and file assets when present. */
 import path from "node:path";
+import { isSvgDiagram } from "../diagram-next/svg-diagram.ts";
 import type {
   ArtifactEntry,
   NoticeSeverity,
@@ -188,15 +189,6 @@ function escapeAlt(text: string): string {
   return text.replace(/[\r\n]+/g, " ").replace(/([[\]])/g, "\\$1");
 }
 
-function extractSteps(inner: string): string[] {
-  const steps: string[] = [];
-  for (const m of inner.matchAll(/<Step\b[^>]*>([\s\S]*?)<\/Step>/g)) {
-    const body = m[1].trim();
-    if (body) steps.push(body);
-  }
-  return steps;
-}
-
 async function renderExcerpt(
   attrs: Record<string, string>,
   provider: SessionFileProvider | null | undefined,
@@ -294,38 +286,33 @@ async function rewriteMarkdownSegment(
   });
 
   // 1. <Diagram id="..." ... /> or <Diagram id="..." ...>...</Diagram>
-  text = await replaceAsync(
-    text,
-    /<Diagram\b([^>]*?)(?:\/>|>([\s\S]*?)<\/Diagram>)/g,
-    async (m) => {
-      const attrs = parseAttrs(m[1]);
-      const inner = m[2] ?? "";
-      const id = attrs.id;
-      if (!id) return "";
-      const entry = source.getArtifact(id, ownerSessionId);
-      const caption = attrs.caption ?? entry?.caption ?? id;
-      const steps = inner ? extractSteps(inner) : [];
+  text = await replaceAsync(text, /<Diagram\b([^>]*?)(?:\/>|>[\s\S]*?<\/Diagram>)/g, async (m) => {
+    const attrs = parseAttrs(m[1]);
+    const id = attrs.id;
+    if (!id) return "";
+    const entry = source.getArtifact(id, ownerSessionId);
+    const caption = attrs.caption ?? entry?.caption ?? id;
+    const steps = isSvgDiagram(entry?.compiled) ? entry.compiled.steps.map((s) => s.text) : [];
 
-      let imageLine = `*Diagram: ${caption}*`;
-      if (entry?.kind === "diagram" && entry.compiled) {
-        try {
-          const pic = await renderDiagram(entry, options.theme, options.diagramFormat);
-          const relPath = assets.add(
-            `diagram:${ownerSessionId}:${id}`,
-            `${id}.${pic.extension}`,
-            pic.data,
-          );
-          imageLine = `![${escapeAlt(caption)}](${relPath})`;
-        } catch {
-          // A diagram that fails to render exports as its caption.
-        }
+    let imageLine = `*Diagram: ${caption}*`;
+    if (entry?.kind === "diagram" && entry.compiled) {
+      try {
+        const pic = await renderDiagram(entry, options.theme, options.diagramFormat);
+        const relPath = assets.add(
+          `diagram:${ownerSessionId}:${id}`,
+          `${id}.${pic.extension}`,
+          pic.data,
+        );
+        imageLine = `![${escapeAlt(caption)}](${relPath})`;
+      } catch {
+        // A diagram that fails to render exports as its caption.
       }
+    }
 
-      if (steps.length === 0) return imageLine;
-      const stepLines = steps.map((s, i) => `${i + 1}. ${s}`).join("\n");
-      return `${imageLine}\n\n${stepLines}`;
-    },
-  );
+    if (steps.length === 0) return imageLine;
+    const stepLines = steps.map((s, i) => `${i + 1}. ${s}`).join("\n");
+    return `${imageLine}\n\n${stepLines}`;
+  });
 
   // 2. ![alt](artifact:<id>) and [label](artifact:<id>)
   text = await replaceAsync(text, /(!?)\[([^\]]*)\]\(artifact:([^)\s]+)\)/g, async (m) => {

@@ -11,6 +11,7 @@ import { HostFsError } from "../shared/host-fs.ts";
 import { artifactReference, compileArtifact, type SubmitArtifactResult } from "./artifacts.ts";
 import { detectFile } from "./file-kind.ts";
 import type { SessionFileProvider } from "./host-rpc.ts";
+import { stepTextTree } from "./markdown.ts";
 import { diagramPictureFile } from "./picture.ts";
 import { type PictureFile, pictureFormatOf } from "./picture-file.ts";
 import { removeArtifactData, writeArtifact, writeArtifactData } from "./store.ts";
@@ -100,7 +101,7 @@ export class SessionArtifacts {
   ): Promise<SubmitArtifactResult> {
     const invalid = invalidArtifactId(id);
     if (invalid) return invalid;
-    const compiled = compileArtifact(kind, source);
+    const compiled = await compileArtifact(kind, source, stepTextTree);
     // Read the revision after compiling, since another submit of `id` may have finished meanwhile.
     const prev = this.byId.get(id);
     const rev = nextArtifactRev(prev);

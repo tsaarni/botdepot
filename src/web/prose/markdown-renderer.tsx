@@ -15,7 +15,7 @@ import {
 } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import type { HighlightedLine } from "../../protocol/rest-api.ts";
-import type { CompiledBlock, SessionStatus } from "../../protocol/ws-ui.ts";
+import type { CompiledBlock, MarkdownNode, SessionStatus } from "../../protocol/ws-ui.ts";
 import type { MarkdownComponentName } from "../../shared/markdown-components.ts";
 import { parseUiSpotHref } from "../../shared/ui-spots.ts";
 import { Columns, Panel } from "../components/alternatives.tsx";
@@ -34,7 +34,6 @@ import { AppIcon } from "../controls/app-icon.tsx";
 import { IconAction } from "../controls/icon-action.tsx";
 import { looks } from "../controls/looks.ts";
 import { useCopy } from "../controls/use-copy.ts";
-import { Step } from "../diagram/diagram.tsx";
 import { parseFileLinkHref, targetRange } from "../files/file-links.ts";
 import { useFileViewer } from "../files/file-viewer-context.tsx";
 import { hoveredCodeLink } from "../files/hovered-code-link.ts";
@@ -57,6 +56,7 @@ import { DiagramSlot, openInPanel, ProseImage } from "./artifact-embeds.tsx";
 import { artifactDataUrl, parseArtifactHref } from "./artifact-links.ts";
 import { Blockquote } from "./blockquote.tsx";
 import type { Breakout as FlowBreakout } from "./flow.tsx";
+import { StepTextContext } from "./step-text-context.ts";
 import { StreamingContext } from "./streaming-context.ts";
 import { NestedBlockContext, WideBlock } from "./wide-block.tsx";
 
@@ -389,7 +389,6 @@ const markdownComponents = {
   Icon: ProseIcon,
   SessionStatus: ProseSessionStatus,
   Diagram: DiagramSlot,
-  Step,
   Excerpt: BreakoutExcerpt,
   FileTree: BreakoutFileTree,
   Columns: BreakoutColumns,
@@ -551,6 +550,13 @@ function BlockTree({ tree, compact }: { tree: CompiledBlock["tree"]; compact: bo
   );
 }
 
+/** A diagram step's text, compact so it sits under the drawing without block spacing. */
+const stepText = (tree: MarkdownNode, text: string) => (
+  <BlockErrorBoundary key={text} fallback={text}>
+    <BlockTree tree={tree} compact />
+  </BlockErrorBoundary>
+);
+
 /**
  * A compiled block, rendered from its tree. No evaluator is given, so nothing in the tree can run
  * as code. A block that fails to build or render shows its source as plain text; the boundary is
@@ -598,9 +604,11 @@ export const CompactMarkdown = memo(function CompactMarkdown({
   blocks?: CompiledBlock[];
 }) {
   return (
-    <div {...stylex.props(styles.compact)}>
-      <MessageBlocks text={text} blocks={blocks} compact />
-    </div>
+    <StepTextContext value={stepText}>
+      <div {...stylex.props(styles.compact)}>
+        <MessageBlocks text={text} blocks={blocks} compact />
+      </div>
+    </StepTextContext>
   );
 });
 
@@ -620,9 +628,11 @@ export const Markdown = memo(function Markdown({
 }) {
   return (
     <StreamingContext value={isStreaming}>
-      <div {...styled("prose", styles.prose)}>
-        <MessageBlocks text={text} blocks={blocks} />
-      </div>
+      <StepTextContext value={stepText}>
+        <div {...styled("prose", styles.prose)}>
+          <MessageBlocks text={text} blocks={blocks} />
+        </div>
+      </StepTextContext>
     </StreamingContext>
   );
 });

@@ -15,6 +15,7 @@ import { laneKind, timelineKind } from "./kinds/timeline.ts";
 import { treeKind } from "./kinds/tree.ts";
 import { renderScene } from "./render.ts";
 import { routeEdges } from "./route.ts";
+import { checkWalkthrough, readWalkthrough, type Walkthrough } from "./steps.ts";
 import type { Paint } from "./style.ts";
 import { type Diagnostic, emptyScene, type Lookups, type Scene, type TextLine } from "./types.ts";
 
@@ -29,7 +30,7 @@ export const kinds: Record<string, Kind> = {
   marks: markedTextKind,
 };
 
-const rootKeys = ["nodes", "grid", "edges", "set", "gap", "align", "same"];
+const rootKeys = ["nodes", "grid", "edges", "set", "gap", "align", "same", "steps", "build"];
 
 export interface CompileOptions {
   /** What to paint with; `lightPaint` by default. */
@@ -51,6 +52,10 @@ export interface CompileResult {
   ids: string[];
   /** Group id to the ids it holds. */
   groups: Record<string, string[]>;
+  /** Edge id to the two elements it joins, for edges that follow their ends. */
+  ends: Record<string, [string, string]>;
+  /** The steps and whether the figure grows with them; no steps when the source did not parse. */
+  walkthrough: Walkthrough;
   /** The laid-out scene, for tools that inspect geometry; undefined when the source did not parse. */
   scene?: Scene;
 }
@@ -71,6 +76,8 @@ export function compileNext(
       diagnostics: [{ severity: "error", code: "json", message: parsed, ids: [] }],
       ids: [],
       groups: {},
+      ends: {},
+      walkthrough: { steps: [], build: false },
     };
   const { scene, ctx, area } = layout(parsed, lookups);
   checkScene(
@@ -104,6 +111,10 @@ export function compileNext(
       ...scene.frames.map((f) => f.id),
     ]),
   ];
+  const ends: Record<string, [string, string]> = {};
+  for (const w of scene.wires) if (w.ends) ends[w.id] = w.ends;
+  const walkthrough = readWalkthrough(parsed, ctx);
+  checkWalkthrough(walkthrough, scene, ids, ends, ctx);
   return {
     ok: !ctx.diagnostics.some((d) => d.severity === "error"),
     svg,
@@ -112,6 +123,8 @@ export function compileNext(
     diagnostics: ctx.diagnostics,
     ids,
     groups: scene.groups,
+    ends,
+    walkthrough,
     scene,
   };
 }

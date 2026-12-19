@@ -121,7 +121,7 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
     name: "submit_artifact_source",
     title: "Submit Artifact Source",
     description:
-      "Submit or update an artifact that BotDepot compiles from source text and shows in the chat. Kind 'diagram' takes a JSON document: read guide 'diagram' first. On success, put the returned Reference on its own line in your reply; for a diagram it can take `<Step>` children. On error or warnings, fix the diagnostics and resubmit with the same id.",
+      "Submit or update an artifact that BotDepot compiles from source text and shows in the chat. Kind 'diagram' takes a JSON document: read guide 'diagram' first. On success, put the returned Reference on its own line in your reply. On error or warnings, fix the diagnostics and resubmit with the same id.",
     autoApprove: true,
     inputSchema: {
       id: idSchema,

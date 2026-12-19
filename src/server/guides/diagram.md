@@ -1,6 +1,6 @@
 ---
 title: Drawing Diagrams
-summary: Write a diagram as one JSON document (nodes, a text grid for layout, `a -> b: label` edges), submit it, and embed <Diagram id /> with <Step> walkthroughs.
+summary: Write a diagram as one JSON document (nodes, a text grid for layout, `a -> b: label` edges, optional steps), submit it, and embed it with <Diagram id />.
 ---
 
 # Diagrams
@@ -31,8 +31,10 @@ A diagram is one JSON object. BotDepot measures text, sizes shapes, places them 
 | `same` | `true`: the shapes in this grid get the largest size; `"width"` or `"height"` for one axis. Notes, text, actors, and dots keep their own |
 | `gap` | `[across, down]`, default `[88, 48]`. Gaps grow to fit edge labels |
 | `align` | `"start"`, `"center"` (default), `"end"`: cells in their row |
+| `steps` | A walkthrough: `[{"focus": "api db", "text": "..."}]`. See Steps |
+| `build` | `true`: the figure grows with the steps. See Steps |
 
-Ids are the keys you write: lowercase letters, digits, `_`, `-`. Steps focus them: `<Step focus="api cache->db">`.
+Ids are the keys you write: lowercase letters, digits, `_`, `-`. Steps focus them: `"focus": "api cache->db"`.
 
 ## Workflow
 
@@ -196,13 +198,27 @@ The compiler reports each problem with the change that fixes it: an unknown id w
 
 ## Steps
 
-Use steps when the text would say "first … then … finally". Skip them for four elements or fewer, or a structure with no order. Each `<Step>` holds one or two sentences; focused elements stay, the rest fade.
+Use steps when the text would say "first … then … finally". Skip them for four elements or fewer, or a structure with no order. Steps are part of the JSON, so the compiler checks them; the reader steps through them under the figure.
 
-- `focus`: ids separated by spaces, as plain text, never `focus={…}`. Focusing both ends of an edge focuses the edge; name the edge when only it is meant, and for `stepOnly` edges.
+```json
+{
+  "nodes": {"client": {"actor": "Client"}, "api": "API", "db": {"cylinder": "Postgres"}},
+  "grid": ["client api db"],
+  "edges": ["client -> api: request", "api -> db: query"],
+  "steps": [
+    {"focus": "client api", "text": "The client sends a request to the API."},
+    {"focus": "api db", "text": "The API reads the row from `orders`."}
+  ],
+  "build": true
+}
+```
+
+- `text`: one or two sentences, inline Markdown (links, `code`). Focused elements stay, the rest fade.
+- `focus`: ids separated by spaces. Focusing both ends of an edge focuses the edge; name the edge when only it is meant, and for `stepOnly` edges.
 - Focusing a group focuses all it holds.
 - No `focus`: the whole figure.
 - `stepOnly` elements (callouts, a note that changes between steps) show only in their steps. Never mark the main shapes stepOnly: outside the steps the figure would be empty. Use `build` to reveal them.
-- `build` on `<Diagram>` grows the figure: each element is hidden until a step focuses it and stays visible after, and an edge is hidden while an end is; a step without `focus` reveals nothing.
+- `build` grows the figure: each element is hidden until a step focuses it and stays visible after, and an edge is hidden while an end is; a step without `focus` reveals nothing. Under `build`, focus both ends of the edge a step talks about.
 - `caption` on `<Diagram>` overrides the submitted one.
 
 Start with the whole cast, revisit an element when the story returns to it, and say what the drawing cannot: the reason or the consequence.

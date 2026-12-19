@@ -14,9 +14,9 @@ describe("splitMarkdownBlocks", () => {
       "const b = 2;",
       "```",
       "",
-      '<Diagram id="flow" build>',
-      '  <Step focus="a b">Step one.</Step>',
-      "</Diagram>",
+      "<Columns>",
+      '  <Panel label="a">One.</Panel>',
+      "</Columns>",
       "",
       "Closing line.",
     ].join("\n");
@@ -25,7 +25,7 @@ describe("splitMarkdownBlocks", () => {
     assert.equal(blocks.length, 4);
     assert.equal(blocks[0], "Intro paragraph.");
     assert.ok(blocks[1]?.startsWith("```ts"));
-    assert.ok(blocks[2]?.startsWith('<Diagram id="flow" build>'));
+    assert.ok(blocks[2]?.startsWith("<Columns>"));
     assert.equal(blocks[3], "Closing line.");
   });
 
@@ -38,7 +38,6 @@ describe("splitMarkdownBlocks", () => {
       "",
       ' "edges": ["a -> b"]}',
       "```",
-      '  <Step focus="a">One.</Step>',
       "</Diagram>",
     ].join("\n");
     const inline = '<Icon name="check" /> Done.';

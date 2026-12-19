@@ -3,6 +3,7 @@
  * custom properties that the page sets from its theme, so one copy serves light and dark.
  */
 import { type CompileResult, compileNext } from "./compile.ts";
+import type { DiagramStep } from "./steps.ts";
 import { lightColors, lightPaint, type Paint } from "./style.ts";
 import type { Lookups } from "./types.ts";
 
@@ -19,6 +20,16 @@ export interface SvgDiagram {
   stepOnly: string[];
   /** Element id to its text, for prompt references; absent for elements without text. */
   labels: Record<string, string>;
+  /** The walkthrough, in order; empty for a figure without steps. */
+  steps: ShownStep[];
+  /** Each element is hidden until the first step that focuses it. */
+  build: boolean;
+}
+
+/** A step as the web app shows it. */
+export interface ShownStep extends DiagramStep {
+  /** The text as a Markdown tree (`MarkdownNode` in the protocol), which the server adds. */
+  tree?: unknown;
 }
 
 /** The custom property that holds theme color `token`, such as `--diagram-accent`. */
@@ -52,8 +63,6 @@ export function compileSvgDiagram(
   for (const s of scene.shapes) label(s.id, s.lines.map((l) => l.text).join(" "));
   for (const w of scene.wires) label(w.id, w.label?.text);
   for (const f of scene.frames) label(f.id, f.title ?? f.tab);
-  const ends: Record<string, [string, string]> = {};
-  for (const w of scene.wires) if (w.ends) ends[w.id] = w.ends;
   const stepOnly = [...scene.shapes, ...scene.wires, ...scene.frames, ...scene.decos]
     .filter((e) => e.stepOnly && e.id)
     .map((e) => e.id as string);
@@ -65,9 +74,11 @@ export function compileSvgDiagram(
       width: result.width,
       height: result.height,
       groups: result.groups,
-      ends,
+      ends: result.ends,
       stepOnly,
       labels,
+      steps: result.walkthrough.steps,
+      build: result.walkthrough.build,
     },
   };
 }

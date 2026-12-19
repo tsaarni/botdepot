@@ -264,9 +264,8 @@ test("An .mdx file reports a diagram that fails and names an untitled one", asyn
       "```json",
       '{"nodes": {"a": "}"},',
       "",
-      ' "edges": []}',
+      ' "edges": [], "steps": [{"focus": "a", "text": "The `a` node."}]}',
       "```",
-      '<Step focus="a">A.</Step>',
       "</Diagram>",
     ].join("\n"),
     "mdx",
@@ -277,13 +276,13 @@ test("An .mdx file reports a diagram that fails and names an untitled one", asyn
   assert.equal((bad?.drawn as Drawn | undefined)?.diagnostics[0]?.severity, "error");
   assert.equal(untitled?.id, "diagram");
   assert.ok((untitled?.drawn as Drawn | undefined)?.compiled);
-  // The fence becomes the drawing and leaves the tag; the steps stay.
+  // The fence becomes the drawing and leaves the tag; each step's text is a Markdown tree.
   const diagram = blocks[1]?.tree.children?.find((c) => c.tagName === "Diagram");
-  const tags = (n: MarkdownNode): string[] => [
-    ...(n.tagName ? [n.tagName] : []),
-    ...(n.children ?? []).flatMap(tags),
-  ];
-  assert.deepEqual(diagram?.children?.flatMap(tags), ["Step"]);
+  assert.deepEqual(diagram?.children ?? [], []);
+  const compiled = (untitled?.drawn as Drawn | undefined)?.compiled as {
+    steps: { tree: MarkdownNode }[];
+  };
+  assert.match(JSON.stringify(compiled.steps[0]?.tree), /"tagName":"code"/);
 });
 
 test("A message compiles whole, reusing unchanged blocks, and shrinks when blocks join", async () => {
