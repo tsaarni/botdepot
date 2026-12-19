@@ -1,0 +1,233 @@
+/**
+ * The open session's page: its timeline, and the dock under it with the plan, requests, and the
+ * composer or the card that takes its place. Keyed by session, so its state starts fresh for each.
+ */
+import { type RefObject, useCallback, useMemo, useState } from "react";
+import type {
+  EarlierConversation,
+  PromptAttachment,
+  PromptReference,
+  SessionData,
+  TimelineItem,
+} from "../../protocol/ws-ui.ts";
+import { isStopped, waitsForUser } from "../../shared/session-status.ts";
+import { Composer } from "../composer/composer.tsx";
+import { teamMembers } from "../composer/team-members.ts";
+import { ContinueCard } from "../dock/continue-card.tsx";
+import { Dock, type DockHandle } from "../dock/dock.tsx";
+import { PlanBar } from "../dock/plan-bar.tsx";
+import { ReadingCard } from "../dock/reading-card.tsx";
+import { RequestCard } from "../dock/request-card.tsx";
+import type { FileTarget } from "../files/file-links.ts";
+import { FileViewerContext, type OpenFileOptions } from "../files/file-viewer-context.tsx";
+import { matchingAgent } from "../matching-agent.ts";
+import { PromptReferenceContext } from "../prompt-references.ts";
+import { continueCommand } from "../shell-commands.ts";
+import { composerDrafts, useDraftEditing } from "../state/composer-drafts.ts";
+import { continueSession, openSessionActions, useServerState } from "../state/session-store.ts";
+import { Timeline } from "../timeline/timeline.tsx";
+import { jumpToReferenceInTimeline } from "../timeline-jump.ts";
+import { useEscapeToCancel } from "./use-global-keys.ts";
+
+const EMPTY_TYPES: string[] = [];
+
+export interface SessionWorkspaceProps {
+  session: SessionData;
+  dockRef: RefObject<DockHandle | null>;
+  onOpenSession: (id: string) => void;
+  /** Show a file in the file drawer. */
+  openFile: (target: FileTarget, options?: OpenFileOptions) => void;
+  /** Add a reference to the draft and focus the prompt. */
+  attachReference: (ref: PromptReference) => void;
+}
+
+export function SessionWorkspace({
+  session,
+  dockRef,
+  onOpenSession,
+  openFile,
+  attachReference,
+}: SessionWorkspaceProps) {
+  const { userName, launchAgents } = useServerState();
+  const members = useMemo(
+    () => teamMembers(session.guests, session.hosts),
+    [session.guests, session.hosts],
+  );
+  const launchAgent = matchingAgent(launchAgents, session);
+  /** The terminal command that continues an ended or failed session; its card replaces the composer. */
+  const resumeCommand = isStopped(session.status) ? continueCommand(session) : undefined;
+  const sessionId = session.id;
+  const handleLaunchAgent = useCallback(() => continueSession(sessionId), [sessionId]);
+  const isBusy = session.status === "running" || waitsForUser(session.status);
+  /** The earlier conversation read in place of the current one. */
+  const [reading, setReading] = useState<EarlierConversation | null>(null);
+  const canResumeConversation =
+    Boolean(session.features?.canRestore) && session.status === "idle" && !isBusy;
+  // The sent prompt the composer edits, while it can still be replaced; otherwise the draft sends
+  // as a new prompt.
+  const draftEditingId = useDraftEditing(sessionId);
+  const editingItemId = session.items.some(
+    (i) => i.id === draftEditingId && i.kind === "user_message" && i.rewindable,
+  )
+    ? draftEditingId
+    : undefined;
+
+  const canAttach = !isStopped(session.status);
+  const fileViewerContext = useMemo(() => ({ sessionId, openFile }), [sessionId, openFile]);
+
+  // Quoted file lines live in the file drawer; everything else in the timeline.
+  const jumpToReference = useCallback(
+    (ref: PromptReference) => {
+      if (ref.kind !== "lines") {
+        jumpToReferenceInTimeline(ref);
+        return;
+      }
+      openFile({
+        path: ref.path,
+        startLine: ref.startLine,
+        endLine: ref.endLine,
+        ...(ref.startColumn !== undefined && ref.endColumn !== undefined
+          ? { startColumn: ref.startColumn, endColumn: ref.endColumn }
+          : {}),
+        ...(ref.fromSessionId ? { sessionId: ref.fromSessionId } : {}),
+        ...(ref.rev ? { rev: ref.rev } : {}),
+      });
+    },
+    [openFile],
+  );
+
+  const promptReferenceContext = useMemo(
+    () => ({
+      canAttach,
+      attachReference,
+      jumpToReference,
+    }),
+    [canAttach, attachReference, jumpToReference],
+  );
+
+  const handleSend = useCallback(
+    (
+      text: string,
+      steer: boolean,
+      attachments?: PromptAttachment[],
+      promptReferences?: PromptReference[],
+    ) => {
+      if (editingItemId) {
+        openSessionActions.editPrompt(editingItemId, text, attachments, promptReferences);
+      } else {
+        openSessionActions.sendPrompt(text, steer, attachments, promptReferences);
+      }
+    },
+    [editingItemId],
+  );
+
+  const handleEditPrompt = useCallback(
+    (prompt: Extract<TimelineItem, { kind: "user_message" }>) => {
+      composerDrafts.startEdit(sessionId, prompt.id, {
+        text: prompt.text,
+        attachments: prompt.attachments ?? [],
+        references: prompt.references ?? [],
+      });
+      dockRef.current?.expandAndFocus();
+    },
+    [sessionId, dockRef],
+  );
+  const handleCancelEdit = useCallback(() => {
+    composerDrafts.cancelEdit(sessionId);
+    dockRef.current?.focusPrompt();
+  }, [sessionId, dockRef]);
+
+  /** Stop the turn and return focus to the prompt, where ↑ recalls the prompt just stopped. */
+  const handleCancel = useCallback(() => {
+    openSessionActions.cancelPrompt();
+    dockRef.current?.focusPrompt();
+  }, [dockRef]);
+  useEscapeToCancel(session.status === "running", handleCancel);
+
+  return (
+    <FileViewerContext value={fileViewerContext}>
+      <PromptReferenceContext value={promptReferenceContext}>
+        <Timeline
+          sessionId={session.id}
+          items={session.items}
+          members={members}
+          userName={userName}
+          inTeam={Boolean(session.guests?.length || session.hosts?.length)}
+          isBusy={isBusy}
+          onRewind={openSessionActions.rewindPrompt}
+          onEditPrompt={handleEditPrompt}
+          copiedFrom={session.copiedFrom}
+          onOpenSession={onOpenSession}
+          earlier={session.earlierConversations}
+          reading={reading ?? undefined}
+          onRead={setReading}
+          canResume={canResumeConversation}
+          onResumeConversation={openSessionActions.resumeConversation}
+          onDeleteConversations={openSessionActions.deleteConversations}
+        />
+        <Dock sessionId={session.id} dockRef={dockRef}>
+          {({ expanded, expand, minimize }) => (
+            <>
+              {expanded && <PlanBar plans={session.plans} />}
+              <RequestCard
+                permissionRequests={session.permissionRequests}
+                elicitationRequests={session.elicitationRequests}
+                agentName={session.agentName}
+                onRespondPermission={openSessionActions.respondPermission}
+                onRespondElicitation={openSessionActions.respondElicitation}
+              />
+              {reading ? (
+                <ReadingCard
+                  conversation={reading}
+                  canResume={canResumeConversation}
+                  onResume={() => {
+                    setReading(null);
+                    openSessionActions.resumeConversation(reading.id);
+                  }}
+                  onBack={() => setReading(null)}
+                />
+              ) : resumeCommand ? (
+                <ContinueCard
+                  failed={session.status === "error"}
+                  awaitingAgent={Boolean(session.awaitingAgent)}
+                  command={resumeCommand}
+                  agentName={session.agentName}
+                  displayCwd={session.displayCwd}
+                  cwd={session.cwd}
+                  launchAgentName={launchAgent?.name}
+                  onLaunch={launchAgent ? handleLaunchAgent : undefined}
+                />
+              ) : (
+                <Composer
+                  key={draftEditingId ?? "draft"}
+                  sessionId={session.id}
+                  status={session.status}
+                  configOptions={session.configOptions}
+                  configDefaults={session.configDefaults}
+                  commands={session.availableCommands}
+                  guests={session.guests}
+                  hosts={session.hosts}
+                  queuedPrompts={session.queuedPrompts}
+                  history={session.promptHistory}
+                  canSteer={session.features?.canSteer ?? false}
+                  acceptedAttachmentTypes={session.features?.acceptedAttachmentTypes ?? EMPTY_TYPES}
+                  compact={!expanded}
+                  onExpand={expand}
+                  onMinimize={minimize}
+                  onSend={handleSend}
+                  onSteerQueued={openSessionActions.steerQueuedPrompt}
+                  onDequeue={openSessionActions.dequeuePrompt}
+                  editing={Boolean(editingItemId)}
+                  onCancelEdit={handleCancelEdit}
+                  onCancel={handleCancel}
+                  onSetConfig={openSessionActions.setConfig}
+                  onSetDefault={openSessionActions.setConfigDefault}
+                />
+              )}
+            </>
+          )}
+        </Dock>
+      </PromptReferenceContext>
+    </FileViewerContext>
+  );
+}

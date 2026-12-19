@@ -1,48 +1,28 @@
-/** Top-level application shell: foldable sessions drawer, URL routing, and session wiring. */
+/** Top-level application shell: URL routing, the sessions drawer, and the page for the route. */
 
 import * as stylex from "@stylexjs/stylex";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type {
-  EarlierConversation,
-  PromptAttachment,
-  PromptReference,
-  TimelineItem,
-} from "../../protocol/ws-ui.ts";
-import { isStopped, waitsForUser } from "../../shared/session-status.ts";
+import type { PromptReference } from "../../protocol/ws-ui.ts";
+import { isStopped } from "../../shared/session-status.ts";
 import { UI_SPOTS, type UiSpotId } from "../../shared/ui-spots.ts";
 import { UiSpotlightProvider } from "../components/ui-spotlight.tsx";
-import { Composer } from "../composer/composer.tsx";
-import { teamMembers } from "../composer/team-members.ts";
-import { ContinueCard } from "../dock/continue-card.tsx";
-import { Dock, type DockHandle } from "../dock/dock.tsx";
-import { PlanBar } from "../dock/plan-bar.tsx";
-import { ReadingCard } from "../dock/reading-card.tsx";
-import { RequestCard } from "../dock/request-card.tsx";
+import type { DockHandle } from "../dock/dock.tsx";
 import { FileDrawer } from "../files/file-drawer.tsx";
-import { openPlace, stepBack, stepForward } from "../files/file-history.ts";
-import type { FileTarget } from "../files/file-links.ts";
-import { FileViewerContext, type OpenFileOptions } from "../files/file-viewer-context.tsx";
-import { hasOpenOverlay, isModKey } from "../keys.ts";
-import { matchingAgent } from "../matching-agent.ts";
-import { mergeReferences, PromptReferenceContext } from "../prompt-references.ts";
+import { mergeReferences } from "../prompt-references.ts";
 import { SessionHeader } from "../sessions/session-header.tsx";
 import type { SessionMenuHandle } from "../sessions/session-menu.tsx";
 import { Sidebar } from "../sessions/sidebar.tsx";
 import { SettingsPage } from "../settings/settings-page.tsx";
-import { continueCommand } from "../shell-commands.ts";
 import { StartScreen } from "../start/start-screen.tsx";
-import { composerDrafts, useDraftEditing } from "../state/composer-drafts.ts";
-import { isSessionUnread, useSeenSessions } from "../state/seen-sessions.ts";
+import { composerDrafts } from "../state/composer-drafts.ts";
+import { useSeenSessions } from "../state/seen-sessions.ts";
 import {
   connectSessions,
-  continueSession,
-  openSessionActions,
   selectSession,
   useOpenSession,
   useServerState,
   useSessionList,
 } from "../state/session-store.ts";
-import { sessionView, updateSessionView, useSessionView } from "../state/session-views.ts";
 import { styled } from "../style/styled.ts";
 import {
   fontSize,
@@ -55,78 +35,52 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
-import { Timeline } from "../timeline/timeline.tsx";
-import { jumpToReferenceInTimeline } from "../timeline-jump.ts";
+import { sessionAttention } from "./attention.ts";
+import { SessionWorkspace } from "./session-workspace.tsx";
 import { useAppRoute } from "./use-app-route.ts";
+import { useFileDrawer } from "./use-file-drawer.ts";
+import { useDrawerKeys } from "./use-global-keys.ts";
 
 /** Top bar height: 32px control + 4px top/bottom padding = 40px. */
 const HEADER_HEIGHT = `calc(${sizes.control} + ${space.sm})`;
-
-function focusDrawerToggle() {
-  requestAnimationFrame(() => {
-    document.querySelector<HTMLElement>(".masthead button[aria-expanded]")?.focus();
-  });
-}
-
-const EMPTY_TYPES: string[] = [];
 
 export function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const { selectedId, settingsOpen, go } = useAppRoute(() => setDrawerOpen(false));
   const dockRef = useRef<DockHandle>(null);
   const menuRef = useRef<SessionMenuHandle>(null);
-
-  useEffect(() => {
-    const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.defaultPrevented || ev.altKey || !ev.shiftKey) return;
-      const mod = isModKey(ev);
-      if (!mod || ev.key.toLowerCase() !== "e") return;
-      ev.preventDefault();
-      setDrawerOpen((wasOpen) => {
-        if (wasOpen) focusDrawerToggle();
-        return !wasOpen;
-      });
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
-
-  useEffect(() => {
-    if (!drawerOpen) return;
-    const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.defaultPrevented || ev.key !== "Escape") return;
-      ev.preventDefault();
-      setDrawerOpen(false);
-      focusDrawerToggle();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [drawerOpen]);
+  useDrawerKeys(drawerOpen, setDrawerOpen);
 
   // The store leaves a session the user deleted; `go` is stable, so this connects once.
   useEffect(() => connectSessions({ onRemoved: () => go("home", { replace: true }) }), [go]);
   useEffect(() => selectSession(selectedId), [selectedId]);
   const sessions = useSessionList();
-  const { userName, launchAgents, launchEnabled } = useServerState();
+  const { launchEnabled } = useServerState();
   const { session: active, notFound } = useOpenSession(selectedId);
-  const effectiveSessionId = selectedId;
+  const activeId = active?.id;
+  const fileDrawer = useFileDrawer(activeId);
 
-  const activeInfo = sessions.find((s) => s.id === effectiveSessionId);
-  const members = useMemo(
-    () => teamMembers(active?.guests, active?.hosts),
-    [active?.guests, active?.hosts],
+  const selectedInfo = sessions.find((s) => s.id === selectedId);
+  const { seenAt, markSeen } = useSeenSessions(selectedId, selectedInfo?.updatedAt);
+  const attention = useMemo(
+    () => sessionAttention(sessions, selectedId, seenAt),
+    [sessions, selectedId, seenAt],
   );
-  const activeLaunchAgent = activeInfo ? matchingAgent(launchAgents, activeInfo) : undefined;
-  /** The terminal command that continues an ended or failed session; its card replaces the composer. */
-  const resumeCommand = active && isStopped(active.status) ? continueCommand(active) : undefined;
-  const handleLaunchAgent = useCallback(
-    () => (effectiveSessionId ? continueSession(effectiveSessionId) : Promise.resolve()),
-    [effectiveSessionId],
-  );
-  const { seenAt, markSeen } = useSeenSessions(effectiveSessionId, activeInfo?.updatedAt);
+
+  const badgeCount = attention.waitingCount + attention.unreadCount;
+  const activeTitle = active?.title;
+  useEffect(() => {
+    const base = activeTitle ? `${activeTitle} · BotDepot` : "BotDepot";
+    document.title = badgeCount > 0 ? `(${badgeCount}) ${base}` : base;
+  }, [activeTitle, badgeCount]);
 
   const goHome = useCallback(() => {
     go("home");
+    setDrawerOpen(false);
+  }, [go]);
+
+  const openSettings = useCallback(() => {
+    go("settings");
     setDrawerOpen(false);
   }, [go]);
 
@@ -140,128 +94,10 @@ export function App() {
     [sessions, markSeen, go],
   );
 
-  const attention = useMemo(() => {
-    let waitingCount = 0;
-    let firstWaitingId: string | null = null;
-    let errorCount = 0;
-    let unreadCount = 0;
-    for (const s of sessions) {
-      if (s.id === effectiveSessionId) continue;
-      if (waitsForUser(s.status)) {
-        waitingCount++;
-        if (!firstWaitingId) firstWaitingId = s.id;
-      } else if (isSessionUnread(s, effectiveSessionId, seenAt)) {
-        if (s.status === "error") errorCount++;
-        unreadCount++;
-      }
-    }
-    return { waitingCount, firstWaitingId, errorCount, unreadCount };
-  }, [sessions, effectiveSessionId, seenAt]);
+  const toggleDrawer = useCallback(() => setDrawerOpen((open) => !open), []);
+  const closeDrawer = useCallback(() => setDrawerOpen(false), []);
 
-  const badgeCount = attention.waitingCount + attention.unreadCount;
-  const activeTitle = active?.title;
-
-  useEffect(() => {
-    const base = activeTitle ? `${activeTitle} · BotDepot` : "BotDepot";
-    document.title = badgeCount > 0 ? `(${badgeCount}) ${base}` : base;
-  }, [activeTitle, badgeCount]);
-
-  const activeId = active?.id;
-  const isBusy = !!active && (active.status === "running" || waitsForUser(active.status));
-  /** The earlier conversation read in place of the current one, by the session it belongs to. */
-  const [readingState, setReadingState] = useState<{
-    sessionId: string;
-    conversation: EarlierConversation;
-  } | null>(null);
-  const reading =
-    active && readingState?.sessionId === active.id ? readingState.conversation : undefined;
-  const activeSessionId = active?.id;
-  const readConversation = useCallback(
-    (conversation: EarlierConversation | null) =>
-      setReadingState(
-        conversation && activeSessionId ? { sessionId: activeSessionId, conversation } : null,
-      ),
-    [activeSessionId],
-  );
-  const canResumeConversation =
-    Boolean(active?.features?.canRestore) && active?.status === "idle" && !isBusy;
-  // The sent prompt the composer edits, while it can still be replaced; otherwise the draft sends
-  // as a new prompt.
-  const draftEditingId = useDraftEditing(activeId);
-  const editingItemId = active?.items.some(
-    (i) => i.id === draftEditingId && i.kind === "user_message" && i.rewindable,
-  )
-    ? draftEditingId
-    : undefined;
-
-  const openFileTarget = useSessionView(activeId, "openFile");
-  const fileHistory = useSessionView(activeId, "fileHistory");
-
-  const openFile = useCallback(
-    (target: FileTarget, options?: OpenFileOptions) => {
-      if (!activeId) return;
-      if (options?.history === false) {
-        updateSessionView(activeId, { openFile: target });
-        return;
-      }
-      const view = sessionView(activeId);
-      updateSessionView(activeId, openPlace(view.openFile, view.fileHistory, target));
-    },
-    [activeId],
-  );
-
-  const moveInFileHistory = useCallback(
-    (step: typeof stepBack) => {
-      if (!activeId) return;
-      const view = sessionView(activeId);
-      const next = view.openFile && step(view.openFile, view.fileHistory);
-      if (next) updateSessionView(activeId, next);
-    },
-    [activeId],
-  );
-  const fileBack = useCallback(() => moveInFileHistory(stepBack), [moveInFileHistory]);
-  const fileForward = useCallback(() => moveInFileHistory(stepForward), [moveInFileHistory]);
-
-  // Closing the viewer forgets where it has been.
-  const closeFile = useCallback(() => {
-    if (activeId) updateSessionView(activeId, { openFile: undefined, fileHistory: undefined });
-  }, [activeId]);
-
-  const openSettings = useCallback(() => {
-    go("settings");
-    setDrawerOpen(false);
-  }, [go]);
-
-  const toggleDrawer = useCallback(() => {
-    setDrawerOpen((open) => !open);
-  }, []);
-
-  const closeDrawer = useCallback(() => {
-    setDrawerOpen(false);
-  }, []);
-
-  const fileViewerContext = useMemo(() => {
-    if (!activeId) return null;
-    return {
-      sessionId: activeId,
-      openFile,
-    };
-  }, [activeId, openFile]);
-
-  const handleSend = useCallback(
-    (
-      text: string,
-      steer: boolean,
-      attachments?: PromptAttachment[],
-      promptReferences?: PromptReference[],
-    ) => {
-      if (editingItemId)
-        openSessionActions.editPrompt(editingItemId, text, attachments, promptReferences);
-      else openSessionActions.sendPrompt(text, steer, attachments, promptReferences);
-    },
-    [editingItemId],
-  );
-
+  /** Add `ref` to the open session's draft, then expand the dock and focus the prompt. */
   const attachReference = useCallback(
     (ref: PromptReference) => {
       if (!activeId) return;
@@ -272,90 +108,6 @@ export function App() {
     },
     [activeId],
   );
-
-  const canAttachReferences = Boolean(active && !isStopped(active.status));
-
-  // Quoted file lines live in the file drawer; everything else in the timeline.
-  const jumpToReference = useCallback(
-    (ref: PromptReference) => {
-      if (ref.kind !== "lines") {
-        jumpToReferenceInTimeline(ref);
-        return;
-      }
-      openFile({
-        path: ref.path,
-        startLine: ref.startLine,
-        endLine: ref.endLine,
-        ...(ref.startColumn !== undefined && ref.endColumn !== undefined
-          ? { startColumn: ref.startColumn, endColumn: ref.endColumn }
-          : {}),
-        ...(ref.fromSessionId ? { sessionId: ref.fromSessionId } : {}),
-        ...(ref.rev ? { rev: ref.rev } : {}),
-      });
-    },
-    [openFile],
-  );
-
-  const promptReferenceContext = useMemo(
-    () => ({
-      canAttach: canAttachReferences,
-      attachReference,
-      jumpToReference,
-    }),
-    [canAttachReferences, attachReference, jumpToReference],
-  );
-
-  const handleEditPrompt = useCallback(
-    (prompt: Extract<TimelineItem, { kind: "user_message" }>) => {
-      if (!activeId) return;
-      composerDrafts.startEdit(activeId, prompt.id, {
-        text: prompt.text,
-        attachments: prompt.attachments ?? [],
-        references: prompt.references ?? [],
-      });
-      dockRef.current?.expandAndFocus();
-    },
-    [activeId],
-  );
-  const handleCancelEdit = useCallback(() => {
-    if (!activeId) return;
-    composerDrafts.cancelEdit(activeId);
-    dockRef.current?.focusPrompt();
-  }, [activeId]);
-
-  /** Stop the turn and return focus to the prompt, where ↑ recalls the prompt just stopped. */
-  const handleCancel = useCallback(() => {
-    openSessionActions.cancelPrompt();
-    dockRef.current?.focusPrompt();
-  }, []);
-
-  // Escape stops a running turn when nothing else used it: no text field has focus, no overlay is
-  // open, and no other handler (Dock, drawers, menus, permission cards) prevented the default.
-  const turnRunning = active?.status === "running";
-  useEffect(() => {
-    if (!turnRunning) return;
-    let timer: number | undefined;
-    const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key !== "Escape" || ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey) return;
-      if (
-        ev.target instanceof Element &&
-        ev.target.closest("input, textarea, select, [contenteditable]")
-      ) {
-        return;
-      }
-      if (hasOpenOverlay()) return;
-      // Decide after every window listener has run, so their `preventDefault()` counts.
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        if (!ev.defaultPrevented) handleCancel();
-      });
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [turnRunning, handleCancel]);
 
   const handleRevealSpot = useCallback((spot: UiSpotId) => {
     if (spot === "sessions-drawer") {
@@ -384,7 +136,7 @@ export function App() {
 
           {drawerOpen && (
             <>
-              <Sidebar selectedId={effectiveSessionId} onSelectSession={openSession} />
+              <Sidebar selectedId={selectedId} onSelectSession={openSession} />
               <button
                 type="button"
                 aria-label="Close sessions"
@@ -413,106 +165,27 @@ export function App() {
                 </p>
               </div>
             ) : !active ? null : (
-              <FileViewerContext value={fileViewerContext}>
-                <PromptReferenceContext value={promptReferenceContext}>
-                  <Timeline
-                    key={`timeline-${active.id}`}
-                    sessionId={active.id}
-                    items={active.items}
-                    members={members}
-                    userName={userName}
-                    inTeam={Boolean(active.guests?.length || active.hosts?.length)}
-                    isBusy={isBusy}
-                    onRewind={openSessionActions.rewindPrompt}
-                    onEditPrompt={handleEditPrompt}
-                    copiedFrom={active.copiedFrom}
-                    onOpenSession={openSession}
-                    earlier={active.earlierConversations}
-                    reading={reading}
-                    onRead={readConversation}
-                    canResume={canResumeConversation}
-                    onResumeConversation={openSessionActions.resumeConversation}
-                    onDeleteConversations={openSessionActions.deleteConversations}
-                  />
-                  <Dock key={`dock-${active.id}`} sessionId={active.id} dockRef={dockRef}>
-                    {({ expanded, expand, minimize }) => (
-                      <>
-                        {expanded && <PlanBar plans={active.plans} />}
-                        <RequestCard
-                          permissionRequests={active.permissionRequests}
-                          elicitationRequests={active.elicitationRequests}
-                          agentName={active.agentName}
-                          onRespondPermission={openSessionActions.respondPermission}
-                          onRespondElicitation={openSessionActions.respondElicitation}
-                        />
-                        {reading ? (
-                          <ReadingCard
-                            conversation={reading}
-                            canResume={canResumeConversation}
-                            onResume={() => {
-                              readConversation(null);
-                              openSessionActions.resumeConversation(reading.id);
-                            }}
-                            onBack={() => readConversation(null)}
-                          />
-                        ) : resumeCommand ? (
-                          <ContinueCard
-                            failed={active.status === "error"}
-                            awaitingAgent={Boolean(active.awaitingAgent)}
-                            command={resumeCommand}
-                            agentName={active.agentName}
-                            displayCwd={active.displayCwd}
-                            cwd={active.cwd}
-                            launchAgentName={activeLaunchAgent?.name}
-                            onLaunch={activeLaunchAgent ? handleLaunchAgent : undefined}
-                          />
-                        ) : (
-                          <Composer
-                            key={draftEditingId ?? "draft"}
-                            sessionId={active.id}
-                            status={active.status}
-                            configOptions={active.configOptions}
-                            configDefaults={active.configDefaults}
-                            commands={active.availableCommands}
-                            guests={active.guests}
-                            hosts={active.hosts}
-                            queuedPrompts={active.queuedPrompts}
-                            history={active.promptHistory}
-                            canSteer={active.features?.canSteer ?? false}
-                            acceptedAttachmentTypes={
-                              active.features?.acceptedAttachmentTypes ?? EMPTY_TYPES
-                            }
-                            compact={!expanded}
-                            onExpand={expand}
-                            onMinimize={minimize}
-                            onSend={handleSend}
-                            onSteerQueued={openSessionActions.steerQueuedPrompt}
-                            onDequeue={openSessionActions.dequeuePrompt}
-                            editing={Boolean(editingItemId)}
-                            onCancelEdit={handleCancelEdit}
-                            onCancel={handleCancel}
-                            onSetConfig={openSessionActions.setConfig}
-                            onSetDefault={openSessionActions.setConfigDefault}
-                          />
-                        )}
-                      </>
-                    )}
-                  </Dock>
-                </PromptReferenceContext>
-              </FileViewerContext>
+              <SessionWorkspace
+                key={active.id}
+                session={active}
+                dockRef={dockRef}
+                onOpenSession={openSession}
+                openFile={fileDrawer.openFile}
+                attachReference={attachReference}
+              />
             )}
           </main>
         </div>
 
-        {active && openFileTarget && (
+        {active && fileDrawer.target && (
           <FileDrawer
-            sessionId={openFileTarget.sessionId ?? active.id}
-            target={openFileTarget}
-            onOpenFile={openFile}
-            onBack={fileHistory?.back.length ? fileBack : undefined}
-            onForward={fileHistory?.forward.length ? fileForward : undefined}
-            onClose={closeFile}
-            onQuote={canAttachReferences ? attachReference : undefined}
+            sessionId={fileDrawer.target.sessionId ?? active.id}
+            target={fileDrawer.target}
+            onOpenFile={fileDrawer.openFile}
+            onBack={fileDrawer.back}
+            onForward={fileDrawer.forward}
+            onClose={fileDrawer.close}
+            onQuote={isStopped(active.status) ? undefined : attachReference}
           />
         )}
       </div>
