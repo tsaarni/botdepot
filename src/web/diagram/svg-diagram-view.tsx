@@ -16,9 +16,15 @@ const minScale = 0.75;
 const stateCss = [
   ":host{display:block}",
   "svg{display:block;max-width:100%;height:auto;margin-inline:auto}",
-  "[data-id]{transition:opacity 150ms}",
-  "[data-state=dim]{opacity:0.3}",
-  "[data-state=hidden],[data-state=absent]{visibility:hidden}",
+  // Fade between steps as the old renderer did; print shows every step-built element.
+  "[data-id]{transition:opacity 200ms}",
+  "[data-state=dim]{opacity:0.35}",
+  "[data-state=hidden],[data-state=absent]{opacity:0;pointer-events:none}",
+  "@media print{[data-state=dim],[data-state=hidden]{opacity:1}}",
+  "@media (prefers-reduced-motion:reduce){[data-id]{transition:none}}",
+  // A focused element is drawn heavier, by the stroke boost on top of its usual width.
+  "[data-id][data-state=focus] :is(.body,.line,.open,.detail,.edge){stroke-width:2.25px}",
+  "[data-id][data-state=focus].accent :is(.body,.line,.open,.edge){stroke-width:2.75px}",
   ".pick [data-id]{cursor:pointer}",
 ].join("");
 
