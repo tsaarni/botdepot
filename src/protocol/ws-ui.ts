@@ -361,8 +361,6 @@ export interface CompiledBlock {
   source: string;
   /** The block's tree, which the browser renders without running code. */
   tree: MarkdownNode;
-  /** The block failed with component tags and was parsed as plain Markdown, which shows them as text. */
-  plain: boolean;
 }
 
 export type NoticeSeverity = "info" | "warning" | "error";

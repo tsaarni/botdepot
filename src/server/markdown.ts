@@ -24,14 +24,8 @@ import { lucideIcons } from "./lucide-icons.ts";
 interface MdxJsxAttribute {
   type: "mdxJsxAttribute";
   name: string;
-  value:
-    | string
-    | null
-    | {
-        type: "mdxJsxAttributeValueExpression";
-        value: string;
-        data: { estree: Record<string, unknown> };
-      };
+  /** A string, `null` for a bare attribute, or an `{expression}`, which gives no prop. */
+  value: string | null | { type: "mdxJsxAttributeValueExpression"; value: string };
 }
 
 /** A `{...spread}` attribute; it has no name. */
@@ -48,6 +42,15 @@ interface HastNode {
   attributes?: (MdxJsxAttribute | MdxJsxExpressionAttribute)[];
   properties?: Record<string, unknown>;
   children?: HastNode[];
+}
+
+/**
+ * Calls `fn` on `node` and every node below it, depth first. When `fn` returns `false`, the walk
+ * skips that node's children.
+ */
+function visit(node: HastNode, fn: (node: HastNode) => unknown): void {
+  if (fn(node) === false) return;
+  for (const child of node.children ?? []) visit(child, fn);
 }
 
 function extractText(node: HastNode): string {
@@ -74,34 +77,25 @@ function languageFromCodeNode(node: HastNode): string {
 function rehypeShiki() {
   return async (tree: HastNode) => {
     const tasks: Array<Promise<void>> = [];
-
-    const walk = (node: HastNode) => {
-      if (node.type === "element" && node.tagName === "pre" && node.children?.length) {
-        const codeNode = node.children.find((c) => c.type === "element" && c.tagName === "code");
-        if (codeNode) {
-          const lang = languageFromCodeNode(codeNode);
-          const rawCode = extractText(codeNode);
-          if (rawCode.length > 0) {
-            tasks.push(
-              highlightCodeLines(rawCode, lang).then((res) => {
-                node.properties = {
-                  ...(node.properties ?? {}),
-                  "data-language": res.language,
-                  "data-source-lines": JSON.stringify(res.lines),
-                  "data-raw-code": res.sliceText,
-                };
-              }),
-            );
-          }
-          return;
-        }
+    visit(tree, (node) => {
+      if (node.type !== "element" || node.tagName !== "pre") return;
+      const codeNode = node.children?.find((c) => c.type === "element" && c.tagName === "code");
+      if (!codeNode) return;
+      const rawCode = extractText(codeNode);
+      if (rawCode.length > 0) {
+        tasks.push(
+          highlightCodeLines(rawCode, languageFromCodeNode(codeNode)).then((res) => {
+            node.properties = {
+              ...(node.properties ?? {}),
+              "data-language": res.language,
+              "data-source-lines": JSON.stringify(res.lines),
+              "data-raw-code": res.sliceText,
+            };
+          }),
+        );
       }
-      if (node.children) {
-        for (const child of node.children) walk(child);
-      }
-    };
-
-    walk(tree);
+      return false;
+    });
     await Promise.all(tasks);
   };
 }
@@ -255,15 +249,9 @@ function transformAlert(quote: HastNode) {
 /** Rehype plugin that turns `> [!NOTE]` (and tip/important/warning/caution) blockquotes into alerts. */
 function rehypeAlerts() {
   return (tree: HastNode) => {
-    const walk = (node: HastNode) => {
-      if (node.type === "element" && node.tagName === "blockquote") {
-        transformAlert(node);
-      }
-      if (node.children) {
-        for (const child of node.children) walk(child);
-      }
-    };
-    walk(tree);
+    visit(tree, (node) => {
+      if (node.type === "element" && node.tagName === "blockquote") transformAlert(node);
+    });
   };
 }
 
@@ -297,14 +285,15 @@ function compute(node: JsxNode, name: string, value: unknown) {
  */
 function rehypeComponents() {
   return (tree: HastNode) => {
-    const walk = (node: HastNode) => {
-      if (isJsx(node) && node.name === "Icon") {
+    visit(tree, (node) => {
+      if (!isJsx(node)) return;
+      if (node.name === "Icon") {
         const name = literalAttribute(node, "name")?.trim().toLowerCase();
         const body = name ? lucideIcons().body(name) : undefined;
         if (body) compute(node, "body", body);
-        return;
+        return false;
       }
-      if (isJsx(node) && node.name === "FileTree") {
+      if (node.name === "FileTree") {
         const content = (node.children ?? []).filter(
           (c) => !(c.type === "text" && !(c.value ?? "").trim()),
         );
@@ -313,9 +302,9 @@ function rehypeComponents() {
           node.children = [];
           compute(node, "entries", JSON.stringify(listEntries(list)));
         }
-        return;
+        return false;
       }
-      if (isJsx(node) && node.name === "Columns") {
+      if (node.name === "Columns") {
         const labels: string[] = [];
         for (const child of node.children ?? []) {
           if (!isJsx(child) || child.name !== "Panel") continue;
@@ -324,9 +313,7 @@ function rehypeComponents() {
         }
         compute(node, "labels", JSON.stringify(labels));
       }
-      for (const child of node.children ?? []) walk(child);
-    };
-    walk(tree);
+    });
   };
 }
 
@@ -366,16 +353,13 @@ function takeDiagramSource(node: HastNode): string | undefined {
  */
 function rehypeDrawDiagrams() {
   return (tree: HastNode) => {
-    const walk = (node: HastNode) => {
+    visit(tree, (node) => {
       const source = isJsx(node) && node.name === "Diagram" ? takeDiagramSource(node) : undefined;
-      if (source !== undefined) {
-        const { compiled, diagnostics } = compileDiagram(source);
-        if (!literalAttribute(node, "id")) compute(node, "id", "diagram");
-        compute(node, "drawn", { compiled: compiled ?? null, diagnostics });
-      }
-      for (const child of node.children ?? []) walk(child);
-    };
-    walk(tree);
+      if (source === undefined) return;
+      const { compiled, diagnostics } = compileDiagram(source);
+      if (!literalAttribute(node, "id")) compute(node, "id", "diagram");
+      compute(node, "drawn", { compiled: compiled ?? null, diagnostics });
+    });
   };
 }
 
@@ -413,17 +397,30 @@ function plainTree(node: HastNode): MarkdownNode[] {
   ];
 }
 
-/** Parse one block to a tree: as Markdown with JSX tags when `jsx`, or as plain Markdown. */
-async function blockTree(source: string, jsx: boolean, fileMdx = false): Promise<MarkdownNode> {
-  const processor = unified()
+/** A Markdown processor; with `jsx` it reads component tags, with `fileMdx` it also draws diagrams. */
+function processor(jsx: boolean, fileMdx: boolean) {
+  return unified()
     .use(remarkParse)
     .use(jsx ? [remarkJsx] : [])
     .use([remarkGfm, remarkMath, remarkDollarPrices])
     .use(remarkRehype, { passThrough: ["mdxJsxFlowElement", "mdxJsxTextElement"] })
     .use(jsx ? [rehypeComponents] : [])
-    .use(jsx && fileMdx ? [rehypeDrawDiagrams] : [])
-    .use([rehypeAlerts, rehypeMath, rehypeShiki]);
-  const tree = await processor.run(processor.parse(source), source);
+    .use(fileMdx ? [rehypeDrawDiagrams] : [])
+    .use([rehypeAlerts, rehypeMath, rehypeShiki])
+    .freeze();
+}
+
+// Every plugin keeps its state per run, so one processor serves every block.
+const processors = {
+  plain: processor(false, false),
+  jsx: processor(true, false),
+  fileMdx: processor(true, true),
+};
+
+/** Parse one block to a tree: as Markdown with JSX tags when `jsx`, or as plain Markdown. */
+async function blockTree(source: string, jsx: boolean, fileMdx = false): Promise<MarkdownNode> {
+  const p = processors[!jsx ? "plain" : fileMdx ? "fileMdx" : "jsx"];
+  const tree = await p.run(p.parse(source), source);
   const [root] = plainTree(tree as HastNode);
   return root ?? { type: "root", children: [] };
 }
@@ -444,22 +441,22 @@ export async function compileBlock(
   if (!opts?.plainMarkdownOnly) {
     try {
       const tree = await blockTree(source, true, opts?.fileMdx);
-      return { key, index, end, source, tree, plain: false };
+      return { key, index, end, source, tree };
     } catch {
       // Retry only this block as plain Markdown, so an unclosed `<T>` never breaks the message.
     }
   }
-  return { key, index, end, source, tree: await blockTree(source, false), plain: true };
+  return { key, index, end, source, tree: await blockTree(source, false) };
 }
 
 /**
- * Compile a reply's blocks, reusing `cache` (keyed by index and content). `settledOnly` leaves out
- * the last block, which may still grow while the reply streams; the browser shows the text after
- * the last compiled block's `end` as a preview.
+ * Compile a reply's blocks, reusing each of `prev`, the reply's blocks from the last compile, that
+ * kept its index and content. `settledOnly` leaves out the last block, which may still grow while
+ * the reply streams; the browser shows the text after the last compiled block's `end` as a preview.
  */
 export async function compileMarkdownBlocks(
   markdown: string,
-  cache: Map<string, CompiledBlock>,
+  prev: readonly CompiledBlock[],
   settledOnly: boolean,
 ): Promise<CompiledBlock[]> {
   const rawBlocks = splitMarkdownBlocks(markdown);
@@ -469,13 +466,10 @@ export async function compileMarkdownBlocks(
   for (let i = 0; i < count; i += 1) {
     const { source, end } = rawBlocks[i];
     const key = blockCacheKey(i, source);
-    let block = cache.get(key);
-    if (!block) {
-      block = await compileBlock(source, i, { end });
-      cache.set(key, block);
-    }
-    // The same block can end elsewhere, such as after an edit earlier in the text.
-    compiled.push(block.end === end ? block : { ...block, end });
+    const old = prev[i];
+    if (old?.key !== key) compiled.push(await compileBlock(source, i, { end }));
+    // The same block can end elsewhere, as when a line ending earlier in the text changes.
+    else compiled.push(old.end === end ? old : { ...old, end });
   }
 
   return compiled;

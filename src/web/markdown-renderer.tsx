@@ -807,43 +807,37 @@ class BlockErrorBoundary extends Component<
   }
 }
 
-/**
- * A compiled block, rendered from its tree. No evaluator is given, so nothing in the tree can run
- * as code; a tree the renderer cannot handle shows as Markdown.
- */
-const CompiledMarkdownBlock = memo(function CompiledMarkdownBlock({
-  block,
-}: {
-  block: CompiledBlock;
-}) {
-  const content = useMemo(() => {
-    try {
-      return toJsxRuntime(block.tree as Parameters<typeof toJsxRuntime>[0], {
+/** A compiled block's tree as React elements. It throws on a tree it cannot handle. */
+function BlockTree({ tree }: { tree: CompiledBlock["tree"] }) {
+  return useMemo(
+    () =>
+      toJsxRuntime(tree as Parameters<typeof toJsxRuntime>[0], {
         Fragment,
         jsx,
         jsxs,
         components: markdownComponents as Partial<Components>,
         // A component's `style` attribute that is not CSS is left out, not a failed block.
         ignoreInvalidStyle: true,
-      });
-    } catch {
-      return null;
-    }
-  }, [block.tree]);
+      }),
+    [tree],
+  );
+}
 
-  if (!content) {
-    return (
-      <Markdown
-        remarkPlugins={[remarkGfm]}
-        urlTransform={transformMarkdownUrl}
-        components={proseComponents}
-      >
-        {block.source}
-      </Markdown>
-    );
-  }
-
-  return <BlockErrorBoundary fallback={block.source}>{content}</BlockErrorBoundary>;
+/**
+ * A compiled block, rendered from its tree. No evaluator is given, so nothing in the tree can run
+ * as code. A block that fails to build or render shows its source as Markdown; the boundary is
+ * keyed by the block, so the next version of a streaming block tries again.
+ */
+const CompiledMarkdownBlock = memo(function CompiledMarkdownBlock({
+  block,
+}: {
+  block: CompiledBlock;
+}) {
+  return (
+    <BlockErrorBoundary key={block.key} fallback={block.source}>
+      <BlockTree tree={block.tree} />
+    </BlockErrorBoundary>
+  );
 });
 
 /** Compact Markdown for intermediate step narration inside the turn rail (no breakout grid). */

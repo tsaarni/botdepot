@@ -287,7 +287,6 @@ describe("host-fs RPC", () => {
     const md = await loadSessionFileView("s1", provider, { path: "readme.md" });
     assert.equal(md.kind, "markdown");
     assert.ok(md.compiledBlocks.length >= 1);
-    assert.ok(md.compiledBlocks.every((b) => b.plain));
 
     const html = await loadSessionFileView("s1", provider, { path: "page.html" });
     assert.equal(html.kind, "html");

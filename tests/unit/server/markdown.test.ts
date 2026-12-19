@@ -88,7 +88,6 @@ test("FileTree compiles a Markdown list into structured entries", async () => {
   assert.deepEqual(splitMarkdownBlocks(source), [{ source, end: source.length }]);
 
   const block = await compileBlock(source, 0);
-  assert.equal(block.plain, false);
 
   capturedEntries = undefined;
   render(block, { FileTree: StubFileTree });
@@ -133,7 +132,6 @@ test("Columns preserves nested Shiki code blocks and FileTree", async () => {
   assert.deepEqual(splitMarkdownBlocks(source), [{ source, end: source.length }]);
 
   const block = await compileBlock(source, 0);
-  assert.equal(block.plain, false);
 
   capturedLabels = undefined;
   capturedEntries = undefined;
@@ -166,7 +164,6 @@ test("Columns extracts Panel labels and GitHub alerts set data-alert on blockquo
   ].join("\n");
 
   const colsBlock = await compileBlock(cols, 0);
-  assert.equal(colsBlock.plain, false);
   capturedLabels = undefined;
   render(colsBlock, { Columns: StubColumns, Panel: StubPanel });
   assert.deepEqual(capturedLabels, ["Before", "After"]);
@@ -187,7 +184,6 @@ test("Icon resolves a Lucide body on the server and ignores an author-supplied b
     '<Icon name="shield-question" /> and <Icon name="nope-icon" body="<script>" /> and ' +
     "<Icon name=\"spread\" {...{ body: '<script>' }} />";
   const compiled = await compileBlock(source, 0);
-  assert.equal(compiled.plain, false);
   const html = render(compiled, { Icon: StubIcon });
   assert.match(html, /data-name="shield-question" data-body="[^"]+"/);
   assert.match(html, /data-name="nope-icon" data-body=""/);
@@ -206,7 +202,6 @@ test("Math compiles to MathML inline and as a display block, and prices stay tex
 
   for (const plain of [false, true]) {
     const display = await compileBlock("$$\n\\frac{a}{b}\n$$", 0, { plainMarkdownOnly: plain });
-    assert.equal(display.plain, plain);
     const html = render(display);
     assert.match(html, /^<math display="block" class="tml-display"[^>]*><mfrac>/);
     assert.doesNotMatch(html, /<pre/);
@@ -240,7 +235,6 @@ test("Agent text never becomes code or raw HTML; components keep literal attribu
     await Promise.all(splitMarkdownBlocks(source).map((b, i) => compileBlock(b.source, i))),
     await compileFileMarkdownBlocks(source, "mdx"),
   ]) {
-    assert.ok(blocks.every((b) => !b.plain));
     resetStubs();
     const html = blocks
       .map((b) => render(b, { Excerpt: StubExcerpt, Diagram: StubDiagram }))
@@ -293,11 +287,14 @@ test("An .mdx file reports a diagram that fails and names an untitled one", asyn
 });
 
 test("Settled blocks end where the preview starts, and drop when a list continues", async () => {
-  const cache = new Map<string, CompiledBlock>();
   const streaming = "- one\n\nmore";
-  const [list, ...rest] = await compileMarkdownBlocks(streaming, cache, true);
+  const settled = await compileMarkdownBlocks(streaming, [], true);
+  const [list, ...rest] = settled;
   assert.equal(rest.length, 0);
   assert.equal(streaming.slice(list?.end), "\n\nmore");
+  // A block that kept its index and content is reused, not compiled again.
+  const [again] = await compileMarkdownBlocks(`${streaming} too`, settled, true);
+  assert.equal(again, list);
   // The indented line makes `more` part of the list item, so nothing is settled any more.
-  assert.deepEqual(await compileMarkdownBlocks("- one\n\n  more", cache, true), []);
+  assert.deepEqual(await compileMarkdownBlocks("- one\n\n  more", settled, true), []);
 });

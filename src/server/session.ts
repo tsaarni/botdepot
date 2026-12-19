@@ -8,7 +8,6 @@ import type {
   AgentFeatures,
   ArtifactEntry,
   AvailableCommand,
-  CompiledBlock,
   ConfigOption,
   EarlierConversation,
   EarlierConversations,
@@ -274,7 +273,6 @@ export class Session {
   private earlierConversations?: EarlierConversations;
   private dirtyToolCalls = new Set<string>();
   readonly artifacts: SessionArtifacts;
-  private blockCache = new Map<string, CompiledBlock>();
   private compileQueue: Promise<void> = Promise.resolve();
   private permissionRequests = new PendingRequests<PendingPermissionRequest, PermissionDecision>(
     { outcome: "cancelled" },
@@ -616,7 +614,7 @@ export class Session {
   async ensureCompiledBlocks(): Promise<void> {
     for (const item of this.items) {
       if (item.kind === "agent_message" && !item.blocks && item.text.trim()) {
-        item.blocks = await compileMarkdownBlocks(item.text, this.blockCache, false);
+        item.blocks = await compileMarkdownBlocks(item.text, [], false);
       }
     }
   }
@@ -1452,7 +1450,7 @@ export class Session {
     if (!archived) return undefined;
     for (const item of archived.data.items) {
       if (item.kind === "agent_message" && item.text.trim()) {
-        item.blocks = await compileMarkdownBlocks(item.text, this.blockCache, false);
+        item.blocks = await compileMarkdownBlocks(item.text, [], false);
       }
     }
     return archived.data.items;
@@ -2382,7 +2380,7 @@ export class Session {
       .then(async () => {
         const item = this.items.find((i) => i.id === itemId);
         if (item?.kind !== "agent_message") return;
-        const blocks = await compileMarkdownBlocks(item.text, this.blockCache, settledOnly);
+        const blocks = await compileMarkdownBlocks(item.text, item.blocks ?? [], settledOnly);
         const prev = item.blocks ?? [];
         item.blocks = blocks;
         const count = blocks.length;
