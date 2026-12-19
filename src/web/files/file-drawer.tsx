@@ -5,7 +5,6 @@ import {
   memo,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -22,11 +21,7 @@ import { Button } from "../controls/button.tsx";
 import { ErrorBox } from "../controls/error-box.tsx";
 import { looks } from "../controls/looks.ts";
 import { Segmented } from "../controls/segmented.tsx";
-import { isEditableTarget } from "../editable-target.ts";
-import { fileChanges } from "../file-changes.ts";
-import { fetchArtifactView, fetchSessionFile } from "../file-fetch.ts";
 import {
-  type CodeRange,
   type FileMark,
   type FileTarget,
   fileKey,
@@ -55,7 +50,8 @@ import {
 } from "../style/theme.stylex.ts";
 import { useCopy } from "../use-copy.ts";
 import { useWrap } from "../wrap-preference.ts";
-import { lineQuote, selectedCodeRange } from "./line-quote.ts";
+import { useFileViewLoad } from "./use-file-view-load.ts";
+import { useQuoteSelection } from "./use-quote-selection.ts";
 
 const VIEW_MODES = [
   { value: "preview", name: "Preview" },
@@ -76,22 +72,6 @@ export interface FileDrawerProps {
 }
 
 const MIN_WIDTH = 340;
-const PILL_HEIGHT = 28;
-const PILL_GAP = 6;
-const PILL_HALF_WIDTH = 48;
-/** Pill center when the reader selected without releasing over the body (keyboard or `Q`). */
-const PILL_DEFAULT_X = 140;
-
-/** `L12`, `L12–14`, or with columns `L12:5–20` and `L12:5–14:3`. */
-function selectionLabel({ startLine, endLine, startColumn, endColumn }: CodeRange): string {
-  if (startColumn !== undefined && endColumn !== undefined) {
-    return startLine === endLine
-      ? `L${startLine}:${startColumn}–${endColumn}`
-      : `L${startLine}:${startColumn}–${endLine}:${endColumn}`;
-  }
-  return startLine === endLine ? `L${startLine}` : `L${startLine}–${endLine}`;
-}
-
 /** The width the reader dragged the drawer to, kept in this browser; null for the default. */
 const drawerWidth = createStoredValue<number | null>(
   browserPreferences,
@@ -109,15 +89,8 @@ export const FileDrawer = memo(function FileDrawer({
   onClose,
   onQuote,
 }: FileDrawerProps) {
-  const [view, setView] = useState<FileViewResponse | null>(null);
-  // The file `view` shows; until a newly opened file loads, the old one stays without marks.
-  const [viewFile, setViewFile] = useState<string | null>(null);
-  // A revision or diff is part of the file: the same path at another commit is another file.
   const file = fileKey(target);
-  const viewIsCurrent = viewFile === file;
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [reloadTick, setReloadTick] = useState(0);
+  const { view, viewIsCurrent, loading, error, reload } = useFileViewLoad(sessionId, target);
   const [mode, setMode] = useState<"preview" | "source">(
     target.startLine !== undefined ? "source" : "preview",
   );
@@ -127,51 +100,14 @@ export const FileDrawer = memo(function FileDrawer({
   const [dragWidth, setDragWidth] = useState<number | null>(null);
   const width = dragWidth ?? storedWidth;
   const draggingRef = useRef(false);
-  const [selection, setSelection] = useState<CodeRange | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  /** Where the reader last released the pointer, in px from the left edge of the scrolled content. */
-  const [releaseX, setReleaseX] = useState<number | null>(null);
-  const [pill, setPill] = useState<{ top: number; left: number } | null>(null);
-  // A new place clears the selection and picks the mode; a reload of the same place keeps them.
+  // A new place picks the mode; a reload of the same place keeps it.
   const place = `${file}#${target.startLine ?? ""}`;
   const [shownPlace, setShownPlace] = useState(place);
   if (shownPlace !== place) {
     setShownPlace(place);
-    setSelection(null);
-    setReleaseX(null);
     setMode(target.startLine !== undefined ? "source" : "preview");
   }
-
-  useEffect(() => {
-    if (reloadTick < 0) return;
-    const ctrl = new AbortController();
-    setLoading(true);
-    setError(null);
-    const load = target.artifactId
-      ? fetchArtifactView(sessionId, target.artifactId, ctrl.signal)
-      : fetchSessionFile(
-          sessionId,
-          target.path,
-          target.diff ? { diff: target.diff } : target.rev ? { rev: target.rev } : undefined,
-          ctrl.signal,
-        );
-    load
-      .then((res) => {
-        if (!ctrl.signal.aborted) {
-          setView(res);
-          setViewFile(file);
-          setLoading(false);
-        }
-      })
-      .catch((err) => {
-        if (!ctrl.signal.aborted) {
-          setError(err instanceof Error ? err.message : String(err));
-          setView(null);
-          setLoading(false);
-        }
-      });
-    return () => ctrl.abort();
-  }, [sessionId, file, target.path, target.artifactId, target.rev, target.diff, reloadTick]);
 
   const sourceLines =
     view?.kind === "code" ||
@@ -179,8 +115,16 @@ export const FileDrawer = memo(function FileDrawer({
       mode === "source")
       ? view.lines
       : undefined;
-  const canQuote = Boolean(onQuote && sourceLines);
   const [wrap, toggleWrap] = useWrap(view ? sourceLanguage(view) : undefined);
+  const quote = useQuoteSelection({
+    onQuote,
+    view,
+    sourceLines,
+    target,
+    place,
+    bodyRef,
+    layoutKey: `${wrap} ${width} ${expanded}`,
+  });
 
   const hovered = useSyncExternalStore(hoveredCodeLink.subscribe, hoveredCodeLink.get);
   const walkthrough = useSyncExternalStore(activeWalkthrough.subscribe, activeWalkthrough.get);
@@ -215,107 +159,19 @@ export const FileDrawer = memo(function FileDrawer({
     [onOpenFile, target, walkthrough, stepFocus, file],
   );
 
-  const quoteSelection = useCallback(() => {
-    if (!onQuote || !view || !sourceLines || !selection) return;
-    const ref = lineQuote(
-      view.path,
-      sourceLines,
-      selection,
-      target.sessionId,
-      quotedRev(view, target),
-    );
-    if (!ref) return;
-    onQuote(ref);
-    window.getSelection()?.removeAllRanges();
-    setSelection(null);
-  }, [onQuote, view, sourceLines, selection, target]);
-
-  // On release, text selected in the source view becomes the lines or exact characters Quote
-  // sends, kept as a tint in place of the browser's selection. A plain click clears it.
-  const snapTextSelection = (ev: React.PointerEvent) => {
-    if (!canQuote || (ev.target instanceof Element && ev.target.closest(".quote-pill"))) return;
-    const body = bodyRef.current;
-    if (body) setReleaseX(ev.clientX - body.getBoundingClientRect().left + body.scrollLeft);
-    if (ev.target instanceof Element && ev.target.closest("[data-line-gutter]")) return;
-    const sel = window.getSelection();
-    if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
-      setSelection(null);
-      return;
-    }
-    const range = sel.getRangeAt(0);
-    if (!body?.contains(range.commonAncestorContainer)) return;
-    const picked = selectedCodeRange(range);
-    if (!picked) return;
-    sel.removeAllRanges();
-    setSelection(picked);
-  };
-
-  // Measure where the Quote pill goes: above the first selected line, or below the last one
-  // when the selection starts at the top of the file, and within the visible width. Wrapping and
-  // the pane's width move the lines, so they measure again.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: wrap, width, and expanded change the layout measured here
-  useLayoutEffect(() => {
-    const body = bodyRef.current;
-    if (!selection || !body) {
-      setPill(null);
-      return;
-    }
-    const rowTop = (line: number) => {
-      const row = body.querySelector<HTMLElement>(`[data-line="${line}"]`);
-      if (!row) return null;
-      return row.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
-    };
-    const firstRow = body.querySelector<HTMLElement>(`[data-line="${selection.startLine}"]`);
-    const first = rowTop(selection.startLine);
-    if (!firstRow || first === null) {
-      setPill(null);
-      return;
-    }
-    // The pill sits in the scrolled content: keep it in the visible part, and within the lines,
-    // which are all as wide as the longest, so it never widens what scrolls after a wrap.
-    const min = body.scrollLeft + PILL_HALF_WIDTH;
-    const max =
-      Math.min(body.scrollLeft + body.clientWidth, firstRow.offsetWidth) - PILL_HALF_WIDTH;
-    const left = Math.min(Math.max(releaseX ?? PILL_DEFAULT_X, min), max);
-    if (first >= PILL_HEIGHT + PILL_GAP) {
-      setPill({ top: first - PILL_HEIGHT - PILL_GAP, left });
-      return;
-    }
-    const lastRow = body.querySelector<HTMLElement>(`[data-line="${selection.endLine}"]`);
-    const last = rowTop(selection.endLine) ?? first;
-    setPill({ top: last + (lastRow?.offsetHeight ?? 0) + PILL_GAP, left });
-  }, [selection, releaseX, wrap, width, expanded]);
-
-  // Q quotes the selected lines unless the reader is typing. It listens in the capture phase so
-  // the Dock's type-to-focus does not take the key into the prompt first.
-  useEffect(() => {
-    if (!selection || !canQuote) return;
-    const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key !== "q" || isEditableTarget(ev.target) || ev.metaKey || ev.ctrlKey || ev.altKey)
-        return;
-      ev.preventDefault();
-      ev.stopPropagation();
-      quoteSelection();
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [selection, canQuote, quoteSelection]);
-
   // Escape clears a line selection first, then restores split view when expanded, then closes
   // the drawer.
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
       if (ev.defaultPrevented || ev.key !== "Escape") return;
       ev.preventDefault();
-      if (selection) {
-        window.getSelection()?.removeAllRanges();
-        setSelection(null);
-      } else if (expanded) setExpanded(false);
+      if (quote.selection) quote.clear();
+      else if (expanded) setExpanded(false);
       else onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [expanded, onClose, selection]);
+  }, [expanded, onClose, quote.selection, quote.clear]);
 
   const startResize = useCallback((ev: React.PointerEvent) => {
     ev.preventDefault();
@@ -339,31 +195,16 @@ export const FileDrawer = memo(function FileDrawer({
     window.addEventListener("pointerup", onUp);
   }, []);
 
-  const viewPath = view?.path;
-
-  // Reload the open file each time the agent may have changed it; a commit never changes, and
-  // neither does a diff between two commits.
-  const fixed = Boolean(target.rev || target.diff?.includes(".."));
-  useEffect(() => {
-    if (!viewPath || target.artifactId || fixed) return;
-    let seen = fileChanges.version(sessionId, viewPath);
-    return fileChanges.subscribe(() => {
-      const now = fileChanges.version(sessionId, viewPath);
-      if (now === seen) return;
-      seen = now;
-      setReloadTick((n) => n + 1);
-    });
-  }, [sessionId, viewPath, target.artifactId, fixed]);
   const openFromView = useCallback(
     (next: FileTarget, options?: OpenFileOptions) =>
       onOpenFile(
         {
-          ...(viewPath ? resolveLinkFromFile(next, viewPath, target.rev) : next),
+          ...(view ? resolveLinkFromFile(next, view.path, target.rev) : next),
           ...(target.sessionId && !next.sessionId ? { sessionId: target.sessionId } : {}),
         },
         options,
       ),
-    [onOpenFile, viewPath, target.sessionId, target.rev],
+    [onOpenFile, view, target.sessionId, target.rev],
   );
   // Links in a Markdown preview open in this drawer instead of navigating the browser to the path.
   const viewerContext = useMemo<FileViewerContextValue>(
@@ -486,7 +327,7 @@ export const FileDrawer = memo(function FileDrawer({
           <Button
             variant="icon"
             size="small"
-            onClick={() => setReloadTick((n) => n + 1)}
+            onClick={reload}
             title="Reload file"
             aria-label="Reload file"
           >
@@ -517,7 +358,7 @@ export const FileDrawer = memo(function FileDrawer({
         </div>
       </header>
 
-      <div ref={bodyRef} onPointerUp={snapTextSelection} {...stylex.props(styles.body)}>
+      <div ref={bodyRef} onPointerUp={quote.snapTextSelection} {...stylex.props(styles.body)}>
         {loading && !view && <div {...stylex.props(styles.status)}>Loading…</div>}
         {error && (
           <ErrorBox role="alert" style={styles.error}>
@@ -531,8 +372,8 @@ export const FileDrawer = memo(function FileDrawer({
               place={shownRange}
               mode={mode}
               onOpenFile={openFromView}
-              selection={canQuote ? selection : null}
-              onSelectLines={canQuote ? setSelection : undefined}
+              selection={quote.selection}
+              onSelectLines={quote.canQuote ? quote.select : undefined}
               revealKey={target}
               // An empty list keeps the mark column, so the code does not shift while the file loads.
               marks={viewIsCurrent || !target.marks ? target.marks : []}
@@ -543,12 +384,12 @@ export const FileDrawer = memo(function FileDrawer({
             />
           </FileViewerContext>
         )}
-        {canQuote && selection && pill && (
+        {quote.pill && (
           <QuotePill
-            top={pill.top}
-            left={pill.left}
-            title={`Quote ${selectionLabel(selection)} into the prompt (Q)`}
-            onQuote={quoteSelection}
+            top={quote.pill.top}
+            left={quote.pill.left}
+            title={quote.pill.title}
+            onQuote={quote.quoteSelection}
           />
         )}
       </div>
@@ -674,15 +515,6 @@ const styles = stylex.create({
     width: "auto",
   },
 });
-
-/**
- * The commit quoted lines come from: a diff's newer side (its older side for a deleted file), or
- * the revision the file is shown at; unset for the file on disk.
- */
-function quotedRev(view: FileViewResponse, target: FileTarget): string | undefined {
-  if (!view.diff) return target.rev;
-  return view.diff.status === "deleted" ? view.diff.base.commit : view.diff.head?.commit;
-}
 
 /** The language whose wrap preference a source view follows: a code file's own, else its kind's. */
 function sourceLanguage(view: FileViewResponse): string | undefined {
