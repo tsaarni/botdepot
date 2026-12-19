@@ -18,6 +18,12 @@ import { changedPaths, fileChanges } from "./file-changes.ts";
 import { setLineEditing } from "./line-editor.ts";
 import { applyWorkStepsDefault } from "./step-folding.ts";
 
+/**
+ * Longest a streaming reply's text waits for the next `timeline.block` before it is applied anyway,
+ * as after a compile that changed no block or failed. The server compiles every 50 ms.
+ */
+const REPLY_TEXT_FLUSH_MS = 250;
+
 /** A message about one session, without the `sessionId` that the `active` actions fill in. */
 type SessionMessage =
   Extract<UiToServerMessage, { sessionId: string }> extends infer M
@@ -58,18 +64,24 @@ export function useSessions(selectedSessionId: string | null) {
     let closed = false;
     let reconnectTimer: number | undefined;
     let rafId: number | undefined;
+    let replyTimer: number | undefined;
     const pendingDeltas = new Map<string, string>();
     let pendingSessionId: string | null = null;
 
+    /** Forget the text not yet applied, and the frame and timer that would apply it. */
+    const dropDeltas = () => {
+      if (rafId !== undefined) window.cancelAnimationFrame(rafId);
+      rafId = undefined;
+      window.clearTimeout(replyTimer);
+      replyTimer = undefined;
+      pendingDeltas.clear();
+    };
+
     const flushDeltas = () => {
-      if (rafId !== undefined) {
-        window.cancelAnimationFrame(rafId);
-        rafId = undefined;
-      }
-      if (pendingDeltas.size === 0 || !pendingSessionId) return;
       const targetSession = pendingSessionId;
       const batch = new Map(pendingDeltas);
-      pendingDeltas.clear();
+      dropDeltas();
+      if (batch.size === 0 || !targetSession) return;
 
       setSession((prev) => {
         if (!prev || prev.id !== targetSession) return prev;
@@ -146,7 +158,7 @@ export function useSessions(selectedSessionId: string | null) {
             break;
           case "session.data":
             if (selectedRef.current !== msg.session.id) break;
-            pendingDeltas.clear();
+            dropDeltas();
             artifactStore.hydrate(
               msg.session.id,
               msg.session.artifacts ?? [],
@@ -166,7 +178,7 @@ export function useSessions(selectedSessionId: string | null) {
             );
             break;
           case "timeline.replaced":
-            pendingDeltas.clear();
+            dropDeltas();
             setSession((prev) =>
               prev && prev.id === msg.sessionId
                 ? { ...prev, items: msg.items, plans: [], usage: undefined }
@@ -207,12 +219,17 @@ export function useSessions(selectedSessionId: string | null) {
             break;
           case "timeline.delta":
             if (pendingSessionId && pendingSessionId !== msg.sessionId) {
-              pendingDeltas.clear();
+              dropDeltas();
             }
             pendingSessionId = msg.sessionId;
             pendingDeltas.set(msg.itemId, (pendingDeltas.get(msg.itemId) ?? "") + msg.delta);
-            if (rafId === undefined) {
-              rafId = window.requestAnimationFrame(flushDeltas);
+            // A reply shows its compiled blocks, not its text, so its text waits for the next
+            // `timeline.block`; the timer only covers a compile that sends no block. Thoughts are
+            // never compiled and show their text, so they update every frame.
+            if (msg.kind === "agent_thought") {
+              rafId ??= window.requestAnimationFrame(flushDeltas);
+            } else {
+              replyTimer ??= window.setTimeout(flushDeltas, REPLY_TEXT_FLUSH_MS);
             }
             break;
           case "timeline.block":
@@ -254,7 +271,7 @@ export function useSessions(selectedSessionId: string | null) {
     connect();
     return () => {
       closed = true;
-      if (rafId !== undefined) window.cancelAnimationFrame(rafId);
+      dropDeltas();
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       wsRef.current?.close();
     };

@@ -695,7 +695,14 @@ export type ServerToUiMessage =
   /** A rewind dropped the prompt `itemId` and everything after it, and the plans and usage. */
   | { type: "session.rewound"; sessionId: string; itemId: string }
   | { type: "timeline.upsert"; sessionId: string; item: TimelineItem; beforeId?: string }
-  | { type: "timeline.delta"; sessionId: string; itemId: string; delta: string }
+  /** Text appended to a streaming reply or thought; `kind` is the item's, so the browser need not look it up. */
+  | {
+      type: "timeline.delta";
+      sessionId: string;
+      itemId: string;
+      kind: "agent_message" | "agent_thought";
+      delta: string;
+    }
   /**
    * A reply now has `count` compiled blocks; `block` is new or changed, absent when only the
    * count dropped, as when a line joins a block to the text still streaming.

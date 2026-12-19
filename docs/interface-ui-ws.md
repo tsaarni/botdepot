@@ -20,7 +20,7 @@ The web UI's live connection: the session list, timelines, prompts, permissions,
 | `session.rewound` | A rewind dropped a prompt and everything after it. |
 | `session.launched`, `launch.failed` | The answer to this browser's launch or continue. |
 | `timeline.upsert` | A timeline item was added or replaced. |
-| `timeline.delta` | Text appended to a streaming item. |
+| `timeline.delta` | Text appended to a streaming reply or thought, with the item's kind. |
 | `timeline.block` | The compiled block count of a reply or a notice's details, and a new or changed block as a data tree. While a reply streams, the server compiles it whole, the growing block too, at most every 50 ms. |
 | `artifact.upsert` | An artifact was added or revised. |
 

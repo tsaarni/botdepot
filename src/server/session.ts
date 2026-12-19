@@ -2443,7 +2443,7 @@ export class Session {
       if (existing && (existing.kind === "agent_message" || existing.kind === "agent_thought")) {
         existing.text += delta;
         this.touch();
-        this.emit({ type: "timeline.delta", sessionId: this.id, itemId: activeId, delta });
+        this.emit({ type: "timeline.delta", sessionId: this.id, itemId: activeId, kind, delta });
         return activeId;
       }
     }
