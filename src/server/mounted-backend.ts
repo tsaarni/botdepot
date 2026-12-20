@@ -56,10 +56,9 @@ export class MountedBackend {
     const boundHost = addr?.address ?? setup.host;
     const boundPort = addr?.port ?? setup.port;
     const url = localUrl(setup, boundHost, boundPort);
-    this.server.setBaseUrl(url);
-    this.server.setListenHost(boundHost);
     const info = listenerConnectInfo(setup, boundHost, boundPort);
-    this.server.setConnectInfo(info);
+    this.server.setListener(url, info);
+    this.server.setListenHost(boundHost);
     writeServerConfig({
       url,
       token: setup.token,

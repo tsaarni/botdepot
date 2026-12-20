@@ -87,6 +87,11 @@ export function listenerConnectInfo(
   };
 }
 
+/** The browser login URLs, without the token: `url`, plus the network URLs off loopback. */
+export function loginUrls(url: string, info: ConnectInfo): string[] {
+  return [...new Set([url, ...(info.loopbackOnly ? [] : info.urls)])];
+}
+
 /**
  * Startup log lines: version, listening URL, the browser login links with `token`, config/state
  * directories, and remote attach info.
@@ -94,11 +99,10 @@ export function listenerConnectInfo(
 export function listenerLogLines(url: string, info: ConnectInfo, token: string): string[] {
   const home = os.homedir();
   const row = (label: string, value: string) => `  ${`${label}:`.padEnd(9)}${value}`;
-  const loginUrls = new Set([url, ...(info.loopbackOnly ? [] : info.urls)]);
   return [
     `BotDepot ${packageVersion}`,
     row("Listen", url),
-    ...[...loginUrls].map((u) => row("Login", `${u}/?token=${encodeURIComponent(token)}`)),
+    ...loginUrls(url, info).map((u) => row("Login", `${u}/?token=${encodeURIComponent(token)}`)),
     row("Config", tildePath(configDir(), home)),
     row("State", tildePath(stateDir(), home)),
     ...(info.loopbackOnly

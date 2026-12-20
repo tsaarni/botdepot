@@ -50,6 +50,7 @@ import { resolveHomePath } from "./home-path.ts";
 import { HostRpcClient, type SessionFileProvider } from "./host-rpc.ts";
 import { writeHostFiles } from "./host-write.ts";
 import { isLoopbackHost, stripHostBrackets } from "./listen.ts";
+import { loginUrls } from "./listener.ts";
 import { handleMcpHttpRequest } from "./mcp.ts";
 import { agentInstructions } from "./prompts.ts";
 import { Session, type SessionInit } from "./session.ts";
@@ -143,7 +144,7 @@ export class Server {
   constructor(token: string, config: AppConfig = defaultConfig) {
     this.token = token;
     this.login = new BrowserLogin(token);
-    this.login.setListener(this.baseUrl);
+    this.login.setListener(this.baseUrl, [this.baseUrl]);
     this.startConfig = config;
     this.config = config;
     this.launchAgents = resolveAgentCommands(config.agents);
@@ -171,19 +172,19 @@ export class Server {
     this.hostWss.on("connection", (ws, req) => this.handleHostConnection(ws, req));
   }
 
-  /** Sets the URL the server is reached at; its port and scheme also name the login cookie. */
-  setBaseUrl(url: string): void {
+  /**
+   * Sets the URL the server is reached at, whose port and scheme also name the login cookie, and
+   * the attach info that browsers show. The login page shows the same login URLs as the startup log.
+   */
+  setListener(url: string, info: ConnectInfo): void {
     this.baseUrl = url.replace(/\/$/, "");
-    this.login.setListener(this.baseUrl);
+    this.connectInfo = info;
+    this.login.setListener(this.baseUrl, loginUrls(this.baseUrl, info));
+    for (const ws of this.uiClients.keys()) this.send(ws, this.serverInfo());
   }
 
   setListenHost(host: string): void {
     this.listenHost = stripHostBrackets(host).toLowerCase();
-  }
-
-  setConnectInfo(info: ConnectInfo | undefined): void {
-    this.connectInfo = info;
-    for (const ws of this.uiClients.keys()) this.send(ws, this.serverInfo());
   }
 
   /** `launch` is sent only while `launch.enabled`, which applies to every browser alike. */

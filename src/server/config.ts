@@ -46,7 +46,7 @@ export const agentConfigSchema = z
   .strict();
 
 const authConfigSchema = z.object({
-  token: z.string().regex(TOKEN_RE, "auth.token must be 16-128 letters and digits").optional(),
+  token: z.string().regex(TOKEN_RE, "auth.token must be 6-128 letters and digits").optional(),
 });
 
 export const uiConfigSchema = z.object({

@@ -70,7 +70,7 @@ describe("loadConfig", () => {
     );
     assert.throws(
       () => loadConfig({ auth: { token: "short" } }),
-      /auth\.token must be 16-128 letters and digits/,
+      /auth\.token must be 6-128 letters and digits/,
     );
     assert.throws(
       () => loadConfig({ auth: { token: `${"a".repeat(20)}_underscore` } }),

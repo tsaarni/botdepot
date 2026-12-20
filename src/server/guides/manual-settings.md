@@ -53,7 +53,7 @@ Deleting a session removes `sessions/<id>/`.
 
 **Rotating credentials:** the token and the certificate rotate separately. Restart the server after either:
 
-- **Token:** clear **Auth token** in Settings. The certificate stays. Every browser is logged out and needs the new login link.
+- **Token:** click the refresh button next to **Auth token** in Settings and save, or type your own of 6 to 128 letters and digits. Clearing the field makes the server generate one at the next start. The certificate stays. Every browser is logged out and needs the new login link.
 - **Certificate:** delete `tls/`. The token stays.
 
 Local clients pick up the change from `server.json`; remote agents need the new attach command from the Start screen.
@@ -88,9 +88,9 @@ BotDepot serves a single listener, configured in priority order:
 
 ## Authentication
 
-The server token is `auth.token` in `config.yaml`. Agents and `botdepot attach` send it as a bearer token.
+The server token is `auth.token` in `config.yaml`: 6 to 128 letters and digits. A short token is easier to type but easier to guess; the generated one has 43. The server does not limit login tries, so Settings warns about a token under 16 characters. Agents and `botdepot attach` send it as a bearer token.
 
-**Web login:** at startup the server prints a login link with the token, such as `http://127.0.0.1:5173/?token=…`. Opening it sets a login cookie and loads the same page without the token in the address. The cookie lasts 400 days, so each browser needs the link once. Without the cookie, the web UI shows a page that asks for the link. There is no logout; rotate the token to log out every browser.
+**Web login:** at startup the server prints a login link with the token, such as `http://127.0.0.1:5173/?token=…`. Opening it sets a login cookie and loads the same page without the token in the address. The cookie lasts 400 days, so each browser needs the link once. Without the cookie, the web UI shows a page that asks for the link, with the same addresses the startup log prints. There is no logout; rotate the token to log out every browser.
 
 ## Launching vs. Attaching Agents
 

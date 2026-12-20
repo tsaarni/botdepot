@@ -5,6 +5,7 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
+import { generateToken } from "../../protocol/connect.ts";
 import type { BuiltinAgentInfo, Settings, SettingsResponse } from "../../protocol/rest-api.ts";
 import type { ConfigOptionChoice } from "../../protocol/ws-ui.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
@@ -335,6 +336,7 @@ export function SettingsPage() {
               notice={
                 <>
                   {draft.insecure && !isLoopbackAddress(draft.listenAddress) && <PlainHttpAlert />}
+                  {isShortToken(draft.authToken) && <ShortTokenAlert />}
                   {loaded.restartNeeded && (
                     <p role="status" {...stylex.props(styles.notice)}>
                       <AppIcon name="warning" />
@@ -411,17 +413,28 @@ export function SettingsPage() {
               )}
               <SettingsField
                 label="Auth token"
-                description="Used by botdepot attach --connect. Clear it and restart to generate a new one."
+                description="Used by the login link and botdepot attach --connect: 6 to 128 letters and digits. Applies after a restart."
                 control={(ids) => (
-                  <div {...stylex.props(styles.inputBox)}>
-                    <TextInput
-                      id={ids.control}
-                      describedBy={ids.description}
-                      value={draft.authToken}
-                      placeholder="Generated"
-                      mono
-                      onChange={(authToken) => update({ authToken })}
-                    />
+                  <div {...stylex.props(styles.inputRow)}>
+                    <Button
+                      variant="icon"
+                      size="small"
+                      aria-label="Generate a random token"
+                      title="Generate a random token"
+                      onClick={() => update({ authToken: generateToken() })}
+                    >
+                      <AppIcon name="refresh" />
+                    </Button>
+                    <div {...stylex.props(styles.inputBox)}>
+                      <TextInput
+                        id={ids.control}
+                        describedBy={ids.description}
+                        value={draft.authToken}
+                        placeholder="Generated"
+                        mono
+                        onChange={(authToken) => update({ authToken })}
+                      />
+                    </div>
                   </div>
                 )}
               />
@@ -460,6 +473,26 @@ function chosenDescription(
   value: string,
 ): string | undefined {
   return choices.find((c) => c.value === value)?.description;
+}
+
+/** Below this length a token typed by hand can be guessed: the server does not limit login tries. */
+const SAFE_TOKEN_LENGTH = 16;
+
+/** True for a token shorter than `SAFE_TOKEN_LENGTH`; an empty field means a generated token. */
+function isShortToken(token: string): boolean {
+  const trimmed = token.trim();
+  return trimmed.length > 0 && trimmed.length < SAFE_TOKEN_LENGTH;
+}
+
+/** A short token lets anyone who can reach the server guess it. */
+function ShortTokenAlert() {
+  return (
+    <ErrorBox role="note">
+      <strong>Short token.</strong> The server does not limit login tries, so anyone who can reach
+      it may guess a token under {SAFE_TOKEN_LENGTH} characters and run commands as the user running
+      this server.
+    </ErrorBox>
+  );
 }
 
 /**
@@ -575,6 +608,13 @@ const styles = stylex.create({
   },
   inputBox: {
     width: "min(100%, 240px)",
+  },
+  /** A small button before an input, which keeps the input's right edge in line with the others. */
+  inputRow: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: space.xs,
   },
   numberBox: {
     width: "80px",

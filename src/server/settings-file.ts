@@ -7,6 +7,7 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { Document, isMap, parseDocument } from "yaml";
 import { z } from "zod";
+import { generateToken } from "../protocol/connect.ts";
 import type { Settings } from "../protocol/rest-api.ts";
 import { resolveAgentCommands } from "./agent-commands.ts";
 import {
@@ -17,7 +18,6 @@ import {
   teamChatLimitsSchema,
   uiConfigSchema,
 } from "./config.ts";
-import { generateToken } from "./tls.ts";
 
 /** The `PUT /api/settings` body. */
 const settingsSchema = z.object({

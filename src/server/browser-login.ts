@@ -5,7 +5,10 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 /** How long a browser stays logged in, in seconds: 400 days, the most Chrome keeps a cookie. */
 const COOKIE_MAX_AGE = 400 * 24 * 60 * 60;
 
-const LOGIN_PAGE = `<!doctype html>
+/** The login page; `examples` are the login URLs without the token, as the startup log prints them. */
+function loginPage(examples: readonly string[]): string {
+  const links = examples.map((u) => `<code>${escapeHtml(u)}/?token=…</code>`).join(" or ");
+  return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -19,10 +22,18 @@ code { font-size: 0.95em; }
 </head>
 <body>
 <h1>BotDepot</h1>
-<p>Open the login link printed in the terminal where BotDepot started. It looks like <code>http://127.0.0.1:5173/?token=…</code>.</p>
+<p>Open the login link printed in the terminal where BotDepot started. It looks like ${links}.</p>
 </body>
 </html>
 `;
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(
+    /[&<>"]/g,
+    (c) => `&${{ "&": "amp", "<": "lt", ">": "gt", '"': "quot" }[c]};`,
+  );
+}
 
 /**
  * Checks and sets the login cookie. The cookie holds an HMAC of the auth token, so it never
@@ -34,6 +45,7 @@ export class BrowserLogin {
   private readonly expected: Buffer;
   private cookieName = "botdepot-session";
   private secure = false;
+  private loginUrls: readonly string[] = [];
 
   constructor(token: string) {
     this.token = token;
@@ -42,11 +54,15 @@ export class BrowserLogin {
     );
   }
 
-  /** Sets the listener the cookie belongs to: its port names the cookie, HTTPS adds `Secure`. */
-  setListener(url: string): void {
+  /**
+   * Sets the listener the cookie belongs to: its port names the cookie, HTTPS adds `Secure`.
+   * `loginUrls`, without the token, are the examples the login page shows.
+   */
+  setListener(url: string, loginUrls: readonly string[]): void {
     const parsed = new URL(url);
     this.cookieName = `botdepot-session-${parsed.port || (parsed.protocol === "https:" ? 443 : 80)}`;
     this.secure = parsed.protocol === "https:";
+    this.loginUrls = loginUrls;
   }
 
   /** True when `req` carries a valid login cookie. */
@@ -80,7 +96,7 @@ export class BrowserLogin {
       return true;
     }
     if (given === null && this.isLoggedIn(req)) return false;
-    sendLoginPage(res, head);
+    sendLoginPage(res, head, this.loginUrls);
     return true;
   }
 
@@ -125,7 +141,7 @@ function readCookies(header: string | undefined, name: string): string[] {
 }
 
 /** Sends the login page with status 401; `head` sends the headers only. */
-function sendLoginPage(res: ServerResponse, head: boolean): void {
+function sendLoginPage(res: ServerResponse, head: boolean, examples: readonly string[]): void {
   res.statusCode = 401;
   res.setHeader("content-type", "text/html; charset=utf-8");
   res.setHeader("cache-control", "no-store");
@@ -135,5 +151,5 @@ function sendLoginPage(res: ServerResponse, head: boolean): void {
     "content-security-policy",
     "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
   );
-  res.end(head ? undefined : LOGIN_PAGE);
+  res.end(head ? undefined : loginPage(examples));
 }

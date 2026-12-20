@@ -225,19 +225,3 @@ export function detectConnectHosts(boundHost: string): string[] {
   const combined = [...ipv4, ...ipv6];
   return combined.length > 0 ? combined : ["::1"];
 }
-
-const TOKEN_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-/** 43 letters and digits carry 256 bits, as many as the 32 random bytes they are drawn from. */
-const TOKEN_LENGTH = 43;
-
-/** A random bearer token of letters and digits, drawn without modulo bias. */
-export function generateToken(): string {
-  let token = "";
-  while (token.length < TOKEN_LENGTH) {
-    for (const byte of randomBytes(64)) {
-      // 248 = 4 * 62: bytes at or above it would favor the first characters.
-      if (byte < 248 && token.length < TOKEN_LENGTH) token += TOKEN_ALPHABET[byte % 62];
-    }
-  }
-  return token;
-}

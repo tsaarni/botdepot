@@ -20,7 +20,23 @@ export interface ConnectionTarget {
 }
 
 /** The bearer token: letters and digits only, so it reads and selects as one word. */
-export const TOKEN_RE = /^[A-Za-z0-9]{16,128}$/;
+export const TOKEN_RE = /^[A-Za-z0-9]{6,128}$/;
+
+const TOKEN_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+/** 43 letters and digits carry 256 bits, as many as 32 random bytes. */
+const TOKEN_LENGTH = 43;
+
+/** A random bearer token of letters and digits, drawn without modulo bias. */
+export function generateToken(): string {
+  let token = "";
+  while (token.length < TOKEN_LENGTH) {
+    for (const byte of crypto.getRandomValues(new Uint8Array(64))) {
+      // 248 = 4 * 62: bytes at or above it would favor the first characters.
+      if (byte < 248 && token.length < TOKEN_LENGTH) token += TOKEN_ALPHABET[byte % 62];
+    }
+  }
+  return token;
+}
 /** The certificate's SHA-256 fingerprint, base64url. */
 const FINGERPRINT_RE = /^[A-Za-z0-9_-]{16,128}$/;
 
