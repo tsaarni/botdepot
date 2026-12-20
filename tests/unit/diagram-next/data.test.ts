@@ -23,16 +23,20 @@ test("tables read from CSV, TSV, JSON records, and JSON Lines", () => {
   assert.match(parseTable("a,b\n") as string, /no rows/);
 });
 
-test("data references come from charts, their panels, and their series", () => {
+test("data references are what chart series read, from themselves, their panel, or the chart", () => {
   const source = JSON.stringify({
     nodes: {
       c: {
-        chart: [{ data: "b.csv", series: { x: { data: "artifact:c", y: "v" }, y: "w" } }],
+        chart: [
+          { data: "b.csv", series: { x: { data: "artifact:c", y: "v" }, y: "w" } },
+          { series: { z: "u" } },
+        ],
         data: "artifact:a",
       },
+      e: { chart: { data: "unused.csv", series: { z: { data: "artifact:c", y: "u" } } } },
       d: { box: "Not a chart", data: "ignored" },
     },
   });
-  assert.deepEqual(dataRefs(source), ["artifact:a", "b.csv", "artifact:c"]);
+  assert.deepEqual(dataRefs(source), ["artifact:c", "b.csv", "artifact:a"]);
   assert.deepEqual(dataRefs("{"), []);
 });

@@ -104,8 +104,8 @@ function splitDelimited(text: string, sep: string): string[][] {
 }
 
 /**
- * The data references in a diagram source: each `data` of a chart, its panels, and its series.
- * Empty when the source does not parse.
+ * The data references in a diagram source: what the series of each chart read. Empty when the
+ * source does not parse.
  */
 export function dataRefs(source: string): string[] {
   let doc: unknown;
@@ -114,21 +114,27 @@ export function dataRefs(source: string): string[] {
   } catch {
     return [];
   }
-  const refs = new Set<string>();
-  const add = (o: unknown) => {
-    const data = o && typeof o === "object" ? (o as { data?: unknown }).data : undefined;
-    if (typeof data === "string") refs.add(data);
-  };
   const nodes = (doc as { nodes?: unknown })?.nodes;
-  for (const node of Object.values(nodes && typeof nodes === "object" ? nodes : {})) {
-    const chart =
-      node && typeof node === "object" ? (node as { chart?: unknown }).chart : undefined;
-    if (chart === undefined) continue;
-    add(node);
-    for (const panel of Array.isArray(chart) ? chart : [chart]) {
-      add(panel);
-      const series = panel && typeof panel === "object" ? panel.series : undefined;
-      for (const s of Object.values(series && typeof series === "object" ? series : {})) add(s);
+  const all = Object.values(nodes && typeof nodes === "object" ? nodes : {}).flatMap(chartDataRefs);
+  return [...new Set(all)];
+}
+
+/**
+ * The data references the series of a chart node read: each series' own `data`, else its
+ * panel's, else the chart's. Empty for a node that is no chart.
+ */
+export function chartDataRefs(node: unknown): string[] {
+  const dataOf = (o: unknown, inherited: unknown) =>
+    o && typeof o === "object" && "data" in o ? (o as { data?: unknown }).data : inherited;
+  const chart = node && typeof node === "object" ? (node as { chart?: unknown }).chart : undefined;
+  if (chart === undefined) return [];
+  const refs = new Set<string>();
+  for (const panel of Array.isArray(chart) ? chart : [chart]) {
+    const pd = dataOf(panel, dataOf(node, undefined));
+    const series = panel && typeof panel === "object" ? panel.series : undefined;
+    for (const s of Object.values(series && typeof series === "object" ? series : {})) {
+      const ref = dataOf(s, pd);
+      if (typeof ref === "string") refs.add(ref);
     }
   }
   return [...refs];

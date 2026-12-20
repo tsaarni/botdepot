@@ -5,30 +5,24 @@
  * and a panel's thresholds draw value lines. A panel with several series names them in a legend
  * beside its title, and `scene.charts` gives the web view what its hover crosshair needs.
  */
-import {
-  formatTick,
-  formatValue,
-  niceScale,
-  positionOn,
-  readX,
-  written,
-  type XAxis,
-  xLabel,
-  xTicks,
-} from "../axis.ts";
+import { formatTick, formatValue, niceScale, readX, type XAxis, xLabel, xTicks } from "../axis.ts";
 import type { Context, Json, Kind } from "../context.ts";
+import { chartDataRefs } from "../data.ts";
+import { chartPalette, fonts, layout, textBleed, textGap } from "../style.ts";
+import type { Box, ChartHover, Deco, Scene, TextLine } from "../types.ts";
+import { chartColumns } from "./chart-data.ts";
+import { eventSpots, stripRows, type Taken, thresholdSpot } from "./chart-labels.ts";
 import {
-  chartLimits,
-  chartPalette,
-  fonts,
-  layout,
-  readingWidth,
-  textBleed,
-  textGap,
-} from "../style.ts";
-import { slug } from "../text.ts";
-import type { Box, ChartHover, Deco, Scene, Style, TextLine } from "../types.ts";
-import { type ChartColumns, chartColumns } from "./chart-data.ts";
+  type Look,
+  type Mark,
+  type Panel,
+  readMarks,
+  readPanel,
+  type Series,
+  type Source,
+  type Values,
+} from "./chart-read.ts";
+import { thin } from "./chart-thin.ts";
 
 const L = layout.chart;
 // Each label keeps `textGap` from what it sits beside; these spacings follow from it.
@@ -42,67 +36,7 @@ const legendRowH = fonts.label.size + textGap;
 const eventRowH = fonts.edge.size + textGap;
 /** A strip row: a range's label over its bar, and the gap to what comes below. */
 const stripRowH = fonts.small.size + textGap + L.stripBar + textGap;
-const drawAs = ["line", "step", "area", "bar"] as const;
-type As = (typeof drawAs)[number] | "band";
 const chartKeys = ["x", "xUnit", "marks", "width"];
-const panelKeys = [
-  "series",
-  "title",
-  "unit",
-  "thresholds",
-  "height",
-  "zero",
-  "stack",
-  "as",
-  "data",
-];
-const seriesKeys = ["y", "from", "to", "as", "dashed", "data"];
-const { thinFrom, thinTo, minPicks, bars: maxBars } = chartLimits;
-/**
- * One value per x value: null is a gap, where the line breaks; undefined is no sample, as in a
- * table without a row at that x, which the line passes over.
- */
-type Values = Array<number | null | undefined>;
-
-/** How a series or mark looks: its name, its style from `set`, and a palette tone without one. */
-interface Look {
-  label: string;
-  style: Style;
-  tone?: number;
-  dashed?: boolean;
-}
-
-interface Series {
-  id: string;
-  name: string;
-  as: As;
-  look: Look;
-  /** The top edge at each x, and the bottom edge of a band or stacked series; null: from zero. */
-  hi: Values;
-  lo: Values | null;
-  /** Each value as the hover shows it, with its unit; empty for a gap. */
-  shown: string[];
-}
-
-/** A threshold at value `from`, a range from `from` to `to`, or an event at `from`. */
-interface Mark {
-  id: string;
-  kind: "threshold" | "range" | "event";
-  from: number;
-  to: number;
-  look: Look;
-}
-
-interface Panel {
-  title: string;
-  unit: string;
-  series: Series[];
-  thresholds: Mark[];
-  height: number;
-  zero?: boolean;
-  /** Its areas and bars stack, each kind on its own. */
-  stack: boolean;
-}
 
 const r = (v: number) => Math.round(v * 100) / 100;
 /** Hover positions: a tenth of a unit is finer than a pointer, and keeps the payload small. */
@@ -129,7 +63,7 @@ export const chartKind: Kind = {
       return empty;
     }
     const columns =
-      typeof spec.x === "string" ? chartColumns(id, spec.x, tableRefs(spec, list), ctx) : undefined;
+      typeof spec.x === "string" ? chartColumns(id, spec.x, chartDataRefs(spec), ctx) : undefined;
     if (typeof spec.x === "string" && !columns) return empty;
     const axis = columns?.axis ?? readX(spec.x);
     if (typeof axis === "string") {
@@ -146,9 +80,8 @@ export const chartKind: Kind = {
           [id],
         );
     }
-    const known = new Map<string, Known>();
     const several = list.length > 1;
-    const source: Source = { axis, columns, data: spec.data, known, several };
+    const source: Source = { axis, columns, data: spec.data, known: new Map(), several };
     const panels = list.flatMap((raw, i) =>
       readPanel(id, several ? `${id} panel ${i + 1}` : id, raw, source, ctx),
     );
@@ -160,339 +93,13 @@ export const chartKind: Kind = {
   },
 };
 
-/** A series already read: one in several panels keeps its id and look, by name. */
-type Known = { id: string; look: Look };
-
-/** What every panel reads its series with. */
-interface Source {
-  axis: XAxis;
-  /** The data tables' columns, when `x` names a column. */
-  columns?: ChartColumns;
-  /** The chart's `data`, which panels and series without their own take. */
-  data: unknown;
-  known: Map<string, Known>;
-  /** Whether panels stack. */
-  several: boolean;
-}
-
-/** The data references the series of `chart` read: each one's own `data`, its panel's, or the chart's. */
-function tableRefs(spec: Json, list: unknown[]): string[] {
-  const refs = new Set<string>();
-  const dataOf = (o: unknown, inherited: unknown) =>
-    o && typeof o === "object" && "data" in o ? (o as Json).data : inherited;
-  for (const panel of list) {
-    const pd = dataOf(panel, spec.data);
-    const series = panel && typeof panel === "object" ? (panel as Json).series : undefined;
-    for (const s of Object.values(series && typeof series === "object" ? series : {})) {
-      const ref = dataOf(s, pd);
-      if (typeof ref === "string") refs.add(ref);
-    }
-  }
-  return [...refs];
-}
-
-/**
- * Thin long series for drawing: past `thinFrom` x values, keep the x values LTTB picks for any
- * line, step, area, or band, and the start of each gap, so every series still shares one x.
- * Bars past `maxBars` are an error. Returns false after an error.
- */
-function thin(chart: string, axis: XAxis, panels: Panel[], ctx: Context): boolean {
-  const n = axis.values.length;
-  const all = panels.flatMap((p) => p.series);
-  if (n > maxBars && all.some((s) => s.as === "bar")) {
-    ctx.error(
-      "chart-bars",
-      `${chart} has ${n} bars per series, over ${maxBars}. Aggregate the data first, such as per minute or per run.`,
-      [chart],
-    );
-    return false;
-  }
-  if (n <= thinFrom || axis.kind === "category") return true;
-  const edges = all.flatMap((s) => (s.lo ? [s.hi, s.lo] : [s.hi]));
-  // Every series keeps the x values any series picks, so the budget is for their union: series
-  // pick fewer each until it fits, the start of each gap aside.
-  let keep = new Set<number>();
-  for (let target = Math.floor(thinTo / edges.length); ; target = Math.floor(target * 0.7)) {
-    keep = new Set([0, n - 1]);
-    for (const edge of edges) {
-      const points: number[] = [];
-      edge.forEach((v, i) => {
-        if (typeof v === "number") points.push(i);
-        else if (v === null && (i === 0 || edge[i - 1] !== null)) keep.add(i);
-      });
-      for (const i of lttb(axis.values, edge, points, Math.max(minPicks, target))) keep.add(i);
-    }
-    if (keep.size <= thinTo || target <= minPicks) break;
-  }
-  const picked = [...keep].sort((a, b) => a - b);
-  const pick = <T>(list: T[]) => picked.map((i) => list[i] as T);
-  axis.values = pick(axis.values);
-  for (const s of all) {
-    s.hi = pick(s.hi);
-    s.lo = s.lo && pick(s.lo);
-    s.shown = pick(s.shown);
-  }
-  return true;
-}
-
-/**
- * Largest triangle three buckets: `target` of the points at `idx` (increasing, values not null)
- * that keep a line's shape, its peaks and dips included.
- */
-function lttb(xs: number[], ys: Values, idx: number[], target: number): number[] {
-  if (idx.length <= target) return idx;
-  const x = (k: number) => xs[idx[k] as number] as number;
-  const y = (k: number) => ys[idx[k] as number] as number;
-  const last = idx.length - 1;
-  const size = (idx.length - 2) / (target - 2);
-  const out = [idx[0] as number];
-  let a = 0;
-  for (let b = 0; b < target - 2; b++) {
-    const [start, end] = [Math.floor(b * size) + 1, Math.floor((b + 1) * size) + 1];
-    const next = Math.min(Math.floor((b + 2) * size) + 1, last + 1);
-    // The next bucket's mean, or the last point when this is the last bucket.
-    let [cx, cy] = [x(last), y(last)];
-    if (next > end) {
-      [cx, cy] = [0, 0];
-      for (let k = end; k < next; k++) [cx, cy] = [cx + x(k), cy + y(k)];
-      [cx, cy] = [cx / (next - end), cy / (next - end)];
-    }
-    let [best, most] = [start, -1];
-    for (let k = start; k < end; k++) {
-      const area = Math.abs((x(a) - cx) * (y(k) - y(a)) - (x(a) - x(k)) * (cy - y(a)));
-      if (area > most) [best, most] = [k, area];
-    }
-    out.push(idx[best] as number);
-    a = best;
-  }
-  out.push(idx[last] as number);
-  return out;
-}
-
-/** One panel of `chart`, or nothing when it has no series. */
-function readPanel(
-  chart: string,
-  where: string,
-  raw: unknown,
-  { axis, columns, data, known, several }: Source,
-  ctx: Context,
-): Panel[] {
-  const ps = ctx.object(raw, where);
-  if (!ps) return [];
-  ctx.checkKeys(ps, panelKeys, where);
-  const entries = Object.entries(ctx.object(ps.series, `${where}.series`) ?? {});
-  if (!entries.length) {
-    ctx.error("chart-series", `${where} has no series: "series": {"name": [values], ...}.`, [
-      chart,
-    ]);
-    return [];
-  }
-  const unit = typeof ps.unit === "string" ? ps.unit : "";
-  if (ps.data !== undefined && typeof ps.data !== "string")
-    ctx.error("chart-data", `${where}: "data" names a table, such as "artifact:run".`, [chart]);
-  for (const key of ["zero", "stack"])
-    if (ps[key] !== undefined && typeof ps[key] !== "boolean")
-      ctx.error("type", `${where}: "${key}" is true or false.`, [chart]);
-  const n = axis.values.length;
-  const stack = ps.stack === true;
-  // Running totals of each stacked kind at each x, above and below zero.
-  const totals = {
-    area: [Array(n).fill(0), Array(n).fill(0)],
-    bar: [Array(n).fill(0), Array(n).fill(0)],
-  } as Record<string, number[][]>;
-  const series = entries.map(([name, value]): Series => {
-    const own: Json =
-      Array.isArray(value) || typeof value === "string"
-        ? { y: value }
-        : (ctx.object(value, name) ?? {});
-    let k = known.get(name);
-    if (!k) {
-      const id = ctx.register(`${chart}.${slug(name) || "series"}`, "series");
-      const opts = ctx.options(id, own);
-      ctx.checkKeys(opts, seriesKeys, id);
-      k = { id, look: { label: name, style: ctx.style(opts, id), dashed: opts.dashed === true } };
-      known.set(name, k);
-    } else ctx.checkKeys(own, seriesKeys, k.id);
-    const { id, look } = k;
-    const band = own.from !== undefined || own.to !== undefined;
-    const want = ctx.options(id, own).as ?? ps.as;
-    // A stack adds up areas and bars, so its series fill unless they say otherwise.
-    let as: As = band ? "band" : axis.kind === "category" ? "bar" : stack ? "area" : "line";
-    if (!band && typeof want === "string" && (drawAs as readonly string[]).includes(want))
-      as = want as As;
-    else if (!band && want !== undefined)
-      ctx.error(
-        "chart-as",
-        `${id}: "as" is one of ${drawAs.map((a) => `"${a}"`).join(", ")}.${ctx.near(String(want), drawAs)}`,
-        [id],
-      );
-    const values = (v: unknown, key: string): Values => {
-      const gap = () => Array(n).fill(null);
-      if (typeof v !== "string") {
-        if (!columns || !Array.isArray(v)) return readValues(id, key, v, n, ctx);
-        ctx.error(
-          "chart-data",
-          `${id}: "${key}" lists values, but "x" is a column, so series name columns too.`,
-          [id],
-        );
-        return gap();
-      }
-      const ref = own.data ?? ps.data ?? data;
-      if (!columns || typeof ref !== "string") {
-        ctx.error(
-          "chart-data",
-          columns
-            ? `${id}: "${key}" names column "${v}", but no "data" names its table.`
-            : `${id}: "${key}" names column "${v}", but "x" is no column. Name the x column with "data" beside "chart", or give the values as an array.`,
-          [id],
-        );
-        return gap();
-      }
-      return columns.column(ref, v, id);
-    };
-    const y = values(band ? own.from : own.y, band ? "from" : "y");
-    const to = band ? values(own.to, "to") : [];
-    let [lo, hi]: [Values | null, Values] = band ? [y, to] : [null, y];
-    const kind = totals[as];
-    if (stack && kind) {
-      const total = (v: number) => kind[v < 0 ? 1 : 0] as number[];
-      lo = y.map((v, i) => (typeof v !== "number" ? v : (total(v)[i] as number)));
-      hi = y.map((v, i) => {
-        if (typeof v !== "number") return v;
-        const t = total(v);
-        t[i] = (t[i] as number) + v;
-        return t[i] as number;
-      });
-    }
-    const u = unit ? ` ${unit}` : "";
-    const shown = y.map((v, i) => {
-      if (typeof v !== "number" || (band && typeof to[i] !== "number")) return "";
-      return `${formatValue(v)}${band ? ` – ${formatValue(to[i] as number)}` : ""}${u}`;
-    });
-    return { id, name, as, look, hi, lo, shown };
-  });
-  if (stack && !series.some((s) => s.as === "area" || s.as === "bar"))
-    ctx.warn(
-      "chart-stack",
-      `${where}: "stack" adds up areas and bars, but its series are lines. Drop "stack", or draw them "as": "area".`,
-      [chart],
-    );
-  const thresholds = labeled(ps.thresholds, `${where}.thresholds`, '{"SLO": 250}', ctx).flatMap(
-    ([label, v]) => {
-      if (typeof v === "number" && Number.isFinite(v))
-        return [mark(chart, "threshold", label, v, v, ctx)];
-      ctx.error("chart-mark", `${where}: threshold "${label}" is a value, such as {"SLO": 250}.`, [
-        chart,
-      ]);
-      return [];
-    },
-  );
-  return [
-    {
-      title: typeof ps.title === "string" ? ps.title : "",
-      unit,
-      series,
-      thresholds,
-      height: ctx.positive(ps, "height", several ? L.panelHeight : L.height, where),
-      ...(typeof ps.zero === "boolean" && { zero: ps.zero }),
-      stack,
-    },
-  ];
-}
-
-/** A series' values: one number or null per x value, reporting anything else. */
-function readValues(id: string, key: string, v: unknown, n: number, ctx: Context): Values {
-  if (!Array.isArray(v)) {
-    ctx.error("chart-series", `${id}: "${key}" is an array of ${n} numbers, one per x value.`, [
-      id,
-    ]);
-    return Array(n).fill(null);
-  }
-  if (v.length !== n)
-    ctx.error(
-      "chart-length",
-      `${id}: "${key}" has ${v.length} values, but x has ${n}. Give one value per x value, null for a gap.`,
-      [id],
-    );
-  const bad = v.findIndex((x) => x !== null && !(typeof x === "number" && Number.isFinite(x)));
-  if (bad >= 0)
-    ctx.error(
-      "chart-value",
-      `${id}: value ${bad + 1} of "${key}" is ${JSON.stringify(v[bad])}; values are numbers, or null for a gap.`,
-      [id],
-    );
-  return Array.from({ length: n }, (_, i) => (typeof v[i] === "number" ? (v[i] as number) : null));
-}
-
-/** The entries of an object of label to value, reporting anything else. */
-function labeled(raw: unknown, where: string, example: string, ctx: Context): [string, unknown][] {
-  if (raw === undefined) return [];
-  if (raw && typeof raw === "object" && !Array.isArray(raw)) return Object.entries(raw);
-  ctx.error("chart-mark", `${where} is an object of label to value, such as ${example}.`);
-  return [];
-}
-
-/** A mark registered under its label, with its look from `set`; thresholds warn by default. */
-function mark(
-  chart: string,
-  kind: Mark["kind"],
-  label: string,
-  from: number,
-  to: number,
-  ctx: Context,
-): Mark {
-  const id = ctx.register(`${chart}.${slug(label) || kind}`, kind);
-  const opts = ctx.options(id);
-  ctx.checkKeys(opts, [], id);
-  const style = ctx.style(opts, id);
-  const role = kind === "threshold" && !style.role && !style.category ? "warning" : style.role;
-  return { id, kind, from, to, look: { label, style: { ...style, ...(role && { role }) } } };
-}
-
-/** The chart's `marks`: label to an x value for an event, or to two for a range. */
-function readMarks(chart: string, raw: unknown, axis: XAxis, ctx: Context): Mark[] {
-  const xs = axis.values;
-  const [first, last] = [xs[0] as number, xs[xs.length - 1] as number];
-  const [a, b] = [written(axis, first), written(axis, last)];
-  const example = `{"deploy": ${a}, "load test": [${a}, ${b}]}`;
-  return labeled(raw, `${chart}.marks`, example, ctx).flatMap(([label, v]) => {
-    const range = Array.isArray(v);
-    const at = (range ? v : [v]).map((x) => positionOn(axis, x));
-    const [from, to] = [at[0], at[at.length - 1]];
-    if (at.length !== (range ? 2 : 1) || from === undefined || to === undefined) {
-      ctx.error(
-        "chart-mark",
-        `${chart}: mark "${label}" is ${JSON.stringify(v)}. An event is one x value and a range two, written as "x" writes them: ${example}.`,
-        [chart],
-      );
-      return [];
-    }
-    // A category range covers the slots of both ends, and an event sits at the edge before its
-    // slot, "from here on", so its line passes between bars instead of through one.
-    const slot = axis.kind === "category" ? 0.5 : 0;
-    if (to - from < (slot ? 0 : 1e-9) && range) {
-      ctx.error("chart-mark", `${chart}: range "${label}" ends before it starts.`, [chart]);
-      return [];
-    }
-    if (from < first || to > last)
-      ctx.warn(
-        "chart-mark",
-        `${chart}: mark "${label}" reaches outside x, which runs from ${xLabel(axis, first)} to ${xLabel(axis, last)}.`,
-        [chart],
-      );
-    return range
-      ? [mark(chart, "range", label, from - slot, to + slot, ctx)]
-      : [mark(chart, "event", label, from - slot, from - slot, ctx)];
-  });
-}
-
 /**
  * Colors for series without a role or category, panel by panel: palette tones in order, skipping
  * those the panel's other series hold, or muted when the panel accents a series, so the accent
  * stands out; a lone series greys when another panel accents one. Tones that look like a role
  * color in view go last: the chart's accent and its marks' roles, and the panel's thresholds and
- * series. A series in several panels keeps the look its
- * first panel gave it. Past four tones in a panel the rest turn muted, with a warning.
+ * series. A series in several panels keeps the look its first panel gave it. Past four tones in a
+ * panel the rest turn muted, with a warning.
  */
 function paint(chart: string, panels: Panel[], marks: Mark[], ctx: Context) {
   const { tones, lookalikes } = chartPalette;
@@ -515,6 +122,12 @@ function paint(chart: string, panels: Panel[], marks: Mark[], ctx: Context) {
     const alike = (t: number) => [...inView].some((r) => lookalikes[r]?.includes(t));
     const order = [...tones.filter((t) => !alike(t)), ...tones.filter(alike)];
     const held = new Set(p.series.filter((s) => painted.has(s.id)).map((s) => s.look.tone));
+    // A series with a category draws in that category's palette color, which no tone repeats.
+    for (const s of p.series) {
+      const c = s.look.style.category;
+      const i = c ? ctx.categories.indexOf(c) : -1;
+      if (i >= 0 && i < tones.length) held.add(i + 1);
+    }
     const grey: string[] = [];
     for (const { id, look } of p.series) {
       if (painted.has(id)) continue;
@@ -579,6 +192,18 @@ function valueScale(p: Panel, labels: boolean) {
   return { ...scale, labels: scale.ticks.map((t) => formatTick(t, scale.step, top)) };
 }
 
+/** A panel's plot as placed: where x and y values go, the y of zero, and the plot's edges. */
+interface Plot {
+  xs: number[];
+  xAt: (v: number) => number;
+  yAt: (v: number) => number;
+  zero: number;
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+}
+
 function chartBox(
   id: string,
   spec: Json,
@@ -619,7 +244,7 @@ function chartBox(
   const unitW = plotW / (hi - lo);
   const slotW = step * unitW;
   if (category) {
-    const wide = axis.names.filter((n) => ctx.ts.width(n, fonts.tick) > slotW - 6);
+    const wide = axis.names.filter((n) => ctx.ts.width(n, fonts.tick) > slotW - L.nameInset);
     if (wide.length)
       ctx.warn(
         "label-fit",
@@ -695,6 +320,7 @@ function chartBox(
         const scale = scales[pi] as ReturnType<typeof valueScale>;
         const yAt = (v: number) => oy + p.y1 - ((v - scale.lo) / (scale.hi - scale.lo)) * p.height;
         const zero = yAt(Math.min(Math.max(0, scale.lo), scale.hi));
+        const plot: Plot = { xs, xAt, yAt, zero, x0, x1, y0: oy + p.y0, y1: oy + p.y1 };
         const grid = scale.ticks.filter((t) => t !== 0);
         decos.push({ cls: "rule", d: grid.map((t) => `M${r(x0)} ${r(yAt(t))}H${r(x1)}`).join("") });
         if (scale.lo <= 0 && scale.hi >= 0)
@@ -728,88 +354,10 @@ function chartBox(
               d: fillPath(xs, s, xAt, yAt, zero),
               ...lookOf(s.look),
             });
-        const barSeries = p.series.filter((s) => s.as === "bar");
-        const stack = p.stack;
-        // Bars side by side share their slot, each at most `barMax` wide; a stack is one bar.
-        const n = stack ? 1 : Math.max(1, barSeries.length);
-        const bw = Math.min((slotW * L.barFill) / n, L.barMax);
-        const groupW = bw * n;
-        const room = n > 1 ? bw + 6 : slotW - 8;
         // What a threshold label must not cover: bars and their value labels.
         const taken: Taken[] = [];
-        barSeries.forEach((s, j) => {
-          let d = "";
-          const lines: TextLine[] = [];
-          s.hi.forEach((v, i) => {
-            if (typeof v !== "number") return;
-            const bx = xAt(xs[i] as number) - groupW / 2 + (stack ? 0 : j * bw);
-            const base = s.lo ? yAt(s.lo[i] as number) : zero;
-            let [ya, yb] = [Math.min(base, yAt(v)), Math.max(base, yAt(v))];
-            // A gap in the background color between grouped bars and between stacked segments,
-            // unless the bar is too small to spare it.
-            const g = n > 1 && bw > 2 * L.barGap ? L.barGap : 0;
-            if (stack && s.lo?.[i] !== 0 && yb - ya > 2 * L.barGap) {
-              if (v >= 0) yb -= L.barGap;
-              else ya += L.barGap;
-            }
-            d += rect(bx + g / 2, ya, Math.max(1, bw - g), yb - ya);
-            taken.push({ x0: bx, y0: ya, x1: bx + bw, y1: yb });
-            const text = formatValue(v);
-            const tw = ctx.ts.width(text, fonts.tick);
-            if (category && !stack && tw <= room) {
-              const line = {
-                text,
-                x: bx + bw / 2,
-                y: v < 0 ? below(yb, fonts.tick) : above(ya, fonts.tick),
-                ...fonts.tick,
-                muted: true,
-              };
-              lines.push(line);
-              const h = fonts.tick.size / 2;
-              const box: Taken = {
-                x0: line.x - tw / 2,
-                y0: line.y - h,
-                x1: line.x + tw / 2,
-                y1: line.y + h,
-                drop: () => {
-                  lines.splice(lines.indexOf(line), 1);
-                  box.dropped = true;
-                },
-              };
-              taken.push(box);
-            }
-          });
-          decos.push({ id: s.id, cls: "bars", d, lines, ...lookOf(s.look) });
-        });
-        for (const t of p.thresholds) {
-          const ty = yAt(t.from);
-          const text = `${t.look.label} ${formatValue(t.from)}${p.unit ? ` ${p.unit}` : ""}`;
-          const spot = thresholdSpot(
-            ctx.ts.width(text, fonts.legend),
-            ty,
-            { x0, x1, y0: oy + p.y0, y1: oy + p.y1 },
-            taken,
-          );
-          // The line breaks around bar values it would pass within `textGap` of.
-          const breaks = taken
-            .filter((q) => q.drop && !q.dropped && q.y0 - textGap < ty && ty < q.y1 + textGap)
-            .map((q) => [q.x0 - textGap, q.x1 + textGap] as const)
-            .sort((a, b) => a[0] - b[0]);
-          let d = "";
-          let from = x0;
-          for (const [a, b] of breaks) {
-            if (a > from) d += `M${r(from)} ${r(ty)}H${r(a)}`;
-            from = Math.max(from, b);
-          }
-          if (from < x1) d += `M${r(from)} ${r(ty)}H${r(x1)}`;
-          decos.push({
-            id: t.id,
-            cls: "threshold",
-            d,
-            lines: [{ text, x: spot.x, y: spot.y, ...fonts.legend, start: true, halo: true }],
-            ...lookOf(t.look),
-          });
-        }
+        decos.push(...barDecos(p, plot, slotW, category, taken, ctx));
+        decos.push(...thresholdDecos(p, plot, taken, ctx));
         for (const s of p.series)
           if (s.as !== "band" && s.as !== "bar")
             decos.push({
@@ -818,19 +366,7 @@ function chartBox(
               d: linePath(xs, s.hi, xAt, yAt, s.as === "step"),
               ...lookOf(s.look),
             });
-        hover.panels.push({
-          top: oy + p.y0,
-          bottom: oy + p.y1,
-          series: p.series.map((s) => ({
-            id: s.id,
-            name: s.name,
-            // No dot on bands, nor on bars, which may sit beside the crosshair.
-            ys: s.hi.map((v) =>
-              typeof v !== "number" || s.as === "band" || s.as === "bar" ? null : r1(yAt(v)),
-            ),
-            values: s.shown,
-          })),
-        });
+        hover.panels.push(hoverPanel(p, plot));
       });
       decos.push(...eventDecos(events, xAt, x0, x1, top, bottom, ctx));
       // Ticks within the data, not the padding that bars add around it.
@@ -862,6 +398,119 @@ function chartBox(
 }
 
 /**
+ * A panel's bars, one deco per series: side by side in each x value's slot, or one stacked bar,
+ * with value labels over category bars when they fit. Adds each bar and value label to `taken`.
+ */
+function barDecos(
+  p: Panel,
+  { xs, xAt, yAt, zero }: Plot,
+  slotW: number,
+  category: boolean,
+  taken: Taken[],
+  ctx: Context,
+): Deco[] {
+  const barSeries = p.series.filter((s) => s.as === "bar");
+  const stack = p.stack;
+  // Bars side by side share their slot, each at most `barMax` wide; a stack is one bar.
+  const n = stack ? 1 : Math.max(1, barSeries.length);
+  const bw = Math.min((slotW * L.barFill) / n, L.barMax);
+  const groupW = bw * n;
+  const room = n > 1 ? bw + L.valueOverhang : slotW - L.valueInset;
+  return barSeries.map((s, j): Deco => {
+    let d = "";
+    const lines: TextLine[] = [];
+    s.hi.forEach((v, i) => {
+      if (typeof v !== "number") return;
+      const bx = xAt(xs[i] as number) - groupW / 2 + (stack ? 0 : j * bw);
+      const base = s.lo ? yAt(s.lo[i] as number) : zero;
+      let [ya, yb] = [Math.min(base, yAt(v)), Math.max(base, yAt(v))];
+      // A gap in the background color between grouped bars and between stacked segments,
+      // unless the bar is too small to spare it.
+      const g = n > 1 && bw > 2 * L.barGap ? L.barGap : 0;
+      if (stack && s.lo?.[i] !== 0 && yb - ya > 2 * L.barGap) {
+        if (v >= 0) yb -= L.barGap;
+        else ya += L.barGap;
+      }
+      d += rect(bx + g / 2, ya, Math.max(1, bw - g), yb - ya);
+      taken.push({ x: bx, y: ya, w: bw, h: yb - ya });
+      const text = formatValue(v);
+      const tw = ctx.ts.width(text, fonts.tick);
+      if (category && !stack && tw <= room) {
+        const line = {
+          text,
+          x: bx + bw / 2,
+          y: v < 0 ? below(yb, fonts.tick) : above(ya, fonts.tick),
+          ...fonts.tick,
+          muted: true,
+        };
+        lines.push(line);
+        const h = fonts.tick.size / 2;
+        const box: Taken = {
+          x: line.x - tw / 2,
+          y: line.y - h,
+          w: tw,
+          h: 2 * h,
+          drop: () => {
+            lines.splice(lines.indexOf(line), 1);
+            box.dropped = true;
+          },
+        };
+        taken.push(box);
+      }
+    });
+    return { id: s.id, cls: "bars", d, lines, ...lookOf(s.look) };
+  });
+}
+
+/**
+ * A panel's threshold lines with their labels, placed clear of `taken`. A line breaks around the
+ * bar value labels it would pass within `textGap` of.
+ */
+function thresholdDecos(p: Panel, plot: Plot, taken: Taken[], ctx: Context): Deco[] {
+  const { x0, x1 } = plot;
+  return p.thresholds.map((t): Deco => {
+    const ty = plot.yAt(t.from);
+    const text = `${t.look.label} ${formatValue(t.from)}${p.unit ? ` ${p.unit}` : ""}`;
+    const spot = thresholdSpot(ctx.ts.width(text, fonts.legend), ty, plot, taken);
+    const breaks = taken
+      .filter((q) => q.drop && !q.dropped && q.y - textGap < ty && ty < q.y + q.h + textGap)
+      .map((q) => [q.x - textGap, q.x + q.w + textGap] as const)
+      .sort((a, b) => a[0] - b[0]);
+    let d = "";
+    let from = x0;
+    for (const [a, b] of breaks) {
+      if (a > from) d += `M${r(from)} ${r(ty)}H${r(a)}`;
+      from = Math.max(from, b);
+    }
+    if (from < x1) d += `M${r(from)} ${r(ty)}H${r(x1)}`;
+    return {
+      id: t.id,
+      cls: "threshold",
+      d,
+      lines: [{ text, x: spot.x, y: spot.y, ...fonts.legend, start: true, halo: true }],
+      ...lookOf(t.look),
+    };
+  });
+}
+
+/** What the hover shows of a panel: each series' point positions and values. */
+function hoverPanel(p: Panel, { yAt, y0, y1 }: Plot): ChartHover["panels"][number] {
+  return {
+    top: y0,
+    bottom: y1,
+    series: p.series.map((s) => ({
+      id: s.id,
+      name: s.name,
+      // No dot on bands, nor on bars, which may sit beside the crosshair.
+      ys: s.hi.map((v) =>
+        typeof v !== "number" || s.as === "band" || s.as === "bar" ? null : r1(yAt(v)),
+      ),
+      values: s.shown,
+    })),
+  };
+}
+
+/**
  * A panel's title row: the title in bold, its unit muted, then a legend of its series, each with
  * a swatch as it draws: a stroke for lines, a square for bars and bands. The legend wraps onto more
  * rows, `legendRowH` apart, to stay within `maxW`. Returns the number of rows and the width of the
@@ -880,20 +529,21 @@ function titleRow(
   const start = x;
   if (p.title) {
     scene?.texts.push({ text: p.title, x, y, ...fonts.label, start: true });
-    x += width(p.title, fonts.label) + 6;
+    x += width(p.title, fonts.label) + L.unitGap;
   }
   if (p.unit) {
     scene?.texts.push({ text: p.unit, x, y, ...fonts.small, start: true, muted: true });
     x += width(p.unit, fonts.small);
   }
   const titleW = x - start;
-  if (p.title || p.unit) x += 14;
+  if (p.title || p.unit) x += L.legendGap;
   let row = 0;
   const { named, others } = legend(p);
   const muted = p.series.find((s) => s.look.style.role === "muted");
   const rest = others && muted ? [{ ...muted, id: "", name: `${others} others` }] : [];
+  const { swatch, square } = L;
   for (const s of [...named, ...rest]) {
-    const w = 19 + width(s.name, fonts.legend);
+    const w = swatch + textGap + width(s.name, fonts.legend);
     if (x > start && x + w > start + maxW) {
       row++;
       x = start;
@@ -903,143 +553,18 @@ function titleRow(
     decos?.push({
       ...(s.id && { id: s.id }),
       cls: line ? "series" : s.as === "bar" ? "bars" : "fill",
-      d: line ? `M${r(x)} ${r(ly)}h14` : rect(x + 2, ly - 5, 10, 10),
-      lines: [{ text: s.name, x: x + 19, y: ly, ...fonts.legend, start: true }],
+      d: line
+        ? `M${r(x)} ${r(ly)}h${swatch}`
+        : rect(x + (swatch - square) / 2, ly - square / 2, square, square),
+      lines: [{ text: s.name, x: x + swatch + textGap, y: ly, ...fonts.legend, start: true }],
       ...lookOf({ ...s.look, label: s.name }),
     });
-    x += w + 16;
+    x += w + L.legendItemGap;
   }
   return { rows: row + 1, titleW };
 }
 
-/** A box a threshold label must not cover; `drop` removes it, for a value label that may go. */
-interface Taken {
-  x0: number;
-  y0: number;
-  x1: number;
-  y1: number;
-  /** A value label: shown until `drop` removes it, which sets `dropped`. */
-  drop?: () => void;
-  dropped?: boolean;
-}
-
-/**
- * Where a threshold label of width `w` goes for a line at `ty`: at the plot's left end above the
- * line, below it, or at the right end above or below, the first that covers nothing in `taken`
- * and stays in the plot. With none free it takes the first that stays in the plot and drops the
- * value labels it covers, since the hover shows those too. The label's box joins `taken`, so the
- * next threshold avoids it. Returns the label's left x and middle y.
- */
-function thresholdSpot(
-  w: number,
-  ty: number,
-  plot: { x0: number; x1: number; y0: number; y1: number },
-  taken: Taken[],
-): { x: number; y: number } {
-  const h = fonts.legend.size / 2;
-  const off = textGap + h;
-  const spots = [
-    { x: plot.x0 + textGap, y: ty - off },
-    { x: plot.x0 + textGap, y: ty + off },
-    { x: plot.x1 - textGap - w, y: ty - off },
-    { x: plot.x1 - textGap - w, y: ty + off },
-  ].filter((s) => s.y - h >= plot.y0 && s.y + h <= plot.y1);
-  // The label's text box grown by `textGap`, so what it avoids stays that far away.
-  const boxOf = (s: { x: number; y: number }) => ({
-    x0: s.x - textGap,
-    y0: s.y - h - textGap,
-    x1: s.x + w + textGap,
-    y1: s.y + h + textGap,
-  });
-  const hits = (b: Taken) => (q: Taken) => q.x0 < b.x1 && b.x0 < q.x1 && q.y0 < b.y1 && b.y0 < q.y1;
-  // A line near the plot's top or bottom edge leaves no spot inside: keep it on the inner side.
-  const spot = spots.find((s) => !taken.some(hits(boxOf(s)))) ??
-    spots[0] ?? { x: plot.x0 + textGap, y: ty - plot.y0 < off * 2 ? ty + off : ty - off };
-  const box = boxOf(spot);
-  for (const q of taken.filter(hits(box))) if (!q.dropped) q.drop?.();
-  taken.push(box);
-  return spot;
-}
-
-/**
- * Places each range's bar and label in the strip above the plot: the label centered over the
- * range, kept over the plot, and may reach past a short range. A range goes in the first row where
- * its bar overlaps no other bar and its label no other label, so a range nested in another goes
- * one row down; earlier and longer ranges go first. Past `L.stripRows` rows the range goes in the
- * last row with a warning that gives the room it needs. Returns each range's label x, relative to
- * the chart's left edge, and row from 0.
- */
-function stripRows(
-  ranges: Mark[],
-  g: { left: number; plotW: number; lo: number; unitW: number; width: number },
-  axis: XAxis,
-  xUnit: string,
-  ctx: Context,
-): Map<Mark, { x: number; w: number; row: number }> {
-  const gap = 2 * textGap;
-  const xAt = (v: number) => g.left + (v - g.lo) * g.unitW;
-  const placed: Array<{ m: Mark; a: number; b: number; x: number; w: number; row: number }> = [];
-  const out = new Map<Mark, { x: number; w: number; row: number }>();
-  // A category range covers whole slots: name its first and last category.
-  const cat = axis.kind === "category";
-  const at = (v: number, end: boolean, unit = end) =>
-    xLabel(axis, cat ? (end ? Math.floor(v) : Math.ceil(v)) : v, unit ? xUnit : "");
-  const sorted = [...ranges].sort((p, q) => p.from - q.from || q.to - p.to);
-  for (const m of sorted) {
-    const w = ctx.ts.width(m.look.label, fonts.small);
-    const [a, b] = [xAt(m.from), xAt(m.to)];
-    const x = Math.min(Math.max((a + b) / 2, g.left + w / 2), g.left + g.plotW - w / 2);
-    // Bars that only touch end to end share a row.
-    const barHit = (q: (typeof placed)[number]) => q.a < b - 0.5 && a < q.b - 0.5;
-    const labelHit = (q: (typeof placed)[number]) =>
-      w > 0 && q.w > 0 && Math.abs(q.x - x) < (q.w + w) / 2 + gap;
-    let row = 0;
-    while (row < L.stripRows && placed.some((q) => q.row === row && (barHit(q) || labelHit(q))))
-      row++;
-    if (row === L.stripRows) {
-      // Among rows whose bars leave room, the one where the label overlaps least.
-      const rows = [...Array(L.stripRows).keys()].filter(
-        (r) => !placed.some((q) => q.row === r && barHit(q)),
-      );
-      if (!rows.length) {
-        const over = placed.filter(barHit).map((q) => q.m.id);
-        ctx.warn(
-          "label-fit",
-          `Ranges ${over.join(", ")} and ${m.id} overlap at ${at(m.from, false, true)}, more than the ${L.stripRows} rows the strip shows. Merge or drop one of them.`,
-          [...over, m.id],
-        );
-        row = L.stripRows - 1;
-      } else {
-        const worst = (r: number) =>
-          placed
-            .filter((q) => q.row === r && labelHit(q))
-            .map((q) => ({ q, over: (q.w + w) / 2 + gap - Math.abs(q.x - x) }))
-            .sort((s, t) => t.over - s.over)[0] as { q: (typeof placed)[number]; over: number };
-        row = rows.reduce((r, s) => (worst(s).over < worst(r).over ? s : r));
-        const { q, over } = worst(row);
-        const free = Math.max(0, Math.round(w - over));
-        const chars = Math.max(1, Math.floor((m.look.label.length * free) / w));
-        // Room between label centers grows with the plot; label widths stay.
-        const d = Math.abs(q.x - x);
-        const wide = d > 1 ? Math.ceil(g.width + g.plotW * (((q.w + w) / 2 + gap) / d - 1)) : 0;
-        const widen = wide && wide <= readingWidth ? `, or set "width": ${wide}` : "";
-        ctx.warn(
-          "label-fit",
-          `${m.id}: the label needs ${Math.round(w)} units, but only ${free} are free in the strip at ${at(m.from, false)} to ${at(m.to, true)}, beside ${q.m.id}. Shorten it to about ${chars} characters${widen}.`,
-          [m.id, q.m.id],
-        );
-      }
-    }
-    placed.push({ m, a, b, x, w, row });
-    out.set(m, { x, w, row });
-  }
-  return out;
-}
-
-/**
- * Event lines across the plot, their labels at its top: right of the line, or left of it when that
- * side crosses another event's line or leaves the plot, in the first row where no label overlaps.
- */
+/** Event lines across the plot, their labels at its top as `eventSpots` places them. */
 function eventDecos(
   events: Mark[],
   xAt: (v: number) => number,
@@ -1049,35 +574,22 @@ function eventDecos(
   bottom: number,
   ctx: Context,
 ): Deco[] {
-  const rows: Array<{ a: number; b: number; row: number }> = [];
-  const gap = 2 * textGap;
-  return [...events]
-    .sort((a, b) => a.from - b.from)
-    .map((m) => {
-      const ex = xAt(m.from);
-      const w = ctx.ts.width(m.look.label, fonts.edge);
-      // Event lines run the full height, so a row change cannot clear one: only the side can.
-      const others = events.filter((e) => e !== m).map((e) => xAt(e.from));
-      const crosses = (lx: number) => others.some((x) => x > lx - textGap && x < lx + w + textGap);
-      const sides = [ex + textGap, ex - textGap - w];
-      const inPlot = sides.filter((lx) => lx >= x0 && lx + w <= x1);
-      const clear = inPlot.filter((lx) => !crosses(lx));
-      const picks = clear.length ? clear : inPlot.length ? inPlot : sides.slice(0, 1);
-      const free = (lx: number, row: number) =>
-        !rows.some((q) => q.row === row && q.a < lx + w + gap && lx < q.b + gap);
-      let row = 0;
-      while (!picks.some((lx) => free(lx, row))) row++;
-      const lx = picks.find((lx) => free(lx, row)) as number;
-      rows.push({ a: lx, b: lx + w, row });
-      const y = below(top, fonts.edge) + row * eventRowH;
-      return {
-        id: m.id,
-        cls: "event",
-        d: `M${r(ex)} ${r(top)}V${r(bottom)}`,
-        lines: [{ text: m.look.label, x: lx, y, ...fonts.edge, start: true, halo: true }],
-        ...lookOf(m.look),
-      };
-    });
+  return [...eventSpots(events, xAt, x0, x1, ctx)].map(([m, spot]) => ({
+    id: m.id,
+    cls: "event",
+    d: `M${r(xAt(m.from))} ${r(top)}V${r(bottom)}`,
+    lines: [
+      {
+        text: m.look.label,
+        x: spot.x,
+        y: below(top, fonts.edge) + spot.row * eventRowH,
+        ...fonts.edge,
+        start: true,
+        halo: true,
+      },
+    ],
+    ...lookOf(m.look),
+  }));
 }
 
 /** A line through the values, broken at gaps; a step holds each value until the next x. */

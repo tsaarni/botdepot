@@ -248,6 +248,23 @@ export const layout = {
     barGap: 2,
     /** Past this many series with an accent among them, the legend names only the colored ones. */
     legendNamed: 6,
+    /**
+     * The title row: the gap from the title to its unit, and from them to the legend; a legend
+     * swatch's width, and the square of a bar or band within it; the gap between legend entries.
+     */
+    unitGap: 6,
+    legendGap: 14,
+    swatch: 14,
+    square: 10,
+    legendItemGap: 16,
+    /** How much narrower than its slot a category name must be to fit. */
+    nameInset: 6,
+    /**
+     * The room for a bar's value label: its slot less `valueInset` for a lone bar, or the bar's
+     * width plus `valueOverhang` for grouped bars.
+     */
+    valueInset: 8,
+    valueOverhang: 6,
     /** How strongly fills show: areas and bands in a palette tone or role, and muted ones. */
     fillOpacity: 0.75,
     mutedFillOpacity: 0.3,

@@ -444,6 +444,18 @@ test("charts report data that does not match x, misplaced options, and bad marks
     ["c2", "c3", "c2", "c3"],
   );
   assert.match(limited.svg, />limit 150 MiB</);
+  // A series with a category holds that category's color, so no other series takes it.
+  const sorted = compile({
+    nodes: {
+      c: { x: [0, 10, 20], chart: { series: { a: [1, 2, 3], b: [3, 2, 1], d: [2, 2, 2] } } },
+    },
+    grid: ["c"],
+    set: { "c.a": { category: "load" } },
+  });
+  assert.deepEqual(
+    [...sorted.svg.matchAll(/data-id="c.[abd]" class="series (c\d)"/g)].map((m) => m[1]),
+    ["c1", "c2", "c3", "c1", "c2", "c3"],
+  );
   // A threshold label just under bar values moves to a free end of its line, so they all show.
   const budget = compile({
     nodes: {
