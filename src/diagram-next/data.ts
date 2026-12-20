@@ -2,6 +2,7 @@
  * Chart data from text: CSV, TSV, a JSON array of records, or JSON Lines, read into named
  * columns. Also finds the data a diagram source refers to, so a host can read it before compiling.
  */
+import { chartLimits } from "./style.ts";
 
 /** A cell as read: a number, text (times and names), or null for an empty or missing value. */
 export type Cell = number | string | null;
@@ -17,9 +18,6 @@ export type DataResult = { text: string } | { error: string };
 
 /** Reads the text of a data reference for `loadData`; may reject, which reads as an error. */
 export type ReadData = (ref: string) => Promise<DataResult>;
-
-/** The most rows a table may have. */
-export const maxRows = 50000;
 
 /**
  * Read a table, its format told from its text: `[` starts a JSON array of records, `{` JSON
@@ -44,7 +42,8 @@ export function parseTable(text: string): Table | string {
   const sep = t.slice(0, t.search(/\r?\n|$/)).includes("\t") ? "\t" : ",";
   const [header, ...rows] = splitDelimited(t, sep);
   if (!header || !rows.length) return "has no rows under its header row.";
-  if (rows.length > maxRows) return `has ${rows.length} rows, over ${maxRows}. Aggregate it first.`;
+  if (rows.length > chartLimits.rows)
+    return `has ${rows.length} rows, over ${chartLimits.rows}. Aggregate it first.`;
   const names = header.map((h) => h.trim());
   return {
     columns: new Map(names.map((n, c) => [n, rows.map((r) => textCell(r[c]))])),
@@ -54,8 +53,8 @@ export function parseTable(text: string): Table | string {
 
 function fromRecords(records: Array<Record<string, unknown>>): Table | string {
   if (!records.length) return "has no records.";
-  if (records.length > maxRows)
-    return `has ${records.length} records, over ${maxRows}. Aggregate it first.`;
+  if (records.length > chartLimits.rows)
+    return `has ${records.length} records, over ${chartLimits.rows}. Aggregate it first.`;
   const names = [...new Set(records.flatMap((r) => Object.keys(r)))];
   const cell = (v: unknown): Cell =>
     v === null || v === undefined

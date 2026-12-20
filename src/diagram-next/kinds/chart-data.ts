@@ -6,9 +6,7 @@
 import { readX, type XAxis } from "../axis.ts";
 import type { Context } from "../context.ts";
 import { type Cell, parseTable, type Table } from "../data.ts";
-
-/** The most tables one chart may read. */
-const maxTables = 8;
+import { chartLimits } from "../style.ts";
 
 export interface ChartColumns {
   axis: XAxis;
@@ -40,8 +38,10 @@ export function chartColumns(
     );
     return undefined;
   }
-  if (refs.length > maxTables) {
-    ctx.error("chart-data", `${chart} reads ${refs.length} tables, over ${maxTables}.`, [chart]);
+  if (refs.length > chartLimits.tables) {
+    ctx.error("chart-data", `${chart} reads ${refs.length} tables, over ${chartLimits.tables}.`, [
+      chart,
+    ]);
     return undefined;
   }
   const tables: Array<{ ref: string; table: Table; axis: XAxis }> = [];

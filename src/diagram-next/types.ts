@@ -156,7 +156,9 @@ export interface ChartHover {
   xs: number[];
   xLabels: string[];
   panels: Array<{
+    /** The panel's plot top and bottom, which its tooltip stays within. */
     top: number;
+    bottom: number;
     series: Array<{
       /** The element id, whose drawn color the hover reuses. */
       id: string;

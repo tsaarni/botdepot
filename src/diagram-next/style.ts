@@ -75,6 +75,8 @@ export const fonts = {
   tab: { size: 11, weight: 600 },
   /** Ruler and axis numbers, drawn muted. */
   tick: { size: 11, weight: 400 },
+  /** Chart legend names and threshold labels. */
+  legend: { size: 12, weight: 600 },
   lineHeight: 1.38,
 };
 
@@ -232,8 +234,21 @@ export const layout = {
     labelPad: 8,
     /** The least distance between two end labels, and between two event label rows. */
     labelGap: 15,
-    /** The share of each x value's slot that its bars fill. */
+    /** The share of each x value's slot that its bars fill, and the widest one bar gets. */
     barFill: 0.72,
+    barMax: 24,
+    /** The gap in the background color between grouped bars and between stacked segments. */
+    barGap: 2,
+    /** Past this many series with an accent among them, the legend names only the colored ones. */
+    legendNamed: 6,
+    /** How strongly fills show: areas and bands in a palette tone or role, and muted ones. */
+    fillOpacity: 0.75,
+    mutedFillOpacity: 0.3,
+    /** How strongly a range shades the plot behind the data. */
+    rangeOpacity: 0.55,
+    /** The hover tooltip: its padding and row height; its text is `fonts.tick`. */
+    tipPad: 8,
+    tipRowH: 17,
   },
   record: {
     pad: { x: 10, y: 6 },
@@ -245,4 +260,26 @@ export const layout = {
     /** A left ruler's gutter. */
     gutterW: 30,
   },
+};
+
+/**
+ * Charts' color order and data limits. Series without a role or category take the palette tones
+ * (`category1`..`category4`) in `tones` order. A tone that looks like a role color in view goes
+ * last, `lookalikes` says which: the accent's indigo is near the blue and, in dark, the purple;
+ * the warning of thresholds is near the amber.
+ */
+export const chartPalette = {
+  tones: [2, 1, 3, 4],
+  lookalikes: { accent: [2, 4], warning: [1] } as Record<string, number[]>,
+};
+
+/** How much data a chart takes: tables and their rows, bars, and when lines are thinned. */
+export const chartLimits = {
+  rows: 50000,
+  tables: 8,
+  bars: 200,
+  /** Past `thinFrom` x values, series are thinned to at most `thinTo`, each keeping `minPicks`. */
+  thinFrom: 1000,
+  thinTo: 800,
+  minPicks: 20,
 };

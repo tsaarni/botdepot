@@ -3,6 +3,7 @@
  * a tooltip per panel listing every series there, and the x value on the axis. It draws into a
  * layer at the end of the diagram's SVG, which ignores the pointer.
  */
+import { corner, fonts, layout } from "../../diagram-next/style.ts";
 import type { ChartHover } from "../../diagram-next/types.ts";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -13,13 +14,12 @@ export const chartHoverCss = [
   ".hover .xh{stroke:var(--diagram-borderControl);stroke-width:1}",
   ".hover .dot{stroke:var(--diagram-surface);stroke-width:1.5}",
   ".hover .tip{fill:var(--diagram-canvas);stroke:var(--diagram-border)}",
-  ".hover text{font-size:11.5px;fill:var(--diagram-textBody);dominant-baseline:central}",
+  `.hover text{font-size:${fonts.tick.size}px;fill:var(--diagram-textBody);dominant-baseline:central}`,
   ".hover .v{font-weight:600;fill:var(--diagram-text)}",
   ".hover .chip{fill:var(--diagram-text)}.hover .chip-t{fill:var(--diagram-canvas);font-weight:600}",
 ].join("");
 
-const pad = 8;
-const rowH = 17;
+const { tipPad: pad, tipRowH: rowH } = layout.chart;
 
 /**
  * Show the crosshair while the pointer is over a chart's plot in the SVG under `root`. Returns
@@ -31,7 +31,7 @@ export function attachChartHover(root: ShadowRoot, charts: ChartHover[]): () => 
   const layer = el("g", { class: "hover" });
   svg.append(layer);
   // Redraw only when the nearest x changes: drawing measures text, which forces layout.
-  let shown: { chart: ChartHover; i: number } | undefined;
+  let shown: { chart: ChartHover; i: number; band: number } | undefined;
   const move = (event: PointerEvent) => {
     const m = svg.getScreenCTM();
     if (!m) return;
@@ -40,10 +40,15 @@ export function attachChartHover(root: ShadowRoot, charts: ChartHover[]): () => 
       (c) => p.x >= c.x0 - 4 && p.x <= c.x1 + 4 && p.y >= c.top && p.y <= c.bottom,
     );
     const i = chart ? nearest(chart.xs, p.x) : -1;
-    if (shown?.chart === chart && shown?.i === i) return;
-    shown = chart && { chart, i };
+    // A tooltip too long for its panel lists the series nearest the pointer, so a move up or
+    // down redraws it too.
+    const band = chart?.panels.some((pn) => pn.series.length > fitOf(pn))
+      ? Math.round(p.y / rowH)
+      : 0;
+    if (shown?.chart === chart && shown?.i === i && shown?.band === band) return;
+    shown = chart && { chart, i, band };
     layer.replaceChildren();
-    if (chart) draw(svg, layer, chart, i);
+    if (chart) draw(svg, layer, chart, i, p.y);
   };
   const leave = () => {
     shown = undefined;
@@ -56,6 +61,11 @@ export function attachChartHover(root: ShadowRoot, charts: ChartHover[]): () => 
     svg.removeEventListener("pointerleave", leave);
     layer.remove();
   };
+}
+
+/** How many tooltip rows a panel holds, a "+N more" row included. */
+function fitOf(panel: ChartHover["panels"][number]): number {
+  return Math.max(2, Math.floor((panel.bottom - panel.top - 2 * pad) / rowH));
 }
 
 /** The index of the value in increasing `xs` closest to `x`. */
@@ -85,7 +95,7 @@ function colorOf(svg: SVGSVGElement, id: string): string {
   return style.stroke && style.stroke !== "none" ? style.stroke : style.fill;
 }
 
-function draw(svg: SVGSVGElement, layer: SVGElement, chart: ChartHover, i: number) {
+function draw(svg: SVGSVGElement, layer: SVGElement, chart: ChartHover, i: number, py: number) {
   const cx = chart.xs[i] as number;
   layer.append(el("line", { class: "xh", x1: cx, x2: cx, y1: chart.top, y2: chart.bottom }));
   for (const panel of chart.panels) {
@@ -96,10 +106,21 @@ function draw(svg: SVGSVGElement, layer: SVGElement, chart: ChartHover, i: numbe
       if (row.y !== null)
         layer.append(el("circle", { class: "dot", cx, cy: row.y, r: 3.5, fill: row.color }));
     if (!rows.length) continue;
-    // Top to bottom as the lines run; bands go last.
+    // As many rows as the panel holds, a last one saying how many are left out: those nearest
+    // the pointer, then top to bottom as the lines run, bands last.
+    const fit = fitOf(panel);
+    const more = rows.length > fit ? rows.length - (fit - 1) : 0;
+    if (more) {
+      const kept = new Set(
+        [...rows]
+          .sort((a, b) => Math.abs((a.y ?? Infinity) - py) - Math.abs((b.y ?? Infinity) - py))
+          .slice(0, fit - 1),
+      );
+      rows.splice(0, rows.length, ...rows.filter((row) => kept.has(row)));
+    }
     rows.sort((a, b) => (a.y ?? Infinity) - (b.y ?? Infinity));
     const tip = el("g", {});
-    const box = el("rect", { class: "tip", rx: 5 });
+    const box = el("rect", { class: "tip", rx: corner.fragment });
     tip.append(box);
     layer.append(tip);
     const names = rows.map((row, k) => {
@@ -120,10 +141,19 @@ function draw(svg: SVGSVGElement, layer: SVGElement, chart: ChartHover, i: numbe
       tip.append(t);
       return t;
     });
+    if (more) {
+      const t = el(
+        "text",
+        { class: "sans", x: pad + 16, y: pad + 6 + rows.length * rowH },
+        `+${more} more`,
+      ) as SVGTextElement;
+      tip.append(t);
+      names.push(t);
+    }
     const nameW = Math.max(...names.map((t) => t.getComputedTextLength()));
     const valueW = Math.max(...values.map((t) => t.getComputedTextLength()));
     const w = pad + 16 + nameW + 16 + valueW + pad;
-    const h = 2 * pad - 2 + rows.length * rowH - 4;
+    const h = 2 * pad - 2 + (rows.length + (more ? 1 : 0)) * rowH - 4;
     for (const t of values) t.setAttribute("x", String(w - pad));
     box.setAttribute("width", String(w));
     box.setAttribute("height", String(h));
@@ -138,7 +168,7 @@ function draw(svg: SVGSVGElement, layer: SVGElement, chart: ChartHover, i: numbe
     { class: "sans chip-t", x: cx, y: chart.bottom + 15, "text-anchor": "middle" },
     label,
   ) as SVGTextElement;
-  const back = el("rect", { class: "chip", y: chart.bottom + 6, height: 18, rx: 4 });
+  const back = el("rect", { class: "chip", y: chart.bottom + 6, height: 18, rx: corner.fragment });
   chip.append(back, text);
   layer.append(chip);
   const w = text.getComputedTextLength() + 12;

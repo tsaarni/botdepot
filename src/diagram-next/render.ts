@@ -12,6 +12,7 @@ import {
   fonts,
   head,
   iconGrid,
+  layout,
   lightPaint,
   markStroke,
   type Paint,
@@ -428,8 +429,10 @@ function css({ colors: c, stroke, dash }: Paint): string {
     // Charts. A scrim fades the plot outside a range; the web view shows it while a step focuses the range.
     `.axis path{fill:none;stroke:${c.borderStrong};stroke-width:${stroke.hairline}}`,
     `.series path{fill:none;stroke:${c.borderControl};stroke-width:${stroke.line};${line}}`,
-    `.fill path{fill:${c.surfaceHover};fill-opacity:0.75;stroke:none}.bars path{fill:${c.borderControl};stroke:none}`,
-    `.range path{fill:${c.surfaceHover};opacity:0.55}.strip path{fill:${c.borderStrong}}.scrim{pointer-events:none}.scrim path{fill:${c.surface};opacity:0}`,
+    `.fill path{fill:${c.surfaceHover};fill-opacity:${layout.chart.fillOpacity};stroke:none}.bars path{fill:${c.borderControl};stroke:none}`,
+    // A muted fill, such as a band under an accented line, in grey strong enough to see.
+    `.muted.fill path{fill:${c.borderStrong};fill-opacity:${layout.chart.mutedFillOpacity}}`,
+    `.range path{fill:${c.surfaceHover};opacity:${layout.chart.rangeOpacity}}.strip path{fill:${c.borderStrong}}.scrim{pointer-events:none}.scrim path{fill:${c.surface};opacity:0}`,
     `.event path{fill:none;stroke:${c.borderControl};stroke-width:${stroke.hairline};stroke-dasharray:${dash.dashed}}`,
     `.threshold path{fill:none;stroke:${c.borderControl};stroke-width:${stroke.line};stroke-dasharray:${dash.dashed}}`,
     `.muted.series path{stroke:${c.borderStrong}}.muted.threshold .t{fill:${c.textMuted}}.muted.bars path{fill:${c.borderStrong}}`,

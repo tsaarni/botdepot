@@ -426,8 +426,31 @@ test("charts report data that does not match x, misplaced options, and bad marks
     grid: ["c"],
     set: { "c.a1": { role: "accent" } },
   });
-  assert.match(accented.svg, /data-id="c.b1" class="series c\d/);
+  // Panel 2 starts on the amber, since blue looks like the accent of panel 1.
+  assert.match(accented.svg, /data-id="c.b1" class="series c1"/);
   assert.match(accented.svg, /data-id="c.a2" class="series muted/);
+  // A threshold's warning color moves the amber last, and its label gives its value.
+  const limited = compile({
+    nodes: {
+      c: {
+        x: [0, 10, 20],
+        chart: { unit: "MiB", thresholds: { limit: 150 }, series: { a: [1, 2, 3], b: [3, 2, 1] } },
+      },
+    },
+    grid: ["c"],
+  });
+  assert.deepEqual(
+    [...limited.svg.matchAll(/data-id="c.[ab]" class="series (c\d)"/g)].map((m) => m[1]),
+    ["c2", "c3", "c2", "c3"],
+  );
+  assert.match(limited.svg, />limit 150 MiB</);
+  // A short range's label reaches past it; only labels that would overlap warn.
+  const ranges = (marks: object) =>
+    chart({ chart: { series: { a: [1, 2, 3] } }, marks }).map((d) => d.code);
+  assert.deepEqual(ranges({ "a long rollout label": [10, 10.5] }), []);
+  assert.deepEqual(ranges({ "first rollout": [10, 10.2], "second rollout": [10.3, 10.5] }), [
+    "label-fit",
+  ]);
   const xs = (x: unknown[]) =>
     compile({ nodes: { c: { x, chart: { series: { a: x.map(() => 1) } } } }, grid: ["c"] });
   assert.match(xs([0, 10, 10]).diagnostics[0]?.message ?? "", /x value 3, 10, repeats value 2/);
@@ -499,6 +522,11 @@ test("bars draw over any x, stack with their own values in the hover, and lines 
   const [under, link] = [tops("b.compile"), tops("b.link")];
   assert.ok((link[0] ?? 0) < (under[0] ?? 0) && (link[1] ?? 0) > (under[1] ?? 0));
   assert.match(result.svg, /data-id="t.errors" class="bars/);
+  // Bars stay thin however wide their slot.
+  const widths = [...result.svg.matchAll(/class="bars[^"]*"><path d="([^"]*)/g)].flatMap((m) =>
+    [...(m[1] ?? "").matchAll(/h([\d.]+)/g)].map((w) => Number(w[1])),
+  );
+  assert.ok(widths.length && widths.every((w) => w <= 24));
   // A stack over time fills its series, since lines do not add up; lines it cannot stack warn.
   const overTime = (as?: string) =>
     compile({
@@ -601,7 +629,7 @@ test("long series thin to a shared set of x values that keeps their peaks", () =
   assert.ok(hover?.panels[0]?.series[1]?.values.includes(""));
 });
 
-test("many series thin to one budget, and their legend wraps instead of widening the chart", () => {
+test("many series thin to one budget, and their legend wraps or, with an accent, names it alone", () => {
   const n = 5000;
   const series = Object.fromEntries(
     Array.from({ length: 20 }, (_, k) => [
@@ -609,19 +637,25 @@ test("many series thin to one budget, and their legend wraps instead of widening
       Array.from({ length: n }, (_, i) => Math.sin(i / (20 + k)) + (i === 4000 ? 9 : 0)),
     ]),
   );
-  const result = compile({
-    nodes: { c: { chart: { series }, x: { from: 0, to: n - 1, every: 1 } } },
-    grid: ["c"],
-    set: { "c.pod-with-a-long-name-0": { role: "accent" } },
-  });
-  assert.deepEqual(result.diagnostics, []);
-  const hover = result.scene?.charts[0];
+  const pods = (set = {}) =>
+    compile({
+      nodes: { c: { chart: { series }, x: { from: 0, to: n - 1, every: 1 } } },
+      grid: ["c"],
+      set,
+    });
+  const swatchRows = (svg: string) =>
+    new Set(
+      [...svg.matchAll(/class="series[^"]*"><path d="M[\d.]+ ([\d.]+)h14"/g)].map((m) => m[1]),
+    );
+  const accented = pods({ "c.pod-with-a-long-name-0": { role: "accent" } });
+  assert.deepEqual(accented.diagnostics, []);
+  const hover = accented.scene?.charts[0];
   assert.ok((hover?.xs.length ?? n) <= 800);
   assert.ok(hover?.xLabels.includes("4000"));
-  // Legend swatches sit on several rows, and the chart keeps its width.
-  const rows = new Set(
-    [...result.svg.matchAll(/class="series[^"]*"><path d="M[\d.]+ ([\d.]+)h14"/g)].map((m) => m[1]),
-  );
-  assert.ok(rows.size > 1);
-  assert.match(result.svg, /viewBox="-16 -16 89\d/);
+  assert.match(accented.svg, />19 others</);
+  assert.equal(swatchRows(accented.svg).size, 1);
+  // Without an accent every series is named, on rows that keep the chart's width.
+  const plain = pods();
+  assert.ok(swatchRows(plain.svg).size > 1);
+  assert.match(plain.svg, /viewBox="-16 -16 89\d/);
 });
