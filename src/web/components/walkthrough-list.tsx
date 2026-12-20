@@ -51,18 +51,24 @@ export function walkthroughSteps(listChildren: ReactNode): ReactNode[] | null {
   return isWalkthrough(items.map(stepLinks)) ? items : null;
 }
 
+/** Elements in an item that keep their own click: links, form controls, diagrams, and media. */
+const ITEM_CONTROLS =
+  'a[href], button, input, select, textarea, summary, label, [role="button"], [data-figure], audio, video';
+
 /** The href of the walkthrough's current link inside its item, `undefined` elsewhere; links with it show as current. */
 export const WalkthroughLinkContext = createContext<string | undefined>(undefined);
 
 /**
- * A numbered list read as a walkthrough of its links to lines in files. "Step through", or a
- * click on one of those links, opens the file viewer at it with its mark filled; the arrow keys
- * move from link to link and Esc ends. The current item and link are highlighted. Stepping does
+ * A numbered list read as a walkthrough of its links to lines in files. "Step through", a click
+ * on one of those links, or a click elsewhere in an item with one opens the file viewer at the link
+ * (an item's first) with its mark filled; the arrow keys move from link to link, and Esc or a
+ * click outside the list and the viewer ends. The current item and link are highlighted. Stepping does
  * not add back or forward entries.
  */
 export function WalkthroughList({ steps, start }: { steps: ReactNode[]; start?: number }) {
   const owner = useId();
   const viewer = useFileViewer();
+  const root = useRef<HTMLDivElement>(null);
   const items = useRef<(HTMLLIElement | null)[]>([]);
   const walkthrough = useSyncExternalStore(activeWalkthrough.subscribe, activeWalkthrough.get);
   const current = walkthrough?.owner === owner ? walkthrough.stops[walkthrough.stop] : undefined;
@@ -112,19 +118,43 @@ export function WalkthroughList({ steps, start }: { steps: ReactNode[]; start?: 
   };
 
   // A click on a link to lines starts or moves the walkthrough there instead of only opening it.
+  // A click elsewhere in an item goes to the item's first link, unless it lands on another
+  // control or ends a text selection.
   const onItemClick = (event: MouseEvent, item: number) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
-    const href = link?.getAttribute("href");
-    const stop = stops.findIndex((s) => s.item === item && s.href === href);
-    if (stop < 0) return;
-    event.preventDefault();
-    event.stopPropagation();
+    if (!(event.target instanceof Element)) return;
+    const control = event.target.closest(ITEM_CONTROLS);
+    let stop: number;
+    if (control?.matches("a[href]")) {
+      const href = control.getAttribute("href");
+      stop = stops.findIndex((s) => s.item === item && s.href === href);
+      if (stop < 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+    } else {
+      if (control || window.getSelection()?.isCollapsed === false) return;
+      stop = stops.findIndex((s) => s.item === item);
+      if (stop < 0) return;
+    }
     go(stop);
   };
 
+  // A click outside the list ends the walkthrough. The file viewer belongs to it, and the quote
+  // pill quotes text selected in it, so clicks there do not.
+  useEffect(() => {
+    if (!active) return;
+    const onClick = (ev: globalThis.MouseEvent) => {
+      if (!(ev.target instanceof Element) || !ev.target.isConnected) return;
+      if (root.current?.contains(ev.target) || ev.target.closest(".file-drawer, .quote-pill"))
+        return;
+      activeWalkthrough.end(owner);
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, [active, owner]);
+
   return (
-    <div {...styled("walkthrough-list", styles.steps)}>
+    <div ref={root} {...styled("walkthrough-list", styles.steps)}>
       <ol start={start} {...stylex.props(styles.list)}>
         {steps.map((content, i) => (
           <li
