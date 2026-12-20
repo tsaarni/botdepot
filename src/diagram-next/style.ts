@@ -208,6 +208,35 @@ export const layout = {
     /** How far each level of an `indent` tree steps in. */
     indentStep: 32,
   },
+  chart: {
+    /** `width`: the whole chart, its tick labels and end labels included. */
+    width: 860,
+    /** A panel's plot height when it is alone, and when panels stack. */
+    height: 200,
+    panelHeight: 120,
+    /** The row above a panel with its title and unit, and the gap between panels. */
+    titleH: 24,
+    panelGap: 16,
+    /** The range strip above the panels: its label row, and its bar. */
+    stripH: 30,
+    stripBar: 5,
+    /** The x axis row under the last panel, and the tick mark into it. */
+    axisH: 26,
+    tickLen: 4,
+    /** The least room between y ticks, and between x ticks. */
+    yTickGap: 36,
+    xTickGap: 90,
+    /** Room between the plot and its tick labels, and its end labels. */
+    labelPad: 8,
+    /** The least distance between two end labels, and between two event label rows. */
+    labelGap: 15,
+    /** A bar's thickness, the gap between a category's bars, and the padding around them. */
+    barH: 14,
+    barGap: 3,
+    rowPad: 9,
+    /** The legend row of a bar chart with several series. */
+    legendH: 24,
+  },
   record: {
     pad: { x: 10, y: 6 },
     rowH: 26,

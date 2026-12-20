@@ -8,6 +8,7 @@ import type { TextGlyphs } from "../figure/picture.ts";
 import { checkScene } from "./checks.ts";
 import { Context, type Json, type Kind } from "./context.ts";
 import { gridBox, groupKind } from "./grid.ts";
+import { chartKind } from "./kinds/chart.ts";
 import { markedTextKind } from "./kinds/marked-text.ts";
 import { recordKind } from "./kinds/record.ts";
 import { sequenceKind } from "./kinds/sequence.ts";
@@ -27,6 +28,8 @@ export const kinds: Record<string, Kind> = {
   lane: laneKind,
   tree: treeKind,
   record: recordKind,
+  // Before marked text, since a chart takes a "marks" option too.
+  chart: chartKind,
   marks: markedTextKind,
 };
 

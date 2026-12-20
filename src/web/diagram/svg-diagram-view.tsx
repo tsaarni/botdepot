@@ -8,6 +8,7 @@ import type { ElementState } from "../../diagram-next/step-view.ts";
 import type { SvgDiagram } from "../../diagram-next/svg-diagram.ts";
 import { focus } from "../style/focus.ts";
 import { theme } from "../style/theme.stylex.ts";
+import { attachChartHover, chartHoverCss } from "./chart-hover.ts";
 
 /** Least scale before the figure scrolls sideways, so its text stays readable. */
 const minScale = 0.75;
@@ -21,11 +22,19 @@ const stateCss = [
   "[data-state=dim]{opacity:0.35}",
   "[data-state=hidden],[data-state=absent]{opacity:0;pointer-events:none}",
   "@media print{[data-state=dim],[data-state=hidden]{opacity:1}}",
-  "@media (prefers-reduced-motion:reduce){[data-id]{transition:none}}",
+  "@media (prefers-reduced-motion:reduce){[data-id],.scrim path{transition:none}}",
   // A focused element is drawn heavier, by the stroke boost on top of its usual width.
   "[data-id][data-state=focus] :is(.body,.line,.open,.detail,.edge){stroke-width:2.25px}",
   "[data-id][data-state=focus].accent :is(.body,.line,.open,.edge){stroke-width:2.75px}",
   ".pick [data-id]{cursor:pointer}",
+  // Charts: a focused range shows its scrim, which fades the plot outside the range. While only
+  // ranges and other marks are focused, the series stay, since the range is about them.
+  // Two focused ranges would each fade the other, so then neither scrim shows.
+  ".scrim path{transition:opacity 200ms}",
+  "svg:not(:has(.strip[data-state=focus]~.strip[data-state=focus])) [data-state=focus].scrim path{opacity:0.72}",
+  "svg:has(.range[data-state=focus]):not(:has(:is(.series,.fill,.bars)[data-state=focus])) :is(.series,.fill,.bars)[data-state=dim]{opacity:1}",
+  "[data-id][data-state=focus].series path{stroke-width:2.75px}",
+  chartHoverCss,
 ].join("");
 
 /** The element under a pointer or key event: its `data-id` group, found through the shadow root. */
@@ -74,7 +83,9 @@ export function SvgDiagramView({
     if (!el) return;
     const root = el.shadowRoot ?? el.attachShadow({ mode: "open" });
     root.innerHTML = `<style>${stateCss}</style>${diagram.svg}`;
-  }, [diagram.svg]);
+    // Diagrams saved before charts existed have no chart list.
+    return attachChartHover(root, diagram.charts ?? []);
+  }, [diagram.svg, diagram.charts]);
 
   // Runs after every render, since the step, the preview, and the drawing all change states.
   useLayoutEffect(() => {

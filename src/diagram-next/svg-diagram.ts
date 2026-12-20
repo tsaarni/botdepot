@@ -5,7 +5,7 @@
 import { type CompileResult, compileNext } from "./compile.ts";
 import type { DiagramStep } from "./steps.ts";
 import { lightColors, lightPaint, type Paint } from "./style.ts";
-import type { Lookups } from "./types.ts";
+import type { ChartHover, Lookups } from "./types.ts";
 
 export interface SvgDiagram {
   format: "svg";
@@ -24,6 +24,8 @@ export interface SvgDiagram {
   steps: ShownStep[];
   /** Each element is hidden until the first step that focuses it. */
   build: boolean;
+  /** Hover data of each chart in the figure. */
+  charts: ChartHover[];
 }
 
 /** A step as the web app shows it. */
@@ -63,6 +65,7 @@ export function compileSvgDiagram(
   for (const s of scene.shapes) label(s.id, s.lines.map((l) => l.text).join(" "));
   for (const w of scene.wires) label(w.id, w.label?.text);
   for (const f of scene.frames) label(f.id, f.title ?? f.tab);
+  for (const d of scene.decos) label(d.id, d.label);
   const stepOnly = [...scene.shapes, ...scene.wires, ...scene.frames, ...scene.decos]
     .filter((e) => e.stepOnly && e.id)
     .map((e) => e.id as string);
@@ -79,6 +82,7 @@ export function compileSvgDiagram(
       labels,
       steps: result.walkthrough.steps,
       build: result.walkthrough.build,
+      charts: scene.charts,
     },
   };
 }

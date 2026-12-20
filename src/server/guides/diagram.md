@@ -1,6 +1,6 @@
 ---
 title: Drawing Diagrams
-summary: Write a diagram as one JSON document (nodes, a text grid for layout, `a -> b: label` edges, optional steps), submit it, and embed it with <Diagram id />.
+summary: Write a diagram or chart as one JSON document (nodes, a text grid for layout, `a -> b: label` edges, charts of series over x, optional steps), submit it, and embed it with <Diagram id />.
 ---
 
 # Diagrams
@@ -191,6 +191,59 @@ A node `{"group": [rows]}` is a nested grid, placed as one cell. With `title` it
 ```
 
 A mark is a substring that occurs once, or `{"lines": n}` / `{"lines": [from, to]}` (from 1). Its id is `req.path`; style it with `set`.
+
+## Charts
+
+A chart plots numbers over a shared x axis: metrics over time, a benchmark run, versions compared. Use one when the point is in the values; a diagram when it is in the structure.
+
+```json
+{
+  "nodes": {
+    "run": {
+      "chart": [
+        {"title": "CPU", "unit": "cores", "series": {
+          "v1.33": [0.2, 1.1, 1.2, 1.1, 0.6, 0.7, 0.6],
+          "v1.34": [0.2, 0.8, 0.9, 0.8, 0.5, null, 0.5]
+        }},
+        {"title": "Memory", "unit": "MiB", "marks": ["y=150: limit"], "series": {
+          "v1.33": [60, 110, 135, 140, 142, 141, 142],
+          "v1.34": [58, 95, 112, 118, 120, 119, 120]
+        }}
+      ],
+      "x": {"from": 0, "to": 60, "every": 10}, "xUnit": "s",
+      "marks": ["0-30: config updates", "30-60: endpoint churn", "@40: cert rotation"]
+    }
+  },
+  "grid": ["run"],
+  "set": {"run.v1-34": {"role": "accent"}}
+}
+```
+
+- `chart`: one panel, or an array of panels stacked over the same x. A panel holds `series` (name to values), and optionally `title`, `unit`, `marks`, `height`, `zero` (`true` starts the y axis at zero; areas and bars always do), and `as` for all its series.
+- `x`: the x values, one per value of every series. An array of numbers, times (`"14:05"`, `"2026-01-31T14:05Z"`), or category names; or a range `{"from": 0, "to": 300, "every": 5}`, where times take `"every": "30s"`, `"5m"`, `"1h"`, or `"1d"`. `xUnit` names the unit of number x values.
+- A series is an array of numbers, `null` for a gap (the line breaks there), or an object: `{"y": [...], "as": "step"}`. `as` is `line` (default), `step` (counters, states), or `area`. `{"from": [...], "to": [...]}` is a band, such as p5 to p95 under the median.
+- Categories on x draw grouped bars, one row per category:
+
+```json
+{
+  "nodes": {
+    "cpu": {
+      "chart": {"unit": "G instructions", "series": {"v1.33": [41.2, 18.7, 9.4], "v1.34": [33.9, 18.5, 6.1]}},
+      "x": ["Proxy updates", "Endpoint churn", "Cert rotation"]
+    }
+  },
+  "grid": ["cpu"],
+  "set": {"cpu.v1-34": {"role": "accent"}}
+}
+```
+
+- The chart's `marks` mark x: a range `"0-30: label"` shades the span in every panel under a labeled strip, and an event `"@40: label"` draws a line across them. Write x in marks as `x` does: `"14:40-14:55: rollout"`. A panel's `marks` are thresholds, `"y=150: label"`, in the warning color.
+- Colors: series without a style take four colors in order. Accent the series the text is about and the others turn grey, which reads better than four colors; `category` names a color shared with a legend, such as for ranges of the same kind.
+- Lines are named at their end. With several series in a panel, keep names short (`v1.34`, `p99`).
+- Ids: the chart id, a dot, and the slug of a series name or mark label: `run.v1-34`, `run.config-updates`, `run.limit`. A series keeps its id in every panel. In `set`, a series takes `role`, `category`, `dashed`; a mark takes `role` and `category`.
+- Steps: focusing a range fades the plot outside it while the series stay, so a walkthrough can go phase by phase. Focusing a series fades the other series.
+- Options: `width` (860, the whole chart), and a panel's `height` (200 alone, 120 stacked).
+- The reader sees each value under the pointer, so round values to the digits that matter: data points cost tokens and add nothing past what the chart can show.
 
 ## Checks
 

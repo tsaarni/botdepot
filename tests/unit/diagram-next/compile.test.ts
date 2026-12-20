@@ -386,3 +386,83 @@ test("steps are checked against the figure when it compiles", () => {
   assert.deepEqual(codes(doc([{ focus: "api" }])), ["type"]);
   assert.deepEqual(codes(doc(undefined, { build: true })), ["build-without-steps"]);
 });
+
+test("charts report data that does not match x, and marks and bars that cannot draw", () => {
+  const chart = (node: object, set = {}) =>
+    compile({ nodes: { c: { x: [0, 10, 20], ...node } }, grid: ["c"], set }).diagnostics;
+  const short = chart({ chart: { series: { a: [1, 2] } } });
+  assert.match(short[0]?.message ?? "", /"y" has 2 values, but x has 3/);
+  assert.deepEqual(
+    chart({ chart: { series: { a: [1, "2", 3] } } }).map((d) => d.code),
+    ["chart-value"],
+  );
+  assert.deepEqual(
+    chart({ chart: { series: { a: { y: [1, 2, 3], as: "bar" } } } }).map((d) => d.code),
+    ["chart-as"],
+  );
+  assert.deepEqual(
+    chart({
+      chart: { series: { a: [1, 2, 3] } },
+      marks: ["5..9: x", "@15: deploy", "y=2: max"],
+    }).map((d) => d.code),
+    ["chart-mark"],
+  );
+  const many = Object.fromEntries(["a", "b", "c", "d", "e"].map((k) => [k, [1, 2, 3]]));
+  assert.deepEqual(
+    chart({ chart: { series: many } }).map((d) => d.code),
+    ["chart-colors"],
+  );
+  assert.deepEqual(chart({ chart: { series: many } }, { "c.a": { role: "accent" } }), []);
+});
+
+test("a chart's marks, series, and ranges are elements that steps and set can name", () => {
+  const result = compile({
+    nodes: {
+      c: {
+        chart: { series: { "v1.34": [1, 2, 3], p99: { from: [0, 1, 2], to: [2, 3, 4] } } },
+        x: ["14:00", "14:10", "14:20"],
+        marks: ["14:00-14:10: warm-up", "@14:15: deploy"],
+      },
+    },
+    grid: ["c"],
+    set: { "c.v1-34": { role: "accent" }, "c.warm-up": { category: "setup" } },
+    steps: [
+      { focus: "c.warm-up", text: "Warm-up." },
+      { focus: "c.deploy c.p99", text: "Deploy." },
+    ],
+  });
+  assert.deepEqual(result.diagnostics, []);
+  // Focusing the chart leaves its ranges out, since their scrims would fade it.
+  assert.deepEqual(result.groups.c, ["c.v1-34", "c.p99", "c.deploy"]);
+  assert.match(result.svg, /data-id="c.warm-up" class="scrim/);
+  assert.equal(result.scene?.charts[0]?.xLabels[1], "14:10");
+  assert.equal(result.scene?.charts[0]?.panels[0]?.series[1]?.values[0], "0 – 2");
+});
+
+test("chart marks keep a time's seconds, and bars draw thresholds and start from zero", () => {
+  const timed = compile({
+    nodes: {
+      c: {
+        chart: { series: { a: [1, 2, 3] } },
+        x: ["14:00:00", "14:00:30", "14:01:00"],
+        marks: ["@14:00:30: deploy: canary", "14:00:00-14:00:30: warm-up"],
+      },
+    },
+    grid: ["c"],
+  });
+  assert.deepEqual(timed.diagnostics, []);
+  assert.ok(timed.ids.includes("c.deploy-canary") && timed.ids.includes("c.warm-up"));
+  const bars = compile({
+    nodes: {
+      b: {
+        chart: { zero: false, marks: ["y=50: budget"], series: { a: [40, 45] } },
+        x: ["p50", "p99"],
+      },
+    },
+    grid: ["b"],
+  });
+  assert.deepEqual(bars.diagnostics, []);
+  assert.match(bars.svg, /data-id="b.budget" class="threshold/);
+  assert.deepEqual(bars.groups.b, ["b.a", "b.budget"]);
+  assert.match(bars.svg, />0</);
+});

@@ -42,6 +42,8 @@ export interface TextLine {
   mono?: boolean;
   muted?: boolean;
   start?: boolean;
+  /** Draw a band of the background color behind it, for text over lines. */
+  halo?: boolean;
 }
 
 /** The shapes the renderer can outline. Kinds draw everything else as decorations. */
@@ -118,9 +120,52 @@ export interface Frame extends Style {
 /** Anything else a kind draws: a path in one of the renderer's classes, with its element id. */
 export interface Deco extends Style {
   id?: string;
-  cls: "lifeline" | "bar" | "rule" | "tick" | "mark";
+  cls:
+    | "lifeline"
+    | "bar"
+    | "rule"
+    | "tick"
+    | "mark"
+    | "axis"
+    | "series"
+    | "fill"
+    | "bars"
+    | "range"
+    | "strip"
+    | "scrim"
+    | "event"
+    | "threshold";
   d: string;
   lines?: TextLine[];
+  /** A color from the category palette (1 to 4) for an element without a role or category. */
+  tone?: number;
+  /** The element's name for references, when its lines are not it. */
+  label?: string;
+  dashed?: boolean;
+}
+
+/** What the web view needs for a chart's hover crosshair, in SVG units. */
+export interface ChartHover {
+  /** The plot's left and right edges, the top of its first panel and the bottom of its last. */
+  x0: number;
+  x1: number;
+  top: number;
+  bottom: number;
+  /** Each x value's position, increasing, and its label. */
+  xs: number[];
+  xLabels: string[];
+  panels: Array<{
+    top: number;
+    series: Array<{
+      /** The element id, whose drawn color the hover reuses. */
+      id: string;
+      name: string;
+      /** The point's y at each x; null for a gap, and for bands. */
+      ys: Array<number | null>;
+      /** The value at each x as the tooltip shows it, with its unit; empty for a gap. */
+      values: string[];
+    }>;
+  }>;
 }
 
 /** Everything a layout emits, in absolute coordinates. */
@@ -135,6 +180,8 @@ export interface Scene {
   channels: { x: number[]; y: number[] };
   /** Group id to the element ids it holds, so a step can focus a group. */
   groups: Record<string, string[]>;
+  /** Hover data of each chart. */
+  charts: ChartHover[];
 }
 
 /**
@@ -172,4 +219,5 @@ export const emptyScene = (): Scene => ({
   texts: [],
   channels: { x: [], y: [] },
   groups: {},
+  charts: [],
 });
