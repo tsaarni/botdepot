@@ -458,6 +458,29 @@ test("charts report data that does not match x, misplaced options, and bad marks
   const at = (svg: string, text: string) =>
     Number(svg.match(new RegExp(`x="([\\d.]+)"[^>]*>${text}<`))?.[1]);
   assert.ok(at(budget, "budget 400 KiB") > at(budget, "409"));
+  // A threshold line passing near a bar value breaks around it.
+  const near = compile({
+    nodes: { b: { x: ["a", "b"], chart: { series: { n: [380, 100] }, thresholds: { cap: 400 } } } },
+    grid: ["b"],
+  }).svg;
+  assert.equal(
+    near.match(/data-id="b.cap" class="threshold[^"]*"><path d="([^"]*)"/)?.[1].split("M").length,
+    3,
+  );
+  // An event label goes left of its line when the right side would cross another event's line.
+  const events = compile({
+    nodes: {
+      c: {
+        x: { from: 0, to: 100, every: 1 },
+        chart: { series: { a: Array.from({ length: 101 }, () => 1) } },
+        marks: { "a long deploy label": 40, scale: 45 },
+      },
+    },
+    grid: ["c"],
+  }).svg;
+  const eventX = (id: string) =>
+    Number(events.match(new RegExp(`data-id="c.${id}"[^>]*><path d="M([\\d.]+)`))?.[1]);
+  assert.ok(at(events, "a long deploy label") < eventX("a-long-deploy-label"));
   // A short range's label reaches past it; labels and nested ranges that would overlap take
   // more strip rows, and only what three rows cannot hold warns, with the room it needs.
   const ranges = (marks: object) =>

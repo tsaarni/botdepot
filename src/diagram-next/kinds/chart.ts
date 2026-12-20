@@ -766,16 +766,17 @@ function chartBox(
               };
               lines.push(line);
               const h = fonts.tick.size / 2;
-              taken.push({
+              const box: Taken = {
                 x0: line.x - tw / 2,
                 y0: line.y - h,
                 x1: line.x + tw / 2,
                 y1: line.y + h,
                 drop: () => {
-                  const k = lines.indexOf(line);
-                  if (k >= 0) lines.splice(k, 1);
+                  lines.splice(lines.indexOf(line), 1);
+                  box.dropped = true;
                 },
-              });
+              };
+              taken.push(box);
             }
           });
           decos.push({ id: s.id, cls: "bars", d, lines, ...lookOf(s.look) });
@@ -789,10 +790,22 @@ function chartBox(
             { x0, x1, y0: oy + p.y0, y1: oy + p.y1 },
             taken,
           );
+          // The line breaks around bar values it would pass within `textGap` of.
+          const breaks = taken
+            .filter((q) => q.drop && !q.dropped && q.y0 - textGap < ty && ty < q.y1 + textGap)
+            .map((q) => [q.x0 - textGap, q.x1 + textGap] as const)
+            .sort((a, b) => a[0] - b[0]);
+          let d = "";
+          let from = x0;
+          for (const [a, b] of breaks) {
+            if (a > from) d += `M${r(from)} ${r(ty)}H${r(a)}`;
+            from = Math.max(from, b);
+          }
+          if (from < x1) d += `M${r(from)} ${r(ty)}H${r(x1)}`;
           decos.push({
             id: t.id,
             cls: "threshold",
-            d: `M${r(x0)} ${r(ty)}H${r(x1)}`,
+            d,
             lines: [{ text, x: spot.x, y: spot.y, ...fonts.legend, start: true, halo: true }],
             ...lookOf(t.look),
           });
@@ -905,7 +918,9 @@ interface Taken {
   y0: number;
   x1: number;
   y1: number;
+  /** A value label: shown until `drop` removes it, which sets `dropped`. */
   drop?: () => void;
+  dropped?: boolean;
 }
 
 /**
@@ -941,7 +956,7 @@ function thresholdSpot(
   const spot = spots.find((s) => !taken.some(hits(boxOf(s)))) ??
     spots[0] ?? { x: plot.x0 + textGap, y: ty - plot.y0 < off * 2 ? ty + off : ty - off };
   const box = boxOf(spot);
-  for (const q of taken.filter(hits(box))) q.drop?.();
+  for (const q of taken.filter(hits(box))) if (!q.dropped) q.drop?.();
   taken.push(box);
   return spot;
 }
@@ -1021,7 +1036,10 @@ function stripRows(
   return out;
 }
 
-/** Event lines across the plot, their labels at its top in rows that do not overlap. */
+/**
+ * Event lines across the plot, their labels at its top: right of the line, or left of it when that
+ * side crosses another event's line or leaves the plot, in the first row where no label overlaps.
+ */
 function eventDecos(
   events: Mark[],
   xAt: (v: number) => number,
@@ -1032,15 +1050,24 @@ function eventDecos(
   ctx: Context,
 ): Deco[] {
   const rows: Array<{ a: number; b: number; row: number }> = [];
+  const gap = 2 * textGap;
   return [...events]
     .sort((a, b) => a.from - b.from)
     .map((m) => {
       const ex = xAt(m.from);
       const w = ctx.ts.width(m.look.label, fonts.edge);
-      const lx = ex + textGap + w > x1 && ex - textGap - w > x0 ? ex - textGap - w : ex + textGap;
+      // Event lines run the full height, so a row change cannot clear one: only the side can.
+      const others = events.filter((e) => e !== m).map((e) => xAt(e.from));
+      const crosses = (lx: number) => others.some((x) => x > lx - textGap && x < lx + w + textGap);
+      const sides = [ex + textGap, ex - textGap - w];
+      const inPlot = sides.filter((lx) => lx >= x0 && lx + w <= x1);
+      const clear = inPlot.filter((lx) => !crosses(lx));
+      const picks = clear.length ? clear : inPlot.length ? inPlot : sides.slice(0, 1);
+      const free = (lx: number, row: number) =>
+        !rows.some((q) => q.row === row && q.a < lx + w + gap && lx < q.b + gap);
       let row = 0;
-      const gap = 2 * textGap;
-      while (rows.some((q) => q.row === row && q.a < lx + w + gap && lx < q.b + gap)) row++;
+      while (!picks.some((lx) => free(lx, row))) row++;
+      const lx = picks.find((lx) => free(lx, row)) as number;
       rows.push({ a: lx, b: lx + w, row });
       const y = below(top, fonts.edge) + row * eventRowH;
       return {
