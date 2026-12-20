@@ -75,17 +75,19 @@ describe("file artifacts", () => {
     assert.equal(loadSessionArtifacts("files-1")[0]?.kind, "image");
   });
 
-  it("changes kind when an id is resubmitted as another kind, and drops the stored copy", async () => {
+  it("keeps an id a file or a diagram, so a chart never replaces its data", async () => {
     const session = makeSession("files-2");
     await session.artifacts.submitFile("thing", "shot.png");
     const asDiagram = await session.artifacts.submitSource("diagram", "thing", DRAW);
-    assert.equal(asDiagram.ok, true);
-    assert.equal(asDiagram.kind, "diagram");
-    assert.equal(asDiagram.rev, 2);
-    assert.equal(readArtifactData("files-2", "thing"), null);
+    assert.equal(asDiagram.ok, false);
+    assert.match(asDiagram.diagnostics[0]?.message ?? "", /"thing" is a file artifact/);
+    assert.ok(readArtifactData("files-2", "thing"));
     const asFile = await session.artifacts.submitFile("thing", "page.html");
     assert.equal(asFile.kind, "html");
-    assert.equal(asFile.reference, "[page.html](artifact:thing)");
+    await session.artifacts.submitSource("diagram", "drawn", DRAW);
+    const overDiagram = await session.artifacts.submitFile("drawn", "shot.png");
+    assert.equal(overDiagram.ok, false);
+    assert.equal(session.artifacts.get("drawn")?.kind, "diagram");
   });
 
   it("keeps the last good revision when a file cannot be read", async () => {

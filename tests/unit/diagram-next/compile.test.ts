@@ -418,6 +418,27 @@ test("charts report data that does not match x, misplaced options, and bad marks
     ["chart-colors"],
   );
   assert.deepEqual(chart({ chart: { series: many } }, { "c.a": { role: "accent" } }), []);
+  // Each panel hands out the four colors anew; an accent greys only its own panel.
+  const four = (k: string) => Object.fromEntries([1, 2, 3, 4].map((i) => [`${k}${i}`, [1, 2, 3]]));
+  assert.deepEqual(chart({ chart: [{ series: four("a") }, { series: four("b") }] }), []);
+  const accented = compile({
+    nodes: { c: { x: [0, 10, 20], chart: [{ series: four("a") }, { series: four("b") }] } },
+    grid: ["c"],
+    set: { "c.a1": { role: "accent" } },
+  });
+  assert.match(accented.svg, /data-id="c.b1" class="series c\d/);
+  assert.match(accented.svg, /data-id="c.a2" class="series muted/);
+  const xs = (x: unknown[]) =>
+    compile({ nodes: { c: { x, chart: { series: { a: x.map(() => 1) } } } }, grid: ["c"] });
+  assert.match(xs([0, 10, 10]).diagnostics[0]?.message ?? "", /x value 3, 10, repeats value 2/);
+  assert.match(
+    xs([0, 10, 5]).diagnostics[0]?.message ?? "",
+    /x value 3, 5, comes before value 2, 10/,
+  );
+  assert.match(
+    xs([1797638400000, 1797638401000]).diagnostics[0]?.message ?? "",
+    /Unix time in milliseconds/,
+  );
 });
 
 test("a chart's marks, series, and ranges are elements that steps and set can name", () => {
@@ -478,6 +499,23 @@ test("bars draw over any x, stack with their own values in the hover, and lines 
   const [under, link] = [tops("b.compile"), tops("b.link")];
   assert.ok((link[0] ?? 0) < (under[0] ?? 0) && (link[1] ?? 0) > (under[1] ?? 0));
   assert.match(result.svg, /data-id="t.errors" class="bars/);
+  // A stack over time fills its series, since lines do not add up; lines it cannot stack warn.
+  const overTime = (as?: string) =>
+    compile({
+      nodes: {
+        c: {
+          chart: { stack: true, ...(as && { as }), series: { a: [1, 2], b: [3, 4] } },
+          x: ["14:00", "14:05"],
+        },
+      },
+      grid: ["c"],
+    });
+  assert.match(overTime().svg, /data-id="c.b" class="fill/);
+  assert.deepEqual(overTime().diagnostics, []);
+  assert.deepEqual(
+    overTime("line").diagnostics.map((d) => d.code),
+    ["chart-stack"],
+  );
   // The padding around the bars gets no ticks before the first time.
   assert.doesNotMatch(result.svg, />13:5\d</);
 });
@@ -561,4 +599,29 @@ test("long series thin to a shared set of x values that keeps their peaks", () =
   assert.ok((hover?.xs.length ?? n) < 1600);
   assert.ok(hover?.xLabels.includes("2500"));
   assert.ok(hover?.panels[0]?.series[1]?.values.includes(""));
+});
+
+test("many series thin to one budget, and their legend wraps instead of widening the chart", () => {
+  const n = 5000;
+  const series = Object.fromEntries(
+    Array.from({ length: 20 }, (_, k) => [
+      `pod-with-a-long-name-${k}`,
+      Array.from({ length: n }, (_, i) => Math.sin(i / (20 + k)) + (i === 4000 ? 9 : 0)),
+    ]),
+  );
+  const result = compile({
+    nodes: { c: { chart: { series }, x: { from: 0, to: n - 1, every: 1 } } },
+    grid: ["c"],
+    set: { "c.pod-with-a-long-name-0": { role: "accent" } },
+  });
+  assert.deepEqual(result.diagnostics, []);
+  const hover = result.scene?.charts[0];
+  assert.ok((hover?.xs.length ?? n) <= 800);
+  assert.ok(hover?.xLabels.includes("4000"));
+  // Legend swatches sit on several rows, and the chart keeps its width.
+  const rows = new Set(
+    [...result.svg.matchAll(/class="series[^"]*"><path d="M[\d.]+ ([\d.]+)h14"/g)].map((m) => m[1]),
+  );
+  assert.ok(rows.size > 1);
+  assert.match(result.svg, /viewBox="-16 -16 89\d/);
 });

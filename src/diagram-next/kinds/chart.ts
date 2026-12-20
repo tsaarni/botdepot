@@ -41,6 +41,8 @@ const seriesKeys = ["y", "from", "to", "as", "dashed", "data"];
 /** Past this many x values, lines are thinned for drawing; past `maxBars`, bars are an error. */
 const thinFrom = 1000;
 const thinTo = 800;
+/** The fewest values LTTB keeps of one series, so each still shows its shape. */
+const minPicks = 20;
 const maxBars = 200;
 /** Category palette colors in the order series without a role or category take them. */
 const tones = [2, 1, 3, 4];
@@ -94,6 +96,8 @@ interface Panel {
 }
 
 const r = (v: number) => Math.round(v * 100) / 100;
+/** Hover positions: a tenth of a unit is finer than a pointer, and keeps the payload small. */
+const r1 = (v: number) => Math.round(v * 10) / 10;
 const rect = (x: number, y: number, w: number, h: number) =>
   w > 0 && h > 0 ? `M${r(x)} ${r(y)}h${r(w)}v${r(h)}h${r(-w)}Z` : "";
 const numbers = (vs: Values) => vs.filter((v): v is number => typeof v === "number");
@@ -122,6 +126,16 @@ export const chartKind: Kind = {
     if (typeof axis === "string") {
       ctx.error("chart-x", `${id}: ${axis}`, [id]);
       return empty;
+    }
+    if (axis.kind === "number" && spec.xUnit === undefined) {
+      const epoch = (lo: number, hi: number) => axis.values.every((v) => v >= lo && v < hi);
+      const unit = epoch(1e12, 1e13) ? "milliseconds" : epoch(1e9, 1e10) ? "seconds" : "";
+      if (unit)
+        ctx.warn(
+          "chart-x",
+          `${id}: x looks like Unix time in ${unit}, which draws as plain numbers. Write the times as ISO text, such as "2026-01-31T14:05:00Z". If they are no times, name their unit with "xUnit".`,
+          [id],
+        );
     }
     const known = new Map<string, Known>();
     const several = list.length > 1;
@@ -185,17 +199,22 @@ function thin(chart: string, axis: XAxis, panels: Panel[], ctx: Context): boolea
     return false;
   }
   if (n <= thinFrom || axis.kind === "category") return true;
-  const keep = new Set([0, n - 1]);
-  const target = Math.max(100, Math.floor(thinTo / all.length));
-  for (const s of all)
-    for (const edge of s.lo ? [s.hi, s.lo] : [s.hi]) {
+  const edges = all.flatMap((s) => (s.lo ? [s.hi, s.lo] : [s.hi]));
+  // Every series keeps the x values any series picks, so the budget is for their union: series
+  // pick fewer each until it fits, the start of each gap aside.
+  let keep = new Set<number>();
+  for (let target = Math.floor(thinTo / edges.length); ; target = Math.floor(target * 0.7)) {
+    keep = new Set([0, n - 1]);
+    for (const edge of edges) {
       const points: number[] = [];
       edge.forEach((v, i) => {
         if (typeof v === "number") points.push(i);
         else if (v === null && (i === 0 || edge[i - 1] !== null)) keep.add(i);
       });
-      for (const i of lttb(axis.values, edge, points, target)) keep.add(i);
+      for (const i of lttb(axis.values, edge, points, Math.max(minPicks, target))) keep.add(i);
     }
+    if (keep.size <= thinTo || target <= minPicks) break;
+  }
   const picked = [...keep].sort((a, b) => a - b);
   const pick = <T>(list: T[]) => picked.map((i) => list[i] as T);
   axis.values = pick(axis.values);
@@ -288,7 +307,8 @@ function readPanel(
     const { id, look } = k;
     const band = own.from !== undefined || own.to !== undefined;
     const want = ctx.options(id, own).as ?? ps.as;
-    let as: As = band ? "band" : axis.kind === "category" ? "bar" : "line";
+    // A stack adds up areas and bars, so its series fill unless they say otherwise.
+    let as: As = band ? "band" : axis.kind === "category" ? "bar" : stack ? "area" : "line";
     if (!band && typeof want === "string" && (drawAs as readonly string[]).includes(want))
       as = want as As;
     else if (!band && want !== undefined)
@@ -342,6 +362,12 @@ function readPanel(
     });
     return { id, name, as, look, hi, lo, shown };
   });
+  if (stack && !series.some((s) => s.as === "area" || s.as === "bar"))
+    ctx.warn(
+      "chart-stack",
+      `${where}: "stack" adds up areas and bars, but its series are lines. Drop "stack", or draw them "as": "area".`,
+      [chart],
+    );
   const thresholds = labeled(ps.thresholds, `${where}.thresholds`, '{"SLO": 250}', ctx).flatMap(
     ([label, v]) => {
       if (typeof v === "number" && Number.isFinite(v))
@@ -451,28 +477,39 @@ function readMarks(chart: string, raw: unknown, axis: XAxis, ctx: Context): Mark
 }
 
 /**
- * Colors for series without a role or category: palette tones in order, or muted when another
- * series is accented, so the accent stands out. Past four tones the rest turn muted, with a warning.
+ * Colors for series without a role or category, panel by panel: palette tones in order, skipping
+ * those the panel's other series hold, or muted when the panel accents a series, so the accent
+ * stands out. A series in several panels keeps the look its first panel gave it. Past four tones in
+ * a panel the rest turn muted, with a warning.
  */
 function paint(chart: string, panels: Panel[], ctx: Context) {
-  const all = [...new Map(panels.flatMap((p) => p.series.map((s) => [s.id, s]))).values()];
-  const accent = all.some((s) => s.look.style.role === "accent");
-  const grey: string[] = [];
-  let next = 0;
-  for (const { id, look } of all) {
-    if (look.style.role || look.style.category) continue;
-    if (!accent && next < tones.length) look.tone = tones[next++];
-    else {
-      look.style = { ...look.style, role: "muted" };
-      if (!accent) grey.push(id);
+  const painted = new Set<string>();
+  for (const [pi, p] of panels.entries()) {
+    const accent = p.series.some((s) => s.look.style.role === "accent");
+    const held = new Set(p.series.filter((s) => painted.has(s.id)).map((s) => s.look.tone));
+    const grey: string[] = [];
+    for (const { id, look } of p.series) {
+      if (painted.has(id)) continue;
+      painted.add(id);
+      if (look.style.role || look.style.category) continue;
+      const tone = accent ? undefined : tones.find((t) => !held.has(t));
+      if (tone !== undefined) {
+        look.tone = tone;
+        held.add(tone);
+      } else {
+        look.style = { ...look.style, role: "muted" };
+        if (!accent) grey.push(id);
+      }
+    }
+    if (grey.length) {
+      const where = panels.length > 1 ? `${chart} panel ${pi + 1}` : chart;
+      ctx.warn(
+        "chart-colors",
+        `${where} has ${p.series.length} series and four colors, so ${grey.join(", ")} turn grey. Accent the series the text is about ("set": {"${p.series[0]?.id}": {"role": "accent"}}) to grey the rest, or split them into panels.`,
+        grey,
+      );
     }
   }
-  if (grey.length)
-    ctx.warn(
-      "chart-colors",
-      `${chart} has ${all.length} series and four colors, so ${grey.join(", ")} turn grey. Accent the series the text is about ("set": {"${all[0]?.id}": {"role": "accent"}}) to grey the rest, or split them into panels.`,
-      grey,
-    );
 }
 
 /** A deco's look fields. */
@@ -534,11 +571,12 @@ function chartBox(
   );
   const left = tickW + L.labelPad;
   const plotW = width - left - L.labelPad;
-  const rowW = Math.max(...laid.map((p) => titleRow(p, 0, 0, ctx)));
-  if (rowW > plotW)
+  const rows = laid.map((p) => titleRow(p, 0, 0, plotW, ctx));
+  const titleW = Math.max(...rows.map((t) => t.titleW));
+  if (titleW > plotW)
     ctx.warn(
       "chart-width",
-      `${id}: a title and legend need ${Math.round(rowW)} units, but the plot is ${Math.round(plotW)} wide. Shorten the title or series names, or raise "width".`,
+      `${id}: a title and its unit need ${Math.round(titleW)} units, but the plot is ${Math.round(plotW)} wide. Shorten the title, or raise "width".`,
       [id],
     );
   const unitW = plotW / (hi - lo);
@@ -565,8 +603,9 @@ function chartBox(
       );
   }
   let y = ranges.length ? L.stripH : 0;
-  for (const p of laid) {
-    if (p.title || p.unit || legend(p).length) y += L.titleH;
+  for (const [pi, p] of laid.entries()) {
+    if (p.title || p.unit || legend(p).length)
+      y += L.titleH + ((rows[pi]?.rows ?? 1) - 1) * L.legendRowH;
     p.y0 = y;
     p.y1 = y + p.height;
     y = p.y1 + L.panelGap;
@@ -614,7 +653,7 @@ function chartBox(
         x1,
         top,
         bottom,
-        xs: xs.map(xAt),
+        xs: xs.map((v) => r1(xAt(v))),
         xLabels: xs.map((v) => xLabel(axis, v, xUnit)),
         panels: [],
       };
@@ -637,7 +676,16 @@ function chartBox(
             muted: true,
           });
         });
-        titleRow(p, x0, oy + p.y0 - L.titleH / 2 + 1, ctx, scene, decos);
+        const lines = (rows[pi]?.rows ?? 1) - 1;
+        titleRow(
+          p,
+          x0,
+          oy + p.y0 - L.titleH / 2 + 1 - lines * L.legendRowH,
+          plotW,
+          ctx,
+          scene,
+          decos,
+        );
         for (const s of p.series)
           if (s.as === "band" || s.as === "area")
             decos.push({
@@ -702,7 +750,7 @@ function chartBox(
             name: s.name,
             // No dot on bands, nor on bars, which may sit beside the crosshair.
             ys: s.hi.map((v) =>
-              typeof v !== "number" || s.as === "band" || s.as === "bar" ? null : yAt(v),
+              typeof v !== "number" || s.as === "band" || s.as === "bar" ? null : r1(yAt(v)),
             ),
             values: s.shown,
           })),
@@ -739,9 +787,19 @@ function chartBox(
 
 /**
  * A panel's title row: the title in bold, its unit muted, then a legend of its series, each with
- * a swatch as it draws: a stroke for lines, a square for bars and bands. Returns the row's width.
+ * a swatch as it draws: a stroke for lines, a square for bars and bands. The legend wraps onto more
+ * rows, `L.legendRowH` apart, to stay within `maxW`. Returns the number of rows and the width of the
+ * title and unit alone.
  */
-function titleRow(p: Panel, x: number, y: number, ctx: Context, scene?: Scene, decos?: Deco[]) {
+function titleRow(
+  p: Panel,
+  x: number,
+  y: number,
+  maxW: number,
+  ctx: Context,
+  scene?: Scene,
+  decos?: Deco[],
+): { rows: number; titleW: number } {
   const width = (text: string, font: typeof fonts.label) => ctx.ts.width(text, font);
   const start = x;
   if (p.title) {
@@ -752,19 +810,27 @@ function titleRow(p: Panel, x: number, y: number, ctx: Context, scene?: Scene, d
     scene?.texts.push({ text: p.unit, x, y, ...fonts.small, start: true, muted: true });
     x += width(p.unit, fonts.small);
   }
+  const titleW = x - start;
   if (p.title || p.unit) x += 14;
+  let row = 0;
   for (const s of legend(p)) {
+    const w = 19 + width(s.name, labelFont);
+    if (x > start && x + w > start + maxW) {
+      row++;
+      x = start;
+    }
+    const ly = y + row * L.legendRowH;
     const line = s.as !== "bar" && s.as !== "band";
     decos?.push({
       id: s.id,
       cls: line ? "series" : s.as === "bar" ? "bars" : "fill",
-      d: line ? `M${r(x)} ${r(y)}h14` : rect(x + 2, y - 5, 10, 10),
-      lines: [{ text: s.name, x: x + 19, y, ...labelFont, start: true }],
+      d: line ? `M${r(x)} ${r(ly)}h14` : rect(x + 2, ly - 5, 10, 10),
+      lines: [{ text: s.name, x: x + 19, y: ly, ...labelFont, start: true }],
       ...lookOf(s.look),
     });
-    x += 19 + width(s.name, labelFont) + 16;
+    x += w + 16;
   }
-  return x - start - 16;
+  return { rows: row + 1, titleW };
 }
 
 /** Event lines across the plot, their labels at its top in rows that do not overlap. */

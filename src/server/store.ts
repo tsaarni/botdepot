@@ -233,8 +233,8 @@ export function removeArtifact(sessionId: string, id: string): void {
   removeArtifactData(sessionId, id);
 }
 
-/** Remove a stored copy, when an id that was a file becomes a source kind. */
-export function removeArtifactData(sessionId: string, id: string): void {
+/** Remove a stored copy. */
+function removeArtifactData(sessionId: string, id: string): void {
   rmSync(artifactDataPath(sessionId, id), { force: true });
 }
 

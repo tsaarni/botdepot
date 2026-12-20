@@ -217,6 +217,8 @@ export const layout = {
     /** The row above a panel with its title and unit, and the gap between panels. */
     titleH: 24,
     panelGap: 16,
+    /** The distance between legend rows, when a panel's legend wraps. */
+    legendRowH: 18,
     /** The range strip above the panels: its label row, and its bar. */
     stripH: 30,
     stripBar: 5,

@@ -109,8 +109,11 @@ export function readX(x: unknown): XAxis | string {
     const bad = read.indexOf(undefined);
     if (bad >= 0) return `x value ${bad + 1}, "${x[bad]}", is no date.`;
     const values = read as number[];
-    if (values.some((v, i) => i > 0 && v <= (values[i - 1] as number)))
-      return '"x" must increase from one value to the next.';
+    const back = values.findIndex((v, i) => i > 0 && v <= (values[i - 1] as number));
+    if (back > 0)
+      return values[back] === values[back - 1]
+        ? `x value ${back + 1}, ${JSON.stringify(x[back])}, repeats value ${back}; each x value comes once, so aggregate rows that share one.`
+        : `x value ${back + 1}, ${JSON.stringify(x[back])}, comes before value ${back}, ${JSON.stringify(x[back - 1])}; x values increase, so sort the rows by x.`;
     return {
       kind,
       values,

@@ -222,7 +222,7 @@ A chart plots numbers over a shared x axis: metrics over time, a benchmark run, 
 - `chart`: one panel, or an array of panels stacked over the same x. A panel holds `series` (name to values), and optionally `title`, `unit`, `thresholds`, `height`, `as` for all its series, `stack`, and `zero` (`true` starts the y axis at zero; areas and bars always do).
 - Beside `chart`, never inside it: `x`, the x values, one per value of every series. An array of numbers, times (`"14:05"`, `"2026-01-31T14:05Z"`), or names such as releases or scenarios; or a range `{"from": 0, "to": 300, "every": 5}`, where times take `"every": "30s"`, `"5m"`, `"1h"`, or `"1d"`. `xUnit` names the unit of number x values.
 - A series is an array of numbers, `null` for a gap (the line breaks there), or an object: `{"y": [...], "as": "bar"}`. `as` is `line` (the default over numbers and times), `step` (counters, states), `area`, or `bar` (the default over names). `{"from": [...], "to": [...]}` is a band, such as p5 to p95 under the median.
-- `"stack": true` stacks a panel's areas and bars, to show what a total is made of; the hover shows each part's own value.
+- `"stack": true` stacks a panel's areas and bars, to show what a total is made of; its series are areas unless they say otherwise (bars over names). The hover shows each part's own value.
 
 ```json
 {
@@ -239,7 +239,8 @@ A chart plots numbers over a shared x axis: metrics over time, a benchmark run, 
 }
 ```
 
-- Data from a file: `data` names a table, and `x` and each series name its columns; columns the chart does not name are left out. A table is CSV or TSV with a header row, a JSON array of records, or JSON Lines; empty cells and `NaN` are gaps. In a reply, `data` is `"artifact:<id>"` of a file submitted as an artifact; in an `.mdx` file, also a path relative to it. A panel or series may name its own `data`, such as a second run: rows join on `x`, with gaps where a table has no row. Long series are thinned for drawing, keeping their peaks; past 200 bars, aggregate first. A chart shows its data as it was when the chart was submitted; submit the chart again after changing the data.
+- Data from a file: `data` names a table, and `x` and each series name its columns, as do a band's `from` and `to` and an object's `y`; columns the chart does not name are left out. A table is CSV or TSV with a header row, a JSON array of records, or JSON Lines, up to 50,000 rows and 10 MB; empty cells and `NaN` are gaps. In a reply, `data` is `"artifact:<id>"` of a file submitted as an artifact, under an id other than the chart's; in an `.mdx` file, also a path relative to it. A panel or series may name its own `data`, such as a second run, up to 8 tables: rows join on `x`, with gaps where a table has no row. A chart shows its data as it was when the chart was submitted; submit the chart again after changing the data.
+- The x column is written like `x`: times as ISO text (`2026-01-31T14:05:00Z`, `2026-01-31 14:05`), not Unix seconds. Its values increase, each once: sort the rows, and aggregate raw events, such as log lines, into one row per second or minute first. Long series are thinned for drawing, keeping their peaks; past 200 bars, aggregate first.
 
 ```json
 {
@@ -261,8 +262,8 @@ A chart plots numbers over a shared x axis: metrics over time, a benchmark run, 
 ```
 
 - Marks map a label to where it goes. The chart's `marks` mark x, written as `x` writes it: an event `{"deploy": "14:50"}` draws a line across every panel, and a range `{"rollout": ["14:40", "14:55"]}` shades the span under a labeled strip. A panel's `thresholds` mark a value, `{"SLO": 250}`, in the warning color.
-- Colors: series without a style take four colors in order. Accent the series the text is about and the others turn grey, which reads better than four colors; `category` names a color shared with a legend, such as for ranges of the same kind.
-- A panel with several series names them in a legend beside its title, so keep names short (`v1.34`, `p99`).
+- Colors: in each panel, series without a style take four colors in order; a series in several panels keeps its color. Accent the series the text is about and the others turn grey, which reads better than four colors; `category` names a color shared with a legend, such as for ranges of the same kind.
+- A panel with several series names them in a legend beside its title, which wraps onto more rows; keep names short (`v1.34`, `p99`).
 - Ids: the chart id, a dot, and the slug of a series name or mark label: `run.v1-34`, `run.config-updates`, `run.limit`. A series keeps its id in every panel. In `set`, a series takes `role`, `category`, `dashed`; a mark takes `role` and `category`.
 - Steps: focusing a range fades the plot outside it while the series stay, so a walkthrough can go phase by phase. Focusing a series fades the other series.
 - Options: `width` (860, the whole chart), and a panel's `height` (200 alone, 120 stacked).

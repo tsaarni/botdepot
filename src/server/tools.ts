@@ -137,7 +137,7 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
     name: "submit_artifact_file",
     title: "Submit Artifact File",
     description:
-      "Submit or update an artifact from a file in the workspace, such as a screenshot, video, audio, PDF, single-file HTML mockup, or `.mdx` document. BotDepot keeps a copy to show in the chat and detects its kind from the content. On success, put the returned Reference on its own line in your reply, adding a caption as the image's alt text or the link's text.",
+      "Submit or update an artifact from a file in the workspace, such as a screenshot, video, audio, PDF, single-file HTML mockup, `.mdx` document, or a data file (CSV, TSV, JSON) for a chart to read. BotDepot keeps a copy to show in the chat and detects its kind from the content. On success, put the returned Reference on its own line in your reply, adding a caption as the image's alt text or the link's text.",
     autoApprove: true,
     inputSchema: {
       id: idSchema,

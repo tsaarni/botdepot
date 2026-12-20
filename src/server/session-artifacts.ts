@@ -15,7 +15,7 @@ import type { SessionFileProvider } from "./host-rpc.ts";
 import { stepTextTree } from "./markdown.ts";
 import { diagramPictureFile } from "./picture.ts";
 import { type PictureFile, pictureFormatOf } from "./picture-file.ts";
-import { removeArtifactData, writeArtifact, writeArtifactData } from "./store.ts";
+import { writeArtifact, writeArtifactData } from "./store.ts";
 import type { PictureTheme } from "./theme-values.ts";
 
 /** Largest file an agent may submit as an artifact. */
@@ -37,6 +37,22 @@ function invalidArtifactId(id: string): SubmitArtifactResult | undefined {
       },
     ],
   };
+}
+
+/**
+ * A failed submit result when `id` already names an artifact of the other sort: a file when
+ * `file` is false, a source kind when it is true. Replacing one with the other would lose the
+ * file that charts read as data, so the id keeps its sort.
+ */
+function takenArtifactId(
+  prev: ArtifactEntry | undefined,
+  file: boolean,
+): SubmitArtifactResult | undefined {
+  if (!prev || Boolean(prev.file) === file) return undefined;
+  const message = prev.file
+    ? `"${prev.id}" is a file artifact (${prev.file.name}). Give the diagram another id, such as "${prev.id}-chart".`
+    : `"${prev.id}" is a ${prev.kind} artifact. Give the file another id, such as "${prev.id}-data".`;
+  return { ok: false, rev: 0, diagnostics: [{ severity: "error", code: "ID_TAKEN", message }] };
 }
 
 /** The revision after every revision `prev` has had, good or failed. */
@@ -99,15 +115,16 @@ export class SessionArtifacts {
     id: string,
     source: string,
   ): Promise<SubmitArtifactResult> {
-    const invalid = invalidArtifactId(id);
+    const invalid = invalidArtifactId(id) ?? takenArtifactId(this.byId.get(id), false);
     if (invalid) return invalid;
     const readData = dataReader({ sessionId: this.hooks.sessionId });
     const compiled = await compileArtifact(kind, source, stepTextTree, readData);
     // Read the revision after compiling, since another submit of `id` may have finished meanwhile.
     const prev = this.byId.get(id);
+    const taken = takenArtifactId(prev, false);
+    if (taken) return taken;
     const rev = nextArtifactRev(prev);
     if (!compiled.ok) return this.fail(id, rev, compiled.diagnostics, kind);
-    if (prev?.file) removeArtifactData(this.hooks.sessionId, id);
     return this.store({
       kind,
       id,
@@ -124,7 +141,7 @@ export class SessionArtifacts {
    * detected from the content; a file that cannot be read keeps the last good revision.
    */
   async submitFile(id: string, filePath: string): Promise<SubmitArtifactResult> {
-    const invalid = invalidArtifactId(id);
+    const invalid = invalidArtifactId(id) ?? takenArtifactId(this.byId.get(id), true);
     if (invalid) return invalid;
     // Read after any await, so overlapping submits of `id` get distinct revisions.
     const rev = () => nextArtifactRev(this.byId.get(id));
@@ -150,6 +167,8 @@ export class SessionArtifacts {
         { severity: "error", code: "FILE_EMPTY", message: `${read.displayPath} is empty.` },
       ]);
     }
+    const taken = takenArtifactId(this.byId.get(id), true);
+    if (taken) return taken;
     const { kind, mimeType } = detectFile(read.data);
     this.hooks.persist(() => writeArtifactData(this.hooks.sessionId, id, read.data));
     return this.store({
