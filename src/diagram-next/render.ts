@@ -389,7 +389,7 @@ function css({ colors: c, stroke, dash }: Paint): string {
       `.${k} .body,.${k}.member .body,.swatch.${k}{fill:${fill}}.${k}.rim .body{fill:none}`,
       `.${k} .detail,.${k} .edge,.${k} .chip,.${k} .rule-in,.${k} .line,.${k} .open,.${k}.bar path,.${k}.mark path{stroke:${ink}}`,
       `.${k} .head,.${k} .pin,.${k}.dot .body{fill:${ink}}.${k}.bar path,.${k}.mark path,.${k} .tab{fill:${fill}}.swatch.${k}{stroke:${ink}}`,
-      `.${k}.series path,.${k}.threshold path{stroke:${ink}}.${k}.series .t,.${k}.threshold .t{fill:${ink}}`,
+      `.${k}.series path,.${k}.threshold path{stroke:${ink}}.${k}.threshold .t{fill:${ink}}`,
       `.${k}.fill path,.${k}.range path{fill:${fill}}.${k}.bars path,.${k}.strip path{fill:${ink}}`,
       weight
         ? `.${k} .body,.${k} .line,.${k} .open,.${k}.enclosure .edge,.${k}.series path{stroke-width:${weight}}`
@@ -427,12 +427,12 @@ function css({ colors: c, stroke, dash }: Paint): string {
     `.swatch{fill:${c.surfaceRaised};stroke:${c.borderControl};stroke-width:${stroke.line}}`,
     // Charts. A scrim fades the plot outside a range; the web view shows it while a step focuses the range.
     `.axis path{fill:none;stroke:${c.borderStrong};stroke-width:${stroke.hairline}}`,
-    `.series path{fill:none;stroke:${c.borderControl};stroke-width:${stroke.line};${line}}.series .t{fill:${c.textBody}}`,
+    `.series path{fill:none;stroke:${c.borderControl};stroke-width:${stroke.line};${line}}`,
     `.fill path{fill:${c.surfaceHover};fill-opacity:0.75;stroke:none}.bars path{fill:${c.borderControl};stroke:none}`,
     `.range path{fill:${c.surfaceHover};opacity:0.55}.strip path{fill:${c.borderStrong}}.scrim{pointer-events:none}.scrim path{fill:${c.surface};opacity:0}`,
     `.event path{fill:none;stroke:${c.borderControl};stroke-width:${stroke.hairline};stroke-dasharray:${dash.dashed}}`,
     `.threshold path{fill:none;stroke:${c.borderControl};stroke-width:${stroke.line};stroke-dasharray:${dash.dashed}}`,
-    `.muted.series path{stroke:${c.borderStrong}}.muted.series .t,.muted.threshold .t{fill:${c.textMuted}}.muted.bars path{fill:${c.borderStrong}}`,
+    `.muted.series path{stroke:${c.borderStrong}}.muted.threshold .t{fill:${c.textMuted}}.muted.bars path{fill:${c.borderStrong}}`,
     ...looks.map(look),
     // Span states go last: they replace any role or category fill.
     `.shape.ready .body{fill:none;stroke-dasharray:${dash.dotted}}.shape.waiting .body{fill:none;stroke-dasharray:${dash.dashed}}.hatch{fill:url(#hatch);stroke:none}`,

@@ -205,13 +205,13 @@ A chart plots numbers over a shared x axis: metrics over time, a benchmark run, 
           "v1.33": [0.2, 1.1, 1.2, 1.1, 0.6, 0.7, 0.6],
           "v1.34": [0.2, 0.8, 0.9, 0.8, 0.5, null, 0.5]
         }},
-        {"title": "Memory", "unit": "MiB", "marks": ["y=150: limit"], "series": {
+        {"title": "Memory", "unit": "MiB", "thresholds": {"limit": 150}, "series": {
           "v1.33": [60, 110, 135, 140, 142, 141, 142],
           "v1.34": [58, 95, 112, 118, 120, 119, 120]
         }}
       ],
       "x": {"from": 0, "to": 60, "every": 10}, "xUnit": "s",
-      "marks": ["0-30: config updates", "30-60: endpoint churn", "@40: cert rotation"]
+      "marks": {"config updates": [0, 30], "endpoint churn": [30, 60], "cert rotation": 40}
     }
   },
   "grid": ["run"],
@@ -219,27 +219,29 @@ A chart plots numbers over a shared x axis: metrics over time, a benchmark run, 
 }
 ```
 
-- `chart`: one panel, or an array of panels stacked over the same x. A panel holds `series` (name to values), and optionally `title`, `unit`, `marks`, `height`, `zero` (`true` starts the y axis at zero; areas and bars always do), and `as` for all its series.
-- `x`: the x values, one per value of every series. An array of numbers, times (`"14:05"`, `"2026-01-31T14:05Z"`), or category names; or a range `{"from": 0, "to": 300, "every": 5}`, where times take `"every": "30s"`, `"5m"`, `"1h"`, or `"1d"`. `xUnit` names the unit of number x values.
-- A series is an array of numbers, `null` for a gap (the line breaks there), or an object: `{"y": [...], "as": "step"}`. `as` is `line` (default), `step` (counters, states), or `area`. `{"from": [...], "to": [...]}` is a band, such as p5 to p95 under the median.
-- Categories on x draw grouped bars, one row per category:
+- `chart`: one panel, or an array of panels stacked over the same x. A panel holds `series` (name to values), and optionally `title`, `unit`, `thresholds`, `height`, `as` for all its series, `stack`, and `zero` (`true` starts the y axis at zero; areas and bars always do).
+- Beside `chart`, never inside it: `x`, the x values, one per value of every series. An array of numbers, times (`"14:05"`, `"2026-01-31T14:05Z"`), or names such as releases or scenarios; or a range `{"from": 0, "to": 300, "every": 5}`, where times take `"every": "30s"`, `"5m"`, `"1h"`, or `"1d"`. `xUnit` names the unit of number x values.
+- A series is an array of numbers, `null` for a gap (the line breaks there), or an object: `{"y": [...], "as": "bar"}`. `as` is `line` (the default over numbers and times), `step` (counters, states), `area`, or `bar` (the default over names). `{"from": [...], "to": [...]}` is a band, such as p5 to p95 under the median.
+- `"stack": true` stacks a panel's areas and bars, to show what a total is made of; the hover shows each part's own value.
 
 ```json
 {
   "nodes": {
-    "cpu": {
-      "chart": {"unit": "G instructions", "series": {"v1.33": [41.2, 18.7, 9.4], "v1.34": [33.9, 18.5, 6.1]}},
-      "x": ["Proxy updates", "Endpoint churn", "Cert rotation"]
+    "build": {
+      "chart": {"title": "CI build", "unit": "s", "stack": true, "series": {
+        "compile": [42, 44, 38, 36], "link": [18, 19, 17, 12], "test": [31, 30, 32, 29]
+      }},
+      "x": ["v1.31", "v1.32", "v1.33", "v1.34"],
+      "marks": {"new linker": "v1.34"}
     }
   },
-  "grid": ["cpu"],
-  "set": {"cpu.v1-34": {"role": "accent"}}
+  "grid": ["build"]
 }
 ```
 
-- The chart's `marks` mark x: a range `"0-30: label"` shades the span in every panel under a labeled strip, and an event `"@40: label"` draws a line across them. Write x in marks as `x` does: `"14:40-14:55: rollout"`. A panel's `marks` are thresholds, `"y=150: label"`, in the warning color.
+- Marks map a label to where it goes. The chart's `marks` mark x, written as `x` writes it: an event `{"deploy": "14:50"}` draws a line across every panel, and a range `{"rollout": ["14:40", "14:55"]}` shades the span under a labeled strip. A panel's `thresholds` mark a value, `{"SLO": 250}`, in the warning color.
 - Colors: series without a style take four colors in order. Accent the series the text is about and the others turn grey, which reads better than four colors; `category` names a color shared with a legend, such as for ranges of the same kind.
-- Lines are named at their end. With several series in a panel, keep names short (`v1.34`, `p99`).
+- A panel with several series names them in a legend beside its title, so keep names short (`v1.34`, `p99`).
 - Ids: the chart id, a dot, and the slug of a series name or mark label: `run.v1-34`, `run.config-updates`, `run.limit`. A series keeps its id in every panel. In `set`, a series takes `role`, `category`, `dashed`; a mark takes `role` and `category`.
 - Steps: focusing a range fades the plot outside it while the series stay, so a walkthrough can go phase by phase. Focusing a series fades the other series.
 - Options: `width` (860, the whole chart), and a panel's `height` (200 alone, 120 stacked).

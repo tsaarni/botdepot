@@ -76,13 +76,13 @@ function el(name: string, attrs: Record<string, string | number>, text?: string)
   return e;
 }
 
-/** A series' drawn color: its line's stroke, or its band's fill. */
+/** A series' drawn color: its line's stroke, else the fill of its bars or band. */
 function colorOf(svg: SVGSVGElement, id: string): string {
-  const sel = (cls: string) => `[data-id="${CSS.escape(id)}"].${cls} path`;
-  const line = svg.querySelector(sel("series"));
-  if (line) return getComputedStyle(line).stroke;
-  const fill = svg.querySelector(sel("fill"));
-  return fill ? getComputedStyle(fill).fill : "currentColor";
+  const sel = `[data-id="${CSS.escape(id)}"]`;
+  const path = svg.querySelector(`${sel}.series path`) ?? svg.querySelector(`${sel} path`);
+  if (!path) return "currentColor";
+  const style = getComputedStyle(path);
+  return style.stroke && style.stroke !== "none" ? style.stroke : style.fill;
 }
 
 function draw(svg: SVGSVGElement, layer: SVGElement, chart: ChartHover, i: number) {

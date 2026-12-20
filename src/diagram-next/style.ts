@@ -230,12 +230,8 @@ export const layout = {
     labelPad: 8,
     /** The least distance between two end labels, and between two event label rows. */
     labelGap: 15,
-    /** A bar's thickness, the gap between a category's bars, and the padding around them. */
-    barH: 14,
-    barGap: 3,
-    rowPad: 9,
-    /** The legend row of a bar chart with several series. */
-    legendH: 24,
+    /** The share of each x value's slot that its bars fill. */
+    barFill: 0.72,
   },
   record: {
     pad: { x: 10, y: 6 },

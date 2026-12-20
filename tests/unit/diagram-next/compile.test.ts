@@ -387,7 +387,7 @@ test("steps are checked against the figure when it compiles", () => {
   assert.deepEqual(codes(doc(undefined, { build: true })), ["build-without-steps"]);
 });
 
-test("charts report data that does not match x, and marks and bars that cannot draw", () => {
+test("charts report data that does not match x, misplaced options, and bad marks", () => {
   const chart = (node: object, set = {}) =>
     compile({ nodes: { c: { x: [0, 10, 20], ...node } }, grid: ["c"], set }).diagnostics;
   const short = chart({ chart: { series: { a: [1, 2] } } });
@@ -396,16 +396,17 @@ test("charts report data that does not match x, and marks and bars that cannot d
     chart({ chart: { series: { a: [1, "2", 3] } } }).map((d) => d.code),
     ["chart-value"],
   );
-  assert.deepEqual(
-    chart({ chart: { series: { a: { y: [1, 2, 3], as: "bar" } } } }).map((d) => d.code),
-    ["chart-as"],
-  );
+  const inside = compile({
+    nodes: { c: { chart: { x: [0, 1], series: { a: [1, 2] } } } },
+    grid: ["c"],
+  });
+  assert.match(inside.diagnostics[0]?.message ?? "", /put "x" beside "chart"/);
   assert.deepEqual(
     chart({
-      chart: { series: { a: [1, 2, 3] } },
-      marks: ["5..9: x", "@15: deploy", "y=2: max"],
+      chart: { series: { a: [1, 2, 3] }, thresholds: { max: "2" } },
+      marks: { x: [9, 5], deploy: 15, late: [5, "14:00"] },
     }).map((d) => d.code),
-    ["chart-mark"],
+    ["chart-mark", "chart-mark", "chart-mark"],
   );
   const many = Object.fromEntries(["a", "b", "c", "d", "e"].map((k) => [k, [1, 2, 3]]));
   assert.deepEqual(
@@ -419,50 +420,60 @@ test("a chart's marks, series, and ranges are elements that steps and set can na
   const result = compile({
     nodes: {
       c: {
-        chart: { series: { "v1.34": [1, 2, 3], p99: { from: [0, 1, 2], to: [2, 3, 4] } } },
-        x: ["14:00", "14:10", "14:20"],
-        marks: ["14:00-14:10: warm-up", "@14:15: deploy"],
+        chart: {
+          series: { "v1.34": [1, 2, 3], p99: { from: [0, 1, 2], to: [2, 3, 4] } },
+          thresholds: { limit: 3.5 },
+        },
+        x: ["14:00:00", "14:00:30", "14:01:00"],
+        marks: { "warm-up": ["14:00:00", "14:00:30"], deploy: "14:00:30" },
       },
     },
     grid: ["c"],
     set: { "c.v1-34": { role: "accent" }, "c.warm-up": { category: "setup" } },
     steps: [
       { focus: "c.warm-up", text: "Warm-up." },
-      { focus: "c.deploy c.p99", text: "Deploy." },
+      { focus: "c.deploy c.p99 c.limit", text: "Deploy." },
     ],
   });
   assert.deepEqual(result.diagnostics, []);
   // Focusing the chart leaves its ranges out, since their scrims would fade it.
-  assert.deepEqual(result.groups.c, ["c.v1-34", "c.p99", "c.deploy"]);
+  assert.deepEqual(result.groups.c, ["c.v1-34", "c.p99", "c.limit", "c.deploy"]);
   assert.match(result.svg, /data-id="c.warm-up" class="scrim/);
-  assert.equal(result.scene?.charts[0]?.xLabels[1], "14:10");
+  assert.equal(result.scene?.charts[0]?.xLabels[1], "14:00:30");
   assert.equal(result.scene?.charts[0]?.panels[0]?.series[1]?.values[0], "0 – 2");
 });
 
-test("chart marks keep a time's seconds, and bars draw thresholds and start from zero", () => {
-  const timed = compile({
-    nodes: {
-      c: {
-        chart: { series: { a: [1, 2, 3] } },
-        x: ["14:00:00", "14:00:30", "14:01:00"],
-        marks: ["@14:00:30: deploy: canary", "14:00:00-14:00:30: warm-up"],
-      },
-    },
-    grid: ["c"],
-  });
-  assert.deepEqual(timed.diagnostics, []);
-  assert.ok(timed.ids.includes("c.deploy-canary") && timed.ids.includes("c.warm-up"));
-  const bars = compile({
+test("bars draw over any x, stack with their own values in the hover, and lines cross categories", () => {
+  const result = compile({
     nodes: {
       b: {
-        chart: { zero: false, marks: ["y=50: budget"], series: { a: [40, 45] } },
-        x: ["p50", "p99"],
+        chart: {
+          stack: true,
+          series: { compile: [40, 42], link: [10, -5], trend: { y: [50, 37], as: "line" } },
+        },
+        x: ["v1", "v2"],
+        marks: { "new linker": "v2" },
       },
+      t: { chart: { as: "bar", series: { errors: [2, 28, 3] } }, x: ["14:00", "14:05", "14:10"] },
     },
-    grid: ["b"],
+    grid: ["b", "t"],
   });
-  assert.deepEqual(bars.diagnostics, []);
-  assert.match(bars.svg, /data-id="b.budget" class="threshold/);
-  assert.deepEqual(bars.groups.b, ["b.a", "b.budget"]);
-  assert.match(bars.svg, />0</);
+  assert.deepEqual(result.diagnostics, []);
+  const hover = result.scene?.charts[0]?.panels[0]?.series;
+  assert.deepEqual(
+    hover?.map((s) => s.values[1]),
+    ["42", "-5", "37"],
+  );
+  // Each stacked bar's top (the last path: the legend swatch comes first). Link sits on
+  // compile, and its negative part hangs below zero.
+  const tops = (id: string) => {
+    const re = new RegExp(`data-id="${id}" class="bars[^"]*"><path d="([^"]*)`, "g");
+    const d = [...result.svg.matchAll(re)].at(-1)?.[1] ?? "";
+    return [...d.matchAll(/M[\d.]+ ([\d.]+)/g)].map((m) => Number(m[1]));
+  };
+  const [under, link] = [tops("b.compile"), tops("b.link")];
+  assert.ok((link[0] ?? 0) < (under[0] ?? 0) && (link[1] ?? 0) > (under[1] ?? 0));
+  assert.match(result.svg, /data-id="t.errors" class="bars/);
+  // The padding around the bars gets no ticks before the first time.
+  assert.doesNotMatch(result.svg, />13:5\d</);
 });

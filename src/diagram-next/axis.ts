@@ -64,6 +64,21 @@ export function position(v: unknown, kind: AxisKind): number | undefined {
   return same ? ms / 1000 : undefined;
 }
 
+/** The position of a value written as `x` writes them on `axis`; undefined for anything else. */
+export function positionOn(axis: XAxis, v: unknown): number | undefined {
+  if (axis.kind !== "category") return position(v, axis.kind);
+  const i = typeof v === "string" ? axis.names.indexOf(v) : -1;
+  return i < 0 ? undefined : i;
+}
+
+/** A position on `axis` written as `x` writes it, for examples in messages. */
+export function written(axis: XAxis, v: number): string {
+  if (axis.kind === "category") return JSON.stringify(axis.names[v] ?? "");
+  if (axis.kind === "number") return String(v);
+  if (axis.kind === "clock") return `"${xLabel(axis, v)}"`;
+  return `"${new Date(v * 1000).toISOString().slice(0, 16)}Z"`;
+}
+
 /** A date's offset from UTC in seconds; 0 for UTC or no zone. */
 function zoneOffset(v: string): number {
   const m = /([+-])(\d{2}):?(\d{2})$/.exec(v);
@@ -192,11 +207,12 @@ const ladder = [
 ];
 
 /**
- * Ticks for the x span `lo` to `hi`, about `count` of them, inside the span. Numbers take nice
- * steps; times take a step from a ladder of seconds, minutes, hours, days, months, and years.
+ * Ticks for the x span `lo` to `hi`, about `count` of them, inside the span. Categories take one
+ * each; numbers take nice steps; times take a step from a ladder of seconds, minutes, hours, days, months, and years.
  * `unit` is added to the last number tick.
  */
 export function xTicks(axis: XAxis, lo: number, hi: number, count: number, unit = ""): Tick[] {
+  if (axis.kind === "category") return axis.names.map((label, at) => ({ at, label }));
   if (axis.kind === "number") {
     const step = increment(lo, hi, count);
     const top = Math.max(Math.abs(lo), Math.abs(hi));
