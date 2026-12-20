@@ -189,7 +189,10 @@ function valueScale(p: Panel, labels: boolean) {
   if (room) [min, max] = [min < 0 ? min - room : min, max > 0 ? max + room : max];
   const scale = niceScale(min, max, Math.max(2, Math.round(p.height / L.yTickGap)));
   const top = Math.max(Math.abs(scale.lo), Math.abs(scale.hi));
-  return { ...scale, labels: scale.ticks.map((t) => formatTick(t, scale.step, top)) };
+  const tickLabels = scale.ticks.map((t) => formatTick(t, scale.step, top));
+  const last = tickLabels.length - 1;
+  if (p.unit && last >= 0) tickLabels[last] = `${tickLabels[last]} ${p.unit}`;
+  return { ...scale, labels: tickLabels };
 }
 
 /** A panel's plot as placed: where x and y values go, the y of zero, and the plot's edges. */
@@ -233,12 +236,31 @@ function chartBox(
   );
   const left = tickW + L.labelPad;
   const plotW = width - left - L.labelPad;
-  const rows = laid.map((p) => titleRow(p, 0, 0, plotW, ctx));
+  // Panels with the same series share one legend above them all.
+  const names = (p: Panel) => p.series.map((s) => s.name).join("\n");
+  const shared =
+    laid.length > 1 &&
+    (laid[0]?.series.length ?? 0) > 1 &&
+    laid.every((p) => names(p) === names(laid[0] as Panel));
+  // A series drawn differently across panels shows a line swatch.
+  const legendOf: Panel | undefined = shared
+    ? {
+        ...(laid[0] as Panel),
+        title: "",
+        series: (laid[0] as Panel).series.map((s, i) => ({
+          ...s,
+          as: laid.every((p) => p.series[i]?.as === s.as) ? s.as : "line",
+        })),
+      }
+    : undefined;
+  const legendRows = legendOf ? titleRow(legendOf, 0, 0, width, ctx).rows : 0;
+  const legendH = legendRows ? legendRows * legendRowH + L.panelGap / 2 : 0;
+  const rows = laid.map((p) => titleRow(shared ? { ...p, series: [] } : p, 0, 0, width, ctx));
   const titleW = Math.max(...rows.map((t) => t.titleW));
-  if (titleW > plotW)
+  if (titleW > width)
     ctx.warn(
       "chart-width",
-      `${id}: a title and its unit need ${Math.round(titleW)} units, but the plot is ${Math.round(plotW)} wide. Shorten the title, or raise "width".`,
+      `${id}: a title needs ${Math.round(titleW)} units, but the chart is ${Math.round(width)} wide. Shorten the title, or raise "width".`,
       [id],
     );
   const unitW = plotW / (hi - lo);
@@ -256,9 +278,9 @@ function chartBox(
   const events = marks.filter((m) => m.kind === "event");
   const strip = stripRows(ranges, { left, plotW, lo, unitW, width }, axis, xUnit, ctx);
   const stripRowsUsed = Math.max(0, ...[...strip.values()].map((s) => s.row + 1));
-  let y = stripRowsUsed * stripRowH;
+  let y = legendH + stripRowsUsed * stripRowH;
   for (const [pi, p] of laid.entries()) {
-    if (p.title || p.unit || p.series.length > 1)
+    if (p.title || (!shared && p.series.length > 1))
       y += titleH + ((rows[pi]?.rows ?? 1) - 1) * legendRowH;
     p.y0 = y;
     p.y1 = y + p.height;
@@ -277,6 +299,8 @@ function chartBox(
       const top = oy + (laid[0]?.y0 ?? 0);
       const bottom = oy + last.y1;
       const decos: Deco[] = [];
+      // The scrim fades the strip and plots, never the shared legend above them.
+      const scrimTop = oy + legendH;
       const late: Deco[] = [];
       for (const m of ranges) {
         const [a, b] = [xAt(m.from), xAt(m.to)];
@@ -289,7 +313,7 @@ function chartBox(
         });
         const text = m.look.label;
         const place = strip.get(m) ?? { x: 0, row: 0 };
-        const sy = oy + place.row * stripRowH;
+        const sy = oy + legendH + place.row * stripRowH;
         const barY = sy + fonts.small.size + textGap;
         late.push({
           id: m.id,
@@ -304,9 +328,12 @@ function chartBox(
         late.push({
           id: m.id,
           cls: "scrim",
-          d: rect(x0, oy, a - x0, bottom - oy) + rect(b, oy, x1 - b, bottom - oy),
+          d:
+            rect(x0, scrimTop, a - x0, bottom - scrimTop) +
+            rect(b, scrimTop, x1 - b, bottom - scrimTop),
         });
       }
+      if (legendOf) titleRow(legendOf, ox, oy + fonts.label.size / 2, width, ctx, scene, decos);
       const hover: ChartHover = {
         x0,
         x1,
@@ -338,10 +365,10 @@ function chartBox(
         });
         const lines = (rows[pi]?.rows ?? 1) - 1;
         titleRow(
-          p,
-          x0,
+          shared ? { ...p, series: [] } : p,
+          ox,
           above(oy + p.y0 - fonts.tick.size / 2, fonts.label) - lines * legendRowH,
-          plotW,
+          width,
           ctx,
           scene,
           decos,
@@ -368,7 +395,17 @@ function chartBox(
             });
         hover.panels.push(hoverPanel(p, plot));
       });
-      decos.push(...eventDecos(events, xAt, x0, x1, top, bottom, ctx));
+      decos.push(
+        ...eventDecos(
+          events,
+          xAt,
+          x0,
+          x1,
+          top,
+          laid.map((p) => [oy + p.y0, oy + p.y1]),
+          ctx,
+        ),
+      );
       // Ticks within the data, not the padding that bars add around it.
       const [ta, tb] = xs.length > 1 ? [xs[0] as number, xs[xs.length - 1] as number] : [lo, hi];
       const ticks = xTicks(axis, ta, tb, Math.max(2, Math.round(plotW / L.xTickGap)), xUnit);
@@ -511,10 +548,9 @@ function hoverPanel(p: Panel, { yAt, y0, y1 }: Plot): ChartHover["panels"][numbe
 }
 
 /**
- * A panel's title row: the title in bold, its unit muted, then a legend of its series, each with
- * a swatch as it draws: a stroke for lines, a square for bars and bands. The legend wraps onto more
- * rows, `legendRowH` apart, to stay within `maxW`. Returns the number of rows and the width of the
- * title and unit alone.
+ * A panel's title row: the title in bold, then a legend of its series, each with a swatch as it
+ * draws: a stroke for lines, a square for bars and bands. The legend wraps onto more rows,
+ * `legendRowH` apart, to stay within `maxW`. Returns the number of rows and the title's width.
  */
 function titleRow(
   p: Panel,
@@ -529,14 +565,10 @@ function titleRow(
   const start = x;
   if (p.title) {
     scene?.texts.push({ text: p.title, x, y, ...fonts.label, start: true });
-    x += width(p.title, fonts.label) + L.unitGap;
-  }
-  if (p.unit) {
-    scene?.texts.push({ text: p.unit, x, y, ...fonts.small, start: true, muted: true });
-    x += width(p.unit, fonts.small);
+    x += width(p.title, fonts.label);
   }
   const titleW = x - start;
-  if (p.title || p.unit) x += L.legendGap;
+  if (p.title) x += L.legendGap;
   let row = 0;
   const { named, others } = legend(p);
   const muted = p.series.find((s) => s.look.style.role === "muted");
@@ -571,13 +603,13 @@ function eventDecos(
   x0: number,
   x1: number,
   top: number,
-  bottom: number,
+  spans: [number, number][],
   ctx: Context,
 ): Deco[] {
   return [...eventSpots(events, xAt, x0, x1, ctx)].map(([m, spot]) => ({
     id: m.id,
     cls: "event",
-    d: `M${r(xAt(m.from))} ${r(top)}V${r(bottom)}`,
+    d: spans.map(([a, b]) => `M${r(xAt(m.from))} ${r(a)}V${r(b)}`).join(""),
     lines: [
       {
         text: m.look.label,

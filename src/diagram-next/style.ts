@@ -229,7 +229,7 @@ export const layout = {
     height: 200,
     panelHeight: 120,
     /** The gap between panels. Titles, legend rows, and labels keep `textGap` from what they sit by. */
-    panelGap: 16,
+    panelGap: 36,
     /** A range's bar in the strip above the panels, and the most rows the strip takes. */
     stripBar: 5,
     stripRows: 3,
@@ -249,10 +249,9 @@ export const layout = {
     /** Past this many series with an accent among them, the legend names only the colored ones. */
     legendNamed: 6,
     /**
-     * The title row: the gap from the title to its unit, and from them to the legend; a legend
-     * swatch's width, and the square of a bar or band within it; the gap between legend entries.
+     * The title row: the gap from the title to the legend; a legend swatch's width, and the
+     * square of a bar or band within it; the gap between legend entries.
      */
-    unitGap: 6,
     legendGap: 14,
     swatch: 14,
     square: 10,

@@ -219,7 +219,7 @@ A chart plots numbers over a shared x axis: metrics over time, a benchmark run, 
 }
 ```
 
-- `chart`: one panel, or an array of panels stacked over the same x. A panel holds `series` (name to values), and optionally `title`, `unit`, `thresholds`, `height`, `as` for all its series, `stack`, and `zero` (`true` starts the y axis at zero; areas and bars always do).
+- `chart`: one panel, or an array of panels stacked over the same x. A panel holds `series` (name to values), and optionally `title`, `unit`, `thresholds`, `height`, `as` for all its series, `stack`, and `zero` (`true` starts the y axis at zero; areas and bars always do). `unit` labels the top y tick. Panels with the same series names share one legend at the top.
 - Beside `chart`, never inside it: `x`, the x values, one per value of every series. An array of numbers, times (`"14:05"`, `"2026-01-31T14:05Z"`), or names such as releases or scenarios; or a range `{"from": 0, "to": 300, "every": 5}`, where times take `"every": "30s"`, `"5m"`, `"1h"`, or `"1d"`. `xUnit` names the unit of number x values.
 - A series is an array of numbers, `null` for a gap (the line breaks there), or an object: `{"y": [...], "as": "bar"}`. `as` is `line` (the default over numbers and times), `step` (counters, states), `area`, or `bar` (the default over names). `{"from": [...], "to": [...]}` is a band, such as p5 to p95 under the median.
 - `"stack": true` stacks a panel's areas and bars, to show what a total is made of; its series are areas unless they say otherwise (bars over names). The hover shows each part's own value.
