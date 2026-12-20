@@ -448,7 +448,8 @@ function readMarks(chart: string, raw: unknown, axis: XAxis, ctx: Context): Mark
       );
       return [];
     }
-    // A category range covers the slots of both ends.
+    // A category range covers the slots of both ends, and an event sits at the edge before its
+    // slot, "from here on", so its line passes between bars instead of through one.
     const slot = axis.kind === "category" ? 0.5 : 0;
     if (to - from < (slot ? 0 : 1e-9) && range) {
       ctx.error("chart-mark", `${chart}: range "${label}" ends before it starts.`, [chart]);
@@ -462,15 +463,16 @@ function readMarks(chart: string, raw: unknown, axis: XAxis, ctx: Context): Mark
       );
     return range
       ? [mark(chart, "range", label, from - slot, to + slot, ctx)]
-      : [mark(chart, "event", label, from, from, ctx)];
+      : [mark(chart, "event", label, from - slot, from - slot, ctx)];
   });
 }
 
 /**
  * Colors for series without a role or category, panel by panel: palette tones in order, skipping
  * those the panel's other series hold, or muted when the panel accents a series, so the accent
- * stands out; a lone series greys when another panel accents one. Tones that look like a role color in view go last: the chart's accent and its marks'
- * roles, and the panel's thresholds and series. A series in several panels keeps the look its
+ * stands out; a lone series greys when another panel accents one. Tones that look like a role
+ * color in view go last: the chart's accent and its marks' roles, and the panel's thresholds and
+ * series. A series in several panels keeps the look its
  * first panel gave it. Past four tones in a panel the rest turn muted, with a warning.
  */
 function paint(chart: string, panels: Panel[], marks: Mark[], ctx: Context) {

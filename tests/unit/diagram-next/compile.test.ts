@@ -522,6 +522,19 @@ test("bars draw over any x, stack with their own values in the hover, and lines 
   const [under, link] = [tops("b.compile"), tops("b.link")];
   assert.ok((link[0] ?? 0) < (under[0] ?? 0) && (link[1] ?? 0) > (under[1] ?? 0));
   assert.match(result.svg, /data-id="t.errors" class="bars/);
+  // An event over names sits between the bars, before its own slot.
+  const ex = Number(
+    /data-id="b.new-linker" class="event[^"]*"><path d="M([\d.]+)/.exec(result.svg)?.[1],
+  );
+  const bar =
+    [...result.svg.matchAll(/data-id="b.compile" class="bars[^"]*"><path d="([^"]*)/g)].at(
+      -1,
+    )?.[1] ?? "";
+  const [left, right] = [...bar.matchAll(/M([\d.]+) [\d.]+h([\d.]+)/g)].map((m) => [
+    Number(m[1]),
+    Number(m[1]) + Number(m[2]),
+  ]);
+  assert.ok(left && right && ex > (left[1] ?? 0) && ex < (right[0] ?? 0));
   // Bars stay thin however wide their slot.
   const widths = [...result.svg.matchAll(/class="bars[^"]*"><path d="([^"]*)/g)].flatMap((m) =>
     [...(m[1] ?? "").matchAll(/h([\d.]+)/g)].map((w) => Number(w[1])),
