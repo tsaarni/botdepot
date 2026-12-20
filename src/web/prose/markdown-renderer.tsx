@@ -14,12 +14,13 @@ import {
   useMemo,
 } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
-import type { HighlightedLine } from "../../protocol/rest-api.ts";
+import type { HighlightedDiffResponse, HighlightedLine } from "../../protocol/rest-api.ts";
 import type { CompiledBlock, MarkdownNode, SessionStatus } from "../../protocol/ws-ui.ts";
 import type { MarkdownComponentName } from "../../shared/markdown-components.ts";
 import { parseUiSpotHref } from "../../shared/ui-spots.ts";
 import { Columns, Panel } from "../components/alternatives.tsx";
 import { codeCard } from "../components/code-card.tsx";
+import { DiffCard } from "../components/diff-view.tsx";
 import { Excerpt } from "../components/excerpt.tsx";
 import { FileTree } from "../components/file-tree.tsx";
 import { PresenceDot } from "../components/presence-dot.tsx";
@@ -196,12 +197,32 @@ function ProseLink({ href, children, ...rest }: ComponentProps<"a">) {
 interface FencedPreProps extends ComponentProps<"pre"> {
   "data-language"?: string;
   "data-source-lines"?: string;
+  "data-patch"?: string;
   "data-raw-code"?: string;
 }
 
-function FencedCodeBlock({
+function FencedCodeBlock(props: FencedPreProps) {
+  const patchJson = props["data-patch"];
+  const patch = useMemo(() => parseList<HighlightedDiffResponse>(patchJson), [patchJson]);
+  if (patch) {
+    return (
+      <WideBlock>
+        <div {...stylex.props(styles.patch)}>
+          {patch.map((diff, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: a patch may change one path twice
+            <DiffCard key={`${diff.path}:${index}`} path={diff.path} diff={diff} />
+          ))}
+        </div>
+      </WideBlock>
+    );
+  }
+  return <SourceCodeBlock {...props} />;
+}
+
+function SourceCodeBlock({
   "data-language": language,
   "data-source-lines": sourceLinesJson,
+  "data-patch": _patch,
   "data-raw-code": rawCode,
   children,
   ...rest
@@ -645,6 +666,11 @@ const alertTints = stylex.createTheme(theme, {
 });
 
 const styles = stylex.create({
+  patch: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space.md,
+  },
   inlineDot: {
     display: "inline-flex",
     verticalAlign: "middle",

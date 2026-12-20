@@ -18,7 +18,7 @@ import {
 } from "react";
 import type { HighlightedLine, HighlightToken } from "../../protocol/rest-api.ts";
 import { type CodeRange, type FileMark, sameCodeRange } from "../files/file-links.ts";
-import { fontSize, lineHeight, space, theme } from "../style/theme.stylex.ts";
+import { fontSize, fontWeight, lineHeight, space, theme } from "../style/theme.stylex.ts";
 import { paintCodeHighlights } from "./code-highlights.ts";
 import { markColorVars } from "./mark-kinds.ts";
 import { QuietMark } from "./quiet-mark.tsx";
@@ -34,11 +34,19 @@ export function renderTokens(tokens: HighlightToken[]) {
     const cssVars: Record<string, string> = {};
     if (tok.dark) cssVars["--sd"] = tok.dark;
     if (tok.light) cssVars["--sl"] = tok.light;
+    // A changed word takes its line's color over the syntax color, so even one character shows.
+    if (tok.change) {
+      cssVars["--sd"] = cssVars["--sl"] = tok.change === "add" ? theme.success : theme.error;
+    }
     const style: CSSProperties = cssVars;
     if (tok.fontStyle && tok.fontStyle & 1) style.fontStyle = "italic";
     if (tok.fontStyle && tok.fontStyle & 2) style.fontWeight = 600;
+    const changed = stylex.props(
+      tok.change === "add" && styles.wordAdded,
+      tok.change === "remove" && styles.wordRemoved,
+    );
     return (
-      <span key={start} data-shiki-token="" style={style}>
+      <span key={start} data-shiki-token="" className={changed.className} style={style}>
         {tok.content}
       </span>
     );
@@ -464,10 +472,21 @@ const styles = stylex.create({
     },
   },
   rowAdded: {
-    backgroundColor: `color-mix(in srgb, ${theme.success} 14%, transparent)`,
+    backgroundColor: `color-mix(in srgb, ${theme.success} 10%, transparent)`,
   },
   rowRemoved: {
-    backgroundColor: `color-mix(in srgb, ${theme.error} 14%, transparent)`,
+    backgroundColor: `color-mix(in srgb, ${theme.error} 10%, transparent)`,
+  },
+  /** A word that changed within a changed line: stronger than the row's tint. */
+  wordAdded: {
+    backgroundColor: `color-mix(in srgb, ${theme.success} 16%, transparent)`,
+    borderRadius: 2,
+    fontWeight: fontWeight.semibold,
+  },
+  wordRemoved: {
+    backgroundColor: `color-mix(in srgb, ${theme.error} 16%, transparent)`,
+    borderRadius: 2,
+    fontWeight: fontWeight.semibold,
   },
   sign: {
     width: 16,

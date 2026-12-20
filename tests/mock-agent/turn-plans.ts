@@ -312,7 +312,17 @@ export function planTurn(text: string, turn: number, speed: MockSpeed): MockStep
           text:
             "### File & Diff Demo\n\n" +
             "See [AGENTS.md](AGENTS.md#L1-L5) for project rules.\n\n" +
-            '<Excerpt path="package.json" lines="1-5" highlight="2" caption="Package header" />\n',
+            '<Excerpt path="package.json" lines="1-5" highlight="2" caption="Package header" />\n\n' +
+            "```diff\n" +
+            "--- a/RELEASE.md\n" +
+            "+++ b/RELEASE.md\n" +
+            "@@ -1,3 +1,3 @@\n" +
+            " Release steps:\n" +
+            "-Mark this version as supported and mark the oldest version as unsupported.\n" +
+            "-Update the scan to add the new branch.\n" +
+            "+Mark this version as supported and the previous release as unsupported.\n" +
+            "+Update the scan to replace the previous branch.\n" +
+            "```\n",
         },
       ];
     case "markdown":

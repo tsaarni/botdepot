@@ -16,6 +16,8 @@ export interface HighlightToken {
   dark?: string;
   light?: string;
   fontStyle?: number;
+  /** In a changed line of a diff: the token is a word that changed within the line. */
+  change?: "add" | "remove";
 }
 
 export interface HighlightedLine {

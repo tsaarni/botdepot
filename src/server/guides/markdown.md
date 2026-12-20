@@ -50,6 +50,7 @@ Replies render as GitHub Flavored Markdown plus the components below. Attribute 
 - `<SessionStatus status />` — a session status dot, for explaining BotDepot's session status. `status`: `idle`, `unread`, `connecting`, `running`, `waiting_permission`, `waiting_input`, `disconnected`, `error`, `ended`; an unknown status renders nothing.
 - Math — TeX as `$x^2$` inline or in `$$` blocks; prices such as "$5 and $10" stay literal, but keep shell variables such as `$HOME` in backticks.
 - GitHub alerts (`> [!NOTE]` etc.).
+- A `diff` code block with `@@` hunks shows as a file diff with line numbers and changed words marked. Start it with `--- a/<path>` and `+++ b/<path>` to name the file and highlight it in that file's language.
 
 ## Links
 

@@ -15,6 +15,7 @@ import type {
   HighlightedLine,
   HighlightToken,
 } from "../protocol/rest-api.ts";
+import { markInlineChanges } from "./inline-diff.ts";
 
 const DARK_THEME = "github-dark-default";
 const LIGHT_THEME = "github-light-default";
@@ -414,6 +415,7 @@ function buildDiffHunks(
         newLine += 1;
       }
     }
+    markInlineChanges(lines, (line) => (line.type === "context" ? undefined : line.type));
     return {
       oldStart: h.oldStart,
       oldLines: h.oldLines,

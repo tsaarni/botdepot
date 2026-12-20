@@ -16,11 +16,13 @@ import temml from "temml";
 import { type Processor, unified } from "unified";
 import type { ReadData } from "../diagram-next/data.ts";
 import { alertKinds, type FileTreeEntry } from "../document/page-module.ts";
+import type { HighlightedLine } from "../protocol/rest-api.ts";
 import type { CompiledBlock, MarkdownNode } from "../protocol/ws-ui.ts";
 import { markdownComponentNames } from "../shared/markdown-components.ts";
 import { compileDiagram } from "./artifacts.ts";
 import { splitMarkdownBlocks } from "./blocks.ts";
-import { highlightCodeLines } from "./highlight.ts";
+import { highlightCodeLines, highlightPatch } from "./highlight.ts";
+import { markInlineChanges } from "./inline-diff.ts";
 import { lucideIcons } from "./lucide-icons.ts";
 
 interface MdxJsxAttribute {
@@ -72,9 +74,18 @@ function languageFromCodeNode(node: HastNode): string {
   return "text";
 }
 
+/** A patch line's change by its sign; the `---` and `+++` file name lines are not changes. */
+function patchLineChange(line: HighlightedLine): "add" | "remove" | undefined {
+  const text = line.tokens.map((t) => t.content).join("");
+  if (/^(---|\+\+\+) /.test(text)) return undefined;
+  return text[0] === "+" ? "add" : text[0] === "-" ? "remove" : undefined;
+}
+
 /**
  * Rehype plugin that runs fenced `<pre><code>` blocks through our shared Shiki highlighter and
  * attaches structured `HighlightedLine[]` payloads so the client renders them with `<SourceView />`.
+ * A `diff` block that parses as a patch gets `HighlightedDiffResponse[]` instead, drawn like a
+ * file diff.
  */
 function rehypeShiki() {
   return async (tree: HastNode) => {
@@ -86,13 +97,8 @@ function rehypeShiki() {
       const rawCode = extractText(codeNode);
       if (rawCode.length > 0) {
         tasks.push(
-          highlightCodeLines(rawCode, languageFromCodeNode(codeNode)).then((res) => {
-            node.properties = {
-              ...(node.properties ?? {}),
-              "data-language": res.language,
-              "data-source-lines": JSON.stringify(res.lines),
-              "data-raw-code": res.sliceText,
-            };
+          fencedCodeProperties(rawCode, languageFromCodeNode(codeNode)).then((props) => {
+            node.properties = { ...(node.properties ?? {}), ...props, "data-raw-code": rawCode };
           }),
         );
       }
@@ -100,6 +106,16 @@ function rehypeShiki() {
     });
     await Promise.all(tasks);
   };
+}
+
+async function fencedCodeProperties(code: string, lang: string): Promise<Record<string, string>> {
+  if (["diff", "patch"].includes(lang.toLowerCase())) {
+    const files = await highlightPatch(code);
+    if (files.length > 0) return { "data-language": "diff", "data-patch": JSON.stringify(files) };
+  }
+  const res = await highlightCodeLines(code, lang);
+  if (res.language === "diff") markInlineChanges(res.lines, patchLineChange, 1);
+  return { "data-language": res.language, "data-source-lines": JSON.stringify(res.lines) };
 }
 
 function hasClass(node: HastNode | undefined, name: string): boolean {

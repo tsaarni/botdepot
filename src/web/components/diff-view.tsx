@@ -181,10 +181,10 @@ const styles = stylex.create({
     paddingInlineEnd: space.md,
   },
   lineAdd: {
-    backgroundColor: "color-mix(in srgb, #2ea043 16%, transparent)",
+    backgroundColor: `color-mix(in srgb, ${theme.success} 10%, transparent)`,
   },
   lineRemove: {
-    backgroundColor: "color-mix(in srgb, #f85149 16%, transparent)",
+    backgroundColor: `color-mix(in srgb, ${theme.error} 10%, transparent)`,
   },
   lineNum: {
     width: 38,
