@@ -1,5 +1,7 @@
 /** Session file viewer and raw streaming service backed by `SessionFileProvider` + Shiki. */
+
 import path from "node:path";
+import type { ReadData } from "../diagram-next/data.ts";
 import {
   type FileDiff,
   type FileViewResponse,
@@ -8,6 +10,7 @@ import {
 } from "../protocol/rest-api.ts";
 import type { HostReadResult } from "../protocol/ws-host.ts";
 import { HostFsError, MAX_HOST_FILE_BYTES } from "../shared/host-fs.ts";
+import { dataReader } from "./chart-data.ts";
 import { delimitedToMarkdown } from "./delimited-table.ts";
 import {
   detectLanguage,
@@ -146,6 +149,7 @@ export async function loadSessionFileView(
     buf.toString("utf8"),
     rawUrl,
     query,
+    dataReader({ sessionId, files: { provider, dir: path.dirname(readRes.resolvedPath) } }),
   );
 }
 
@@ -299,14 +303,15 @@ async function loadRevisionFileView(
     buf.toString("utf8"),
     rawUrl,
     query,
+    dataReader({ sessionId, files: { provider, dir: path.dirname(res.resolvedPath) } }),
   );
   return { ...view, ...at };
 }
 
 /**
  * The view of a text file, picked by extension for the whole file: Markdown (with components
- * in `.mdx`), CSV/TSV as a table, a patch as diffs, and HTML (when `rawUrl` can show it inline);
- * else highlighted code.
+ * in `.mdx`, whose charts read their data through `readData`), CSV/TSV as a table, a patch as
+ * diffs, and HTML (when `rawUrl` can show it inline); else highlighted code.
  */
 async function textFileView(
   filePath: string,
@@ -314,6 +319,7 @@ async function textFileView(
   text: string,
   rawUrl: string | undefined,
   query: Omit<FileViewQuery, "path">,
+  readData?: ReadData,
 ): Promise<FileViewResponse> {
   const ext = path.extname(filePath).toLowerCase();
   const isExcerpt = query.startLine !== undefined || query.endLine !== undefined;
@@ -341,7 +347,7 @@ async function textFileView(
       highlightCodeLines(text, detectLanguage(filePath)),
       delimiter
         ? compileFileMarkdownBlocks(delimitedToMarkdown(text, delimiter), "md")
-        : compileFileMarkdownBlocks(text, ext === ".mdx" ? "mdx" : "md"),
+        : compileFileMarkdownBlocks(text, ext === ".mdx" ? "mdx" : "md", readData),
     ]);
     return {
       kind: "markdown",
@@ -385,13 +391,15 @@ async function textFileView(
 
 /**
  * The view of a file artifact's stored copy, under its file name: a text view, or `binary` with
- * `rawUrl` (the artifact's data URL) for binary or oversized data.
+ * `rawUrl` (the artifact's data URL) for binary or oversized data. Charts in an `.mdx` artifact
+ * read their data through `readData`.
  */
 export function loadArtifactFileView(
   fileName: string,
   data: Uint8Array,
   rawUrl: string,
   query: Omit<FileViewQuery, "path">,
+  readData?: ReadData,
 ): Promise<FileViewResponse> {
   const buf = toBuffer(data);
   if (buf.length > MAX_TEXT_READ_BYTES || isProbablyBinary(buf)) {
@@ -405,7 +413,7 @@ export function loadArtifactFileView(
     });
   }
   // A generic file artifact downloads from `rawUrl`, so HTML shows as source here.
-  return textFileView(fileName, fileName, buf.toString("utf8"), undefined, query);
+  return textFileView(fileName, fileName, buf.toString("utf8"), undefined, query, readData);
 }
 
 interface RawFilePayload {

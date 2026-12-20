@@ -14,6 +14,7 @@ import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import temml from "temml";
 import { type Processor, unified } from "unified";
+import type { ReadData } from "../diagram-next/data.ts";
 import { alertKinds, type FileTreeEntry } from "../document/page-module.ts";
 import type { CompiledBlock, MarkdownNode } from "../protocol/ws-ui.ts";
 import { markdownComponentNames } from "../shared/markdown-components.ts";
@@ -366,18 +367,19 @@ function takeDiagramSource(node: HastNode): string | undefined {
 
 /**
  * Rehype plugin for `.mdx` files: compiles the fenced JSON in each `<Diagram>` and gives
- * the tag `drawn`, the result, and the `id` "diagram" when it has none. Runs before Shiki, so the
- * fence is never highlighted as code.
+ * the tag `drawn`, the result, and the `id` "diagram" when it has none. Charts read their data
+ * through the file's `data.readData`. Runs before Shiki, so the fence is never highlighted as code.
  */
 function rehypeDrawDiagrams() {
-  return async (tree: HastNode) => {
+  return async (tree: HastNode, file: { data: object }) => {
+    const { readData } = file.data as { readData?: ReadData };
     const diagrams: Array<{ node: JsxNode; source: string }> = [];
     visit(tree, (node) => {
       const source = isJsx(node) && node.name === "Diagram" ? takeDiagramSource(node) : undefined;
       if (source !== undefined) diagrams.push({ node, source });
     });
     for (const { node, source } of diagrams) {
-      const { compiled, diagnostics } = await compileDiagram(source, stepTextTree);
+      const { compiled, diagnostics } = await compileDiagram(source, stepTextTree, readData);
       if (!literalAttribute(node, "id")) compute(node, "id", "diagram");
       compute(node, "drawn", { compiled: compiled ?? null, diagnostics });
     }
@@ -458,10 +460,18 @@ const processors = {
   fileMdx: processor(true, true),
 };
 
-/** Parse one block to a tree: as Markdown with JSX tags when `jsx`, or as plain Markdown. */
-async function blockTree(source: string, jsx: boolean, fileMdx = false): Promise<MarkdownNode> {
+/**
+ * Parse one block to a tree: as Markdown with JSX tags when `jsx`, or as plain Markdown; charts
+ * in `fileMdx` read their data through `readData`.
+ */
+async function blockTree(
+  source: string,
+  jsx: boolean,
+  fileMdx = false,
+  readData?: ReadData,
+): Promise<MarkdownNode> {
   const p = processors[!jsx ? "plain" : fileMdx ? "fileMdx" : "jsx"];
-  const tree = await p.run(p.parse(source), source);
+  const tree = await p.run(p.parse(source), { value: source, data: { readData } });
   const [root] = plainTree(tree as HastNode);
   return root ?? { type: "root", children: [] };
 }
@@ -474,12 +484,12 @@ async function blockTree(source: string, jsx: boolean, fileMdx = false): Promise
 export async function compileBlock(
   source: string,
   index: number,
-  opts?: { plainMarkdownOnly?: boolean; fileMdx?: boolean },
+  opts?: { plainMarkdownOnly?: boolean; fileMdx?: boolean; readData?: ReadData },
 ): Promise<CompiledBlock> {
   const key = blockCacheKey(index, source);
   if (!opts?.plainMarkdownOnly) {
     try {
-      const tree = await blockTree(source, true, opts?.fileMdx);
+      const tree = await blockTree(source, true, opts?.fileMdx, opts?.readData);
       return { key, index, source, tree };
     } catch {
       // Retry only this block as plain Markdown, so an unclosed `<T>` never breaks the message.
@@ -511,16 +521,17 @@ export async function compileMarkdownBlocks(
 
 /**
  * Compile a `.md` or `.mdx` file for preview. `mdx` keeps BotDepot components and compiles
- * their diagrams; `md` compiles as plain Markdown.
+ * their diagrams, whose charts read their data through `readData`; `md` compiles as plain Markdown.
  */
 export function compileFileMarkdownBlocks(
   markdown: string,
   format: "md" | "mdx",
+  readData?: ReadData,
 ): Promise<CompiledBlock[]> {
   const plainMarkdownOnly = format === "md";
   return Promise.all(
     splitMarkdownBlocks(markdown).map((source, i) =>
-      compileBlock(source, i, { plainMarkdownOnly, fileMdx: !plainMarkdownOnly }),
+      compileBlock(source, i, { plainMarkdownOnly, fileMdx: !plainMarkdownOnly, readData }),
     ),
   );
 }

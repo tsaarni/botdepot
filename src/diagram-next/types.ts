@@ -3,6 +3,7 @@
  * `Box` that a grid cell or a kind lays out as. Coordinates are SVG units, y grows downward.
  */
 import type { Measure } from "../figure/font.ts";
+import type { DataResult } from "./data.ts";
 
 export interface Vec {
   x: number;
@@ -201,6 +202,8 @@ export interface Box {
 export interface Lookups {
   measure: Measure;
   icons: IconSet;
+  /** The text of a chart's data reference (`data.ts`); without it, charts cannot read data. */
+  data?: (ref: string) => DataResult;
 }
 
 /** The icons a diagram may draw: each one's markup on the icon grid, and every name. */

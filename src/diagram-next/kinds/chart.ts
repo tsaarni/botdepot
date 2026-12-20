@@ -20,19 +20,38 @@ import type { Context, Json, Kind } from "../context.ts";
 import { fonts, layout } from "../style.ts";
 import { slug } from "../text.ts";
 import type { Box, ChartHover, Deco, Scene, Style, TextLine } from "../types.ts";
+import { type ChartColumns, chartColumns } from "./chart-data.ts";
 
 const L = layout.chart;
 const drawAs = ["line", "step", "area", "bar"] as const;
 type As = (typeof drawAs)[number] | "band";
 const chartKeys = ["x", "xUnit", "marks", "width"];
-const panelKeys = ["series", "title", "unit", "thresholds", "height", "zero", "stack", "as"];
-const seriesKeys = ["y", "from", "to", "as", "dashed"];
+const panelKeys = [
+  "series",
+  "title",
+  "unit",
+  "thresholds",
+  "height",
+  "zero",
+  "stack",
+  "as",
+  "data",
+];
+const seriesKeys = ["y", "from", "to", "as", "dashed", "data"];
+/** Past this many x values, lines are thinned for drawing; past `maxBars`, bars are an error. */
+const thinFrom = 1000;
+const thinTo = 800;
+const maxBars = 200;
 /** Category palette colors in the order series without a role or category take them. */
 const tones = [2, 1, 3, 4];
 /** Threshold labels and legend names. */
 const labelFont = { ...fonts.edge, weight: 600 };
 
-type Values = Array<number | null>;
+/**
+ * One value per x value: null is a gap, where the line breaks; undefined is no sample, as in a
+ * table without a row at that x, which the line passes over.
+ */
+type Values = Array<number | null | undefined>;
 
 /** How a series or mark looks: its name, its style from `set`, and a palette tone without one. */
 interface Look {
@@ -77,10 +96,10 @@ interface Panel {
 const r = (v: number) => Math.round(v * 100) / 100;
 const rect = (x: number, y: number, w: number, h: number) =>
   w > 0 && h > 0 ? `M${r(x)} ${r(y)}h${r(w)}v${r(h)}h${r(-w)}Z` : "";
-const numbers = (vs: Values) => vs.filter((v): v is number => v !== null);
+const numbers = (vs: Values) => vs.filter((v): v is number => typeof v === "number");
 
 export const chartKind: Kind = {
-  options: chartKeys,
+  options: [...chartKeys, "data"],
   build(id, spec, ctx) {
     const empty: Box = { w: 0, h: 0, ids: [id], place() {} };
     const list: unknown[] = Array.isArray(spec.chart) ? spec.chart : [spec.chart];
@@ -92,17 +111,26 @@ export const chartKind: Kind = {
       ctx.error("chart-x", `${id}: put ${keys} beside "chart", not inside it.`, [id]);
       return empty;
     }
-    const axis = readX(spec.x);
+    if (spec.data !== undefined && typeof spec.x !== "string") {
+      ctx.error("chart-data", `${id}: with "data", "x" names the x column of its table.`, [id]);
+      return empty;
+    }
+    const columns =
+      typeof spec.x === "string" ? chartColumns(id, spec.x, tableRefs(spec, list), ctx) : undefined;
+    if (typeof spec.x === "string" && !columns) return empty;
+    const axis = columns?.axis ?? readX(spec.x);
     if (typeof axis === "string") {
       ctx.error("chart-x", `${id}: ${axis}`, [id]);
       return empty;
     }
     const known = new Map<string, Known>();
     const several = list.length > 1;
+    const source: Source = { axis, columns, data: spec.data, known, several };
     const panels = list.flatMap((raw, i) =>
-      readPanel(id, several ? `${id} panel ${i + 1}` : id, raw, axis, known, several, ctx),
+      readPanel(id, several ? `${id} panel ${i + 1}` : id, raw, source, ctx),
     );
     if (!panels.length) return empty;
+    if (!thin(id, axis, panels, ctx)) return empty;
     const marks = readMarks(id, spec.marks, axis, ctx);
     paint(id, panels, ctx);
     return chartBox(id, spec, axis, panels, marks, ctx);
@@ -112,14 +140,113 @@ export const chartKind: Kind = {
 /** A series already read: one in several panels keeps its id and look, by name. */
 type Known = { id: string; look: Look };
 
-/** One panel of `chart`, or nothing when it has no series. `several`: panels stack. */
+/** What every panel reads its series with. */
+interface Source {
+  axis: XAxis;
+  /** The data tables' columns, when `x` names a column. */
+  columns?: ChartColumns;
+  /** The chart's `data`, which panels and series without their own take. */
+  data: unknown;
+  known: Map<string, Known>;
+  /** Whether panels stack. */
+  several: boolean;
+}
+
+/** The data references the series of `chart` read: each one's own `data`, its panel's, or the chart's. */
+function tableRefs(spec: Json, list: unknown[]): string[] {
+  const refs = new Set<string>();
+  const dataOf = (o: unknown, inherited: unknown) =>
+    o && typeof o === "object" && "data" in o ? (o as Json).data : inherited;
+  for (const panel of list) {
+    const pd = dataOf(panel, spec.data);
+    const series = panel && typeof panel === "object" ? (panel as Json).series : undefined;
+    for (const s of Object.values(series && typeof series === "object" ? series : {})) {
+      const ref = dataOf(s, pd);
+      if (typeof ref === "string") refs.add(ref);
+    }
+  }
+  return [...refs];
+}
+
+/**
+ * Thin long series for drawing: past `thinFrom` x values, keep the x values LTTB picks for any
+ * line, step, area, or band, and the start of each gap, so every series still shares one x.
+ * Bars past `maxBars` are an error. Returns false after an error.
+ */
+function thin(chart: string, axis: XAxis, panels: Panel[], ctx: Context): boolean {
+  const n = axis.values.length;
+  const all = panels.flatMap((p) => p.series);
+  if (n > maxBars && all.some((s) => s.as === "bar")) {
+    ctx.error(
+      "chart-bars",
+      `${chart} has ${n} bars per series, over ${maxBars}. Aggregate the data first, such as per minute or per run.`,
+      [chart],
+    );
+    return false;
+  }
+  if (n <= thinFrom || axis.kind === "category") return true;
+  const keep = new Set([0, n - 1]);
+  const target = Math.max(100, Math.floor(thinTo / all.length));
+  for (const s of all)
+    for (const edge of s.lo ? [s.hi, s.lo] : [s.hi]) {
+      const points: number[] = [];
+      edge.forEach((v, i) => {
+        if (typeof v === "number") points.push(i);
+        else if (v === null && (i === 0 || edge[i - 1] !== null)) keep.add(i);
+      });
+      for (const i of lttb(axis.values, edge, points, target)) keep.add(i);
+    }
+  const picked = [...keep].sort((a, b) => a - b);
+  const pick = <T>(list: T[]) => picked.map((i) => list[i] as T);
+  axis.values = pick(axis.values);
+  for (const s of all) {
+    s.hi = pick(s.hi);
+    s.lo = s.lo && pick(s.lo);
+    s.shown = pick(s.shown);
+  }
+  return true;
+}
+
+/**
+ * Largest triangle three buckets: `target` of the points at `idx` (increasing, values not null)
+ * that keep a line's shape, its peaks and dips included.
+ */
+function lttb(xs: number[], ys: Values, idx: number[], target: number): number[] {
+  if (idx.length <= target) return idx;
+  const x = (k: number) => xs[idx[k] as number] as number;
+  const y = (k: number) => ys[idx[k] as number] as number;
+  const last = idx.length - 1;
+  const size = (idx.length - 2) / (target - 2);
+  const out = [idx[0] as number];
+  let a = 0;
+  for (let b = 0; b < target - 2; b++) {
+    const [start, end] = [Math.floor(b * size) + 1, Math.floor((b + 1) * size) + 1];
+    const next = Math.min(Math.floor((b + 2) * size) + 1, last + 1);
+    // The next bucket's mean, or the last point when this is the last bucket.
+    let [cx, cy] = [x(last), y(last)];
+    if (next > end) {
+      [cx, cy] = [0, 0];
+      for (let k = end; k < next; k++) [cx, cy] = [cx + x(k), cy + y(k)];
+      [cx, cy] = [cx / (next - end), cy / (next - end)];
+    }
+    let [best, most] = [start, -1];
+    for (let k = start; k < end; k++) {
+      const area = Math.abs((x(a) - cx) * (y(k) - y(a)) - (x(a) - x(k)) * (cy - y(a)));
+      if (area > most) [best, most] = [k, area];
+    }
+    out.push(idx[best] as number);
+    a = best;
+  }
+  out.push(idx[last] as number);
+  return out;
+}
+
+/** One panel of `chart`, or nothing when it has no series. */
 function readPanel(
   chart: string,
   where: string,
   raw: unknown,
-  axis: XAxis,
-  known: Map<string, Known>,
-  several: boolean,
+  { axis, columns, data, known, several }: Source,
   ctx: Context,
 ): Panel[] {
   const ps = ctx.object(raw, where);
@@ -133,6 +260,8 @@ function readPanel(
     return [];
   }
   const unit = typeof ps.unit === "string" ? ps.unit : "";
+  if (ps.data !== undefined && typeof ps.data !== "string")
+    ctx.error("chart-data", `${where}: "data" names a table, such as "artifact:run".`, [chart]);
   for (const key of ["zero", "stack"])
     if (ps[key] !== undefined && typeof ps[key] !== "boolean")
       ctx.error("type", `${where}: "${key}" is true or false.`, [chart]);
@@ -144,7 +273,10 @@ function readPanel(
     bar: [Array(n).fill(0), Array(n).fill(0)],
   } as Record<string, number[][]>;
   const series = entries.map(([name, value]): Series => {
-    const own: Json = Array.isArray(value) ? { y: value } : (ctx.object(value, name) ?? {});
+    const own: Json =
+      Array.isArray(value) || typeof value === "string"
+        ? { y: value }
+        : (ctx.object(value, name) ?? {});
     let k = known.get(name);
     if (!k) {
       const id = ctx.register(`${chart}.${slug(name) || "series"}`, "series");
@@ -165,16 +297,39 @@ function readPanel(
         `${id}: "as" is one of ${drawAs.map((a) => `"${a}"`).join(", ")}.${ctx.near(String(want), drawAs)}`,
         [id],
       );
-    const values = (v: unknown, key: string) => readValues(id, key, v, n, ctx);
+    const values = (v: unknown, key: string): Values => {
+      const gap = () => Array(n).fill(null);
+      if (typeof v !== "string") {
+        if (!columns || !Array.isArray(v)) return readValues(id, key, v, n, ctx);
+        ctx.error(
+          "chart-data",
+          `${id}: "${key}" lists values, but "x" is a column, so series name columns too.`,
+          [id],
+        );
+        return gap();
+      }
+      const ref = own.data ?? ps.data ?? data;
+      if (!columns || typeof ref !== "string") {
+        ctx.error(
+          "chart-data",
+          columns
+            ? `${id}: "${key}" names column "${v}", but no "data" names its table.`
+            : `${id}: "${key}" names column "${v}", but "x" is no column. Name the x column with "data" beside "chart", or give the values as an array.`,
+          [id],
+        );
+        return gap();
+      }
+      return columns.column(ref, v, id);
+    };
     const y = values(band ? own.from : own.y, band ? "from" : "y");
     const to = band ? values(own.to, "to") : [];
     let [lo, hi]: [Values | null, Values] = band ? [y, to] : [null, y];
     const kind = totals[as];
     if (stack && kind) {
       const total = (v: number) => kind[v < 0 ? 1 : 0] as number[];
-      lo = y.map((v, i) => (v === null ? null : (total(v)[i] as number)));
+      lo = y.map((v, i) => (typeof v !== "number" ? v : (total(v)[i] as number)));
       hi = y.map((v, i) => {
-        if (v === null) return null;
+        if (typeof v !== "number") return v;
         const t = total(v);
         t[i] = (t[i] as number) + v;
         return t[i] as number;
@@ -182,7 +337,7 @@ function readPanel(
     }
     const u = unit ? ` ${unit}` : "";
     const shown = y.map((v, i) => {
-      if (v === null || (band && to[i] === null)) return "";
+      if (typeof v !== "number" || (band && typeof to[i] !== "number")) return "";
       return `${formatValue(v)}${band ? ` – ${formatValue(to[i] as number)}` : ""}${u}`;
     });
     return { id, name, as, look, hi, lo, shown };
@@ -499,7 +654,7 @@ function chartBox(
           let d = "";
           const lines: TextLine[] = [];
           s.hi.forEach((v, i) => {
-            if (v === null) return;
+            if (typeof v !== "number") return;
             const bx = xAt(xs[i] as number) - groupW / 2 + (stack ? 0 : j * bw);
             const base = s.lo ? yAt(s.lo[i] as number) : zero;
             const [ya, yb] = [Math.min(base, yAt(v)), Math.max(base, yAt(v))];
@@ -546,7 +701,9 @@ function chartBox(
             id: s.id,
             name: s.name,
             // No dot on bands, nor on bars, which may sit beside the crosshair.
-            ys: s.hi.map((v) => (v === null || s.as === "band" || s.as === "bar" ? null : yAt(v))),
+            ys: s.hi.map((v) =>
+              typeof v !== "number" || s.as === "band" || s.as === "bar" ? null : yAt(v),
+            ),
             values: s.shown,
           })),
         });
@@ -653,7 +810,8 @@ function linePath(
   let pen = false;
   xs.forEach((xv, i) => {
     const v = ys[i];
-    if (v === null || v === undefined) {
+    if (v === undefined) return;
+    if (v === null) {
       pen = false;
       return;
     }
@@ -664,7 +822,10 @@ function linePath(
   return d;
 }
 
-/** The fill between a series' edges, its bottom at `zero` without one: a shape per run without gaps. */
+/**
+ * The fill between a series' edges, its bottom at `zero` without one: a shape per run between
+ * gaps, passing over x values without a sample.
+ */
 function fillPath(
   xs: number[],
   s: Series,
@@ -672,18 +833,19 @@ function fillPath(
   yAt: (v: number) => number,
   zero: number,
 ): string {
-  const ok = (i: number) => s.hi[i] !== null && s.lo?.[i] !== null;
   const at = (vs: Values | null, i: number) =>
     `${r(xAt(xs[i] as number))} ${r(vs ? yAt(vs[i] as number) : zero)}`;
   let d = "";
+  let run: number[] = [];
+  const close = () => {
+    if (run.length)
+      d += `M${[...run.map((k) => at(s.hi, k)), ...run.reverse().map((k) => at(s.lo, k))].join("L")}Z`;
+    run = [];
+  };
   for (let i = 0; i < xs.length; i++) {
-    if (!ok(i)) continue;
-    let j = i;
-    while (j + 1 < xs.length && ok(j + 1)) j++;
-    const run = Array.from({ length: j - i + 1 }, (_, k) => i + k);
-    const edge = [...run.map((k) => at(s.hi, k)), ...run.reverse().map((k) => at(s.lo, k))];
-    d += `M${edge.join("L")}Z`;
-    i = j;
+    if (s.hi[i] === null || s.lo?.[i] === null) close();
+    else if (typeof s.hi[i] === "number" && (!s.lo || typeof s.lo[i] === "number")) run.push(i);
   }
+  close();
   return d;
 }

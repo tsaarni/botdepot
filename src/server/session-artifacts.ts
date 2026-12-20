@@ -9,6 +9,7 @@ import type {
 } from "../protocol/ws-ui.ts";
 import { HostFsError } from "../shared/host-fs.ts";
 import { artifactReference, compileArtifact, type SubmitArtifactResult } from "./artifacts.ts";
+import { dataReader } from "./chart-data.ts";
 import { detectFile } from "./file-kind.ts";
 import type { SessionFileProvider } from "./host-rpc.ts";
 import { stepTextTree } from "./markdown.ts";
@@ -100,7 +101,8 @@ export class SessionArtifacts {
   ): Promise<SubmitArtifactResult> {
     const invalid = invalidArtifactId(id);
     if (invalid) return invalid;
-    const compiled = await compileArtifact(kind, source, stepTextTree);
+    const readData = dataReader({ sessionId: this.hooks.sessionId });
+    const compiled = await compileArtifact(kind, source, stepTextTree, readData);
     // Read the revision after compiling, since another submit of `id` may have finished meanwhile.
     const prev = this.byId.get(id);
     const rev = nextArtifactRev(prev);
@@ -200,7 +202,8 @@ export class SessionArtifacts {
     let picture: PictureFile;
     let written: HostWriteResult;
     try {
-      picture = await diagramPictureFile(entry, theme, format, width);
+      const readData = dataReader({ sessionId: this.hooks.sessionId });
+      picture = await diagramPictureFile(entry, theme, format, width, readData);
       written = await provider.write(filePath, picture.data);
     } catch (err) {
       if (err instanceof HostFsError && err.code === "METHOD_NOT_FOUND") {

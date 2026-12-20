@@ -13,6 +13,10 @@ const lookups: Lookups = {
     body: (name) => (["lock", "server", "user"].includes(name) ? "<path/>" : undefined),
     names: ["lock", "server", "user"],
   },
+  // Every data reference reads one small run, for the guide's chart examples.
+  data: () => ({
+    text: "elapsed_s,p50_ms,p99_ms,cpu_cores\n0,40,120,0.5\n10,42,130,0.6\n20,41,125,0.55\n",
+  }),
 };
 const compile = (doc: unknown) => compileNext(JSON.stringify(doc), lookups);
 const codes = (doc: unknown) => compile(doc).diagnostics.map((d) => d.code);
@@ -476,4 +480,85 @@ test("bars draw over any x, stack with their own values in the hover, and lines 
   assert.match(result.svg, /data-id="t.errors" class="bars/);
   // The padding around the bars gets no ticks before the first time.
   assert.doesNotMatch(result.svg, />13:5\d</);
+});
+
+test("charts read columns from data tables, joined on x, and explain what does not match", () => {
+  const tables: Record<string, string> = {
+    "artifact:a": "t,cpu,p99\n0,1.5,120\n10,,130\n20,2.5,NaN\n",
+    "artifact:b": '{"t": 0, "cpu": 1}\n{"t": 15, "cpu": 2}\n',
+  };
+  const read = (doc: unknown) =>
+    compileNext(JSON.stringify(doc), {
+      ...lookups,
+      data: (ref) =>
+        ref in tables ? { text: tables[ref] as string } : { error: "is no artifact." },
+    });
+  const ok = read({
+    nodes: {
+      c: {
+        chart: [
+          { series: { a: "cpu", b: { data: "artifact:b", y: "cpu" } } },
+          { series: { p99: "p99" } },
+        ],
+        data: "artifact:a",
+        x: "t",
+      },
+    },
+    grid: ["c"],
+  });
+  assert.deepEqual(ok.diagnostics, []);
+  const hover = ok.scene?.charts[0];
+  assert.deepEqual(hover?.xLabels, ["0", "10", "15", "20"]);
+  assert.deepEqual(
+    hover?.panels[0]?.series.map((s) => s.values),
+    [
+      ["1.5", "", "", "2.5"],
+      ["1", "", "2", ""],
+    ],
+  );
+  // Rows only one table has leave no gap in the other's line, which runs on to its next row;
+  // a's empty cell at 10 is a gap.
+  const b = [...ok.svg.matchAll(/data-id="c.b" class="series[^"]*"><path d="([^"]*)/g)];
+  assert.match(b.at(-1)?.[1] ?? "", /^M[\d.]+ [\d.]+L/);
+  const bad = read({
+    nodes: {
+      c: {
+        chart: { series: { a: "cpus", b: { data: "artifact:x", y: "cpu" }, c: [1, 2] } },
+        data: "artifact:a",
+        x: "t",
+      },
+    },
+    grid: ["c"],
+  });
+  assert.match(bad.diagnostics[0]?.message ?? "", /data "artifact:x" is no artifact/);
+  const missing = read({
+    nodes: { c: { chart: { series: { a: "cpus", c: [1, 2, 3] } }, data: "artifact:a", x: "t" } },
+    grid: ["c"],
+  });
+  assert.deepEqual(
+    missing.diagnostics.map((d) => d.message),
+    [
+      'c.a: data "artifact:a" has no column "cpus". Did you mean "cpu"? Its columns: "t", "cpu", "p99".',
+      'c.c: "y" lists values, but "x" is a column, so series name columns too.',
+    ],
+  );
+});
+
+test("long series thin to a shared set of x values that keeps their peaks", () => {
+  const n = 5000;
+  const ys = Array.from({ length: n }, (_, i) => (i === 2500 ? 100 : Math.sin(i / 50)));
+  const result = compile({
+    nodes: {
+      c: {
+        chart: { series: { a: ys, b: ys.map((v, i) => (i % 1000 === 7 ? null : v / 2)) } },
+        x: { from: 0, to: n - 1, every: 1 },
+      },
+    },
+    grid: ["c"],
+  });
+  assert.deepEqual(result.diagnostics, []);
+  const hover = result.scene?.charts[0];
+  assert.ok((hover?.xs.length ?? n) < 1600);
+  assert.ok(hover?.xLabels.includes("2500"));
+  assert.ok(hover?.panels[0]?.series[1]?.values.includes(""));
 });

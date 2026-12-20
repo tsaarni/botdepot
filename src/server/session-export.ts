@@ -10,6 +10,7 @@ import type {
   ToolCallState,
 } from "../protocol/ws-ui.ts";
 import { groupTimelineIntoTurns } from "../shared/turns.ts";
+import { dataReader } from "./chart-data.ts";
 import { loadSessionFileView, loadSessionRawFile } from "./files.ts";
 import { detectLanguage } from "./highlight.ts";
 import type { SessionFileProvider } from "./host-rpc.ts";
@@ -256,6 +257,7 @@ async function rewriteMarkdownSegment(
   assets: AssetCollector,
   options: SessionExportOptions,
 ): Promise<string> {
+  const readArtifact = source.readArtifactBytes ?? readArtifactData;
   const renderDiagram =
     options.renderDiagram ??
     (async (
@@ -263,10 +265,10 @@ async function rewriteMarkdownSegment(
       theme: PictureTheme,
       format: PictureFormat,
     ) => {
-      const pic = await diagramPictureFile(diagram, theme, format);
+      const readData = dataReader({ sessionId: ownerSessionId, readArtifact });
+      const pic = await diagramPictureFile(diagram, theme, format, undefined, readData);
       return { data: Buffer.from(pic.data), extension: format };
     });
-  const readArtifact = source.readArtifactBytes ?? readArtifactData;
 
   let text = segment;
 

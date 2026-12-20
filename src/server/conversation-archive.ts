@@ -15,6 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { dataRefs } from "../diagram-next/data.ts";
 import type {
   AgentFeatures,
   ArtifactEntry,
@@ -146,6 +147,14 @@ export function usedFiles(
   }
   for (const artifact of artifacts) {
     if (artifact.updatedAt >= from && artifact.updatedAt <= to) artifactIds.add(artifact.id);
+  }
+  // A chart's data artifacts, which only its source names.
+  for (const artifact of artifacts) {
+    if (!artifactIds.has(artifact.id) || !artifact.source) continue;
+    for (const ref of dataRefs(artifact.source)) {
+      const id = /^artifact:(.+)$/.exec(ref)?.[1];
+      if (id) artifactIds.add(id);
+    }
   }
   return { attachmentIds: [...attachmentIds], artifactIds: [...artifactIds] };
 }

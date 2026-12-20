@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { type CompileResult, compileNext } from "../diagram-next/compile.ts";
+import { loadData, type ReadData } from "../diagram-next/data.ts";
 import type { Paint } from "../diagram-next/style.ts";
 import { isSvgDiagram } from "../diagram-next/svg-diagram.ts";
 import { Typesetter } from "../diagram-next/text.ts";
@@ -41,16 +42,18 @@ async function loadPaints(): Promise<Record<PictureTheme, Paint>> {
 /**
  * A diagram artifact as a file: before any step, `width` pixels wide with the height in
  * proportion, or at its natural size (SVG) or twice it (PNG). Compiles the JSON diagram's source
- * again in `theme`. Throws when the entry is not a JSON diagram or no longer compiles.
+ * again in `theme`, its charts reading their data through `readData`. Throws when the entry is
+ * not a JSON diagram or no longer compiles.
  */
 export async function diagramPictureFile(
   entry: Pick<ArtifactEntry, "compiled" | "source">,
   theme: PictureTheme,
   format: PictureFormat,
   width?: number,
+  readData?: ReadData,
 ): Promise<PictureFile> {
   if (!isSvgDiagram(entry.compiled)) throw new Error("The artifact is not a JSON diagram.");
-  const { file } = await compileNextPicture(entry.source ?? "", theme, format, width);
+  const { file } = await compileNextPicture(entry.source ?? "", theme, format, width, readData);
   if (!file) throw new Error("The diagram no longer compiles.");
   return file;
 }
@@ -58,20 +61,25 @@ export async function diagramPictureFile(
 /**
  * Compile a JSON diagram source (`src/diagram-next/`) with text as glyph outlines in `theme`, and
  * encode it when it compiled. `auto` paints light, with the dark theme for viewers in dark mode;
- * that works in an SVG only, so an `auto` PNG is light.
+ * that works in an SVG only, so an `auto` PNG is light. Charts read their data through `readData`.
  */
 export async function compileNextPicture(
   source: string,
   theme: PictureTheme | "auto" = "light",
   format: PictureFormat = "png",
   width?: number,
+  readData?: ReadData,
 ): Promise<{ result: CompileResult; file?: PictureFile }> {
   const { measure } = fontMeasure();
   const ts = new Typesetter(measure);
   const paints = await picturePaintsOnce();
   const result = compileNext(
     source,
-    { measure, icons: lucideIcons() },
+    {
+      measure,
+      icons: lucideIcons(),
+      ...(readData && { data: await loadData(source, readData) }),
+    },
     {
       paint: paints[theme === "auto" ? "light" : theme],
       ...(theme === "auto" && { darkPaint: paints.dark }),

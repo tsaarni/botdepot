@@ -38,6 +38,7 @@ import {
 import { AgentPreferences } from "./agent-preferences.ts";
 import { loadArchivedSessions } from "./archived-sessions.ts";
 import { BrowserLogin } from "./browser-login.ts";
+import { dataReader } from "./chart-data.ts";
 import { type AppConfig, defaultConfig, loadConfig } from "./config.ts";
 import { copyTitle } from "./copy-title.ts";
 import { loadArtifactFileView, loadSessionFileView, loadSessionRawFile } from "./files.ts";
@@ -455,10 +456,16 @@ export class Server {
         const stored = this.storedArtifactOr404(res, sessionId, id);
         if (!stored) return;
         const rawUrl = `/api/sessions/${encodeURIComponent(sessionId)}/artifacts/${encodeURIComponent(id)}/data?rev=${stored.entry.rev}`;
-        const view = await loadArtifactFileView(stored.file.name, stored.data, rawUrl, {
-          startLine: parsePositiveInt(url.searchParams.get("start")),
-          endLine: parsePositiveInt(url.searchParams.get("end")),
-        });
+        const view = await loadArtifactFileView(
+          stored.file.name,
+          stored.data,
+          rawUrl,
+          {
+            startLine: parsePositiveInt(url.searchParams.get("start")),
+            endLine: parsePositiveInt(url.searchParams.get("end")),
+          },
+          dataReader({ sessionId }),
+        );
         sendJson(res, 200, view);
       },
     },

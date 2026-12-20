@@ -239,6 +239,27 @@ A chart plots numbers over a shared x axis: metrics over time, a benchmark run, 
 }
 ```
 
+- Data from a file: `data` names a table, and `x` and each series name its columns; columns the chart does not name are left out. A table is CSV or TSV with a header row, a JSON array of records, or JSON Lines; empty cells and `NaN` are gaps. In a reply, `data` is `"artifact:<id>"` of a file submitted as an artifact; in an `.mdx` file, also a path relative to it. A panel or series may name its own `data`, such as a second run: rows join on `x`, with gaps where a table has no row. Long series are thinned for drawing, keeping their peaks; past 200 bars, aggregate first. A chart shows its data as it was when the chart was submitted; submit the chart again after changing the data.
+
+```json
+{
+  "nodes": {
+    "run": {
+      "chart": [
+        {"title": "Latency", "unit": "ms", "series": {"p50": "p50_ms", "p99": "p99_ms"}},
+        {"title": "CPU", "unit": "cores", "series": {
+          "v1.33": {"data": "artifact:run-old", "y": "cpu_cores"},
+          "v1.34": "cpu_cores"
+        }}
+      ],
+      "data": "artifact:run-new",
+      "x": "elapsed_s", "xUnit": "s"
+    }
+  },
+  "grid": ["run"]
+}
+```
+
 - Marks map a label to where it goes. The chart's `marks` mark x, written as `x` writes it: an event `{"deploy": "14:50"}` draws a line across every panel, and a range `{"rollout": ["14:40", "14:55"]}` shades the span under a labeled strip. A panel's `thresholds` mark a value, `{"SLO": 250}`, in the warning color.
 - Colors: series without a style take four colors in order. Accent the series the text is about and the others turn grey, which reads better than four colors; `category` names a color shared with a legend, such as for ranges of the same kind.
 - A panel with several series names them in a legend beside its title, so keep names short (`v1.34`, `p99`).

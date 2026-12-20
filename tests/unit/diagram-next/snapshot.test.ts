@@ -14,6 +14,10 @@ const lookups: Lookups = {
     body: (name) => (["lock", "server", "user"].includes(name) ? "<path/>" : undefined),
     names: ["lock", "server", "user"],
   },
+  // Every data reference reads one small run, for the guide's chart examples.
+  data: () => ({
+    text: "elapsed_s,p50_ms,p99_ms,cpu_cores\n0,40,120,0.5\n10,42,130,0.6\n20,41,125,0.55\n",
+  }),
 };
 const file = new URL("guide-svgs.json", import.meta.url);
 

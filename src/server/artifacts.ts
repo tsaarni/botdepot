@@ -1,4 +1,5 @@
 /** Artifact references and the compiler for source kinds: a diagram is a JSON document. */
+import { loadData, type ReadData } from "../diagram-next/data.ts";
 import { compileSvgDiagram } from "../diagram-next/svg-diagram.ts";
 import type {
   ArtifactDiagnostic,
@@ -43,29 +44,35 @@ export function artifactReference(entry: Pick<ArtifactEntry, "kind" | "id" | "fi
   return `![](artifact:${entry.id})`;
 }
 
-/** Compile source text of a source kind; never rejects, since a failure comes back as diagnostics. */
+/**
+ * Compile source text of a source kind, with charts reading their data through `readData`;
+ * never rejects, since a failure comes back as diagnostics.
+ */
 export function compileArtifact(
   kind: SourceArtifactKind,
   source: string,
   renderText: RenderStepText,
+  readData?: ReadData,
 ): Promise<CompileArtifactResult> {
   switch (kind) {
     case "diagram":
-      return compileDiagram(source, renderText);
+      return compileDiagram(source, renderText, readData);
   }
 }
 
 /**
- * Compile a JSON diagram source for the web app, with the server's fonts and icons, and each
- * step's text rendered by `renderText`.
+ * Compile a JSON diagram source for the web app, with the server's fonts and icons, each step's
+ * text rendered by `renderText`, and chart data read by `readData` (none without it).
  */
 export async function compileDiagram(
   source: string,
   renderText: RenderStepText,
+  readData?: ReadData,
 ): Promise<CompileArtifactResult> {
   const { result, diagram } = compileSvgDiagram(source, {
     measure: fontMeasure().measure,
     icons: lucideIcons(),
+    ...(readData && { data: await loadData(source, readData) }),
   });
   if (diagram)
     diagram.steps = await Promise.all(
