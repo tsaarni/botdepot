@@ -24,6 +24,8 @@ export interface ToolContext {
     message: string;
     session_id?: string;
   }) => Promise<ToolResult> | ToolResult;
+  /** Export the caller's session into a directory on its host. */
+  exportSession?: (input: { dir: string }) => Promise<ToolResult>;
 }
 
 export interface ToolResult {
@@ -191,6 +193,26 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
         width,
       );
       return { text: result.text, ...(result.ok ? {} : { isError: true }) };
+    },
+  }),
+
+  defineTool({
+    name: "export_session",
+    title: "Export Session",
+    description:
+      "Export this session as Markdown into a directory: `<slug>.md`, and beside it each diagram as a light and a dark SVG, shown by the reader's color scheme, and each image or file it shows, named `<slug>_<name>` and linked relatively. The same files the user's Export Markdown download holds. Asks the user before writing. Existing files with these names are replaced.",
+    autoApprove: false,
+    inputSchema: {
+      dir: z
+        .string()
+        .min(1)
+        .describe(
+          "Directory to write into, relative to the session's directory or absolute. Created when missing.",
+        ),
+    },
+    async execute(ctx, input) {
+      if (!ctx.session || !ctx.exportSession) return NO_SESSION_RESULT;
+      return ctx.exportSession(input);
     },
   }),
 

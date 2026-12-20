@@ -1,17 +1,16 @@
 /** A session's artifacts: agent-submitted diagrams, documents, and files, and pictures saved from diagrams. */
 import path from "node:path";
-import type { HostWriteResult } from "../protocol/ws-host.ts";
 import type {
   ArtifactDiagnostic,
   ArtifactEntry,
   ServerToUiMessage,
   SourceArtifactKind,
 } from "../protocol/ws-ui.ts";
-import { HostFsError } from "../shared/host-fs.ts";
 import { artifactReference, compileArtifact, type SubmitArtifactResult } from "./artifacts.ts";
 import { dataReader } from "./chart-data.ts";
 import { detectFile } from "./file-kind.ts";
 import type { SessionFileProvider } from "./host-rpc.ts";
+import { writeHostFiles } from "./host-write.ts";
 import { stepTextTree } from "./markdown.ts";
 import { diagramPictureFile } from "./picture.ts";
 import { type PictureFile, pictureFormatOf } from "./picture-file.ts";
@@ -214,26 +213,20 @@ export class SessionArtifacts {
     }
     const format = pictureFormatOf(filePath);
     if (!format) return fail(`${filePath} must end in .svg or .png, which picks the format.`);
-    const provider = this.hooks.fileProvider();
-    if (!provider) {
-      return fail("The session's host is not connected, so the picture cannot be saved.");
-    }
     let picture: PictureFile;
-    let written: HostWriteResult;
     try {
       const readData = dataReader({ sessionId: this.hooks.sessionId });
       picture = await diagramPictureFile(entry, theme, format, width, readData);
-      written = await provider.write(filePath, picture.data);
     } catch (err) {
-      if (err instanceof HostFsError && err.code === "METHOD_NOT_FOUND") {
-        return fail(
-          "This host's `botdepot attach` cannot write files. Restart it with the current version.",
-        );
-      }
       return fail(
         `Could not save ${filePath}: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
+    const outcome = await writeHostFiles(this.hooks.fileProvider(), [
+      { path: filePath, data: picture.data },
+    ]);
+    if (!outcome.ok) return fail(outcome.text);
+    const [written] = outcome.written;
     const stale = entry.error
       ? ` This is revision ${entry.rev}; revision ${entry.error.rev} failed to compile.`
       : "";

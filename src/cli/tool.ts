@@ -109,7 +109,8 @@ export function parseToolArgs(argv: string[]): ParsedToolCommand {
 export function formatToolList(tools: ToolDescriptor[]): string {
   const lines = ["Available tools:"];
   for (const tool of tools) {
-    lines.push(`  ${tool.name} — ${tool.description}`);
+    // A description may go on with usage notes; the list shows its first line.
+    lines.push(`  ${tool.name} — ${tool.description.split("\n", 1)[0]}`);
   }
   lines.push("", "Run `botdepot tool <name> --help` for parameters.");
   return lines.join("\n");

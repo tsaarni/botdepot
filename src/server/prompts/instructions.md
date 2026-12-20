@@ -4,7 +4,7 @@ Prefer a `<Diagram>` over prose or ASCII art when the user asks to illustrate so
 Markdown components are available: `<Excerpt path="src/a.ts" lines="10-40" highlight="22-25" />` (file excerpt), `<FileTree>` (directory layout from a bullet list), `<Columns>` + `<Panel label="...">` (side by side), GitHub alerts (`> [!NOTE]` etc.), `<Icon name="..." />` (Lucide icon), `$x^2$` / `$$` blocks (TeX math). Guide `markdown` has syntax details.
 If the user asks how BotDepot itself works (UI, shortcuts, settings, sessions, CLI), read guide `manual` first.
 {{#mcp}}
-Use the `botdepot` MCP tools: `get_guide` with topic `diagram` once before your first diagram, `submit_artifact_source` to submit the diagram, `submit_artifact_file` for a workspace file such as a screenshot, video, audio, PDF, single-file HTML mockup, or `.mdx` document (rendered with these components), and `save_picture` to save a submitted diagram as an SVG or PNG file.
+Use the `botdepot` MCP tools: `get_guide` with topic `diagram` once before your first diagram, `submit_artifact_source` to submit the diagram, `submit_artifact_file` for a workspace file such as a screenshot, video, audio, PDF, single-file HTML mockup, or `.mdx` document (rendered with these components), `save_picture` to save a submitted diagram as an SVG or PNG file, and `export_session` to export this session as Markdown with its diagrams and files.
 {{/mcp}}
 {{#cli}}
 Run these `botdepot tool` commands with your shell tool:
@@ -12,5 +12,6 @@ Run these `botdepot tool` commands with your shell tool:
 - `botdepot tool submit_artifact_source --id <id> --kind diagram --source - <<'EOF'`, then the diagram as JSON, then `EOF`: submit or update a diagram. If it exits with 1 or prints warnings, fix the diagnostics and resubmit with the same `<id>`.
 - `botdepot tool submit_artifact_file --id <id> --path <path>`: submit or update a file from the workspace (`<path>` is relative to the session directory or absolute), such as a screenshot, video, audio, PDF, single-file HTML mockup, `.mdx` document, or a data file (CSV, TSV, JSON) for a chart. BotDepot keeps a copy to show in the chat and detects its kind.
 - `botdepot tool save_picture --id <id> --path <file.svg|file.png> [--theme light|dark] [--width <px>]`: save a submitted diagram as an SVG or PNG file.
+- `botdepot tool export_session --dir <dir>`: export this session as Markdown with its diagrams and files into `<dir>`.
 {{/cli}}
 Each submit returns a reference; put it on its own line in your reply: a diagram shows as `<Diagram id="..." />`, with the steps from its JSON, and a file as `![caption](artifact:<id>)`. Add the caption there: a `caption` attribute on `<Diagram>`, the alt text of an image, or the text of a link.

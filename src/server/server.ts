@@ -48,11 +48,17 @@ import type { ManualRuntimeContext } from "./guides.ts";
 import { computeHighlightedDiff } from "./highlight.ts";
 import { resolveHomePath } from "./home-path.ts";
 import { HostRpcClient, type SessionFileProvider } from "./host-rpc.ts";
+import { writeHostFiles } from "./host-write.ts";
 import { isLoopbackHost, stripHostBrackets } from "./listen.ts";
 import { handleMcpHttpRequest } from "./mcp.ts";
 import { agentInstructions } from "./prompts.ts";
 import { Session, type SessionInit } from "./session.ts";
-import { exportSessionMarkdown } from "./session-export.ts";
+import {
+  exportDownload,
+  exportSession,
+  type SessionExport,
+  type SessionExportSource,
+} from "./session-export.ts";
 import { newSessionId } from "./session-id.ts";
 import { sessionName } from "./session-name.ts";
 import { readSettings, writeSettings } from "./settings-file.ts";
@@ -77,6 +83,7 @@ import {
   describeTools,
   executeTool,
   type ToolContext,
+  type ToolResult,
 } from "./tools.ts";
 
 /**
@@ -500,22 +507,13 @@ export class Server {
         const themeParam = url.searchParams.get("theme") === "dark" ? "dark" : "light";
         const diagramFormat = url.searchParams.get("diagramFormat") === "png" ? "png" : "svg";
         const includeSteps = url.searchParams.get("steps") === "1";
-        const data = session.data();
         try {
-          const exported = await exportSessionMarkdown(
-            {
-              id: data.id,
-              title: data.title,
-              agentName: data.agentName,
-              command: data.command,
-              displayCwd: data.displayCwd,
-              items: data.items,
-              getArtifact: (id, ownerId) =>
-                (ownerId ? this.sessions.get(ownerId)?.artifacts.get(id) : undefined) ??
-                session.artifacts.get(id),
-              fileProvider: session.getFileProvider(),
-            },
-            { theme: themeParam, diagramFormat, includeSteps },
+          const exported = exportDownload(
+            await exportSession(this.exportSource(session), {
+              theme: themeParam,
+              diagramFormat,
+              includeSteps,
+            }),
           );
           const headers = fileHeaders({
             contentType: exported.contentType,
@@ -886,8 +884,54 @@ export class Server {
       ...(session
         ? {
             sendMessage: (input) => this.guests.sendAgentMessage(session.id, input),
+            exportSession: (input) => this.exportSessionTo(session, input),
           }
         : {}),
+    };
+  }
+
+  /** What an export of `session` reads; artifacts shown from team sessions resolve in their own session. */
+  private exportSource(session: Session): SessionExportSource {
+    const data = session.data();
+    return {
+      id: data.id,
+      title: data.title,
+      agentName: data.agentName,
+      command: data.command,
+      displayCwd: data.displayCwd,
+      items: data.items,
+      getArtifact: (id, ownerId) =>
+        (ownerId ? this.sessions.get(ownerId)?.artifacts.get(id) : undefined) ??
+        session.artifacts.get(id),
+      fileProvider: session.getFileProvider(),
+    };
+  }
+
+  /** Export `session` into `dir` on its host for the `export_session` tool, with each diagram as a light and a dark SVG. */
+  private async exportSessionTo(session: Session, input: { dir: string }): Promise<ToolResult> {
+    const dir = input.dir.trim() || ".";
+    let exported: SessionExport;
+    try {
+      exported = await exportSession(this.exportSource(session), {
+        theme: "auto",
+        diagramFormat: "svg",
+        includeSteps: false,
+      });
+    } catch (err) {
+      return {
+        isError: true,
+        text: `Could not export the session: ${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+    const outcome = await writeHostFiles(
+      session.getFileProvider(),
+      exported.files.map((f) => ({ path: path.join(dir, f.name), data: f.data })),
+    );
+    if (!outcome.ok) return { isError: true, text: outcome.text };
+    return {
+      text: ["Exported the session:", ...outcome.written.map((w) => `- ${w.displayPath}`)].join(
+        "\n",
+      ),
     };
   }
 

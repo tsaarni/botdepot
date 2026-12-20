@@ -9,9 +9,9 @@ import {
 } from "../../diagram-next/step-view.ts";
 import type { SvgDiagram } from "../../diagram-next/svg-diagram.ts";
 import type { ArtifactDiagnostic, PromptReference } from "../../protocol/ws-ui.ts";
+import { figureTitle } from "../../shared/figure-title.ts";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { useFileViewer } from "../files/file-viewer-context.tsx";
-import { figureTitle } from "../format.ts";
 import { usePromptReferences } from "../prompt-references.ts";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
