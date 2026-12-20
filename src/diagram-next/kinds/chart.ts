@@ -17,12 +17,31 @@ import {
   xTicks,
 } from "../axis.ts";
 import type { Context, Json, Kind } from "../context.ts";
-import { chartLimits, chartPalette, fonts, layout, readingWidth } from "../style.ts";
+import {
+  chartLimits,
+  chartPalette,
+  fonts,
+  layout,
+  readingWidth,
+  textBleed,
+  textGap,
+} from "../style.ts";
 import { slug } from "../text.ts";
 import type { Box, ChartHover, Deco, Scene, Style, TextLine } from "../types.ts";
 import { type ChartColumns, chartColumns } from "./chart-data.ts";
 
 const L = layout.chart;
+// Each label keeps `textGap` from what it sits beside; these spacings follow from it.
+/** The middle of a label in `font` that hangs above or below the edge at `y`. */
+const above = (y: number, font: { size: number }) => y - textGap - font.size / 2;
+const below = (y: number, font: { size: number }) => y + textGap + font.size / 2;
+/** A panel's title row, from its top to the plot, clear of the top tick label. */
+const titleH = fonts.tick.size / 2 + textGap + fonts.label.size + textBleed;
+/** The step between legend rows, and between event label rows. */
+const legendRowH = fonts.label.size + textGap;
+const eventRowH = fonts.edge.size + textGap;
+/** A strip row: a range's label over its bar, and the gap to what comes below. */
+const stripRowH = fonts.small.size + textGap + L.stripBar + textGap;
 const drawAs = ["line", "step", "area", "bar"] as const;
 type As = (typeof drawAs)[number] | "band";
 const chartKeys = ["x", "xUnit", "marks", "width"];
@@ -612,10 +631,10 @@ function chartBox(
   const events = marks.filter((m) => m.kind === "event");
   const strip = stripRows(ranges, { left, plotW, lo, unitW, width }, axis, xUnit, ctx);
   const stripRowsUsed = Math.max(0, ...[...strip.values()].map((s) => s.row + 1));
-  let y = ranges.length ? L.stripH + (stripRowsUsed - 1) * L.stripRowH : 0;
+  let y = stripRowsUsed * stripRowH;
   for (const [pi, p] of laid.entries()) {
     if (p.title || p.unit || p.series.length > 1)
-      y += L.titleH + ((rows[pi]?.rows ?? 1) - 1) * L.legendRowH;
+      y += titleH + ((rows[pi]?.rows ?? 1) - 1) * legendRowH;
     p.y0 = y;
     p.y1 = y + p.height;
     y = p.y1 + L.panelGap;
@@ -645,12 +664,15 @@ function chartBox(
         });
         const text = m.look.label;
         const place = strip.get(m) ?? { x: 0, row: 0 };
-        const sy = oy + place.row * L.stripRowH;
+        const sy = oy + place.row * stripRowH;
+        const barY = sy + fonts.small.size + textGap;
         late.push({
           id: m.id,
           cls: "strip",
-          d: rect(a + 1, sy + L.stripH - L.stripBar - 7, b - a - 2, L.stripBar),
-          lines: [{ text, x: ox + place.x, y: sy + 9, ...fonts.small, muted: true }],
+          d: rect(a + 1, barY, b - a - 2, L.stripBar),
+          lines: [
+            { text, x: ox + place.x, y: above(barY, fonts.small), ...fonts.small, muted: true },
+          ],
           ...look,
         });
         // Over everything, shown while a step focuses the range: it fades the rest of the plot.
@@ -692,7 +714,7 @@ function chartBox(
         titleRow(
           p,
           x0,
-          oy + p.y0 - L.titleH / 2 + 1 - lines * L.legendRowH,
+          above(oy + p.y0 - fonts.tick.size / 2, fonts.label) - lines * legendRowH,
           plotW,
           ctx,
           scene,
@@ -738,7 +760,7 @@ function chartBox(
               const line = {
                 text,
                 x: bx + bw / 2,
-                y: v < 0 ? yb + 9 : ya - 9,
+                y: v < 0 ? below(yb, fonts.tick) : above(ya, fonts.tick),
                 ...fonts.tick,
                 muted: true,
               };
@@ -809,7 +831,7 @@ function chartBox(
         scene.texts.push({
           text: t.label,
           x: xAt(t.at),
-          y: bottom + 16,
+          y: below(bottom + L.tickLen, fonts.tick),
           ...fonts.tick,
           muted: true,
         });
@@ -829,7 +851,7 @@ function chartBox(
 /**
  * A panel's title row: the title in bold, its unit muted, then a legend of its series, each with
  * a swatch as it draws: a stroke for lines, a square for bars and bands. The legend wraps onto more
- * rows, `L.legendRowH` apart, to stay within `maxW`. Returns the number of rows and the width of the
+ * rows, `legendRowH` apart, to stay within `maxW`. Returns the number of rows and the width of the
  * title and unit alone.
  */
 function titleRow(
@@ -863,7 +885,7 @@ function titleRow(
       row++;
       x = start;
     }
-    const ly = y + row * L.legendRowH;
+    const ly = y + row * legendRowH;
     const line = s.as !== "bar" && s.as !== "band";
     decos?.push({
       ...(s.id && { id: s.id }),
@@ -899,24 +921,25 @@ function thresholdSpot(
   plot: { x0: number; x1: number; y0: number; y1: number },
   taken: Taken[],
 ): { x: number; y: number } {
-  const h = fonts.legend.size / 2 + 1;
-  const off = 9;
+  const h = fonts.legend.size / 2;
+  const off = textGap + h;
   const spots = [
-    { x: plot.x0 + 6, y: ty - off },
-    { x: plot.x0 + 6, y: ty + off },
-    { x: plot.x1 - 6 - w, y: ty - off },
-    { x: plot.x1 - 6 - w, y: ty + off },
+    { x: plot.x0 + textGap, y: ty - off },
+    { x: plot.x0 + textGap, y: ty + off },
+    { x: plot.x1 - textGap - w, y: ty - off },
+    { x: plot.x1 - textGap - w, y: ty + off },
   ].filter((s) => s.y - h >= plot.y0 && s.y + h <= plot.y1);
+  // The label's text box grown by `textGap`, so what it avoids stays that far away.
   const boxOf = (s: { x: number; y: number }) => ({
-    x0: s.x - 2,
-    y0: s.y - h,
-    x1: s.x + w + 2,
-    y1: s.y + h,
+    x0: s.x - textGap,
+    y0: s.y - h - textGap,
+    x1: s.x + w + textGap,
+    y1: s.y + h + textGap,
   });
   const hits = (b: Taken) => (q: Taken) => q.x0 < b.x1 && b.x0 < q.x1 && q.y0 < b.y1 && b.y0 < q.y1;
   // A line near the plot's top or bottom edge leaves no spot inside: keep it on the inner side.
   const spot = spots.find((s) => !taken.some(hits(boxOf(s)))) ??
-    spots[0] ?? { x: plot.x0 + 6, y: ty - plot.y0 < off * 2 ? ty + off : ty - off };
+    spots[0] ?? { x: plot.x0 + textGap, y: ty - plot.y0 < off * 2 ? ty + off : ty - off };
   const box = boxOf(spot);
   for (const q of taken.filter(hits(box))) q.drop?.();
   taken.push(box);
@@ -938,7 +961,7 @@ function stripRows(
   xUnit: string,
   ctx: Context,
 ): Map<Mark, { x: number; w: number; row: number }> {
-  const gap = 6;
+  const gap = 2 * textGap;
   const xAt = (v: number) => g.left + (v - g.lo) * g.unitW;
   const placed: Array<{ m: Mark; a: number; b: number; x: number; w: number; row: number }> = [];
   const out = new Map<Mark, { x: number; w: number; row: number }>();
@@ -1014,11 +1037,12 @@ function eventDecos(
     .map((m) => {
       const ex = xAt(m.from);
       const w = ctx.ts.width(m.look.label, fonts.edge);
-      const lx = ex + 5 + w > x1 && ex - 5 - w > x0 ? ex - 5 - w : ex + 5;
+      const lx = ex + textGap + w > x1 && ex - textGap - w > x0 ? ex - textGap - w : ex + textGap;
       let row = 0;
-      while (rows.some((q) => q.row === row && q.a < lx + w + 6 && lx < q.b + 6)) row++;
+      const gap = 2 * textGap;
+      while (rows.some((q) => q.row === row && q.a < lx + w + gap && lx < q.b + gap)) row++;
       rows.push({ a: lx, b: lx + w, row });
-      const y = top + 10 + row * L.labelGap;
+      const y = below(top, fonts.edge) + row * eventRowH;
       return {
         id: m.id,
         cls: "event",

@@ -131,6 +131,15 @@ export const badgeR = 7;
 /** Room around the figure, and the legend row below it. */
 export const page = { margin: 16, legendRow: 28 };
 
+/**
+ * The clear space between a label's text box, as tall as its font size, and a line, an edge, or
+ * other text beside it.
+ */
+export const textGap = 5;
+
+/** How far past its font size a text line reaches in a figure's bounds, above and below. */
+export const textBleed = 2;
+
 /** The widest figure a chat shows at full size, in units. */
 export const readingWidth = 926;
 
@@ -219,16 +228,10 @@ export const layout = {
     /** A panel's plot height when it is alone, and when panels stack. */
     height: 200,
     panelHeight: 120,
-    /** The row above a panel with its title and unit, and the gap between panels. */
-    titleH: 24,
+    /** The gap between panels. Titles, legend rows, and labels keep `textGap` from what they sit by. */
     panelGap: 16,
-    /** The distance between legend rows, when a panel's legend wraps. */
-    legendRowH: 18,
-    /** The range strip above the panels: its label row, and its bar. */
-    stripH: 30,
+    /** A range's bar in the strip above the panels, and the most rows the strip takes. */
     stripBar: 5,
-    /** Each further strip row, when ranges overlap, and the most rows the strip takes. */
-    stripRowH: 22,
     stripRows: 3,
     /** The x axis row under the last panel, and the tick mark into it. */
     axisH: 26,
@@ -236,10 +239,8 @@ export const layout = {
     /** The least room between y ticks, and between x ticks. */
     yTickGap: 36,
     xTickGap: 90,
-    /** Room between the plot and its tick labels, and its end labels. */
+    /** Room between the plot and its y tick labels. */
     labelPad: 8,
-    /** The least distance between two end labels, and between two event label rows. */
-    labelGap: 15,
     /** The share of each x value's slot that its bars fill, and the widest one bar gets. */
     barFill: 0.72,
     barMax: 24,

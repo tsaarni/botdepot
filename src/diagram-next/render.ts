@@ -18,6 +18,7 @@ import {
   type Paint,
   page,
   tab,
+  textBleed,
 } from "./style.ts";
 import { linkRuns, plain } from "./text.ts";
 import type { Frame, Rect, Scene, Shape, Style, TextLine, Vec, Wire } from "./types.ts";
@@ -359,7 +360,12 @@ export function extent(scene: Scene, area: Rect, width: (l: TextLine) => number)
   };
   const addLine = (l: TextLine) => {
     const w = width(l);
-    add({ x: l.start ? l.x : l.x - w / 2, y: l.y - l.size / 2 - 2, w, h: l.size + 4 });
+    add({
+      x: l.start ? l.x : l.x - w / 2,
+      y: l.y - l.size / 2 - textBleed,
+      w,
+      h: l.size + 2 * textBleed,
+    });
   };
   for (const t of scene.texts) addLine(t);
   for (const d of scene.decos) for (const l of d.lines ?? []) addLine(l);
