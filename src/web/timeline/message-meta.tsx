@@ -9,7 +9,7 @@ import { memo, useEffect, useState } from "react";
 import { formatDuration, messageTimeLabel } from "../../shared/turns.ts";
 import { IconAction } from "../controls/icon-action.tsx";
 import { useConfirm } from "../controls/use-confirm.tsx";
-import { useCopy } from "../controls/use-copy.ts";
+import { canCopy, copyLabel, useCopy } from "../controls/use-copy.ts";
 import { styled } from "../style/styled.ts";
 import { duration, fontSize, lineHeight, space, theme, when } from "../style/theme.stylex.ts";
 
@@ -77,7 +77,8 @@ export const MessageMeta = memo(function MessageMeta({
       )}
       <IconAction
         icon={copied ? "check" : "copy"}
-        label={copied ? "Copied" : "Copy"}
+        label={copyLabel(copied, "Copy")}
+        disabled={!canCopy}
         onClick={() => copy(text)}
       />
       {onQuote && <IconAction icon="quote" label="Quote" onClick={onQuote} />}

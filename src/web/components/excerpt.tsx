@@ -8,7 +8,7 @@ import * as stylex from "@stylexjs/stylex";
 import { memo, useEffect, useMemo, useState } from "react";
 import type { FileViewResponse } from "../../protocol/rest-api.ts";
 import { IconAction } from "../controls/icon-action.tsx";
-import { useCopy } from "../controls/use-copy.ts";
+import { canCopy, copyLabel, useCopy } from "../controls/use-copy.ts";
 import { fetchSessionFile } from "../files/file-fetch.ts";
 import { parseLineRange } from "../files/file-links.ts";
 import { useFileViewer } from "../files/file-viewer-context.tsx";
@@ -122,7 +122,8 @@ export const Excerpt = memo(function Excerpt({
           {view?.kind === "code" && view.raw && (
             <IconAction
               icon={copied ? "check" : "copy"}
-              label={copied ? "Copied" : "Copy excerpt"}
+              label={copyLabel(copied, "Copy excerpt")}
+              disabled={!canCopy}
               onClick={handleCopy}
             />
           )}

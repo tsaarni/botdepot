@@ -34,7 +34,7 @@ import {
 import { AppIcon } from "../controls/app-icon.tsx";
 import { IconAction } from "../controls/icon-action.tsx";
 import { looks } from "../controls/looks.ts";
-import { useCopy } from "../controls/use-copy.ts";
+import { canCopy, copyLabel, useCopy } from "../controls/use-copy.ts";
 import { parseFileLinkHref, targetRange } from "../files/file-links.ts";
 import { useFileViewer } from "../files/file-viewer-context.tsx";
 import { hoveredCodeLink } from "../files/hovered-code-link.ts";
@@ -271,7 +271,8 @@ function SourceCodeBlock({
             {rawCode && (
               <IconAction
                 icon={copied ? "check" : "copy"}
-                label={copied ? "Copied" : "Copy code"}
+                label={copyLabel(copied, "Copy code")}
+                disabled={!canCopy}
                 onClick={handleCopy}
               />
             )}

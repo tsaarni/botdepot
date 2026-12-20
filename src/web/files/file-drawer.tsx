@@ -21,7 +21,7 @@ import { Button } from "../controls/button.tsx";
 import { ErrorBox } from "../controls/error-box.tsx";
 import { looks } from "../controls/looks.ts";
 import { Segmented } from "../controls/segmented.tsx";
-import { useCopy } from "../controls/use-copy.ts";
+import { canCopy, copyLabel, useCopy } from "../controls/use-copy.ts";
 import { formatBytes } from "../format.ts";
 import { browserPreferences, createStoredValue, useStoredValue } from "../state/stored-value.ts";
 import { useWrap } from "../state/wrap-preference.ts";
@@ -319,8 +319,9 @@ export const FileDrawer = memo(function FileDrawer({
             variant="icon"
             size="small"
             onClick={copyPath}
-            title="Copy full path"
-            aria-label="Copy full path"
+            title={copyLabel(copied, "Copy full path")}
+            aria-label={copyLabel(copied, "Copy full path")}
+            disabled={!canCopy}
           >
             <AppIcon name={copied ? "check" : "copy"} size={14} />
           </Button>

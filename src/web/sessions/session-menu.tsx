@@ -20,7 +20,7 @@ import { MenuDivider, MenuItem } from "../controls/menu-item.tsx";
 import { Popover } from "../controls/popover.tsx";
 import { Segmented } from "../controls/segmented.tsx";
 import { useConfirm } from "../controls/use-confirm.tsx";
-import { useCopy } from "../controls/use-copy.ts";
+import { canCopy, copyLabel, useCopy } from "../controls/use-copy.ts";
 import { focus } from "../style/focus.ts";
 import { fontSize, fontWeight, lineHeight, radius, space, theme } from "../style/theme.stylex.ts";
 import { LogoMark } from "./logo-mark.tsx";
@@ -122,12 +122,13 @@ function AboutBody({ onBack }: { onBack: () => void }) {
             {updateCmd && (
               <button
                 type="button"
-                title={copied ? "Copied" : "Copy command"}
+                title={copyLabel(copied, "Copy command")}
+                disabled={!canCopy}
                 onClick={copyUpdateCmd}
-                {...stylex.props(styles.cmdButton, focus.ring)}
+                {...stylex.props(styles.cmdButton, canCopy && styles.cmdButtonActive, focus.ring)}
               >
                 <code {...stylex.props(looks.truncate, styles.cmdCode)}>{updateCmd}</code>
-                <span {...stylex.props(styles.cmdCopy)}>
+                <span {...stylex.props(styles.cmdCopy, !canCopy && styles.cmdCopyOff)}>
                   <AppIcon name={copied ? "check" : "copy"} size={12} />
                 </span>
               </button>
@@ -511,10 +512,15 @@ const styles = stylex.create({
     paddingInline: space.xs,
     borderWidth: 0,
     borderRadius: radius.sm,
+    backgroundColor: theme.surfaceRaised,
+    color: theme.textBody,
+    textAlign: "left",
+  },
+  /** Hover and pointer only when the command can be copied: StyleX puts `:hover` after `:disabled`. */
+  cmdButtonActive: {
     backgroundColor: { default: theme.surfaceRaised, ":hover": theme.surfaceHover },
     color: { default: theme.textBody, ":hover": theme.text },
     cursor: "pointer",
-    textAlign: "left",
   },
   cmdCode: {
     fontFamily: theme.mono,
@@ -524,6 +530,10 @@ const styles = stylex.create({
     display: "inline-flex",
     color: theme.textMuted,
     flexShrink: 0,
+  },
+  /** The copy icon of a command the page cannot copy; the command stays readable. */
+  cmdCopyOff: {
+    opacity: 0.45,
   },
   repoLink: {
     display: "flex",

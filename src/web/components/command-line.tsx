@@ -3,7 +3,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
-import { useCopy } from "../controls/use-copy.ts";
+import { canCopy, copyLabel, useCopy } from "../controls/use-copy.ts";
 import { styled } from "../style/styled.ts";
 import { fontSize, radius, sizes, space, theme } from "../style/theme.stylex.ts";
 
@@ -18,8 +18,9 @@ export function CommandLine({ command }: { command: string }) {
       <Button
         variant="icon"
         size="small"
-        aria-label="Copy command"
-        title="Copy command"
+        aria-label={copyLabel(copied, "Copy command")}
+        title={copyLabel(copied, "Copy command")}
+        disabled={!canCopy}
         onClick={() => copy(command)}
       >
         <AppIcon name={copied ? "check" : "copy"} />

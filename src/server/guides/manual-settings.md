@@ -83,7 +83,7 @@ BotDepot serves a single listener, configured in priority order:
 3. `listen.address` in `config.yaml`
 4. Default: `127.0.0.1:5173`
 
-- **Plain HTTP/WS (`listen.insecure: true`)** is the default for local loopback use. Serving plain HTTP on a non-loopback address logs a warning because tokens travel unencrypted.
+- **Plain HTTP/WS (`listen.insecure: true`)** is the default for local loopback use. Serving plain HTTP on a non-loopback address logs a warning because tokens travel unencrypted. Browsers also give such a page no clipboard access, so its copy buttons are disabled.
 - **HTTPS/WSS (`listen.insecure: false`)** uses either custom `listen.tls.cert` / `listen.tls.key` files or the generated certificate in the config directory.
 
 ## Authentication
