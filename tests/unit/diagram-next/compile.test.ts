@@ -444,13 +444,57 @@ test("charts report data that does not match x, misplaced options, and bad marks
     ["c2", "c3", "c2", "c3"],
   );
   assert.match(limited.svg, />limit 150 MiB</);
-  // A short range's label reaches past it; only labels that would overlap warn.
+  // A threshold label just under bar values moves to a free end of its line, so they all show.
+  const budget = compile({
+    nodes: {
+      b: {
+        x: ["a", "b", "c", "d"],
+        chart: { unit: "KiB", series: { n: [412, 409, 300, 301] }, thresholds: { budget: 400 } },
+      },
+    },
+    grid: ["b"],
+  }).svg;
+  for (const v of ["412", "409", "300", "301"]) assert.match(budget, new RegExp(`>${v}<`));
+  const at = (svg: string, text: string) =>
+    Number(svg.match(new RegExp(`x="([\\d.]+)"[^>]*>${text}<`))?.[1]);
+  assert.ok(at(budget, "budget 400 KiB") > at(budget, "409"));
+  // A short range's label reaches past it; labels and nested ranges that would overlap take
+  // more strip rows, and only what three rows cannot hold warns, with the room it needs.
   const ranges = (marks: object) =>
-    chart({ chart: { series: { a: [1, 2, 3] } }, marks }).map((d) => d.code);
-  assert.deepEqual(ranges({ "a long rollout label": [10, 10.5] }), []);
-  assert.deepEqual(ranges({ "first rollout": [10, 10.2], "second rollout": [10.3, 10.5] }), [
-    "label-fit",
-  ]);
+    compile({
+      nodes: { c: { x: [0, 10, 20], chart: { series: { a: [1, 2, 3] } }, marks } },
+      grid: ["c"],
+    });
+  const stripYs = (marks: object) =>
+    [...ranges(marks).svg.matchAll(/class="strip[^"]*"[^>]*><path d="M[\d.]+ ([\d.]+)/g)].map(
+      (m) => m[1],
+    );
+  assert.deepEqual(ranges({ "a long rollout label": [10, 10.5] }).diagnostics, []);
+  assert.deepEqual(
+    ranges({ "first rollout": [10, 10.2], "second rollout": [10.3, 10.5] }).diagnostics,
+    [],
+  );
+  assert.equal(new Set(stripYs({ steady: [0, 20], fault: [5, 8] })).size, 2);
+  assert.equal(new Set(stripYs({ warm: [0, 10], hot: [10, 20] })).size, 1);
+  const crowded = ranges({
+    "first long label": [10, 10.2],
+    "second long label": [10.2, 10.4],
+    "third long label": [10.4, 10.6],
+    "fourth long label": [10.6, 10.8],
+  }).diagnostics;
+  assert.deepEqual(
+    crowded.map((d) => d.code),
+    ["label-fit"],
+  );
+  assert.match(
+    crowded[0]?.message ?? "",
+    /needs \d+ units, but only \d+ are free in the strip at 10\.6 to 10\.8, beside c\.\S+\. Shorten it to about \d+ characters/,
+  );
+  const nested = ranges({ p: [0, 20], q: [2, 18], r: [4, 16], s: [6, 14] }).diagnostics;
+  assert.match(
+    nested[0]?.message ?? "",
+    /Ranges c\.p, c\.q, c\.r and c\.s overlap at 6, more than the 3 rows/,
+  );
   const xs = (x: unknown[]) =>
     compile({ nodes: { c: { x, chart: { series: { a: x.map(() => 1) } } } }, grid: ["c"] });
   assert.match(xs([0, 10, 10]).diagnostics[0]?.message ?? "", /x value 3, 10, repeats value 2/);

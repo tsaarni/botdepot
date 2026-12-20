@@ -5,10 +5,10 @@
 import type { Context, Json } from "./context.ts";
 import { inflate, intersect, overlaps, segmentHits } from "./geom.ts";
 import { blocksEdges } from "./shapes.ts";
+import { readingWidth } from "./style.ts";
 import { linkRuns } from "./text.ts";
 import type { Rect, Scene, Shape, Vec, Wire } from "./types.ts";
 
-const readingWidth = 926;
 /** An edge leg closer than this to an enclosure side, along it, reads as part of the outline. */
 const hugGap = 12;
 /** How far a leg must run beside a side before it reads as part of it. */

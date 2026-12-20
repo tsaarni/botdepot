@@ -17,7 +17,7 @@ import {
   xTicks,
 } from "../axis.ts";
 import type { Context, Json, Kind } from "../context.ts";
-import { chartLimits, chartPalette, fonts, layout } from "../style.ts";
+import { chartLimits, chartPalette, fonts, layout, readingWidth } from "../style.ts";
 import { slug } from "../text.ts";
 import type { Box, ChartHover, Deco, Scene, Style, TextLine } from "../types.ts";
 import { type ChartColumns, chartColumns } from "./chart-data.ts";
@@ -610,27 +610,9 @@ function chartBox(
   }
   const ranges = marks.filter((m) => m.kind === "range");
   const events = marks.filter((m) => m.kind === "event");
-  // A range's label centers over it and may reach past it, kept over the plot; two labels that
-  // would touch are reported.
-  const stripX = new Map(
-    ranges.map((m) => {
-      const w = ctx.ts.width(m.look.label, fonts.small);
-      const mid = left + ((m.from + m.to) / 2 - lo) * unitW;
-      const x = Math.min(Math.max(mid, left + w / 2), left + plotW - w / 2);
-      return [m, { x, w }];
-    }),
-  );
-  const byX = [...stripX].sort((a, b) => a[1].x - b[1].x);
-  byX.slice(1).forEach(([m, b], k) => {
-    const [prev, a] = byX[k] as (typeof byX)[number];
-    if (a.x + a.w / 2 + 6 > b.x - b.w / 2)
-      ctx.warn(
-        "label-fit",
-        `The labels of ranges ${prev.id} and ${m.id} overlap. Shorten them, or raise "width".`,
-        [prev.id, m.id],
-      );
-  });
-  let y = ranges.length ? L.stripH : 0;
+  const strip = stripRows(ranges, { left, plotW, lo, unitW, width }, axis, xUnit, ctx);
+  const stripRowsUsed = Math.max(0, ...[...strip.values()].map((s) => s.row + 1));
+  let y = ranges.length ? L.stripH + (stripRowsUsed - 1) * L.stripRowH : 0;
   for (const [pi, p] of laid.entries()) {
     if (p.title || p.unit || p.series.length > 1)
       y += L.titleH + ((rows[pi]?.rows ?? 1) - 1) * L.legendRowH;
@@ -662,13 +644,13 @@ function chartBox(
           ...look,
         });
         const text = m.look.label;
+        const place = strip.get(m) ?? { x: 0, row: 0 };
+        const sy = oy + place.row * L.stripRowH;
         late.push({
           id: m.id,
           cls: "strip",
-          d: rect(a + 1, oy + L.stripH - L.stripBar - 7, b - a - 2, L.stripBar),
-          lines: [
-            { text, x: ox + (stripX.get(m)?.x ?? 0), y: oy + 9, ...fonts.small, muted: true },
-          ],
+          d: rect(a + 1, sy + L.stripH - L.stripBar - 7, b - a - 2, L.stripBar),
+          lines: [{ text, x: ox + place.x, y: sy + 9, ...fonts.small, muted: true }],
           ...look,
         });
         // Over everything, shown while a step focuses the range: it fades the rest of the plot.
@@ -731,6 +713,8 @@ function chartBox(
         const bw = Math.min((slotW * L.barFill) / n, L.barMax);
         const groupW = bw * n;
         const room = n > 1 ? bw + 6 : slotW - 8;
+        // What a threshold label must not cover: bars and their value labels.
+        const taken: Taken[] = [];
         barSeries.forEach((s, j) => {
           let d = "";
           const lines: TextLine[] = [];
@@ -747,36 +731,47 @@ function chartBox(
               else ya += L.barGap;
             }
             d += rect(bx + g / 2, ya, Math.max(1, bw - g), yb - ya);
+            taken.push({ x0: bx, y0: ya, x1: bx + bw, y1: yb });
             const text = formatValue(v);
-            if (category && !stack && ctx.ts.width(text, fonts.tick) <= room)
-              lines.push({
+            const tw = ctx.ts.width(text, fonts.tick);
+            if (category && !stack && tw <= room) {
+              const line = {
                 text,
                 x: bx + bw / 2,
                 y: v < 0 ? yb + 9 : ya - 9,
                 ...fonts.tick,
                 muted: true,
+              };
+              lines.push(line);
+              const h = fonts.tick.size / 2;
+              taken.push({
+                x0: line.x - tw / 2,
+                y0: line.y - h,
+                x1: line.x + tw / 2,
+                y1: line.y + h,
+                drop: () => {
+                  const k = lines.indexOf(line);
+                  if (k >= 0) lines.splice(k, 1);
+                },
               });
+            }
           });
           decos.push({ id: s.id, cls: "bars", d, lines, ...lookOf(s.look) });
         });
         for (const t of p.thresholds) {
           const ty = yAt(t.from);
-          // Below the line when above it would reach into the title row.
-          const ly = ty - (oy + p.y0) < 18 ? ty + 9 : ty - 9;
+          const text = `${t.look.label} ${formatValue(t.from)}${p.unit ? ` ${p.unit}` : ""}`;
+          const spot = thresholdSpot(
+            ctx.ts.width(text, fonts.legend),
+            ty,
+            { x0, x1, y0: oy + p.y0, y1: oy + p.y1 },
+            taken,
+          );
           decos.push({
             id: t.id,
             cls: "threshold",
             d: `M${r(x0)} ${r(ty)}H${r(x1)}`,
-            lines: [
-              {
-                text: `${t.look.label} ${formatValue(t.from)}${p.unit ? ` ${p.unit}` : ""}`,
-                x: x0 + 6,
-                y: ly,
-                ...fonts.legend,
-                start: true,
-                halo: true,
-              },
-            ],
+            lines: [{ text, x: spot.x, y: spot.y, ...fonts.legend, start: true, halo: true }],
             ...lookOf(t.look),
           });
         }
@@ -880,6 +875,127 @@ function titleRow(
     x += w + 16;
   }
   return { rows: row + 1, titleW };
+}
+
+/** A box a threshold label must not cover; `drop` removes it, for a value label that may go. */
+interface Taken {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  drop?: () => void;
+}
+
+/**
+ * Where a threshold label of width `w` goes for a line at `ty`: at the plot's left end above the
+ * line, below it, or at the right end above or below, the first that covers nothing in `taken`
+ * and stays in the plot. With none free it takes the first that stays in the plot and drops the
+ * value labels it covers, since the hover shows those too. The label's box joins `taken`, so the
+ * next threshold avoids it. Returns the label's left x and middle y.
+ */
+function thresholdSpot(
+  w: number,
+  ty: number,
+  plot: { x0: number; x1: number; y0: number; y1: number },
+  taken: Taken[],
+): { x: number; y: number } {
+  const h = fonts.legend.size / 2 + 1;
+  const off = 9;
+  const spots = [
+    { x: plot.x0 + 6, y: ty - off },
+    { x: plot.x0 + 6, y: ty + off },
+    { x: plot.x1 - 6 - w, y: ty - off },
+    { x: plot.x1 - 6 - w, y: ty + off },
+  ].filter((s) => s.y - h >= plot.y0 && s.y + h <= plot.y1);
+  const boxOf = (s: { x: number; y: number }) => ({
+    x0: s.x - 2,
+    y0: s.y - h,
+    x1: s.x + w + 2,
+    y1: s.y + h,
+  });
+  const hits = (b: Taken) => (q: Taken) => q.x0 < b.x1 && b.x0 < q.x1 && q.y0 < b.y1 && b.y0 < q.y1;
+  // A line near the plot's top or bottom edge leaves no spot inside: keep it on the inner side.
+  const spot = spots.find((s) => !taken.some(hits(boxOf(s)))) ??
+    spots[0] ?? { x: plot.x0 + 6, y: ty - plot.y0 < off * 2 ? ty + off : ty - off };
+  const box = boxOf(spot);
+  for (const q of taken.filter(hits(box))) q.drop?.();
+  taken.push(box);
+  return spot;
+}
+
+/**
+ * Places each range's bar and label in the strip above the plot: the label centered over the
+ * range, kept over the plot, and may reach past a short range. A range goes in the first row where
+ * its bar overlaps no other bar and its label no other label, so a range nested in another goes
+ * one row down; earlier and longer ranges go first. Past `L.stripRows` rows the range goes in the
+ * last row with a warning that gives the room it needs. Returns each range's label x, relative to
+ * the chart's left edge, and row from 0.
+ */
+function stripRows(
+  ranges: Mark[],
+  g: { left: number; plotW: number; lo: number; unitW: number; width: number },
+  axis: XAxis,
+  xUnit: string,
+  ctx: Context,
+): Map<Mark, { x: number; w: number; row: number }> {
+  const gap = 6;
+  const xAt = (v: number) => g.left + (v - g.lo) * g.unitW;
+  const placed: Array<{ m: Mark; a: number; b: number; x: number; w: number; row: number }> = [];
+  const out = new Map<Mark, { x: number; w: number; row: number }>();
+  // A category range covers whole slots: name its first and last category.
+  const cat = axis.kind === "category";
+  const at = (v: number, end: boolean, unit = end) =>
+    xLabel(axis, cat ? (end ? Math.floor(v) : Math.ceil(v)) : v, unit ? xUnit : "");
+  const sorted = [...ranges].sort((p, q) => p.from - q.from || q.to - p.to);
+  for (const m of sorted) {
+    const w = ctx.ts.width(m.look.label, fonts.small);
+    const [a, b] = [xAt(m.from), xAt(m.to)];
+    const x = Math.min(Math.max((a + b) / 2, g.left + w / 2), g.left + g.plotW - w / 2);
+    // Bars that only touch end to end share a row.
+    const barHit = (q: (typeof placed)[number]) => q.a < b - 0.5 && a < q.b - 0.5;
+    const labelHit = (q: (typeof placed)[number]) =>
+      w > 0 && q.w > 0 && Math.abs(q.x - x) < (q.w + w) / 2 + gap;
+    let row = 0;
+    while (row < L.stripRows && placed.some((q) => q.row === row && (barHit(q) || labelHit(q))))
+      row++;
+    if (row === L.stripRows) {
+      // Among rows whose bars leave room, the one where the label overlaps least.
+      const rows = [...Array(L.stripRows).keys()].filter(
+        (r) => !placed.some((q) => q.row === r && barHit(q)),
+      );
+      if (!rows.length) {
+        const over = placed.filter(barHit).map((q) => q.m.id);
+        ctx.warn(
+          "label-fit",
+          `Ranges ${over.join(", ")} and ${m.id} overlap at ${at(m.from, false, true)}, more than the ${L.stripRows} rows the strip shows. Merge or drop one of them.`,
+          [...over, m.id],
+        );
+        row = L.stripRows - 1;
+      } else {
+        const worst = (r: number) =>
+          placed
+            .filter((q) => q.row === r && labelHit(q))
+            .map((q) => ({ q, over: (q.w + w) / 2 + gap - Math.abs(q.x - x) }))
+            .sort((s, t) => t.over - s.over)[0] as { q: (typeof placed)[number]; over: number };
+        row = rows.reduce((r, s) => (worst(s).over < worst(r).over ? s : r));
+        const { q, over } = worst(row);
+        const free = Math.max(0, Math.round(w - over));
+        const chars = Math.max(1, Math.floor((m.look.label.length * free) / w));
+        // Room between label centers grows with the plot; label widths stay.
+        const d = Math.abs(q.x - x);
+        const wide = d > 1 ? Math.ceil(g.width + g.plotW * (((q.w + w) / 2 + gap) / d - 1)) : 0;
+        const widen = wide && wide <= readingWidth ? `, or set "width": ${wide}` : "";
+        ctx.warn(
+          "label-fit",
+          `${m.id}: the label needs ${Math.round(w)} units, but only ${free} are free in the strip at ${at(m.from, false)} to ${at(m.to, true)}, beside ${q.m.id}. Shorten it to about ${chars} characters${widen}.`,
+          [m.id, q.m.id],
+        );
+      }
+    }
+    placed.push({ m, a, b, x, w, row });
+    out.set(m, { x, w, row });
+  }
+  return out;
 }
 
 /** Event lines across the plot, their labels at its top in rows that do not overlap. */

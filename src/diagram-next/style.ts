@@ -131,6 +131,9 @@ export const badgeR = 7;
 /** Room around the figure, and the legend row below it. */
 export const page = { margin: 16, legendRow: 28 };
 
+/** The widest figure a chat shows at full size, in units. */
+export const readingWidth = 926;
+
 /** An enclosure's title chip: it straddles the top edge, inset from the left corner. */
 export const chip = { h: 20, padX: 8, inset: 14, gap: 4 };
 
@@ -224,6 +227,9 @@ export const layout = {
     /** The range strip above the panels: its label row, and its bar. */
     stripH: 30,
     stripBar: 5,
+    /** Each further strip row, when ranges overlap, and the most rows the strip takes. */
+    stripRowH: 22,
+    stripRows: 3,
     /** The x axis row under the last panel, and the tick mark into it. */
     axisH: 26,
     tickLen: 4,
