@@ -85,7 +85,7 @@ A node `{"group": [rows]}` is a nested grid, placed as one cell. With `title` it
 
 - `a, b -> c` and `a -> b, c` fan in and out; `a -> b -> c` chains (no label). `b <- a` is `a -> b`.
 - Id: `from->to`, then `from->to-2` for a repeat. Members use dots: `orders.user_id -> users.id`.
-- Routing is automatic: straight when clear, else right angles through the gaps between cells. Opposite edges between two nodes curve apart; `a -> a` loops.
+- Routing is automatic: straight when clear, else right angles through the gaps between cells. Edges fanning in from one side meet the target in a V when their straight lines are clear. Opposite edges between two nodes curve apart; `a -> a` loops.
 - Edge options in `set`: `label`, `dashed`, `route` (`"straight"`, `"hv"`, `"vh"`), `bend` (units, curves left of travel), `loop` (side), `exit`, `enter` (sides), `role`, `category`, `stepOnly`.
 
 ## Sequences
