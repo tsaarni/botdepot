@@ -260,12 +260,17 @@ export function xTicks(axis: XAxis, lo: number, hi: number, count: number, unit 
 /** A time as a tick label for ticks `step` seconds apart: the date where the day changes. */
 function timeLabel(axis: XAxis, t: number, step: number): string {
   const d = new Date((t + axis.offset) * 1000);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const clock = `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}${step < 60 ? `:${pad(d.getUTCSeconds())}` : ""}`;
-  if (axis.kind === "clock") return clock;
+  const time = clock(d, step < 60);
+  if (axis.kind === "clock") return time;
   const day = `${months[d.getUTCMonth()]} ${d.getUTCDate()}`;
   const midnight = !d.getUTCHours() && !d.getUTCMinutes() && !d.getUTCSeconds();
-  return step >= 86400 || midnight ? day : clock;
+  return step >= 86400 || midnight ? day : time;
+}
+
+/** The clock time of `d`, read in UTC, as `HH:MM`, and `HH:MM:SS` with `seconds`. */
+function clock(d: Date, seconds: boolean): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}${seconds ? `:${pad(d.getUTCSeconds())}` : ""}`;
 }
 
 /** An x value as the hover shows it: the full time, or the number with its unit. */
@@ -273,11 +278,9 @@ export function xLabel(axis: XAxis, v: number, unit = ""): string {
   if (axis.kind === "category") return axis.names[v] ?? "";
   if (axis.kind === "number") return `${formatValue(v)}${unit ? ` ${unit}` : ""}`;
   const d = new Date((v + axis.offset) * 1000);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const s = d.getUTCSeconds();
-  const clock = `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}${s ? `:${pad(s)}` : ""}`;
-  if (axis.kind === "clock") return clock;
+  const time = clock(d, d.getUTCSeconds() !== 0);
+  if (axis.kind === "clock") return time;
   const day = `${months[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
   const allDays = axis.values.every((x) => (x + axis.offset) % 86400 === 0);
-  return allDays ? day : `${day} ${clock}`;
+  return allDays ? day : `${day} ${time}`;
 }
