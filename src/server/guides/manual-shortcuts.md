@@ -15,7 +15,7 @@ Shortcuts adapt to the browser platform: `⌘` on macOS, `Ctrl` on Linux and Win
 | `⌘J` / `Ctrl+J` | Expand or minimize the [Dock](#ui:dock) |
 | Browser Back / Forward | Navigate between previously visited sessions, the Start screen, and Settings |
 | Mouse back / forward buttons over the file viewer | Move through the places opened in the viewer |
-| `Esc` | Close the Sessions drawer, File viewer, or popovers (in the File viewer, clear a line selection first); with none of those open and focus outside text fields, stop the running turn |
+| `Esc` | Close the Sessions drawer, File viewer, or popovers (in the File viewer, clear a line selection, then leave full width, first); with none of those open and focus outside text fields, stop the running turn |
 | `Q` | Quote the lines or characters selected in the [File viewer](#ui:file-viewer) into the prompt, outside text fields |
 | `↑` / `↓`, `Home` / `End` | Move between items in an open menu, such as `⋯` or **More**; a menu starts on its first item, and `Tab` closes it |
 | Any printable key (except Space) | Focus the [Composer](#ui:composer) directly when not in a text field or overlay (`Space` still scrolls the timeline) |
@@ -57,7 +57,7 @@ Shortcuts adapt to the browser platform: `⌘` on macOS, `Ctrl` on Linux and Win
 
 ## Readline Line Editing (in text fields)
 
-Enabled by default; switch **Line editing** to **Browser** in Settings → Web UI to leave `Ctrl` chords to the browser.
+Enabled by default; switch **Text field keys** to **Browser** in Settings → Web UI to leave `Ctrl` chords to the browser.
 
 | Shortcut | Action |
 |---|---|
@@ -70,6 +70,7 @@ Enabled by default; switch **Line editing** to **Browser** in Settings → Web U
 | `Alt+D` | Kill word forward (Linux/Windows) |
 | `Ctrl+Y` | Yank (paste) last killed text |
 | `Ctrl+T` | Transpose characters |
+| `Ctrl+P` / `Ctrl+N` | Previous / next prompt from history, at the first / last line of the composer (like `↑` / `↓`) |
 
 ## Requests & Settings
 

@@ -10,6 +10,7 @@ Everything else in the manual works the same with every agent.
 | | Claude Code | Kiro | Copilot | Antigravity | Pi |
 |---|---|---|---|---|---|
 | Rewind and fork | yes | yes | no | yes | yes |
+| Steer a running turn | yes | yes | no: `⌘Enter` queues | yes | yes |
 | Account limits in the context gauge | yes | yes | no | no | no |
 | Permission rules for MCP tools | yes | yes | no: every prompt shows | yes | never asks |
 
