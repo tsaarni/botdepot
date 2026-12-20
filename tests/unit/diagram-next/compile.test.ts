@@ -208,6 +208,22 @@ test("set gives every kind's wires the same options, and checks their keys", () 
   assert.ok(result.diagnostics.some((d) => d.code === "option" && d.ids.includes("root->leaf")));
 });
 
+test("a timeline flow draws its arrow as written", () => {
+  const result = compile({
+    nodes: {
+      t: {
+        timeline: ["w1", "w2"],
+        do: ["w1 0-2: a", "w2 0-2: b", "w1@1 -- w2@1", "w1@2 <-> w2@2"],
+      },
+    },
+    grid: ["t"],
+  });
+  const [line, both] = result.scene?.wires ?? [];
+  assert.equal(line?.head, undefined);
+  assert.equal(both?.head, "filled");
+  assert.equal(both?.tail, "filled");
+});
+
 test("a text mark must occur exactly once", () => {
   const marks = (m: unknown) => codes({ nodes: { t: { marks: { k: m }, text: "ab ab\ncd\nef" } } });
   assert.ok(marks("ab").includes("mark"));

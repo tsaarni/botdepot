@@ -274,12 +274,13 @@ export const timelineKind: Kind = {
           const fid = ctx.register(`${ea.id}->${eb.id}`, "flow");
           flowIds.push(fid);
           const set = ctx.wireOptions(fid);
-          const { head = "filled", dashed, label } = f.arrow;
+          const { head, tail, dashed, label } = f.arrow;
           const spec: WireSpec = {
             id: fid,
             points: [p, q],
             ends: [ea.id, eb.id],
-            head,
+            ...(head && { head }),
+            ...(tail && { tail }),
             dashed: dashed || set.dashed,
             label: set.label ?? label,
             ...set.style,

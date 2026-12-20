@@ -39,4 +39,10 @@ test("data references are what chart series read, from themselves, their panel, 
   });
   assert.deepEqual(dataRefs(source), ["artifact:c", "b.csv", "artifact:a"]);
   assert.deepEqual(dataRefs("{"), []);
+  assert.deepEqual(
+    dataRefs(
+      '```json\n// run\n{"nodes": {"c": {"chart": {"series": {"v": "v"}}, "data": "a.csv",},},}\n```',
+    ),
+    ["a.csv"],
+  );
 });

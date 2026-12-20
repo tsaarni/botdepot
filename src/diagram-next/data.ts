@@ -2,6 +2,7 @@
  * Chart data from text: CSV, TSV, a JSON array of records, or JSON Lines, read into named
  * columns. Also finds the data a diagram source refers to, so a host can read it before compiling.
  */
+import { parseSource } from "./source-json.ts";
 import { chartLimits } from "./style.ts";
 
 /** A cell as read: a number, text (times and names), or null for an empty or missing value. */
@@ -108,12 +109,8 @@ function splitDelimited(text: string, sep: string): string[][] {
  * source does not parse.
  */
 export function dataRefs(source: string): string[] {
-  let doc: unknown;
-  try {
-    doc = JSON.parse(source);
-  } catch {
-    return [];
-  }
+  const doc = parseSource(source);
+  if (typeof doc === "string") return [];
   const nodes = (doc as { nodes?: unknown })?.nodes;
   const all = Object.values(nodes && typeof nodes === "object" ? nodes : {}).flatMap(chartDataRefs);
   return [...new Set(all)];
