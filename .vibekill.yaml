@@ -1,28 +1,30 @@
 # Which folders may import which, from AGENTS.md ("Code layout"). Keep the two in step.
 # A folder may import only what its line lists, and [] is nothing.
 # ... means "and what the line of the folder around it lists".
-imports:
-  src:
-    cli: [shared, protocol]
-    server: [shared, protocol, diagram-next, figure, document]
-    web: [shared, protocol, diagram-next, figure, document]
-    shared: [protocol]
-    diagram-next: [figure]
-    protocol: []
-    figure: []
-    document: []
+settings:
+  dependency-rule:
+    imports:
+      src:
+        cli: [shared, protocol]
+        server: [shared, protocol, diagram-next, figure, document]
+        web: [shared, protocol, diagram-next, figure, document]
+        shared: [protocol]
+        diagram-next: [figure]
+        protocol: []
+        figure: []
+        document: []
 
-  src/web:
-    app: [..., features, ui, data, base]
-    # Each feature is on its own, so features never import each other.
-    features/*: [..., ui, data, base]
-    ui: [..., data, base]
-    data: [..., base]
-    base: [...]
+      src/web:
+        app: [..., features, ui, data, base]
+        # Each feature is on its own, so features never import each other.
+        features/*: [..., ui, data, base]
+        ui: [..., data, base]
+        data: [..., base]
+        base: [...]
 
-  src/web/ui:
-    # Markdown rendering shows the other views, so they cannot use it back.
-    prose: [..., components, diagram]
-    completion: [..., components]
-    components: [...]
-    diagram: [...]
+      src/web/ui:
+        # Markdown rendering shows the other views, so they cannot use it back.
+        prose: [..., components, diagram]
+        completion: [..., components]
+        components: [...]
+        diagram: [...]
