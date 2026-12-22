@@ -100,7 +100,8 @@ function measureText(text: string, spec: FontSpec): Width {
 
 /**
  * Text as glyphs starting at `x` with its central baseline at `y`, shaped as `fontMeasure`
- * measures it so it is exactly as wide. A character no font file has is drawn as an empty box.
+ * measures it so it is exactly as wide. A character no font file has is drawn from `standIns`,
+ * else as a filled box.
  */
 export function textGlyphs(text: string, spec: FontSpec, x: number, y: number): PlacedGlyph[] {
   const primary = faceFor(familyFaces(spec.family), " ");
@@ -114,8 +115,9 @@ export function textGlyphs(text: string, spec: FontSpec, x: number, y: number): 
   for (const run of runsOf(text, spec)) {
     if (!run.face) {
       const d = `M${outlineNumber(size * 0.1)} ${outlineNumber(-size * 0.7)}h${outlineNumber(size * 0.8)}v${outlineNumber(size * 0.8)}h${outlineNumber(-size * 0.8)}Z`;
-      for (const _ of run.text) {
-        placed.push({ key: `box|${size}`, d, x: pen, y: baseline });
+      for (const char of run.text) {
+        const parts = standInGlyphs(char, spec, pen, baseline);
+        placed.push(...(parts ?? [{ key: `box|${size}`, d, x: pen, y: baseline }]));
         pen += uncoveredAdvance * size;
       }
       continue;
@@ -138,6 +140,62 @@ export function textGlyphs(text: string, spec: FontSpec, x: number, y: number): 
     });
   }
   return placed;
+}
+
+/** A glyph of a stand-in: a character the fonts have, turned clockwise, and moved right and up in em. */
+interface Part {
+  char: string;
+  turn?: boolean;
+  shift?: number;
+  raise?: number;
+}
+
+/**
+ * Characters common in labels that the web fonts leave out, drawn from glyphs they have, on top of
+ * each other. A browser draws them with a system font.
+ */
+const standIns: Record<string, Part[]> = {
+  "→": [{ char: "↑", turn: true }],
+  "←": [{ char: "↓", turn: true }],
+  "↔": [
+    { char: "↑", turn: true, shift: 0.13 },
+    { char: "↓", turn: true, shift: -0.13 },
+  ],
+  "≥": [
+    { char: ">", raise: 0.06 },
+    { char: "−", raise: -0.34 },
+  ],
+  "≤": [
+    { char: "<", raise: 0.06 },
+    { char: "−", raise: -0.34 },
+  ],
+  "≠": [{ char: "=" }, { char: "/" }],
+};
+
+/** The glyphs that stand in for `char`, centered in its estimated width; undefined without any. */
+function standInGlyphs(
+  char: string,
+  spec: FontSpec,
+  x: number,
+  baseline: number,
+): PlacedGlyph[] | undefined {
+  const { size, weight } = spec;
+  return standIns[char]?.flatMap(({ char: part, turn, shift = 0, raise = 0 }) => {
+    const face = faceFor(familyFaces(spec.family), part);
+    if (!face) return [];
+    const font = instance(face, weight, size);
+    const glyph = font.glyphForCodePoint(part.codePointAt(0) ?? 0);
+    const { minX, maxX, minY, maxY } = glyph.path.bbox;
+    const [cx, cy] = [(minX + maxX) / 2, (minY + maxY) / 2];
+    const centered = glyph.path.translate(-cx, -cy);
+    const scale = size / font.unitsPerEm;
+    return {
+      key: `${face.file}|${weight}|${size}|${glyph.id}|${turn ? "turned" : "centered"}`,
+      d: pathData((turn ? centered.rotate(-Math.PI / 2) : centered).scale(scale, -scale)),
+      x: x + (uncoveredAdvance / 2 + shift) * size,
+      y: baseline - cy * scale - raise * size,
+    };
+  });
 }
 
 const commandLetters = {
