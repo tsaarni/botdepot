@@ -40,7 +40,7 @@ Each directory targets one runtime. Keep imports, type-only ones included, withi
   3. `ui/`: views that several features show: `completion/`, `prose/` (Markdown rendering), `components/`, `diagram/`. `prose/` uses `components/` and `diagram/`, never the reverse.
   4. `data/`: what the views show, without drawing it: `state/` (stores and saved preferences), `files/` (file links, fetching, and history), and modules for attachments, prompt references, agents, and shell commands.
   5. `base/`: building blocks that know nothing about sessions: `controls/` (UI kit and its hooks), `editing/` (text field editing), `style/` (theme), and modules for keys, formatting, and scrolling.
-- `.vibekill.yaml` holds these import rules, and the order of the `src/web/` folders, for `vibekill`. When a folder or an allowed import changes, update both.
+- `.vibekill.yaml` lists which folders may import which, for `vibekill`. When you add a folder or allow a new import, update it and this section.
 
 ## Web UI
 
