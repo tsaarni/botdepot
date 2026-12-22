@@ -42,8 +42,6 @@ export interface CompileOptions {
   /** Paint for a viewer in dark mode, in the same SVG; a PNG renderer ignores it. */
   darkPaint?: Paint;
   glyphs?: { place: TextGlyphs; width: (line: TextLine) => number };
-  /** Try grid swaps that remove crossings, for the crossing warning. On by default; off, crossings go unreported. */
-  suggest?: boolean;
 }
 
 export interface CompileResult {
@@ -84,21 +82,7 @@ export function compileNext(
       walkthrough: { steps: [], build: false },
     };
   const { scene, ctx, area } = layout(parsed, lookups);
-  checkScene(
-    scene,
-    ctx,
-    area,
-    parsed,
-    options.suggest === false
-      ? undefined
-      : (doc) => {
-          // A swap that breaks the document (such as a span) is no fix.
-          const tried = layout(doc, lookups);
-          return tried.ctx.diagnostics.some((d) => d.severity === "error")
-            ? undefined
-            : tried.scene;
-        },
-  );
+  checkScene(scene, ctx, area, parsed);
   const { svg, width, height } = renderScene(scene, area, {
     icons: lookups.icons.body,
     categories: ctx.categories,
@@ -133,7 +117,7 @@ export function compileNext(
   };
 }
 
-/** Lay out and route a parsed document. Pure, so checks can rerun it on a changed document. */
+/** Lay out and route a parsed document. */
 export function layout(
   doc: Json,
   lookups: Lookups,

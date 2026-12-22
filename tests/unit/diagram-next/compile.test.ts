@@ -79,20 +79,72 @@ test("hints name the nearest id, kind, and option", () => {
   assert.equal(result.ok, false);
 });
 
-test("a crossing is routed away, or reported with the grid swap that removes it", () => {
-  const docs = [
-    {
-      nodes: { a: "A", b: "B", c: "C", d: "D" },
-      grid: ["a b", "c d"],
-      edges: ["a -> d", "b -> c"],
+test("an edge that goes around a node is reported with the node, until the grid is rearranged", () => {
+  const doc = (grid: string[]) => ({
+    nodes: { a: "A", b: "B", c: "C" },
+    grid,
+    edges: ["a -> b", "b -> c", "a -> c"],
+  });
+  const [detour, ...rest] = compile(doc(["a b c"])).diagnostics;
+  assert.equal(detour?.code, "detour");
+  assert.match(detour?.message ?? "", /^a->c goes around b\. /);
+  assert.deepEqual(detour?.ids, ["a->c", "b"]);
+  assert.deepEqual(rest, []);
+  assert.deepEqual(codes(doc(["a b", ". c"])), []);
+});
+
+test("an edge that goes around another edge is reported with that edge", () => {
+  const { diagnostics } = compile({
+    nodes: { a: "A", b: "B", up: "Up", down: "Down" },
+    grid: [". up .", "a . b", ". down ."],
+    edges: ["up -> down", "a -> b"],
+  });
+  const detour = diagnostics.find((d) => d.code === "detour");
+  assert.match(detour?.message ?? "", /goes around (up->down|a->b)\. /);
+});
+
+test("a detour between enclosures asks to reorder the cells inside them", () => {
+  const doc = (server: string[]) => ({
+    nodes: {
+      server: { group: server, title: "Server" },
+      browser: { group: ["page"], title: "Browser" },
+      api: "API",
+      db: "DB",
+      page: "Page",
     },
-    { nodes: { a: "A", b: "B", c: "C", d: "D" }, grid: ["a b c d"], edges: ["a -> c", "b -> d"] },
-  ];
-  for (const doc of docs) {
-    for (const d of compile(doc).diagnostics.filter((x) => x.code === "crossing"))
-      assert.match(d.message, /Swap "\w+" and "\w+" in grid row \d/);
-  }
-  assert.deepEqual(codes(docs[0]), []);
+    grid: ["server", "browser"],
+    edges: ["api -> page"],
+  });
+  const detour = compile(doc(["api", "db"])).diagnostics.find((d) => d.code === "detour");
+  assert.match(detour?.message ?? "", /^api->page goes around db\. Reorder the cells inside/);
+  assert.ok(!codes(doc(["db", "api"])).includes("detour"));
+});
+
+test("a record between its own fields is no detour", () => {
+  const doc = {
+    nodes: {
+      users: { record: ["id | uuid", "name | text"] },
+      orders: { record: ["id | uuid", "user_id | uuid"] },
+    },
+    grid: ["users orders"],
+    edges: ["orders.user_id -> users.id"],
+  };
+  assert.ok(!codes(doc).includes("detour"));
+});
+
+test("a crossing is routed around with a detour warning, or reported with both edges", () => {
+  const nodes = { a: "A", b: "B", c: "C", d: "D" };
+  const edges = ["a -> d", "b -> c"];
+  assert.deepEqual(codes({ nodes, grid: ["a b", "c d"], edges }), ["detour"]);
+  assert.deepEqual(codes({ nodes, grid: ["a b", "d c"], edges }), []);
+  const forced = compile({
+    nodes,
+    grid: ["a b", "c d"],
+    edges,
+    set: { "a->d b->c": { route: "straight" } },
+  });
+  const crossing = forced.diagnostics.find((d) => d.code === "crossing");
+  assert.match(crossing?.message ?? "", /^a->d crosses b->c\. /);
 });
 
 test("edges on one side of a node attach apart, so none detours or runs into another's bend", () => {
@@ -195,10 +247,9 @@ test("the picture is wide enough for its labels and legend", () => {
   assert.ok(result.width >= lookups.measure(label, { family: "", size: 11, weight: 400 }));
 });
 
-test("checks run without suggestions, and repeat edges keep their ends", () => {
+test("set naming no element is reported, and repeat edges keep their ends", () => {
   const doc = { nodes: { a: "A" }, set: { b: { role: "accent" } } };
-  const quiet = compileNext(JSON.stringify(doc), lookups, { suggest: false });
-  assert.ok(quiet.diagnostics.some((d) => d.code === "unknown-id"));
+  assert.ok(codes(doc).includes("unknown-id"));
   const twice = { nodes: { a: "A", b: "B" }, edges: ["a -> b", "a -> b"] };
   assert.ok(!codes(twice).includes("edge-through-shape"));
 });

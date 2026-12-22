@@ -38,8 +38,8 @@ Ids are the keys you write: lowercase letters, digits, `_`, `-`. Steps focus the
 
 ## Workflow
 
-1. Submit the JSON with an `id`, which is also the title: `checkout-flow` shows as "Checkout flow". Unique in the session; the user names figures and elements by these ids.
-2. Each diagnostic states its fix: an unknown id with the nearest match, a crossing a swap in a grid row removes, a figure wider than 926 units. Apply every one and resubmit with the same `id`; a broken revision never replaces a working one.
+1. Submit the JSON under an `id`, which is not a key in the JSON. It is also the title: `checkout-flow` shows as "Checkout flow". Unique in the session; the user names figures and elements by these ids.
+2. Each diagnostic states its fix: an unknown id with the nearest match, an edge that takes a detour or crosses another, a figure wider than 926 units. Apply every one and resubmit with the same `id`; a broken revision never replaces a working one.
 3. Put `<Diagram id="checkout-flow" caption="One sentence on what it shows." />` on its own line.
 
 Resubmitting an `id` updates the figure in every reply, so do not place its reference again. A new figure needs a new `id`.
@@ -85,6 +85,7 @@ A node `{"group": [rows]}` is a nested grid, placed as one cell. With `title` it
 
 - `a, b -> c` and `a -> b, c` fan in and out; `a -> b -> c` chains (no label). `b <- a` is `a -> b`.
 - Id: `from->to`, then `from->to-2` for a repeat. Members use dots: `orders.user_id -> users.id`.
+- Put connected nodes in neighboring cells, with the main flow in one direction. An edge that has to go around a node or another edge, or cross one, is reported: rearrange the grid. Between enclosures, order the cells inside each so that connected nodes face each other.
 - Routing is automatic: straight when clear, else right angles through the gaps between cells. Edges on the same side of a node attach beside each other. Edges fanning in from one side meet the target in a V when their straight lines are clear. Opposite edges between two nodes curve apart; `a -> a` loops.
 - Edge options in `set`: `label`, `dashed`, `route` (`"straight"`, `"hv"`, `"vh"`), `bend` (units, curves left of travel), `loop` (side), `exit`, `enter` (sides), `role`, `category`, `stepOnly`.
 

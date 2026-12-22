@@ -1,9 +1,10 @@
 /**
- * Checks over a routed scene, each reported with the change that fixes it. For crossings the
- * compiler tries swapping neighbors in each grid row and names the swap that removes the most.
+ * Checks over a routed scene, each reported with the change that fixes it. Edges that go around a
+ * node or cross are reported for the author to rearrange, since only they know the reading order.
  */
 import type { Context, Json } from "./context.ts";
-import { inflate, intersect, overlaps, segmentHits } from "./geom.ts";
+import { center, inflate, intersect, overlaps, segmentHits } from "./geom.ts";
+import { clearance } from "./route.ts";
 import { blocksEdges } from "./shapes.ts";
 import { readingWidth } from "./style.ts";
 import { linkRuns } from "./text.ts";
@@ -17,21 +18,15 @@ const hugLength = 24;
 /** Is `s` the edge end `end`, the record it belongs to, or a sibling member of that record? */
 const isEnd = (s: Shape, end: string | undefined) =>
   s.id === end || s.parent === end?.split(".")[0] || !!end?.startsWith(`${s.id}.`);
-const maxTries = 40;
+/** How many edges a detour or crossing warning names. */
+const maxNamed = 3;
 
 /**
- * Adds layout warnings to `ctx`, and an error for a figure empty outside its steps: a figure too wide to read, edges through shapes or along an
- * enclosure's outline, crowded or overlapping labels, links that are not drawn as links, unknown `set` ids, and crossings that a grid swap removes. `relayout`
- * lays out a changed document for trying swaps; it returns undefined when the swap breaks it.
- * Without `relayout`, no swaps are tried and crossings are not reported.
+ * Adds layout warnings to `ctx`, and an error for a figure empty outside its steps: a figure too
+ * wide to read, edges through shapes, around nodes, across each other, or along an enclosure's
+ * outline, crowded or overlapping labels, links that are not drawn as links, and unknown `set` ids.
  */
-export function checkScene(
-  scene: Scene,
-  ctx: Context,
-  area: Rect,
-  doc: Json,
-  relayout: ((doc: Json) => Scene | undefined) | undefined,
-) {
+export function checkScene(scene: Scene, ctx: Context, area: Rect, doc: Json) {
   if (area.w > readingWidth)
     ctx.warn(
       "too-wide",
@@ -113,19 +108,79 @@ export function checkScene(
           id,
         ]);
 
-  if (!relayout) return;
-  const crossings = countCrossings(scene.wires);
-  // Only a crossing that a grid swap removes is reported: the router already avoids the rest
-  // where a detour is short, and an unfixable warning only costs a round.
-  const swap = crossings.count > 0 ? bestSwap(doc, crossings.count, relayout) : undefined;
-  if (swap) {
-    const fix = ` Swap "${swap.a}" and "${swap.b}" in ${swap.where} to remove ${swap.gain}.`;
+  const around = detours(scene);
+  if (around.length) {
+    const named = around.slice(0, maxNamed);
+    const more = around.length > maxNamed ? `, and ${around.length - maxNamed} more` : "";
+    const within =
+      "In the grid, put the ends of each edge in neighboring cells, or move what is between them.";
+    // Moving whole enclosures side by side only trades the detour for a figure too wide to read.
+    const across =
+      "Reorder the cells inside each enclosure, not the enclosures, so that connected nodes face each other.";
+    const kinds = new Set(around.map((d) => d.acrossEnclosures));
+    const fix = [kinds.has(false) && within, kinds.has(true) && across].filter(Boolean).join(" ");
     ctx.warn(
-      "crossing",
-      `${crossings.count} edge crossing${crossings.count > 1 ? "s" : ""}: ${crossings.pairs.slice(0, 3).join(", ")}.${fix}`,
-      crossings.ids,
+      "detour",
+      `${named.map((d) => `${d.edge} goes around ${d.around.join(" and ")}`).join(", ")}${more}. ${fix}`,
+      around.flatMap((d) => [d.edge, ...d.around]),
     );
   }
+  const crossings = crossingsOf(scene.wires);
+  if (crossings.length) {
+    const named = crossings.slice(0, maxNamed).map(([a, b]) => `${a} crosses ${b}`);
+    const more = crossings.length > maxNamed ? `, and ${crossings.length - maxNamed} more` : "";
+    ctx.warn(
+      "crossing",
+      `${named.join(", ")}${more}. Move their ends in the grid so the edges part.`,
+      [...new Set(crossings.flat())],
+    );
+  }
+}
+
+interface Detour {
+  edge: string;
+  around: string[];
+  /** Whether an enclosure holds only one of its ends. */
+  acrossEnclosures: boolean;
+}
+
+/**
+ * The edges that bend at least twice to get around something on the direct line between their ends,
+ * each with the ids of what is there: nodes, or else the edges it would cross, when it leaves the
+ * area its ends span to avoid them. An end's own record does not count.
+ */
+function detours(scene: Scene): Detour[] {
+  const rects = new Map(scene.shapes.map((s) => [s.id, s.rect]));
+  return scene.wires.flatMap((w) => {
+    const [from, to] = w.ends ?? [];
+    const [a, b] = [rects.get(from ?? ""), rects.get(to ?? "")];
+    if (!a || !b || a === b || w.curve || w.points.length < 4) return [];
+    const holds = (id: string, end = "") =>
+      !!scene.groups[id]?.some((m) => m === end || m === end.split(".")[0]);
+    const acrossEnclosures = scene.frames.some((f) => holds(f.id, from) !== holds(f.id, to));
+    const [p, q] = [center(a), center(b)];
+    const nodes = scene.shapes
+      .filter((s) => blocksEdges(s) && !s.parent && !isEnd(s, from) && !isEnd(s, to))
+      .filter((s) => segmentHits(p, q, inflate(s.rect, clearance)));
+    if (nodes.length) return [{ edge: w.id, around: nodes.map((s) => s.id), acrossEnclosures }];
+    if (!leavesSpan(w, a, b)) return [];
+    const crossed = scene.wires.filter(
+      (o) =>
+        o.ends &&
+        !o.ends.some((end) => end === from || end === to) &&
+        legs(o).some(([r, s]) => strictCross(p, q, r, s)),
+    );
+    return crossed.length
+      ? [{ edge: w.id, around: crossed.map((o) => o.id), acrossEnclosures }]
+      : [];
+  });
+}
+
+/** Whether a wire runs outside the smallest rectangle around both its ends. */
+function leavesSpan(w: Wire, a: Rect, b: Rect): boolean {
+  const [x0, y0] = [Math.min(a.x, b.x), Math.min(a.y, b.y)];
+  const [x1, y1] = [Math.max(a.x + a.w, b.x + b.w), Math.max(a.y + a.h, b.y + b.h)];
+  return w.points.some((p) => p.x < x0 - 1 || p.x > x1 + 1 || p.y < y0 - 1 || p.y > y1 + 1);
 }
 
 const inset = (r: Rect): Rect => inflate(r, -2);
@@ -174,67 +229,18 @@ function curvePoints([p, c, q]: [Vec, Vec, Vec], n: number): Vec[] {
   });
 }
 
-function countCrossings(wires: Wire[]) {
-  let count = 0;
-  const pairs: string[] = [];
-  const ids = new Set<string>();
-  for (let i = 0; i < wires.length; i++)
-    for (let j = i + 1; j < wires.length; j++) {
-      const a = wires[i] as Wire;
-      const b = wires[j] as Wire;
-      const shared = a.ends?.some((end) => b.ends?.includes(end));
-      if (shared) continue;
-      if (legs(a).some(([p, q]) => legs(b).some(([r, s]) => strictCross(p, q, r, s)))) {
-        count++;
-        pairs.push(`${a.id} × ${b.id}`);
-        ids.add(a.id).add(b.id);
-      }
-    }
-  return { count, pairs, ids: [...ids] };
+/** The pairs of edges that cross and share no end. */
+function crossingsOf(wires: Wire[]): Array<[string, string]> {
+  return wires.flatMap((a, i) =>
+    wires.slice(i + 1).flatMap((b): Array<[string, string]> => {
+      if (a.ends?.some((end) => b.ends?.includes(end))) return [];
+      const cross = legs(a).some(([p, q]) => legs(b).some(([r, s]) => strictCross(p, q, r, s)));
+      return cross ? [[a.id, b.id]] : [];
+    }),
+  );
 }
 
 function strictCross(p: Vec, q: Vec, r: Vec, s: Vec): boolean {
   const t = intersect(p, q, r, s);
   return t !== undefined && t > 0.01 && t < 0.99;
-}
-
-/** Try each swap of neighbors in each grid row; return the one that removes the most crossings. */
-function bestSwap(doc: Json, now: number, relayout: (doc: Json) => Scene | undefined) {
-  const grids: Array<{ where: string; rows: string[]; put: (rows: string[]) => Json }> = [];
-  if (Array.isArray(doc.grid))
-    grids.push({
-      where: "grid",
-      rows: doc.grid as string[],
-      put: (rows) => ({ ...doc, grid: rows }),
-    });
-  const nodes = (doc.nodes ?? {}) as Json;
-  for (const [id, node] of Object.entries(nodes)) {
-    const g = (node as Json)?.group;
-    if (Array.isArray(g))
-      grids.push({
-        where: `group ${id}`,
-        rows: g as string[],
-        put: (rows) => ({ ...doc, nodes: { ...nodes, [id]: { ...(node as Json), group: rows } } }),
-      });
-  }
-  let best: { a: string; b: string; where: string; gain: number } | undefined;
-  let tries = 0;
-  for (const g of grids)
-    g.rows.forEach((row, r) => {
-      const cells = row.trim().split(/\s+/);
-      for (let i = 0; i + 1 < cells.length && tries < maxTries; i++) {
-        const [a, b] = [cells[i] as string, cells[i + 1] as string];
-        if (a === b) continue;
-        tries++;
-        const swapped = [...cells];
-        [swapped[i], swapped[i + 1]] = [b, a];
-        const rows = g.rows.map((x, k) => (k === r ? swapped.join(" ") : x));
-        const scene = relayout(g.put(rows));
-        if (!scene) continue;
-        const after = countCrossings(scene.wires).count;
-        if (now - after > (best?.gain ?? 0))
-          best = { a, b, where: `${g.where} row ${r + 1}`, gain: now - after };
-      }
-    });
-  return best;
 }
