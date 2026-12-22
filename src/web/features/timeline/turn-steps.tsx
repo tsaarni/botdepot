@@ -22,12 +22,9 @@ import {
   toolDisplayTitle,
   toolSubject,
 } from "../../../shared/turns.ts";
-import { ToolCard } from "../../components/tool-card.tsx";
-import { Disclosure } from "../../controls/disclosure.tsx";
-import { looks } from "../../controls/looks.ts";
-import { CompactMarkdown } from "../../prose/markdown-renderer.tsx";
-import { useStepsMode } from "../../state/step-folding.ts";
-import { focus } from "../../style/focus.ts";
+import { Disclosure } from "../../base/controls/disclosure.tsx";
+import { looks } from "../../base/controls/looks.ts";
+import { focus } from "../../base/style/focus.ts";
 import {
   duration,
   fontSize,
@@ -37,7 +34,10 @@ import {
   sizes,
   space,
   theme,
-} from "../../style/theme.stylex.ts";
+} from "../../base/style/theme.stylex.ts";
+import { useStepsMode } from "../../data/state/step-folding.ts";
+import { ToolCard } from "../../ui/components/tool-card.tsx";
+import { CompactMarkdown } from "../../ui/prose/markdown-renderer.tsx";
 import { MessageStep } from "./message-step.tsx";
 import { Notice } from "./notice.tsx";
 

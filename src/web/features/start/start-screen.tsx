@@ -3,30 +3,14 @@
 import * as stylex from "@stylexjs/stylex";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { formatShortRelative } from "../../../shared/turns.ts";
-import { AgentLogo } from "../../components/agent-logo.tsx";
-import { AgentPicker } from "../../components/agent-picker.tsx";
-import { PresenceDot } from "../../components/presence-dot.tsx";
-import { SessionActions } from "../../components/session-actions.tsx";
-import { formatStatus } from "../../components/status-label.ts";
-import { AppIcon } from "../../controls/app-icon.tsx";
-import { Button } from "../../controls/button.tsx";
-import { looks } from "../../controls/looks.ts";
-import { Tabs } from "../../controls/tabs.tsx";
-import { useConfirm } from "../../controls/use-confirm.tsx";
-import { focusStep, hasOpenOverlay } from "../../keys.ts";
-import { isSessionUnread, useSeenAt } from "../../state/seen-sessions.ts";
-import {
-  continueSession,
-  copySession,
-  deleteSessions,
-  launchSession,
-  terminateSession,
-  useServerState,
-  useSessionList,
-} from "../../state/session-store.ts";
-import { useStoredValue } from "../../state/stored-value.ts";
-import { focus } from "../../style/focus.ts";
-import { styled } from "../../style/styled.ts";
+import { AppIcon } from "../../base/controls/app-icon.tsx";
+import { Button } from "../../base/controls/button.tsx";
+import { looks } from "../../base/controls/looks.ts";
+import { Tabs } from "../../base/controls/tabs.tsx";
+import { useConfirm } from "../../base/controls/use-confirm.tsx";
+import { focusStep, hasOpenOverlay } from "../../base/keys.ts";
+import { focus } from "../../base/style/focus.ts";
+import { styled } from "../../base/style/styled.ts";
 import {
   fontSize,
   fontWeight,
@@ -36,7 +20,23 @@ import {
   sizes,
   space,
   theme,
-} from "../../style/theme.stylex.ts";
+} from "../../base/style/theme.stylex.ts";
+import { isSessionUnread, useSeenAt } from "../../data/state/seen-sessions.ts";
+import {
+  continueSession,
+  copySession,
+  deleteSessions,
+  launchSession,
+  terminateSession,
+  useServerState,
+  useSessionList,
+} from "../../data/state/session-store.ts";
+import { useStoredValue } from "../../data/state/stored-value.ts";
+import { AgentLogo } from "../../ui/components/agent-logo.tsx";
+import { AgentPicker } from "../../ui/components/agent-picker.tsx";
+import { PresenceDot } from "../../ui/components/presence-dot.tsx";
+import { SessionActions } from "../../ui/components/session-actions.tsx";
+import { formatStatus } from "../../ui/components/status-label.ts";
 import { AttachPanel } from "./attach-panel.tsx";
 import { LaunchForm } from "./launch-form.tsx";
 import { Logo } from "./logo.tsx";

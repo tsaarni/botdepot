@@ -6,12 +6,12 @@
 import * as stylex from "@stylexjs/stylex";
 import { memo, useEffect, useRef, useState } from "react";
 import type { ConfigOption } from "../../../protocol/ws-ui.ts";
-import { AppIcon } from "../../controls/app-icon.tsx";
-import { Button } from "../../controls/button.tsx";
-import { looks } from "../../controls/looks.ts";
-import { PickerPopover, usePicker } from "../../controls/picker-popover.tsx";
-import { styled } from "../../style/styled.ts";
-import { space } from "../../style/theme.stylex.ts";
+import { AppIcon } from "../../base/controls/app-icon.tsx";
+import { Button } from "../../base/controls/button.tsx";
+import { looks } from "../../base/controls/looks.ts";
+import { PickerPopover, usePicker } from "../../base/controls/picker-popover.tsx";
+import { styled } from "../../base/style/styled.ts";
+import { space } from "../../base/style/theme.stylex.ts";
 import { describeSettings } from "./config-placement.ts";
 import { DescriptionFooter } from "./description-footer.tsx";
 import { SettingRow } from "./setting-row.tsx";

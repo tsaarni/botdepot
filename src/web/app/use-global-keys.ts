@@ -1,6 +1,6 @@
 /** Page-wide keys: opening and closing the sessions drawer, and Escape to stop a running turn. */
 import { type Dispatch, type SetStateAction, useEffect } from "react";
-import { hasOpenOverlay, isModKey } from "../keys.ts";
+import { hasOpenOverlay, isModKey } from "../base/keys.ts";
 
 /** Move focus back to the drawer button after the drawer closes. */
 function focusDrawerToggle() {

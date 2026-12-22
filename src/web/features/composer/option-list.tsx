@@ -6,12 +6,12 @@
 import * as stylex from "@stylexjs/stylex";
 import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ConfigOption, ConfigOptionChoice } from "../../../protocol/ws-ui.ts";
-import { AppIcon } from "../../controls/app-icon.tsx";
-import { looks } from "../../controls/looks.ts";
-import { useScrollIntoView } from "../../controls/use-scroll-into-view.ts";
-import { stepIndex } from "../../keys.ts";
-import { focus } from "../../style/focus.ts";
-import { styled } from "../../style/styled.ts";
+import { AppIcon } from "../../base/controls/app-icon.tsx";
+import { looks } from "../../base/controls/looks.ts";
+import { useScrollIntoView } from "../../base/controls/use-scroll-into-view.ts";
+import { stepIndex } from "../../base/keys.ts";
+import { focus } from "../../base/style/focus.ts";
+import { styled } from "../../base/style/styled.ts";
 import {
   duration,
   fontSize,
@@ -20,7 +20,7 @@ import {
   radius,
   space,
   theme,
-} from "../../style/theme.stylex.ts";
+} from "../../base/style/theme.stylex.ts";
 import { filterChoices, groupChoices, SEARCH_THRESHOLD } from "./config-placement.ts";
 
 export interface OptionListProps {

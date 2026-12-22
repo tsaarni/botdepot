@@ -22,21 +22,15 @@ import type {
 } from "../../../protocol/ws-ui.ts";
 import { waitsForUser } from "../../../shared/session-status.ts";
 import { parseLeadingMentions } from "../../../shared/team-frame.ts";
-import { filePickerAccept } from "../../attachments.ts";
-import { CompletionMenu, comboboxProps } from "../../completion/completion-menu.tsx";
-import { PresenceDot } from "../../components/presence-dot.tsx";
-import { ReferenceChips } from "../../components/reference-chips.tsx";
-import { AppIcon } from "../../controls/app-icon.tsx";
-import { Button } from "../../controls/button.tsx";
-import { IconAction } from "../../controls/icon-action.tsx";
-import { looks } from "../../controls/looks.ts";
-import { handleLineEditingKey } from "../../editing/line-editor.ts";
-import { replaceText } from "../../editing/text-field-edit.ts";
-import { MOD_LABEL, modShortcut } from "../../keys.ts";
-import { mergeReferences, referenceKey } from "../../prompt-references.ts";
-import { composerDrafts, useDraftReferences } from "../../state/composer-drafts.ts";
-import { focus } from "../../style/focus.ts";
-import { styled } from "../../style/styled.ts";
+import { AppIcon } from "../../base/controls/app-icon.tsx";
+import { Button } from "../../base/controls/button.tsx";
+import { IconAction } from "../../base/controls/icon-action.tsx";
+import { looks } from "../../base/controls/looks.ts";
+import { handleLineEditingKey } from "../../base/editing/line-editor.ts";
+import { replaceText } from "../../base/editing/text-field-edit.ts";
+import { MOD_LABEL, modShortcut } from "../../base/keys.ts";
+import { focus } from "../../base/style/focus.ts";
+import { styled } from "../../base/style/styled.ts";
 import {
   duration,
   fontSize,
@@ -47,7 +41,13 @@ import {
   space,
   theme,
   when,
-} from "../../style/theme.stylex.ts";
+} from "../../base/style/theme.stylex.ts";
+import { filePickerAccept } from "../../data/attachments.ts";
+import { mergeReferences, referenceKey } from "../../data/prompt-references.ts";
+import { composerDrafts, useDraftReferences } from "../../data/state/composer-drafts.ts";
+import { CompletionMenu, comboboxProps } from "../../ui/completion/completion-menu.tsx";
+import { PresenceDot } from "../../ui/components/presence-dot.tsx";
+import { ReferenceChips } from "../../ui/components/reference-chips.tsx";
 import { AttachmentList } from "./attachment-list.tsx";
 import { ConfigPicker } from "./config-picker.tsx";
 import { placeConfigOptions } from "./config-placement.ts";

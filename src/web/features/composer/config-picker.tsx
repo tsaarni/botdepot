@@ -5,9 +5,9 @@
 import * as stylex from "@stylexjs/stylex";
 import { memo, useState } from "react";
 import type { ConfigOption } from "../../../protocol/ws-ui.ts";
-import { PickerPopover, usePicker } from "../../controls/picker-popover.tsx";
-import { styled } from "../../style/styled.ts";
-import { space, theme } from "../../style/theme.stylex.ts";
+import { PickerPopover, usePicker } from "../../base/controls/picker-popover.tsx";
+import { styled } from "../../base/style/styled.ts";
+import { space, theme } from "../../base/style/theme.stylex.ts";
 import { currentChoiceName, describeSettings } from "./config-placement.ts";
 import { DescriptionFooter } from "./description-footer.tsx";
 import { OptionList } from "./option-list.tsx";

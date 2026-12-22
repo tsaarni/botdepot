@@ -21,14 +21,13 @@ import {
   type WheelEvent,
 } from "react";
 import type { Turn } from "../../../shared/turns.ts";
-import { AppIcon } from "../../controls/app-icon.tsx";
-import { looks } from "../../controls/looks.ts";
-import { usePicker } from "../../controls/picker-popover.tsx";
-import { isEditableTarget } from "../../keys.ts";
-import { anchorDistance, readScrollAnchor, turnElement } from "../../scroll-anchor.ts";
-import { type RailReturn, sessionView, updateSessionView } from "../../state/session-views.ts";
-import { focus } from "../../style/focus.ts";
-import { styled } from "../../style/styled.ts";
+import { AppIcon } from "../../base/controls/app-icon.tsx";
+import { looks } from "../../base/controls/looks.ts";
+import { usePicker } from "../../base/controls/picker-popover.tsx";
+import { isEditableTarget } from "../../base/keys.ts";
+import { anchorDistance, readScrollAnchor, turnElement } from "../../base/scroll-anchor.ts";
+import { focus } from "../../base/style/focus.ts";
+import { styled } from "../../base/style/styled.ts";
 import {
   duration,
   fontSize,
@@ -39,7 +38,8 @@ import {
   space,
   theme,
   when,
-} from "../../style/theme.stylex.ts";
+} from "../../base/style/theme.stylex.ts";
+import { type RailReturn, sessionView, updateSessionView } from "../../data/state/session-views.ts";
 import { adjacentStop, railGap, railStops, stopIndexAt } from "./rail-stops.ts";
 
 /** Room above and below the first and last tick, in px. */

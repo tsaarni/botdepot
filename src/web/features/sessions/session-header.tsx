@@ -4,24 +4,14 @@ import * as stylex from "@stylexjs/stylex";
 import { type KeyboardEvent, memo, type Ref, useLayoutEffect, useRef, useState } from "react";
 import type { QuotaInfo, SessionData, TeamMember, UsageInfo } from "../../../protocol/ws-ui.ts";
 import { isStopped } from "../../../shared/session-status.ts";
-import { AgentLogo } from "../../components/agent-logo.tsx";
-import { PresenceDot } from "../../components/presence-dot.tsx";
-import { formatStatus } from "../../components/status-label.ts";
-import { AppIcon } from "../../controls/app-icon.tsx";
-import { Button } from "../../controls/button.tsx";
-import { looks } from "../../controls/looks.ts";
-import { Popover } from "../../controls/popover.tsx";
-import { costLabel } from "../../format.ts";
-import { IS_APPLE, modShortcut } from "../../keys.ts";
-import {
-  deleteSessions,
-  openSessionActions,
-  terminateSession,
-  useConnected,
-  useSessionList,
-} from "../../state/session-store.ts";
-import { focus } from "../../style/focus.ts";
-import { styled } from "../../style/styled.ts";
+import { AppIcon } from "../../base/controls/app-icon.tsx";
+import { Button } from "../../base/controls/button.tsx";
+import { looks } from "../../base/controls/looks.ts";
+import { Popover } from "../../base/controls/popover.tsx";
+import { costLabel } from "../../base/format.ts";
+import { IS_APPLE, modShortcut } from "../../base/keys.ts";
+import { focus } from "../../base/style/focus.ts";
+import { styled } from "../../base/style/styled.ts";
 import {
   duration,
   fontSize,
@@ -34,7 +24,17 @@ import {
   space,
   theme,
   when,
-} from "../../style/theme.stylex.ts";
+} from "../../base/style/theme.stylex.ts";
+import {
+  deleteSessions,
+  openSessionActions,
+  terminateSession,
+  useConnected,
+  useSessionList,
+} from "../../data/state/session-store.ts";
+import { AgentLogo } from "../../ui/components/agent-logo.tsx";
+import { PresenceDot } from "../../ui/components/presence-dot.tsx";
+import { formatStatus } from "../../ui/components/status-label.ts";
 import { LogoMark } from "./logo-mark.tsx";
 import { SessionMenu, type SessionMenuHandle } from "./session-menu.tsx";
 import { StepsButton } from "./steps-button.tsx";

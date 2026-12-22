@@ -11,17 +11,16 @@ import {
   useState,
 } from "react";
 import { packageVersion, projectUrl } from "../../../shared/cli-command.ts";
-import { deleteRequest, terminateRequest } from "../../components/session-actions.tsx";
-import { AppIcon } from "../../controls/app-icon.tsx";
-import { Button } from "../../controls/button.tsx";
-import { Checkbox } from "../../controls/checkbox.tsx";
-import { looks } from "../../controls/looks.ts";
-import { MenuDivider, MenuItem } from "../../controls/menu-item.tsx";
-import { Popover } from "../../controls/popover.tsx";
-import { Segmented } from "../../controls/segmented.tsx";
-import { useConfirm } from "../../controls/use-confirm.tsx";
-import { canCopy, copyLabel, useCopy } from "../../controls/use-copy.ts";
-import { focus } from "../../style/focus.ts";
+import { AppIcon } from "../../base/controls/app-icon.tsx";
+import { Button } from "../../base/controls/button.tsx";
+import { Checkbox } from "../../base/controls/checkbox.tsx";
+import { looks } from "../../base/controls/looks.ts";
+import { MenuDivider, MenuItem } from "../../base/controls/menu-item.tsx";
+import { Popover } from "../../base/controls/popover.tsx";
+import { Segmented } from "../../base/controls/segmented.tsx";
+import { useConfirm } from "../../base/controls/use-confirm.tsx";
+import { canCopy, copyLabel, useCopy } from "../../base/controls/use-copy.ts";
+import { focus } from "../../base/style/focus.ts";
 import {
   fontSize,
   fontWeight,
@@ -29,7 +28,8 @@ import {
   radius,
   space,
   theme,
-} from "../../style/theme.stylex.ts";
+} from "../../base/style/theme.stylex.ts";
+import { deleteRequest, terminateRequest } from "../../ui/components/session-actions.tsx";
 import { LogoMark } from "./logo-mark.tsx";
 import { checkLatestVersion, type VersionCheckResult } from "./version-check.ts";
 

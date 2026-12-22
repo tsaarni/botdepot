@@ -3,23 +3,23 @@
 import { type KeyboardEvent, type RefObject, useState } from "react";
 import type { AvailableCommand, SessionStatus, TeamMember } from "../../../protocol/ws-ui.ts";
 import { isStopped } from "../../../shared/session-status.ts";
-import { type Candidate, completionAction, menuKey } from "../../completion/completion.ts";
+import { replaceText } from "../../base/editing/text-field-edit.ts";
+import { getSessionList } from "../../data/state/session-store.ts";
+import { type Candidate, completionAction, menuKey } from "../../ui/completion/completion.ts";
 import {
   type CompletionTrigger,
   findTrigger,
   triggerKey,
-} from "../../completion/completion-trigger.ts";
-import { fuzzyMatch } from "../../completion/fuzzy-match.ts";
+} from "../../ui/completion/completion-trigger.ts";
+import { fuzzyMatch } from "../../ui/completion/fuzzy-match.ts";
 import {
   completePath,
   completionParent,
   entryText,
   type PathEntry,
   tabCompletion,
-} from "../../completion/path-completion.ts";
-import { useCompletionMenu } from "../../completion/use-completion-menu.ts";
-import { replaceText } from "../../editing/text-field-edit.ts";
-import { getSessionList } from "../../state/session-store.ts";
+} from "../../ui/completion/path-completion.ts";
+import { useCompletionMenu } from "../../ui/completion/use-completion-menu.ts";
 import { completeCommand, matchCommands } from "./slash-commands.ts";
 import { useWorkspaceEntries } from "./use-workspace-entries.ts";
 

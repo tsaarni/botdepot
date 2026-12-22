@@ -4,13 +4,13 @@
  */
 
 import { useState } from "react";
-import { CommandLine } from "../../components/command-line.tsx";
-import type { AppIconName } from "../../controls/app-icon.tsx";
-import { AppIcon } from "../../controls/app-icon.tsx";
-import { InlineError } from "../../controls/inline-error.tsx";
-import { KeyHints } from "../../controls/key-hints.tsx";
-import { SplitButton } from "../../controls/split-button.tsx";
-import { usePendingTask } from "../../controls/use-pending-task.ts";
+import type { AppIconName } from "../../base/controls/app-icon.tsx";
+import { AppIcon } from "../../base/controls/app-icon.tsx";
+import { InlineError } from "../../base/controls/inline-error.tsx";
+import { KeyHints } from "../../base/controls/key-hints.tsx";
+import { SplitButton } from "../../base/controls/split-button.tsx";
+import { usePendingTask } from "../../base/controls/use-pending-task.ts";
+import { CommandLine } from "../../ui/components/command-line.tsx";
 import { DockCard, type DockCardTone } from "./dock-card.tsx";
 import { useRequestKeys } from "./use-request-keys.ts";
 

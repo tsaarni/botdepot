@@ -2,15 +2,15 @@
 
 import * as stylex from "@stylexjs/stylex";
 import type { LaunchAgent } from "../../../protocol/ws-ui.ts";
-import { AgentOptions } from "../../components/agent-picker.tsx";
-import { AppIcon } from "../../controls/app-icon.tsx";
-import { InlineError } from "../../controls/inline-error.tsx";
-import { looks } from "../../controls/looks.ts";
-import { PickerPopover, usePicker } from "../../controls/picker-popover.tsx";
-import { usePendingTask } from "../../controls/use-pending-task.ts";
-import { focus } from "../../style/focus.ts";
-import { styled } from "../../style/styled.ts";
-import { radius, sizes, space, theme } from "../../style/theme.stylex.ts";
+import { AppIcon } from "../../base/controls/app-icon.tsx";
+import { InlineError } from "../../base/controls/inline-error.tsx";
+import { looks } from "../../base/controls/looks.ts";
+import { PickerPopover, usePicker } from "../../base/controls/picker-popover.tsx";
+import { usePendingTask } from "../../base/controls/use-pending-task.ts";
+import { focus } from "../../base/style/focus.ts";
+import { styled } from "../../base/style/styled.ts";
+import { radius, sizes, space, theme } from "../../base/style/theme.stylex.ts";
+import { AgentOptions } from "../../ui/components/agent-picker.tsx";
 
 export interface FolderLaunchProps {
   agents: LaunchAgent[];

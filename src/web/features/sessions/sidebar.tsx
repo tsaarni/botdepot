@@ -5,30 +5,14 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { LaunchAgent, SessionInfo } from "../../../protocol/ws-ui.ts";
 import { isStopped, waitsForUser } from "../../../shared/session-status.ts";
 import { formatShortRelative } from "../../../shared/turns.ts";
-import { AgentLogo } from "../../components/agent-logo.tsx";
-import { PresenceDot } from "../../components/presence-dot.tsx";
-import { SessionActions } from "../../components/session-actions.tsx";
-import { AppIcon } from "../../controls/app-icon.tsx";
-import { Button } from "../../controls/button.tsx";
-import type { ConfirmRequest } from "../../controls/confirm-popover.tsx";
-import { looks } from "../../controls/looks.ts";
-import { useConfirm } from "../../controls/use-confirm.tsx";
-import { focusStep } from "../../keys.ts";
-import { matchingAgent } from "../../matching-agent.ts";
-import { isSessionUnread, useSeenAt } from "../../state/seen-sessions.ts";
-import {
-  clearEndedSessions,
-  continueSession,
-  copySession,
-  deleteSessions,
-  launchSession,
-  terminateSession,
-  useServerState,
-  useSessionList,
-} from "../../state/session-store.ts";
-import { browserPreferences, createStoredValue, useStoredValue } from "../../state/stored-value.ts";
-import { focus } from "../../style/focus.ts";
-import { styled } from "../../style/styled.ts";
+import { AppIcon } from "../../base/controls/app-icon.tsx";
+import { Button } from "../../base/controls/button.tsx";
+import type { ConfirmRequest } from "../../base/controls/confirm-popover.tsx";
+import { looks } from "../../base/controls/looks.ts";
+import { useConfirm } from "../../base/controls/use-confirm.tsx";
+import { focusStep } from "../../base/keys.ts";
+import { focus } from "../../base/style/focus.ts";
+import { styled } from "../../base/style/styled.ts";
 import {
   duration,
   fontSize,
@@ -40,7 +24,27 @@ import {
   space,
   theme,
   when,
-} from "../../style/theme.stylex.ts";
+} from "../../base/style/theme.stylex.ts";
+import { matchingAgent } from "../../data/matching-agent.ts";
+import { isSessionUnread, useSeenAt } from "../../data/state/seen-sessions.ts";
+import {
+  clearEndedSessions,
+  continueSession,
+  copySession,
+  deleteSessions,
+  launchSession,
+  terminateSession,
+  useServerState,
+  useSessionList,
+} from "../../data/state/session-store.ts";
+import {
+  browserPreferences,
+  createStoredValue,
+  useStoredValue,
+} from "../../data/state/stored-value.ts";
+import { AgentLogo } from "../../ui/components/agent-logo.tsx";
+import { PresenceDot } from "../../ui/components/presence-dot.tsx";
+import { SessionActions } from "../../ui/components/session-actions.tsx";
 import { FolderLaunch } from "./folder-launch.tsx";
 import { SessionCard } from "./session-card.tsx";
 import {

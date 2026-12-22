@@ -3,16 +3,23 @@
 import * as stylex from "@stylexjs/stylex";
 import { memo } from "react";
 import type { FileViewResponse, HighlightedLine } from "../../../protocol/rest-api.ts";
-import { DiffCard } from "../../components/diff-view.tsx";
-import { SourceView, type SourceViewProps } from "../../components/source-view.tsx";
-import { AppIcon } from "../../controls/app-icon.tsx";
-import { Button } from "../../controls/button.tsx";
-import { looks } from "../../controls/looks.ts";
-import type { FileTarget } from "../../files/file-links.ts";
-import { formatBytes } from "../../format.ts";
-import { Markdown } from "../../prose/markdown-renderer.tsx";
-import { focus } from "../../style/focus.ts";
-import { fontSize, lineHeight, radius, sizes, space, theme } from "../../style/theme.stylex.ts";
+import { AppIcon } from "../../base/controls/app-icon.tsx";
+import { Button } from "../../base/controls/button.tsx";
+import { looks } from "../../base/controls/looks.ts";
+import { formatBytes } from "../../base/format.ts";
+import { focus } from "../../base/style/focus.ts";
+import {
+  fontSize,
+  lineHeight,
+  radius,
+  sizes,
+  space,
+  theme,
+} from "../../base/style/theme.stylex.ts";
+import type { FileTarget } from "../../data/files/file-links.ts";
+import { DiffCard } from "../../ui/components/diff-view.tsx";
+import { SourceView, type SourceViewProps } from "../../ui/components/source-view.tsx";
+import { Markdown } from "../../ui/prose/markdown-renderer.tsx";
 
 /** The view to show; every `SourceView` prop applies to the kinds shown as source. */
 export interface FileViewProps extends Omit<SourceViewProps, "lines"> {

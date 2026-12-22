@@ -1,12 +1,12 @@
 /** `AttachmentList`, the files attached to a draft prompt, with upload progress and errors. */
 import * as stylex from "@stylexjs/stylex";
 import type { PromptAttachment } from "../../../protocol/ws-ui.ts";
-import { attachmentUrl } from "../../attachments.ts";
-import { AppIcon } from "../../controls/app-icon.tsx";
-import { looks } from "../../controls/looks.ts";
-import { focus } from "../../style/focus.ts";
-import { styled } from "../../style/styled.ts";
-import { fontSize, radius, space, theme } from "../../style/theme.stylex.ts";
+import { AppIcon } from "../../base/controls/app-icon.tsx";
+import { looks } from "../../base/controls/looks.ts";
+import { focus } from "../../base/style/focus.ts";
+import { styled } from "../../base/style/styled.ts";
+import { fontSize, radius, space, theme } from "../../base/style/theme.stylex.ts";
+import { attachmentUrl } from "../../data/attachments.ts";
 
 /**
  * Images as thumbnails and other files as named chips, each with a remove button. Renders nothing

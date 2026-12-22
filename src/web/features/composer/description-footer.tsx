@@ -1,7 +1,7 @@
 /** Fixed-height footer of a picker that shows the description of the choice in view. */
 import * as stylex from "@stylexjs/stylex";
-import { styled } from "../../style/styled.ts";
-import { fontSize, lineHeight, space, theme } from "../../style/theme.stylex.ts";
+import { styled } from "../../base/style/styled.ts";
+import { fontSize, lineHeight, space, theme } from "../../base/style/theme.stylex.ts";
 
 /**
  * Two lines for `text`, clamped, so hovering choices with longer or no descriptions never resizes

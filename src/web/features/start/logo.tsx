@@ -1,7 +1,7 @@
 /** The botdepot logo, inline so the antennas and ears that sit on the page follow the theme. */
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useRef, useState } from "react";
-import { theme } from "../../style/theme.stylex.ts";
+import { theme } from "../../base/style/theme.stylex.ts";
 
 const navy = "#0e1646";
 const paper = "#faf8f5";

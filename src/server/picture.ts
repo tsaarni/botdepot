@@ -36,7 +36,7 @@ export function picturePaintsOnce(): Promise<Record<PictureTheme, Paint>> {
 async function loadPaints(): Promise<Record<PictureTheme, Paint>> {
   const built = path.join(here, PICTURE_PAINTS_FILE);
   if (existsSync(built)) return JSON.parse(readFileSync(built, "utf8"));
-  return picturePaints(await loadThemes(path.join(here, "../web/style/theme.stylex.ts")));
+  return picturePaints(await loadThemes(path.join(here, "../web/base/style/theme.stylex.ts")));
 }
 
 /**

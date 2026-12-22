@@ -1,8 +1,8 @@
 /** The files attached to a session's draft prompt: uploads, paste, drag and drop, and the file picker. */
 import { type ChangeEvent, type ClipboardEvent, type DragEvent, useState } from "react";
 import type { PromptAttachment } from "../../../protocol/ws-ui.ts";
-import { resolveFileMimeType, uploadAttachment } from "../../attachments.ts";
-import { composerDrafts } from "../../state/composer-drafts.ts";
+import { resolveFileMimeType, uploadAttachment } from "../../data/attachments.ts";
+import { composerDrafts } from "../../data/state/composer-drafts.ts";
 
 /**
  * The draft's attachments, kept in the session's saved draft. Files of a type not in

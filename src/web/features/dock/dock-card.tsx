@@ -7,9 +7,9 @@
 import * as stylex from "@stylexjs/stylex";
 import { type ReactNode, useId } from "react";
 import type { UiSpotId } from "../../../shared/ui-spots.ts";
-import { AppIcon, type AppIconName } from "../../controls/app-icon.tsx";
-import { looks } from "../../controls/looks.ts";
-import { styled } from "../../style/styled.ts";
+import { AppIcon, type AppIconName } from "../../base/controls/app-icon.tsx";
+import { looks } from "../../base/controls/looks.ts";
+import { styled } from "../../base/style/styled.ts";
 import {
   fontSize,
   fontWeight,
@@ -19,7 +19,7 @@ import {
   space,
   theme,
   when,
-} from "../../style/theme.stylex.ts";
+} from "../../base/style/theme.stylex.ts";
 
 export type DockCardTone = "quiet" | "warning" | "accent" | "error";
 

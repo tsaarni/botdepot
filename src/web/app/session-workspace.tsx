@@ -11,6 +11,17 @@ import type {
   TimelineItem,
 } from "../../protocol/ws-ui.ts";
 import { isStopped, waitsForUser } from "../../shared/session-status.ts";
+import type { FileTarget } from "../data/files/file-links.ts";
+import { FileViewerContext, type OpenFileOptions } from "../data/files/file-viewer-context.tsx";
+import { matchingAgent } from "../data/matching-agent.ts";
+import { PromptReferenceContext } from "../data/prompt-references.ts";
+import { continueCommand } from "../data/shell-commands.ts";
+import { composerDrafts, useDraftEditing } from "../data/state/composer-drafts.ts";
+import {
+  continueSession,
+  openSessionActions,
+  useServerState,
+} from "../data/state/session-store.ts";
 import { Composer } from "../features/composer/composer.tsx";
 import { teamMembers } from "../features/composer/team-members.ts";
 import { ContinueCard } from "../features/dock/continue-card.tsx";
@@ -19,14 +30,7 @@ import { PlanBar } from "../features/dock/plan-bar.tsx";
 import { ReadingCard } from "../features/dock/reading-card.tsx";
 import { RequestCard } from "../features/dock/request-card.tsx";
 import { Timeline } from "../features/timeline/timeline.tsx";
-import type { FileTarget } from "../files/file-links.ts";
-import { FileViewerContext, type OpenFileOptions } from "../files/file-viewer-context.tsx";
-import { matchingAgent } from "../matching-agent.ts";
-import { PromptReferenceContext } from "../prompt-references.ts";
-import { jumpToReferenceInTimeline } from "../prose/timeline-jump.ts";
-import { continueCommand } from "../shell-commands.ts";
-import { composerDrafts, useDraftEditing } from "../state/composer-drafts.ts";
-import { continueSession, openSessionActions, useServerState } from "../state/session-store.ts";
+import { jumpToReferenceInTimeline } from "../ui/prose/timeline-jump.ts";
 import { useEscapeToCancel } from "./use-global-keys.ts";
 
 const EMPTY_TYPES: string[] = [];

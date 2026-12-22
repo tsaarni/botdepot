@@ -34,15 +34,18 @@ Each directory targets one runtime. Keep imports, type-only ones included, withi
 | `web/` | browser | `protocol`, the pure `shared/` files, `document`, `figure`, `diagram-next` |
 
 - One concept per file, named after it, lowercase with dashes. Small related functions share one module (`format.ts`, `keys.ts`) instead of a file each. No `utils`, catch-all files, or barrels.
-- `src/web/` has three levels: `app/`, the shell and entry point, uses the features, and both use the shared code. Only `app/` imports features.
-- `src/web/features/<name>/` holds one big part of the UI: `composer/`, `timeline/`, `dock/`, `sessions/`, `start/`, `settings/`, `viewer/` (the file drawer). A feature folder holds code that only it and `app/` use; features never import each other.
-- Shared code goes in `state/` (stores and saved preferences), `files/` (file links, fetching, and history), `editing/` (text field editing), `components/` (UI), `controls/` (UI kit and its hooks), `diagram/` (diagram views), `prose/` (Markdown rendering), `completion/`, `style/` (theme), or a cross-app module at the `src/web/` root. Only `features/` has subfolders.
+- `src/web/` has five layers. A layer uses only the layers below it:
+  1. `app/`: the shell and entry point. Only `app/` imports features.
+  2. `features/<name>/`: one big part of the UI each: `composer/`, `timeline/`, `dock/`, `sessions/`, `start/`, `settings/`, `viewer/` (the file drawer). A feature folder holds code that only it and `app/` use; features never import each other.
+  3. `ui/`: views that several features show: `completion/`, `prose/` (Markdown rendering), `components/`, `diagram/`. `prose/` uses `components/` and `diagram/`, never the reverse.
+  4. `data/`: what the views show, without drawing it: `state/` (stores and saved preferences), `files/` (file links, fetching, and history), and modules for attachments, prompt references, agents, and shell commands.
+  5. `base/`: building blocks that know nothing about sessions: `controls/` (UI kit and its hooks), `editing/` (text field editing), `style/` (theme), and modules for keys, formatting, and scrolling.
 - `.vibekill.yaml` holds these import rules, and the order of the `src/web/` folders, for `vibekill`. When a folder or an allowed import changes, update both.
 
 ## Web UI
 
-- StyleX: longhand properties only; shorthands with theme variables are dropped silently. Use `styled("name", ...)` from `src/web/style/styled.ts` for semantic classes (`stylex.props()` overwrites `className`). Use tokens from `theme.stylex.ts`, never literal colors or sizes; `borderControl` for control edges, `border` for dividers. No global CSS.
-- Reuse `src/web/controls/`, `controls/looks.ts`, `Breakout`, and `AppIcon` before adding styles. Pair status color with an icon or text.
+- StyleX: longhand properties only; shorthands with theme variables are dropped silently. Use `styled("name", ...)` from `src/web/base/style/styled.ts` for semantic classes (`stylex.props()` overwrites `className`). Use tokens from `theme.stylex.ts`, never literal colors or sizes; `borderControl` for control edges, `border` for dividers. No global CSS.
+- Reuse `src/web/base/controls/`, `controls/looks.ts`, `Breakout`, and `AppIcon` before adding styles. Pair status color with an icon or text.
 - React: keep fast-changing state in leaf components, and per-artifact updates in `artifactStore`, so a redraw re-renders only its diagram.
 - Server and session state live in module stores in `state/` (`session-store.ts`), read through hooks that select a slice. Components read them directly instead of taking them as props from `app/`.
 

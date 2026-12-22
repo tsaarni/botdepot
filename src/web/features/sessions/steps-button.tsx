@@ -1,12 +1,12 @@
 /** Header button that cycles each turn's work steps: folded, steps (thoughts/narration), or tool cards. */
-import { AppIcon, type AppIconName } from "../../controls/app-icon.tsx";
-import { Button } from "../../controls/button.tsx";
+import { AppIcon, type AppIconName } from "../../base/controls/app-icon.tsx";
+import { Button } from "../../base/controls/button.tsx";
 import {
   nextStepsMode,
   type StepsMode,
   setStepsMode,
   useStepsMode,
-} from "../../state/step-folding.ts";
+} from "../../data/state/step-folding.ts";
 
 const META: Record<StepsMode, { icon: AppIconName; label: string; title: string }> = {
   folded: {

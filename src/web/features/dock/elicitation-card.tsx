@@ -10,16 +10,16 @@ import type {
   ElicitationRequest,
   ElicitationResponse,
 } from "../../../protocol/ws-ui.ts";
-import { AppIcon } from "../../controls/app-icon.tsx";
-import { Button } from "../../controls/button.tsx";
-import { Checkbox } from "../../controls/checkbox.tsx";
-import { KeyHints } from "../../controls/key-hints.tsx";
-import { Keycap } from "../../controls/keycap.tsx";
-import { looks } from "../../controls/looks.ts";
-import { Segmented } from "../../controls/segmented.tsx";
-import { Toggle } from "../../controls/toggle.tsx";
-import { modShortcut, wrapStep } from "../../keys.ts";
-import { focus } from "../../style/focus.ts";
+import { AppIcon } from "../../base/controls/app-icon.tsx";
+import { Button } from "../../base/controls/button.tsx";
+import { Checkbox } from "../../base/controls/checkbox.tsx";
+import { KeyHints } from "../../base/controls/key-hints.tsx";
+import { Keycap } from "../../base/controls/keycap.tsx";
+import { looks } from "../../base/controls/looks.ts";
+import { Segmented } from "../../base/controls/segmented.tsx";
+import { Toggle } from "../../base/controls/toggle.tsx";
+import { modShortcut, wrapStep } from "../../base/keys.ts";
+import { focus } from "../../base/style/focus.ts";
 import {
   duration,
   fontSize,
@@ -29,7 +29,7 @@ import {
   space,
   theme,
   when,
-} from "../../style/theme.stylex.ts";
+} from "../../base/style/theme.stylex.ts";
 import { DockCard } from "./dock-card.tsx";
 import {
   type FormFieldValue,

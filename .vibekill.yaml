@@ -11,20 +11,17 @@ settings:
         paths: [src/web/features/*]
         independent: true
         reason: Features never import each other, and only app/ imports features.
-        fix: Move the shared code to components/, state/, or another shared folder.
-      - name: completion
-        paths: [src/web/completion]
-      - name: prose
-        paths: [src/web/prose]
-        reason: Markdown rendering uses the components, so a component cannot use it back.
-      - name: components
-        paths: [src/web/components]
-      - name: state and diagrams
-        paths: [src/web/state, src/web/diagram]
-      - name: controls and editing
-        paths: [src/web/controls, src/web/editing]
-      - name: basics
-        paths: [src/web, src/web/files, src/web/style]
+        fix: Move the shared code to ui/, data/, or base/.
+      - name: ui, whole pages of text
+        paths: [src/web/ui/completion, src/web/ui/prose]
+        reason: Markdown rendering uses the components and diagrams, so they cannot use it back.
+      - name: ui, single views
+        paths: [src/web/ui/components, src/web/ui/diagram]
+      - name: data
+        paths: [src/web/data, src/web/data/*]
+        reason: State and file links do not depend on how they are shown.
+      - name: base
+        paths: [src/web/base, src/web/base/*]
         reason: Every web folder may use these, so they use no other web folder.
     rules:
       - from: [src/protocol, src/document, src/figure]

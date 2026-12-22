@@ -2,7 +2,7 @@
  * Automatic continuation and exit for Markdown bullet (`-`, `*`, `+`) and numbered (`1.`, `1)`)
  * lists on Shift+Enter in a plain-text field. Pure, so the composer only applies the edit.
  */
-import type { TextEdit } from "../../editing/line-editing.ts";
+import type { TextEdit } from "../../base/editing/line-editing.ts";
 
 /** An edit and the resulting caret offset. */
 export interface ListEdit {

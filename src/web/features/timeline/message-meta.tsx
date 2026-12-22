@@ -7,11 +7,18 @@
 import * as stylex from "@stylexjs/stylex";
 import { memo, useEffect, useState } from "react";
 import { formatDuration, messageTimeLabel } from "../../../shared/turns.ts";
-import { IconAction } from "../../controls/icon-action.tsx";
-import { useConfirm } from "../../controls/use-confirm.tsx";
-import { canCopy, copyLabel, useCopy } from "../../controls/use-copy.ts";
-import { styled } from "../../style/styled.ts";
-import { duration, fontSize, lineHeight, space, theme, when } from "../../style/theme.stylex.ts";
+import { IconAction } from "../../base/controls/icon-action.tsx";
+import { useConfirm } from "../../base/controls/use-confirm.tsx";
+import { canCopy, copyLabel, useCopy } from "../../base/controls/use-copy.ts";
+import { styled } from "../../base/style/styled.ts";
+import {
+  duration,
+  fontSize,
+  lineHeight,
+  space,
+  theme,
+  when,
+} from "../../base/style/theme.stylex.ts";
 
 /** How often the time words are refreshed; the finest unit they show is a minute. */
 const REFRESH_MS = 15_000;

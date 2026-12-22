@@ -9,15 +9,10 @@ import {
   type Turn,
   turnDurationMs,
 } from "../../../shared/turns.ts";
-import { attachmentUrl } from "../../attachments.ts";
-import { ReferenceChips } from "../../components/reference-chips.tsx";
-import { AppIcon, type AppIconName } from "../../controls/app-icon.tsx";
-import { looks } from "../../controls/looks.ts";
-import { FileViewerContext, useFileViewer } from "../../files/file-viewer-context.tsx";
-import { usePromptReferences } from "../../prompt-references.ts";
-import { Markdown } from "../../prose/markdown-renderer.tsx";
-import { focus } from "../../style/focus.ts";
-import { styled } from "../../style/styled.ts";
+import { AppIcon, type AppIconName } from "../../base/controls/app-icon.tsx";
+import { looks } from "../../base/controls/looks.ts";
+import { focus } from "../../base/style/focus.ts";
+import { styled } from "../../base/style/styled.ts";
 import {
   duration,
   fontSize,
@@ -27,7 +22,12 @@ import {
   sizes,
   space,
   theme,
-} from "../../style/theme.stylex.ts";
+} from "../../base/style/theme.stylex.ts";
+import { attachmentUrl } from "../../data/attachments.ts";
+import { FileViewerContext, useFileViewer } from "../../data/files/file-viewer-context.tsx";
+import { usePromptReferences } from "../../data/prompt-references.ts";
+import { ReferenceChips } from "../../ui/components/reference-chips.tsx";
+import { Markdown } from "../../ui/prose/markdown-renderer.tsx";
 import { MessageMeta, messageMetaHost } from "./message-meta.tsx";
 import { MessageStep } from "./message-step.tsx";
 import { Notice } from "./notice.tsx";

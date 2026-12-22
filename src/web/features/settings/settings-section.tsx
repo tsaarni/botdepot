@@ -1,7 +1,7 @@
 /** `SettingsSection`, one titled group of the settings page: a heading, a line on what it covers, and a panel of rows. */
 import * as stylex from "@stylexjs/stylex";
 import { type ReactNode, useId } from "react";
-import { styled } from "../../style/styled.ts";
+import { styled } from "../../base/style/styled.ts";
 import {
   fontSize,
   fontWeight,
@@ -9,7 +9,7 @@ import {
   radius,
   space,
   theme,
-} from "../../style/theme.stylex.ts";
+} from "../../base/style/theme.stylex.ts";
 
 export interface SettingsSectionProps {
   title: string;

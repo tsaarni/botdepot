@@ -31,7 +31,7 @@ function picturePaintsFile(): Plugin {
   return {
     name: "botdepot-picture-paints",
     async generateBundle() {
-      const paints = picturePaints(await loadThemes("src/web/style/theme.stylex.ts"));
+      const paints = picturePaints(await loadThemes("src/web/base/style/theme.stylex.ts"));
       this.emitFile({
         type: "asset",
         fileName: PICTURE_PAINTS_FILE,

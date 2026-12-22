@@ -12,9 +12,9 @@ import type {
   PermissionRequest,
   PermissionScope,
 } from "../../../protocol/ws-ui.ts";
-import { IconAction } from "../../controls/icon-action.tsx";
-import { looks } from "../../controls/looks.ts";
-import { fontSize, theme } from "../../style/theme.stylex.ts";
+import { IconAction } from "../../base/controls/icon-action.tsx";
+import { looks } from "../../base/controls/looks.ts";
+import { fontSize, theme } from "../../base/style/theme.stylex.ts";
 import { ElicitationCard } from "./elicitation-card.tsx";
 import { PermissionCard } from "./permission-card.tsx";
 import { permissionSummary } from "./permission-summary.ts";

@@ -5,13 +5,10 @@ import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import type { SessionInfo } from "../../../protocol/ws-ui.ts";
 import { isStopped } from "../../../shared/session-status.ts";
 import { capitalize, formatRelative } from "../../../shared/turns.ts";
-import { AgentLogo } from "../../components/agent-logo.tsx";
-import { PresenceDot } from "../../components/presence-dot.tsx";
-import { formatStatus } from "../../components/status-label.ts";
-import { AppIcon } from "../../controls/app-icon.tsx";
-import { looks } from "../../controls/looks.ts";
-import { costAmount, formatStart, formatTokens } from "../../format.ts";
-import { styled } from "../../style/styled.ts";
+import { AppIcon } from "../../base/controls/app-icon.tsx";
+import { looks } from "../../base/controls/looks.ts";
+import { costAmount, formatStart, formatTokens } from "../../base/format.ts";
+import { styled } from "../../base/style/styled.ts";
 import {
   fontSize,
   fontWeight,
@@ -21,7 +18,10 @@ import {
   space,
   theme,
   when,
-} from "../../style/theme.stylex.ts";
+} from "../../base/style/theme.stylex.ts";
+import { AgentLogo } from "../../ui/components/agent-logo.tsx";
+import { PresenceDot } from "../../ui/components/presence-dot.tsx";
+import { formatStatus } from "../../ui/components/status-label.ts";
 
 /** Space kept between the card and the window edges. */
 const EDGE = 8;

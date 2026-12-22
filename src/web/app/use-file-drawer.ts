@@ -1,9 +1,9 @@
 /** The file drawer of the open session: the file it shows, and opening, stepping back and forward, and closing. */
 import { useCallback } from "react";
-import { openPlace, stepBack, stepForward } from "../files/file-history.ts";
-import type { FileTarget } from "../files/file-links.ts";
-import type { OpenFileOptions } from "../files/file-viewer-context.tsx";
-import { sessionView, updateSessionView, useSessionView } from "../state/session-views.ts";
+import { openPlace, stepBack, stepForward } from "../data/files/file-history.ts";
+import type { FileTarget } from "../data/files/file-links.ts";
+import type { OpenFileOptions } from "../data/files/file-viewer-context.tsx";
+import { sessionView, updateSessionView, useSessionView } from "../data/state/session-views.ts";
 
 /**
  * The drawer state of `sessionId`, kept in its session view so it survives switching sessions.

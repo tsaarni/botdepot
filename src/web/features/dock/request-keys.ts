@@ -1,5 +1,5 @@
 /** Pure key handling for the request card in the Dock: which key answers, moves, or is left alone. */
-import { isModKey } from "../../keys.ts";
+import { isModKey } from "../../base/keys.ts";
 
 export interface RequestKeyEvent {
   key: string;

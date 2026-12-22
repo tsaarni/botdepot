@@ -4,8 +4,8 @@
  */
 import * as stylex from "@stylexjs/stylex";
 import { type ReactNode, useId } from "react";
-import { styled } from "../../style/styled.ts";
-import { fontSize, fontWeight, lineHeight, space, theme } from "../../style/theme.stylex.ts";
+import { styled } from "../../base/style/styled.ts";
+import { fontSize, fontWeight, lineHeight, space, theme } from "../../base/style/theme.stylex.ts";
 
 /** Ids that tie the control to the row's name and description. */
 export interface FieldIds {

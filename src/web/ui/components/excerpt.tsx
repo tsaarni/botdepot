@@ -1,0 +1,181 @@
+/**
+ * Inline `<Excerpt path="..." lines="10-30" highlight="15-18" rev="main" />` card backed by the
+ * host file API; `rev` shows the lines as they are at that git revision, and `diff` their changes
+ * as a `?diff=` link does.
+ */
+
+import * as stylex from "@stylexjs/stylex";
+import { memo, useEffect, useMemo, useState } from "react";
+import type { FileViewResponse } from "../../../protocol/rest-api.ts";
+import { IconAction } from "../../base/controls/icon-action.tsx";
+import { canCopy, copyLabel, useCopy } from "../../base/controls/use-copy.ts";
+import { fontSize, fontWeight, sizes, space, theme } from "../../base/style/theme.stylex.ts";
+import { fetchSessionFile } from "../../data/files/file-fetch.ts";
+import { parseLineRange } from "../../data/files/file-links.ts";
+import { useFileViewer } from "../../data/files/file-viewer-context.tsx";
+import { useWrap } from "../../data/state/wrap-preference.ts";
+import { CodeCardPath, codeCard } from "./code-card.tsx";
+import { DiffBadge } from "./diff-badge.tsx";
+import { RevisionBadge } from "./revision-badge.tsx";
+import { SourceView } from "./source-view.tsx";
+
+export interface ExcerptProps {
+  path: string;
+  lines?: string | number;
+  highlight?: string | number;
+  caption?: string;
+  /** Show the file as it is at this git revision instead of on disk. */
+  rev?: string;
+  /** Show the lines' changes: `A...B`, `A..B`, or `A`, as in a `?diff=` link. */
+  diff?: string;
+}
+
+export const Excerpt = memo(function Excerpt({
+  path,
+  lines,
+  highlight,
+  caption,
+  rev,
+  diff,
+}: ExcerptProps) {
+  const viewer = useFileViewer();
+  const { startLine, endLine } = parseLineRange(lines);
+  const hi = parseLineRange(highlight);
+  const hiStart = hi.startLine;
+  const hiEnd = hi.endLine ?? hiStart;
+  // Highlighted lines, without scrolling the page to them.
+  const place = useMemo(
+    () => (hiStart !== undefined ? { startLine: hiStart, endLine: hiEnd ?? hiStart } : null),
+    [hiStart, hiEnd],
+  );
+  const [view, setView] = useState<FileViewResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, copy] = useCopy();
+  const [wrap, toggleWrap] = useWrap(view?.kind === "code" ? view.language : undefined);
+
+  const sessionId = viewer?.sessionId;
+  useEffect(() => {
+    if (!sessionId) return;
+    const ctrl = new AbortController();
+    setError(null);
+    fetchSessionFile(
+      sessionId,
+      path,
+      { startLine, endLine, ...(diff ? { diff } : rev ? { rev } : {}) },
+      ctrl.signal,
+    )
+      .then((res) => {
+        if (!ctrl.signal.aborted) setView(res);
+      })
+      .catch((err) => {
+        if (!ctrl.signal.aborted) {
+          setError(err instanceof Error ? err.message : String(err));
+        }
+      });
+    return () => ctrl.abort();
+  }, [sessionId, path, startLine, endLine, rev, diff]);
+
+  const displayPath = view?.displayPath ?? path;
+  const lineBadge =
+    startLine !== undefined
+      ? endLine && endLine !== startLine
+        ? `L${startLine}–${endLine}`
+        : `L${startLine}`
+      : undefined;
+
+  const openFull = viewer
+    ? () =>
+        viewer.openFile({
+          path,
+          startLine: hi.startLine ?? startLine,
+          endLine: hi.endLine ?? endLine,
+          ...(diff ? { diff } : rev ? { rev } : {}),
+        })
+    : undefined;
+
+  function handleCopy() {
+    if (view?.kind !== "code" || !view.raw) return;
+    copy(view.raw);
+  }
+
+  return (
+    <figure {...stylex.props(codeCard.frame, styles.card)}>
+      <div {...stylex.props(codeCard.header)}>
+        <CodeCardPath path={displayPath} title={`Open full file: ${displayPath}`} onOpen={openFull}>
+          {lineBadge && <span {...stylex.props(styles.rangeBadge)}>{lineBadge}</span>}
+          {view?.revision && <RevisionBadge revision={view.revision} />}
+          {view?.diff && <DiffBadge diff={view.diff} />}
+        </CodeCardPath>
+
+        <div {...stylex.props(codeCard.actions)}>
+          {view?.kind === "code" && view.language !== "text" && (
+            <span {...stylex.props(codeCard.lang)}>{view.language}</span>
+          )}
+          {view?.kind === "code" && (
+            <IconAction
+              icon="wrap"
+              label={wrap ? "Unwrap lines" : "Wrap lines"}
+              pressed={wrap}
+              onClick={toggleWrap}
+            />
+          )}
+          {view?.kind === "code" && view.raw && (
+            <IconAction
+              icon={copied ? "check" : "copy"}
+              label={copyLabel(copied, "Copy excerpt")}
+              disabled={!canCopy}
+              onClick={handleCopy}
+            />
+          )}
+          {openFull && <IconAction icon="external" label="Open full file" onClick={openFull} />}
+        </div>
+      </div>
+
+      {error && <div {...stylex.props(codeCard.status)}>{error}</div>}
+      {!error && !view && <div {...stylex.props(codeCard.status)}>Loading excerpt…</div>}
+
+      {view?.kind === "code" && (
+        <div {...stylex.props(styles.body)}>
+          <SourceView lines={view.lines} place={place} wrap={wrap} />
+        </div>
+      )}
+
+      {view && view.kind !== "code" && (
+        <div {...stylex.props(codeCard.status)}>
+          Non-text file ({view.kind}) — click the header to open in the file viewer.
+        </div>
+      )}
+
+      {caption && <figcaption {...stylex.props(styles.caption)}>{caption}</figcaption>}
+    </figure>
+  );
+});
+
+const styles = stylex.create({
+  card: {
+    marginBlock: space.md,
+    marginInline: 0,
+    backgroundColor: theme.surface,
+  },
+  rangeBadge: {
+    color: theme.textMuted,
+    fontSize: fontSize.xs,
+    flexShrink: 0,
+  },
+  body: {
+    backgroundColor: theme.canvas,
+    maxHeight: sizes.codeHeight,
+    overflowX: "auto",
+    overflowY: "auto",
+  },
+  caption: {
+    paddingBlock: space.xs,
+    paddingInline: space.md,
+    borderTopWidth: 1,
+    borderTopStyle: "solid",
+    borderTopColor: theme.border,
+    color: theme.textMuted,
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.regular,
+  },
+});

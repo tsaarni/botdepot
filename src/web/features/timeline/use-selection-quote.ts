@@ -1,7 +1,7 @@
 /** The Quote pill a text selection or an `offerReference` call shows over the timeline. */
 import { type RefObject, useCallback, useEffect, useState } from "react";
 import type { PromptReference } from "../../../protocol/ws-ui.ts";
-import { clipQuote, usePromptReferences } from "../../prompt-references.ts";
+import { clipQuote, usePromptReferences } from "../../data/prompt-references.ts";
 
 type QuoteSource = "reply" | "prompt" | "thought" | "tool";
 

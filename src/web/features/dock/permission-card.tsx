@@ -7,13 +7,20 @@ import type {
   PermissionRequest,
   PermissionScope,
 } from "../../../protocol/ws-ui.ts";
-import { DiffView } from "../../components/diff-view.tsx";
-import { formatPayload } from "../../components/tool-card.tsx";
-import { Button } from "../../controls/button.tsx";
-import { Disclosure } from "../../controls/disclosure.tsx";
-import { KeyHints } from "../../controls/key-hints.tsx";
-import { SplitButton } from "../../controls/split-button.tsx";
-import { fontSize, lineHeight, radius, sizes, space, theme } from "../../style/theme.stylex.ts";
+import { Button } from "../../base/controls/button.tsx";
+import { Disclosure } from "../../base/controls/disclosure.tsx";
+import { KeyHints } from "../../base/controls/key-hints.tsx";
+import { SplitButton } from "../../base/controls/split-button.tsx";
+import {
+  fontSize,
+  lineHeight,
+  radius,
+  sizes,
+  space,
+  theme,
+} from "../../base/style/theme.stylex.ts";
+import { DiffView } from "../../ui/components/diff-view.tsx";
+import { formatPayload } from "../../ui/components/tool-card.tsx";
 import { DockCard } from "./dock-card.tsx";
 import { permissionSummary } from "./permission-summary.ts";
 import { useRequestKeys } from "./use-request-keys.ts";

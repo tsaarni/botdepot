@@ -1,7 +1,7 @@
 /** Hook that lists a directory in a session's workspace for bare path completion. */
 import { useEffect, useState } from "react";
-import type { PathEntry } from "../../completion/path-completion.ts";
-import { fetchSessionFile } from "../../files/file-fetch.ts";
+import { fetchSessionFile } from "../../data/files/file-fetch.ts";
+import type { PathEntry } from "../../ui/completion/path-completion.ts";
 
 /** How long a listing is reused before it is loaded again, so new files show up. */
 const FRESH_MS = 10_000;

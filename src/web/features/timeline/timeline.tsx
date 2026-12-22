@@ -15,16 +15,11 @@ import {
   stabilizeTurns,
   type Turn,
 } from "../../../shared/turns.ts";
-import { widthFrameAttribute } from "../../components/breakout.tsx";
-import { ConversationSwitcher } from "../../components/conversation-switcher.tsx";
-import { QuotePill } from "../../components/quote-pill.tsx";
-import { AppIcon } from "../../controls/app-icon.tsx";
-import { hasOpenOverlay, isEditableTarget } from "../../keys.ts";
-import { PromptReferenceContext, usePromptReferences } from "../../prompt-references.ts";
-import { readScrollAnchor, scrollToAnchor } from "../../scroll-anchor.ts";
-import { sessionView, updateSessionView } from "../../state/session-views.ts";
-import { focus } from "../../style/focus.ts";
-import { styled } from "../../style/styled.ts";
+import { AppIcon } from "../../base/controls/app-icon.tsx";
+import { hasOpenOverlay, isEditableTarget } from "../../base/keys.ts";
+import { readScrollAnchor, scrollToAnchor } from "../../base/scroll-anchor.ts";
+import { focus } from "../../base/style/focus.ts";
+import { styled } from "../../base/style/styled.ts";
 import {
   duration,
   fontSize,
@@ -35,7 +30,12 @@ import {
   space,
   theme,
   when,
-} from "../../style/theme.stylex.ts";
+} from "../../base/style/theme.stylex.ts";
+import { PromptReferenceContext, usePromptReferences } from "../../data/prompt-references.ts";
+import { sessionView, updateSessionView } from "../../data/state/session-views.ts";
+import { widthFrameAttribute } from "../../ui/components/breakout.tsx";
+import { ConversationSwitcher } from "../../ui/components/conversation-switcher.tsx";
+import { QuotePill } from "../../ui/components/quote-pill.tsx";
 import { TurnRail } from "./turn-rail.tsx";
 import { TurnView } from "./turn-view.tsx";
 import { useSelectionQuote } from "./use-selection-quote.ts";

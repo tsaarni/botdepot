@@ -5,12 +5,19 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
-import { AppIcon } from "../../controls/app-icon.tsx";
-import { Button } from "../../controls/button.tsx";
-import { looks } from "../../controls/looks.ts";
-import { focus } from "../../style/focus.ts";
-import { styled } from "../../style/styled.ts";
-import { fontSize, lineHeight, radius, sizes, space, theme } from "../../style/theme.stylex.ts";
+import { AppIcon } from "../../base/controls/app-icon.tsx";
+import { Button } from "../../base/controls/button.tsx";
+import { looks } from "../../base/controls/looks.ts";
+import { focus } from "../../base/style/focus.ts";
+import { styled } from "../../base/style/styled.ts";
+import {
+  fontSize,
+  lineHeight,
+  radius,
+  sizes,
+  space,
+  theme,
+} from "../../base/style/theme.stylex.ts";
 import { SettingsField } from "./settings-field.tsx";
 
 export interface InstructionsFieldProps {
