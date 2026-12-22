@@ -13,7 +13,6 @@ import {
 import type { FileViewResponse } from "../../protocol/rest-api.ts";
 import type { PromptReference } from "../../protocol/ws-ui.ts";
 import { DiffBadge } from "../components/diff-badge.tsx";
-import { FileView } from "../components/file-view.tsx";
 import { QuotePill } from "../components/quote-pill.tsx";
 import { RevisionBadge } from "../components/revision-badge.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
@@ -22,6 +21,21 @@ import { ErrorBox } from "../controls/error-box.tsx";
 import { looks } from "../controls/looks.ts";
 import { Segmented } from "../controls/segmented.tsx";
 import { canCopy, copyLabel, useCopy } from "../controls/use-copy.ts";
+import {
+  type FileMark,
+  type FileTarget,
+  fileKey,
+  resolveLinkFromFile,
+  sameCodeRange,
+  targetRange,
+} from "../files/file-links.ts";
+import {
+  FileViewerContext,
+  type FileViewerContextValue,
+  type OpenFileOptions,
+} from "../files/file-viewer-context.tsx";
+import { activeWalkthrough } from "../files/file-walkthrough.ts";
+import { hoveredCodeLink } from "../files/hovered-code-link.ts";
 import { formatBytes } from "../format.ts";
 import { browserPreferences, createStoredValue, useStoredValue } from "../state/stored-value.ts";
 import { useWrap } from "../state/wrap-preference.ts";
@@ -36,21 +50,7 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
-import {
-  type FileMark,
-  type FileTarget,
-  fileKey,
-  resolveLinkFromFile,
-  sameCodeRange,
-  targetRange,
-} from "./file-links.ts";
-import {
-  FileViewerContext,
-  type FileViewerContextValue,
-  type OpenFileOptions,
-} from "./file-viewer-context.tsx";
-import { activeWalkthrough } from "./file-walkthrough.ts";
-import { hoveredCodeLink } from "./hovered-code-link.ts";
+import { FileView } from "./file-view.tsx";
 import { useFileViewLoad } from "./use-file-view-load.ts";
 import { useQuoteSelection } from "./use-quote-selection.ts";
 

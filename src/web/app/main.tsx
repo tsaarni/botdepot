@@ -2,13 +2,13 @@
 import "@fontsource-variable/inter/standard.css";
 import "@fontsource-variable/jetbrains-mono/wght.css";
 import "temml/dist/Temml-Local.css";
-import "./style/styles.css";
+import "../style/styles.css";
 import * as stylex from "@stylexjs/stylex";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { App } from "./app/app.tsx";
-import { installColorScheme } from "./state/appearance.ts";
-import { fontSize, lineHeight, theme } from "./style/theme.stylex.ts";
+import { installColorScheme } from "../state/appearance.ts";
+import { fontSize, lineHeight, theme } from "../style/theme.stylex.ts";
+import { App } from "./app.tsx";
 
 const page = stylex.create({
   root: {

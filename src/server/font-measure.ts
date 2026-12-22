@@ -9,7 +9,7 @@ import * as fontkit from "fontkit";
 import type { FontSpec, Measure } from "../figure/font.ts";
 import type { PlacedGlyph } from "../figure/picture.ts";
 
-/** The stylesheets `src/web/main.tsx` imports. A test checks that the two lists agree. */
+/** The stylesheets `src/web/app/main.tsx` imports. A test checks that the two lists agree. */
 export const fontStylesheets = [
   "@fontsource-variable/inter/standard.css",
   "@fontsource-variable/jetbrains-mono/wght.css",

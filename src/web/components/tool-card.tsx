@@ -8,7 +8,6 @@ import { AppIcon, type AppIconName } from "../controls/app-icon.tsx";
 import { Disclosure } from "../controls/disclosure.tsx";
 import { looks } from "../controls/looks.ts";
 import { useFileViewer } from "../files/file-viewer-context.tsx";
-import { Breakout } from "../prose/breakout.tsx";
 import { focus } from "../style/focus.ts";
 import {
   fontSize,
@@ -19,6 +18,7 @@ import {
   space,
   theme,
 } from "../style/theme.stylex.ts";
+import { Breakout } from "./breakout.tsx";
 import { DiffView } from "./diff-view.tsx";
 
 export const ToolCard = memo(function ToolCard({ toolCall }: { toolCall: ToolCallState }) {

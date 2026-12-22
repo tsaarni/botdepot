@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { HighlightedLine } from "../../../../src/protocol/rest-api.ts";
-import { lineQuote } from "../../../../src/web/files/line-quote.ts";
+import { lineQuote } from "../../../../src/web/viewer/line-quote.ts";
 
 function shown(...texts: string[]): HighlightedLine[] {
   return texts.map((content, i) => ({ lineNumber: i + 1, tokens: content ? [{ content }] : [] }));

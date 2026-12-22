@@ -13,8 +13,6 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { InFigureContext } from "../prose/contexts.ts";
-import { Flow } from "../prose/flow.tsx";
 import { focus } from "../style/focus.ts";
 import { styled } from "../style/styled.ts";
 import {
@@ -28,6 +26,8 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
+import { InFigureContext } from "./contexts.ts";
+import { Flow } from "./flow.tsx";
 
 interface PanelProps {
   /** The panel's name, shown on its tab or above its column. */

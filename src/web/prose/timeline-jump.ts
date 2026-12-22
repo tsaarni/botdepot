@@ -1,9 +1,9 @@
 /** Jumps within a session's timeline: to `#anchor` targets and to quoted prompt references. */
-import type { PromptReference } from "../protocol/ws-ui.ts";
-import { diagramElements } from "./diagram/svg-diagram-view.tsx";
-import { flash } from "./flash.ts";
-import { unclipQuote } from "./prompt-references.ts";
-import { parseAnchorTarget } from "./prose/anchors.ts";
+import type { PromptReference } from "../../protocol/ws-ui.ts";
+import { diagramElements } from "../diagram/svg-diagram-view.tsx";
+import { flash } from "../flash.ts";
+import { unclipQuote } from "../prompt-references.ts";
+import { parseAnchorTarget } from "./anchors.ts";
 
 /** What a flash covers for `el`: a figure's card rather than the figure with its caption. */
 function flashTarget(el: Element): Element {

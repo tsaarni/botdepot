@@ -4,7 +4,6 @@ import * as stylex from "@stylexjs/stylex";
 import { useContext } from "react";
 import type { FileTreeEntry } from "../../document/page-module.ts";
 import { AppIcon as Icon } from "../controls/app-icon.tsx";
-import { InFigureContext } from "../prose/contexts.ts";
 import { styled } from "../style/styled.ts";
 import {
   fontSize,
@@ -15,6 +14,7 @@ import {
   space,
   theme,
 } from "../style/theme.stylex.ts";
+import { InFigureContext } from "./contexts.ts";
 
 /**
  * A folder layout, written as a Markdown list inside `<FileTree>`. The compiler reads the list

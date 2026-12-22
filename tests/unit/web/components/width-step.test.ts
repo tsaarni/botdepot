@@ -1,7 +1,7 @@
 /** Unit tests for the width steps that boxed chat blocks snap to. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { widthStep } from "../../../../src/web/prose/width-step.ts";
+import { widthStep } from "../../../../src/web/components/width-step.ts";
 
 const steps = [760, 960];
 

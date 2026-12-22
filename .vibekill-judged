@@ -1,0 +1,1 @@
+dependency-cycle	src/diagram-next/compile.ts		cycle src/diagram-next src/diagram-next/kinds	compile.ts is the list of diagram kinds; the kinds share its context and layout code

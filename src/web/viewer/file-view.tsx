@@ -3,6 +3,8 @@
 import * as stylex from "@stylexjs/stylex";
 import { memo } from "react";
 import type { FileViewResponse, HighlightedLine } from "../../protocol/rest-api.ts";
+import { DiffCard } from "../components/diff-view.tsx";
+import { SourceView, type SourceViewProps } from "../components/source-view.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { Button } from "../controls/button.tsx";
 import { looks } from "../controls/looks.ts";
@@ -11,8 +13,6 @@ import { formatBytes } from "../format.ts";
 import { Markdown } from "../prose/markdown-renderer.tsx";
 import { focus } from "../style/focus.ts";
 import { fontSize, lineHeight, radius, sizes, space, theme } from "../style/theme.stylex.ts";
-import { DiffCard } from "./diff-view.tsx";
-import { SourceView, type SourceViewProps } from "./source-view.tsx";
 
 /** The view to show; every `SourceView` prop applies to the kinds shown as source. */
 export interface FileViewProps extends Omit<SourceViewProps, "lines"> {

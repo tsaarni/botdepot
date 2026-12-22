@@ -15,12 +15,12 @@ import {
   stabilizeTurns,
   type Turn,
 } from "../../shared/turns.ts";
+import { widthFrameAttribute } from "../components/breakout.tsx";
 import { ConversationSwitcher } from "../components/conversation-switcher.tsx";
 import { QuotePill } from "../components/quote-pill.tsx";
 import { AppIcon } from "../controls/app-icon.tsx";
 import { hasOpenOverlay, isEditableTarget } from "../keys.ts";
 import { PromptReferenceContext, usePromptReferences } from "../prompt-references.ts";
-import { widthFrameAttribute } from "../prose/breakout.tsx";
 import { readScrollAnchor, scrollToAnchor } from "../scroll-anchor.ts";
 import { sessionView, updateSessionView } from "../state/session-views.ts";
 import { focus } from "../style/focus.ts";

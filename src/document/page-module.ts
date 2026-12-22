@@ -1,4 +1,4 @@
-/** Pure data shapes shared between the MDX compiler and vendored `yapparatus` web components. */
+/** Pure data shapes shared between the MDX compiler and the web components that show them. */
 
 /** One entry of a `<FileTree>`, parsed from its Markdown list at compile time. */
 export interface FileTreeEntry {

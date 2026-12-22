@@ -1,0 +1,52 @@
+# The import rules of AGENTS.md ("Code layout"), checked by vibekill. Keep the two in step.
+checks:
+  dependency-rule: error
+settings:
+  dependency-rule:
+    # Highest layer first. A layer may depend on the layers below it.
+    layers:
+      - name: shell
+        paths: [src/web/app]
+      - name: features
+        paths:
+          - src/web/composer
+          - src/web/dock
+          - src/web/sessions
+          - src/web/settings
+          - src/web/start
+          - src/web/timeline
+          - src/web/viewer
+        independent: true
+        reason: Features never import each other, and only app/ imports features.
+        fix: Move the shared code to components/, state/, or another shared folder.
+      - name: completion
+        paths: [src/web/completion]
+      - name: prose
+        paths: [src/web/prose]
+        reason: Markdown rendering uses the components, so a component cannot use it back.
+      - name: components
+        paths: [src/web/components]
+      - name: state and diagrams
+        paths: [src/web/state, src/web/diagram]
+      - name: controls and editing
+        paths: [src/web/controls, src/web/editing]
+      - name: basics
+        paths: [src/web, src/web/files, src/web/style]
+        reason: Every web folder may use these, so they use no other web folder.
+    rules:
+      - from: [src/protocol, src/document, src/figure]
+        must-not-depend-on: ["src/**"]
+      - from: [src/diagram-next, src/diagram-next/kinds]
+        depends-only-on: [src/diagram-next, src/diagram-next/kinds, src/figure]
+      - from: [src/shared]
+        depends-only-on: [src/shared, src/protocol]
+      - from: [src/cli]
+        depends-only-on: [src/cli, src/protocol, src/shared]
+        reason: The CLI is bundled into one standalone file.
+      - from: [src/server]
+        depends-only-on:
+          [src/server, src/protocol, src/shared, src/document, src/figure, src/diagram-next]
+      - from: ["src/web/**"]
+        depends-only-on:
+          ["src/web/**", src/protocol, src/shared, src/document, src/figure, src/diagram-next]
+        reason: Browser code cannot use Node code.

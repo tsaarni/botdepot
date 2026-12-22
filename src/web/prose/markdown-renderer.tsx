@@ -18,11 +18,9 @@ import type { HighlightedDiffResponse, HighlightedLine } from "../../protocol/re
 import type { CompiledBlock, MarkdownNode, SessionStatus } from "../../protocol/ws-ui.ts";
 import type { MarkdownComponentName } from "../../shared/markdown-components.ts";
 import { parseUiSpotHref } from "../../shared/ui-spots.ts";
-import { Columns, Panel } from "../components/alternatives.tsx";
 import { codeCard } from "../components/code-card.tsx";
 import { DiffCard } from "../components/diff-view.tsx";
 import { Excerpt } from "../components/excerpt.tsx";
-import { FileTree } from "../components/file-tree.tsx";
 import { PresenceDot } from "../components/presence-dot.tsx";
 import { SourceView } from "../components/source-view.tsx";
 import { useUiSpotlight } from "../components/ui-spotlight.tsx";
@@ -51,14 +49,16 @@ import {
   space,
   theme,
 } from "../style/theme.stylex.ts";
-import { jumpToAnchor } from "../timeline-jump.ts";
+import { Columns, Panel } from "./alternatives.tsx";
 import { headingSlug } from "./anchors.ts";
 import { DiagramSlot, openInPanel, ProseImage } from "./artifact-embeds.tsx";
 import { artifactDataUrl, parseArtifactHref } from "./artifact-links.ts";
 import { Blockquote } from "./blockquote.tsx";
+import { FileTree } from "./file-tree.tsx";
 import type { Breakout as FlowBreakout } from "./flow.tsx";
 import { StepTextContext } from "./step-text-context.ts";
 import { StreamingContext } from "./streaming-context.ts";
+import { jumpToAnchor } from "./timeline-jump.ts";
 import { NestedBlockContext, WideBlock } from "./wide-block.tsx";
 
 /** A paragraph; one that holds only an artifact image yields to the block the image shows. */

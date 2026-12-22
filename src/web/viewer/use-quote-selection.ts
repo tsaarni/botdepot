@@ -9,8 +9,8 @@ import {
 } from "react";
 import type { FileViewResponse, HighlightedLine } from "../../protocol/rest-api.ts";
 import type { PromptReference } from "../../protocol/ws-ui.ts";
+import type { CodeRange, FileTarget } from "../files/file-links.ts";
 import { isEditableTarget } from "../keys.ts";
-import type { CodeRange, FileTarget } from "./file-links.ts";
 import { lineQuote, selectedCodeRange } from "./line-quote.ts";
 
 const PILL_HEIGHT = 28;

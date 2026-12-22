@@ -22,11 +22,11 @@ import type { FileTarget } from "../files/file-links.ts";
 import { FileViewerContext, type OpenFileOptions } from "../files/file-viewer-context.tsx";
 import { matchingAgent } from "../matching-agent.ts";
 import { PromptReferenceContext } from "../prompt-references.ts";
+import { jumpToReferenceInTimeline } from "../prose/timeline-jump.ts";
 import { continueCommand } from "../shell-commands.ts";
 import { composerDrafts, useDraftEditing } from "../state/composer-drafts.ts";
 import { continueSession, openSessionActions, useServerState } from "../state/session-store.ts";
 import { Timeline } from "../timeline/timeline.tsx";
-import { jumpToReferenceInTimeline } from "../timeline-jump.ts";
 import { useEscapeToCancel } from "./use-global-keys.ts";
 
 const EMPTY_TYPES: string[] = [];

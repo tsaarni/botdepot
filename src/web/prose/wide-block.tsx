@@ -1,8 +1,8 @@
 /** A wide block in a message: on the breakout track, or filling a tab or column panel. */
 import * as stylex from "@stylexjs/stylex";
 import { createContext, type ReactNode, useContext } from "react";
+import { Breakout } from "../components/breakout.tsx";
 import { space } from "../style/theme.stylex.ts";
-import { Breakout } from "./breakout.tsx";
 
 /** True inside a tab or column panel, whose container already sizes and spaces the block. */
 export const NestedBlockContext = createContext(false);

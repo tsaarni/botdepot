@@ -325,7 +325,7 @@ function compute(node: JsxNode, name: string, value: unknown) {
 /**
  * Rehype plugin that resolves `<Icon name>` to its Lucide `body`, turns a `<FileTree>` Markdown
  * list into `entries`, and collects `<Panel label="...">` names into `labels` on `<Columns>`,
- * aligned with `yapparatus`. `entries` and `labels` are JSON strings, since the browser's renderer
+ * in order. `entries` and `labels` are JSON strings, since the browser's renderer
  * would join arrays into one string.
  */
 function rehypeComponents() {

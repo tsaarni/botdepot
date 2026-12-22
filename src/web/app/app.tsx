@@ -7,7 +7,6 @@ import { isStopped } from "../../shared/session-status.ts";
 import { UI_SPOTS, type UiSpotId } from "../../shared/ui-spots.ts";
 import { UiSpotlightProvider } from "../components/ui-spotlight.tsx";
 import type { DockHandle } from "../dock/dock.tsx";
-import { FileDrawer } from "../files/file-drawer.tsx";
 import { mergeReferences } from "../prompt-references.ts";
 import { SessionHeader } from "../sessions/session-header.tsx";
 import type { SessionMenuHandle } from "../sessions/session-menu.tsx";
@@ -35,6 +34,7 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
+import { FileDrawer } from "../viewer/file-drawer.tsx";
 import { sessionAttention } from "./attention.ts";
 import { SessionWorkspace } from "./session-workspace.tsx";
 import { useAppRoute } from "./use-app-route.ts";
