@@ -1,7 +1,7 @@
 /** Which other sessions need the user: the counts behind the drawer button's dot and the tab title. */
 import type { SessionInfo } from "../../protocol/ws-ui.ts";
 import { waitsForUser } from "../../shared/session-status.ts";
-import type { SessionAttention } from "../sessions/session-header.tsx";
+import type { SessionAttention } from "../features/sessions/session-header.tsx";
 import { isSessionUnread, type SeenMap } from "../state/seen-sessions.ts";
 
 /**

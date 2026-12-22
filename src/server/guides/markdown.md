@@ -54,7 +54,7 @@ Replies render as GitHub Flavored Markdown plus the components below. Attribute 
 
 ## Links
 
-- File links open the file viewer and highlight the linked lines or characters: `[timeline.tsx](src/web/timeline/timeline.tsx#L38-L55)`, `#L42C17-L42C25` for characters (1-based, inclusive, may span lines as `#L42C17-L44C3`), `[README.md](file:///abs/path/README.md)`.
+- File links open the file viewer and highlight the linked lines or characters: `[timeline.tsx](src/web/features/timeline/timeline.tsx#L38-L55)`, `#L42C17-L42C25` for characters (1-based, inclusive, may span lines as `#L42C17-L44C3`), `[README.md](file:///abs/path/README.md)`.
 - A file at a git commit, branch, or tag: `[listener.go](internal/listener.go?rev=f7b263a#L773-L782)`. The commit must be fetched (`git fetch origin pull/7703/head`), not checked out. Prefer a commit to a branch, which may move.
 - A file's changes: `[listener.go](internal/listener.go?diff=main...f7b263a#L773-L782)`. `A...B` is what `B` changed since it split from `A`, as in a pull request; `A..B` compares two commits; `A` compares a commit with the file on disk. Line numbers are the newer side's.
 - File walkthroughs — a numbered list where two or more items link to lines; the reader steps through the links in the file viewer. Items in reading order, one or two sentences each. A link title of `"bug"`, `"question"`, `"suggestion"`, or `"nit"` colors the number:

@@ -8,14 +8,7 @@ settings:
       - name: shell
         paths: [src/web/app]
       - name: features
-        paths:
-          - src/web/composer
-          - src/web/dock
-          - src/web/sessions
-          - src/web/settings
-          - src/web/start
-          - src/web/timeline
-          - src/web/viewer
+        paths: [src/web/features/*]
         independent: true
         reason: Features never import each other, and only app/ imports features.
         fix: Move the shared code to components/, state/, or another shared folder.

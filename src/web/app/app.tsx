@@ -6,13 +6,14 @@ import type { PromptReference } from "../../protocol/ws-ui.ts";
 import { isStopped } from "../../shared/session-status.ts";
 import { UI_SPOTS, type UiSpotId } from "../../shared/ui-spots.ts";
 import { UiSpotlightProvider } from "../components/ui-spotlight.tsx";
-import type { DockHandle } from "../dock/dock.tsx";
+import type { DockHandle } from "../features/dock/dock.tsx";
+import { SessionHeader } from "../features/sessions/session-header.tsx";
+import type { SessionMenuHandle } from "../features/sessions/session-menu.tsx";
+import { Sidebar } from "../features/sessions/sidebar.tsx";
+import { SettingsPage } from "../features/settings/settings-page.tsx";
+import { StartScreen } from "../features/start/start-screen.tsx";
+import { FileDrawer } from "../features/viewer/file-drawer.tsx";
 import { mergeReferences } from "../prompt-references.ts";
-import { SessionHeader } from "../sessions/session-header.tsx";
-import type { SessionMenuHandle } from "../sessions/session-menu.tsx";
-import { Sidebar } from "../sessions/sidebar.tsx";
-import { SettingsPage } from "../settings/settings-page.tsx";
-import { StartScreen } from "../start/start-screen.tsx";
 import { composerDrafts } from "../state/composer-drafts.ts";
 import { useSeenSessions } from "../state/seen-sessions.ts";
 import {
@@ -34,7 +35,6 @@ import {
   theme,
   when,
 } from "../style/theme.stylex.ts";
-import { FileDrawer } from "../viewer/file-drawer.tsx";
 import { sessionAttention } from "./attention.ts";
 import { SessionWorkspace } from "./session-workspace.tsx";
 import { useAppRoute } from "./use-app-route.ts";

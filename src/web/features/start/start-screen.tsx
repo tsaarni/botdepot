@@ -1,0 +1,443 @@
+/** The start screen: launch or attach an agent, and the most recent sessions to return to. */
+
+import * as stylex from "@stylexjs/stylex";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { formatShortRelative } from "../../../shared/turns.ts";
+import { AgentLogo } from "../../components/agent-logo.tsx";
+import { AgentPicker } from "../../components/agent-picker.tsx";
+import { PresenceDot } from "../../components/presence-dot.tsx";
+import { SessionActions } from "../../components/session-actions.tsx";
+import { formatStatus } from "../../components/status-label.ts";
+import { AppIcon } from "../../controls/app-icon.tsx";
+import { Button } from "../../controls/button.tsx";
+import { looks } from "../../controls/looks.ts";
+import { Tabs } from "../../controls/tabs.tsx";
+import { useConfirm } from "../../controls/use-confirm.tsx";
+import { focusStep, hasOpenOverlay } from "../../keys.ts";
+import { isSessionUnread, useSeenAt } from "../../state/seen-sessions.ts";
+import {
+  continueSession,
+  copySession,
+  deleteSessions,
+  launchSession,
+  terminateSession,
+  useServerState,
+  useSessionList,
+} from "../../state/session-store.ts";
+import { useStoredValue } from "../../state/stored-value.ts";
+import { focus } from "../../style/focus.ts";
+import { styled } from "../../style/styled.ts";
+import {
+  fontSize,
+  fontWeight,
+  letterSpacing,
+  lineHeight,
+  radius,
+  sizes,
+  space,
+  theme,
+} from "../../style/theme.stylex.ts";
+import { AttachPanel } from "./attach-panel.tsx";
+import { LaunchForm } from "./launch-form.tsx";
+import { Logo } from "./logo.tsx";
+import { recentDirs } from "./recent-dirs.ts";
+import { START_METHOD_TABS, startMethod } from "./start-method.ts";
+
+/** How many sessions the start screen lists; the drawer lists all of them. */
+const RECENT_LIMIT = 6;
+/** Action slots per recent session: room for Copy, Continue or Terminate, and Delete. */
+const START_ACTION_BUDGET = 3;
+/** How many earlier session directories the launch form offers. */
+const RECENT_DIR_LIMIT = 5;
+
+export interface StartScreenProps {
+  onSelectSession: (id: string) => void;
+  onOpenSettings: () => void;
+}
+
+/** The page shown when no session is open. */
+export const StartScreen = memo(function StartScreen({
+  onSelectSession,
+  onOpenSettings,
+}: StartScreenProps) {
+  const sessions = useSessionList();
+  const seenAt = useSeenAt();
+  // `connectInfo` tells how agents run by hand attach; `launchHostname` is the server host, whose
+  // earlier session directories the launch form offers.
+  const { launchAgents, launchHostname, launchEnabled, connectInfo } = useServerState();
+  /** The destructive action that waits for confirmation in a popover. */
+  const confirm = useConfirm();
+  const listRef = useRef<HTMLUListElement>(null);
+  const deleteOne = useCallback((id: string) => deleteSessions([id]), []);
+
+  // On the start screen, ArrowDown/ArrowUp jumps directly into Recent sessions when focus is
+  // outside the launch form, tabs, or any open overlay.
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.defaultPrevented || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+      if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
+      if (hasOpenOverlay()) return;
+      if (
+        ev.target instanceof Element &&
+        ev.target.closest('form, input, textarea, select, [role="tablist"], .recent-sessions-list')
+      ) {
+        return;
+      }
+      const list = listRef.current;
+      if (!list) return;
+      if (focusStep(ev.key, [...list.querySelectorAll<HTMLElement>(".recent-session")], true)) {
+        ev.preventDefault();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+  const [agentId, setAgentId] = useState<string | undefined>(undefined);
+  const tab = useStoredValue(startMethod);
+  const agent = launchAgents.find((a) => a.id === agentId) ?? launchAgents[0];
+  const recent = [...sessions].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, RECENT_LIMIT);
+
+  const serverPanel = (
+    <div {...styled("launch-panel", styles.panel)}>
+      <p {...stylex.props(styles.panelLead)}>
+        The server starts the agent
+        {launchHostname ? (
+          <>
+            {" "}
+            on <code {...stylex.props(styles.host)}>{launchHostname}</code>
+          </>
+        ) : null}
+        .
+      </p>
+      {agent ? (
+        <LaunchForm
+          agent={agent}
+          recentDirs={recentDirs(sessions, launchHostname, RECENT_DIR_LIMIT)}
+          onLaunch={launchSession}
+          onLaunched={onSelectSession}
+        />
+      ) : (
+        <p {...styled("settings-tip", styles.tip)}>
+          <AppIcon name="tip" size={16} />
+          <span>
+            Add agents in{" "}
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              {...stylex.props(styles.tipLink, focus.ring)}
+            >
+              Settings
+            </button>{" "}
+            to start them here.
+          </span>
+        </p>
+      )}
+    </div>
+  );
+
+  const terminalPanel = (
+    <div {...styled("attach-section", styles.panel)}>
+      <p {...stylex.props(styles.panelLead)}>
+        Run in your project directory; the agent connects to this server.
+      </p>
+      <AttachPanel agent={agent} connectInfo={connectInfo} />
+    </div>
+  );
+
+  return (
+    <div {...styled("start-screen", styles.page)}>
+      <div {...stylex.props(styles.column)}>
+        <div {...styled("start-brand", styles.brand)}>
+          <Logo style={styles.logo} />
+          <h1 {...stylex.props(styles.wordmark)}>botdepot</h1>
+          <span {...stylex.props(styles.brandEnd)}>
+            <Button variant="ghost" size="small" onClick={onOpenSettings}>
+              <AppIcon name="preferences" />
+              Settings
+            </Button>
+          </span>
+        </div>
+
+        <p {...styled("start-manual-hint", styles.manualHint)}>
+          New to BotDepot? Ask any agent about its UI, shortcuts, or settings.
+        </p>
+
+        {recent.length > 0 && (
+          <section aria-labelledby="recent-sessions" {...stylex.props(styles.section)}>
+            <h2 id="recent-sessions" {...stylex.props(looks.caps, styles.caps)}>
+              Recent sessions
+            </h2>
+            <ul
+              ref={listRef}
+              onKeyDown={(ev) => {
+                if (ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+                const items = [
+                  ...ev.currentTarget.querySelectorAll<HTMLElement>(".recent-session"),
+                ];
+                if (focusStep(ev.key, items, true)) ev.preventDefault();
+              }}
+              {...styled("recent-sessions-list", styles.list)}
+            >
+              {recent.map((s) => {
+                const unread = isSessionUnread(s, null, seenAt);
+                return (
+                  <li key={s.id} {...styled("recent-session-item", styles.item)}>
+                    <button
+                      type="button"
+                      onClick={() => onSelectSession(s.id)}
+                      {...styled("recent-session", styles.row, focus.ring, styles.insetRing)}
+                    >
+                      <PresenceDot status={s.status} unread={unread} />
+                      <span {...stylex.props(styles.rowBody)}>
+                        <span {...stylex.props(styles.rowTitleLine)}>
+                          <span title={s.agentName ?? s.command} {...stylex.props(styles.rowLogo)}>
+                            <AgentLogo agent={s.agentName ?? s.command} size={12} />
+                          </span>
+                          <span
+                            {...stylex.props(
+                              looks.truncate,
+                              styles.rowTitle,
+                              unread && styles.rowTitleUnread,
+                            )}
+                          >
+                            {s.title}
+                          </span>
+                        </span>
+                        <span {...stylex.props(looks.truncate, styles.rowMeta)}>
+                          {s.status === "idle"
+                            ? (s.agentName ?? s.command)
+                            : formatStatus(s.status)}
+                          {" · "}
+                          <code {...stylex.props(styles.rowCwd)}>{s.displayCwd}</code>
+                        </span>
+                      </span>
+                      <span {...stylex.props(styles.rowAge)}>
+                        {formatShortRelative(s.updatedAt)}
+                      </span>
+                    </button>
+                    <span {...stylex.props(styles.rowActions)}>
+                      <SessionActions
+                        session={s}
+                        budget={START_ACTION_BUDGET}
+                        launchAgents={launchAgents}
+                        onCopy={copySession}
+                        onContinue={continueSession}
+                        onTerminate={terminateSession}
+                        onDelete={deleteOne}
+                        onConfirm={confirm.ask}
+                      />
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+            {confirm.popover}
+          </section>
+        )}
+        <section aria-labelledby="new-session" {...stylex.props(styles.section)}>
+          <h2 id="new-session" {...stylex.props(looks.caps, styles.caps)}>
+            New session
+          </h2>
+          {agent && <AgentPicker agents={launchAgents} agentId={agent.id} onChange={setAgentId} />}
+          {launchEnabled ? (
+            <Tabs
+              label="How to start the agent"
+              tabs={START_METHOD_TABS}
+              selected={tab}
+              onSelect={startMethod.set}
+            >
+              {tab === "server" ? serverPanel : terminalPanel}
+            </Tabs>
+          ) : (
+            terminalPanel
+          )}
+        </section>
+      </div>
+    </div>
+  );
+});
+
+const styles = stylex.create({
+  page: {
+    flex: 1,
+    minHeight: 0,
+    overflowY: "auto",
+    display: "flex",
+    justifyContent: "center",
+    // Room under the launch section, on either tab, for the agent menu that opens down into it.
+    paddingBlock: `${space.xl4} ${sizes.listMaxHeight}`,
+    paddingInline: space.xl2,
+  },
+  column: {
+    width: "100%",
+    maxWidth: sizes.textWidth,
+  },
+  brand: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.md,
+    marginBottom: space.sm,
+  },
+  logo: {
+    display: "block",
+    width: "auto",
+    height: space.xl4,
+  },
+  brandEnd: {
+    marginInlineStart: "auto",
+  },
+  tip: {
+    display: "flex",
+    alignItems: "flex-start",
+    gap: space.sm,
+    margin: 0,
+    paddingBlock: space.md,
+    paddingInline: space.lg,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: theme.accentBorder,
+    borderRadius: radius.lg,
+    backgroundColor: theme.accentSurface,
+    color: theme.textBody,
+    fontSize: fontSize.sm,
+    lineHeight: lineHeight.normal,
+  },
+  tipLink: {
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: "transparent",
+    color: theme.accentStrong,
+    fontFamily: "inherit",
+    fontSize: "inherit",
+    fontWeight: fontWeight.semibold,
+    textDecorationLine: { default: "none", ":hover": "underline" },
+    cursor: "pointer",
+  },
+  wordmark: {
+    margin: 0,
+    color: theme.text,
+    fontSize: fontSize.xxl,
+    fontWeight: fontWeight.semibold,
+    letterSpacing: letterSpacing.tight,
+    lineHeight: lineHeight.tight,
+  },
+  section: {
+    marginBottom: space.xl2,
+  },
+  manualHint: {
+    margin: 0,
+    marginBottom: space.xl2,
+    color: theme.textMuted,
+    fontSize: fontSize.sm,
+    lineHeight: lineHeight.normal,
+  },
+  panel: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space.md,
+  },
+  panelLead: {
+    margin: 0,
+    color: theme.textMuted,
+    fontSize: fontSize.sm,
+    lineHeight: lineHeight.normal,
+  },
+  host: {
+    fontFamily: theme.mono,
+    fontSize: fontSize.xs,
+    color: theme.textBody,
+  },
+  caps: {
+    margin: 0,
+    marginBottom: space.sm,
+  },
+  list: {
+    margin: 0,
+    padding: 0,
+    listStyle: "none",
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: theme.border,
+    borderRadius: radius.lg,
+  },
+  item: {
+    display: "flex",
+    alignItems: "center",
+    borderTopLeftRadius: { default: 0, ":first-child": radius.lg },
+    borderTopRightRadius: { default: 0, ":first-child": radius.lg },
+    borderBottomLeftRadius: { default: 0, ":last-child": radius.lg },
+    borderBottomRightRadius: { default: 0, ":last-child": radius.lg },
+    borderBottomWidth: { default: 1, ":last-child": 0 },
+    borderBottomStyle: "solid",
+    borderBottomColor: theme.border,
+    backgroundColor: { default: theme.surface, ":hover": theme.surfaceRaised },
+  },
+  row: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.md,
+    flex: 1,
+    minWidth: 0,
+    paddingTop: space.sm,
+    paddingBottom: space.sm,
+    paddingInlineStart: space.lg,
+    paddingInlineEnd: space.sm,
+    borderWidth: 0,
+    borderRadius: radius.md,
+    backgroundColor: "transparent",
+    color: theme.textBody,
+    fontFamily: "inherit",
+    fontSize: fontSize.sm,
+    textAlign: "left",
+    cursor: "pointer",
+  },
+  insetRing: {
+    outlineOffset: { default: null, ":focus-visible": -3 },
+  },
+  rowBody: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space.xxs,
+    flex: 1,
+    minWidth: 0,
+  },
+  rowActions: {
+    display: "inline-flex",
+    flexShrink: 0,
+    marginInlineEnd: space.md,
+  },
+  /** The agent's logo, then the title. */
+  rowTitleLine: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.xs,
+    minWidth: 0,
+  },
+  rowTitle: {
+    minWidth: 0,
+    color: theme.text,
+    fontWeight: fontWeight.medium,
+  },
+  rowTitleUnread: {
+    fontWeight: fontWeight.semibold,
+  },
+  rowAge: {
+    flexShrink: 0,
+    color: theme.textMuted,
+    fontSize: fontSize.xs,
+    fontVariantNumeric: "tabular-nums",
+  },
+  rowMeta: {
+    color: theme.textMuted,
+    fontSize: fontSize.xs,
+  },
+  rowCwd: {
+    fontFamily: theme.mono,
+  },
+  /** Hover shows the agent's name. */
+  rowLogo: {
+    display: "inline-flex",
+    flexShrink: 0,
+    color: theme.textMuted,
+  },
+});

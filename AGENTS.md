@@ -34,7 +34,9 @@ Each directory targets one runtime. Keep imports, type-only ones included, withi
 | `web/` | browser | `protocol`, the pure `shared/` files, `document`, `figure`, `diagram-next` |
 
 - One concept per file, named after it, lowercase with dashes. Small related functions share one module (`format.ts`, `keys.ts`) instead of a file each. No `utils`, catch-all files, or barrels.
-- `src/web/` is split by feature: `composer/`, `timeline/`, `dock/`, `sessions/`, `start/`, `settings/`, `viewer/` (the file drawer). A feature folder holds code that only it and `app/` use; features never import each other. Only `app/`, the shell and entry point, imports features. Shared code goes in `state/` (stores and saved preferences), `files/` (file links, fetching, and history), `editing/` (text field editing), `components/` (UI), `controls/` (UI kit and its hooks), `prose/` (Markdown rendering), `completion/`, or a cross-app module at the `src/web/` root. Folders are one level deep.
+- `src/web/` has three levels: `app/`, the shell and entry point, uses the features, and both use the shared code. Only `app/` imports features.
+- `src/web/features/<name>/` holds one big part of the UI: `composer/`, `timeline/`, `dock/`, `sessions/`, `start/`, `settings/`, `viewer/` (the file drawer). A feature folder holds code that only it and `app/` use; features never import each other.
+- Shared code goes in `state/` (stores and saved preferences), `files/` (file links, fetching, and history), `editing/` (text field editing), `components/` (UI), `controls/` (UI kit and its hooks), `diagram/` (diagram views), `prose/` (Markdown rendering), `completion/`, `style/` (theme), or a cross-app module at the `src/web/` root. Only `features/` has subfolders.
 - `.vibekill.yaml` holds these import rules, and the order of the `src/web/` folders, for `vibekill`. When a folder or an allowed import changes, update both.
 
 ## Web UI
