@@ -2,20 +2,24 @@
  * Edge routing. An edge runs straight when nothing is in the way, else with right angles through
  * the grid's channels (gap middles), choosing the cheapest route by length, bends, and crossings
  * that passes no shape; short edges route first and every edge routes again around the rest.
+ * An edge attaches at the middle of a side, or beside it when another edge is in the way.
  * Edges converging on one side of a target keep their straight lines when clear, so they meet in a
- * V. Opposite edges curve apart, self edges loop, and labels sit on the
- * longest leg.
+ * V. Opposite edges curve apart, self edges loop, and labels are placed once all edges are routed.
  */
 import type { Context, EdgeSpec } from "./context.ts";
 import { center, chipRect, inflate, intersect, segmentHits } from "./geom.ts";
 import { labelRect } from "./label-place.ts";
-import { blocksEdges, clip } from "./shapes.ts";
+import { attach, blocksEdges, clip } from "./shapes.ts";
 import type { Rect, Scene, Shape, Side, Vec, Wire } from "./types.ts";
 import { addWire, type WireSpec } from "./wires.ts";
 
-const clearance = 8;
+/** The room a route keeps around shapes. */
+export const clearance = 8;
 const bendCost = 36;
+/** Two lines on top of each other, or a bend on another line: it is unclear which way each goes. */
 const overlapCost = 400;
+/** Lines closer than this along each other read as one. */
+const lineGap = 8;
 
 /**
  * Route every edge into `scene.wires`, reporting ends that name no element. Short edges route
@@ -63,6 +67,18 @@ export function routeEdges(scene: Scene, edges: EdgeSpec[], ctx: Context) {
     Number.POSITIVE_INFINITY,
     ...routed.map((e) => wires.get(e) as Wire),
   );
+  placeLabels(scene, scene.wires.slice(kindWires));
+}
+
+/** Place the labels of the routed `wires`, clear of every wire and of the labels placed before. */
+function placeLabels(scene: Scene, wires: Wire[]) {
+  const placed = scene.wires.flatMap((w) => (w.label && !wires.includes(w) ? [w.label.rect] : []));
+  for (const w of wires) {
+    if (!w.label) continue;
+    const { w: width, h } = w.label.rect;
+    w.label.rect = labelRect(width, h, w, scene, placed);
+    placed.push(w.label.rect);
+  }
 }
 
 /**
@@ -121,7 +137,8 @@ function placeEdge(
     category: e.category,
     stepOnly: e.stepOnly,
   };
-  return addWire(scene, ctx.ts, spec, (w, h) => labelRect(w, h, points.pts, points.curve, scene));
+  // Only the label's size is known until every edge has its route.
+  return addWire(scene, ctx.ts, spec, (w, h) => ({ x: 0, y: 0, w, h }));
 }
 
 interface Route {
@@ -133,6 +150,10 @@ interface Route {
 
 /** Cost of a lane nudged off a channel: above the 20 units of length it can save. */
 const offLane = 30;
+/** How far beside the middle of a side an edge may attach. */
+const portStep = 32;
+/** Cost of an end beside the middle: above the length it can save, below two bends. */
+const offPort = portStep + 4;
 
 /**
  * The cheapest route for one edge: a loop for a self-edge, a curve when `bend` is set or the
@@ -161,21 +182,28 @@ function route(
       s.parent !== a.id &&
       s.parent !== b.id,
   );
+  const related = a.parent === b.id || b.parent === a.id || (a.parent && a.parent === b.parent);
+  // Only the first leg may touch the source, and only the last the target.
+  const own = (s: Shape) =>
+    related ? [] : scene.shapes.filter((o) => o === s || o.id === s.parent).map((o) => o.rect);
+  const around: Around = {
+    scene,
+    obstacles,
+    from: own(a),
+    to: own(b),
+    crossCost: crossCostOf(scene),
+  };
   const sideOnly = a.sides || b.sides;
   const candidates: Route[] = [];
   const ca = center(a.rect);
   const cb = center(b.rect);
   const forcedSides = sideOnly || e.exit || e.enter;
   const forcedBend = e.route === "hv" || e.route === "vh";
-  const crossCost = crossCostOf(scene);
   if (!forcedSides && !forcedBend) {
     const p = clip(a, cb);
     const q = clip(b, ca);
     // A fan-in keeps its straight line whenever nothing is in the way, so the edges meet in a V.
-    if (
-      converge &&
-      costOf([p, q], obstacles, scene, false, crossCost) <= Math.hypot(q.x - p.x, q.y - p.y) + 1
-    )
+    if (converge && costOf([p, q], around, false) <= Math.hypot(q.x - p.x, q.y - p.y) + 1)
       return { pts: [p, q] };
     candidates.push({ pts: [p, q] });
   }
@@ -184,7 +212,8 @@ function route(
   let bestCost = Number.POSITIVE_INFINITY;
   for (const c of candidates) {
     const diagonal = c.pts.length === 2 && !axisAligned(c.pts);
-    const cost = costOf(c.pts, obstacles, scene, diagonal, crossCost) + (c.extra ?? 0);
+    const extra = c.extra ?? 0;
+    const cost = costOf(c.pts, around, diagonal, bestCost - extra) + extra;
     if (cost < bestCost) [best, bestCost] = [c, cost];
   }
   return best ?? { pts: [clip(a, cb), clip(b, ca)] };
@@ -205,12 +234,24 @@ function crossCostOf(scene: Scene): number {
     : 160;
 }
 
+/** What a route is weighed against. */
+interface Around {
+  scene: Scene;
+  /** Shapes no leg may pass. */
+  obstacles: Shape[];
+  /** The source and its record, which only the first leg may touch. */
+  from: Rect[];
+  /** The target and its record, which only the last leg may touch. */
+  to: Rect[];
+  crossCost: number;
+}
+
+/** The cost of a route. It stops counting at `limit`, so a result of `limit` or more is partial. */
 function costOf(
   pts: Vec[],
-  obstacles: Shape[],
-  scene: Scene,
+  { scene, obstacles, from, to, crossCost }: Around,
   diagonal: boolean,
-  crossCost: number,
+  limit = Number.POSITIVE_INFINITY,
 ): number {
   let cost = (pts.length - 2) * bendCost;
   for (let i = 1; i < pts.length; i++) {
@@ -223,13 +264,20 @@ function costOf(
     cost += len * (1 + 1.5 * slant);
     // A stub shorter than an arrowhead reads as a glitch, not a bend.
     if (pts.length > 2 && len < 24) cost += 60;
+  }
+  for (let i = 1; i < pts.length && cost < limit; i++) {
+    const p = pts[i - 1] as Vec;
+    const q = pts[i] as Vec;
     for (const s of obstacles) if (segmentHits(p, q, inflate(s.rect, clearance))) cost += 10_000;
+    if (i > 1) for (const r of from) if (segmentHits(p, q, r)) cost += 10_000;
+    if (i < pts.length - 1) for (const r of to) if (segmentHits(p, q, r)) cost += 10_000;
     // A line through an enclosure's title chip hides the title.
     for (const f of scene.frames) {
       const r = chipRect(f);
       if (r && segmentHits(p, q, r)) cost += 2_000;
     }
     for (const w of scene.wires) {
+      if (cost >= limit) break;
       for (let j = 1; j < w.points.length; j++) {
         const a = w.points[j - 1] as Vec;
         const b = w.points[j] as Vec;
@@ -237,14 +285,27 @@ function costOf(
         const t = w.curve ? undefined : intersect(p, q, a, b);
         if (t !== undefined && t > 0.01 && t < 0.99) cost += crossCost;
         if (collinearOverlap(p, q, a, b)) cost += overlapCost;
+        else if (
+          !w.curve &&
+          ((i < pts.length - 1 && onLeg(q, a, b)) || (j < w.points.length - 1 && onLeg(b, p, q)))
+        )
+          cost += overlapCost;
       }
     }
   }
   return cost;
 }
 
+/** Whether `v` lies on the leg from `a` to `b`, or too close to it to tell. */
+function onLeg(v: Vec, a: Vec, b: Vec): boolean {
+  const [dx, dy] = [b.x - a.x, b.y - a.y];
+  const t = ((v.x - a.x) * dx + (v.y - a.y) * dy) / (dx * dx + dy * dy || 1);
+  const k = Math.min(1, Math.max(0, t));
+  return Math.hypot(v.x - a.x - k * dx, v.y - a.y - k * dy) < lineGap / 2;
+}
+
 function collinearOverlap(p: Vec, q: Vec, a: Vec, b: Vec): boolean {
-  const near = (u: number, v: number) => Math.abs(u - v) < 4;
+  const near = (u: number, v: number) => Math.abs(u - v) < lineGap;
   if (near(p.x, q.x) && near(a.x, b.x) && near(p.x, a.x))
     return (
       Math.min(Math.max(p.y, q.y), Math.max(a.y, b.y)) -
@@ -281,10 +342,16 @@ function orthogonal(
   };
   // The nearest channels, and the outermost ones for routes around the whole figure.
   const outer = (vs: number[]) => (vs.length ? [Math.min(...vs), Math.max(...vs)] : []);
+  // Just past each enclosure's title, for a line that enters through the enclosure's top.
+  const pastTitles = scene.frames.flatMap((f) => {
+    const r = chipRect(f);
+    return r ? [Math.round(r.x + r.w + 12)] : [];
+  });
   const xs = [
     ...new Set([
       ...near(scene.channels.x, Math.min(ca.x, cb.x), Math.max(ca.x, cb.x)),
       ...outer(scene.channels.x),
+      ...pastTitles,
     ]),
   ];
   const ys = [
@@ -309,19 +376,51 @@ function orthogonal(
   const oy = [Math.max(A.y, B.y), Math.min(A.y + A.h, B.y + B.h)] as const;
   const ox = [Math.max(A.x, B.x), Math.min(A.x + A.w, B.x + B.w)] as const;
   const hOk = !b.sides || b.sides.includes("left") || b.sides.includes("right");
-  if (oy[1] - oy[0] > 8) add(true, [(oy[0] + oy[1]) / 2]);
-  if (ox[1] - ox[0] > 8) add(false, [(ox[0] + ox[1]) / 2]);
-  if (e.route !== "vh") add(true, [ca.y, cb.x]);
-  if (e.route !== "hv") add(false, [ca.x, cb.y]);
-  for (const [x, extra] of nudge(xs)) add(true, [ca.y, x as number, cb.y], extra);
-  for (const [y, extra] of nudge(ys)) add(false, [ca.x, y as number, cb.x], extra);
+  // Straight along the stretch both shapes face, so parallel edges run side by side.
+  if (oy[1] - oy[0] > 8) for (const [y, c] of ports(oy[0], oy[1] - oy[0])) add(true, [y], c);
+  if (ox[1] - ox[0] > 8) for (const [x, c] of ports(ox[0], ox[1] - ox[0])) add(false, [x], c);
+  const [fromX, fromY] = [ports(A.x, A.w), ports(A.y, A.h)];
+  const [toX, toY] = [ports(B.x, B.w), ports(B.y, B.h)];
+  const each = (
+    from: Array<[number, number]>,
+    to: Array<[number, number]>,
+    put: (s: number, t: number, extra: number) => void,
+  ) => {
+    for (const [s, c] of from) for (const [t, d] of to) put(s, t, c + d);
+  };
+  if (e.route !== "vh") each(fromY, toX, (s, t, c) => add(true, [s, t], c));
+  if (e.route !== "hv") each(fromX, toY, (s, t, c) => add(false, [s, t], c));
+  each(fromY, toY, (s, t, c) => {
+    for (const [x, extra] of nudge(xs)) add(true, [s, x as number, t], c + (extra as number));
+  });
+  each(fromX, toX, (s, t, c) => {
+    for (const [y, extra] of nudge(ys)) add(false, [s, y as number, t], c + (extra as number));
+  });
   for (const x of xs)
     for (const y of ys) {
-      add(true, [ca.y, x, y, cb.x]);
-      add(false, [ca.x, y, x, cb.y]);
-      if (hOk) for (const x2 of xs) add(true, [ca.y, x, y, x2, cb.y]);
+      each(fromY, toX, (s, t, c) => add(true, [s, x, y, t], c));
+      each(fromX, toY, (s, t, c) => add(false, [s, y, x, t], c));
+      if (hOk)
+        each(fromY, toY, (s, t, c) => {
+          for (const x2 of xs) add(true, [s, x, y, x2, t], c);
+        });
     }
   return out;
+}
+
+/**
+ * Where edges may attach along a side that starts at `lo` and is `size` long, each with its extra
+ * cost: the middle, then a spot either side of it when they are far enough apart to tell.
+ */
+function ports(lo: number, size: number): Array<[number, number]> {
+  const mid = lo + size / 2;
+  const d = Math.min(size / 4, portStep);
+  if (d < lineGap) return [[mid, 0]];
+  return [
+    [mid, 0],
+    [mid - d, offPort],
+    [mid + d, offPort],
+  ];
 }
 
 /** Turn alternating coordinates into points whose ends sit on the shapes' sides, or reject them. */
@@ -374,7 +473,18 @@ function snap(
     if (side === "left" || !allowed(b, side, e.enter)) return undefined;
     pts.push({ x: last.x, y: side === "top" ? B.y : B.y + B.h });
   }
-  return simplify(pts);
+  // A bend this close to the shape would run along its side.
+  const gap = (p?: Vec, q?: Vec) => (p && q ? Math.abs(p.x - q.x) + Math.abs(p.y - q.y) : 0);
+  if (pts.length > 2 && Math.min(gap(pts[0], pts[1]), gap(pts.at(-2), pts.at(-1))) < clearance)
+    return undefined;
+  const out = simplify(pts);
+  // A slanted or round outline lies inside the rectangle's side.
+  const n = out.length;
+  if (n > 1) {
+    out[0] = attach(a, out[0] as Vec, out[1] as Vec);
+    out[n - 1] = attach(b, out[n - 1] as Vec, out[n - 2] as Vec);
+  }
+  return out;
 }
 
 const allowed = (s: Shape, side: Side, want?: string) =>

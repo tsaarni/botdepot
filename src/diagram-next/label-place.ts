@@ -1,24 +1,25 @@
 /**
  * Where a routed edge's label goes: beside a self-loop, outside a curve, or beside the longest
- * leg of a polyline, at the first spot clear of shapes, other labels, and enclosure borders.
+ * leg of a polyline, at the spot that best clears shapes, other labels, enclosure borders, and wires.
  */
-import { overlaps } from "./geom.ts";
-import type { Rect, Scene, Vec } from "./types.ts";
+import { overlaps, segmentHits } from "./geom.ts";
+import type { Rect, Scene, Vec, Wire } from "./types.ts";
 
 /** Room above and below the text, against the lines the label sits beside. */
 const lineRoom = 2;
 
 /**
- * A `w` by `h` label's rectangle on the wire through `pts`: beside the middle of the longest leg,
- * or of a curve, clear of shapes if it can be.
+ * A `w` by `textH` label's rectangle on `wire`: beside the middle of the longest leg, or of a
+ * curve, clear of shapes, of the `placed` labels, and of every wire if it can be.
  */
 export function labelRect(
   w: number,
   textH: number,
-  pts: Vec[],
-  isCurve: boolean | undefined,
+  wire: Wire,
   scene: Scene,
+  placed: Rect[],
 ): Rect {
+  const pts = wire.points;
   const h = textH + lineRoom;
   if (
     pts.length === 4 &&
@@ -33,7 +34,7 @@ export function labelRect(
       ? { x: m.x < pts[0].x ? m.x - w - 4 : m.x + 4, y: m.y - h / 2, w, h }
       : { x: m.x - w / 2, y: m.y < pts[0].y ? m.y - h - 2 : m.y + 2, w, h };
   }
-  if (isCurve) {
+  if (wire.curve) {
     const [p, c, q] = pts as [Vec, Vec, Vec];
     // Outside the arc: from the chord's middle through the curve's middle, past the line.
     const m = { x: (p.x + 2 * c.x + q.x) / 4, y: (p.y + 2 * c.y + q.y) / 4 };
@@ -48,7 +49,8 @@ export function labelRect(
   legs.sort(
     ([a, b], [c, d]) => Math.hypot(d.x - c.x, d.y - c.y) - Math.hypot(b.x - a.x, b.y - a.y),
   );
-  let first: Rect | undefined;
+  let best: Rect | undefined;
+  let bestCost = Number.POSITIVE_INFINITY;
   // A label straddling an enclosure's border reads as part of it.
   const inside = (a: Rect, b: Rect) =>
     a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
@@ -56,20 +58,27 @@ export function labelRect(
     scene.frames.some((f) => overlaps(r, f.rect) && !inside(r, f.rect) && !inside(f.rect, r));
   // Legs from longest, spots from their middle outward, each side of the line.
   for (const [p, q] of legs)
-    for (const t of [0.5, 0.35, 0.65, 0.2, 0.8])
+    for (const t of [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8])
       for (const flip of [false, true]) {
         const m = { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t };
         const vertical = Math.abs(q.x - p.x) < Math.abs(q.y - p.y);
         const r = vertical
           ? { x: flip ? m.x - 6 - w : m.x + 6, y: m.y - h / 2, w, h }
           : { x: m.x - w / 2, y: flip ? m.y + 2 : m.y - h - 2, w, h };
-        first ??= r;
-        const clear =
+        const cost =
           // Unlike edges and checks, a label avoids text shapes too, if it can.
-          !scene.shapes.some((s) => !s.passive && overlaps(r, s.rect)) &&
-          !scene.wires.some((w) => w.label && overlaps(r, w.label.rect)) &&
-          !crossesFrame(r);
-        if (clear) return r;
+          (scene.shapes.some((s) => !s.passive && overlaps(r, s.rect)) ? 100 : 0) +
+          (placed.some((l) => overlaps(r, l)) ? 100 : 0) +
+          (crossesFrame(r) ? 10 : 0) +
+          (scene.wires.some((o) => onWire(r, o)) ? 1 : 0);
+        if (!cost) return r;
+        if (cost < bestCost) [best, bestCost] = [r, cost];
       }
-  return first ?? { x: 0, y: 0, w, h };
+  return best ?? { x: 0, y: 0, w, h };
 }
+
+/** Whether a routed wire with straight legs runs through the label's rectangle. */
+const onWire = (r: Rect, wire: Wire) =>
+  !wire.curve &&
+  !!wire.ends &&
+  wire.points.some((q, i) => i > 0 && segmentHits(wire.points[i - 1] as Vec, q, r));

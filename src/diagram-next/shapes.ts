@@ -93,6 +93,7 @@ export const shapeDefs: Record<ShapeKind, ShapeDef> = {
       const k = capOf(r.w);
       return `M${r.x} ${r.y + k}a${r.w / 2} ${k} 0 0 0 ${r.w} 0`;
     },
+    poly: cylinderPoly,
   },
   queue: {
     ...box,
@@ -100,6 +101,7 @@ export const shapeDefs: Record<ShapeKind, ShapeDef> = {
     outline: (r) =>
       `M${r.x + cap} ${r.y}h${r.w - 2 * cap}a${cap} ${r.h / 2} 0 0 1 0 ${r.h}h${2 * cap - r.w}a${cap} ${r.h / 2} 0 0 1 0 ${-r.h}Z`,
     detail: (r) => `M${r.x + r.w - cap} ${r.y}a${cap} ${r.h / 2} 0 0 0 0 ${r.h}`,
+    poly: queuePoly,
   },
   doc: {
     ...box,
@@ -107,6 +109,7 @@ export const shapeDefs: Record<ShapeKind, ShapeDef> = {
     textShift: -wave / 2,
     outline: (r) =>
       `M${r.x} ${r.y}h${r.w}v${r.h - wave}c${-r.w / 4} ${-2 * wave} ${-r.w / 4} ${2 * wave} ${-r.w / 2} ${wave}s${-r.w / 4} ${-wave} ${-r.w / 2} 0V${r.y}Z`,
+    poly: docPoly,
   },
   io: {
     ...box,
@@ -155,6 +158,49 @@ export const shapeDefs: Record<ShapeKind, ShapeDef> = {
     poly: bandPoly,
   },
 };
+
+/** `n + 1` points of `at` for t from 0 to 1. */
+const sample = (n: number, at: (t: number) => Vec): Vec[] =>
+  Array.from({ length: n + 1 }, (_, i) => at(i / n));
+
+function cylinderPoly(r: Rect): Vec[] {
+  const k = capOf(r.w);
+  const x = (t: number) => r.x + (r.w / 2) * (1 - Math.cos(Math.PI * t));
+  const bow = (t: number) => k * (1 - Math.sin(Math.PI * t));
+  return [
+    ...sample(12, (t) => ({ x: x(t), y: r.y + bow(t) })),
+    ...sample(12, (t) => ({ x: x(1 - t), y: r.y + r.h - bow(t) })),
+  ];
+}
+
+function queuePoly(r: Rect): Vec[] {
+  const y = (t: number) => r.y + (r.h / 2) * (1 - Math.cos(Math.PI * t));
+  const bow = (t: number) => cap * (1 - Math.sin(Math.PI * t));
+  return [
+    ...sample(12, (t) => ({ x: r.x + r.w - bow(t), y: y(t) })),
+    ...sample(12, (t) => ({ x: r.x + bow(t), y: y(1 - t) })),
+  ];
+}
+
+/** The top corners and the wave along the bottom, right to left, as `doc` draws it. */
+function docPoly(r: Rect): Vec[] {
+  const y = r.y + r.h - wave;
+  const half = (x0: number, [a, b, c, d]: [number, number, number, number]) =>
+    sample(8, (t) => {
+      const u = 1 - t;
+      return {
+        x: x0 - (r.w / 4) * (3 * u * u * t + 3 * u * t * t + 2 * t ** 3),
+        y: y + wave * (a * u ** 3 + 3 * b * u * u * t + 3 * c * u * t * t + d * t ** 3),
+      };
+    });
+  return [
+    { x: r.x, y: r.y },
+    { x: r.x + r.w, y: r.y },
+    ...half(r.x + r.w, [0, -2, 2, 1]),
+    // The path's "s" mirrors the first half's control point.
+    ...half(r.x + r.w / 2, [1, 0, 0, 0]),
+  ];
+}
 
 function bandPoly(r: Rect): Vec[] {
   const t = Math.min(8, r.w / 4);
@@ -301,4 +347,22 @@ export function clip(shape: Shape, from: Vec): Vec {
     }
   }
   return best;
+}
+
+/** Where a leg from `from` that ends at `at`, on a side of the shape's rectangle, meets its outline. */
+export function attach(shape: Shape, at: Vec, from: Vec): Vec {
+  const { rect } = shape;
+  const len = Math.hypot(at.x - from.x, at.y - from.y) || 1;
+  const reach = Math.abs(at.x - from.x) > Math.abs(at.y - from.y) ? rect.w : rect.h;
+  const end = {
+    x: at.x + ((at.x - from.x) / len) * reach,
+    y: at.y + ((at.y - from.y) / len) * reach,
+  };
+  const poly = shapeDefs[shape.kind].poly(rect);
+  const hits = poly.flatMap(
+    (p, i) => intersect(from, end, p, poly[(i + 1) % poly.length] as Vec) ?? [],
+  );
+  if (!hits.length) return at;
+  const t = Math.min(...hits);
+  return { x: from.x + (end.x - from.x) * t, y: from.y + (end.y - from.y) * t };
 }

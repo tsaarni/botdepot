@@ -9,6 +9,8 @@ import type { Box, Scene } from "./types.ts";
 
 const { enclosurePad: pad, frameTitle: titleHeight, labelPad, outerChannel } = layout.grid;
 const defaultGap = layout.grid.gap;
+/** The most a gap widens to put a label beside a fan's bends. */
+const fanExtra = 60;
 
 interface Cell {
   id: string;
@@ -227,7 +229,18 @@ function widenForLabels(cells: Cell[], colGaps: number[], ctx: Context) {
     const sharesRow = l.row < r.row + r.rows && r.row < l.row + l.rows;
     const gapIndex = l.col + l.cols - 1;
     if (!sharesRow || r.col !== gapIndex + 1) continue;
-    const need = ctx.labelWidth(e.label) + labelPad;
+    const width = ctx.labelWidth(e.label);
+    // Edges that fan out to other rows bend in the middle of the gap, so the label needs half of it.
+    const fans = ctx.edges.some((o) => {
+      if (o === e || (o.from !== e.from && o.to !== e.to)) return false;
+      const [c, d] = [
+        cellOf.get(o.from.split(".")[0] as string),
+        cellOf.get(o.to.split(".")[0] as string),
+      ];
+      if (!c || !d || c.row === d.row) return false;
+      return Math.min(c.col, d.col) <= gapIndex && Math.max(c.col, d.col) > gapIndex;
+    });
+    const need = width + (fans ? Math.min(width, fanExtra) : 0) + labelPad;
     if ((colGaps[gapIndex] as number) < need) colGaps[gapIndex] = need;
   }
 }

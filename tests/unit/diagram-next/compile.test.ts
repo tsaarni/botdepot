@@ -95,6 +95,27 @@ test("a crossing is routed away, or reported with the grid swap that removes it"
   assert.deepEqual(codes(docs[0]), []);
 });
 
+test("edges on one side of a node attach apart, so none detours or runs into another's bend", () => {
+  const { scene } = compile({
+    nodes: { hp: "Proxy", contour: "Contour", client: "Client", before: "Before", after: "After" },
+    grid: [". hp contour", "before . after", "client . ."],
+    edges: [
+      "hp -> contour: watched",
+      "contour -> before: table",
+      "contour -> after: table",
+      "client -> before",
+      "client -> after",
+    ],
+  });
+  const points = (id: string) => scene?.wires.find((w) => w.id === id)?.points ?? [];
+  assert.equal(points("hp->contour").length, 2);
+  assert.equal(points("contour->after").length, 2);
+  const bends = (id: string) => points(id).slice(1, -1);
+  for (const p of bends("contour->before"))
+    for (const q of bends("client->after"))
+      assert.ok(Math.hypot(p.x - q.x, p.y - q.y) >= 8, "bends of unrelated edges touch");
+});
+
 test("comments and trailing commas are allowed; broken JSON points at the spot", () => {
   assert.ok(compileNext('{"nodes": {"a": "A",}, // note\n "grid": ["a"],}', lookups).ok);
   const broken = compileNext('{"nodes": {"a": "A"} "grid": ["a"]}', lookups);
@@ -277,104 +298,24 @@ test("paint sets the colors, and darkPaint adds them for dark mode", () => {
   assert.match(custom, /@media \(prefers-color-scheme: dark\)\{[\s\S]*#00ff00/);
 });
 
-test("an edge along an enclosure's outline is reported with a grid fix that clears it", () => {
-  const doc = {
+test("an edge along an enclosure's outline is reported, and one clear of it is not", () => {
+  // The enclosure is 140 wide and starts at x 0, as do a and b, whose middles the edge joins.
+  const doc = (width: number) => ({
     nodes: {
-      server: {
-        group: ["session splitter cache", "files remark rehype", ". . plain"],
-        title: "Server (Node)",
-      },
-      session: {
-        box: "session.ts",
-        sub: "compileQueue",
-      },
-      files: {
-        box: "files.ts",
-        sub: "md / mdx / csv",
-      },
-      splitter: {
-        box: "splitMarkdownBlocks",
-        sub: "server/blocks.ts",
-      },
-      cache: {
-        cylinder: "blockCache",
-        sub: "index:sha1",
-      },
-      remark: {
-        box: "Remark stage",
-        sub: "parse, jsx, gfm, math",
-      },
-      rehype: {
-        box: "Rehype stage",
-        sub: "icons, alerts, temml, shiki",
-      },
-      plain: {
-        box: "plainTree()",
-        sub: "no code, no positions",
-      },
-      browser: {
-        group: ["split_ui trailing", "boundary compiled", "layout components"],
-        title: "Browser (React)",
-      },
-      split_ui: {
-        box: "splitMarkdownBlocks",
-        sub: "matches server",
-      },
-      compiled: {
-        box: "CompiledMarkdownBlock",
-        sub: "toJsxRuntime",
-      },
-      trailing: {
-        box: "Trailing text",
-        sub: "react-markdown",
-      },
-      boundary: {
-        box: "BlockErrorBoundary",
-        sub: "md fallback",
-      },
-      components: {
-        box: "markdownComponents",
-        sub: "links, code, diagrams",
-      },
-      layout: {
-        box: "Prose grid",
-        sub: "Breakout snapping",
-      },
+      a: { box: "A", width },
+      server: { group: ["m"], title: "Server" },
+      m: { box: "M", width: 100 },
+      b: { box: "B", width },
     },
-    grid: ["server", "browser"],
-    edges: [
-      "session -> splitter: raw text",
-      "files -> splitter: file text",
-      "splitter -> cache: lookup",
-      "cache -> remark: miss",
-      "remark -> rehype: mdast->hast",
-      "rehype -> plain: transform",
-      "plain -> compiled: MarkdownNode",
-      "plain -> cache: store",
-      "session -> split_ui: live text",
-      "split_ui -> trailing: active block",
-      "compiled -> components: render",
-      "compiled ..> boundary: throw",
-      "boundary -> trailing: fallback",
-      "components -> layout: wide blocks",
-    ],
-    set: {
-      rehype: {
-        role: "accent",
-      },
-      plain: {
-        role: "muted",
-      },
-      trailing: {
-        role: "warning",
-      },
-    },
-  };
-  const [hug] = compile(doc).diagnostics;
+    grid: ["a", "server", "b"],
+    align: "start",
+    edges: ["a -> b"],
+    set: { "a->b": { route: "straight" } },
+  });
+  const [hug] = compile(doc(264)).diagnostics;
   assert.equal(hug?.code, "edge-hugs-frame");
-  assert.deepEqual(hug?.ids, ["plain->compiled", "browser"]);
-  doc.nodes.server.group[2] = ". plain plain";
-  assert.ok(!codes(doc).includes("edge-hugs-frame"));
+  assert.deepEqual(hug?.ids, ["a->b", "server"]);
+  assert.deepEqual(codes(doc(400)), []);
 });
 
 test("a figure whose every shape is stepOnly is rejected, since it is empty outside its steps", () => {
