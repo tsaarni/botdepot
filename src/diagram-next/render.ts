@@ -140,11 +140,14 @@ export function renderScene(
     let x = bounds.x;
     const y = bounds.y + bounds.h + page.margin;
     legend.forEach((name, i) => {
-      out.push(rectEl({ x, y: y + 8, w: 14, h: 10 }, 3, `swatch c${i + 1}`));
       const line = { text: name, x: x + 20, y: y + 13, ...fonts.edge, start: true };
-      out.push(text(line, "b"));
-      legendW = x + 20 + opts.width(line) - bounds.x;
-      x += 20 + opts.width(line) + 20;
+      const w = 20 + opts.width(line);
+      // The web view highlights the category while the pointer is on its entry, gaps included.
+      const hit = `<rect x="${n(x - 6)}" y="${n(y)}" width="${n(w + 12)}" height="26" rx="4" fill="none" pointer-events="all"/>`;
+      const swatch = rectEl({ x, y: y + 8, w: 14, h: 10 }, 3, `swatch c${i + 1}`);
+      out.push(`<g data-legend="${i}">${hit}${swatch}${text(line, "b")}</g>`);
+      legendW = x + w - bounds.x;
+      x += w + 20;
     });
     height += page.legendRow;
   }

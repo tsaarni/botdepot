@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { parseArrow } from "../../../src/diagram-next/arrow.ts";
 import { compileNext } from "../../../src/diagram-next/compile.ts";
 import { lightPaint } from "../../../src/diagram-next/style.ts";
+import { compileSvgDiagram } from "../../../src/diagram-next/svg-diagram.ts";
 import type { Lookups } from "../../../src/diagram-next/types.ts";
 
 const lookups: Lookups = {
@@ -792,4 +793,30 @@ test("many series thin to one budget, and their legend wraps or, with an accent,
   const plain = pods();
   assert.ok(swatchRows(plain.svg).size > 1);
   assert.match(plain.svg, /viewBox="-16 -16 89\d/);
+});
+
+test("a legend entry holds its category's elements and what its enclosures hold", () => {
+  const doc = {
+    nodes: {
+      a: { box: "A", category: "Edge" },
+      b: "B",
+      c: { box: "C", category: "Edge" },
+      d: "D",
+      x: "X",
+      inner: { group: ["x"], title: "Inner", category: "Edge" },
+      net: { group: ["b c", "d inner"], title: "Network", category: "Core" },
+    },
+    grid: ["a net"],
+    edges: ["a -> b", "b -> d"],
+    set: { "a->b": { category: "Edge" } },
+  };
+  const { diagram } = compileSvgDiagram(JSON.stringify(doc), lookups);
+  const legend = diagram?.legend.map((ids) => ids.toSorted());
+  // Entries go in color order, as the SVG numbers them.
+  const entries = [...(diagram?.svg ?? "").matchAll(/data-legend="(\d)".*?>(Edge|Core)</g)];
+  const named = Object.fromEntries(entries.map((m) => [m[2], legend?.[Number(m[1])]]));
+  assert.deepEqual(named, {
+    Edge: ["a", "a->b", "c", "inner", "x"],
+    Core: ["b", "b->d", "d", "net"],
+  });
 });

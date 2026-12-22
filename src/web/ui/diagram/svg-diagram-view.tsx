@@ -9,6 +9,7 @@ import type { SvgDiagram } from "../../../diagram-next/svg-diagram.ts";
 import { focus } from "../../base/style/focus.ts";
 import { theme } from "../../base/style/theme.stylex.ts";
 import { attachChartHover, chartHoverCss } from "./chart-hover.ts";
+import { attachLegendHover, legendHoverCss } from "./legend-hover.ts";
 
 /** Least scale before the figure scrolls sideways, so its text stays readable. */
 const minScale = 0.75;
@@ -35,6 +36,7 @@ const stateCss = [
   "svg:has(.range[data-state=focus]):not(:has(:is(.series,.fill,.bars)[data-state=focus])) :is(.series,.fill,.bars)[data-state=dim]{opacity:1}",
   "[data-id][data-state=focus].series path{stroke-width:2.75px}",
   chartHoverCss,
+  legendHoverCss,
 ].join("");
 
 /** The element under a pointer or key event: its `data-id` group, found through the shadow root. */
@@ -62,6 +64,7 @@ export function SvgDiagramView({
   stale,
   interactive,
   stateOf,
+  onLegend,
   onClick,
   onKeyDown,
 }: {
@@ -73,6 +76,8 @@ export function SvgDiagramView({
   /** Elements react to clicks: they open steps or offer a quote. */
   interactive: boolean;
   stateOf: (element: string) => ElementState;
+  /** Called with the legend entry pointed at or focused, and undefined when it is left. */
+  onLegend: (entry: number | undefined) => void;
   onClick?: (event: MouseEvent) => void;
   onKeyDown?: (event: KeyboardEvent) => void;
 }) {
@@ -84,8 +89,13 @@ export function SvgDiagramView({
     const root = el.shadowRoot ?? el.attachShadow({ mode: "open" });
     root.innerHTML = `<style>${stateCss}</style>${diagram.svg}`;
     // Diagrams saved before charts existed have no chart list.
-    return attachChartHover(root, diagram.charts ?? []);
-  }, [diagram.svg, diagram.charts]);
+    const detachChart = attachChartHover(root, diagram.charts ?? []);
+    const detachLegend = attachLegendHover(root, onLegend);
+    return () => {
+      detachChart();
+      detachLegend();
+    };
+  }, [diagram.svg, diagram.charts, onLegend]);
 
   // Runs after every render, since the step, the preview, and the drawing all change states.
   useLayoutEffect(() => {
@@ -100,10 +110,11 @@ export function SvgDiagramView({
   });
 
   return (
+    // biome-ignore lint/a11y/useSemanticElements: A fieldset groups form fields. An image role would hide the legend entries.
     <div
       ref={host}
       data-figure={marker}
-      role="img"
+      role="group"
       aria-label={title}
       tabIndex={onKeyDown ? 0 : undefined}
       onClick={onClick}

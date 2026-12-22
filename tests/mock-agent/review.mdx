@@ -8,7 +8,7 @@ See [the findings](#findings) and [the cache](#request-path--cache).
 
 ```json
 {
-  "nodes": {"client": "Client", "cache": {"cylinder": "Cache"}, "db": {"cylinder": "Database"}},
+  "nodes": {"client": "Client", "cache": {"cylinder": "Cache", "category": "Memory"}, "db": {"cylinder": "Database"}},
   "grid": ["client cache db"],
   "edges": ["client -> cache: lookup", "cache -> db: miss"]
 }

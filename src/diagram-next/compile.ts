@@ -56,6 +56,8 @@ export interface CompileResult {
   groups: Record<string, string[]>;
   /** Edge id to the two elements it joins, for edges that follow their ends. */
   ends: Record<string, [string, string]>;
+  /** The categories in the legend, in color order. */
+  categories: string[];
   /** The steps and whether the figure grows with them; no steps when the source did not parse. */
   walkthrough: Walkthrough;
   /** The laid-out scene, for tools that inspect geometry; undefined when the source did not parse. */
@@ -79,6 +81,7 @@ export function compileNext(
       ids: [],
       groups: {},
       ends: {},
+      categories: [],
       walkthrough: { steps: [], build: false },
     };
   const { scene, ctx, area } = layout(parsed, lookups);
@@ -112,6 +115,7 @@ export function compileNext(
     ids,
     groups: scene.groups,
     ends,
+    categories: ctx.categories.slice(0, 4),
     walkthrough,
     scene,
   };

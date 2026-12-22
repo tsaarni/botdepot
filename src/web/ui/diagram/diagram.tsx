@@ -67,6 +67,9 @@ export function DiagramFigure({
   const stepsOf = (element: string) =>
     steps.flatMap((step, i) => (step.elements.has(element) ? [i] : []));
   const [active, setActive] = useState<number | undefined>(undefined);
+  /** The legend entry the reader points at. */
+  const [entry, setEntry] = useState<number | undefined>(undefined);
+  const preview = entry === undefined ? undefined : drawing?.legend[entry];
 
   const view: StepView = {
     steps,
@@ -74,6 +77,7 @@ export function DiagramFigure({
     build: drawing?.build ?? false,
     stepOnly: new Set(drawing?.stepOnly),
     ends: new Map(Object.entries(drawing?.ends ?? {})),
+    ...(preview && { preview }),
   };
   const stateOf = (element: string): ElementState => elementState(element, view);
 
@@ -198,6 +202,7 @@ export function DiagramFigure({
               stale={stale}
               interactive={steps.length > 0 || canSelectElements}
               stateOf={stateOf}
+              onLegend={setEntry}
               {...(steps.length || canSelectElements ? { onClick: handleClick } : {})}
               {...(steps.length ? { onKeyDown } : {})}
             />

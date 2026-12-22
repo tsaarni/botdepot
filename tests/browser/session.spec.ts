@@ -113,7 +113,13 @@ test("streams mock replies, folds work trace, handles permissions, attachments, 
     await expect(quotePill).toBeVisible();
     await page.keyboard.press("q");
     await expect(chips).toContainText("“The client asks");
-    await review.locator('[data-id="cache"]').first().click();
+    // Pointing at a legend entry highlights its category and dims the rest.
+    const element = (id: string) => review.locator(`[data-id="${id}"]`).first();
+    await review.getByRole("button", { name: "Highlight Memory" }).hover();
+    await expect(element("cache")).toHaveAttribute("data-state", "focus");
+    await expect(element("db")).toHaveAttribute("data-state", "dim");
+    await element("cache").click();
+    await expect(element("db")).not.toHaveAttribute("data-state");
     await quotePill.click();
     await expect(chips).toContainText("Cache");
     await composer.fill("Fix these");

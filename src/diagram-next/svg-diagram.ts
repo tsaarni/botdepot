@@ -5,7 +5,7 @@
 import { type CompileResult, compileNext } from "./compile.ts";
 import type { DiagramStep } from "./steps.ts";
 import { lightColors, lightPaint, type Paint } from "./style.ts";
-import type { ChartHover, Lookups } from "./types.ts";
+import type { ChartHover, Lookups, Scene } from "./types.ts";
 
 export interface SvgDiagram {
   format: "svg";
@@ -16,6 +16,8 @@ export interface SvgDiagram {
   groups: Record<string, string[]>;
   /** Edge id to the two elements it joins, so focusing both ends focuses the edge. */
   ends: Record<string, [string, string]>;
+  /** The elements of each legend entry, by the entry's `data-legend` index in the SVG. */
+  legend: string[][];
   /** Elements shown only in the steps that focus them. */
   stepOnly: string[];
   /** Element id to its text, for prompt references; absent for elements without text. */
@@ -50,6 +52,31 @@ export function isSvgDiagram(compiled: unknown): compiled is SvgDiagram {
   return (compiled as SvgDiagram | undefined)?.format === "svg";
 }
 
+/**
+ * The elements each category's legend entry highlights: those in the category, and what its
+ * enclosures hold, edges between their contents included. An element without a category belongs to
+ * the innermost enclosure that has one.
+ */
+function legendElements(scene: Scene, categories: string[]): string[][] {
+  const categoryOf = new Map<string, string>();
+  for (const e of [...scene.shapes, ...scene.wires, ...scene.frames, ...scene.decos])
+    if (e.id && e.category) categoryOf.set(e.id, e.category);
+  const enclosures = scene.frames
+    .flatMap((f) =>
+      f.category ? [{ category: f.category, held: new Set(scene.groups[f.id]) }] : [],
+    )
+    // An enclosure holds more than any inside it, so the innermost claims its contents first.
+    .sort((a, b) => a.held.size - b.held.size);
+  for (const { category, held } of enclosures) {
+    const edges = scene.wires.filter((w) => w.ends?.every((end) => held.has(end)));
+    for (const id of [...held, ...edges.map((w) => w.id)])
+      if (!categoryOf.has(id)) categoryOf.set(id, category);
+  }
+  return categories.map((category) =>
+    [...categoryOf].flatMap(([id, c]) => (c === category ? [id] : [])),
+  );
+}
+
 /** Compile a JSON source for the web app; `diagram` is absent when it has errors. */
 export function compileSvgDiagram(
   source: string,
@@ -78,6 +105,7 @@ export function compileSvgDiagram(
       height: result.height,
       groups: result.groups,
       ends: result.ends,
+      legend: legendElements(scene, result.categories),
       stepOnly,
       labels,
       steps: result.walkthrough.steps,
