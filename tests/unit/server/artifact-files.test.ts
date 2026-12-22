@@ -8,7 +8,7 @@ import type { ArtifactEntry } from "../../../src/protocol/ws-ui.ts";
 import { artifactReference } from "../../../src/server/artifacts.ts";
 import { LocalFileProvider } from "../../../src/server/local-file-provider.ts";
 import { picturePaintsOnce } from "../../../src/server/picture.ts";
-import { artifactDataHeaders } from "../../../src/server/server.ts";
+import { artifactDataHeaders, rawFileHeaders } from "../../../src/server/server.ts";
 import { Session } from "../../../src/server/session.ts";
 import { loadSessionArtifacts, readArtifactData } from "../../../src/server/store.ts";
 
@@ -141,6 +141,21 @@ describe("file artifacts", () => {
     assert.match(csp, /sandbox allow-scripts/);
     assert.doesNotMatch(csp, /allow-same-origin/);
   });
+
+  it("runs scripts in a workspace HTML file only, without BotDepot's origin or the network", () => {
+    const cspOf = (mimeType: string) =>
+      rawFileHeaders({ mimeType, inlineAllowed: true, fileName: "f" })["content-security-policy"] ??
+      "";
+    const html = cspOf("text/html");
+    assert.match(html, /sandbox allow-scripts;/);
+    assert.match(html, /default-src 'none'/);
+    assert.doesNotMatch(html, /allow-same-origin|https?:|\*|'self'(?!$)/);
+    for (const mimeType of ["image/svg+xml", "application/pdf", "application/octet-stream"]) {
+      assert.match(cspOf(mimeType), /sandbox/);
+      assert.doesNotMatch(cspOf(mimeType), /allow-scripts/);
+    }
+  });
+
   it("saves a diagram as an SVG or PNG picture and refuses what has no picture", async () => {
     const session = makeSession("files-pictures");
     await session.artifacts.submitDiagram("flow", DRAW);

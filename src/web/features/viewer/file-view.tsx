@@ -72,12 +72,13 @@ export const FileView = memo(function FileView({
       );
 
     case "html":
-      // `sandbox` without `allow-scripts` matches the raw route's CSP: no scripts, opaque origin.
+      // Matches the raw route's CSP. Never add `allow-same-origin`: with `allow-scripts` the page
+      // could act as the logged-in user.
       return mode === "preview" ? (
         <iframe
           src={view.rawUrl}
           title={view.displayPath}
-          sandbox=""
+          sandbox="allow-scripts"
           {...stylex.props(styles.frame)}
         />
       ) : (

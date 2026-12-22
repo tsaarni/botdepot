@@ -52,7 +52,7 @@ const HTML_EXTS = new Set([".html", ".htm"]);
 
 /**
  * Allowlist of MIME types permitted to render inline. HTML is safe here only because the raw route's
- * CSP `sandbox` (no `allow-scripts`) blocks scripts and gives the page an opaque origin.
+ * CSP `sandbox` gives the page an opaque origin and its other directives block network loads.
  */
 const SAFE_INLINE_MIMES = new Set([
   ...Object.values(IMAGE_MIME),
@@ -416,7 +416,7 @@ export function loadArtifactFileView(
   return textFileView(fileName, fileName, buf.toString("utf8"), undefined, query, readData);
 }
 
-interface RawFilePayload {
+export interface RawFilePayload {
   resolvedPath: string;
   fileName: string;
   mimeType: string;

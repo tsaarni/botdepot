@@ -41,7 +41,12 @@ import { BrowserLogin } from "./browser-login.ts";
 import { dataReader } from "./chart-data.ts";
 import { type AppConfig, defaultConfig, loadConfig } from "./config.ts";
 import { copyTitle } from "./copy-title.ts";
-import { loadArtifactFileView, loadSessionFileView, loadSessionRawFile } from "./files.ts";
+import {
+  loadArtifactFileView,
+  loadSessionFileView,
+  loadSessionRawFile,
+  type RawFilePayload,
+} from "./files.ts";
 import { sessionGuestCallbacks } from "./guest-callbacks.ts";
 import { Guests } from "./guests.ts";
 import type { ManualRuntimeContext } from "./guides.ts";
@@ -385,13 +390,7 @@ export class Server {
         try {
           const rev = url.searchParams.get("rev") || undefined;
           const raw = await loadSessionRawFile(file.provider, file.path, rev);
-          const headers = fileHeaders({
-            contentType: raw.mimeType,
-            cache: "no-store",
-            csp: MEDIA_ARTIFACT_CSP,
-            ...(raw.inlineAllowed ? {} : { disposition: "attachment", fileName: raw.fileName }),
-          });
-          sendFile(res, headers, raw.data);
+          sendFile(res, rawFileHeaders(raw), raw.data);
         } catch (err) {
           sendFsError(res, err);
         }
@@ -1395,6 +1394,13 @@ async function readBinaryBody(
 }
 
 const MEDIA_ARTIFACT_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+/**
+ * For a workspace HTML file in the file viewer: inline scripts run in an opaque origin and nothing
+ * loads from the network, so a page a prompt-injected agent wrote cannot easily send
+ * data out. WebRTC still can: Chromium ignores CSP's `webrtc 'block'`.
+ */
+const HTML_FILE_CSP =
+  "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
 const HTML_ARTIFACT_CSP =
   "sandbox allow-scripts allow-forms allow-modals allow-popups; default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https:";
 /** For URLs that name a revision, so their content never changes. */
@@ -1418,6 +1424,26 @@ export function artifactDataHeaders(
     disposition: kind === "file" ? "attachment" : "inline",
     fileName: file.name,
   });
+}
+
+/**
+ * Headers for a workspace file's bytes. HTML runs its inline scripts sandboxed and offline; other
+ * types run nothing, and those not `inlineAllowed` download.
+ */
+export function rawFileHeaders(
+  raw: Pick<RawFilePayload, "mimeType" | "inlineAllowed" | "fileName">,
+): Record<string, string> {
+  const html = raw.mimeType === "text/html";
+  return {
+    ...fileHeaders({
+      contentType: raw.mimeType,
+      cache: "no-store",
+      csp: html ? HTML_FILE_CSP : MEDIA_ARTIFACT_CSP,
+      ...(raw.inlineAllowed ? {} : { disposition: "attachment", fileName: raw.fileName }),
+    }),
+    // CSP does not cover DNS prefetching, which could carry data in a host name.
+    ...(html ? { "x-dns-prefetch-control": "off" } : {}),
+  };
 }
 
 /**
