@@ -3,8 +3,8 @@
  * the grid's channels (gap middles), choosing the cheapest route by length, bends, and crossings
  * that passes no shape; short edges route first and every edge routes again around the rest.
  * An edge attaches at the middle of a side, or beside it when another edge is in the way.
- * Edges converging on one side of a target keep their straight lines when clear, so they meet in a
- * V. Opposite edges curve apart, self edges loop, and labels are placed once all edges are routed.
+ * Edges that fan in or out on one side of a shape keep their straight lines when clear, so they form
+ * a V. Opposite edges curve apart, self edges loop, and labels are placed once all edges are routed.
  */
 import type { Context, EdgeSpec } from "./context.ts";
 import { center, chipRect, inflate, intersect, segmentHits } from "./geom.ts";
@@ -52,7 +52,7 @@ export function routeEdges(scene: Scene, edges: EdgeSpec[], ctx: Context) {
     return Math.abs(p.x - q.x) + Math.abs(p.y - q.y);
   };
   const routed = [...ends.keys()];
-  const converging = fanIns(ends, pairs);
+  const fanned = fans(ends, pairs);
   const order = [...routed].sort((x, y) => span(x) - span(y));
   const kindWires = scene.wires.length;
   const wires = new Map<EdgeSpec, Wire>();
@@ -60,7 +60,7 @@ export function routeEdges(scene: Scene, edges: EdgeSpec[], ctx: Context) {
     for (const e of order) {
       if (pass) scene.wires.splice(scene.wires.indexOf(wires.get(e) as Wire), 1);
       const [a, b] = ends.get(e) as [Shape, Shape];
-      wires.set(e, placeEdge(e, a, b, scene, edges, byId, pairs, converging.has(e), ctx));
+      wires.set(e, placeEdge(e, a, b, scene, edges, byId, pairs, fanned.has(e), ctx));
     }
   scene.wires.splice(
     kindWires,
@@ -82,21 +82,28 @@ function placeLabels(scene: Scene, wires: Wire[]) {
 }
 
 /**
- * Edges that share a target with an edge from another source lying wholly on the same side of it,
- * such as two boxes above one. They meet at the target in a V when the straight lines are clear.
- * Edges that cannot run straight (a set route, bend, side, or opposite twin) take no part.
+ * Edges that share an end with an edge to or from another shape, both lying wholly on the same side
+ * of it, such as two boxes above one. They form a V at the shared end when the straight lines are
+ * clear. Edges that cannot run straight (a set route, bend, side, or opposite twin) take no part.
  */
-function fanIns(ends: Map<EdgeSpec, [Shape, Shape]>, pairs: Set<string>): Set<EdgeSpec> {
-  const groups = new Map<string, EdgeSpec[]>();
+function fans(ends: Map<EdgeSpec, [Shape, Shape]>, pairs: Set<string>): Set<EdgeSpec> {
+  const groups = new Map<string, { edges: EdgeSpec[]; others: Set<Shape> }>();
   for (const [e, [a, b]] of ends) {
     const fixed = e.route || e.bend !== undefined || e.exit || e.enter || a.sides || b.sides;
     if (a === b || fixed || pairs.has(`${e.to}|${e.from}`)) continue;
-    for (const side of sidesOf(a.rect, b.rect)) {
-      const key = `${b.id}|${side}`;
-      groups.set(key, [...(groups.get(key) ?? []), e]);
-    }
+    for (const [shared, other] of [
+      [a, b],
+      [b, a],
+    ] as const)
+      for (const side of sidesOf(other.rect, shared.rect)) {
+        const key = `${shared.id}|${side}`;
+        const group = groups.get(key) ?? { edges: [], others: new Set() };
+        group.edges.push(e);
+        group.others.add(other);
+        groups.set(key, group);
+      }
   }
-  return new Set([...groups.values()].filter((g) => new Set(g.map((e) => e.from)).size > 1).flat());
+  return new Set([...groups.values()].flatMap((g) => (g.others.size > 1 ? g.edges : [])));
 }
 
 /** The sides of `b` that the rect `a` lies wholly beyond: none, one, or two at a corner. */
@@ -118,10 +125,10 @@ function placeEdge(
   edges: EdgeSpec[],
   byId: Map<string, Shape>,
   pairs: Set<string>,
-  converge: boolean,
+  fan: boolean,
   ctx: Context,
 ): Wire {
-  const points = route(e, a, b, scene, pairs.has(`${e.to}|${e.from}`), converge, () =>
+  const points = route(e, a, b, scene, pairs.has(`${e.to}|${e.from}`), fan, () =>
     freeSide(a, edges, byId),
   );
   const spec: WireSpec = {
@@ -166,7 +173,7 @@ function route(
   b: Shape,
   scene: Scene,
   opposite: boolean,
-  converge: boolean,
+  fan: boolean,
   free: () => Side,
 ): Route {
   if (a === b) return loop(a, e.loop ?? free());
@@ -202,8 +209,8 @@ function route(
   if (!forcedSides && !forcedBend) {
     const p = clip(a, cb);
     const q = clip(b, ca);
-    // A fan-in keeps its straight line whenever nothing is in the way, so the edges meet in a V.
-    if (converge && costOf([p, q], around, false) <= Math.hypot(q.x - p.x, q.y - p.y) + 1)
+    // A fan keeps its straight line whenever nothing is in the way, so the edges form a V.
+    if (fan && costOf([p, q], around, false) <= Math.hypot(q.x - p.x, q.y - p.y) + 1)
       return { pts: [p, q] };
     candidates.push({ pts: [p, q] });
   }

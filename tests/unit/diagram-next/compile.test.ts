@@ -168,6 +168,24 @@ test("edges on one side of a node attach apart, so none detours or runs into ano
       assert.ok(Math.hypot(p.x - q.x, p.y - q.y) >= 8, "bends of unrelated edges touch");
 });
 
+test("edges fanning out to one side all run straight, though one is steeper", () => {
+  const { scene } = compile({
+    nodes: {
+      hub: "Hub",
+      n1: { group: ["a", "p"], title: "Node 1" },
+      n2: { group: ["b", "q"], title: "Node 2" },
+      a: "A",
+      b: "B",
+      p: "P",
+      q: "Q",
+    },
+    grid: ["hub n1", "hub n2"],
+    edges: ["hub -> a, b"],
+  });
+  const legs = scene?.wires.map((w) => w.points.length - 1);
+  assert.deepEqual(legs, [1, 1]);
+});
+
 test("comments and trailing commas are allowed; broken JSON points at the spot", () => {
   assert.ok(compileNext('{"nodes": {"a": "A",}, // note\n "grid": ["a"],}', lookups).ok);
   const broken = compileNext('{"nodes": {"a": "A"} "grid": ["a"]}', lookups);
