@@ -1,12 +1,7 @@
 /** A session's artifacts: agent-submitted diagrams, documents, and files, and pictures saved from diagrams. */
 import path from "node:path";
-import type {
-  ArtifactDiagnostic,
-  ArtifactEntry,
-  ServerToUiMessage,
-  SourceArtifactKind,
-} from "../protocol/ws-ui.ts";
-import { artifactReference, compileArtifact, type SubmitArtifactResult } from "./artifacts.ts";
+import type { ArtifactDiagnostic, ArtifactEntry, ServerToUiMessage } from "../protocol/ws-ui.ts";
+import { artifactReference, compileDiagram, type SubmitArtifactResult } from "./artifacts.ts";
 import { dataReader } from "./chart-data.ts";
 import { detectFile } from "./file-kind.ts";
 import type { SessionFileProvider } from "./host-rpc.ts";
@@ -40,7 +35,7 @@ function invalidArtifactId(id: string): SubmitArtifactResult | undefined {
 
 /**
  * A failed submit result when `id` already names an artifact of the other sort: a file when
- * `file` is false, a source kind when it is true. Replacing one with the other would lose the
+ * `file` is false, a diagram when it is true. Replacing one with the other would lose the
  * file that charts read as data, so the id keeps its sort.
  */
 function takenArtifactId(
@@ -108,24 +103,20 @@ export class SessionArtifacts {
     return [...this.byId.values()];
   }
 
-  /** Compile `source` as a `kind` artifact `id`; a failed compile keeps the last good revision. */
-  async submitSource(
-    kind: SourceArtifactKind,
-    id: string,
-    source: string,
-  ): Promise<SubmitArtifactResult> {
+  /** Compile the JSON `source` as diagram `id`; a failed compile keeps the last good revision. */
+  async submitDiagram(id: string, source: string): Promise<SubmitArtifactResult> {
     const invalid = invalidArtifactId(id) ?? takenArtifactId(this.byId.get(id), false);
     if (invalid) return invalid;
     const readData = dataReader({ sessionId: this.hooks.sessionId });
-    const compiled = await compileArtifact(kind, source, stepTextTree, readData);
+    const compiled = await compileDiagram(source, stepTextTree, readData);
     // Read the revision after compiling, since another submit of `id` may have finished meanwhile.
     const prev = this.byId.get(id);
     const taken = takenArtifactId(prev, false);
     if (taken) return taken;
     const rev = nextArtifactRev(prev);
-    if (!compiled.ok) return this.fail(id, rev, compiled.diagnostics, kind);
+    if (!compiled.ok) return this.fail(id, rev, compiled.diagnostics, true);
     return this.store({
-      kind,
+      kind: "diagram",
       id,
       rev,
       source,
@@ -185,7 +176,7 @@ export class SessionArtifacts {
    * extension, in `theme`, `width` pixels wide when given. Fails on an unknown id, a file artifact,
    * or an unsupported extension.
    */
-  async savePicture(
+  async exportDiagram(
     id: string,
     filePath: string,
     theme: PictureTheme,
@@ -237,20 +228,23 @@ export class SessionArtifacts {
     };
   }
 
-  /** Record a failed revision: the last good one stays shown, with the failure beside it. */
+  /**
+   * Record a failed revision: the last good one stays shown, with the failure beside it. Without
+   * one, a failed diagram (`isDiagram`) is stored and a failed file is not.
+   */
   private fail(
     id: string,
     rev: number,
     diagnostics: ArtifactDiagnostic[],
-    kind?: SourceArtifactKind,
+    isDiagram = false,
   ): SubmitArtifactResult {
     const prev = this.byId.get(id);
-    if (!prev && !kind) return { ok: false, rev, diagnostics };
+    if (!prev && !isDiagram) return { ok: false, rev, diagnostics };
     const updatedAt = Date.now();
     const entry: ArtifactEntry = prev
       ? { ...prev, error: { rev, diagnostics }, updatedAt }
       : {
-          kind: kind ?? "diagram",
+          kind: "diagram",
           id,
           rev,
           diagnostics,

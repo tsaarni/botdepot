@@ -78,13 +78,13 @@ describe("file artifacts", () => {
   it("keeps an id a file or a diagram, so a chart never replaces its data", async () => {
     const session = makeSession("files-2");
     await session.artifacts.submitFile("thing", "shot.png");
-    const asDiagram = await session.artifacts.submitSource("diagram", "thing", DRAW);
+    const asDiagram = await session.artifacts.submitDiagram("thing", DRAW);
     assert.equal(asDiagram.ok, false);
     assert.match(asDiagram.diagnostics[0]?.message ?? "", /"thing" is a file artifact/);
     assert.ok(readArtifactData("files-2", "thing"));
     const asFile = await session.artifacts.submitFile("thing", "page.html");
     assert.equal(asFile.kind, "html");
-    await session.artifacts.submitSource("diagram", "drawn", DRAW);
+    await session.artifacts.submitDiagram("drawn", DRAW);
     const overDiagram = await session.artifacts.submitFile("drawn", "shot.png");
     assert.equal(overDiagram.ok, false);
     assert.equal(session.artifacts.get("drawn")?.kind, "diagram");
@@ -117,7 +117,7 @@ describe("file artifacts", () => {
     const dir = artifactsDir("files-5");
     const base = { kind: "diagram" as const, id: "flow", diagnostics: [] };
     const session = makeSession("files-5");
-    await session.artifacts.submitSource("diagram", "flow", DRAW);
+    await session.artifacts.submitDiagram("flow", DRAW);
     writeFileSync(
       path.join(dir, "diagram-flow.json"),
       JSON.stringify({ ...base, rev: 9, updatedAt: 1 }),
@@ -157,34 +157,34 @@ describe("file artifacts", () => {
   });
   it("saves a diagram as an SVG or PNG picture and refuses what has no picture", async () => {
     const session = makeSession("files-pictures");
-    await session.artifacts.submitSource("diagram", "flow", DRAW);
+    await session.artifacts.submitDiagram("flow", DRAW);
     await session.artifacts.submitFile("shot", "shot.png");
 
-    const svg = await session.artifacts.savePicture("flow", "docs/flow-dark.svg", "dark");
+    const svg = await session.artifacts.exportDiagram("flow", "docs/flow-dark.svg", "dark");
     assert.equal(svg.ok, true, svg.text);
     assert.match(svg.text, /^Saved .*flow-dark\.svg: dark SVG, \d+ × \d+ px, [\d.]+ KB\.$/);
     const written = readFileSync(path.join(workspace, "docs", "flow-dark.svg"), "utf8");
     const { dark } = await picturePaintsOnce();
     assert.ok(written.includes(`fill:${dark.colors.surface}`));
 
-    const png = await session.artifacts.savePicture("flow", "flow.PNG", "light", 300);
+    const png = await session.artifacts.exportDiagram("flow", "flow.PNG", "light", 300);
     assert.match(png.text, /light PNG, 300 × \d+ px/);
     assert.equal(readFileSync(path.join(workspace, "flow.PNG")).subarray(1, 4).toString(), "PNG");
 
-    await session.artifacts.submitSource("diagram", "flow", "{ not json");
-    const stale = await session.artifacts.savePicture("flow", "flow.svg", "light");
+    await session.artifacts.submitDiagram("flow", "{ not json");
+    const stale = await session.artifacts.exportDiagram("flow", "flow.svg", "light");
     assert.match(stale.text, /This is revision 1; revision 2 failed to compile\./);
 
     assert.match(
-      (await session.artifacts.savePicture("shot", "a.svg", "light")).text,
+      (await session.artifacts.exportDiagram("shot", "a.svg", "light")).text,
       /already a file/,
     );
     assert.match(
-      (await session.artifacts.savePicture("missing", "a.svg", "light")).text,
+      (await session.artifacts.exportDiagram("missing", "a.svg", "light")).text,
       /Diagrams in this session: flow/,
     );
     assert.match(
-      (await session.artifacts.savePicture("flow", "a.jpg", "light")).text,
+      (await session.artifacts.exportDiagram("flow", "a.jpg", "light")).text,
       /\.svg or \.png/,
     );
   });

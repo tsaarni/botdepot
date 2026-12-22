@@ -1,7 +1,8 @@
 /**
  * The GitHub Copilot CLI (`copilot --acp`) extension: marks BotDepot as a person-driven client,
  * turns Copilot's `Info:` status chunks into notices, hides autopilot's `Task completion`
- * loop-control tool call (and its redundant summary echo), and hides sub-agent text. See
+ * loop-control tool call (and its redundant summary echo), hides sub-agent text, and names the MCP
+ * server a permission request is for. See
  * `docs/acp-capabilities-copilot.md`.
  */
 import type * as acp from "@agentclientprotocol/sdk/unstable";
@@ -58,6 +59,8 @@ export const copilotExtension: AgentExtension = {
   },
   open() {
     const turns = new Map<string, CopilotTurnState>();
+    /** Titles of running tool calls by id; an MCP call's is `<server>-<tool>`. */
+    const toolTitles = new Map<string, string>();
     const turnFor = (sessionId: string): CopilotTurnState => {
       let state = turns.get(sessionId);
       if (!state) {
@@ -81,6 +84,7 @@ export const copilotExtension: AgentExtension = {
         }
         const state = turnFor(acpSessionId);
         if (update.sessionUpdate === "tool_call") {
+          toolTitles.set(update.toolCallId, update.title);
           if (isTaskCompletion(update)) {
             state.taskCompleteIds.add(update.toolCallId);
             state.dropSummary = state.hasReply;
@@ -91,6 +95,9 @@ export const copilotExtension: AgentExtension = {
           return undefined;
         }
         if (update.sessionUpdate === "tool_call_update") {
+          if (update.status === "completed" || update.status === "failed") {
+            toolTitles.delete(update.toolCallId);
+          }
           if (state.taskCompleteIds.has(update.toolCallId)) {
             if (update.status === "completed" || update.status === "failed") {
               state.taskCompleteIds.delete(update.toolCallId);
@@ -115,8 +122,18 @@ export const copilotExtension: AgentExtension = {
         }
         return undefined;
       },
+      permissionPrompt(params) {
+        // The request is titled with the bare tool name; only the tool call it gates names the server.
+        const { toolCallId, title: name } = params.toolCall;
+        const suffix = `-${name}`;
+        const callTitle = toolTitles.get(toolCallId);
+        if (!name || !callTitle?.endsWith(suffix)) return {};
+        const server = callTitle.slice(0, -suffix.length);
+        return server ? { mcpTool: { server, name } } : {};
+      },
       endTurn(acpSessionId) {
         turns.delete(acpSessionId);
+        toolTitles.clear();
       },
     };
   },

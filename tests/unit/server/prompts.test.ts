@@ -35,18 +35,21 @@ test("the instructions name MCP tools or botdepot commands, and the guides name 
   assert.match(mcp, /manual/);
   assert.match(cli, /manual/);
   assert.match(mcp, /get_guide/);
-  assert.match(mcp, /submit_artifact_source/);
-  assert.match(mcp, /submit_artifact_file/);
+  assert.match(mcp, /submit_diagram/);
+  assert.match(mcp, /submit_file/);
   assert.doesNotMatch(mcp, /botdepot tool/);
-  assert.match(cli, /botdepot tool submit_artifact_source --id <id> --kind diagram/);
-  assert.match(cli, /botdepot tool submit_artifact_file --id <id> --path <path>/);
+  assert.match(cli, /botdepot tool submit_diagram --id <id>/);
+  assert.match(cli, /botdepot tool submit_file --id <id> --path <path>/);
   assert.match(cli, /botdepot tool get_guide --topic diagram/);
   assert.doesNotMatch(cli, /\{\{/);
   assert.doesNotMatch(mcp, /\{\{/);
   for (const { topic, summary } of listGuides()) {
     const guide = getGuide(topic);
     assert.ok(guide);
-    assert.doesNotMatch(`${summary}\n${guide.content}`, /submit_artifact|get_guide|botdepot tool/);
+    assert.doesNotMatch(
+      `${summary}\n${guide.content}`,
+      /submit_diagram|submit_file|export_diagram|get_guide|botdepot tool/,
+    );
   }
 });
 

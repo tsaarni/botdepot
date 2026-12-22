@@ -1,4 +1,4 @@
-/** Artifact references and the compiler for source kinds: a diagram is a JSON document. */
+/** Artifact references and the compiler for diagrams, which are JSON documents. */
 import { loadData, type ReadData } from "../diagram-next/data.ts";
 import { compileSvgDiagram } from "../diagram-next/svg-diagram.ts";
 import type {
@@ -6,12 +6,11 @@ import type {
   ArtifactEntry,
   ArtifactKind,
   MarkdownNode,
-  SourceArtifactKind,
 } from "../protocol/ws-ui.ts";
 import { fontMeasure } from "./font-measure.ts";
 import { lucideIcons } from "./lucide-icons.ts";
 
-export interface CompileArtifactResult {
+export interface CompileDiagramResult {
   ok: boolean;
   compiled?: unknown;
   diagnostics: ArtifactDiagnostic[];
@@ -45,30 +44,15 @@ export function artifactReference(entry: Pick<ArtifactEntry, "kind" | "id" | "fi
 }
 
 /**
- * Compile source text of a source kind, with charts reading their data through `readData`;
- * never rejects, since a failure comes back as diagnostics.
- */
-export function compileArtifact(
-  kind: SourceArtifactKind,
-  source: string,
-  renderText: RenderStepText,
-  readData?: ReadData,
-): Promise<CompileArtifactResult> {
-  switch (kind) {
-    case "diagram":
-      return compileDiagram(source, renderText, readData);
-  }
-}
-
-/**
  * Compile a JSON diagram source for the web app, with the server's fonts and icons, each step's
- * text rendered by `renderText`, and chart data read by `readData` (none without it).
+ * text rendered by `renderText`, and chart data read by `readData` (none without it). A source that
+ * does not compile comes back as diagnostics.
  */
 export async function compileDiagram(
   source: string,
   renderText: RenderStepText,
   readData?: ReadData,
-): Promise<CompileArtifactResult> {
+): Promise<CompileDiagramResult> {
   const { result, diagram } = compileSvgDiagram(source, {
     measure: fontMeasure().measure,
     icons: lucideIcons(),

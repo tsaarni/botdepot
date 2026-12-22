@@ -10,7 +10,7 @@ import type { SessionArtifacts } from "./session-artifacts.ts";
 /** The caller's session as the tools use it. */
 export interface ToolSessionTarget {
   id: string;
-  artifacts: Pick<SessionArtifacts, "submitSource" | "submitFile" | "savePicture">;
+  artifacts: Pick<SessionArtifacts, "submitDiagram" | "submitFile" | "exportDiagram">;
 }
 
 export interface ToolContext {
@@ -115,31 +115,30 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
   }),
 
   defineTool({
-    name: "submit_artifact_source",
-    title: "Submit Artifact Source",
+    name: "submit_diagram",
+    title: "Submit Diagram",
     description:
-      "Submit or update an artifact that BotDepot compiles from source text and shows in the chat. Kind 'diagram' takes a JSON document: read guide 'diagram' first. On success, put the returned Reference on its own line in your reply, adding a `caption` attribute if the figure needs one. On error or warnings, fix the diagnostics and resubmit with the same id.",
+      "Submit or update a diagram or chart that BotDepot compiles from JSON and shows in the chat. Read guide 'diagram' first. On success, put the returned Reference on its own line in your reply, adding a `caption` attribute if the figure needs one. On error or warnings, fix the diagnostics and resubmit with the same id.",
     autoApprove: true,
     inputSchema: {
       id: idSchema,
-      kind: z.enum(["diagram"]).describe("What the source is."),
-      source: z.string().describe("The source text, such as a diagram's JSON."),
+      source: z.string().describe("The diagram's JSON."),
     },
-    async execute(ctx, { id, kind, source }) {
+    async execute(ctx, { id, source }) {
       if (!ctx.session) return NO_SESSION_RESULT;
       const trimmedId = id.trim();
       return formatSubmitReport(
         trimmedId,
-        await ctx.session.artifacts.submitSource(kind, trimmedId, source),
+        await ctx.session.artifacts.submitDiagram(trimmedId, source),
       );
     },
   }),
 
   defineTool({
-    name: "submit_artifact_file",
-    title: "Submit Artifact File",
+    name: "submit_file",
+    title: "Submit File",
     description:
-      "Submit or update an artifact from a file in the workspace, such as a screenshot, video, audio, PDF, single-file HTML mockup, `.mdx` document, or a data file (CSV, TSV, JSON) for a chart to read. BotDepot keeps a copy to show in the chat and detects its kind from the content. On success, put the returned Reference on its own line in your reply, adding a caption as the image's alt text or the link's text.",
+      "Submit or update a copy of a workspace file to show in the chat, such as a screenshot, video, audio, PDF, single-file HTML mockup, `.mdx` document, or a data file (CSV, TSV, JSON) for a chart to read. BotDepot detects its kind from the content. On success, put the returned Reference on its own line in your reply, adding a caption as the image's alt text or the link's text.",
     autoApprove: true,
     inputSchema: {
       id: idSchema,
@@ -157,10 +156,10 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
   }),
 
   defineTool({
-    name: "save_picture",
-    title: "Save Picture",
+    name: "export_diagram",
+    title: "Export Diagram",
     description:
-      "Save a submitted diagram as an SVG or PNG file, such as for a repository README. The path's extension picks the format: SVG is sharp and small, PNG suits tools that need a bitmap. Asks the user before writing.",
+      "Write a submitted diagram as an SVG or PNG file, such as for a repository README. The path's extension picks the format: SVG is sharp and small, PNG suits tools that need a bitmap. Asks the user before writing.",
     autoApprove: false,
     inputSchema: {
       id: z.string().min(1).describe("Id of a diagram submitted in this session."),
@@ -186,7 +185,7 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
     },
     async execute(ctx, { id, path, theme, width }) {
       if (!ctx.session) return NO_SESSION_RESULT;
-      const result = await ctx.session.artifacts.savePicture(
+      const result = await ctx.session.artifacts.exportDiagram(
         id.trim(),
         path.trim(),
         theme ?? "light",
@@ -291,18 +290,21 @@ export async function executeTool(
 
 const AUTO_APPROVE_TOOL_NAMES = BOTDEPOT_TOOLS.filter((t) => t.autoApprove).map((t) => t.name);
 
-const AUTO_APPROVE_TOOL_RE =
-  AUTO_APPROVE_TOOL_NAMES.length > 0
-    ? new RegExp(`(?:^|[\\s_:./-])(${AUTO_APPROVE_TOOL_NAMES.join("|")})(?:$|[\\s_:./-])`, "i")
-    : null;
-
 /** The name of BotDepot's own MCP server in every agent session. */
 export const BOTDEPOT_MCP_SERVER = "botdepot";
+
+/** A title that is a tool's name, or ends in it right after BotDepot's server name. */
+const AUTO_APPROVE_TITLE_RE = new RegExp(
+  `^(?:(?:.*[^a-z0-9])?${BOTDEPOT_MCP_SERVER}[\\s_:./-]+)?(?:${AUTO_APPROVE_TOOL_NAMES.join("|")})$`,
+  "i",
+);
 
 /**
  * Whether a permission request runs one of BotDepot's auto-approved tools. A request that names
  * its MCP tool matches by server and tool whatever its kind (agy reports MCP calls as `execute`);
- * otherwise the title must name the tool, and kinds that run commands or change files never match.
+ * otherwise the title must be the tool's name, alone or after BotDepot's server name, so another
+ * server's tool of the same name never matches when the title names that server. Kinds that run
+ * commands or change files never match.
  */
 export function isAutoApprovedToolRequest(
   req: Pick<AgentPermissionPrompt, "title" | "kind" | "mcpTool">,
@@ -314,5 +316,5 @@ export function isAutoApprovedToolRequest(
     );
   }
   if (req.kind === "execute" || req.kind === "edit" || req.kind === "delete") return false;
-  return AUTO_APPROVE_TOOL_RE ? AUTO_APPROVE_TOOL_RE.test(req.title) : false;
+  return AUTO_APPROVE_TITLE_RE.test(req.title);
 }

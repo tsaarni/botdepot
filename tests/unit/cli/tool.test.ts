@@ -50,9 +50,9 @@ describe("parseToolArgs", () => {
       },
     );
 
-    assert.deepEqual(parseToolArgs(["submit_artifact_source", "--id", "-5% latency"]), {
+    assert.deepEqual(parseToolArgs(["submit_diagram", "--id", "-5% latency"]), {
       kind: "call",
-      name: "submit_artifact_source",
+      name: "submit_diagram",
       sessionId: undefined,
       configDir: undefined,
       params: { id: "-5% latency" },
@@ -70,7 +70,7 @@ describe("parseToolArgs", () => {
       /Duplicate option/,
     );
     assert.throws(
-      () => parseToolArgs(["submit_artifact_source", "--source", "-", "--id", "-"]),
+      () => parseToolArgs(["submit_diagram", "--source", "-", "--id", "-"]),
       /Only one parameter may read from stdin/,
     );
   });
@@ -87,7 +87,7 @@ describe("parseToolArgs", () => {
     assert.match(list, /get_guide — Fetch a guide\./);
 
     const help = formatToolHelp({
-      name: "submit_artifact_source",
+      name: "submit_diagram",
       title: "Submit Artifact Source",
       description: "Submit source.",
       params: [

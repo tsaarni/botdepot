@@ -134,3 +134,28 @@ describe("copilotExtension sub-agents", () => {
     assert.equal(h.sessionUpdate?.("s1", chunk("The output was `capture-probe`.")), undefined);
   });
 });
+
+describe("copilotExtension permission requests", () => {
+  it("names the MCP server from the tool call the request gates", () => {
+    const h = copilotExtension.open(initResponse, conn);
+    const ask = (toolCallId: string, title: string) =>
+      h.permissionPrompt?.({
+        sessionId: "s1",
+        toolCall: { toolCallId, title },
+        options: [],
+      } as acp.RequestPermissionRequest);
+    const call = (toolCallId: string, title: string) =>
+      h.sessionUpdate?.("s1", {
+        sessionUpdate: "tool_call",
+        toolCallId,
+        title,
+      } as acp.SessionUpdate);
+    call("c1", "my-files-submit_file");
+    assert.deepEqual(ask("c1", "submit_file"), {
+      mcpTool: { server: "my-files", name: "submit_file" },
+    });
+    call("c2", "Editing a.ts");
+    assert.deepEqual(ask("c2", "Edit file"), {});
+    assert.deepEqual(ask("unknown", "submit_file"), {});
+  });
+});

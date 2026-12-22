@@ -90,13 +90,13 @@ describe("groupTimelineIntoTurns", () => {
       {
         kind: "tool_call",
         id: "t2",
-        toolCall: { toolCallId: "2", title: "Run submit_artifact_source", status: "failed" },
+        toolCall: { toolCallId: "2", title: "Run submit_diagram", status: "failed" },
         timestamp: 15_000,
       },
       {
         kind: "tool_call",
         id: "t3",
-        toolCall: { toolCallId: "3", title: "Run submit_artifact_source", status: "completed" },
+        toolCall: { toolCallId: "3", title: "Run submit_diagram", status: "completed" },
         timestamp: 18_000,
       },
       { kind: "agent_message", id: "m2", text: "Done!", timestamp: 20_000 },

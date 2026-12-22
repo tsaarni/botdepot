@@ -19,11 +19,11 @@ function makeStubSession(
     id: "sess-1",
     calls,
     artifacts: {
-      async submitSource(kind, id, source) {
-        calls.push({ method: "submitSource", kind, id, source });
+      async submitDiagram(id, source) {
+        calls.push({ method: "submitDiagram", id, source });
         return {
           ok: true,
-          kind,
+          kind: "diagram",
           rev: 1,
           diagnostics: [],
           reference: `<Diagram id="${id}" />`,
@@ -39,8 +39,8 @@ function makeStubSession(
           reference: `![](artifact:${id})`,
         };
       },
-      async savePicture(id, filePath, theme, width) {
-        calls.push({ method: "savePicture", id, path: filePath, theme, width });
+      async exportDiagram(id, filePath, theme, width) {
+        calls.push({ method: "exportDiagram", id, path: filePath, theme, width });
         return { ok: true, text: `Saved ${filePath}` };
       },
       ...overrides,
@@ -80,21 +80,17 @@ describe("server tool registry", () => {
     assert.match(unknown.text, /Unknown guide topic "does-not-exist"/);
   });
 
-  it("formats submit_artifact_source and submit_artifact_file results and handles errors", async () => {
-    const missing = await executeTool(
-      "submit_artifact_source",
-      {},
-      { id: "flow", kind: "diagram", source: "{}" },
-    );
+  it("formats submit_diagram and submit_file results and handles errors", async () => {
+    const missing = await executeTool("submit_diagram", {}, { id: "flow", source: "{}" });
     assert.ok(missing);
     assert.equal(missing.isError, true);
     assert.match(missing.text, /Missing or unknown BotDepot session/);
 
     const session = makeStubSession();
     const okSource = await executeTool(
-      "submit_artifact_source",
+      "submit_diagram",
       { session },
-      { id: " flow ", kind: "diagram", source: "{}" },
+      { id: " flow ", source: "{}" },
     );
     assert.ok(okSource);
     assert.equal(okSource.isError, undefined);
@@ -102,7 +98,7 @@ describe("server tool registry", () => {
     assert.match(okSource.text, /Reference: <Diagram id="flow" \/>/);
 
     const okFile = await executeTool(
-      "submit_artifact_file",
+      "submit_file",
       { session },
       { id: "shot", path: "./shot.png" },
     );
@@ -129,12 +125,11 @@ describe("server tool registry", () => {
   it("returns undefined for unknown tools and formats Zod validation errors", async () => {
     assert.equal(await executeTool("nope", {}, {}), undefined);
 
-    const invalid = await executeTool("submit_artifact_source", {}, { id: "", kind: "svg" });
+    const invalid = await executeTool("submit_diagram", {}, { id: "" });
     assert.ok(invalid);
     assert.equal(invalid.isError, true);
-    assert.match(invalid.text, /Invalid arguments for submit_artifact_source:/);
+    assert.match(invalid.text, /Invalid arguments for submit_diagram:/);
     assert.match(invalid.text, /- id:/);
-    assert.match(invalid.text, /- kind:/);
     assert.match(invalid.text, /- source:/);
   });
 
@@ -142,14 +137,16 @@ describe("server tool registry", () => {
     const descriptors = describeTools();
     assert.equal(descriptors.length, BOTDEPOT_TOOLS.length);
 
-    const sourceTool = descriptors.find((t) => t.name === "submit_artifact_source");
+    const sourceTool = descriptors.find((t) => t.name === "submit_diagram");
     assert.ok(sourceTool);
     const idParam = sourceTool.params.find((p) => p.name === "id");
-    const kindParam = sourceTool.params.find((p) => p.name === "kind");
+    const themeParam = descriptors
+      .find((t) => t.name === "export_diagram")
+      ?.params.find((p) => p.name === "theme");
     assert.equal(idParam?.required, true);
     assert.ok(idParam?.description);
-    assert.equal(kindParam?.required, true);
-    assert.deepEqual(kindParam?.enum, ["diagram"]);
+    assert.equal(themeParam?.required, false);
+    assert.deepEqual(themeParam?.enum, ["light", "dark"]);
   });
 
   it("auto-approves BotDepot's tools by MCP server and name, else by a title that names them", () => {
@@ -171,6 +168,9 @@ describe("server tool registry", () => {
     }
     assert.equal(byTitle("run_command"), false);
     assert.equal(byTitle("my_get_guideline"), false);
+    assert.equal(byTitle("other-submit_file"), false);
+    assert.equal(byTitle("mcp__other__submit_file"), false);
+    assert.equal(byTitle("botdepot-submit_file to other-tool"), false);
     assert.equal(
       isAutoApprovedToolRequest({
         title: "MCP Tool other/send_message",
@@ -180,28 +180,32 @@ describe("server tool registry", () => {
     );
   });
 
-  it("save_picture asks before writing, trims the id, and defaults to the light theme", async () => {
-    const tool = BOTDEPOT_TOOLS.find((t) => t.name === "save_picture");
+  it("export_diagram asks before writing, trims the id, and defaults to the light theme", async () => {
+    const tool = BOTDEPOT_TOOLS.find((t) => t.name === "export_diagram");
     assert.equal(tool?.autoApprove, false);
     const session = makeStubSession();
-    const saved = await executeTool("save_picture", { session }, { id: " flow ", path: " a.svg " });
+    const saved = await executeTool(
+      "export_diagram",
+      { session },
+      { id: " flow ", path: " a.svg " },
+    );
     assert.deepEqual(saved, { text: "Saved a.svg" });
     assert.deepEqual(session.calls, [
-      { method: "savePicture", id: "flow", path: "a.svg", theme: "light", width: undefined },
+      { method: "exportDiagram", id: "flow", path: "a.svg", theme: "light", width: undefined },
     ]);
-    await executeTool("save_picture", { session }, { id: "flow", path: "a.png", width: "800" });
+    await executeTool("export_diagram", { session }, { id: "flow", path: "a.png", width: "800" });
     assert.equal((session.calls[1] as { width?: number }).width, 800);
     const tiny = await executeTool(
-      "save_picture",
+      "export_diagram",
       { session },
       { id: "f", path: "a.png", width: 8 },
     );
     assert.equal(tiny?.isError, true);
     const failing = makeStubSession({
-      savePicture: async () => ({ ok: false, text: "nope" }),
+      exportDiagram: async () => ({ ok: false, text: "nope" }),
     });
     const failed = await executeTool(
-      "save_picture",
+      "export_diagram",
       { session: failing },
       { id: "flow", path: "a.svg", theme: "dark" },
     );

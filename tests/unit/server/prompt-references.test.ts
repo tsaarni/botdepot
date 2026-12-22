@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ArtifactEntry, PromptReference } from "../../../src/protocol/ws-ui.ts";
-import { compileArtifact } from "../../../src/server/artifacts.ts";
+import { compileDiagram } from "../../../src/server/artifacts.ts";
 import { stepTextTree } from "../../../src/server/markdown.ts";
 import {
   formatGuestUserPrompt,
@@ -18,7 +18,7 @@ const source = JSON.stringify({
   grid: ["backend-cluster"],
   edges: ["api-gateway -> auth-service: verify"],
 });
-const res = await compileArtifact("diagram", source, stepTextTree);
+const res = await compileDiagram(source, stepTextTree);
 assert.equal(res.ok, true);
 
 function makeDiagramArtifacts(): Map<string, ArtifactEntry> {

@@ -308,13 +308,11 @@ export interface ArtifactDiagnostic {
   message: string;
 }
 
-/** Artifact kinds an agent compiles from source text. */
-export type SourceArtifactKind = "diagram";
-
 /** Artifact kinds the server detects from a submitted file's content. */
 export type FileArtifactKind = "image" | "video" | "audio" | "pdf" | "html" | "file";
 
-export type ArtifactKind = SourceArtifactKind | FileArtifactKind;
+/** `diagram` is compiled from the JSON an agent submits. */
+export type ArtifactKind = "diagram" | FileArtifactKind;
 
 /** A submitted file's stored copy; its bytes are served at `/api/sessions/<sessionId>/artifacts/<id>/data`. */
 export interface ArtifactFile {
@@ -330,7 +328,7 @@ export interface ArtifactEntry {
   kind: ArtifactKind;
   id: string;
   rev: number;
-  /** Source text of a source kind. */
+  /** JSON source of a diagram. */
   source?: string;
   compiled?: unknown;
   /** Stored copy of a file kind. */

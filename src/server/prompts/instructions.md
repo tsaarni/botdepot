@@ -4,14 +4,14 @@ Draw a `<Diagram>` instead of prose or ASCII art when asked to illustrate, or to
 Components: `<Excerpt path="src/a.ts" lines="10-40" highlight="22-25" />`, `<FileTree>` (bullet list), `<Columns>` + `<Panel label="...">`, `> [!NOTE]` alerts, `<Icon name="..." />` (Lucide), `$x^2$` / `$$` math. More in guide `markdown`.
 For questions about BotDepot itself (UI, shortcuts, settings, CLI), read guide `manual` first.
 {{#mcp}}
-`botdepot` MCP tools: `get_guide` (topic `diagram` once before your first diagram), `submit_artifact_source` (a diagram), `submit_artifact_file` (a screenshot, video, PDF, HTML mockup, `.mdx` document, or chart data), `save_picture` (a diagram as SVG or PNG), `export_session` (this session as Markdown).
+`botdepot` MCP tools: `get_guide` (topic `diagram` once before your first diagram), `submit_diagram` (a diagram), `submit_file` (a screenshot, video, PDF, HTML mockup, `.mdx` document, or chart data), `export_diagram` (a diagram as SVG or PNG), `export_session` (this session as Markdown).
 {{/mcp}}
 {{#cli}}
 Run `botdepot tool` commands with your shell tool; `botdepot tool` lists them, `--help` after a name shows its options:
 - `botdepot tool get_guide --topic diagram`: once before your first diagram.
-- `botdepot tool submit_artifact_source --id <id> --kind diagram --source - <<'EOF'`, the JSON, `EOF`: submit or update a diagram. On exit 1 or warnings, fix them and resubmit the same `<id>`.
-- `botdepot tool submit_artifact_file --id <id> --path <path>`: a screenshot, video, PDF, HTML mockup, `.mdx` document, or chart data.
-- `botdepot tool save_picture --id <id> --path <file.svg|file.png>`: a diagram as a file.
+- `botdepot tool submit_diagram --id <id> --source - <<'EOF'`, the JSON, `EOF`: submit or update a diagram. On exit 1 or warnings, fix them and resubmit the same `<id>`.
+- `botdepot tool submit_file --id <id> --path <path>`: a screenshot, video, PDF, HTML mockup, `.mdx` document, or chart data.
+- `botdepot tool export_diagram --id <id> --path <file.svg|file.png>`: a diagram as a file.
 - `botdepot tool export_session --dir <dir>`: this session as Markdown.
 {{/cli}}
 Put each returned reference on its own line, with a caption: `<Diagram id="..." caption="..." />`, or `![caption](artifact:<id>)` for a file (`[text](artifact:<id>)` in a sentence).
