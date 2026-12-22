@@ -3,6 +3,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { memo } from "react";
 import type { FileViewResponse, HighlightedLine } from "../../../protocol/rest-api.ts";
+import type { FileTarget } from "../../../shared/file-links.ts";
 import { AppIcon } from "../../base/controls/app-icon.tsx";
 import { Button } from "../../base/controls/button.tsx";
 import { looks } from "../../base/controls/looks.ts";
@@ -16,7 +17,6 @@ import {
   space,
   theme,
 } from "../../base/style/theme.stylex.ts";
-import type { FileTarget } from "../../data/files/file-links.ts";
 import { DiffCard } from "../../ui/components/diff-view.tsx";
 import { SourceView, type SourceViewProps } from "../../ui/components/source-view.tsx";
 import { Markdown } from "../../ui/prose/markdown-renderer.tsx";

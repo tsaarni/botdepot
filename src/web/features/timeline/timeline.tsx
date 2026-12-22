@@ -36,9 +36,10 @@ import { sessionView, updateSessionView } from "../../data/state/session-views.t
 import { widthFrameAttribute } from "../../ui/components/breakout.tsx";
 import { ConversationSwitcher } from "../../ui/components/conversation-switcher.tsx";
 import { QuotePill } from "../../ui/components/quote-pill.tsx";
+import { useSelectionQuote } from "../../ui/components/use-selection-quote.ts";
+import { messageQuote } from "./message-quote.ts";
 import { TurnRail } from "./turn-rail.tsx";
 import { TurnView } from "./turn-view.tsx";
-import { useSelectionQuote } from "./use-selection-quote.ts";
 
 const PIN_THRESHOLD_PX = 48;
 /** A scroll this soon after a wheel, scrolling key, touch, or pointer press counts as the reader's. */
@@ -172,9 +173,14 @@ export const Timeline = memo(function Timeline({
   // An earlier conversation being read has no composer to quote into.
   const canQuote = Boolean(promptRefs?.canAttach) && !reading;
 
+  const referenceOf = useCallback(
+    (range: Range, text: string) => messageQuote(range, text, isTeamTimeline),
+    [isTeamTimeline],
+  );
   const { pendingQuote, offerReference, attachPendingQuote } = useSelectionQuote({
     canQuote,
-    isTeamTimeline,
+    referenceOf,
+    attachReference: promptRefs?.attachReference,
     frameRef,
     scrollerRef,
   });

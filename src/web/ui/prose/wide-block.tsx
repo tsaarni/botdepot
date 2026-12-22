@@ -9,13 +9,19 @@ export const NestedBlockContext = createContext(false);
 
 /**
  * A wide block in the reply: it sits on the breakout track and snaps its width with `Breakout`.
- * Inside a tab or column panel it fills the panel instead, directly under the tab strip.
+ * Inside a tab or column panel it fills the panel instead, directly under the tab strip. `lines`
+ * are its source lines in a file, such as `12-30`.
  */
-export function WideBlock({ children }: { children: ReactNode }) {
+export function WideBlock({ children, lines }: { children: ReactNode; lines?: string }) {
   const nested = useContext(NestedBlockContext);
-  if (nested) return <div {...stylex.props(styles.nested)}>{children}</div>;
+  if (nested)
+    return (
+      <div data-lines={lines} {...stylex.props(styles.nested)}>
+        {children}
+      </div>
+    );
   return (
-    <div {...stylex.props(styles.breakout)}>
+    <div data-lines={lines} {...stylex.props(styles.breakout)}>
       <Breakout>{children}</Breakout>
     </div>
   );

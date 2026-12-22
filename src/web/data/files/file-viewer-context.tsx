@@ -1,6 +1,6 @@
 /** The context that lets any part of a session open a file in the file drawer. */
 import { createContext, useContext } from "react";
-import type { FileTarget } from "./file-links.ts";
+import type { FileTarget } from "../../../shared/file-links.ts";
 
 /** `history: false` shows a place without adding a back or forward entry, as walkthrough steps do. */
 export interface OpenFileOptions {

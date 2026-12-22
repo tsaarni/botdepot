@@ -1,9 +1,6 @@
-/** The Quote pill a text selection or an `offerReference` call shows over the timeline. */
+/** The Quote pill a text selection or an `offerReference` call shows over the timeline or a document. */
 import { type RefObject, useCallback, useEffect, useState } from "react";
 import type { PromptReference } from "../../../protocol/ws-ui.ts";
-import { clipQuote, usePromptReferences } from "../../data/prompt-references.ts";
-
-type QuoteSource = "reply" | "prompt" | "thought" | "tool";
 
 interface PendingQuote {
   ref: PromptReference;
@@ -12,10 +9,8 @@ interface PendingQuote {
   clearSelection?: boolean;
 }
 
-function elementOfNode(node: Node | null): Element | null {
-  if (!node) return null;
-  return node instanceof Element ? node : node.parentElement;
-}
+/** Elements whose text starts a line of its own. */
+const BLOCKS = "p, li, blockquote, pre, tr, h1, h2, h3, h4, h5, h6, div";
 
 function isExcludedFromQuote(el: Element | null): boolean {
   if (!el) return true;
@@ -57,29 +52,46 @@ function quotableRange(range: Range, frame: Element): Range | null {
   return clipped;
 }
 
-function parseQuoteSource(raw: string | undefined): QuoteSource {
-  if (raw === "prompt" || raw === "thought" || raw === "tool") return raw;
-  return "reply";
+/** The text `range` covers, each block on its own line. */
+function rangeText(range: Range): string {
+  const root = range.commonAncestorContainer;
+  if (root.nodeType === Node.TEXT_NODE) return range.toString();
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let text = "";
+  let block: Element | null = null;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!range.intersectsNode(node) || isExcludedFromQuote(node.parentElement)) continue;
+    const value = node.nodeValue ?? "";
+    const start = node === range.startContainer ? range.startOffset : 0;
+    const end = node === range.endContainer ? range.endOffset : value.length;
+    const own = node.parentElement?.closest(BLOCKS) ?? null;
+    if (text && own !== block && !text.endsWith("\n")) text += "\n";
+    block = own;
+    text += value.slice(start, end);
+  }
+  return text;
 }
 
 /**
  * Track the Quote pill for text selected inside `frameRef`, or offered by a component through
  * `offerReference`. The pill goes away on Escape, a click elsewhere, or a scroll in `scrollerRef`.
- * With `canQuote` false nothing is offered and `pendingQuote` is null. `isTeamTimeline` adds the author and session of the
- * quoted message, which only matter in a team chat.
+ * With `canQuote` false nothing is offered and `pendingQuote` is null. `referenceOf` makes the
+ * reference to the selected `text`, or null when it cannot be quoted; `attachReference` takes it
+ * when the pill is pressed.
  */
 export function useSelectionQuote({
   canQuote,
-  isTeamTimeline,
+  referenceOf,
+  attachReference,
   frameRef,
   scrollerRef,
 }: {
   canQuote: boolean;
-  isTeamTimeline: boolean;
+  referenceOf: (range: Range, text: string) => PromptReference | null;
+  attachReference: ((ref: PromptReference) => void) | undefined;
   frameRef: RefObject<HTMLElement | null>;
   scrollerRef: RefObject<HTMLElement | null>;
 }) {
-  const promptRefs = usePromptReferences();
   const [pendingQuote, setPendingQuote] = useState<PendingQuote | null>(null);
 
   const offerReference = useCallback(
@@ -107,9 +119,9 @@ export function useSelectionQuote({
         return;
       }
       const range = quotableRange(sel.getRangeAt(0), frame);
-      const anchorEl = elementOfNode(range?.startContainer ?? null);
-      const raw = range?.toString().trim();
-      if (!range || !anchorEl || !raw) {
+      const raw = range ? rangeText(range).trim() : "";
+      const ref = range && raw ? referenceOf(range, raw) : null;
+      if (!range || !ref) {
         setPendingQuote((prev) => (prev?.clearSelection ? null : prev));
         return;
       }
@@ -118,27 +130,9 @@ export function useSelectionQuote({
         setPendingQuote((prev) => (prev?.clearSelection ? null : prev));
         return;
       }
-      const text = clipQuote(raw);
-      const itemEl = anchorEl.closest<HTMLElement>("[data-item-id]");
-      const sourceEl = anchorEl.closest<HTMLElement>("[data-quote-source]");
       const top = Math.max(48, rect.top - 36);
       const left = Math.min(Math.max(48, rect.left + rect.width / 2), window.innerWidth - 48);
-      const author = itemEl?.dataset.fromAuthor;
-      const fromSessionId = itemEl?.dataset.fromSessionId;
-      const itemId = itemEl?.dataset.itemId;
-      setPendingQuote({
-        ref: {
-          kind: "quote",
-          text,
-          source: parseQuoteSource(sourceEl?.dataset.quoteSource),
-          ...(itemId ? { itemId } : {}),
-          ...(isTeamTimeline && author ? { author } : {}),
-          ...(isTeamTimeline && fromSessionId ? { fromSessionId } : {}),
-        },
-        top,
-        left,
-        clearSelection: true,
-      });
+      setPendingQuote({ ref, top, left, clearSelection: true });
     };
     const clearQuote = () => setPendingQuote(null);
     const onPointerDown = (e: PointerEvent) => {
@@ -160,14 +154,24 @@ export function useSelectionQuote({
       document.removeEventListener("keydown", onEscape);
       scroller?.removeEventListener("scroll", clearQuote, { capture: true });
     };
-  }, [canQuote, isTeamTimeline, frameRef, scrollerRef]);
+  }, [canQuote, referenceOf, frameRef, scrollerRef]);
 
   const attachPendingQuote = useCallback(() => {
-    if (!pendingQuote || !promptRefs) return;
-    promptRefs.attachReference(pendingQuote.ref);
+    if (!pendingQuote || !attachReference) return;
+    attachReference(pendingQuote.ref);
     if (pendingQuote.clearSelection) window.getSelection()?.removeAllRanges();
     setPendingQuote(null);
-  }, [pendingQuote, promptRefs]);
+  }, [pendingQuote, attachReference]);
 
-  return { pendingQuote: canQuote ? pendingQuote : null, offerReference, attachPendingQuote };
+  const clearPendingQuote = useCallback(() => {
+    if (pendingQuote?.clearSelection) window.getSelection()?.removeAllRanges();
+    setPendingQuote(null);
+  }, [pendingQuote]);
+
+  return {
+    pendingQuote: canQuote ? pendingQuote : null,
+    offerReference,
+    attachPendingQuote,
+    clearPendingQuote,
+  };
 }

@@ -5,7 +5,7 @@ import {
   parseFileLinkHref,
   parseLineRange,
   resolveLinkFromFile,
-} from "../../../../../src/web/data/files/file-links.ts";
+} from "../../../src/shared/file-links.ts";
 
 describe("parseFileLinkHref", () => {
   it("parses GitHub character ranges and drops columns given on one end only", () => {
@@ -55,6 +55,20 @@ describe("parseFileLinkHref", () => {
     assert.equal(parseFileLinkHref("mailto:test@example.com"), null);
     assert.equal(parseFileLinkHref("#section-1"), null);
     assert.equal(parseFileLinkHref("/s/a8f3k2"), null);
+  });
+
+  it("decodes percent-encoding in the path and keeps a stray percent sign", () => {
+    assert.deepEqual(parseFileLinkHref("a%20b.png"), { path: "a b.png" });
+    assert.equal(parseFileLinkHref("100%.md")?.path, "100%.md");
+    assert.equal(parseFileLinkHref("file:///a%20b.md")?.path, "file:///a%20b.md");
+  });
+
+  it("keeps a heading or figure name as the anchor", () => {
+    assert.deepEqual(parseFileLinkHref("docs/a.mdx#flow--api"), {
+      path: "docs/a.mdx",
+      anchor: "flow--api",
+    });
+    assert.equal(parseFileLinkHref("docs/a.mdx#L5")?.anchor, undefined);
   });
 
   it("reads ?rev= before the line range without turning + into a space", () => {

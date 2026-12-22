@@ -1,7 +1,7 @@
 /** The file drawer of the open session: the file it shows, and opening, stepping back and forward, and closing. */
 import { useCallback } from "react";
+import type { FileTarget } from "../../shared/file-links.ts";
 import { openPlace, stepBack, stepForward } from "../data/files/file-history.ts";
-import type { FileTarget } from "../data/files/file-links.ts";
 import type { OpenFileOptions } from "../data/files/file-viewer-context.tsx";
 import { sessionView, updateSessionView, useSessionView } from "../data/state/session-views.ts";
 

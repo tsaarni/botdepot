@@ -12,9 +12,8 @@ Replies render as GitHub Flavored Markdown plus the components below. Attribute 
 - `<Diagram id="..." caption="..." />` — on its own line with blank lines around it; `caption` is optional and shows below the figure. Steps are in the diagram's JSON (guide `diagram`).
 - Artifacts — `![caption](artifact:<id>)` on its own line shows a submitted file (an image, a player for video or audio, a card for others); `[text](artifact:<id>)` links it in a sentence. Resubmitting the `id` updates every reply.
   - An HTML page opens sandboxed in its own tab: scripts and `https:` CDNs work; it must be one file, without `localStorage` or cookies.
-  - A long document, such as a report, is an `.mdx` file: tags only, no imports or expressions. It can use every component here, and a diagram written in it as `<Diagram id="...">`, a ```` ```json ```` fence with the JSON, `</Diagram>`.
-- Workspace images — `![alt](path/to/shot.png)`, relative to the session directory or absolute, shows the file as it is now; submit it as an artifact to keep this version.
-- `<Excerpt path lines highlight caption rev diff />` — `path` is relative to the session directory or absolute; `lines` and `highlight` take `N` or `N-M`; `caption` is optional; `rev` shows the lines as they are at a git commit and `diff` their changes, as for links.
+- Workspace images — `![alt](path/to/shot.png)`, relative like an `<Excerpt>` path or absolute, shows the file as it is now; submit it as an artifact to keep this version.
+- `<Excerpt path lines highlight caption rev diff />` — `path` is relative to the session directory (in a document, to the document's own directory) or absolute; `lines` and `highlight` take `N` or `N-M`; `caption` is optional; `rev` shows the lines as they are at a git commit and `diff` their changes, as for links.
 - `<FileTree>` — a directory layout from a nested list:
   ```mdx
   <FileTree>
@@ -51,6 +50,28 @@ Replies render as GitHub Flavored Markdown plus the components below. Attribute 
 - Math — TeX as `$x^2$` inline or in `$$` blocks; prices such as "$5 and $10" stay literal, but keep shell variables such as `$HOME` in backticks.
 - GitHub alerts (`> [!NOTE]` etc.).
 - A `diff` code block with `@@` hunks shows as a file diff with line numbers and changed words marked. Start it with `--- a/<path>` and `+++ b/<path>` to name the file and highlight it in that file's language.
+
+## Documents
+
+A report, review, or design the user will read and discuss is an `.mdx` file, anywhere in the workspace. Link it in your reply; the file viewer renders it and reloads it when you edit it. It takes every component here, with these differences:
+
+- A diagram or chart is written in the file, with blank lines around the fence. Its `id` is unique in the file, and guide `diagram` describes the JSON, for charts too. The user can quote its parts, which an image file does not allow:
+  ~~~mdx
+  <Diagram id="request-flow" caption="How a request is answered.">
+
+  ```json
+  {"nodes": {"client": "Client", "api": "API"}, "grid": ["client api"], "edges": ["client -> api: request"]}
+  ```
+
+  </Diagram>
+  ~~~
+- Every path in the file (links, images, `<Excerpt>`, chart data) is relative to the file's own directory, or absolute.
+- `[Findings](#findings)` links a heading or a diagram in the same file, `[the plan](plan.mdx#rollout)` one in another file. A reply links a section the same way: `[Findings](docs/review.mdx#findings)`.
+- A numbered list with line links is a plain list here, without stepping; its links open the code in place of the document, and Back returns.
+- Write links as `[text](target)`; reference links and footnotes show as plain text.
+- Check the file after writing or editing it. The check reports diagrams that do not compile, unclosed tags, and missing targets by line. Fix what it reports before you reply.
+
+The user quotes a section, selected text, or a diagram element from the rendered page. The quote names the source lines at that time; edit the file there, and keep heading texts and diagram ids stable so that links and quotes still find them.
 
 ## Links
 

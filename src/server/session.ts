@@ -72,6 +72,7 @@ import {
   summarizeConversation,
   usedFiles,
 } from "./conversation-archive.ts";
+import { checkDocument, type DocumentReport } from "./document-check.ts";
 import type { GuestSessionRef, Guests } from "./guests.ts";
 import type { HostRpcClient, SessionFileProvider } from "./host-rpc.ts";
 import { LocalFileProvider } from "./local-file-provider.ts";
@@ -1982,6 +1983,13 @@ export class Session {
       this.appendGuestMessage(reply);
     }
     this.runNextPrompt();
+  }
+
+  /** Check the document at `filePath` on the session's host. Throws when it cannot be read. */
+  async checkDocument(filePath: string): Promise<DocumentReport> {
+    const provider = this.getFileProvider();
+    if (!provider) throw new Error("The session's host is not connected, so no file can be read.");
+    return checkDocument({ sessionId: this.id, provider }, filePath);
   }
 
   /** Records that the agent reached BotDepot's MCP server, so it has BotDepot's tools. */

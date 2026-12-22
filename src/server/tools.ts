@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { ToolDescriptor } from "../protocol/rest-api.ts";
 import type { AgentPermissionPrompt } from "./agent-adapter.ts";
 import type { SubmitArtifactResult } from "./artifacts.ts";
+import { type DocumentReport, formatDocumentReport } from "./document-check.ts";
 import { getGuide, listGuides, type ManualRuntimeContext } from "./guides.ts";
 import { pictureWidth } from "./picture-file.ts";
 import type { SessionArtifacts } from "./session-artifacts.ts";
@@ -11,6 +12,7 @@ import type { SessionArtifacts } from "./session-artifacts.ts";
 export interface ToolSessionTarget {
   id: string;
   artifacts: Pick<SessionArtifacts, "submitDiagram" | "submitFile" | "exportDiagram">;
+  checkDocument(filePath: string): Promise<DocumentReport>;
 }
 
 export interface ToolContext {
@@ -138,7 +140,7 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
     name: "submit_file",
     title: "Submit File",
     description:
-      "Submit or update a copy of a workspace file to show in the chat, such as a screenshot, video, audio, PDF, single-file HTML mockup, `.mdx` document, or a data file (CSV, TSV, JSON) for a chart to read. BotDepot detects its kind from the content. On success, put the returned Reference on its own line in your reply, adding a caption as the image's alt text or the link's text.",
+      "Submit or update a copy of a workspace file to show in the chat, such as a screenshot, video, audio, PDF, single-file HTML mockup, or a data file (CSV, TSV, JSON) for a chart to read. BotDepot detects its kind from the content. On success, put the returned Reference on its own line in your reply, adding a caption as the image's alt text or the link's text.",
     autoApprove: true,
     inputSchema: {
       id: idSchema,
@@ -152,6 +154,31 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
       const trimmedId = id.trim();
       const result = await ctx.session.artifacts.submitFile(trimmedId, path);
       return formatSubmitReport(trimmedId, result);
+    },
+  }),
+
+  defineTool({
+    name: "check_document",
+    title: "Check Document",
+    description:
+      "Check a Markdown or MDX file you wrote for what the reader would see broken: diagrams that do not compile, unclosed tags, and links, images, and excerpts with a missing target. Reports each error and warning with its line and changes nothing. Run it after writing or editing a document, and fix what it reports.",
+    autoApprove: true,
+    inputSchema: {
+      path: z
+        .string()
+        .min(1)
+        .describe("Path of the .md or .mdx file, relative to the session's directory or absolute."),
+    },
+    async execute(ctx, { path }) {
+      if (!ctx.session) return NO_SESSION_RESULT;
+      try {
+        const report = await ctx.session.checkDocument(path.trim());
+        const failed = report.diagnostics.some((d) => d.severity === "error");
+        return { text: formatDocumentReport(report), ...(failed ? { isError: true } : {}) };
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        return { isError: true, text: `Could not check ${path}: ${reason}` };
+      }
     },
   }),
 

@@ -9,8 +9,8 @@ import {
 } from "react";
 import type { FileViewResponse, HighlightedLine } from "../../../protocol/rest-api.ts";
 import type { PromptReference } from "../../../protocol/ws-ui.ts";
+import type { CodeRange, FileTarget } from "../../../shared/file-links.ts";
 import { isEditableTarget } from "../../base/keys.ts";
-import type { CodeRange, FileTarget } from "../../data/files/file-links.ts";
 import { lineQuote, selectedCodeRange } from "./line-quote.ts";
 
 const PILL_HEIGHT = 28;
@@ -149,7 +149,13 @@ export function useQuoteSelection({
   useEffect(() => {
     if (!selection || !canQuote) return;
     const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key !== "q" || isEditableTarget(ev.target) || ev.metaKey || ev.ctrlKey || ev.altKey)
+      if (
+        ev.key.toLowerCase() !== "q" ||
+        isEditableTarget(ev.target) ||
+        ev.metaKey ||
+        ev.ctrlKey ||
+        ev.altKey
+      )
         return;
       ev.preventDefault();
       ev.stopPropagation();

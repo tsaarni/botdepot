@@ -1,9 +1,9 @@
-/** Jumps within a session's timeline: to `#anchor` targets and to quoted prompt references. */
+/** Jumps within the timeline or a rendered document: to `#anchor` targets, text, and quoted references. */
 import type { PromptReference } from "../../../protocol/ws-ui.ts";
+import { parseAnchorTarget } from "../../../shared/anchors.ts";
 import { flash } from "../../base/flash.ts";
 import { unclipQuote } from "../../data/prompt-references.ts";
 import { diagramElements } from "../diagram/svg-diagram-view.tsx";
-import { parseAnchorTarget } from "./anchors.ts";
 
 /** What a flash covers for `el`: a figure's card rather than the figure with its caption. */
 function flashTarget(el: Element): Element {
@@ -55,32 +55,44 @@ function pickNearestTarget(candidates: Element[], origin: Element): Element | nu
   return lastBefore ?? firstAfter ?? candidates[0] ?? null;
 }
 
+/** What scrolls the timeline, and a rendered document in the file drawer. */
+const SCROLLERS = ".timeline-scroller, .file-drawer-body";
+
 /** Jump from a clicked `#anchor` link to a heading, diagram, or diagram element in the same view. */
 export function jumpToAnchor(linkEl: HTMLElement, rawHash: string): boolean {
+  const scroller = linkEl.closest<HTMLElement>(SCROLLERS);
+  return scroller !== null && revealAnchor(scroller, rawHash, linkEl);
+}
+
+/**
+ * Scroll `scroller` to the heading, diagram, or diagram element `rawHash` names and flash it: the
+ * one nearest before `origin`, or the first. Returns false when there is none.
+ */
+export function revealAnchor(
+  scroller: HTMLElement,
+  rawHash: string,
+  origin: Element = scroller,
+): boolean {
   const parsed = parseAnchorTarget(rawHash);
   if (!parsed) return false;
-  const scroller =
-    linkEl.closest<HTMLElement>(".timeline-scroller") ??
-    linkEl.closest<HTMLElement>("[role=complementary]");
-  if (!scroller) return false;
 
   const findTarget = (): Element | null => {
     if (parsed.diagramElement) {
       const { figure, element } = parsed.diagramElement;
       const scoped = diagramElements(scroller, `[data-anchor="${CSS.escape(figure)}"]`, element);
-      if (scoped.length > 0) return pickNearestTarget(scoped, linkEl);
+      if (scoped.length > 0) return pickNearestTarget(scoped, origin);
     }
     const exact = [...scroller.querySelectorAll(`[data-anchor="${CSS.escape(parsed.target)}"]`)];
-    if (exact.length > 0) return pickNearestTarget(exact, linkEl);
+    if (exact.length > 0) return pickNearestTarget(exact, origin);
 
     if (parsed.collapsed !== parsed.target) {
       const relaxed = [
         ...scroller.querySelectorAll(`[data-anchor="${CSS.escape(parsed.collapsed)}"]`),
       ];
-      if (relaxed.length > 0) return pickNearestTarget(relaxed, linkEl);
+      if (relaxed.length > 0) return pickNearestTarget(relaxed, origin);
     }
     const byId = [...scroller.querySelectorAll(`[id="${CSS.escape(parsed.target)}"]`)];
-    return pickNearestTarget(byId, linkEl);
+    return pickNearestTarget(byId, origin);
   };
 
   const target = findTarget();
@@ -150,6 +162,30 @@ function findTextRange(root: Element, rawNeedle: string): Range | null {
   range.setStart(start.node, start.offset);
   range.setEnd(end.node, end.offset + 1);
   return range;
+}
+
+/**
+ * Scroll a rendered document in `scroller` to `text` and flash it: the match whose source lines
+ * are nearest to `line`, since edits move lines, else the block now at that line. Returns whether
+ * the text was found.
+ */
+export function revealText(scroller: HTMLElement, text: string, line: number): boolean {
+  const blocks = [...scroller.querySelectorAll<HTMLElement>("[data-lines]")]
+    .map((el) => ({ el, distance: Math.abs(Number.parseInt(el.dataset.lines ?? "", 10) - line) }))
+    .sort((a, b) => a.distance - b.distance);
+  let target: Element | Range | null = null;
+  for (const { el } of blocks) {
+    target = findTextRange(el, text);
+    if (target) break;
+  }
+  // Text selected across blocks is in none of them.
+  target ??= findTextRange(scroller, text);
+  const found = target !== null;
+  target ??= blocks[0]?.el ?? null;
+  if (!target) return false;
+  scrollContainerToBox(scroller, target.getBoundingClientRect());
+  flash(target, scroller);
+  return found;
 }
 
 /** Scroll `.timeline-scroller` directly (never `scrollIntoView`) to reveal `ref`, then flash it. */

@@ -8,7 +8,7 @@ import {
   parseMarkKind,
   sameFile,
   targetRange,
-} from "./file-links.ts";
+} from "../../../shared/file-links.ts";
 
 /** A link in a step, as the reply writes it. */
 export interface StepLink {

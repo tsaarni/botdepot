@@ -311,7 +311,7 @@ export function planTurn(text: string, turn: number, speed: MockSpeed): MockStep
           type: "message",
           text:
             "### File & Diff Demo\n\n" +
-            "See [AGENTS.md](AGENTS.md#L1-L5) for project rules.\n\n" +
+            "See [AGENTS.md](AGENTS.md#L1-L5) for project rules and [the review](tests/mock-agent/review.mdx).\n\n" +
             '<Excerpt path="package.json" lines="1-5" highlight="2" caption="Package header" />\n\n' +
             "```diff\n" +
             "--- a/RELEASE.md\n" +
@@ -347,9 +347,9 @@ export function planTurn(text: string, turn: number, speed: MockSpeed): MockStep
             "1. [stepLinks](src/web/ui/components/walkthrough-list.tsx#L31-L39) collects every link in an item, with its title, in document order.\n" +
             "2. [walkthroughStops](src/web/data/files/file-walkthrough.ts#L35-L63) keeps the links to lines and numbers their marks by item, and [isWalkthrough](src/web/data/files/file-walkthrough.ts#L66-L68) checks that two or more items have one.\n" +
             "3. Items without a line link, like this one, stay in the list; stepping skips them.\n" +
-            "4. Each link's target becomes a [CodeRange](src/web/data/files/file-links.ts#L21-L26): lines, and characters when the link has columns.\n" +
-            '5. [targetRange](src/web/data/files/file-links.ts#L38-L46 "question") reads that range from the parsed link. Should a range covering the whole file still count as a stop?\n' +
-            "6. The viewer finds the current stop's mark with [sameCodeRange](src/web/data/files/file-links.ts#L28C17-L28C29), comparing lines and columns.\n" +
+            "4. Each link's target becomes a [CodeRange](src/shared/file-links.ts#L21-L26): lines, and characters when the link has columns.\n" +
+            '5. [targetRange](src/shared/file-links.ts#L38-L46 "question") reads that range from the parsed link. Should a range covering the whole file still count as a stop?\n' +
+            "6. The viewer finds the current stop's mark with [sameCodeRange](src/shared/file-links.ts#L28C17-L28C29), comparing lines and columns.\n" +
             "7. The file viewer fills [the current stop](src/web/features/viewer/file-drawer.tsx#L143-L146) and lets [a dot](src/web/features/viewer/file-drawer.tsx#L148-L165) go to its stop.\n",
         },
       ];

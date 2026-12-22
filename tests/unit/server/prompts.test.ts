@@ -37,9 +37,11 @@ test("the instructions name MCP tools or botdepot commands, and the guides name 
   assert.match(mcp, /get_guide/);
   assert.match(mcp, /submit_diagram/);
   assert.match(mcp, /submit_file/);
+  assert.match(mcp, /check_document/);
   assert.doesNotMatch(mcp, /botdepot tool/);
   assert.match(cli, /botdepot tool submit_diagram --id <id>/);
   assert.match(cli, /botdepot tool submit_file --id <id> --path <path>/);
+  assert.match(cli, /botdepot tool check_document --path <path>/);
   assert.match(cli, /botdepot tool get_guide --topic diagram/);
   assert.doesNotMatch(cli, /\{\{/);
   assert.doesNotMatch(mcp, /\{\{/);
@@ -48,7 +50,7 @@ test("the instructions name MCP tools or botdepot commands, and the guides name 
     assert.ok(guide);
     assert.doesNotMatch(
       `${summary}\n${guide.content}`,
-      /submit_diagram|submit_file|export_diagram|get_guide|botdepot tool/,
+      /submit_diagram|submit_file|check_document|export_diagram|get_guide|botdepot tool/,
     );
   }
 });

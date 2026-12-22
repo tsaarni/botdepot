@@ -1,5 +1,5 @@
 /** The code link under the reader's pointer or focus, which the file viewer tints. */
-import type { CodeRange } from "./file-links.ts";
+import type { CodeRange } from "../../../shared/file-links.ts";
 
 /** The lines or characters a hovered code link points at. */
 export interface CodeLinkPlace extends CodeRange {

@@ -22,6 +22,7 @@ import {
   space,
   theme,
 } from "../../base/style/theme.stylex.ts";
+import { useDocument } from "../../data/files/document-context.ts";
 import { useFileViewer } from "../../data/files/file-viewer-context.tsx";
 import { usePromptReferences } from "../../data/prompt-references.ts";
 import { StepControls, type StepItem } from "./step-controls.tsx";
@@ -36,6 +37,8 @@ export interface DiagramFigureProps {
   revision?: number;
   /** A later revision that failed to compile, while `revision` stays on screen. */
   failedRevision?: number;
+  /** The source lines of a diagram written in the document around it, such as `12-30`. */
+  sourceLines?: string;
   /** The walkthrough, with each step's text rendered; empty without steps. */
   steps: StepItem[];
   stale?: boolean;
@@ -48,6 +51,7 @@ export function DiagramFigure({
   caption,
   revision,
   failedRevision,
+  sourceLines,
   steps: items,
   stale = false,
   diagnostics,
@@ -55,6 +59,7 @@ export function DiagramFigure({
   const marker = useId();
   const promptRefs = usePromptReferences();
   const viewer = useFileViewer();
+  const document = useDocument();
   const steps = drawing
     ? items.map((step) => ({ ...step, ...stepFocus(step.focus, drawing.groups, drawing.ends) }))
     : [];
@@ -88,6 +93,17 @@ export function DiagramFigure({
     target: { elementId: string; label: string } | undefined,
   ): PromptReference | undefined => {
     if (!canSelectElements || !id || !promptRefs) return undefined;
+    if (document && sourceLines) {
+      const [startLine, endLine] = sourceLines.split("-").map(Number);
+      const { path, rev, sessionId } = document;
+      return {
+        kind: "diagram",
+        diagramId: id,
+        ...(target ?? { label: caption ?? id }),
+        file: { path, startLine, endLine, ...(rev ? { rev } : {}) },
+        ...(sessionId ? { fromSessionId: sessionId } : {}),
+      };
+    }
     const itemId = el.closest<HTMLElement>("[data-item-id]")?.dataset.itemId;
     return {
       kind: "diagram",
@@ -136,7 +152,12 @@ export function DiagramFigure({
   };
 
   return (
-    <figure data-anchor={id?.toLowerCase()} data-figure-id={id} {...stylex.props(styles.figure)}>
+    <figure
+      data-anchor={id?.toLowerCase()}
+      data-figure-id={id}
+      data-lines={sourceLines}
+      {...stylex.props(styles.figure)}
+    >
       {id && (
         <div {...stylex.props(styles.header)}>
           {canSelectElements ? (

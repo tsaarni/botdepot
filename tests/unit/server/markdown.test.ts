@@ -10,8 +10,8 @@ import type { CompiledBlock, MarkdownNode } from "../../../src/protocol/ws-ui.ts
 import { splitMarkdownBlocks } from "../../../src/server/blocks.ts";
 import {
   compileBlock,
-  compileFileMarkdownBlocks,
   compileMarkdownBlocks,
+  compileMarkdownFile,
 } from "../../../src/server/markdown.ts";
 
 /** Render a block's tree as the browser does, with `components` for its tags. */
@@ -201,7 +201,10 @@ test("Math compiles to MathML inline and as a display block, and prices stay tex
   assert.doesNotMatch(inlineHtml, /<code/);
 
   for (const plain of [false, true]) {
-    const display = await compileBlock("$$\n\\frac{a}{b}\n$$", 0, { plainMarkdownOnly: plain });
+    const source = "$$\n\\frac{a}{b}\n$$";
+    const display = plain
+      ? (await compileMarkdownFile(source, "md")).blocks[0]
+      : await compileBlock(source, 0);
     const html = render(display);
     assert.match(html, /^<math display="block" class="tml-display"[^>]*><mfrac>/);
     assert.doesNotMatch(html, /<pre/);
@@ -233,16 +236,18 @@ test("Agent text never becomes code or raw HTML; components keep literal attribu
   ].join("\n");
   for (const blocks of [
     await Promise.all(splitMarkdownBlocks(source).map((b, i) => compileBlock(b, i))),
-    await compileFileMarkdownBlocks(source, "mdx"),
+    (await compileMarkdownFile(source, "mdx")).blocks,
   ]) {
     resetStubs();
     const html = blocks
       .map((b) => render(b, { Excerpt: StubExcerpt, Diagram: StubDiagram }))
-      .join("");
+      .join("")
+      .replace(/ data-lines="[^"]*"/g, "");
     assert.match(html, /<p>import x from &quot;y&quot;<\/p>/);
     assert.match(html, /<p>Text {fetch\(&quot;\/api\/settings&quot;\)} kept<\/p>/);
     assert.doesNotMatch(html, /<img|<iframe|srcdoc|onerror|alert/i);
-    assert.deepEqual(excerptProps, { path: "a.ts", highlight: "2" });
+    const { "data-lines": _lines, ...excerpt } = excerptProps ?? {};
+    assert.deepEqual(excerpt, { path: "a.ts", highlight: "2" });
     assert.equal(diagramProps?.id, "d");
     assert.notEqual(diagramProps?.drawn, "forged");
   }
@@ -252,7 +257,7 @@ test("Agent text never becomes code or raw HTML; components keep literal attribu
 });
 
 test("An .mdx file reports a diagram that fails and names an untitled one", async () => {
-  const blocks = await compileFileMarkdownBlocks(
+  const { blocks } = await compileMarkdownFile(
     [
       '<Diagram id="bad">',
       "```json",

@@ -12,6 +12,14 @@ import {
 } from "react";
 import type { FileViewResponse } from "../../../protocol/rest-api.ts";
 import type { PromptReference } from "../../../protocol/ws-ui.ts";
+import {
+  type FileMark,
+  type FileTarget,
+  fileKey,
+  resolveLinkFromFile,
+  sameCodeRange,
+  targetRange,
+} from "../../../shared/file-links.ts";
 import { AppIcon } from "../../base/controls/app-icon.tsx";
 import { Button } from "../../base/controls/button.tsx";
 import { ErrorBox } from "../../base/controls/error-box.tsx";
@@ -30,14 +38,7 @@ import {
   theme,
   when,
 } from "../../base/style/theme.stylex.ts";
-import {
-  type FileMark,
-  type FileTarget,
-  fileKey,
-  resolveLinkFromFile,
-  sameCodeRange,
-  targetRange,
-} from "../../data/files/file-links.ts";
+import { DocumentContext } from "../../data/files/document-context.ts";
 import {
   FileViewerContext,
   type FileViewerContextValue,
@@ -45,6 +46,7 @@ import {
 } from "../../data/files/file-viewer-context.tsx";
 import { activeWalkthrough } from "../../data/files/file-walkthrough.ts";
 import { hoveredCodeLink } from "../../data/files/hovered-code-link.ts";
+import { PromptReferenceContext } from "../../data/prompt-references.ts";
 import {
   browserPreferences,
   createStoredValue,
@@ -54,7 +56,9 @@ import { useWrap } from "../../data/state/wrap-preference.ts";
 import { DiffBadge } from "../../ui/components/diff-badge.tsx";
 import { QuotePill } from "../../ui/components/quote-pill.tsx";
 import { RevisionBadge } from "../../ui/components/revision-badge.tsx";
+import { revealAnchor, revealText } from "../../ui/prose/timeline-jump.ts";
 import { FileView } from "./file-view.tsx";
+import { useDocumentQuote } from "./use-document-quote.ts";
 import { useFileViewLoad } from "./use-file-view-load.ts";
 import { useQuoteSelection } from "./use-quote-selection.ts";
 
@@ -113,6 +117,12 @@ export const FileDrawer = memo(function FileDrawer({
     setShownPlace(place);
     setMode(target.startLine !== undefined ? "source" : "preview");
   }
+  // A heading, figure, or quoted text shows only in the preview.
+  const [shownTarget, setShownTarget] = useState(target);
+  if (shownTarget !== target) {
+    setShownTarget(target);
+    if (target.anchor || target.find) setMode("preview");
+  }
 
   const sourceLines =
     view?.kind === "code" ||
@@ -130,6 +140,34 @@ export const FileDrawer = memo(function FileDrawer({
     bodyRef,
     layoutKey: `${wrap} ${width} ${expanded}`,
   });
+
+  const isDocument = viewIsCurrent && view?.kind === "markdown" && mode === "preview";
+  const documentQuote = useDocumentQuote({
+    document: isDocument
+      ? {
+          path: view.path,
+          totalLines: view.totalLines,
+          ...(target.rev ? { rev: target.rev } : {}),
+          ...(target.sessionId ? { sessionId: target.sessionId } : {}),
+        }
+      : null,
+    onQuote,
+    bodyRef,
+  });
+
+  // Go to the target's heading, figure, or text once per opening; a reload keeps the reader's place.
+  const revealedRef = useRef<FileTarget>(undefined);
+  const [notFound, setNotFound] = useState<{ target: FileTarget; message: string }>();
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!isDocument || !body || revealedRef.current === target) return;
+    revealedRef.current = target;
+    if (target.anchor && !revealAnchor(body, target.anchor)) {
+      setNotFound({ target, message: "This section or figure is no longer in the document." });
+    } else if (target.find && !revealText(body, target.find.text, target.find.line)) {
+      setNotFound({ target, message: "The quoted text has changed. It was here." });
+    }
+  }, [isDocument, target]);
 
   const hovered = useSyncExternalStore(hoveredCodeLink.subscribe, hoveredCodeLink.get);
   const walkthrough = useSyncExternalStore(activeWalkthrough.subscribe, activeWalkthrough.get);
@@ -364,7 +402,18 @@ export const FileDrawer = memo(function FileDrawer({
         </div>
       </header>
 
-      <div ref={bodyRef} onPointerUp={quote.snapTextSelection} {...stylex.props(styles.body)}>
+      {notFound?.target === target && (
+        <div role="status" {...stylex.props(styles.notFound)}>
+          <AppIcon name="warning" size={14} />
+          {notFound.message}
+        </div>
+      )}
+
+      <div
+        ref={bodyRef}
+        onPointerUp={quote.snapTextSelection}
+        {...styled("file-drawer-body", styles.body)}
+      >
         {loading && !view && <div {...stylex.props(styles.status)}>Loading…</div>}
         {error && (
           <ErrorBox role="alert" style={styles.error}>
@@ -373,21 +422,25 @@ export const FileDrawer = memo(function FileDrawer({
         )}
         {view && (
           <FileViewerContext value={viewerContext}>
-            <FileView
-              view={view}
-              place={shownRange}
-              mode={mode}
-              onOpenFile={openFromView}
-              selection={quote.selection}
-              onSelectLines={quote.canQuote ? quote.select : undefined}
-              revealKey={target}
-              // An empty list keeps the mark column, so the code does not shift while the file loads.
-              marks={viewIsCurrent || !target.marks ? target.marks : []}
-              hoverRange={viewIsCurrent ? hoverRange : null}
-              onOpenMark={openMark}
-              fadeInactive={showsStep}
-              wrap={wrap}
-            />
+            <DocumentContext value={documentQuote.documentContext}>
+              <PromptReferenceContext value={documentQuote.referenceContext}>
+                <FileView
+                  view={view}
+                  place={shownRange}
+                  mode={mode}
+                  onOpenFile={openFromView}
+                  selection={quote.selection}
+                  onSelectLines={quote.canQuote ? quote.select : undefined}
+                  revealKey={target}
+                  // An empty list keeps the mark column, so the code does not shift while the file loads.
+                  marks={viewIsCurrent || !target.marks ? target.marks : []}
+                  hoverRange={viewIsCurrent ? hoverRange : null}
+                  onOpenMark={openMark}
+                  fadeInactive={showsStep}
+                  wrap={wrap}
+                />
+              </PromptReferenceContext>
+            </DocumentContext>
           </FileViewerContext>
         )}
         {quote.pill && (
@@ -398,12 +451,33 @@ export const FileDrawer = memo(function FileDrawer({
             onQuote={quote.quoteSelection}
           />
         )}
+        {documentQuote.pendingQuote && (
+          <QuotePill
+            fixed
+            top={documentQuote.pendingQuote.top}
+            left={documentQuote.pendingQuote.left}
+            title="Quote into the prompt (Q)"
+            onQuote={documentQuote.attachPendingQuote}
+          />
+        )}
       </div>
     </aside>
   );
 });
 
 const styles = stylex.create({
+  notFound: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.xs,
+    paddingBlock: space.xs,
+    paddingInline: space.md,
+    borderBottomWidth: 1,
+    borderBottomStyle: "solid",
+    borderBottomColor: theme.border,
+    color: theme.warning,
+    fontSize: fontSize.sm,
+  },
   pane: {
     position: { default: "relative", [when.smallScreen]: "fixed" },
     zIndex: { default: layer.raised, [when.smallScreen]: layer.chat },

@@ -19,6 +19,7 @@ BotDepot's agent tools, on two entry points that run the same tool definitions (
 | `get_guide` | A guide for agents: diagrams, Markdown, the user manual. |
 | `submit_diagram` | Submit or update a diagram from its JSON. |
 | `submit_file` | Submit a workspace file (image, PDF, HTML, media, or chart data); the server reads it from the session's host. An id stays a file or a diagram. |
+| `check_document` | Check a Markdown or MDX file on the session's host for what would show wrong: diagrams that do not compile, unclosed tags, missing link, image, and excerpt targets (`src/server/document-check.ts`). An error sets `isError`. |
 | `export_diagram` | Write a submitted diagram as SVG or PNG into the workspace, after asking the user. |
 | `export_session` | Write the caller's session export (`src/server/session-export.ts`) into a workspace directory, after asking the user: SVG diagrams in a light and a dark copy, shown by the reader's color scheme. |
 | `send_message` | Post to another agent or to a user in a team chat (`docs/team-chat-protocol.md`). |

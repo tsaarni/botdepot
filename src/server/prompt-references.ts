@@ -23,6 +23,15 @@ function formatDiagramReference(
       ? lookupForeign(ref.fromSessionId, ref.diagramId)
       : undefined) ?? artifacts.get(ref.diagramId);
   const revPart = entry ? ` (rev ${entry.rev})` : "";
+  if (ref.file) {
+    const { path, startLine, endLine, rev } = ref.file;
+    const at = `lines ${startLine}-${endLine} of ${path}${rev ? ` at git revision ${rev}` : ""}`;
+    const part =
+      ref.elementId === undefined
+        ? "whole diagram"
+        : `element id="${ref.elementId}" label="${ref.label}"`;
+    return `[Referenced diagram: id="${ref.diagramId}" in ${at}, ${part}]`;
+  }
   if (ref.elementId === undefined) {
     const caption = ref.label === ref.diagramId ? "" : ` caption="${ref.label}"`;
     return `[Referenced diagram: id="${ref.diagramId}"${revPart}, whole diagram${caption}]`;
@@ -56,9 +65,15 @@ export function formatLinesReference(ref: Extract<PromptReference, { kind: "line
     : startLine === endLine
       ? `line ${startLine}, columns ${startColumn}-${endColumn}`
       : `line ${startLine} column ${startColumn} to line ${endLine} column ${endColumn}`;
+  const at = ref.rev ? ` at git revision ${ref.rev}` : "";
+  if (ref.section !== undefined) {
+    return `[Quoted section "${ref.section}", ${range} of ${ref.path}${at}]`;
+  }
   const longestRun = Math.max(0, ...(ref.text.match(/`+/g) ?? []).map((run) => run.length));
   const fence = "`".repeat(Math.max(3, longestRun + 1));
-  const at = ref.rev ? ` at git revision ${ref.rev}` : "";
+  if (ref.rendered) {
+    return `[Quoted text the user selected in the rendered document, from ${range} of ${ref.path}${at}]\n${fence}\n${ref.text}\n${fence}`;
+  }
   return `[Quoted ${range} of ${ref.path}${at}]\n${fence}\n${ref.text}\n${fence}`;
 }
 

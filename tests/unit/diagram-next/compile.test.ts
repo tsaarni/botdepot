@@ -204,6 +204,22 @@ test("gaps widen so an edge label fits between its cells", () => {
   );
 });
 
+test("a too wide figure names an edge label only when the label widens its gap", () => {
+  const ids = ["a", "b", "c", "d", "e", "f"];
+  const hint = (label: string) =>
+    compileNext(
+      JSON.stringify({
+        nodes: Object.fromEntries(ids.map((id) => [id, `The ${id} service node`])),
+        grid: [ids.join(" ")],
+        edges: [`a -> b: ${label}`],
+      }),
+      lookups,
+    ).diagnostics.find((d) => d.code === "too-wide")?.message ?? "";
+  assert.match(hint("yes"), /In its widest grid row, "a b c d e f"/);
+  assert.doesNotMatch(hint("yes"), /edge label/);
+  assert.match(hint("a long label that needs room"), /edge label "a long label/);
+});
+
 test("timeline flows meet the entry at each named moment", () => {
   const doc = {
     nodes: {

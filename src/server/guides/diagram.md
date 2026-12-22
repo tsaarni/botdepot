@@ -1,6 +1,6 @@
 ---
 title: Drawing Diagrams
-summary: Write a diagram or chart as one JSON document (nodes, a text grid for layout, `a -> b: label` edges, charts of series over x, optional steps), submit it, and embed it with <Diagram id />.
+summary: Write a diagram or chart as one JSON document (nodes, a text grid for layout, `a -> b: label` edges, charts of series over x, optional steps), then submit it for a reply, or write it inside <Diagram> in a document.
 ---
 
 # Diagrams
@@ -37,6 +37,8 @@ A diagram is one JSON object. BotDepot sizes shapes, places them on your grid, a
 Ids are the keys you write: lowercase letters, digits, `_`, `-`. Steps focus them: `"focus": "api cache->db"`.
 
 ## Workflow
+
+In a document (an `.mdx` file), write the JSON in the file itself, as guide `markdown` shows, and check the file; a submitted diagram would be missing from the document elsewhere. In a reply:
 
 1. Submit the JSON under an `id`, which is not a key in the JSON. It is also the title: `checkout-flow` shows as "Checkout flow". Unique in the session; the user names figures and elements by these ids.
 2. Each diagnostic states its fix: an unknown id with the nearest match, an edge that takes a detour or crosses another, a figure wider than 926 units. Apply every one and resubmit with the same `id`; a broken revision never replaces a working one.
@@ -195,7 +197,7 @@ A mark is a substring that occurs once, or `{"lines": n}` / `{"lines": [from, to
 
 ## Charts
 
-A chart plots numbers over a shared x axis: metrics over time, a benchmark run, versions compared. Use one when the point is in the values; a diagram when it is in the structure.
+A chart plots numbers over a shared x axis: metrics over time, a benchmark run, versions compared. Use one when the point is in the values; a diagram when it is in the structure. BotDepot picks the colors and draws the legend, axes, and hover.
 
 ```json
 {
@@ -240,7 +242,7 @@ A chart plots numbers over a shared x axis: metrics over time, a benchmark run, 
 }
 ```
 
-- Data from a file, instead of copying numbers: submit the CSV, TSV, JSON array, or JSON Lines file as an artifact under another id, set `"data": "artifact:<id>"` (in an `.mdx` file, also a relative path), and name columns in `x` and the series, as below. Up to 50,000 rows and 10 MB; empty cells and `NaN` are gaps. A panel or series may name its own `data`, up to 8 tables, joined on `x`. Resubmit the chart after changing the data.
+- Data from a file, for more than about 20 points or numbers a script computed: submit the CSV, TSV, JSON array, or JSON Lines file as an artifact under another id, set `"data": "artifact:<id>"` (in a document, the file's relative path, with nothing to submit), and name columns in `x` and the series, as below. Up to 50,000 rows and 10 MB; empty cells and `NaN` are gaps. A panel or series may name its own `data`, up to 8 tables, joined on `x`. Resubmit the chart after changing the data.
 - The x column: increasing, each value once, times as ISO text (`2026-01-31 14:05`), not Unix seconds. Aggregate raw events, such as log lines, into one row per second or minute first; past 200 bars too.
 
 ```json
@@ -263,7 +265,7 @@ A chart plots numbers over a shared x axis: metrics over time, a benchmark run, 
 ```
 
 - Marks map a label to where it goes. The chart's `marks` mark x, written as `x` writes it: an event `{"deploy": "14:50"}` draws a line across every panel (over names, just before that one: "from here on"), and a range `{"rollout": ["14:40", "14:55"]}` shades the span under a labeled strip. A panel's `thresholds` mark a value, `{"SLO": 250}`, in the warning color, labeled with the value and unit ("SLO 250 ms"), so leave the number out of the name. Ranges may overlap or nest, such as a fault inside a test phase.
-- Colors: accent the series the text is about, and the rest turn grey; `category` shares a color with a legend, such as for ranges of the same kind. Keep series names short (`v1.34`, `p99`) for the legend.
+- Colors: to compare every series, set no role, and each gets its own color. Accent a series only when the text is about that one: the rest turn the same grey and cannot be told apart; `category` shares a color with a legend, such as for ranges of the same kind. Keep series names short (`v1.34`, `p99`) for the legend.
 - Ids: the chart id, a dot, and the slug of a series name or mark label: `run.v1-34`, `run.config-updates`, `run.limit`. A series keeps its id in every panel. In `set`, a series takes `role`, `category`, `dashed`; a mark takes `role` and `category`.
 - Steps: focusing a range fades the plot outside it while the series stay, so a walkthrough can go phase by phase. Focusing a series fades the other series.
 - Options: `width` (860, the whole chart), and a panel's `height` (200 alone, 120 stacked).

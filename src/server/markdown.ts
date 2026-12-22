@@ -20,7 +20,7 @@ import type { HighlightedLine } from "../protocol/rest-api.ts";
 import type { CompiledBlock, MarkdownNode } from "../protocol/ws-ui.ts";
 import { markdownComponentNames } from "../shared/markdown-components.ts";
 import { compileDiagram } from "./artifacts.ts";
-import { splitMarkdownBlocks } from "./blocks.ts";
+import { type MarkdownBlock, markdownBlocks, splitMarkdownBlocks } from "./blocks.ts";
 import { highlightCodeLines, highlightPatch } from "./highlight.ts";
 import { markInlineChanges } from "./inline-diff.ts";
 import { lucideIcons } from "./lucide-icons.ts";
@@ -46,6 +46,7 @@ interface HastNode {
   attributes?: (MdxJsxAttribute | MdxJsxExpressionAttribute)[];
   properties?: Record<string, unknown>;
   children?: HastNode[];
+  position?: { start: { line: number }; end: { line: number } };
 }
 
 /**
@@ -362,6 +363,7 @@ function rehypeComponents() {
   };
 }
 
+/** A key for the block `source`; `index` tells apart blocks with the same text. */
 function blockCacheKey(index: number, source: string): string {
   const digest = createHash("sha1").update(source).digest("hex").slice(0, 10);
   return `${index}:${digest}`;
@@ -433,23 +435,50 @@ function safeProperties(properties: Record<string, unknown>): Record<string, unk
   return Object.fromEntries(Object.entries(properties).filter(([k]) => !unsafe.includes(k)));
 }
 
+/** Elements and components a reader can quote from a file, which carry their source lines. */
+const LINE_MARKED = new Set(
+  "h1 h2 h3 h4 h5 h6 p li pre blockquote table tr hr Diagram Excerpt FileTree Columns Panel".split(
+    " ",
+  ),
+);
+
+/** The `data-lines` of a node, such as `12-14`, in a file whose block starts on `firstLine`. */
+function sourceLines(node: HastNode, firstLine: number | undefined): Record<string, unknown> {
+  const { position } = node;
+  const name = node.tagName ?? node.name ?? "";
+  if (firstLine === undefined || !position || !LINE_MARKED.has(name)) return {};
+  const offset = firstLine - 1;
+  return { dataLines: `${position.start.line + offset}-${position.end.line + offset}` };
+}
+
 /**
  * The tree as plain data for the browser: a BotDepot component becomes an element named after it,
  * any other JSX tag gives way to its children, and source positions are left out. Expression
  * attributes have no value without running code, so they become no prop, and a link or image
- * with an unsafe URL loses it.
+ * with an unsafe URL loses it. In a file, `firstLine` is the line its block starts on, and what a
+ * reader can quote carries its lines as `data-lines`.
  */
-function plainTree(node: HastNode): MarkdownNode[] {
-  const children = (node.children ?? []).flatMap(plainTree);
+function plainTree(node: HastNode, firstLine?: number): MarkdownNode[] {
+  const children = (node.children ?? []).flatMap((child) => plainTree(child, firstLine));
+  const lines = sourceLines(node, firstLine);
   if (isJsx(node)) {
     if (!node.name || !MARKDOWN_COMPONENTS.has(node.name)) return children;
-    return [{ type: "element", tagName: node.name, properties: jsxProperties(node), children }];
+    return [
+      {
+        type: "element",
+        tagName: node.name,
+        properties: { ...jsxProperties(node), ...lines },
+        children,
+      },
+    ];
   }
   return [
     {
       type: node.type,
       ...(node.tagName !== undefined ? { tagName: node.tagName } : {}),
-      ...(node.properties !== undefined ? { properties: safeProperties(node.properties) } : {}),
+      ...(node.properties !== undefined || lines.dataLines
+        ? { properties: { ...safeProperties(node.properties ?? {}), ...lines } }
+        : {}),
       ...(node.value !== undefined ? { value: node.value } : {}),
       ...(node.children !== undefined ? { children } : {}),
     },
@@ -476,42 +505,50 @@ const processors = {
   fileMdx: processor(true, true),
 };
 
+/** What compiling a block of a file takes beyond its text. */
+interface FileBlockContext {
+  /** The line of the file the block starts on, from 1. */
+  line: number;
+  /** Reads the data of the block's charts. */
+  readData?: ReadData;
+  /** Called for each tag that names no component; only its content shows. */
+  onUnknownTag?: (name: string, line: number) => void;
+}
+
 /**
- * Parse one block to a tree: as Markdown with JSX tags when `jsx`, or as plain Markdown; charts
- * in `fileMdx` read their data through `readData`.
+ * Parse one block to a tree: as Markdown with JSX tags when `jsx`, or as plain Markdown. With
+ * `file`, the tree carries source lines, and with `jsx` too, its diagrams are drawn.
  */
 async function blockTree(
   source: string,
   jsx: boolean,
-  fileMdx = false,
-  readData?: ReadData,
+  file?: FileBlockContext,
 ): Promise<MarkdownNode> {
-  const p = processors[!jsx ? "plain" : fileMdx ? "fileMdx" : "jsx"];
-  const tree = await p.run(p.parse(source), { value: source, data: { readData } });
-  const [root] = plainTree(tree as HastNode);
+  const p = processors[!jsx ? "plain" : file ? "fileMdx" : "jsx"];
+  const parsed = p.parse(source);
+  if (file?.onUnknownTag) {
+    visit(parsed as HastNode, (node) => {
+      if (!isJsx(node) || !node.name || MARKDOWN_COMPONENTS.has(node.name)) return;
+      file.onUnknownTag?.(node.name, file.line + (node.position?.start.line ?? 1) - 1);
+    });
+  }
+  const tree = await p.run(parsed, { value: source, data: { readData: file?.readData } });
+  const [root] = plainTree(tree as HastNode, file?.line);
   return root ?? { type: "root", children: [] };
 }
 
 /**
- * Parse one Markdown block to a tree the browser renders without running code. `plainMarkdownOnly`
- * parses it as Markdown; `fileMdx` compiles the fenced JSON in each `<Diagram>` of an `.mdx` file. A block that
- * fails with JSX tags falls back to Markdown.
+ * Parse one Markdown block to a tree the browser renders without running code. A block that fails
+ * with JSX tags falls back to Markdown.
  */
-export async function compileBlock(
-  source: string,
-  index: number,
-  opts?: { plainMarkdownOnly?: boolean; fileMdx?: boolean; readData?: ReadData },
-): Promise<CompiledBlock> {
+export async function compileBlock(source: string, index: number): Promise<CompiledBlock> {
   const key = blockCacheKey(index, source);
-  if (!opts?.plainMarkdownOnly) {
-    try {
-      const tree = await blockTree(source, true, opts?.fileMdx, opts?.readData);
-      return { key, index, source, tree };
-    } catch {
-      // Retry only this block as plain Markdown, so an unclosed `<T>` never breaks the message.
-    }
+  try {
+    return { key, index, source, tree: await blockTree(source, true) };
+  } catch {
+    // Retry only this block as plain Markdown, so an unclosed `<T>` never breaks the message.
+    return { key, index, source, tree: await blockTree(source, false) };
   }
-  return { key, index, source, tree: await blockTree(source, false) };
 }
 
 /** A diagram step's text as the tree the browser renders, with the components a reply may use. */
@@ -535,19 +572,68 @@ export async function compileMarkdownBlocks(
   return compiled;
 }
 
+/** Something in a file's Markdown that does not show as written, on `line` of the file. */
+export interface MarkdownProblem {
+  severity: "error" | "warning";
+  code: "TAG_NOT_CLOSED" | "UNKNOWN_TAG";
+  message: string;
+  line: number;
+}
+
+/** A file's compiled blocks and what does not show as written. */
+export interface CompiledFile {
+  blocks: CompiledBlock[];
+  problems: MarkdownProblem[];
+}
+
 /**
  * Compile a `.md` or `.mdx` file for preview. `mdx` keeps BotDepot components and compiles
  * their diagrams, whose charts read their data through `readData`; `md` compiles as plain Markdown.
+ * A block keeps its key when others move around it, so its view keeps its state.
  */
-export function compileFileMarkdownBlocks(
+export async function compileMarkdownFile(
   markdown: string,
   format: "md" | "mdx",
   readData?: ReadData,
-): Promise<CompiledBlock[]> {
-  const plainMarkdownOnly = format === "md";
-  return Promise.all(
-    splitMarkdownBlocks(markdown).map((source, i) =>
-      compileBlock(source, i, { plainMarkdownOnly, fileMdx: !plainMarkdownOnly, readData }),
-    ),
-  );
+): Promise<CompiledFile> {
+  const problems: MarkdownProblem[] = [];
+  const compile = async ({ source, line }: MarkdownBlock): Promise<MarkdownNode> => {
+    if (format === "md") return blockTree(source, false, { line });
+    const unknown: MarkdownProblem[] = [];
+    try {
+      const tree = await blockTree(source, true, {
+        line,
+        ...(readData ? { readData } : {}),
+        onUnknownTag: (name, tagLine) =>
+          unknown.push({
+            severity: "warning",
+            code: "UNKNOWN_TAG",
+            message: `<${name}> is not a component, so only its content shows. Write text such as a generic type in backticks.`,
+            line: tagLine,
+          }),
+      });
+      problems.push(...unknown);
+      return tree;
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      const at = (err as { line?: number | null }).line ?? 1;
+      problems.push({
+        severity: "error",
+        code: "TAG_NOT_CLOSED",
+        // The parser's own positions count from the start of the block.
+        message: `${reason.replace(/\s*\(\d+:\d+(?:-\d+:\d+)?\)/g, "")}. This block shows as plain Markdown, without components. Close the tag, or write the text in backticks.`,
+        line: line + at - 1,
+      });
+      return blockTree(source, false, { line });
+    }
+  };
+  const sources = markdownBlocks(markdown);
+  const trees = await Promise.all(sources.map(compile));
+  const seen = new Map<string, number>();
+  const blocks = sources.map(({ source }, index) => {
+    const repeat = seen.get(source) ?? 0;
+    seen.set(source, repeat + 1);
+    return { key: blockCacheKey(repeat, source), index, source, tree: trees[index] };
+  });
+  return { blocks, problems: problems.sort((a, b) => a.line - b.line) };
 }

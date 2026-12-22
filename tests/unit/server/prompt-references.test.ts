@@ -194,6 +194,30 @@ describe("quoted file lines", () => {
   });
 });
 
+describe("quotes from a rendered document", () => {
+  it("names the source lines of a section, selected text, and a figure drawn in the file", () => {
+    const path = "/repo/review.mdx";
+    const refs: PromptReference[] = [
+      { kind: "lines", path, startLine: 3, endLine: 9, text: "Findings", section: "Findings" },
+      { kind: "lines", path, startLine: 5, endLine: 5, text: "never expires", rendered: true },
+      {
+        kind: "diagram",
+        diagramId: "request-flow",
+        elementId: "cache",
+        label: "Cache",
+        file: { path, startLine: 11, endLine: 20 },
+      },
+    ];
+    // The session's own diagram of the same id is another figure.
+    assert.equal(
+      formatPromptWithReferences("Fix", refs, makeDiagramArtifacts()),
+      '[Quoted section "Findings", lines 3-9 of /repo/review.mdx]\n\n' +
+        "[Quoted text the user selected in the rendered document, from line 5 of /repo/review.mdx]\n```\nnever expires\n```\n\n" +
+        '[Referenced diagram: id="request-flow" in lines 11-20 of /repo/review.mdx, element id="cache" label="Cache"]\n\nFix',
+    );
+  });
+});
+
 describe("formatGuestUserPrompt", () => {
   it("keeps quotes inside a forwarded user prompt and escapes only frame tags in them", () => {
     const quote: PromptReference[] = [

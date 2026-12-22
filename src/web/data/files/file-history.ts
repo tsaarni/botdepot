@@ -1,5 +1,10 @@
 /** Back and forward through the places opened in a session's file viewer. */
-import { type FileTarget, sameCodeRange, sameFile, targetRange } from "./file-links.ts";
+import {
+  type FileTarget,
+  sameCodeRange,
+  sameFile,
+  targetRange,
+} from "../../../shared/file-links.ts";
 
 /** Places before and after the open one; `back` ends with the most recent. */
 export interface FileHistory {
@@ -18,9 +23,10 @@ const LIMIT = 50;
 
 const EMPTY: FileHistory = { back: [], forward: [] };
 
-/** Whether two targets show the same place: same file and revision, lines, and characters. */
+/** Whether two targets show the same place: same file and revision, lines, characters, and anchor. */
 function samePlace(a: FileTarget, b: FileTarget): boolean {
   if (!sameFile(a, b)) return false;
+  if (a.anchor !== b.anchor || a.find?.text !== b.find?.text) return false;
   const ra = targetRange(a);
   const rb = targetRange(b);
   return ra && rb ? sameCodeRange(ra, rb) : ra === rb;

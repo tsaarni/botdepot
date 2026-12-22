@@ -1,7 +1,7 @@
 /** `MarkNumber`, the round number of a walkthrough item, the same in the reply's list and the file viewer's gutter. */
 import * as stylex from "@stylexjs/stylex";
+import type { MarkKind } from "../../../shared/file-links.ts";
 import { duration, fontWeight, radius, theme } from "../../base/style/theme.stylex.ts";
-import type { MarkKind } from "../../data/files/file-links.ts";
 import { markColorVars, markLabel } from "./mark-kinds.ts";
 
 export interface MarkNumberProps {

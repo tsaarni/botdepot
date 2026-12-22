@@ -38,15 +38,30 @@ function scanOpeningTag(line: string, scan: { quote: string | null }): number {
   return -1;
 }
 
+/** One top-level block of a Markdown text and the line it starts on, from 1. */
+export interface MarkdownBlock {
+  source: string;
+  line: number;
+}
+
+/** The sources of `markdownBlocks`. */
+export function splitMarkdownBlocks(input: string): string[] {
+  return markdownBlocks(input).map((block) => block.source);
+}
+
 /**
  * Splits Markdown into top-level blocks at blank lines, keeping fenced code, `$$` display
  * math, JSX components, and lists (with their indented tables, code, and paragraphs) whole.
- * Outside code and math, team chat frame tags are escaped.
+ * Outside code and math, team chat frame tags are escaped. A block keeps every line of its text,
+ * so line `n` of `source` is line `line + n - 1` of `input`.
  */
-export function splitMarkdownBlocks(input: string): string[] {
+export function markdownBlocks(input: string): MarkdownBlock[] {
   const lines = input.replace(/\r\n/g, "\n").split("\n");
-  const blocks: string[] = [];
+  const blocks: MarkdownBlock[] = [];
   let current: string[] = [];
+  /** The line being read, and the one `current` starts on, from 1. */
+  let lineNumber = 0;
+  let startLine = 1;
 
   let fenceChar: "`" | "~" | null = null;
   let fenceLen = 0;
@@ -54,13 +69,14 @@ export function splitMarkdownBlocks(input: string): string[] {
   /** A component's opening tag that started at `current[start]` and has not ended yet. */
   let openingTag: { quote: string | null; name: string; start: number } | null = null;
   let inMath = false;
-  /** A blank line was seen; it ends the block unless the next line continues a list. */
-  let blankPending = false;
+  /** Blank lines just seen; they end the block unless the next line continues a list. */
+  let blankLines = 0;
 
   const flush = () => {
     const joined = current.join("\n").trim();
-    if (joined) blocks.push(joined);
+    if (joined) blocks.push({ source: joined, line: startLine });
     current = [];
+    startLine = lineNumber;
   };
 
   /**
@@ -83,11 +99,14 @@ export function splitMarkdownBlocks(input: string): string[] {
     const tagLines = current.splice(start);
     flush();
     current = tagLines;
+    startLine = lineNumber - tagLines.length + 1;
     if (rest.trim() || line.slice(0, end).trimEnd().endsWith("/>")) flush();
     else openJsxTag = name;
   };
 
   for (const line of lines) {
+    lineNumber += 1;
+    if (current.length === 0) startLine = lineNumber;
     if (fenceChar) {
       current.push(line);
       const closeMatch = new RegExp(`^\\s*${fenceChar}{${fenceLen},}\\s*$`).exec(line);
@@ -116,7 +135,8 @@ export function splitMarkdownBlocks(input: string): string[] {
       openingTag = null;
     }
 
-    if (openJsxTag) {
+    const fenceOpen = /^\s*(`{3,}|~{3,})/.exec(line);
+    if (openJsxTag && !fenceOpen) {
       current.push(escapeFrameTagsOutsideCode(line));
       if (line.includes(`</${openJsxTag}>`)) {
         openJsxTag = null;
@@ -126,19 +146,19 @@ export function splitMarkdownBlocks(input: string): string[] {
     }
 
     if (line.trim() === "") {
-      if (current.length > 0) blankPending = true;
+      if (current.length > 0) blankLines += 1;
       continue;
     }
 
-    if (blankPending) {
-      blankPending = false;
+    if (blankLines > 0) {
+      const skipped = blankLines;
+      blankLines = 0;
       const continuesList =
         current.some((l) => listItem.test(l)) && (indented.test(line) || listItem.test(line));
-      if (continuesList) current.push("");
+      if (continuesList) current.push(...Array<string>(skipped).fill(""));
       else flush();
     }
 
-    const fenceOpen = /^\s*(`{3,}|~{3,})/.exec(line);
     if (fenceOpen) {
       fenceChar = fenceOpen[1][0] as "`" | "~";
       fenceLen = fenceOpen[1].length;

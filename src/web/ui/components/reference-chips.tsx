@@ -17,13 +17,20 @@ export interface ReferenceChipsProps {
   inBubble?: boolean;
 }
 
+type LinesReference = Extract<PromptReference, { kind: "lines" }>;
+
+/** `server.ts`, or `server.ts@main` at a git revision. */
+function fileName(ref: LinesReference): string {
+  const base = ref.path.slice(ref.path.lastIndexOf("/") + 1);
+  return ref.rev ? `${base}@${shortRev(ref.rev)}` : base;
+}
+
 /**
  * `server.ts:42-57`, or `server.ts:42` for one line; with columns `server.ts:42:5-20`, or
  * `server.ts:42:5-44:3` across lines. A file at a git revision shows it, as `server.ts@main:42`.
  */
-function linesLabel(ref: Extract<PromptReference, { kind: "lines" }>): string {
-  const base = ref.path.slice(ref.path.lastIndexOf("/") + 1);
-  const name = ref.rev ? `${base}@${shortRev(ref.rev)}` : base;
+function linesLabel(ref: LinesReference): string {
+  const name = fileName(ref);
   const { startLine, endLine, startColumn, endColumn } = ref;
   if (startColumn !== undefined && endColumn !== undefined) {
     return startLine === endLine
@@ -35,18 +42,26 @@ function linesLabel(ref: Extract<PromptReference, { kind: "lines" }>): string {
 
 const chipIcons = { quote: "quote", lines: "fileCode", diagram: "shapes" } as const;
 
+/** `text` in quotes on one line, cut to `max` characters. */
+function preview(text: string, max: number): string {
+  const singleLine = text.replace(/\s+/g, " ").trim();
+  return `“${singleLine.length > max ? `${singleLine.slice(0, max).trimEnd()}…` : singleLine}”`;
+}
+
+/** What tells the chip apart comes first, since a narrow chip cuts off its end. */
 function chipLabel(ref: PromptReference): string {
-  if (ref.kind === "lines") return linesLabel(ref);
+  if (ref.kind === "lines") {
+    if (ref.section !== undefined) return `${ref.section} · ${fileName(ref)}`;
+    return ref.rendered ? `${preview(ref.text, 24)} · ${fileName(ref)}` : linesLabel(ref);
+  }
   if (ref.kind === "diagram") {
-    return ref.elementId === undefined ? ref.diagramId : `${ref.diagramId} › ${ref.label}`;
+    return ref.elementId === undefined ? ref.diagramId : `${ref.label} · ${ref.diagramId}`;
   }
   if (ref.wholeReply && ref.author) {
     // The author carries the agent in parentheses for the prompt; the chip needs only the sender.
     return `${ref.author.replace(/ \(.*\)$/, "")}'s reply`;
   }
-  const singleLine = ref.text.replace(/\s+/g, " ").trim();
-  const preview = singleLine.length > 48 ? `${singleLine.slice(0, 48)}…` : singleLine;
-  return `“${preview}”`;
+  return preview(ref.text, 48);
 }
 
 /** A revision for a chip: a full SHA cut to 7 characters, other names as they are. */
@@ -63,6 +78,7 @@ function chipTitle(ref: PromptReference): string {
       : `${file}#L${startLine}-L${endLine}`;
   }
   if (ref.kind === "diagram") {
+    if (ref.file) return `${ref.file.path}#${ref.diagramId}`;
     return `diagram:${ref.diagramId}${ref.elementId === undefined ? "" : `#${ref.elementId}`}`;
   }
   return ref.text;

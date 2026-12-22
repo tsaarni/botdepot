@@ -19,11 +19,11 @@ import {
   highlightPatch,
 } from "./highlight.ts";
 import type { SessionFileProvider } from "./host-rpc.ts";
-import { compileFileMarkdownBlocks } from "./markdown.ts";
+import { compileMarkdownFile } from "./markdown.ts";
 
 const MAX_TEXT_READ_BYTES = 1024 * 1024;
 
-const IMAGE_MIME: Record<string, string> = {
+export const IMAGE_MIME: Record<string, string> = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
@@ -45,7 +45,7 @@ const MEDIA_MIME: Record<string, string> = {
   ".mov": "video/quicktime",
 };
 
-const MARKDOWN_EXTS = new Set([".md", ".mdx", ".markdown"]);
+export const MARKDOWN_EXTS = new Set([".md", ".mdx", ".markdown"]);
 const TABLE_DELIMITERS: Record<string, string> = { ".csv": ",", ".tsv": "\t" };
 const PATCH_EXTS = new Set([".diff", ".patch"]);
 const HTML_EXTS = new Set([".html", ".htm"]);
@@ -343,11 +343,11 @@ async function textFileView(
   }
 
   if (!isExcerpt && (delimiter || MARKDOWN_EXTS.has(ext))) {
-    const [highlighted, compiledBlocks] = await Promise.all([
+    const [highlighted, compiled] = await Promise.all([
       highlightCodeLines(text, detectLanguage(filePath)),
       delimiter
-        ? compileFileMarkdownBlocks(delimitedToMarkdown(text, delimiter), "md")
-        : compileFileMarkdownBlocks(text, ext === ".mdx" ? "mdx" : "md", readData),
+        ? compileMarkdownFile(delimitedToMarkdown(text, delimiter), "md")
+        : compileMarkdownFile(text, ext === ".mdx" ? "mdx" : "md", readData),
     ]);
     return {
       kind: "markdown",
@@ -355,7 +355,7 @@ async function textFileView(
       displayPath: displayPath,
       totalLines: highlighted.totalLines,
       lines: highlighted.lines,
-      compiledBlocks,
+      compiledBlocks: compiled.blocks,
     };
   }
 

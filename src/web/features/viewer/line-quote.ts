@@ -1,7 +1,7 @@
 /** Turn selections in a file view into `lines` prompt references: whole lines or exact characters. */
 import type { HighlightedLine } from "../../../protocol/rest-api.ts";
 import type { PromptReference } from "../../../protocol/ws-ui.ts";
-import type { CodeRange } from "../../data/files/file-links.ts";
+import type { CodeRange } from "../../../shared/file-links.ts";
 import { clipQuote } from "../../data/prompt-references.ts";
 
 /**

@@ -5,9 +5,9 @@
  * A new tab or a restarted browser starts each session at its latest content.
  */
 import { useSyncExternalStore } from "react";
+import { type FileMark, type FileTarget, parseMarkKind } from "../../../shared/file-links.ts";
 import type { ScrollAnchor } from "../../base/scroll-anchor.ts";
 import type { FileHistory } from "../files/file-history.ts";
-import { type FileMark, type FileTarget, parseMarkKind } from "../files/file-links.ts";
 import { createStoredValue, isObject, parseRecord, tabViews } from "./stored-value.ts";
 
 /** The spot the turn rail's Return button goes back to, with the prompt it names. */
@@ -83,6 +83,7 @@ function parseFileTarget(raw: unknown): FileTarget | undefined {
     startLine: line(raw.startLine),
     endLine: line(raw.endLine),
     ...columns(raw),
+    ...(typeof raw.anchor === "string" ? { anchor: raw.anchor } : {}),
     ...(marks.length > 0 ? { marks } : {}),
     ...(sessionId ? { sessionId } : {}),
     ...(artifactId ? { artifactId } : {}),

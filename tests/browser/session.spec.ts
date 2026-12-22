@@ -94,6 +94,40 @@ test("streams mock replies, folds work trace, handles permissions, attachments, 
     await drawer.getByRole("button", { name: "Close file viewer" }).click();
     await expect(drawer).toBeHidden();
 
+    // Quote a section, selected text, and a diagram element of a rendered document.
+    await page.getByRole("link", { name: "the review" }).click();
+    const review = page.getByRole("complementary", { name: /File viewer: .*review\.mdx/ });
+    await expect(review.getByText("Read from the document's directory")).toBeVisible();
+    const chips = page.locator(".composer-references");
+    const findings = review.getByRole("heading", { name: "Findings" });
+    await findings.hover();
+    await findings.getByRole("button", { name: "Quote section" }).click();
+    await expect(chips).toContainText("Findings");
+    await review.getByText("The cache never expires an entry.").click({ clickCount: 3 });
+    const quotePill = review.getByRole("button", { name: "Quote", exact: true });
+    await expect(quotePill).toBeVisible();
+    await page.keyboard.press("q");
+    await expect(chips).toContainText("“The cache never expires…” · review.mdx");
+    // An item of a walkthrough quotes like other text.
+    await review.getByText("The client asks").click({ clickCount: 3 });
+    await expect(quotePill).toBeVisible();
+    await page.keyboard.press("q");
+    await expect(chips).toContainText("“The client asks");
+    await review.locator('[data-id="cache"]').first().click();
+    await quotePill.click();
+    await expect(chips).toContainText("Cache");
+    await composer.fill("Fix these");
+    await composer.press("Enter");
+    const quoted = page.locator(".agent-reply").last();
+    await expect(quoted).toContainText('Quoted section "Findings", lines 19-24 of');
+    await expect(quoted).toContainText("in the rendered document, from line 21 of");
+    await expect(quoted).toContainText('element id="cache" label="Cache"');
+    // A sent chip opens the document at its place again.
+    await review.getByRole("button", { name: "Close file viewer" }).click();
+    await page.locator(".user-message").last().getByText("Findings").click();
+    await expect(findings).toBeInViewport();
+    await review.getByRole("button", { name: "Close file viewer" }).click();
+
     // Attached files reach the agent as ACP content blocks, which the mock agent echoes. The file
     // input lives in the dock, which a click on the prompt opens.
     await composer.click();

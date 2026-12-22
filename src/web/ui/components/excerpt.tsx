@@ -7,11 +7,12 @@
 import * as stylex from "@stylexjs/stylex";
 import { memo, useEffect, useMemo, useState } from "react";
 import type { FileViewResponse } from "../../../protocol/rest-api.ts";
+import { parseLineRange } from "../../../shared/file-links.ts";
 import { IconAction } from "../../base/controls/icon-action.tsx";
 import { canCopy, copyLabel, useCopy } from "../../base/controls/use-copy.ts";
 import { fontSize, fontWeight, sizes, space, theme } from "../../base/style/theme.stylex.ts";
+import { targetInDocument, useDocument } from "../../data/files/document-context.ts";
 import { fetchSessionFile } from "../../data/files/file-fetch.ts";
-import { parseLineRange } from "../../data/files/file-links.ts";
 import { useFileViewer } from "../../data/files/file-viewer-context.tsx";
 import { useWrap } from "../../data/state/wrap-preference.ts";
 import { CodeCardPath, codeCard } from "./code-card.tsx";
@@ -39,6 +40,9 @@ export const Excerpt = memo(function Excerpt({
   diff,
 }: ExcerptProps) {
   const viewer = useFileViewer();
+  const document = useDocument();
+  // In a document, the path starts from the document's directory.
+  const file = targetInDocument(document, { path, ...(diff ? { diff } : rev ? { rev } : {}) });
   const { startLine, endLine } = parseLineRange(lines);
   const hi = parseLineRange(highlight);
   const hiStart = hi.startLine;
@@ -60,8 +64,8 @@ export const Excerpt = memo(function Excerpt({
     setError(null);
     fetchSessionFile(
       sessionId,
-      path,
-      { startLine, endLine, ...(diff ? { diff } : rev ? { rev } : {}) },
+      file.path,
+      { startLine, endLine, ...(diff ? { diff } : file.rev ? { rev: file.rev } : {}) },
       ctrl.signal,
     )
       .then((res) => {
@@ -73,7 +77,7 @@ export const Excerpt = memo(function Excerpt({
         }
       });
     return () => ctrl.abort();
-  }, [sessionId, path, startLine, endLine, rev, diff]);
+  }, [sessionId, file.path, file.rev, startLine, endLine, diff]);
 
   const displayPath = view?.displayPath ?? path;
   const lineBadge =

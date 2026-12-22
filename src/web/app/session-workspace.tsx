@@ -3,6 +3,7 @@
  * composer or the card that takes its place. Keyed by session, so its state starts fresh for each.
  */
 import { type RefObject, useCallback, useMemo, useState } from "react";
+import { elementSeparator } from "../../document/address.ts";
 import type {
   EarlierConversation,
   PromptAttachment,
@@ -10,8 +11,9 @@ import type {
   SessionData,
   TimelineItem,
 } from "../../protocol/ws-ui.ts";
+import { headingSlug } from "../../shared/anchors.ts";
+import type { FileTarget } from "../../shared/file-links.ts";
 import { isStopped, waitsForUser } from "../../shared/session-status.ts";
-import type { FileTarget } from "../data/files/file-links.ts";
 import { FileViewerContext, type OpenFileOptions } from "../data/files/file-viewer-context.tsx";
 import { matchingAgent } from "../data/matching-agent.ts";
 import { PromptReferenceContext } from "../data/prompt-references.ts";
@@ -79,11 +81,29 @@ export function SessionWorkspace({
   const canAttach = !isStopped(session.status);
   const fileViewerContext = useMemo(() => ({ sessionId, openFile }), [sessionId, openFile]);
 
-  // Quoted file lines live in the file drawer; everything else in the timeline.
+  // Quotes from files live in the file drawer; everything else in the timeline.
   const jumpToReference = useCallback(
     (ref: PromptReference) => {
+      const owner = ref.fromSessionId ? { sessionId: ref.fromSessionId } : {};
+      if (ref.kind === "diagram" && ref.file) {
+        const { path, rev } = ref.file;
+        const element = ref.elementId === undefined ? "" : `${elementSeparator}${ref.elementId}`;
+        openFile({ path, anchor: `${ref.diagramId}${element}`, ...(rev ? { rev } : {}), ...owner });
+        return;
+      }
       if (ref.kind !== "lines") {
         jumpToReferenceInTimeline(ref);
+        return;
+      }
+      if (ref.rendered || ref.section !== undefined) {
+        openFile({
+          path: ref.path,
+          ...(ref.section === undefined
+            ? { find: { text: ref.text, line: ref.startLine } }
+            : { anchor: headingSlug(ref.section) }),
+          ...(ref.rev ? { rev: ref.rev } : {}),
+          ...owner,
+        });
         return;
       }
       openFile({

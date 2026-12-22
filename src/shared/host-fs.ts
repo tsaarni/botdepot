@@ -89,6 +89,7 @@ function wrapFsError(err: unknown, targetPath: string): HostFsError {
   if (err instanceof HostFsError) return err;
   const nodeErr = err as NodeJS.ErrnoException;
   const code = nodeErr?.code ?? "FS_ERROR";
+  if (code === "ENOENT") return new HostFsError(code, `${targetPath} does not exist`);
   const message = nodeErr?.message ?? `Filesystem error accessing ${targetPath}`;
   return new HostFsError(code, message);
 }

@@ -8,6 +8,7 @@ import { AppIcon } from "../../base/controls/app-icon.tsx";
 import { looks } from "../../base/controls/looks.ts";
 import { formatBytes } from "../../base/format.ts";
 import { fontSize, radius, space, theme } from "../../base/style/theme.stylex.ts";
+import { targetInDocument, useDocument } from "../../data/files/document-context.ts";
 import {
   type FileViewerContextValue,
   useFileViewer,
@@ -31,6 +32,8 @@ interface DiagramSlotProps {
   caption?: string;
   /** The server compiled this diagram from the fenced JSON in an `.mdx` file; absent for an artifact. */
   drawn?: InlineDrawing;
+  /** The tag's source lines in the file it is written in. */
+  "data-lines"?: string;
 }
 
 /** The drawing of a compiled diagram, or undefined when there is none to show. */
@@ -45,16 +48,25 @@ function useSteps(drawing: SvgDiagram | undefined): StepItem[] {
   }));
 }
 
+/** A document draws only the diagrams its file holds; a message draws the session's. */
 export function DiagramSlot(props: DiagramSlotProps) {
-  return props.drawn ? (
-    <InlineDiagram {...props} drawn={props.drawn} />
-  ) : (
-    <ArtifactDiagram {...props} />
+  const inDocument = useDocument() !== null;
+  if (props.drawn) return <InlineDiagram {...props} drawn={props.drawn} />;
+  if (!inDocument) return <ArtifactDiagram {...props} />;
+  return (
+    <div {...stylex.props(styles.placeholder)}>
+      {`The file holds no JSON for diagram "${props.id}".`}
+    </div>
   );
 }
 
 /** A diagram the file compiles itself; it has no revisions. */
-function InlineDiagram({ id, caption, drawn }: DiagramSlotProps & { drawn: InlineDrawing }) {
+function InlineDiagram({
+  id,
+  caption,
+  drawn,
+  "data-lines": sourceLines,
+}: DiagramSlotProps & { drawn: InlineDrawing }) {
   const drawing = drawingOf(drawn.compiled);
   const steps = useSteps(drawing);
   return (
@@ -63,8 +75,8 @@ function InlineDiagram({ id, caption, drawn }: DiagramSlotProps & { drawn: Inlin
         drawing={drawing}
         id={id}
         caption={caption}
-        revision={1}
         steps={steps}
+        sourceLines={sourceLines}
         diagnostics={drawn.diagnostics}
       />
     </WideBlock>
@@ -123,20 +135,21 @@ export function ProseImage({ src, alt, ...rest }: ComponentProps<"img">) {
 /** A workspace image, or a note naming the path when it cannot load. */
 function WorkspaceImage({
   sessionId,
-  path,
+  path: written,
   alt,
 }: {
   sessionId: string;
   path: string;
   alt?: string;
 }) {
+  const { path, rev } = targetInDocument(useDocument(), { path: written });
   const [failed, setFailed] = useState(false);
   if (failed) {
-    return <span {...stylex.props(styles.missingImage)}>{`Image not found: ${path}`}</span>;
+    return <span {...stylex.props(styles.missingImage)}>{`Image not found: ${written}`}</span>;
   }
   return (
     <img
-      src={sessionFileUrl(sessionId, path)}
+      src={sessionFileUrl(sessionId, path, rev)}
       alt={alt}
       onError={() => setFailed(true)}
       {...stylex.props(styles.image)}

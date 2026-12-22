@@ -45,6 +45,17 @@ function makeStubSession(
       },
       ...overrides,
     },
+    checkDocument: async (filePath) => {
+      if (filePath === "gone.mdx") throw new Error("No such file");
+      const severity = filePath === "bad.mdx" ? "error" : "warning";
+      return {
+        path: `/w/${filePath}`,
+        displayPath: filePath,
+        diagnostics: [
+          { severity, code: "LINK", message: "Missing.", line: 4, subject: 'link "x"' },
+        ],
+      };
+    },
   };
 }
 
@@ -178,6 +189,19 @@ describe("server tool registry", () => {
       }),
       false,
     );
+  });
+
+  it("check_document reports lines, and fails on errors but not on warnings", async () => {
+    const session = makeStubSession();
+    const check = (path: string) => executeTool("check_document", { session }, { path });
+    assert.deepEqual(await check("ok.mdx"), {
+      text: 'ok.mdx: 1 warning\n- warning line 4, link "x": Missing. (LINK)',
+    });
+    assert.equal((await check("bad.mdx"))?.isError, true);
+    assert.deepEqual(await check("gone.mdx"), {
+      isError: true,
+      text: "Could not check gone.mdx: No such file",
+    });
   });
 
   it("export_diagram asks before writing, trims the id, and defaults to the light theme", async () => {

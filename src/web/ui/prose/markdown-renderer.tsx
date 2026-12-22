@@ -16,6 +16,7 @@ import {
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import type { HighlightedDiffResponse, HighlightedLine } from "../../../protocol/rest-api.ts";
 import type { CompiledBlock, MarkdownNode, SessionStatus } from "../../../protocol/ws-ui.ts";
+import { parseFileLinkHref, targetRange } from "../../../shared/file-links.ts";
 import type { MarkdownComponentName } from "../../../shared/markdown-components.ts";
 import { parseUiSpotHref } from "../../../shared/ui-spots.ts";
 import { AppIcon } from "../../base/controls/app-icon.tsx";
@@ -26,14 +27,13 @@ import { styled } from "../../base/style/styled.ts";
 import {
   fontSize,
   fontWeight,
-  letterSpacing,
   lineHeight,
   radius,
   sizes,
   space,
   theme,
 } from "../../base/style/theme.stylex.ts";
-import { parseFileLinkHref, targetRange } from "../../data/files/file-links.ts";
+import { useDocument } from "../../data/files/document-context.ts";
 import { useFileViewer } from "../../data/files/file-viewer-context.tsx";
 import { hoveredCodeLink } from "../../data/files/hovered-code-link.ts";
 import { useArtifact } from "../../data/state/artifact-store.ts";
@@ -50,12 +50,12 @@ import {
   walkthroughSteps,
 } from "../components/walkthrough-list.tsx";
 import { Columns, Panel } from "./alternatives.tsx";
-import { headingSlug } from "./anchors.ts";
 import { DiagramSlot, openInPanel, ProseImage } from "./artifact-embeds.tsx";
 import { artifactDataUrl, parseArtifactHref } from "./artifact-links.ts";
 import { Blockquote } from "./blockquote.tsx";
 import { FileTree } from "./file-tree.tsx";
 import type { Breakout as FlowBreakout } from "./flow.tsx";
+import { ProseH1, ProseH2, ProseH3, ProseH4, ProseH5, ProseH6 } from "./heading.tsx";
 import { StepTextContext } from "./step-text-context.ts";
 import { StreamingContext } from "./streaming-context.ts";
 import { jumpToAnchor } from "./timeline-jump.ts";
@@ -194,7 +194,12 @@ function ProseLink({ href, children, ...rest }: ComponentProps<"a">) {
   );
 }
 
-interface FencedPreProps extends ComponentProps<"pre"> {
+/** The source lines of a block in a file, which the wide block around it carries. */
+interface SourceLinesProps {
+  "data-lines"?: string;
+}
+
+interface FencedPreProps extends ComponentProps<"pre">, SourceLinesProps {
   "data-language"?: string;
   "data-source-lines"?: string;
   "data-patch"?: string;
@@ -206,7 +211,7 @@ function FencedCodeBlock(props: FencedPreProps) {
   const patch = useMemo(() => parseList<HighlightedDiffResponse>(patchJson), [patchJson]);
   if (patch) {
     return (
-      <WideBlock>
+      <WideBlock lines={props["data-lines"]}>
         <div {...stylex.props(styles.patch)}>
           {patch.map((diff, index) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: a patch may change one path twice
@@ -224,6 +229,7 @@ function SourceCodeBlock({
   "data-source-lines": sourceLinesJson,
   "data-patch": _patch,
   "data-raw-code": rawCode,
+  "data-lines": sourceLines,
   children,
   ...rest
 }: FencedPreProps) {
@@ -241,7 +247,7 @@ function SourceCodeBlock({
 
   if (!lines) {
     return (
-      <WideBlock>
+      <WideBlock lines={sourceLines}>
         <pre {...rest} {...stylex.props(styles.pre)}>
           {children}
         </pre>
@@ -255,7 +261,7 @@ function SourceCodeBlock({
   }
 
   return (
-    <WideBlock>
+    <WideBlock lines={sourceLines}>
       <div {...styled("code-block", codeCard.frame, styles.codeCard)}>
         <div {...stylex.props(codeCard.header)}>
           <span {...stylex.props(codeCard.lang)}>
@@ -296,9 +302,9 @@ function ProseTable(props: ComponentProps<"table">) {
   );
 }
 
-function BreakoutExcerpt(props: ComponentProps<typeof Excerpt>) {
+function BreakoutExcerpt(props: ComponentProps<typeof Excerpt> & SourceLinesProps) {
   return (
-    <WideBlock>
+    <WideBlock lines={props["data-lines"]}>
       <Excerpt {...props} />
     </WideBlock>
   );
@@ -316,9 +322,12 @@ function parseList<T>(json: string | undefined): T[] | undefined {
 }
 
 /** A `<FileTree>`; the server sends its `entries` as JSON. */
-function BreakoutFileTree({ entries }: { entries?: string }) {
+function BreakoutFileTree({
+  entries,
+  "data-lines": sourceLines,
+}: { entries?: string } & SourceLinesProps) {
   return (
-    <WideBlock>
+    <WideBlock lines={sourceLines}>
       <FileTree entries={parseList(entries)} />
     </WideBlock>
   );
@@ -360,41 +369,14 @@ for (const wide of [DiagramSlot, FencedCodeBlock, ProseTable, BreakoutExcerpt, B
   (wide as typeof wide & FlowBreakout).breakout = true;
 }
 
-/** Extract plain text from React heading children to build a `data-anchor` slug. */
-function nodeText(node: ReactNode): string {
-  if (typeof node === "string" || typeof node === "number") return String(node);
-  if (Array.isArray(node)) return node.map(nodeText).join("");
-  if (node && typeof node === "object" && "props" in node) {
-    return nodeText((node as { props?: { children?: ReactNode } }).props?.children);
-  }
-  return "";
-}
-
-function headingAnchor(children: ReactNode): string | undefined {
-  const slug = headingSlug(nodeText(children));
-  return slug || undefined;
-}
-
 /** What each element and component of a compiled tree renders as. */
 const markdownComponents = {
-  h1: (props: ComponentProps<"h1">) => (
-    <h1 {...props} data-anchor={headingAnchor(props.children)} {...stylex.props(styles.h1)} />
-  ),
-  h2: (props: ComponentProps<"h2">) => (
-    <h2 {...props} data-anchor={headingAnchor(props.children)} {...stylex.props(styles.h2)} />
-  ),
-  h3: (props: ComponentProps<"h3">) => (
-    <h3 {...props} data-anchor={headingAnchor(props.children)} {...stylex.props(styles.h3)} />
-  ),
-  h4: (props: ComponentProps<"h4">) => (
-    <h4 {...props} data-anchor={headingAnchor(props.children)} {...stylex.props(styles.h3)} />
-  ),
-  h5: (props: ComponentProps<"h5">) => (
-    <h5 {...props} data-anchor={headingAnchor(props.children)} {...stylex.props(styles.h3)} />
-  ),
-  h6: (props: ComponentProps<"h6">) => (
-    <h6 {...props} data-anchor={headingAnchor(props.children)} {...stylex.props(styles.h3)} />
-  ),
+  h1: ProseH1,
+  h2: ProseH2,
+  h3: ProseH3,
+  h4: ProseH4,
+  h5: ProseH5,
+  h6: ProseH6,
   hr: (props: ComponentProps<"hr">) => <hr {...props} {...stylex.props(styles.hr)} />,
   p: ProseParagraph,
   a: ProseLink,
@@ -522,7 +504,9 @@ function ProseSessionStatus({ status }: { status?: string }) {
 /** A numbered list; one where two or more items link to lines in a file becomes a walkthrough once the reply is complete. */
 function ProseOrderedList(props: ComponentProps<"ol">) {
   const isStreaming = useContext(StreamingContext);
-  const steps = isStreaming ? null : walkthroughSteps(props.children);
+  // A walkthrough opens files in the viewer, where it would replace the document it is in.
+  const inDocument = useDocument() !== null;
+  const steps = isStreaming || inDocument ? null : walkthroughSteps(props.children);
   // A hand-written `start` attribute arrives as a string.
   const start = props.start === undefined ? undefined : Number(props.start);
   if (steps) return <WalkthroughList steps={steps} {...(start !== undefined ? { start } : {})} />;
@@ -724,32 +708,6 @@ const styles = stylex.create({
     overflowX: "auto",
     overflowY: "hidden",
     marginBlock: `${space.md} ${space.xl}`,
-  },
-  h1: {
-    gridColumn: "text-start / text-end",
-    marginBlock: `${space.xl} ${space.sm}`,
-    color: theme.text,
-    fontSize: fontSize.xl,
-    fontWeight: fontWeight.semibold,
-    lineHeight: lineHeight.snug,
-    letterSpacing: letterSpacing.tight,
-  },
-  h2: {
-    gridColumn: "text-start / text-end",
-    marginBlock: `${space.xl} ${space.sm}`,
-    color: theme.text,
-    fontSize: fontSize.lg,
-    fontWeight: fontWeight.semibold,
-    lineHeight: lineHeight.snug,
-    letterSpacing: letterSpacing.snug,
-  },
-  h3: {
-    gridColumn: "text-start / text-end",
-    marginBlock: `${space.lg} ${space.xs}`,
-    color: theme.text,
-    fontSize: fontSize.reading,
-    fontWeight: fontWeight.semibold,
-    lineHeight: lineHeight.snug,
   },
   /** A thematic break: a hairline across the text column, never an auto-placed grid item. */
   hr: {

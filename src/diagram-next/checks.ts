@@ -6,7 +6,7 @@ import type { Context, Json } from "./context.ts";
 import { center, inflate, intersect, overlaps, segmentHits } from "./geom.ts";
 import { clearance } from "./route.ts";
 import { blocksEdges } from "./shapes.ts";
-import { readingWidth } from "./style.ts";
+import { layout, readingWidth } from "./style.ts";
 import { linkRuns } from "./text.ts";
 import type { Rect, Scene, Shape, Vec, Wire } from "./types.ts";
 
@@ -22,6 +22,50 @@ const isEnd = (s: Shape, end: string | undefined) =>
 const maxNamed = 3;
 
 /**
+ * How to make a too wide figure narrower: its widest grid row with what takes the most room in it.
+ * Gaps grow to fit edge labels, so a smaller `gap` seldom helps, and a label that fits in the
+ * default gap takes no room of its own.
+ */
+function narrowingHint(scene: Scene, doc: Json): string {
+  const widths = new Map([...scene.frames, ...scene.shapes].map((s) => [s.id, s.rect.w]));
+  const nodes = (doc.nodes ?? {}) as Record<string, { group?: unknown } | string | undefined>;
+  const groupOf = (id: string) => {
+    const node = nodes[id];
+    return typeof node === "object" ? node?.group : undefined;
+  };
+  const widestRow = (grid: unknown): { row: string; ids: string[] } | undefined => {
+    const rows = (Array.isArray(grid) ? grid : [])
+      .filter((row) => typeof row === "string")
+      .map((row) => {
+        const ids = [...new Set(row.split(/\s+/))]
+          .filter((id) => widths.has(id) || groupOf(id))
+          .sort((a, b) => (widths.get(b) ?? 0) - (widths.get(a) ?? 0));
+        return { row, ids, w: ids.reduce((sum, id) => sum + (widths.get(id) ?? 0), 0) };
+      })
+      .sort((a, b) => b.w - a.w);
+    const row = rows[0];
+    // The room in a group goes to its own widest row.
+    const inner = row?.ids[0] && widestRow(groupOf(row.ids[0]));
+    return inner || (row?.ids.length ? row : undefined);
+  };
+  const widest = widestRow(doc.grid);
+  if (!widest) return "Split it into two figures, or shorten its longest labels.";
+  const largest = widest.ids
+    .slice(0, 2)
+    .map((id) => `"${id}" (${Math.round(widths.get(id) ?? 0)})`);
+  const label = scene.wires
+    .filter(
+      (w) =>
+        (w.label?.rect.w ?? 0) > layout.grid.gap[0] &&
+        w.ends?.every((end) => widest.ids.includes(end)),
+    )
+    .map((w) => w.label)
+    .sort((a, b) => (b?.rect.w ?? 0) - (a?.rect.w ?? 0))[0];
+  const edge = label ? ` and the edge label "${label.text}" (${Math.round(label.rect.w)})` : "";
+  return `In its widest grid row, "${widest.row}", the most room goes to ${largest.join(", ")}${edge}. Move a cell to another row, or shorten those labels.`;
+}
+
+/**
  * Adds layout warnings to `ctx`, and an error for a figure empty outside its steps: a figure too
  * wide to read, edges through shapes, around nodes, across each other, or along an enclosure's
  * outline, crowded or overlapping labels, links that are not drawn as links, and unknown `set` ids.
@@ -30,7 +74,7 @@ export function checkScene(scene: Scene, ctx: Context, area: Rect, doc: Json) {
   if (area.w > readingWidth)
     ctx.warn(
       "too-wide",
-      `The figure is ${Math.round(area.w)} units wide, over ${readingWidth}. Move cells from the widest grid row to a new row, or narrow gaps.`,
+      `The figure is ${Math.round(area.w)} units wide, ${Math.ceil(area.w - readingWidth)} over the limit of ${readingWidth}. ${narrowingHint(scene, doc)}`,
     );
   const shapes = scene.shapes.filter((s) => s.id && !s.parent);
   if (shapes.length && shapes.every((s) => s.stepOnly))

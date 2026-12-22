@@ -25,10 +25,10 @@ Never stash, reset, or switch my branch, and never write to GitHub. Fetch a pull
 
 Organize by behavior, never by file, and state each finding once. Write in the language of our conversation; the names below describe the parts, not fixed headings.
 
-1. `# Review: <what the change does>`, linking the pull request and naming the commit, as in `#7703 at f7b263a`.
+1. `# Review: <what the change does>`, linking the pull request and naming the commit, as in `#7703 at f7b263a`. Without a pull request, name the commit as plain text.
 2. **Verdict** in one line: ready, needs changes, or blocked; the number of bugs and questions; and what backs it: the builds and tests you ran, or that you only read the code.
 3. Two or three sentences on what the change does as a whole. Add a line when it changes an outside surface (API, route, schema, config, permissions, dependencies) or does more than its description says.
-4. **Needs your attention**, when there are findings: a walkthrough, most severe first. Each item gives the trigger and the wrong outcome in one sentence, whether it is confirmed, and a fix, and links its lines with the title `"bug"`, `"question"`, `"suggestion"`, or `"nit"`.
+4. **Needs your attention**, when there are findings: a walkthrough, most severe first. Each item gives the trigger and the wrong outcome in one sentence, whether it is confirmed, and a fix, and links its lines with the title `"bug"`, `"question"`, `"suggestion"`, or `"nit"` inside the link: `[parse](src/a.ts?diff=main...f7b263a#L42 "bug")`.
 5. **Your call**, when there is any: decisions that are not defects, such as a design trade-off, a compatibility risk, or something to try by hand.
 6. A table of the behaviors, each linked to its section, with `<Icon name="circle-check" tone="success" />`, `<Icon name="circle-help" tone="warning" />`, or `<Icon name="circle-x" tone="error" />`.
 7. One section per behavior, in an order that builds understanding:
@@ -39,4 +39,4 @@ Organize by behavior, never by file, and state each finding once. Write in the l
    - **Tests**: what covers the behavior, and what no test reaches.
 8. **Also changed**: one line on the plumbing.
 
-Link changed lines with `?diff=<base>...<commit>` and untouched code with `?rev=<commit>`, using the pull request's base branch and the reviewed commit, never a branch name, so the links survive new pushes. For more than five behaviors, submit the review as an `.mdx` document.
+Link changed lines with `?diff=<base>...<commit>` and untouched code with `?rev=<commit>`, using the pull request's base branch and the reviewed commit, never a branch name, so the links survive new pushes. For more than five behaviors, write the review as an `.mdx` file, check it, and link it in your reply.

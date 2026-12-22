@@ -1,7 +1,7 @@
 /** Unit tests for heading slug generation and `#anchor` target parsing. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { headingSlug, parseAnchorTarget } from "../../../../../src/web/ui/prose/anchors.ts";
+import { headingSlug, parseAnchorTarget } from "../../../src/shared/anchors.ts";
 
 describe("headingSlug", () => {
   it("normalizes headings to lowercase dash-separated slugs", () => {

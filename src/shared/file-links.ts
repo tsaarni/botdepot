@@ -58,6 +58,10 @@ export interface FileTarget {
   /** Exact characters within the lines, as in `CodeRange`; set only together with the lines. */
   startColumn?: number;
   endColumn?: number;
+  /** A heading's slug, a figure's id, or `figure--element` to show in a rendered document. */
+  anchor?: string;
+  /** Text to find in a rendered document, on or after the source line `line`. */
+  find?: { text: string; line: number };
   /** Numbered places in this file from the reply the file was opened from. */
   marks?: FileMark[];
   /** Session whose host/cwd owns this file (set when opening a file from a guest message). */
@@ -99,12 +103,23 @@ function parseLinkQuery(query: string): Map<string, string> | null {
   return params;
 }
 
+/** `path` without percent-encoding; a `file:` URL is decoded by the host, and a stray `%` stays. */
+function decodePath(path: string): string {
+  if (/^file:/i.test(path)) return path;
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+}
+
 /**
  * Parse a Markdown link href into a host `FileTarget` when it refers to a local/host file
  * (`file:///path#L10-L25`, `/abs/path`, `~/file`, or relative `src/foo.ts#L12`), returning
  * `null` for web/anchor URLs (`http:`, `https:`, `mailto:`, `#section`). GitHub's character
- * form `#L6C24-L6C44` also sets the columns; columns on only one end are ignored. A query of
- * `key=value` pairs before the `#` is dropped from the path; `rev=<revision>` sets `rev` and
+ * form `#L6C24-L6C44` also sets the columns; columns on only one end are ignored. Any other `#hash`
+ * sets `anchor`. Percent-encoding in the path is decoded, as in `a%20b.png`. A query of `key=value`
+ * pairs before the `#` is dropped from the path; `rev=<revision>` sets `rev` and
  * `diff=<range>` sets `diff`.
  */
 export function parseFileLinkHref(href: string | undefined): FileTarget | null {
@@ -122,6 +137,7 @@ export function parseFileLinkHref(href: string | undefined): FileTarget | null {
   let endLine: number | undefined;
   let startColumn: number | undefined;
   let endColumn: number | undefined;
+  let anchor: string | undefined;
 
   const hashIdx = pathPart.indexOf("#");
   if (hashIdx >= 0) {
@@ -139,6 +155,8 @@ export function parseFileLinkHref(href: string | undefined): FileTarget | null {
           endColumn = undefined;
         }
       }
+    } else if (hash) {
+      anchor = hash;
     }
   }
 
@@ -166,10 +184,11 @@ export function parseFileLinkHref(href: string | undefined): FileTarget | null {
   if (pathPart === "/" || pathPart.startsWith("/s/")) return null;
 
   return {
-    path: pathPart,
+    path: decodePath(pathPart),
     ...(startLine !== undefined ? { startLine } : {}),
     ...(endLine !== undefined ? { endLine } : {}),
     ...(startColumn !== undefined && endColumn !== undefined ? { startColumn, endColumn } : {}),
+    ...(anchor ? { anchor } : {}),
     ...(rev ? { rev } : {}),
     ...(diff ? { diff } : {}),
   };

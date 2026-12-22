@@ -1,5 +1,5 @@
 /** Pure heading-slug and `#anchor` target parsers for in-session navigation. */
-import { elementSeparator } from "../../../document/address.ts";
+import { elementSeparator } from "../document/address.ts";
 
 /** Convert heading text into a lowercase URL-friendly anchor slug. */
 export function headingSlug(text: string): string {

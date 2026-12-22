@@ -26,9 +26,12 @@ export function referenceKey(ref: PromptReference): string {
     case "quote":
       return `quote:${ref.itemId ?? ""}:${ref.text}`;
     case "lines":
+      if (ref.rendered) {
+        return `rendered:${ref.fromSessionId ?? ""}:${ref.path}@${ref.rev ?? ""}:${ref.startLine}:${ref.text}`;
+      }
       return `lines:${ref.fromSessionId ?? ""}:${ref.path}@${ref.rev ?? ""}:${ref.startLine}:${ref.startColumn ?? ""}-${ref.endLine}:${ref.endColumn ?? ""}`;
     case "diagram":
-      return `diagram:${ref.fromSessionId ?? ""}:${ref.diagramId}:${ref.elementId ?? ""}`;
+      return `diagram:${ref.fromSessionId ?? ""}:${ref.file ? `${ref.file.path}@${ref.file.rev ?? ""}:` : ""}${ref.diagramId}:${ref.elementId ?? ""}`;
   }
 }
 

@@ -4,8 +4,8 @@
  * place that no mark draws.
  */
 
+import type { CodeRange, MarkKind } from "../../../shared/file-links.ts";
 import { theme } from "../../base/style/theme.stylex.ts";
-import type { CodeRange, MarkKind } from "../../data/files/file-links.ts";
 import { markColor } from "./mark-kinds.ts";
 
 /** How characters are drawn: a mark of a kind (solid while `active`), the selection, or a place. */

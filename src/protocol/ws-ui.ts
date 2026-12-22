@@ -400,8 +400,10 @@ export type PromptReference =
       label: string;
       /** Timeline item containing the diagram, for click-to-jump. */
       itemId?: string;
-      /** Session id owning the diagram when picked from a guest message. */
+      /** Session id owning the diagram, or the file that holds it, when picked from a guest's. */
       fromSessionId?: string;
+      /** The document that holds the diagram's source, when it is no artifact; paths as in `lines`. */
+      file?: { path: string; startLine: number; endLine: number; rev?: string };
     }
   | {
       kind: "lines";
@@ -416,8 +418,12 @@ export type PromptReference =
        */
       startColumn?: number;
       endColumn?: number;
-      /** The quoted text as the user saw it (capped). */
+      /** The quoted text as the user saw it (capped); the heading for a section. */
       text: string;
+      /** Set when `text` was selected in the rendered document; the lines are those of its blocks. */
+      rendered?: true;
+      /** The heading of the section the lines hold, when a whole section is quoted. */
+      section?: string;
       /** Session whose host owns the file when quoted from a guest's file. */
       fromSessionId?: string;
       /** The git revision the file was shown at; unset for the file on disk. */

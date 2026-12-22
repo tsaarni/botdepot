@@ -134,7 +134,8 @@ export function usedFiles(
     if (item.kind === "user_message") {
       for (const attachment of item.attachments ?? []) attachmentIds.add(attachment.id);
       for (const ref of item.references ?? []) {
-        if (ref.kind === "diagram" && !ref.fromSessionId) artifactIds.add(ref.diagramId);
+        if (ref.kind === "diagram" && !ref.fromSessionId && !ref.file)
+          artifactIds.add(ref.diagramId);
       }
     } else if (
       item.kind === "agent_message" &&

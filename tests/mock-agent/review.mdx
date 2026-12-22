@@ -1,0 +1,32 @@
+# Mock review
+
+See [the findings](#findings) and [the cache](#request-path--cache).
+
+## Request path
+
+<Diagram id="request-path" caption="How a request is answered.">
+
+```json
+{
+  "nodes": {"client": "Client", "cache": {"cylinder": "Cache"}, "db": {"cylinder": "Database"}},
+  "grid": ["client cache db"],
+  "edges": ["client -> cache: lookup", "cache -> db: miss"]
+}
+```
+
+</Diagram>
+
+## Findings
+
+The cache never expires an entry.
+
+<Excerpt path="../../package.json" lines="1-3" caption="Read from the document's directory" />
+
+## Steps
+
+1. The client asks [the cache](../../package.json#L1).
+2. A miss goes to [the database](../../package.json#L2-L3).
+
+## Tests
+
+No test reaches the miss.
