@@ -39,4 +39,4 @@ Organize by behavior, never by file, and state each finding once. Write in the l
    - **Tests**: what covers the behavior, and what no test reaches.
 8. **Also changed**: one line on the plumbing.
 
-Link changed lines with `?diff=<base>...<commit>` and untouched code with `?rev=<commit>`, using the pull request's base branch and the reviewed commit, never a branch name, so the links survive new pushes. For more than five behaviors, write the review as an `.mdx` file, check it, and link it in your reply.
+Link changed lines with `?diff=<base>...<commit>` and untouched code with `?rev=<commit>`, using the pull request's base branch and the reviewed commit, never a branch name, so the links survive new pushes. For more than five behaviors, write the review as an `.mdx` file in the repository, uncommitted, check it, and link it in your reply.

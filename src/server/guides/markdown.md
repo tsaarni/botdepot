@@ -1,18 +1,18 @@
 ---
 title: Markdown Response Components
-summary: Syntax details for Markdown components, artifacts, file links, and in-session links in replies.
+summary: Syntax details for Markdown components, artifacts, file links, and in-session links in replies, and how `.mdx` documents differ.
 ---
 
 # Markdown in BotDepot
 
-Replies render as GitHub Flavored Markdown plus the components below. Attribute values are literal strings. `{expressions}`, `import`, and `export` show as plain text, and other HTML or JSX tags show only their content. An unclosed tag, such as `<br>` or a bare `Vec<T>`, makes its whole block (paragraph, list, or table) plain Markdown without components, so keep generics in backticks.
+Replies and `.mdx` documents render as GitHub Flavored Markdown plus the components below. Diagrams and submitted files work differently in a document: see Documents. Attribute values are literal strings. `{expressions}`, `import`, and `export` show as plain text, and other HTML or JSX tags show only their content. An unclosed tag, such as `<br>` or a bare `Vec<T>`, makes its whole block (paragraph, list, or table) plain Markdown without components, so keep generics in backticks.
 
 ## Components
 
-- `<Diagram id="..." caption="..." />` — on its own line with blank lines around it; `caption` is optional and shows below the figure. Steps are in the diagram's JSON (guide `diagram`).
-- Artifacts — `![caption](artifact:<id>)` on its own line shows a submitted file (an image, a player for video or audio, a card for others); `[text](artifact:<id>)` links it in a sentence. Resubmitting the `id` updates every reply.
+- `<Diagram id="..." caption="..." />` — in a reply, shows a submitted diagram; on its own line with blank lines around it; `caption` is optional and shows below the figure. Steps are in the diagram's JSON (guide `diagram`).
+- Artifacts, in a reply only — `![caption](artifact:<id>)` on its own line shows a submitted file (an image, a player for video or audio, a card for others); `[text](artifact:<id>)` links it in a sentence. Resubmitting the `id` updates every reply.
   - An HTML page opens sandboxed in its own tab: scripts and `https:` CDNs work; it must be one file, without `localStorage` or cookies.
-- Workspace images — `![alt](path/to/shot.png)`, relative like an `<Excerpt>` path or absolute, shows the file as it is now; submit it as an artifact to keep this version.
+- Workspace images — `![alt](path/to/shot.png)`, relative like an `<Excerpt>` path or absolute, shows the file as it is now; in a reply, submit it as an artifact to keep this version.
 - `<Excerpt path lines highlight caption rev diff />` — `path` is relative to the session directory (in a document, to the document's own directory) or absolute; `lines` and `highlight` take `N` or `N-M`; `caption` is optional; `rev` shows the lines as they are at a git commit and `diff` their changes, as for links.
 - `<FileTree>` — a directory layout from a nested list:
   ```mdx
@@ -55,7 +55,7 @@ Replies render as GitHub Flavored Markdown plus the components below. Attribute 
 
 A report, review, or design the user will read and discuss is an `.mdx` file, anywhere in the workspace. Link it in your reply; the file viewer renders it and reloads it when you edit it. It takes every component here, with these differences:
 
-- A diagram or chart is written in the file, with blank lines around the fence. Its `id` is unique in the file, and guide `diagram` describes the JSON, for charts too. The user can quote its parts, which an image file does not allow:
+- A diagram or chart is written in the file, between an opening and a closing tag, never `<Diagram />`, with blank lines around the fence. Its `id` is unique in the file, and guide `diagram` describes the JSON, for charts too. The user can quote its parts, which an image file does not allow:
   ~~~mdx
   <Diagram id="request-flow" caption="How a request is answered.">
 
@@ -65,6 +65,7 @@ A report, review, or design the user will read and discuss is an `.mdx` file, an
 
   </Diagram>
   ~~~
+- Nothing is submitted: show an image or link a file by its path, not `artifact:<id>`.
 - Every path in the file (links, images, `<Excerpt>`, chart data) is relative to the file's own directory, or absolute.
 - `[Findings](#findings)` links a heading or a diagram in the same file, `[the plan](plan.mdx#rollout)` one in another file. A reply links a section the same way: `[Findings](docs/review.mdx#findings)`.
 - A numbered list with line links is a plain list here, without stepping; its links open the code in place of the document, and Back returns.

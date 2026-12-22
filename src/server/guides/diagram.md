@@ -25,7 +25,7 @@ A diagram is one JSON object. BotDepot sizes shapes, places them on your grid, a
 | Key | Meaning |
 |---|---|
 | `nodes` | Id to node. A string is a box with that label; an object names its kind by key (`{"cylinder": "Cache"}`) |
-| `grid` | Layout rows. Cells are ids separated by spaces, `.` is empty; an id repeated in adjacent cells spans them |
+| `grid` | Layout rows. Cells are ids separated by spaces, `.` is empty; an id repeated in adjacent cells spans them. At most four shapes in a row, three with long edge labels; continue on the next row |
 | `edges` | `"from -> to: label"` strings |
 | `set` | Id, or ids separated by spaces, to options. Styles anything, including derived elements |
 | `same` | `true`: the shapes in this grid get the largest size; `"width"` or `"height"` for one axis. Notes, text, actors, and dots keep their own |
@@ -38,7 +38,13 @@ Ids are the keys you write: lowercase letters, digits, `_`, `-`. Steps focus the
 
 ## Workflow
 
-In a document (an `.mdx` file), write the JSON in the file itself, as guide `markdown` shows, and check the file; a submitted diagram would be missing from the document elsewhere. In a reply:
+The JSON is the same in a reply and in a document (an `.mdx` file); how it gets there differs.
+
+### In a document
+
+Write the JSON in the file, in a `json` fence between `<Diagram id="checkout-flow" caption="...">` and `</Diagram>`, as guide `markdown` shows. Submit nothing: the document shows only the diagrams its file holds. Check the file: each diagnostic states its fix. Apply every one and check again.
+
+### In a reply
 
 1. Submit the JSON under an `id`, which is not a key in the JSON. It is also the title: `checkout-flow` shows as "Checkout flow". Unique in the session; the user names figures and elements by these ids.
 2. Each diagnostic states its fix: an unknown id with the nearest match, an edge that takes a detour or crosses another, a figure wider than 926 units. Apply every one and resubmit with the same `id`; a broken revision never replaces a working one.
@@ -217,8 +223,7 @@ A chart plots numbers over a shared x axis: metrics over time, a benchmark run, 
       "marks": {"config updates": [0, 30], "endpoint churn": [30, 60], "cert rotation": 40}
     }
   },
-  "grid": ["run"],
-  "set": {"run.v1-34": {"role": "accent"}}
+  "grid": ["run"]
 }
 ```
 
@@ -242,7 +247,7 @@ A chart plots numbers over a shared x axis: metrics over time, a benchmark run, 
 }
 ```
 
-- Data from a file, for more than about 20 points or numbers a script computed: submit the CSV, TSV, JSON array, or JSON Lines file as an artifact under another id, set `"data": "artifact:<id>"` (in a document, the file's relative path, with nothing to submit), and name columns in `x` and the series, as below. Up to 50,000 rows and 10 MB; empty cells and `NaN` are gaps. A panel or series may name its own `data`, up to 8 tables, joined on `x`. Resubmit the chart after changing the data.
+- Data from a file, for more than about 20 points or numbers a script computed: submit the CSV, TSV, JSON array, or JSON Lines file as an artifact under another id, set `"data": "artifact:<id>"`, and name columns in `x` and the series, as below. Up to 50,000 rows and 10 MB; empty cells and `NaN` are gaps. A panel or series may name its own `data`, up to 8 tables, joined on `x`. Resubmit the chart after changing the data. In a document, submit nothing and set `"data"` to the file's path, relative to the document.
 - The x column: increasing, each value once, times as ISO text (`2026-01-31 14:05`), not Unix seconds. Aggregate raw events, such as log lines, into one row per second or minute first; past 200 bars too.
 
 ```json
@@ -310,6 +315,6 @@ A submitted diagram saves as an SVG or PNG file, such as for a README, without s
 
 ## Checklist
 
-- Under 926 units wide, the most a chat shows at full size: stack wide rows into more grid rows.
+- Under 926 units wide, the most that shows at full size.
 - At most one `accent`, on the element the text is about.
 - Labels of two or three words.
