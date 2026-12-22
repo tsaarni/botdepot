@@ -88,8 +88,7 @@ export function SvgDiagramView({
     if (!el) return;
     const root = el.shadowRoot ?? el.attachShadow({ mode: "open" });
     root.innerHTML = `<style>${stateCss}</style>${diagram.svg}`;
-    // Diagrams saved before charts existed have no chart list.
-    const detachChart = attachChartHover(root, diagram.charts ?? []);
+    const detachChart = attachChartHover(root, diagram.charts);
     const detachLegend = attachLegendHover(root, onLegend);
     return () => {
       detachChart();

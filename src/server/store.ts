@@ -16,7 +16,6 @@ import type {
   ArtifactEntry,
   SessionData,
   SessionInfo,
-  SteerStatus,
   TimelineItem,
   UsageInfo,
 } from "../protocol/ws-ui.ts";
@@ -56,12 +55,6 @@ export type SessionLogRecord =
    * it. Logged even when the session's name stays, because the user or a team named it.
    */
   | { type: "conversation_title"; title: string; ts: number }
-  /**
-   * Legacy: logs written before `/clear` archived conversations hold this record where `/clear`
-   * ran. It is no longer written. Replay drops the timeline items and usage before it. Remove it,
-   * its replay case, and its docs when such logs are no longer supported.
-   */
-  | { type: "clear"; ts: number }
   /** The agent can fork just before the prompt `itemId`; `point` is the adapter's, opaque here. */
   | { type: "rewind_point"; itemId: string; point: RewindPoint; ts: number }
   /** `/compact`: the agent forgot its earlier messages, so replay drops every rewind point. */
@@ -132,16 +125,8 @@ type ItemRecord<K extends TimelineItem["kind"]> = Omit<
   "kind" | "timestamp" | (typeof DERIVED_ITEM_FIELDS)[number]
 > & { type: K; ts: number };
 
-/**
- * The log record of a timeline item: its fields under `type` and `ts`. A `user_message` from an
- * older log may have `steered: true`, which means delivered.
- */
-type TimelineLogRecord =
-  | Exclude<
-      { [K in TimelineItem["kind"]]: ItemRecord<K> }[TimelineItem["kind"]],
-      { type: "user_message" }
-    >
-  | (Omit<ItemRecord<"user_message">, "steered"> & { steered?: SteerStatus | true });
+/** The log record of a timeline item: its fields under `type` and `ts`. */
+type TimelineLogRecord = { [K in TimelineItem["kind"]]: ItemRecord<K> }[TimelineItem["kind"]];
 
 /** The log record that persists a timeline item, without derived fields or empty values; `replaySessionLog` maps it back. */
 export function timelineLogRecord(item: TimelineItem): SessionLogRecord {
@@ -294,25 +279,20 @@ export function copyAttachment(sourceSessionId: string, targetSessionId: string,
   if (data) writeAttachment(targetSessionId, id, data);
 }
 
-/** The session's artifacts; of entries saved under two file names for one id, the newest wins. */
+/** The session's artifacts, without unreadable ones. */
 export function loadSessionArtifacts(sessionId: string): ArtifactEntry[] {
   const dir = artifactsDir(sessionId);
   if (!existsSync(dir)) return [];
-  const byId = new Map<string, ArtifactEntry>();
+  const artifacts: ArtifactEntry[] = [];
   for (const name of readdirSync(dir)) {
     if (!name.endsWith(".json")) continue;
     try {
-      // Captions now live in the reply's reference; drop one saved by an older version.
-      const { caption: _caption, ...entry } = JSON.parse(
-        readFileSync(path.join(dir, name), "utf8"),
-      ) as ArtifactEntry & { caption?: unknown };
-      const known = byId.get(entry.id);
-      if (!known || entry.updatedAt > known.updatedAt) byId.set(entry.id, entry);
+      artifacts.push(JSON.parse(readFileSync(path.join(dir, name), "utf8")) as ArtifactEntry);
     } catch {
       // Skip unreadable artifact files.
     }
   }
-  return [...byId.values()];
+  return artifacts;
 }
 
 /** When a record last changed the visible timeline, or `undefined` for metadata records. */
@@ -353,8 +333,8 @@ export function replaySessionLog(
   let usage: UsageInfo | undefined;
   let updatedAt = 0;
   const itemsById = new Map<string, TimelineItem>();
-  // A prompt stays in the history even when a `rewind` or legacy `clear` drops it from the
-  // timeline; later records of the same prompt do not add it again.
+  // A prompt stays in the history even when a `rewind` drops it from the timeline;
+  // later records of the same prompt do not add it again.
   const promptIds = new Set<string>();
   let promptHistory: string[] = [];
 
@@ -391,12 +371,11 @@ export function replaySessionLog(
         }
         // A steer is logged again when it settles or gets a note; it keeps its first time.
         const prev = itemsById.get(rec.id);
-        const { type: _, ts, steered, ...fields } = rec;
+        const { type: _, ts, ...fields } = rec;
         itemsById.set(rec.id, {
           kind: "user_message",
           ...fields,
           timestamp: prev?.timestamp ?? ts,
-          ...(steered ? { steered: steered === true ? "delivered" : steered } : {}),
         });
         break;
       }
@@ -417,13 +396,6 @@ export function replaySessionLog(
         break;
       case "conversation_title":
         conversationTitle = rec.title;
-        break;
-      // Legacy: see the `clear` record type.
-      case "clear":
-        itemsById.clear();
-        rewindPoints.clear();
-        usage = undefined;
-        conversationTitle = undefined;
         break;
       case "compact":
         for (const id of rewindPoints.keys()) {

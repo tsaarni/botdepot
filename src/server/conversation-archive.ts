@@ -232,7 +232,7 @@ export function sessionStateRecords(state: SessionState): SessionLogRecord[] {
 /**
  * The records that bring back the replayed conversation `resumed` after `sessionStateRecords`:
  * its items, rewind points, usage, and `title`. Records it held for the session are left out,
- * as are items a rewind or legacy `clear` dropped.
+ * as are items a rewind dropped.
  */
 export function conversationRecords(resumed: ArchivedSession, title?: string): SessionLogRecord[] {
   const ts = Date.now();

@@ -88,7 +88,6 @@ ACP concepts referenced by this format:
 | `compact` | `ts` | | Marks that the agent compacted its conversation history into a summary. |
 | `prompt_history` | `prompts`, `ts` | | The ↑ prompt history the archived logs held, oldest first. Written when `/clear` starts a new log. |
 | `conversation_title` | `title`, `ts` | | The agent's latest title for the current conversation, saved in its summary when `/clear` archives it. Logged even when the session keeps a name the user or a team chose. |
-| `clear` | `ts` | | Legacy, no longer written: `/clear` in a log from before conversations were archived. |
 
 ### Team chat membership
 
@@ -198,10 +197,10 @@ Because `session.jsonl` is append-only, later records update or supersede earlie
 - **Session header:** A valid file must contain a `session` record.
 - **Complete snapshots and upserts:** Timeline item records hold complete text and merged tool state (never streaming deltas). A later record with an existing `id` replaces that item in place, keeping its original position and (for `user_message`) its original `ts`.
 - **Last-write-wins metadata:** `agent`, `config`, `usage`, and `acp_session` replace earlier values. The effective title is the last `session_info.title`, else the last path segment of `cwd`.
-- **History mutations:** `rewind` removes the `user_message` matching `itemId`, every timeline item after it, their rewind points, and `usage`. Legacy `clear` removes all earlier timeline items, rewind points, and `usage`. `compact` removes all rewind points while keeping timeline items. `rewind_point` is ignored if `itemId` does not match a present `user_message`.
-- **Turns:** a turn ends at its `turn_end`. Agent items after a `turn_end` and before the next `user_message` (or a message that wakes the agent) are work the agent did on its own, shown as a background turn. Logs written before `turn_end` existed group turns by prompts only.
+- **History mutations:** `rewind` removes the `user_message` matching `itemId`, every timeline item after it, their rewind points, and `usage`. `compact` removes all rewind points while keeping timeline items. `rewind_point` is ignored if `itemId` does not match a present `user_message`.
+- **Turns:** a turn ends at its `turn_end`. Agent items after a `turn_end` and before the next `user_message` (or a message that wakes the agent) are work the agent did on its own, shown as a background turn.
 - **Fork handoff:** `fork_source` applies only until an `acp_session` record appears.
-- **Steered prompts:** Legacy `steered: true` is equivalent to `steered: "delivered"`. A `user_message` still in `steered: "pending"` at end of file is treated as `"dropped"`.
+- **Steered prompts:** A `user_message` still in `steered: "pending"` at end of file is treated as `"dropped"`.
 - **Team guests:** `guest_invite` adds `guestSessionId` to the session's active guest set and `guest_uninvite` removes it.
 - **Prompt history:** `prompt_history` sets the history; later `user_message` records add to it.
 
@@ -216,9 +215,7 @@ Because `session.jsonl` is append-only, later records update or supersede earlie
 
 A conversation holding only notices is not archived; step 3 is skipped and step 4 replaces its log. On load, a `session.jsonl.next` replaces a missing `session.jsonl` and is deleted beside an existing one, and a summary without its `.jsonl` is deleted. An archive replays like any log; its session metadata records are stale and ignored.
 
-Logs written before archiving hold `clear` records instead and are never rewritten. They replay as before; their next `/clear` archives the whole log as one earlier conversation.
-
-**Resume** reopens the archive's ACP session first and changes nothing if that fails. Then it archives the current conversation as above, except that the new log holds the replayed archive's conversation right after the `session` header: its timeline items, `rewind_point`s, `usage`, and `conversation_title`. Items a `rewind` or legacy `clear` had dropped are left out. The session's own records follow, so its `prompt_history` wins over the prompts in those items. Last, the archive's two files are deleted.
+**Resume** reopens the archive's ACP session first and changes nothing if that fails. Then it archives the current conversation as above, except that the new log holds the replayed archive's conversation right after the `session` header: its timeline items, `rewind_point`s, `usage`, and `conversation_title`. Items a `rewind` had dropped are left out. The session's own records follow, so its `prompt_history` wins over the prompts in those items. Last, the archive's two files are deleted.
 
 **Delete** removes an archive's summary, then its log. Its attachments and artifacts go with it unless a remaining archive lists them or the current conversation uses them: its prompts' attachments and references, its replies' `artifact:` links and `<Diagram>`s, and artifacts updated since its first item.
 

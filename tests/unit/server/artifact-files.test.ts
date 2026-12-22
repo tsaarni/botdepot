@@ -10,7 +10,7 @@ import { LocalFileProvider } from "../../../src/server/local-file-provider.ts";
 import { picturePaintsOnce } from "../../../src/server/picture.ts";
 import { artifactDataHeaders } from "../../../src/server/server.ts";
 import { Session } from "../../../src/server/session.ts";
-import { artifactsDir, loadSessionArtifacts, readArtifactData } from "../../../src/server/store.ts";
+import { loadSessionArtifacts, readArtifactData } from "../../../src/server/store.ts";
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 const DRAW = '{"nodes": {"a": "A"}}';
@@ -111,20 +111,6 @@ describe("file artifacts", () => {
       const result = await session.artifacts.submitFile(id, "shot.png");
       assert.equal(result.diagnostics[0]?.code, "INVALID_ID", id);
     }
-  });
-
-  it("loads the newest entry when one id has entries under two file names", async () => {
-    const dir = artifactsDir("files-5");
-    const base = { kind: "diagram" as const, id: "flow", diagnostics: [] };
-    const session = makeSession("files-5");
-    await session.artifacts.submitDiagram("flow", DRAW);
-    writeFileSync(
-      path.join(dir, "diagram-flow.json"),
-      JSON.stringify({ ...base, rev: 9, updatedAt: 1 }),
-    );
-    const loaded = loadSessionArtifacts("files-5");
-    assert.equal(loaded.length, 1);
-    assert.equal(loaded[0]?.rev, 1);
   });
 
   it("references each kind with the Markdown a reply uses", () => {

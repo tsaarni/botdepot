@@ -1182,35 +1182,6 @@ describe("Session agent preferences", () => {
 
 describe("loadArchivedSessions", () => {
   it(
-    "opens a log from before archiving as before, without rewriting it",
-    withStateDir(async () => {
-      const lines = [
-        { type: "session", id: "r1", cwd: "/tmp", command: "agy", args: [], ts: 1 },
-        { type: "acp_session", acpSessionId: "a1", ts: 2 },
-        { type: "user_message", id: "u1", text: "hi", ts: 3 },
-        { type: "acp_session", acpSessionId: "a2", ts: 4 },
-        { type: "config", values: { model: "pro" }, ts: 5 },
-        { type: "clear", ts: 6 },
-        { type: "user_message", id: "u2", text: "again", ts: 7 },
-      ].map((r) => JSON.stringify(r));
-      const raw = `${lines.join("\n")}\n`;
-      mkdirSync(sessionDir("r1"), { recursive: true });
-      writeFileSync(sessionLogPath("r1"), raw);
-
-      const [archived] = loadArchivedSessions();
-      assert.equal(archived?.acpSessionId, "a2");
-      assert.deepEqual(archived?.configValues, { model: "pro" });
-      assert.deepEqual(
-        archived?.data.items.map((i) => i.id),
-        ["u2"],
-      );
-      assert.deepEqual(archived?.data.promptHistory, ["hi", "again"]);
-      assert.equal(archived?.data.earlierConversations, undefined);
-      assert.equal(readFileSync(sessionLogPath("r1"), "utf8"), raw);
-    }),
-  );
-
-  it(
     "finishes an archive a crash interrupted before the new log took its place",
     withStateDir(async () => {
       const header = { type: "session", id: "r2", cwd: "/tmp", command: "agy", args: [], ts: 1 };
@@ -1436,10 +1407,9 @@ describe("Session steering", () => {
     }),
   );
 
-  it("normalizes legacy boolean steered and dangling pending steers on log replay", () => {
+  it("drops steers left pending on log replay", () => {
     const raw = [
       JSON.stringify({ type: "session", id: "r1", cwd: "/tmp", command: "agy", args: [], ts: 1 }),
-      JSON.stringify({ type: "user_message", id: "u1", text: "old", steered: true, ts: 2 }),
       JSON.stringify({ type: "user_message", id: "u2", text: "stuck", steered: "pending", ts: 3 }),
     ].join("\n");
     const replayed = replaySessionLog(raw);
@@ -1447,10 +1417,7 @@ describe("Session steering", () => {
       replayed?.data.items
         .filter((i) => i.kind === "user_message")
         .map((i) => ({ text: i.text, steered: i.steered })),
-      [
-        { text: "old", steered: "delivered" },
-        { text: "stuck", steered: "dropped" },
-      ],
+      [{ text: "stuck", steered: "dropped" }],
     );
   });
 
