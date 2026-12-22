@@ -142,14 +142,17 @@ describe("file artifacts", () => {
     assert.doesNotMatch(csp, /allow-same-origin/);
   });
 
-  it("runs scripts in a workspace HTML file only, without BotDepot's origin or the network", () => {
+  it("runs scripts in a workspace HTML file only, without BotDepot's origin or open network access", () => {
     const cspOf = (mimeType: string) =>
       rawFileHeaders({ mimeType, inlineAllowed: true, fileName: "f" })["content-security-policy"] ??
       "";
     const html = cspOf("text/html");
     assert.match(html, /sandbox allow-scripts;/);
     assert.match(html, /default-src 'none'/);
-    assert.doesNotMatch(html, /allow-same-origin|https?:|\*|'self'(?!$)/);
+    assert.match(html, /script-src 'unsafe-inline' https:\/\/cdn\.jsdelivr\.net /);
+    assert.match(html, /img-src data: blob:;/);
+    // Every source names a host: no wildcard, whole scheme, or BotDepot itself.
+    assert.doesNotMatch(html, /allow-same-origin|connect-src|\*|https?:(?!\/\/)|'self'(?!$)/);
     for (const mimeType of ["image/svg+xml", "application/pdf", "application/octet-stream"]) {
       assert.match(cspOf(mimeType), /sandbox/);
       assert.doesNotMatch(cspOf(mimeType), /allow-scripts/);

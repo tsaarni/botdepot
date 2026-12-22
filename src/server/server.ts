@@ -1394,13 +1394,26 @@ async function readBinaryBody(
 }
 
 const MEDIA_ARTIFACT_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+/** The CDNs an HTML file in the file viewer may load scripts, styles, and fonts from. */
+const HTML_FILE_CDNS = "https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com";
 /**
- * For a workspace HTML file in the file viewer: inline scripts run in an opaque origin and nothing
- * loads from the network, so a page a prompt-injected agent wrote cannot easily send
- * data out. WebRTC still can: Chromium ignores CSP's `webrtc 'block'`.
+ * For a workspace HTML file in the file viewer: scripts run in an opaque origin, and only libraries
+ * from `HTML_FILE_CDNS` load from the network. Fetches and remote images stay blocked, so a page a
+ * prompt-injected agent wrote cannot easily send data out. WebRTC still can: Chromium ignores CSP's
+ * `webrtc 'block'`.
  */
-const HTML_FILE_CSP =
-  "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+const HTML_FILE_CSP = [
+  "sandbox allow-scripts",
+  "default-src 'none'",
+  `script-src 'unsafe-inline' ${HTML_FILE_CDNS}`,
+  `style-src 'unsafe-inline' ${HTML_FILE_CDNS}`,
+  `font-src data: ${HTML_FILE_CDNS}`,
+  "img-src data: blob:",
+  "media-src data: blob:",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'self'",
+].join("; ");
 const HTML_ARTIFACT_CSP =
   "sandbox allow-scripts allow-forms allow-modals allow-popups; default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https:";
 /** For URLs that name a revision, so their content never changes. */
@@ -1427,8 +1440,8 @@ export function artifactDataHeaders(
 }
 
 /**
- * Headers for a workspace file's bytes. HTML runs its inline scripts sandboxed and offline; other
- * types run nothing, and those not `inlineAllowed` download.
+ * Headers for a workspace file's bytes. HTML runs its scripts sandboxed, with libraries from a
+ * few CDNs; other types run nothing, and those not `inlineAllowed` download.
  */
 export function rawFileHeaders(
   raw: Pick<RawFilePayload, "mimeType" | "inlineAllowed" | "fileName">,

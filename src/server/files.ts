@@ -52,7 +52,7 @@ const HTML_EXTS = new Set([".html", ".htm"]);
 
 /**
  * Allowlist of MIME types permitted to render inline. HTML is safe here only because the raw route's
- * CSP `sandbox` gives the page an opaque origin and its other directives block network loads.
+ * CSP `sandbox` gives the page an opaque origin and its other directives limit network loads.
  */
 const SAFE_INLINE_MIMES = new Set([
   ...Object.values(IMAGE_MIME),

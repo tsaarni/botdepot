@@ -37,7 +37,7 @@ Under `/api/sessions/<id>/`. File paths resolve on the session's host, through `
 | `POST attachments` | JSON | Store a prompt attachment; the body is the file, `Content-Type` one the agent accepts. Answers its id. |
 | `GET attachments/<file>` | raw | An attachment's bytes. |
 | `GET file?path=&start=&end=&rev=&diff=` | JSON | A workspace file for the file viewer: highlighted code, Markdown, patch, HTML, media, directory listing, or binary info. With `rev`, the file as it is at that git commit, with `revision` set (`400` for an unsafe revision, `404` when it is not fetched). With `diff` (`A...B` from their merge base, `A..B`, or `A` to the file on disk), the whole newer side as code with each line's `change`, and removed lines numbered 0 between them, with `diff` set; `start` and `end` are the newer side's lines. |
-| `GET file/raw?path=&rev=` | raw | A workspace file's bytes, for images, media, PDF and HTML previews; at commit `rev` when given. HTML runs inline scripts, sandboxed without same-origin and with no network sources. |
+| `GET file/raw?path=&rev=` | raw | A workspace file's bytes, for images, media, PDF and HTML previews; at commit `rev` when given. HTML runs its scripts sandboxed without same-origin, and loads only scripts, styles, and fonts from jsDelivr, unpkg, and cdnjs. |
 | `POST diff` | JSON | Highlight a tool call's diff: `path`, `oldText`, `newText`. |
 | `GET artifacts/<id>/data?rev=` | raw | A file artifact's stored copy. HTML opens sandboxed without same-origin, so its page cannot call BotDepot. |
 | `GET artifacts/<id>/view?start=&end=` | JSON | A file artifact for the file viewer. |
