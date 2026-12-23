@@ -5,7 +5,7 @@ summary: The Settings page and `config.yaml`, the listener, HTTPS, the token, la
 
 # Settings and attach
 
-Open [Settings](#ui:settings-button) from the [More menu](#ui:session-action), or edit `config.yaml`. This guide says what you can set. What a choice means for security is in guide `manual-architecture`.
+Open [Settings](#ui:settings-button) from the [More menu](#ui:session-action), or edit `config.yaml`. This guide says what you can set. What a choice means for security is in guide `user-architecture`.
 
 | Change | Takes effect |
 |---|---|
@@ -40,7 +40,7 @@ A restart ends every running agent. Their sessions stay, and can be continued wh
 
 ### Agents in config.yaml
 
-An entry takes `name`, `command`, `args`, and `env`. For a built-in ID (guide `manual-agents`) set only what differs; `env` replaces the built-in one as a whole. Any other ID needs `name` and `command`.
+An entry takes `name`, `command`, `args`, and `env`. For a built-in ID (guide `user-agent-differences`) set only what differs; `env` replaces the built-in one as a whole. Any other ID needs `name` and `command`.
 
 ```yaml
 agents:
@@ -115,7 +115,7 @@ permissions:
 
 ## Files and directories
 
-The end of guide `manual` shows the directories this server uses.
+The end of guide `user-manual` shows the directories this server uses.
 
 **Config directory:** `--config-dir`, else `BOTDEPOT_CONFIG_DIR`, else `$XDG_CONFIG_HOME/botdepot`, else `~/.config/botdepot`.
 

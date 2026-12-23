@@ -38,11 +38,11 @@ Ids are the keys you write: lowercase letters, digits, `_`, `-`. Steps focus the
 
 ## Workflow
 
-A figure is its JSON in a `json` code block, in a reply and in a document (an `.mdx` file) alike. A `js` block beside it, or alone, makes it an animation (guide `animation`); both blocks go in together.
+A figure is its JSON in a `json` code block, in a reply and in a document (an `.mdx` file) alike. A `js` block beside it, or alone, makes it an animation (guide `agent-animation`); both blocks go in together.
 
 ### In a document
 
-Write the code block in the file, between `<Diagram id="checkout-flow" caption="...">` and `</Diagram>`, as guide `markdown` shows. Submit nothing. Check the file, apply the fix each diagnostic states, and check again.
+Write the code block in the file, between `<Diagram id="checkout-flow" caption="...">` and `</Diagram>`, as guide `agent-markdown` shows. Submit nothing. Check the file, apply the fix each diagnostic states, and check again.
 
 ### In a reply
 
@@ -279,7 +279,7 @@ A chart plots numbers over a shared x axis: metrics over time, a benchmark run, 
 
 ## Steps
 
-Use steps when the text would say "first … then … finally". Skip them for four elements or fewer, or a structure with no order. When something must move or change, write a `js` block instead of `steps`: read guide `animation`. Steps are part of the JSON, so the compiler checks them; the reader steps through them under the figure.
+Use steps when the text would say "first … then … finally". Skip them for four elements or fewer, or a structure with no order. When something must move or change, write a `js` block instead of `steps`: read guide `agent-animation`. Steps are part of the JSON, so the compiler checks them; the reader steps through them under the figure.
 
 ```json
 {

@@ -1,4 +1,7 @@
-/** Server-hosted syntax guides (`guides/<topic>.mdx` with `title`/`summary` frontmatter) for connected ACP agents. */
+/**
+ * The guides agents can read: `guides/<topic>.mdx` with `title`/`summary` frontmatter, named by
+ * audience (`agent-*` for writing replies, `user-*` for the user manual).
+ */
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,7 +17,7 @@ interface GuideDocument extends GuideSummary {
   content: string;
 }
 
-/** Non-secret live server and session facts appended to the `manual` guide. */
+/** Non-secret live server and session facts appended to the `user-manual` guide. */
 export interface ManualRuntimeContext {
   launchEnabled: boolean;
   agents: string[];
@@ -113,7 +116,7 @@ export function getGuide(topic: string, context?: ManualRuntimeContext): GuideDo
   const normalized = topic.trim().toLowerCase();
   const guide = GUIDES.find((g) => g.topic === normalized);
   if (!guide) return null;
-  if (normalized === "manual" && context) {
+  if (normalized === "user-manual" && context) {
     return { ...guide, content: `${guide.content}\n\n${formatManualContext(context)}` };
   }
   return guide;

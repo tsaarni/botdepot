@@ -18,7 +18,7 @@ export interface ToolSessionTarget {
 export interface ToolContext {
   /** Caller's session resolved from `X-Botdepot-Session` (may be undefined for sessionless calls). */
   session?: ToolSessionTarget;
-  /** Live runtime context appended to the `manual` guide. */
+  /** Live runtime context appended to the `user-manual` guide. */
   manualContext?: ManualRuntimeContext;
   /** Cross-session messaging handler backed by `Guests`. */
   sendMessage?: (input: {
@@ -88,13 +88,15 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
     name: "get_guide",
     title: "Get BotDepot Guide",
     description:
-      "Fetch concise syntax and formatting guides for BotDepot features (e.g. pass topic='diagram' before drawing a diagram, or omit topic to list available topics).",
+      "Read a BotDepot guide. `agent-*` guides say how to write diagrams, animations, and Markdown: read 'agent-diagram' before drawing one. `user-*` guides are the user manual, for questions about BotDepot. Omit topic to list them all.",
     autoApprove: true,
     inputSchema: {
       topic: z
         .string()
         .optional()
-        .describe("Guide topic name (e.g. 'diagram', 'markdown'). Omit to list available topics."),
+        .describe(
+          "Guide topic name (e.g. 'agent-diagram', 'user-manual'). Omit to list available topics.",
+        ),
     },
     execute(ctx, { topic }) {
       const normalized = topic?.trim() ?? "";

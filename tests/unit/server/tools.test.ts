@@ -64,10 +64,10 @@ describe("server tool registry", () => {
     const listed = await executeTool("get_guide", {}, {});
     assert.ok(listed);
     assert.equal(listed.isError, undefined);
-    assert.match(listed.text, /- diagram — /);
-    assert.match(listed.text, /- markdown — /);
+    assert.match(listed.text, /- agent-diagram — /);
+    assert.match(listed.text, /- agent-markdown — /);
 
-    const diagram = await executeTool("get_guide", {}, { topic: "diagram" });
+    const diagram = await executeTool("get_guide", {}, { topic: "agent-diagram" });
     assert.ok(diagram);
     assert.equal(diagram.isError, undefined);
     assert.ok(diagram.text.length > 50);
@@ -80,7 +80,7 @@ describe("server tool registry", () => {
       configDir: "~/.config/botdepot",
       stateDir: "~/.local/state/botdepot",
     };
-    const manual = await executeTool("get_guide", { manualContext }, { topic: "manual" });
+    const manual = await executeTool("get_guide", { manualContext }, { topic: "user-manual" });
     assert.ok(manual);
     assert.match(manual.text, /Current BotDepot instance/);
     assert.match(manual.text, /plain HTTP\/WS/);

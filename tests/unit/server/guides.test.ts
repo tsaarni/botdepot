@@ -32,22 +32,26 @@ test("the shipped guides load by file name, without their frontmatter", () => {
   assert.deepEqual(
     listGuides().map((g) => g.topic),
     [
-      "animation",
-      "diagram",
-      "manual",
-      "manual-agents",
-      "manual-architecture",
-      "manual-settings",
-      "manual-shortcuts",
-      "markdown",
+      "agent-animation",
+      "agent-diagram",
+      "agent-markdown",
+      "user-agent-differences",
+      "user-architecture",
+      "user-manual",
+      "user-settings",
+      "user-shortcuts",
     ],
   );
-  const markdown = getGuide(" Markdown ");
+  const markdown = getGuide(" Agent-Markdown ");
   assert.ok(markdown);
   assert.equal(markdown.title, "Markdown Response Components");
   assert.ok(markdown.content.startsWith("# Markdown in BotDepot"));
   assert.doesNotMatch(markdown.content, /^---/);
   assert.equal(getGuide("missing"), null);
+});
+
+test("every guide names its audience", () => {
+  for (const { topic } of listGuides()) assert.match(topic, /^(agent|user)-/);
 });
 
 test("every <Icon name> in the shipped guides is a Lucide icon", () => {
@@ -69,9 +73,9 @@ test("guides link only valid #ui:<spot> IDs, the manual links every one, and it 
     }
   }
 
-  const linked = new Set(extractUiSpotLinks(getGuide("manual")?.content ?? ""));
+  const linked = new Set(extractUiSpotLinks(getGuide("user-manual")?.content ?? ""));
   for (const spot of Object.keys(UI_SPOTS)) {
-    assert.ok(linked.has(spot), `Guide "manual" never links UI spot "#ui:${spot}"`);
+    assert.ok(linked.has(spot), `Guide "user-manual" never links UI spot "#ui:${spot}"`);
   }
 
   const ctx = {
@@ -91,7 +95,7 @@ test("guides link only valid #ui:<spot> IDs, the manual links every one, and it 
       },
     },
   };
-  const manual = getGuide("manual", ctx);
+  const manual = getGuide("user-manual", ctx);
   assert.ok(manual);
   assert.match(manual.content, /## Current BotDepot instance/);
   assert.match(manual.content, /HTTPS\/WSS \(network-accessible\)/);
@@ -100,7 +104,7 @@ test("guides link only valid #ui:<spot> IDs, the manual links every one, and it 
   assert.match(manual.content, /State directory:\*\* `~\/\.local\/state\/botdepot`/);
   assert.match(manual.content, /Not supported by this agent:.*fork\/rewind/);
 
-  const markdown = getGuide("markdown", ctx);
+  const markdown = getGuide("agent-markdown", ctx);
   assert.ok(markdown);
   assert.doesNotMatch(markdown.content, /Current BotDepot instance/);
   assert.ok(formatManualContext(ctx).includes("Current session agent"));

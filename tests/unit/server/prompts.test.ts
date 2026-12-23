@@ -26,8 +26,8 @@ test("the instructions name MCP tools or botdepot commands, and the guides name 
   assert.match(cli, /illustrate/);
   assert.match(mcp, /file viewer/i);
   assert.match(cli, /file viewer/i);
-  assert.match(mcp, /guide `markdown`/);
-  assert.match(cli, /guide `markdown`/);
+  assert.match(mcp, /guide `agent-markdown`/);
+  assert.match(cli, /guide `agent-markdown`/);
   for (const component of ["<Excerpt", "<FileTree>", "<Columns>", "[!NOTE]", "<Icon", "$$"]) {
     assert.ok(mcp.includes(component), `mcp instructions name ${component}`);
     assert.ok(cli.includes(component), `cli instructions name ${component}`);
@@ -42,7 +42,7 @@ test("the instructions name MCP tools or botdepot commands, and the guides name 
   assert.match(cli, /botdepot tool submit_diagram --id <id>/);
   assert.match(cli, /botdepot tool submit_file --id <id> --path <path>/);
   assert.match(cli, /botdepot tool check_document --path <path>/);
-  assert.match(cli, /botdepot tool get_guide --topic diagram/);
+  assert.match(cli, /botdepot tool get_guide --topic agent-diagram/);
   assert.doesNotMatch(cli, /\{\{/);
   assert.doesNotMatch(mcp, /\{\{/);
   for (const { topic, summary } of listGuides()) {

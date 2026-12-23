@@ -27,12 +27,12 @@ BotDepot is a local web UI for ACP coding agents. It shows replies as rich Markd
 
 | Guide | Covers |
 |---|---|
-| `manual-shortcuts` | Every keyboard shortcut |
-| `manual-settings` | Settings page, `config.yaml`, file locations, launching and attaching agents |
-| `manual-agents` | What works differently with each agent |
-| `manual-architecture` | Parts of BotDepot, how they connect, and what is protected |
+| `user-shortcuts` | Every keyboard shortcut |
+| `user-settings` | Settings page, `config.yaml`, file locations, launching and attaching agents |
+| `user-agent-differences` | What works differently with each agent |
+| `user-architecture` | Parts of BotDepot, how they connect, and what is protected |
 
-For a question about how something works, such as a session's life or a remote attach, answer with a diagram (guide `diagram`).
+For a question about how something works, such as a session's life or a remote attach, answer with a diagram (guide `agent-diagram`).
 
 ## Pointing at the UI
 
@@ -165,7 +165,7 @@ The [Dock](#ui:dock) is a one-line bar at the bottom until you use it.
 | `/clear` | Starts a new conversation and keeps the old one |
 | `/botdepot-review [what] [focus]` | A skill: asks the agent to review a pull request, branch, or commit range, and explain it with diagrams and a walkthrough |
 
-The menu also lists the agent's own commands, and commands BotDepot runs for some agents (guide `manual-agents`), whose output shows as a notice the agent does not see. If the agent has its own `/clear` or a command named like a skill, the agent's is used. Sending a skill sends its full prompt, while the timeline shows what you typed. For prompts of your own, use the agent's skills or prompt files.
+The menu also lists the agent's own commands, and commands BotDepot runs for some agents (guide `user-agent-differences`), whose output shows as a notice the agent does not see. If the agent has its own `/clear` or a command named like a skill, the agent's is used. Sending a skill sends its full prompt, while the timeline shows what you typed. For prompts of your own, use the agent's skills or prompt files.
 
 ### Models and modes
 

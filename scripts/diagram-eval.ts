@@ -1,5 +1,5 @@
 /**
- * `pnpm eval:diagram`: how well models write JSON diagrams from the `diagram` guide, across 8
+ * `pnpm eval:diagram`: how well models write JSON diagrams from the `agent-diagram` guide, across 8
  * plain-language briefs, using `claude -p --output-format json` (or `agy` for Gemini models).
  *
  * Runs each brief x model in a temp directory outside the repository, feeds compiler diagnostics
@@ -269,7 +269,7 @@ function readGuide(relPath: string): string {
 }
 
 function buildInitialPrompt(brief: Brief): string {
-  const guide = readGuide("src/server/guides/diagram.mdx");
+  const guide = readGuide("src/server/guides/agent-diagram.mdx");
   const formatInstr =
     "Output the diagram as a single ```json fenced code block containing only the JSON object.";
   const stepInstr = brief.steps ? ' Put the steps in its "steps" array.' : "";

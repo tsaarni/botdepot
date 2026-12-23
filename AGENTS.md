@@ -2,14 +2,14 @@
 
 ## Docs to keep in sync
 
-- `src/server/guides/<topic>.mdx`: guides for connected agents. `src/server/prompts/<name>.md`: prompts for `src/server/prompts.ts`.
+- `src/server/guides/<audience>-<topic>.mdx`: guides, named by who they are written for. `agent-*` tells agents how to write replies and documents; `user-*` is the user manual, which agents also read to answer questions, so it holds no instructions for agents. `src/server/prompts/<name>.md`: prompts for `src/server/prompts.ts`.
 - `docs/acp-capabilities-<agent>.md` and `docs/acp-methods.md`: ACP support by agent, verified per `docs/acp-probing.md` (`pnpm acp-probe`).
 - `docs/interface-<name>.md`: each network interface; update it with the protocol file or route it names.
 - `docs/timeline-jsonl.md` and `docs/artifact-json.md`: what a session stores; update them with the stored types.
 - When a change alters what agents write or submit, update its guide and `src/server/prompts/instructions.md`.
-- When a change alters user-visible behavior (UI, completion, shortcuts, settings, slash commands, CLI, export), update the matching `manual*` guide and link each spot in `src/shared/ui-spots.ts` from `manual.mdx`. Skip minor visual or internal tweaks.
-- Manual pages describe generic behavior and never name agents; what differs by agent goes in `manual-agents.mdx`. `manual-settings.mdx` says what can be set and how; every risk and protection goes in `manual-architecture.mdx`.
-- Guides never name MCP tools or agent CLI commands; only `instructions.md` does. `manual*` guides may name commands users run (`botdepot attach`).
+- When a change alters user-visible behavior (UI, completion, shortcuts, settings, slash commands, CLI, export), update the matching `user-*` guide and link each spot in `src/shared/ui-spots.ts` from `user-manual.mdx`. Skip minor visual or internal tweaks.
+- Manual pages describe generic behavior and never name agents; what differs by agent goes in `user-agent-differences.mdx`. `user-settings.mdx` says what can be set and how; every risk and protection goes in `user-architecture.mdx`.
+- Guides never name MCP tools or agent CLI commands; only `instructions.md` does. `user-*` guides may name commands users run (`botdepot attach`).
 
 ## Engineering
 

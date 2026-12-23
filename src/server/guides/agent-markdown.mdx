@@ -13,7 +13,7 @@ Replies and `.mdx` documents take GitHub Flavored Markdown and the components be
 
 ## Diagrams
 
-`<Diagram id="..." caption="..." />` shows the diagram, chart, or animation submitted under that `id`, on its own line with blank lines around it. `caption` is optional and shows below. Guide `diagram` describes diagrams and charts, guide `animation` animations.
+`<Diagram id="..." caption="..." />` shows the diagram, chart, or animation submitted under that `id`, on its own line with blank lines around it. `caption` is optional and shows below. Guide `agent-diagram` describes diagrams and charts, guide `agent-animation` animations.
 
 ## Submitted files
 
@@ -110,7 +110,7 @@ Use one to three words. Within a list or table use only one of the two forms, an
 | `[Auth flow](#auth-flow)` | A heading, by its lowercase slug with dashes; of several, the nearest above |
 | `[Request flow](#request-flow)` | A submitted diagram |
 | `[Auth Service](#request-flow--auth)` | An element in it, by its id |
-| `[the Dock](#ui:dock)` | A control of BotDepot; guide `manual` links every spot |
+| `[the Dock](#ui:dock)` | A control of BotDepot; guide `user-manual` links every spot |
 
 A commit must be fetched (`git fetch origin pull/7703/head`), but not checked out. Prefer a commit to a branch, which can move. In a diff, line numbers are those of the newer side.
 
@@ -137,7 +137,7 @@ Write a report, review, or design that the user will read and discuss as an `.md
 
   </Diagram>
   ~~~
-- **Animations** add a `js` block of steps; the `json` block is then optional. Read guide `animation` first.
+- **Animations** add a `js` block of steps; the `json` block is then optional. Read guide `agent-animation` first.
 - **Files** are named by their path. Nothing is submitted, so there is no `artifact:<id>`.
 - **Paths** in links, images, excerpts, and chart data are relative to the document's directory, or absolute.
 - **Sections:** `[Findings](#findings)` links a heading or diagram in the file, `[the plan](plan.mdx#rollout)` one in another. A reply links them the same way: `[Findings](docs/review.mdx#findings)`.
