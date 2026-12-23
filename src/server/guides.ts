@@ -6,6 +6,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { splitFrontmatter } from "./frontmatter.ts";
+import { answerAboutBotdepot } from "./prompts.ts";
 
 interface GuideSummary {
   topic: string;
@@ -117,7 +118,8 @@ export function getGuide(topic: string, context?: ManualRuntimeContext): GuideDo
   const guide = GUIDES.find((g) => g.topic === normalized);
   if (!guide) return null;
   if (normalized === "user-manual" && context) {
-    return { ...guide, content: `${guide.content}\n\n${formatManualContext(context)}` };
+    const content = [guide.content, answerAboutBotdepot(), formatManualContext(context)];
+    return { ...guide, content: content.join("\n\n") };
   }
   return guide;
 }

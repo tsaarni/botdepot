@@ -66,6 +66,11 @@ export function agentInstructions(tools: ToolChannel, additions?: string): strin
   return extra ? `${own}\n\n${extra}` : own;
 }
 
+/** Notes for an agent that answers a question about BotDepot, added to the `user-manual` guide it reads. */
+export function answerAboutBotdepot(): string {
+  return promptTemplate("answer-about-botdepot");
+}
+
 /** The team chat introduction an agent gets once per conversation, naming it `self` (without `@`). */
 export function groupChatIntro(self: string): string {
   return promptTemplate("group-chat").replaceAll("{{self}}", () => self);

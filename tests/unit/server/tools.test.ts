@@ -82,6 +82,7 @@ describe("server tool registry", () => {
     };
     const manual = await executeTool("get_guide", { manualContext }, { topic: "user-manual" });
     assert.ok(manual);
+    assert.match(manual.text, /## Answer the user/);
     assert.match(manual.text, /Current BotDepot instance/);
     assert.match(manual.text, /plain HTTP\/WS/);
 
