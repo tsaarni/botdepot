@@ -7,7 +7,7 @@ import {
   listConversations,
   recoverSessionLog,
 } from "../conversation/conversation-archive.ts";
-import { type ArchivedSession, replaySessionLog } from "../conversation/session-log.ts";
+import { type ArchivedSession, replaySessionLog } from "../conversation/session-replay.ts";
 
 /**
  * Replay the saved sessions, newest `limit` first. Each session's log is first recovered from an

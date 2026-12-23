@@ -31,12 +31,9 @@ import {
   sessionDir,
   sessionLogPath,
 } from "../base/session-files.ts";
-import {
-  type ArchivedSession,
-  replaySessionLog,
-  type SessionLogRecord,
-  timelineLogRecord,
-} from "./session-log.ts";
+import type { Conversation } from "./conversation.ts";
+import { type SessionLogRecord, timelineLogRecord } from "./session-log.ts";
+import { replaySessionLog, type SessionFacts } from "./session-replay.ts";
 
 /** What the list of earlier conversations shows of one, kept in `conversations/<id>.json`. */
 export interface ConversationSummary {
@@ -62,22 +59,17 @@ export interface ConversationSummary {
   artifactIds: string[];
 }
 
-/** The session-level state a new log starts with, so replay needs nothing from earlier logs. */
-export interface SessionState {
+/** What a new log starts with, so replay needs nothing from earlier logs. */
+export interface NewLogState {
   header: Extract<SessionLogRecord, { type: "session" }>;
   agentName?: string;
   features?: AgentFeatures;
-  title: string;
-  titleByUser: boolean;
-  configValues: Record<string, string>;
+  facts: SessionFacts;
   guests: Iterable<string>;
-  promptHistory: string[];
+  /** The conversation the log starts with: a resumed one, or an empty one after `/clear`. */
+  conversation: Conversation;
+  /** The ACP session the agent holds `conversation` in now. */
   acpSessionId?: string;
-  /**
-   * The records of the conversation the log starts with, for Resume. They follow the header, so
-   * the session's own records after them win: their prompts are already in `promptHistory`.
-   */
-  conversation?: readonly SessionLogRecord[];
 }
 
 const FIRST_PROMPT_LIMIT = 200;
@@ -97,19 +89,6 @@ function itemEnd(item: TimelineItem): number {
   if (item.kind === "agent_message") return item.completedAt ?? item.timestamp;
   if (item.kind === "tool_call") return item.toolCall.completedAt ?? item.timestamp;
   return item.timestamp;
-}
-
-/** What `summarizeConversation` reads of the current conversation. */
-export interface ConversationState {
-  sessionId: string;
-  items: readonly TimelineItem[];
-  usage?: UsageInfo;
-  /** The agent's title for it, from its `session_info_update`s. */
-  title?: string;
-  acpSessionId?: string;
-  canRestore: boolean;
-  /** The session's artifacts, to find the ones submitted while it was current. */
-  artifacts: readonly ArtifactEntry[];
 }
 
 /** The session files a conversation uses, by attachment and artifact id. */
@@ -172,11 +151,17 @@ function firstPromptOf(items: readonly TimelineItem[]): string | undefined {
 }
 
 /**
- * The summary of the conversation `state` describes, or `undefined` when it holds nothing but
- * notices, which is not worth keeping.
+ * The summary of `conversation` of session `sessionId`, or `undefined` when it holds nothing but
+ * notices, which is not worth keeping. `artifacts` are the session's, to find the ones submitted
+ * while it was current.
  */
-export function summarizeConversation(state: ConversationState): ConversationSummary | undefined {
-  const { sessionId, items, usage, title, acpSessionId, canRestore, artifacts } = state;
+export function summarizeConversation(
+  sessionId: string,
+  conversation: Conversation,
+  artifacts: readonly ArtifactEntry[],
+  canRestore: boolean,
+): ConversationSummary | undefined {
+  const { items, usage, title, acpSessionId } = conversation;
   const content = items.filter((item) => item.kind !== "notice");
   if (content.length === 0) return undefined;
   // Notices left from the `/clear` that started it would date it too early.
@@ -198,10 +183,17 @@ export function summarizeConversation(state: ConversationState): ConversationSum
   };
 }
 
-/** The records a new log starts with: the header, the conversation, then the rest of `state`. */
-export function sessionStateRecords(state: SessionState): SessionLogRecord[] {
+/**
+ * The records of a new log. The conversation's follow the header, so the session's own win: the
+ * prompts in it are already in the prompt history.
+ */
+export function newLogRecords(state: NewLogState): SessionLogRecord[] {
+  const { facts } = state;
   const ts = Date.now();
-  const records: SessionLogRecord[] = [state.header, ...(state.conversation ?? [])];
+  const records: SessionLogRecord[] = [
+    state.header,
+    ...conversationRecords(state.conversation, ts),
+  ];
   if (state.agentName) {
     records.push({
       type: "agent",
@@ -212,18 +204,18 @@ export function sessionStateRecords(state: SessionState): SessionLogRecord[] {
   }
   records.push({
     type: "session_info",
-    title: state.title,
-    ...(state.titleByUser ? { byUser: true as const } : {}),
+    title: facts.title,
+    ...(facts.titleByUser ? { byUser: true as const } : {}),
     ts,
   });
-  if (Object.keys(state.configValues).length > 0) {
-    records.push({ type: "config", values: state.configValues, ts });
+  if (Object.keys(facts.configValues).length > 0) {
+    records.push({ type: "config", values: facts.configValues, ts });
   }
   for (const guestSessionId of state.guests) {
     records.push({ type: "guest_invite", guestSessionId, ts });
   }
-  if (state.promptHistory.length > 0) {
-    records.push({ type: "prompt_history", prompts: state.promptHistory, ts });
+  if (facts.promptHistory.length > 0) {
+    records.push({ type: "prompt_history", prompts: facts.promptHistory, ts });
   }
   if (state.acpSessionId) {
     records.push({ type: "acp_session", acpSessionId: state.acpSessionId, ts });
@@ -231,20 +223,17 @@ export function sessionStateRecords(state: SessionState): SessionLogRecord[] {
   return records;
 }
 
-/**
- * The records that bring back the replayed conversation `resumed` after `sessionStateRecords`:
- * its items, rewind points, usage, and `title`. Records it held for the session are left out,
- * as are items a rewind dropped.
- */
-export function conversationRecords(resumed: ArchivedSession, title?: string): SessionLogRecord[] {
-  const ts = Date.now();
-  const records = resumed.data.items.map(timelineLogRecord);
+/** The records that replay into `conversation`, but for its ACP session. */
+function conversationRecords(conversation: Conversation, ts: number): SessionLogRecord[] {
+  const records: SessionLogRecord[] = conversation.items.map(timelineLogRecord);
   // A rewind point follows its item, which replay needs to find it.
-  for (const [itemId, point] of resumed.rewindPoints) {
+  for (const [itemId, point] of conversation.rewindPoints) {
     records.push({ type: "rewind_point", itemId, point, ts });
   }
-  if (resumed.data.usage) records.push({ type: "usage", usage: resumed.data.usage, ts });
-  if (title) records.push({ type: "conversation_title", title, ts });
+  if (conversation.usage) records.push({ type: "usage", usage: conversation.usage, ts });
+  if (conversation.title) {
+    records.push({ type: "conversation_title", title: conversation.title, ts });
+  }
   return records;
 }
 
@@ -381,14 +370,11 @@ export function conversationSummary(
  * Replay the earlier conversation `id`, without loading artifacts; `undefined` when there is no
  * such conversation or its log cannot be read.
  */
-export function replayConversation(sessionId: string, id: string): ArchivedSession | undefined {
+export function replayConversation(sessionId: string, id: string): Conversation | undefined {
   if (!isConversationId(id)) return undefined;
   try {
-    return (
-      replaySessionLog(readFileSync(conversationLogPath(sessionId, id), "utf8"), {
-        artifacts: false,
-      }) ?? undefined
-    );
+    const raw = readFileSync(conversationLogPath(sessionId, id), "utf8");
+    return replaySessionLog(raw, { artifacts: false })?.conversation;
   } catch {
     return undefined;
   }

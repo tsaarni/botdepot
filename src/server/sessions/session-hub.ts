@@ -26,8 +26,9 @@ import {
   writeArtifact,
   writeArtifactData,
 } from "../base/session-files.ts";
-import { appendSessionLog, replaySessionLog } from "../conversation/session-log.ts";
+import { appendSessionLog } from "../conversation/session-log.ts";
 import { sessionName } from "../conversation/session-name.ts";
+import { replaySessionLog } from "../conversation/session-replay.ts";
 import { SHIPPED_SKILLS } from "../prompts/skills.ts";
 import { AgentPreferences } from "./agent-preferences.ts";
 import { loadArchivedSessions } from "./archived-sessions.ts";

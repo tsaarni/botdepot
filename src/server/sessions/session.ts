@@ -33,7 +33,6 @@ import type {
   ToolCallLocation,
   ToolCallState,
   TurnStopReason,
-  UsageInfo,
 } from "../../protocol/ws-ui.ts";
 import { tildePath } from "../../shared/host-fs.ts";
 import { isStopped, waitsForUser } from "../../shared/session-status.ts";
@@ -67,30 +66,28 @@ import { type AppConfig, defaultConfig } from "../base/config.ts";
 import type { HostRpcClient, SessionFileProvider } from "../base/host-rpc.ts";
 import { LocalFileProvider } from "../base/local-file-provider.ts";
 import { readAttachment } from "../base/session-files.ts";
+import { Conversation, isTerminalToolStatus, toolItemId } from "../conversation/conversation.ts";
 import {
   archiveConversation,
-  conversationRecords,
   conversationSummary,
   deleteConversations,
   earlierConversationList,
   earlierConversations,
   forgetConversation,
+  newLogRecords,
   replayConversation,
-  sessionStateRecords,
   summarizeConversation,
   usedFiles,
 } from "../conversation/conversation-archive.ts";
-import { recallsCommand, withPrompt } from "../conversation/prompt-history.ts";
+import { withItem } from "../conversation/prompt-history.ts";
 import {
-  type ArchivedSession,
   appendSessionLog,
-  type ForkSource,
   hostFields,
-  isTerminalToolStatus,
   type SessionLogRecord,
   timelineLogRecord,
 } from "../conversation/session-log.ts";
 import { sessionName } from "../conversation/session-name.ts";
+import type { ArchivedSession, SessionFacts } from "../conversation/session-replay.ts";
 import { toolCallTarget } from "../conversation/tool-call-target.ts";
 import { checkDocument, type DocumentReport } from "../documents/document-check.ts";
 import { compileMarkdownBlocks } from "../documents/markdown.ts";
@@ -215,11 +212,8 @@ export class Session {
   readonly hostCliEntry?: string;
   readonly createdAt: number;
 
-  private title: string;
-  /** The user named the session (`--title` or a rename), so the agent's titles no longer apply. */
-  private titleByUser: boolean;
-  /** The agent's title for the current conversation, for its summary; the name may differ. */
-  private conversationTitle?: string;
+  private facts: SessionFacts;
+  private conversation = new Conversation();
   /**
    * While `replaceAcpSession` opens a session, the title the agent sent for it; it belongs to the
    * conversation that follows, so it applies once the old one is archived, and not at all when
@@ -231,22 +225,7 @@ export class Session {
   private status: SessionStatus = "connecting";
   private statusBeforeDisconnect?: SessionStatus;
   private updatedAt: number;
-  private items: TimelineItem[] = [];
   private configOptions: ConfigOption[] = [];
-  /** The ACP session id, persisted so a later attach can reopen it. */
-  private acpSessionId?: string;
-  /** Config option values as last persisted; restored on continue. */
-  private configValues: Record<string, string> = {};
-  /** Where the agent can rewind to, by the id of the prompt it comes just before. */
-  private rewindPoints = new Map<string, RewindPoint>();
-  /**
-   * The point the last rewind forked at, until the next prompt takes it: the history before that
-   * prompt is that point. Agents announce no cursor for the first prompt of a fork.
-   */
-  private forkedAt?: RewindPoint;
-  private copiedFrom?: { sessionId: string; title: string };
-  /** A copy's source to fork, until its first agent has started. */
-  private forkSource?: ForkSource;
   /**
    * Set from the start of opening an ACP session (attach, `/clear`, rewind) until the saved config
    * values are applied to it. Meanwhile config updates show but are not persisted: the agent may
@@ -258,7 +237,6 @@ export class Session {
   private persistFailed = false;
   private availableCommands: AvailableCommand[] = [];
   private readonly skills: readonly Skill[];
-  private usage?: UsageInfo;
   private usageDirty = false;
   /** The account's limits; never logged, as they are account-wide and soon stale. */
   private quota?: QuotaInfo;
@@ -279,8 +257,6 @@ export class Session {
   private turnActive = false;
   /** The agent works on its own without a prompt; see `AgentAdapterCallbacks.onBackgroundTurn`. */
   private backgroundActive = false;
-  /** Steered `user_message` ids still buffered by the agent, in send order. */
-  private pendingSteers: string[] = [];
   /** Steer ids whose `adapter.steer()` has not resolved yet, in send order. */
   private inflightSteers: string[] = [];
   /** Delivery updates that arrived before `adapter.steer()` resolved. */
@@ -296,8 +272,6 @@ export class Session {
   /** Answer permission requests before the user sees them. */
   private readonly permissionPolicies: readonly PermissionPolicy[];
   private readonly agentPreferences?: AgentPreferences;
-  private toolCalls = new Map<string, ToolCallState>();
-  private promptHistory: string[] = [];
   /** Conversations `/clear` archived, for the bar above the timeline. */
   private earlierConversations?: EarlierConversations;
   private dirtyToolCalls = new Set<string>();
@@ -350,8 +324,12 @@ export class Session {
     this.permissionPolicies = [mcpAllowPolicy(this.config.permissions.allow)];
     this.agentPreferences = init.agentPreferences;
     const explicitTitle = init.title?.trim();
-    this.title = explicitTitle || path.basename(init.cwd) || init.cwd;
-    this.titleByUser = Boolean(explicitTitle);
+    this.facts = {
+      title: explicitTitle || path.basename(init.cwd) || init.cwd,
+      titleByUser: Boolean(explicitTitle),
+      configValues: {},
+      promptHistory: [],
+    };
     this.createdAt = init.continueFrom?.createdAt ?? init.createdAt ?? Date.now();
     this.updatedAt = this.createdAt;
     this.emit = init.emit;
@@ -371,28 +349,18 @@ export class Session {
     );
     // A continued session keeps its name unless `--title` gives it a new one.
     if (this.guests && (!prev || explicitTitle)) {
-      this.title = this.guests.uniqueTitle(this.id, this.title);
+      this.facts.title = this.guests.uniqueTitle(this.id, this.facts.title);
     }
     if (prev) {
-      this.items = prev.items;
-      this.promptHistory = prev.promptHistory;
+      const { title } = this.facts;
+      this.facts = { ...prev.facts };
+      this.conversation = prev.conversation;
       this.earlierConversations = prev.earlierConversations;
-      this.usage = prev.usage;
-      this.acpSessionId = prev.acpSessionId;
-      this.configValues = prev.configValues;
-      this.rewindPoints = prev.rewindPoints;
-      this.forkedAt = prev.forkedAt;
-      this.copiedFrom = prev.copiedFrom;
-      this.forkSource = prev.forkSource;
       this.teamContext = prev.teamContext;
-      this.conversationTitle = prev.conversationTitle;
       this.sessionHeaderWritten = true;
       if (explicitTitle) {
         // The header holds the first name; a new `--title` on continue is logged like a rename.
-        this.logRecord({ type: "session_info", title: this.title, byUser: true, ts: Date.now() });
-      } else {
-        this.title = prev.title;
-        this.titleByUser = prev.titleByUser;
+        this.nameByUser(title);
       }
     }
   }
@@ -418,24 +386,15 @@ export class Session {
       emit,
       guests,
     });
-    s.title = data.title;
-    s.titleByUser = archived.titleByUser;
-    s.conversationTitle = archived.conversationTitle;
+    s.facts = archived.facts;
+    s.conversation = archived.conversation;
     s.agentName = data.agentName;
     s.features = data.features;
     s.status = data.status;
     s.updatedAt = data.updatedAt;
-    s.items = data.items;
     s.configOptions = data.configOptions;
     s.availableCommands = data.availableCommands;
-    s.usage = data.usage;
-    s.promptHistory = data.promptHistory;
     s.earlierConversations = data.earlierConversations;
-    s.acpSessionId = archived.acpSessionId;
-    s.configValues = archived.configValues;
-    s.rewindPoints = archived.rewindPoints;
-    s.copiedFrom = archived.copiedFrom;
-    s.forkSource = archived.forkSource;
     s.sessionHeaderWritten = true;
     s.artifacts.restore(data.artifacts ?? []);
     return s;
@@ -446,8 +405,8 @@ export class Session {
     const hosts = this.guests?.listHosts(this.id);
     return {
       id: this.id,
-      title: this.title,
-      name: sessionName(this.title),
+      title: this.facts.title,
+      name: sessionName(this.facts.title),
       cwd: this.cwd,
       command: this.command,
       args: this.args,
@@ -455,8 +414,8 @@ export class Session {
       displayCwd: tildePath(this.cwd, this.homeDir),
       agentName: this.agentName,
       features: this.features,
-      ...(this.copiedFrom ? { copiedFrom: this.copiedFrom } : {}),
-      ...(this.forkSource ? { awaitingAgent: true as const } : {}),
+      ...(this.facts.copiedFrom ? { copiedFrom: this.facts.copiedFrom } : {}),
+      ...(this.facts.forkSource ? { awaitingAgent: true as const } : {}),
       status: this.status,
       createdAt: this.createdAt,
       updatedAt: this.updatedAt,
@@ -470,7 +429,7 @@ export class Session {
   guestRef(): GuestSessionRef {
     return {
       id: this.id,
-      title: this.title,
+      title: this.facts.title,
       agentName: this.agentName,
       status: this.status,
       artifacts: this.artifacts.entries,
@@ -482,7 +441,7 @@ export class Session {
     let prompts = 0;
     let toolCalls = 0;
     let lastPrompt: string | undefined;
-    for (const item of this.items) {
+    for (const item of this.conversation.items) {
       if (item.kind === "user_message") {
         prompts++;
         lastPrompt = item.text || item.attachments?.map((a) => a.name).join(", ");
@@ -499,7 +458,7 @@ export class Session {
       toolCalls,
       ...(lastPrompt ? { lastPrompt: lastPrompt.slice(0, LAST_PROMPT_CHARS) } : {}),
       ...(model ? { model } : {}),
-      ...(this.usage ? { usage: this.usage } : {}),
+      ...(this.conversation.usage ? { usage: this.conversation.usage } : {}),
     };
   }
 
@@ -540,18 +499,18 @@ export class Session {
   data(): SessionData {
     return {
       ...this.info(),
-      items: this.items.map((item) => this.uiItem(item)),
+      items: this.uiItems(),
       artifacts: this.artifacts.list(),
       configOptions: this.configOptions,
       configDefaults: this.configDefaults(),
       availableCommands: this.listCommands(),
-      usage: this.usage,
+      usage: this.conversation.usage,
       ...(this.quota ? { quota: this.quota } : {}),
       queuedPrompts: this.queuedPrompts,
       permissionRequests: this.listPermissionRequests(),
       elicitationRequests: this.listElicitationRequests(),
       plans: this.listPlans(),
-      promptHistory: this.promptHistory,
+      promptHistory: this.facts.promptHistory,
       ...(this.earlierConversations ? { earlierConversations: this.earlierConversations } : {}),
     };
   }
@@ -613,7 +572,7 @@ export class Session {
 
   listPermissionRequests(): PermissionRequest[] {
     return this.permissionRequests.requests().map((p) => {
-      const timeline = p.toolCallId ? this.toolCalls.get(p.toolCallId) : undefined;
+      const timeline = p.toolCallId ? this.conversation.toolCall(p.toolCallId) : undefined;
       const content = p.content ?? timeline?.content;
       const locations = p.locations ?? timeline?.locations;
       if (!content && !locations) return p.request;
@@ -643,7 +602,7 @@ export class Session {
 
   /** Compile the Markdown of replies and notice details that have no blocks yet, as in archived sessions. */
   async ensureCompiledBlocks(): Promise<void> {
-    for (const item of this.items) await compileItemMarkdown(item);
+    for (const item of this.conversation.items) await compileItemMarkdown(item);
   }
 
   canResume(): boolean {
@@ -727,7 +686,7 @@ export class Session {
             : undefined,
           mcpServers: this.config.tools === "mcp" ? this.mcpServers : undefined,
           restoreSessionId: this.restoreTarget(),
-          forkFrom: this.acpSessionId ? undefined : this.forkSource?.point,
+          forkFrom: this.conversation.acpSessionId ? undefined : this.facts.forkSource?.point,
         },
         {
           onEvent: (ev) => this.handleAgentEvent(ev),
@@ -772,13 +731,13 @@ export class Session {
    * nothing to lose. A host that only ever addressed its guests is such a session.
    */
   restoreTarget(): string | undefined {
-    const agentWrote = this.items.some(
+    const agentWrote = this.conversation.items.some(
       (i) =>
         i.kind === "agent_thought" ||
         i.kind === "tool_call" ||
         (i.kind === "agent_message" && (!i.from || i.from.sessionId === this.id)),
     );
-    return agentWrote ? this.acpSessionId : undefined;
+    return agentWrote ? this.conversation.acpSessionId : undefined;
   }
 
   /**
@@ -797,9 +756,9 @@ export class Session {
     });
     this.features = adapter.features;
     this.configOptions = adapter.initialConfigOptions;
-    if (Object.keys(this.configValues).length === 0 && this.agentPreferences) {
+    if (Object.keys(this.facts.configValues).length === 0 && this.agentPreferences) {
       // A new session starts with what the user last chose for this agent.
-      this.configValues = this.agentPreferences.get(adapter.agentId);
+      this.facts.configValues = this.agentPreferences.get(adapter.agentId);
     }
     this.recordAcpSession();
     this.emitPatch({
@@ -809,7 +768,7 @@ export class Session {
     });
     this.turnActive = true;
     // A fork point copied on continue belongs to the earlier ACP session.
-    if (adapter.restore?.kind !== "restored") this.forkedAt = undefined;
+    if (adapter.restore?.kind !== "restored") this.conversation.forkedAt = undefined;
     if (adapter.restore?.kind === "restored") {
       this.pushNotice("info", "Continued the agent's earlier conversation.");
     } else if (adapter.restore?.kind === "forked") {
@@ -830,7 +789,7 @@ export class Session {
    * still exist. Ends `openingSession`.
    */
   private async applySavedConfig(adapter: AgentAdapter): Promise<void> {
-    const saved = Object.entries(this.configValues);
+    const saved = Object.entries(this.facts.configValues);
     const isModel = (id: string) =>
       this.configOptions.find((o) => o.id === id)?.category === "model";
     saved.sort(([a], [b]) => Number(isModel(b)) - Number(isModel(a)));
@@ -850,18 +809,17 @@ export class Session {
   /** Persist the ACP session id when it changes. */
   private recordAcpSession(): void {
     const id = this.adapter?.acpSessionId;
-    if (!id || id === this.acpSessionId) return;
-    this.acpSessionId = id;
-    this.forkSource = undefined;
-    this.logRecord({ type: "acp_session", acpSessionId: id, ts: Date.now() });
+    if (!id || id === this.conversation.acpSessionId) return;
+    this.facts.forkSource = undefined;
+    this.record({ type: "acp_session", acpSessionId: id, ts: Date.now() });
   }
 
   /** Persist the current config option values when they change. */
   private recordConfigValues(): void {
     if (this.openingSession) return;
     const values = Object.fromEntries(this.configOptions.map((o) => [o.id, o.currentValue]));
-    if (JSON.stringify(values) === JSON.stringify(this.configValues)) return;
-    this.configValues = values;
+    if (JSON.stringify(values) === JSON.stringify(this.facts.configValues)) return;
+    this.facts.configValues = values;
     this.logRecord({ type: "config", values, ts: Date.now() });
   }
 
@@ -1028,7 +986,7 @@ export class Session {
             sessionId: from.sessionId,
             name: from.name,
             ...(from.agentName ? { agentName: from.agentName } : {}),
-            to: `@${sessionName(this.title)}`,
+            to: `@${sessionName(this.facts.title)}`,
           },
         });
       }
@@ -1039,7 +997,7 @@ export class Session {
           formatPost({
             from: from.name,
             sessionId: from.sessionId,
-            to: `@${sessionName(this.title)}`,
+            to: `@${sessionName(this.facts.title)}`,
             body: message,
           }),
           from.name,
@@ -1093,9 +1051,9 @@ export class Session {
     this.activeThoughtId = undefined;
     if (recordPrompt) {
       recordPrompt();
-      if (this.forkedAt) this.recordRewindPoint(this.forkedAt);
+      if (this.conversation.forkedAt) this.recordRewindPoint(this.conversation.forkedAt);
     }
-    this.forkedAt = undefined;
+    this.conversation.forkedAt = undefined;
     this.setStatus("running");
   }
 
@@ -1174,8 +1132,7 @@ export class Session {
 
   /** Show a team chat message, such as one this agent sent to another session, and log it. */
   appendGuestMessage(item: Extract<TimelineItem, { kind: "agent_message" }>): void {
-    this.pushItem(item);
-    this.logRecord(timelineLogRecord(item));
+    this.recordItem(item);
     void this.scheduleMarkdownCompile(item.id);
   }
 
@@ -1192,7 +1149,7 @@ export class Session {
     const members = this.guests?.memberNamesOf(this.id) ?? [];
     const intro =
       !this.groupChatIntroSent && members[0] && (withIntro || context)
-        ? groupChatIntro(sessionName(this.title))
+        ? groupChatIntro(sessionName(this.facts.title))
         : undefined;
     // The intro names the current members; before it, earlier joins and leaves mean nothing.
     const changes = intro
@@ -1293,10 +1250,7 @@ export class Session {
     }
     prefixed.commit();
     let steered: SteerStatus = outcome;
-    if (steered === "pending") {
-      if (early) steered = early;
-      else this.pendingSteers.push(itemId);
-    }
+    if (steered === "pending" && early) steered = early;
     // For already-delivered steers, close the open assistant block so the reply starts below it;
     // pending steers flush when they are actually delivered.
     if (steered !== "pending") await this.flushActiveBlocks();
@@ -1347,31 +1301,22 @@ export class Session {
       ...(command ? { command: true as const } : {}),
       ...(fromSession ? { fromSession } : {}),
     };
-    this.pushItem(item);
-    // Pending steers are logged once they settle (`delivered` or `dropped`), at their final order.
-    if (steered !== "pending") {
-      this.logRecord(timelineLogRecord(item));
-    }
+    this.recordItem(item);
   }
 
   private setSteerStatus(itemId: string, status: "delivered" | "dropped"): void {
-    const item = this.items.find((i) => i.id === itemId);
+    const item = this.conversation.item(itemId);
     if (item?.kind !== "user_message" || item.steered === status) return;
     // Flush any open pre-steer block so it is logged before the settled steer record.
     void this.flushActiveBlocks();
-    const updated: TimelineItem = { ...item, steered: status };
-    this.upsertItem(updated);
-    this.logRecord(timelineLogRecord(updated));
+    this.recordItem({ ...item, steered: status });
   }
 
   /** Attach the agent's note on how it handled the steered message `itemId`. */
   private setSteerNote(itemId: string, note: string): void {
-    const item = this.items.find((i) => i.id === itemId);
+    const item = this.conversation.item(itemId);
     if (item?.kind !== "user_message" || !item.steered) return;
-    const updated: TimelineItem = { ...item, steerNote: note };
-    this.upsertItem(updated);
-    // A pending steer is logged, note included, once it settles.
-    if (updated.steered !== "pending") this.logRecord(timelineLogRecord(updated));
+    this.recordItem({ ...item, steerNote: note });
   }
 
   /** Whether `text` starts with one of the session's slash commands, so the timeline highlights it. */
@@ -1388,9 +1333,7 @@ export class Session {
   }
 
   private dropPendingSteers(): void {
-    for (const id of this.pendingSteers.splice(0)) {
-      this.setSteerStatus(id, "dropped");
-    }
+    for (const id of this.conversation.pendingSteers()) this.setSteerStatus(id, "dropped");
     this.earlySteerStatus.clear();
     this.lastSteerQueueLen = 0;
     this.cancelling = false;
@@ -1436,13 +1379,7 @@ export class Session {
         // Finish the old conversation's records and archive them before anything else is
         // logged, so items logged while the config is set land in the new log and stay.
         await this.flushActiveBlocks();
-        this.archiveCurrentConversation();
-        this.conversationTitle = undefined;
-        this.items = [];
-        this.rewindPoints.clear();
-        this.forkedAt = undefined;
-        this.toolCalls.clear();
-        this.resetConversationState();
+        this.startConversation(new Conversation());
         this.emit({ type: "timeline.replaced", sessionId: this.id, items: [] });
       },
     );
@@ -1472,8 +1409,8 @@ export class Session {
   async readEarlierConversation(conversationId: string): Promise<TimelineItem[] | undefined> {
     const archived = replayConversation(this.id, conversationId);
     if (!archived) return undefined;
-    for (const item of archived.data.items) await compileItemMarkdown(item);
-    return archived.data.items;
+    for (const item of archived.items) await compileItemMarkdown(item);
+    return archived.items;
   }
 
   /**
@@ -1484,9 +1421,15 @@ export class Session {
   deleteEarlierConversations(conversationIds?: readonly string[]): void {
     // A Resume in progress may be about to make one of them current.
     if (this.openingSession) return;
-    const content = this.items.filter((item) => item.kind !== "notice");
+    const content = this.conversation.items.filter((item) => item.kind !== "notice");
     const since = content.length > 0 ? Math.min(...content.map((i) => i.timestamp)) : Infinity;
-    const current = usedFiles(this.id, this.items, this.artifacts.list(), since, Infinity);
+    const current = usedFiles(
+      this.id,
+      this.conversation.items,
+      this.artifacts.list(),
+      since,
+      Infinity,
+    );
     this.persist(() => {
       this.artifacts.forget(deleteConversations(this.id, conversationIds, current));
       this.earlierConversations = earlierConversations(this.id);
@@ -1515,7 +1458,7 @@ export class Session {
     }
     const resumed = replayConversation(this.id, conversationId);
     if (!resumed) return false;
-    const title = summary.title ?? resumed.conversationTitle;
+    resumed.title = summary.title ?? resumed.title;
     const opened = await this.replaceAcpSession(
       adapter,
       () => adapter.reopen(acpSessionId),
@@ -1523,28 +1466,21 @@ export class Session {
       async () => {
         await this.flushActiveBlocks();
         // Once the new log holds it, drop the archive; its attachments and artifacts stay.
-        if (this.archiveCurrentConversation(conversationRecords(resumed, title))) {
+        if (this.startConversation(resumed)) {
           this.persist(() => {
             forgetConversation(this.id, conversationId);
             this.earlierConversations = earlierConversations(this.id);
           });
         }
-        this.conversationTitle = title;
-        this.items = resumed.data.items;
-        this.rewindPoints = resumed.rewindPoints;
-        this.forkedAt = undefined;
-        this.toolCalls.clear();
-        this.resetConversationState();
-        this.usage = resumed.data.usage;
         await this.ensureCompiledBlocks();
-        this.emit({ type: "timeline.replaced", sessionId: this.id, items: this.items });
+        this.emit({ type: "timeline.replaced", sessionId: this.id, items: this.uiItems() });
       },
     );
     if (!opened) return false;
     this.emitPatch({
       configOptions: this.configOptions,
       earlierConversations: this.earlierCount(),
-      ...(this.usage ? { usage: this.usage } : {}),
+      ...(this.conversation.usage ? { usage: this.conversation.usage } : {}),
     });
     this.pushNotice("info", "Resumed an earlier conversation.");
     await this.handleTurnState("idle");
@@ -1569,12 +1505,10 @@ export class Session {
   /** `rewind`, then run `then` as the next turn, before any prompt that arrived meanwhile. */
   private async rewindThen(itemId: string, then?: () => Promise<void>): Promise<boolean> {
     const adapter = this.adapter;
-    const point = this.rewindPoints.get(itemId);
-    const index = this.items.findIndex((i) => i.id === itemId);
+    const point = this.conversation.rewindPoints.get(itemId);
     if (
       !adapter ||
       !point ||
-      index < 0 ||
       this.turnActive ||
       this.backgroundActive ||
       this.hasPendingInteraction()
@@ -1587,14 +1521,9 @@ export class Session {
       "Failed to rewind the conversation",
     );
     if (!opened) return false;
-    for (const item of this.items.slice(index)) {
-      this.rewindPoints.delete(item.id);
-      if (item.kind === "tool_call") this.toolCalls.delete(item.toolCall.toolCallId);
-    }
-    this.items = this.items.slice(0, index);
-    this.forkedAt = point;
+    this.record({ type: "rewind", itemId, ts: Date.now() });
+    this.conversation.forkedAt = point;
     this.resetConversationState();
-    this.logRecord({ type: "rewind", itemId, ts: Date.now() });
     this.emit({ type: "session.rewound", sessionId: this.id, itemId });
     this.emitPatch({ configOptions: this.configOptions });
     if (then) this.pendingIncomingPrompts.unshift(then);
@@ -1647,67 +1576,62 @@ export class Session {
   }
 
   /**
-   * Move the log of the conversation in `items` to `conversations/` and start a new log with the
-   * session's own state and the adapter's new ACP session. Runs while `acpSessionId` still names
-   * the old conversation's ACP session, and records the new one. A log with nothing but notices
-   * is deleted instead of kept. `conversation` starts the new log with a resumed conversation.
-   * Returns whether the new log was written.
+   * Make `next` the current conversation: move the log to `conversations/` and start a new one
+   * with the session's own state, `next`, and the adapter's new ACP session. A log with nothing
+   * but notices is deleted instead of kept. Returns whether the new log was written.
    */
-  private archiveCurrentConversation(conversation: readonly SessionLogRecord[] = []): boolean {
-    const summary = summarizeConversation({
-      sessionId: this.id,
-      items: this.items,
-      usage: this.usage,
-      title: this.conversationTitle,
-      acpSessionId: this.acpSessionId,
-      canRestore: Boolean(this.features?.canRestore),
-      artifacts: this.artifacts.list(),
-    });
-    if (!this.sessionHeaderWritten) return false;
+  private startConversation(next: Conversation): boolean {
+    const summary = summarizeConversation(
+      this.id,
+      this.conversation,
+      this.artifacts.list(),
+      Boolean(this.features?.canRestore),
+    );
     const acpSessionId = this.adapter?.acpSessionId;
-    const records = sessionStateRecords({
+    const { copiedFrom } = this.facts;
+    const records = newLogRecords({
       header: {
         ...this.headerRecord(this.id, this.createdAt),
-        ...(this.copiedFrom ? { copiedFrom: this.copiedFrom } : {}),
+        ...(copiedFrom ? { copiedFrom } : {}),
       },
       agentName: this.agentName,
       features: this.features,
-      title: this.title,
-      titleByUser: this.titleByUser,
-      configValues: this.configValues,
+      facts: this.facts,
       guests: this.guests?.guestIdsOf(this.id) ?? [],
-      promptHistory: this.promptHistory,
+      conversation: next,
       acpSessionId,
-      conversation,
     });
-    return this.persist(() => {
-      archiveConversation(this.id, summary, records);
-      this.earlierConversations = earlierConversations(this.id);
-      // The new log names it already, so `recordAcpSession` does not log it again.
-      this.acpSessionId = acpSessionId;
-    });
+    const written =
+      this.sessionHeaderWritten &&
+      this.persist(() => {
+        archiveConversation(this.id, summary, records);
+        this.earlierConversations = earlierConversations(this.id);
+      });
+    // When the new log does not name it, `recordAcpSession` logs it.
+    next.acpSessionId = written ? acpSessionId : undefined;
+    this.conversation = next;
+    this.resetConversationState();
+    return written;
   }
 
   /** Take the agent's `title` for the conversation, and as the session's name unless named. */
   private applyAgentTitle(title: string): void {
-    if (title !== this.conversationTitle) {
-      this.conversationTitle = title;
-      this.logRecord({ type: "conversation_title", title, ts: Date.now() });
+    if (title !== this.conversation.title) {
+      this.record({ type: "conversation_title", title, ts: Date.now() });
     }
-    if (!this.titleByUser && !this.guests?.inTeam(this.id)) {
-      this.title = this.guests?.uniqueTitle(this.id, title) ?? title;
-      this.logRecord({ type: "session_info", title: this.title, ts: Date.now() });
+    if (!this.facts.titleByUser && !this.guests?.inTeam(this.id)) {
+      this.facts.title = this.guests?.uniqueTitle(this.id, title) ?? title;
+      this.logRecord({ type: "session_info", title: this.facts.title, ts: Date.now() });
       this.emitInfo();
     }
   }
 
-  /** Forget the team chat, plans, and usage of a conversation the agent no longer has. */
+  /** Forget the team chat and plans of a conversation the agent no longer has. */
   private resetConversationState(): void {
     this.groupChatIntroSent = false;
     this.teamContext.clear();
     this.memberChanges = [];
     this.plans.clear();
-    this.usage = undefined;
     this.usageDirty = false;
   }
 
@@ -1721,7 +1645,7 @@ export class Session {
     attachments?: PromptAttachment[],
     references?: PromptReference[],
   ): Promise<void> {
-    const item = this.items.find((i) => i.id === itemId);
+    const item = this.conversation.item(itemId);
     if (item?.kind !== "user_message" || item.toGuests?.length || item.fromSession) return;
     await this.rewindThen(itemId, () => this.sendPrompt(text, attachments, references));
   }
@@ -1733,18 +1657,19 @@ export class Session {
    * a point.
    */
   forkPointAfter(afterItemId: string | undefined): ForkPoint | undefined {
-    if (!this.acpSessionId) return undefined;
-    const index = afterItemId ? this.items.findIndex((i) => i.id === afterItemId) : -1;
+    const { items, rewindPoints, acpSessionId } = this.conversation;
+    if (!acpSessionId) return undefined;
+    const index = afterItemId ? items.findIndex((i) => i.id === afterItemId) : -1;
     if (afterItemId && index < 0) return undefined;
-    const next = this.items.slice(index + 1).find((i) => i.kind === "user_message");
-    return next ? this.rewindPoints.get(next.id) : { acpSessionId: this.acpSessionId };
+    const next = items.slice(index + 1).find((i) => i.kind === "user_message");
+    return next ? rewindPoints.get(next.id) : { acpSessionId };
   }
 
   /** Before a copy's first agent starts: fork at the source's state at copy time, if it is known. */
   refineForkSource(source: Session): void {
-    if (!this.forkSource || source.id !== this.forkSource.sourceSessionId) return;
-    const point = source.forkPointAfter(this.forkSource.afterItemId);
-    if (point) this.forkSource = { ...this.forkSource, point };
+    if (!this.facts.forkSource || source.id !== this.facts.forkSource.sourceSessionId) return;
+    const point = source.forkPointAfter(this.facts.forkSource.afterItemId);
+    if (point) this.facts.forkSource = { ...this.facts.forkSource, point };
   }
 
   /**
@@ -1755,22 +1680,21 @@ export class Session {
     copyId: string,
     title: string,
   ): { records: SessionLogRecord[]; artifacts: ArtifactEntry[] } {
+    const { items, rewindPoints, acpSessionId } = this.conversation;
     const end = this.turnActive
       ? Math.max(
           0,
-          this.items.findLastIndex((i) => i.kind === "user_message"),
+          items.findLastIndex((i) => i.kind === "user_message"),
         )
-      : this.items.length;
-    const kept = this.items.slice(0, end);
+      : items.length;
+    const kept = items.slice(0, end);
     const lastId = kept.at(-1)?.id;
-    const point =
-      this.forkPointAfter(lastId) ??
-      (this.acpSessionId ? { acpSessionId: this.acpSessionId } : undefined);
+    const point = this.forkPointAfter(lastId) ?? (acpSessionId ? { acpSessionId } : undefined);
     const ts = Date.now();
     const records: SessionLogRecord[] = [
       {
         ...this.headerRecord(copyId, ts),
-        copiedFrom: { sessionId: this.id, title: this.title },
+        copiedFrom: { sessionId: this.id, title: this.facts.title },
       },
       { type: "session_info", title, byUser: true, ts },
       ...(this.agentName
@@ -1792,10 +1716,10 @@ export class Session {
             : item,
         ),
       );
-      const rewind = item.kind === "user_message" && this.rewindPoints.get(item.id);
+      const rewind = item.kind === "user_message" && rewindPoints.get(item.id);
       if (rewind) records.push({ type: "rewind_point", itemId: item.id, point: rewind, ts });
     }
-    records.push({ type: "config", values: this.configValues, ts });
+    records.push({ type: "config", values: this.facts.configValues, ts });
     if (point) {
       records.push({
         type: "fork_source",
@@ -1812,11 +1736,11 @@ export class Session {
    */
   rename(title: string): void {
     const name = title.trim();
-    if (!name || (name === this.title && this.titleByUser)) return;
+    if (!name || (name === this.facts.title && this.facts.titleByUser)) return;
     if (this.guests?.inTeam(this.id)) {
       this.pushNotice(
         "error",
-        `This session is @${sessionName(this.title)} in a team chat, so its name stays fixed. Remove it from the team to rename it.`,
+        `This session is @${sessionName(this.facts.title)} in a team chat, so its name stays fixed. Remove it from the team to rename it.`,
       );
       this.emitInfo();
       return;
@@ -1830,10 +1754,14 @@ export class Session {
       this.emitInfo();
       return;
     }
-    this.title = name;
-    this.titleByUser = true;
-    this.logRecord({ type: "session_info", title: name, byUser: true, ts: Date.now() });
+    this.nameByUser(name);
     this.emitInfo();
+  }
+
+  private nameByUser(title: string): void {
+    this.facts.title = title;
+    this.facts.titleByUser = true;
+    this.logRecord({ type: "session_info", title, byUser: true, ts: Date.now() });
   }
 
   dequeuePrompt(promptId?: string): void {
@@ -2049,8 +1977,7 @@ export class Session {
       ...(stopReason ? { stopReason } : {}),
       timestamp: Date.now(),
     };
-    this.pushItem(item);
-    this.logRecord(timelineLogRecord(item));
+    this.recordItem(item);
   }
 
   /** Start the next waiting prompt, or settle the session as idle when none waits. */
@@ -2168,9 +2095,7 @@ export class Session {
       }
       case "steer_status": {
         for (const id of event.ids) {
-          const idx = this.pendingSteers.indexOf(id);
-          if (idx !== -1) {
-            this.pendingSteers.splice(idx, 1);
+          if (this.conversation.pendingSteers().includes(id)) {
             this.setSteerStatus(id, event.status);
           } else if (this.turnActive) {
             this.earlySteerStatus.set(id, event.status);
@@ -2197,7 +2122,7 @@ export class Session {
         this.lastSteerQueueLen = event.remaining;
         if (shrank <= 0) return;
         const status = this.cancelling ? "dropped" : "delivered";
-        const settled = this.pendingSteers.splice(0, shrank);
+        const settled = this.conversation.pendingSteers().slice(0, shrank);
         for (const id of settled) this.setSteerStatus(id, status);
         const early = this.inflightSteers
           .filter((id) => !this.earlySteerStatus.has(id))
@@ -2226,7 +2151,7 @@ export class Session {
       }
       case "tool_call_update": {
         const u = event.update;
-        const prev = this.toolCalls.get(u.toolCallId);
+        const prev = this.conversation.toolCall(u.toolCallId);
         const now = Date.now();
         const nextStatus = u.status ?? prev?.status ?? "in_progress";
         // A command follows the raw input it is read from; a search keeps its last value when an
@@ -2295,19 +2220,19 @@ export class Session {
         return;
       }
       case "usage": {
-        const prevCost = this.usage?.cost;
+        const prevCost = this.conversation.usage?.cost;
         const nextCost = event.usage.cost;
         const cost =
           event.addCost && nextCost && prevCost && prevCost.unit === nextCost.unit
             ? { amount: prevCost.amount + nextCost.amount, unit: nextCost.unit }
             : (nextCost ?? prevCost);
-        this.usage = {
-          ...this.usage,
+        this.conversation.usage = {
+          ...this.conversation.usage,
           ...event.usage,
           ...(cost ? { cost } : {}),
         };
         this.usageDirty = true;
-        this.emitPatch({ usage: this.usage });
+        this.emitPatch({ usage: this.conversation.usage });
         return;
       }
     }
@@ -2318,12 +2243,11 @@ export class Session {
    * appears, to hold its place, and once it settles.
    */
   private storeToolCall(tc: ToolCallState, now: number): void {
-    this.toolCalls.set(tc.toolCallId, tc);
     this.dirtyToolCalls.add(tc.toolCallId);
-    const id = `tool:${tc.toolCallId}`;
-    const existing = this.items.find((i) => i.id === id);
-    this.upsertItem({ kind: "tool_call", id, toolCall: tc, timestamp: existing?.timestamp ?? now });
-    // A new item was already counted by `pushItem`.
+    const id = toolItemId(tc.toolCallId);
+    const existing = this.conversation.item(id);
+    this.putItem({ kind: "tool_call", id, toolCall: tc, timestamp: existing?.timestamp ?? now });
+    // A new item was already counted by `putItem`.
     if (existing) this.touch(now);
     if (!existing || isTerminalToolStatus(tc.status)) this.flushToolCall(tc.toolCallId);
     this.refreshPermissionFor(tc.toolCallId);
@@ -2357,12 +2281,11 @@ export class Session {
     if (!this.activeAssistantId) return undefined;
     const id = this.activeAssistantId;
     this.activeAssistantId = undefined;
-    const item = this.items.find((i) => i.id === id);
+    const item = this.conversation.item(id);
     if (item && item.kind === "agent_message") {
       const completed = { ...item, completedAt: Date.now() };
-      this.upsertItem(completed);
+      this.recordItem(completed);
       this.touch(completed.completedAt);
-      this.logRecord(timelineLogRecord(completed));
     }
     if (this.streamCompile?.itemId === id) clearTimeout(this.streamCompile.timer);
     this.streamCompile = undefined;
@@ -2373,7 +2296,7 @@ export class Session {
     if (!this.activeThoughtId) return;
     const id = this.activeThoughtId;
     this.activeThoughtId = undefined;
-    const item = this.items.find((i) => i.id === id);
+    const item = this.conversation.item(id);
     if (item && item.kind === "agent_thought") {
       this.logRecord(timelineLogRecord(item));
     }
@@ -2385,7 +2308,7 @@ export class Session {
    */
   private logOpenBlocks(): void {
     for (const id of [this.activeThoughtId, this.activeAssistantId]) {
-      const item = id && this.items.find((i) => i.id === id);
+      const item = id && this.conversation.item(id);
       if (item) this.logRecord(timelineLogRecord(item));
     }
   }
@@ -2393,23 +2316,16 @@ export class Session {
   /** Mark the tool calls still running as cancelled now, for when the agent is gone and cannot settle them. */
   private cancelOpenToolCalls(): void {
     const now = Date.now();
-    for (const tc of [...this.toolCalls.values()]) {
-      if (isTerminalToolStatus(tc.status)) continue;
-      this.storeToolCall({ ...tc, status: "cancelled", completedAt: now }, now);
+    for (const item of [...this.conversation.items]) {
+      if (item.kind !== "tool_call" || isTerminalToolStatus(item.toolCall.status)) continue;
+      this.storeToolCall({ ...item.toolCall, status: "cancelled", completedAt: now }, now);
     }
   }
 
   private flushToolCall(toolCallId: string): void {
     if (!this.dirtyToolCalls.delete(toolCallId)) return;
-    const toolCall = this.toolCalls.get(toolCallId);
-    if (!toolCall) return;
-    const item = this.items.find((i) => i.id === `tool:${toolCallId}`);
-    this.logRecord({
-      type: "tool_call",
-      id: `tool:${toolCallId}`,
-      toolCall,
-      ts: item?.timestamp ?? Date.now(),
-    });
+    const item = this.conversation.item(toolItemId(toolCallId));
+    if (item) this.logRecord(timelineLogRecord(item));
   }
 
   private async flushActiveBlocks(): Promise<void> {
@@ -2419,9 +2335,9 @@ export class Session {
     }
     const compilePromise = this.finalizeActiveAssistant();
     if (compilePromise) await compilePromise;
-    if (this.usageDirty && this.usage) {
+    if (this.usageDirty && this.conversation.usage) {
       this.usageDirty = false;
-      this.logRecord({ type: "usage", usage: this.usage, ts: Date.now() });
+      this.logRecord({ type: "usage", usage: this.conversation.usage, ts: Date.now() });
     }
   }
 
@@ -2448,7 +2364,7 @@ export class Session {
   private scheduleMarkdownCompile(itemId: string): Promise<void> {
     this.compileQueue = this.compileQueue
       .then(async () => {
-        const md = markdownOf(this.items.find((i) => i.id === itemId));
+        const md = markdownOf(this.conversation.item(itemId));
         if (!md) return;
         const prev = md.item.blocks ?? [];
         const blocks = await compileMarkdownBlocks(md.text, prev);
@@ -2474,7 +2390,7 @@ export class Session {
   private appendStreamText(kind: "agent_message" | "agent_thought", delta: string): string {
     const activeId = kind === "agent_message" ? this.activeAssistantId : this.activeThoughtId;
     if (activeId) {
-      const existing = this.items.find((i) => i.id === activeId);
+      const existing = this.conversation.item(activeId);
       if (existing && (existing.kind === "agent_message" || existing.kind === "agent_thought")) {
         existing.text += delta;
         this.touch();
@@ -2486,20 +2402,20 @@ export class Session {
     const id = randomUUID();
     if (kind === "agent_message") {
       this.activeAssistantId = id;
-      this.pushItem({
+      this.putItem({
         kind: "agent_message",
         id,
         text: delta,
         timestamp: Date.now(),
         from: {
           sessionId: this.id,
-          name: `@${sessionName(this.title)}`,
+          name: `@${sessionName(this.facts.title)}`,
           ...(this.agentName ? { agentName: this.agentName } : {}),
         },
       });
     } else {
       this.activeThoughtId = id;
-      this.pushItem({ kind: "agent_thought", id, text: delta, timestamp: Date.now() });
+      this.putItem({ kind: "agent_thought", id, text: delta, timestamp: Date.now() });
     }
     return id;
   }
@@ -2509,71 +2425,65 @@ export class Session {
    * rewind points cut at are gone: make every prompt unrewindable, and log it for replay.
    */
   private dropRewindPoints(): void {
-    this.logRecord({ type: "compact", ts: Date.now() });
-    for (const id of this.rewindPoints.keys()) {
-      const item = this.items.find((i) => i.id === id);
-      if (item?.kind === "user_message") {
-        const { rewindable: _, ...rest } = item;
-        this.upsertItem(rest);
-      }
-    }
-    this.rewindPoints.clear();
-    this.forkedAt = undefined;
+    const ids = [...this.conversation.rewindPoints.keys()];
+    this.record({ type: "compact", ts: Date.now() });
+    for (const id of ids) this.emitItem(id);
     this.groupChatIntroSent = false;
   }
 
   /** Attach a rewind point to the prompt just sent, unless the agent has answered it already. */
   private recordRewindPoint(point: RewindPoint): void {
     // A cursor is announced as its prompt is taken in, before the agent answers it.
-    const prompt = this.items.at(-1);
-    if (prompt?.kind !== "user_message" || this.rewindPoints.has(prompt.id)) return;
-    this.rewindPoints.set(prompt.id, point);
-    this.upsertItem({ ...prompt, rewindable: true });
-    this.logRecord({ type: "rewind_point", itemId: prompt.id, point, ts: Date.now() });
+    const prompt = this.conversation.items.at(-1);
+    if (prompt?.kind !== "user_message" || this.conversation.rewindPoints.has(prompt.id)) return;
+    this.record({ type: "rewind_point", itemId: prompt.id, point, ts: Date.now() });
+    this.emitItem(prompt.id);
   }
 
-  private pushItem(item: TimelineItem): void {
+  /** Change the conversation as `record` says, and log it. */
+  private record(record: SessionLogRecord): void {
+    this.conversation.apply(record);
+    this.logRecord(record);
+  }
+
+  /** Add or replace a timeline item, and log it. */
+  private recordItem(item: TimelineItem): void {
+    this.putItem(item);
+    this.logRecord(timelineLogRecord(item));
+  }
+
+  /** Add or replace a timeline item without logging it. */
+  private putItem(item: TimelineItem): void {
+    if (this.conversation.item(item.id)) {
+      this.conversation.put(item);
+      this.emitItem(item.id);
+      return;
+    }
     this.logOpenBlocks();
-    const beforeId =
-      this.pendingSteers.length > 0 && item.kind !== "user_message" && item.kind !== "notice"
-        ? this.pendingSteers[0]
-        : undefined;
-    const beforeIdx = beforeId ? this.items.findIndex((i) => i.id === beforeId) : -1;
-    if (beforeIdx >= 0) {
-      this.items.splice(beforeIdx, 0, item);
-    } else {
-      this.items.push(item);
-    }
+    const beforeId = this.conversation.put(item);
     this.touch();
-    const recalled =
-      item.kind === "user_message" && !item.fromSession
-        ? item.text
-        : item.kind === "notice" && item.command && recallsCommand(item.command)
-          ? item.command
-          : undefined;
-    if (recalled !== undefined) {
-      const history = withPrompt(this.promptHistory, recalled);
-      if (history !== this.promptHistory) {
-        this.promptHistory = history;
-        this.emitPatch({ promptHistory: history });
-      }
+    const history = withItem(this.facts.promptHistory, item);
+    if (history !== this.facts.promptHistory) {
+      this.facts.promptHistory = history;
+      this.emitPatch({ promptHistory: history });
     }
+    this.emitItem(item.id, beforeId);
+  }
+
+  /** Send the timeline item `id` to the UI; a new one shows before the item `beforeId`, else last. */
+  private emitItem(id: string, beforeId?: string): void {
+    const item = this.conversation.item(id);
+    if (!item) return;
     this.emit({
       type: "timeline.upsert",
       sessionId: this.id,
       item: this.uiItem(item),
-      ...(beforeIdx >= 0 ? { beforeId } : {}),
+      ...(beforeId ? { beforeId } : {}),
     });
   }
 
-  private upsertItem(item: TimelineItem): void {
-    const idx = this.items.findIndex((i) => i.id === item.id);
-    if (idx < 0) {
-      this.pushItem(item);
-      return;
-    }
-    this.items[idx] = item;
-    this.emit({ type: "timeline.upsert", sessionId: this.id, item: this.uiItem(item) });
+  private uiItems(): TimelineItem[] {
+    return this.conversation.items.map((item) => this.uiItem(item));
   }
 
   /** A timeline item as sent to the UI: tool calls gain their `target`, which is not logged. */
@@ -2594,8 +2504,7 @@ export class Session {
       ...(command ? { command } : {}),
       timestamp: Date.now(),
     };
-    this.pushItem(item);
-    this.logRecord(timelineLogRecord(item));
+    this.recordItem(item);
     if (details) void this.scheduleMarkdownCompile(item.id);
   }
 
@@ -2664,8 +2573,8 @@ export class Session {
       appendSessionLog(this.id, this.headerRecord(this.id, this.createdAt));
       appendSessionLog(this.id, {
         type: "session_info",
-        title: this.title,
-        ...(this.titleByUser ? { byUser: true } : {}),
+        title: this.facts.title,
+        ...(this.facts.titleByUser ? { byUser: true } : {}),
         ts: this.createdAt,
       });
     });

@@ -20,10 +20,8 @@ import {
   sessionLogPath,
 } from "../../../../src/server/base/session-files.ts";
 import { listConversations } from "../../../../src/server/conversation/conversation-archive.ts";
-import {
-  appendSessionLog,
-  replaySessionLog,
-} from "../../../../src/server/conversation/session-log.ts";
+import { appendSessionLog } from "../../../../src/server/conversation/session-log.ts";
+import { replaySessionLog } from "../../../../src/server/conversation/session-replay.ts";
 import { AgentPreferences } from "../../../../src/server/sessions/agent-preferences.ts";
 import { loadArchivedSessions } from "../../../../src/server/sessions/archived-sessions.ts";
 import { Session } from "../../../../src/server/sessions/session.ts";
@@ -66,7 +64,7 @@ describe("Session title", () => {
     ].join("\n");
     const replayed = replaySessionLog(`${raw}\n`);
     assert.equal(replayed?.data.title, "Prod debug");
-    assert.equal(replayed?.titleByUser, true);
+    assert.equal(replayed?.facts.titleByUser, true);
   });
 
   it(
@@ -164,7 +162,7 @@ describe("Session rewind", () => {
         replayed?.data.items.map((i) => (i.kind === "user_message" ? i.text : i.kind)),
         ["first", "agent_message"],
       );
-      assert.deepEqual([...(replayed?.rewindPoints.keys() ?? [])], [prompts()[0].id]);
+      assert.deepEqual([...(replayed?.conversation.rewindPoints.keys() ?? [])], [prompts()[0].id]);
 
       // The fork's first prompt gets no cursor; it takes the point the rewind forked at.
       await session.sendPrompt("second again");
@@ -278,9 +276,9 @@ describe("Session copy", () => {
         "a finished reply keeps when it stopped streaming across the log",
       );
       assert.equal(whole?.data.title, "Task");
-      assert.equal(whole?.titleByUser, true);
-      assert.deepEqual(whole?.copiedFrom, { sessionId: "s1", title: "proj" });
-      assert.deepEqual(whole?.forkSource?.point, { acpSessionId: "agent-1" });
+      assert.equal(whole?.facts.titleByUser, true);
+      assert.deepEqual(whole?.facts.copiedFrom, { sessionId: "s1", title: "proj" });
+      assert.deepEqual(whole?.facts.forkSource?.point, { acpSessionId: "agent-1" });
       assert.equal(whole?.data.features?.canFork, true);
 
       // The source moves on after the whole copy: on attach, the copy forks before that prompt.
@@ -292,10 +290,13 @@ describe("Session copy", () => {
       });
       copy.refineForkSource(session);
       assert.equal(copy.info().awaitingAgent, true);
-      assert.deepEqual((copy as unknown as { forkSource: { point: unknown } }).forkSource.point, {
-        acpSessionId: "agent-1",
-        cursorId: "before:4",
-      });
+      assert.deepEqual(
+        (copy as unknown as { facts: { forkSource: { point: unknown } } }).facts.forkSource.point,
+        {
+          acpSessionId: "agent-1",
+          cursorId: "before:4",
+        },
+      );
     }),
   );
 });
@@ -323,7 +324,7 @@ describe("Session rename", () => {
 
       const replayed = replaySessionLog(readFileSync(sessionLogPath("n1"), "utf8"));
       assert.equal(replayed?.data.title, "My task");
-      assert.equal(replayed?.titleByUser, true);
+      assert.equal(replayed?.facts.titleByUser, true);
       const restored = Session.fromArchived(replayed as NonNullable<typeof replayed>, () => {});
       (restored as unknown as { handleAgentEvent(e: unknown): void }).handleAgentEvent({
         type: "session_info",
@@ -425,7 +426,7 @@ describe("Session /clear", () => {
       session.rename("My name");
       agentSide(session).handleAgentEvent({ type: "session_info", title: "Fix login" });
       assert.equal(
-        replaySessionLog(readFileSync(sessionLogPath("c1"), "utf8"))?.conversationTitle,
+        replaySessionLog(readFileSync(sessionLogPath("c1"), "utf8"))?.conversation.title,
         "Fix login",
       );
 
@@ -445,8 +446,8 @@ describe("Session /clear", () => {
         ["notice"],
       );
       assert.deepEqual(replayed?.data.promptHistory, ["first question"]);
-      assert.equal(replayed?.acpSessionId, "agent-2");
-      assert.equal(replayed?.conversationTitle, undefined);
+      assert.equal(replayed?.conversation.acpSessionId, "agent-2");
+      assert.equal(replayed?.conversation.title, undefined);
 
       // The archive holds the old conversation, and its summary the ACP session it ran in.
       const [summary] = listConversations("c1");
@@ -516,8 +517,8 @@ describe("Session /clear", () => {
 
       const replayed = replaySessionLog(readFileSync(sessionLogPath("r1"), "utf8"));
       assert.deepEqual(texts(replayed?.data.items ?? []), ["first question"]);
-      assert.equal(replayed?.acpSessionId, "agent-1");
-      assert.equal(replayed?.conversationTitle, "First topic");
+      assert.equal(replayed?.conversation.acpSessionId, "agent-1");
+      assert.equal(replayed?.conversation.title, "First topic");
       assert.deepEqual(replayed?.data.promptHistory, ["first question", "second question"]);
 
       // Deleting the other one leaves none.
@@ -571,7 +572,7 @@ describe("Session /clear", () => {
       assert.deepEqual(set, ["pro"]);
       assert.equal(session.data().configOptions[0]?.currentValue, "pro");
       const archived = replaySessionLog(readFileSync(sessionLogPath("c3"), "utf8"));
-      assert.deepEqual(archived?.configValues, { model: "pro" });
+      assert.deepEqual(archived?.facts.configValues, { model: "pro" });
     }),
   );
 
@@ -754,7 +755,7 @@ describe("Session compaction", () => {
       assert.equal(rewindable(), 0);
       await idle();
       const replayed = replaySessionLog(readFileSync(sessionLogPath("r9"), "utf8"));
-      assert.equal(replayed?.rewindPoints.size, 0);
+      assert.equal(replayed?.conversation.rewindPoints.size, 0);
       assert.equal(
         replayed?.data.items.some((i) => i.kind === "user_message" && i.rewindable),
         false,
@@ -1004,8 +1005,8 @@ describe("Session continue", () => {
     await first.sendPrompt("before restart");
     const archived = replaySessionLog(readFileSync(sessionLogPath("k1"), "utf8"));
     assert.ok(archived);
-    assert.equal(archived.acpSessionId, "agent-1");
-    assert.deepEqual(archived.configValues, { model: "pro" });
+    assert.equal(archived.conversation.acpSessionId, "agent-1");
+    assert.deepEqual(archived.facts.configValues, { model: "pro" });
     assert.equal(archived.data.agentName, "mock");
     return Session.fromArchived({ ...archived, data: { ...archived.data } }, () => {});
   }
@@ -1054,8 +1055,8 @@ describe("Session continue", () => {
       assert.equal(session.info().status, "idle");
 
       const archived = replaySessionLog(readFileSync(sessionLogPath("k1"), "utf8"));
-      assert.equal(archived?.acpSessionId, "agent-1");
-      assert.deepEqual(archived?.configValues, { model: "pro" });
+      assert.equal(archived?.conversation.acpSessionId, "agent-1");
+      assert.deepEqual(archived?.facts.configValues, { model: "pro" });
     }),
   );
 
@@ -1073,7 +1074,7 @@ describe("Session continue", () => {
         /could not reopen.*Session not found/,
       );
       const archived = replaySessionLog(readFileSync(sessionLogPath("k1"), "utf8"));
-      assert.equal(archived?.acpSessionId, "agent-2");
+      assert.equal(archived?.conversation.acpSessionId, "agent-2");
     }),
   );
 });
@@ -1503,7 +1504,7 @@ describe("Session steering", () => {
   );
 
   it(
-    "keeps pre-steer agent items above pending steers and logs steers at delivery order",
+    "keeps agent items above the pending steers, live and replayed",
     withStateDir(async () => {
       const upserts: Array<{ id: string; beforeId?: string }> = [];
       const session = new Session({
@@ -1605,6 +1606,33 @@ describe("Session log order", () => {
       });
       assert.deepEqual(live.slice(0, 4), ["go", "tool:a", "tool:b", "meanwhile"]);
       assert.deepEqual(replayed, live);
+    }),
+  );
+
+  it(
+    "keeps what is added while a steer is pending in place",
+    withStateDir(async () => {
+      const id = "lo-steer";
+      const session = new Session({ id, cwd: "/tmp", command: "x", args: [], emit: () => {} });
+      await session.startAdapter(countingAdapter("pending").adapter);
+      await session.sendPrompt("go");
+      const agent = agentSide(session);
+      await session.steerPrompt("first");
+      session.pushNotice("info", "note");
+      await session.steerPrompt("second");
+      agent.handleAgentEvent({ type: "agent_message_delta", text: "reply" });
+      const steers = session.data().items.filter((i) => i.kind === "user_message" && i.steered);
+      for (const steer of steers.reverse()) {
+        agent.handleAgentEvent({ type: "steer_status", ids: [steer.id], status: "delivered" });
+      }
+      await agent.handleTurnState("idle");
+
+      const texts = (items: TimelineItem[] = []) =>
+        items.map((i) => ("text" in i ? i.text : i.kind === "notice" ? i.message : i.id));
+      const live = texts(session.data().items);
+      assert.deepEqual(live, ["go", "reply", "first", "note", "second"]);
+      const replayed = replaySessionLog(readFileSync(sessionLogPath(id), "utf8"));
+      assert.deepEqual(texts(replayed?.data.items), live);
     }),
   );
 

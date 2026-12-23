@@ -37,7 +37,7 @@ Each directory targets one runtime. Keep imports, type-only ones included, withi
 - `src/server/` has these folders, the highest first. A folder uses only folders below it, and `.vibekill.yaml` says which:
   1. `http/`: the listener, login, request checks, API routes, sockets, and settings. It changes sessions only through `SessionHub` and `Session`.
   2. `sessions/`: `SessionHub`, `Session`, team chat, the tools agents call, and the session export. Nothing here sees an HTTP request.
-  3. `conversation/`: the session log and its replay, earlier conversations, and prompt history.
+  3. `conversation/`: the current conversation (`Conversation`, which live sessions and replay both change), the session log and its replay, earlier conversations, and prompt history.
   4. `documents/`: Markdown, highlighting, diagrams, pictures, file views, and the document check.
   5. `agent/`: the agent interface (`agent.ts`), the ACP code behind it, and the transports and commands that run agents.
   6. `prompts/`: the text agents read: `guides/`, `skills/`, and prompt `templates/`.

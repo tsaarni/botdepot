@@ -195,13 +195,13 @@ Two additional rules apply to `toolCall`:
 Because `session.jsonl` is append-only, later records update or supersede earlier ones. Reading a file folds its records from first line to last without re-running any prompts or tool calls:
 
 - **Session header:** A valid file must contain a `session` record.
-- **Complete snapshots and upserts:** Timeline item records hold complete text and merged tool state (never streaming deltas). A later record with an existing `id` replaces that item in place, keeping its original position and (for `user_message`) its original `ts`.
-- **Item order:** an item's first record sets its position. A tool call is logged when it first appears and again when it settles, so parallel calls keep the order they started in. A reply or thought is logged when it closes, and also with its text so far when another item is added while it streams.
+- **Complete snapshots and upserts:** Timeline item records hold complete text and merged tool state (never streaming deltas). A later record with an existing `id` replaces that item in place, keeping its original position and `ts`.
+- **Item order:** an item's first record sets its position: the end of the timeline, or before a pending steer (see below). A tool call is logged when it first appears and again when it settles, so parallel calls keep the order they started in. A reply or thought is logged when it closes, and also with its text so far when another item is added while it streams.
 - **Last-write-wins metadata:** `agent`, `config`, `usage`, and `acp_session` replace earlier values. The effective title is the last `session_info.title`, else the last path segment of `cwd`.
 - **History mutations:** `rewind` removes the `user_message` matching `itemId`, every timeline item after it, their rewind points, and `usage`. `compact` removes all rewind points while keeping timeline items. `rewind_point` is ignored if `itemId` does not match a present `user_message`.
 - **Turns:** a turn ends at its `turn_end`. Agent items after a `turn_end` and before the next `user_message` (or a message that wakes the agent) are work the agent did on its own, shown as a background turn.
 - **Fork handoff:** `fork_source` applies only until an `acp_session` record appears.
-- **Steered prompts:** A `user_message` still in `steered: "pending"` at end of file is treated as `"dropped"`.
+- **Steered prompts:** A steered `user_message` is logged as `"pending"` when it is sent and again when it is delivered or dropped. While one is pending, a new `agent_thought`, `agent_message`, `tool_call`, or `turn_end` goes before the first pending one, since the agent has not seen it; other items go last. One still pending at end of file is treated as `"dropped"`.
 - **Unfinished tool calls:** A `tool_call` whose last record has no terminal status at end of file is treated as `"cancelled"`, without a `completedAt`.
 - **Team guests:** `guest_invite` adds `guestSessionId` to the session's active guest set and `guest_uninvite` removes it.
 - **Prompt history:** `prompt_history` sets the history; later `user_message` records add to it.

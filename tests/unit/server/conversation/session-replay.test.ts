@@ -1,13 +1,11 @@
-/** Unit tests for session-log replay, including guest links and cross-session metadata. */
+/** Unit tests for replaying a session log, including guest links and cross-session metadata. */
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import {
-  replaySessionLog,
-  type SessionLogRecord,
-} from "../../../../src/server/conversation/session-log.ts";
+import type { SessionLogRecord } from "../../../../src/server/conversation/session-log.ts";
+import { replaySessionLog } from "../../../../src/server/conversation/session-replay.ts";
 
 function toJsonl(records: SessionLogRecord[]): string {
   return records.map((r) => JSON.stringify(r)).join("\n");
@@ -172,7 +170,7 @@ describe("replaySessionLog activity time", () => {
     );
     assert.equal(auto?.data.title, "botdepot 2");
     assert.equal(auto?.data.name, "botdepot-2");
-    assert.equal(auto?.titleByUser, false);
+    assert.equal(auto?.facts.titleByUser, false);
 
     const renamed = replaySessionLog(
       toJsonl([
@@ -182,6 +180,6 @@ describe("replaySessionLog activity time", () => {
       ]),
     );
     assert.equal(renamed?.data.title, "Custom");
-    assert.equal(renamed?.titleByUser, true);
+    assert.equal(renamed?.facts.titleByUser, true);
   });
 });

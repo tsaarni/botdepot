@@ -10,6 +10,7 @@ import {
   writeArtifact,
   writeAttachment,
 } from "../../../../src/server/base/session-files.ts";
+import { Conversation } from "../../../../src/server/conversation/conversation.ts";
 import {
   type ConversationSummary,
   deleteConversations,
@@ -20,32 +21,28 @@ import { withTempEnvDir } from "../temp-env.ts";
 
 describe("summarizeConversation", () => {
   it("dates it by its own items and finds the artifacts its prompts and replies use", () => {
-    const summary = summarizeConversation({
-      sessionId: "s1",
-      items: [
-        { kind: "notice", id: "n1", severity: "info", message: "Started", timestamp: 100 },
-        {
-          kind: "user_message",
-          id: "u1",
-          text: "Look at this",
-          timestamp: 5000,
-          references: [
-            { kind: "diagram", diagramId: "flow", label: "Flow" },
-            { kind: "diagram", diagramId: "theirs", label: "Theirs", fromSessionId: "other" },
-          ],
-        },
-        {
-          kind: "agent_message",
-          id: "a1",
-          text: "<Diagram id=\"arch\" />\n<Diagram id='seq' />\n![shot](artifact:shot-1)",
-          timestamp: 6000,
-          completedAt: 7000,
-        },
-      ],
-      acpSessionId: "acp-1",
-      canRestore: true,
-      artifacts: [],
-    });
+    const conversation = new Conversation();
+    conversation.items.push(
+      { kind: "notice", id: "n1", severity: "info", message: "Started", timestamp: 100 },
+      {
+        kind: "user_message",
+        id: "u1",
+        text: "Look at this",
+        timestamp: 5000,
+        references: [
+          { kind: "diagram", diagramId: "flow", label: "Flow" },
+          { kind: "diagram", diagramId: "theirs", label: "Theirs", fromSessionId: "other" },
+        ],
+      },
+      {
+        kind: "agent_message",
+        id: "a1",
+        text: "<Diagram id=\"arch\" />\n<Diagram id='seq' />\n![shot](artifact:shot-1)",
+        timestamp: 6000,
+        completedAt: 7000,
+      },
+    );
+    const summary = summarizeConversation("s1", conversation, [], true);
     assert.equal(summary?.startedAt, 5000);
     assert.equal(summary?.endedAt, 7000);
     assert.deepEqual(summary?.artifactIds.sort(), ["arch", "flow", "seq", "shot-1"]);

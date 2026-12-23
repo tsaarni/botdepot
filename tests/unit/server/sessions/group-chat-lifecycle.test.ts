@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { SessionStatus } from "../../../../src/protocol/ws-ui.ts";
 import { sessionLogPath } from "../../../../src/server/base/session-files.ts";
-import { replaySessionLog } from "../../../../src/server/conversation/session-log.ts";
+import { replaySessionLog } from "../../../../src/server/conversation/session-replay.ts";
 import { sessionGuestCallbacks } from "../../../../src/server/sessions/guest-callbacks.ts";
 import { Guests } from "../../../../src/server/sessions/guests.ts";
 import { Session } from "../../../../src/server/sessions/session.ts";
