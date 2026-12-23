@@ -39,7 +39,7 @@ export interface ManualRuntimeContext {
 /** Format live non-secret instance and session capabilities as a Markdown section. */
 export function formatManualContext(ctx: ManualRuntimeContext): string {
   const lines = [
-    "## Current BotDepot Instance",
+    "## Current BotDepot instance",
     "",
     `- **Listener:** ${ctx.tls ? "HTTPS/WSS" : "plain HTTP/WS"} (${ctx.loopbackOnly ? "loopback only" : "network-accessible"})`,
     `- **Config directory:** \`${ctx.configDir}\``,

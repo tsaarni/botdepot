@@ -3,11 +3,11 @@ title: BotDepot Keyboard Shortcuts
 summary: Complete reference of keyboard shortcuts across navigation, composer, readline editing, agent requests, and settings.
 ---
 
-# Keyboard Shortcuts
+# Keyboard shortcuts
 
 Shortcuts adapt to the browser platform: `⌘` on macOS, `Ctrl` on Linux and Windows.
 
-## Global & Navigation
+## Global and navigation
 
 | Shortcut | Action |
 |---|---|
@@ -34,7 +34,7 @@ Shortcuts adapt to the browser platform: `⌘` on macOS, `Ctrl` on Linux and Win
 | `/` | Open slash command completion (at the start of the prompt) |
 | `Esc` | Close completion menu, or leave the prompt (a second `Esc` stops the running turn and returns to the prompt, where `Up` recalls the stopped prompt) |
 
-## Composer Navigation
+## Composer navigation
 
 | Action | Linux / Windows | macOS |
 |---|---|---|
@@ -43,7 +43,7 @@ Shortcuts adapt to the browser platform: `⌘` on macOS, `Ctrl` on Linux and Win
 | Move to start / end of prompt | `Ctrl+Home` / `Ctrl+End` | `⌘↑` / `⌘↓` |
 | Select to start / end of prompt | `Ctrl+Shift+Home` / `Ctrl+Shift+End` | `⇧⌘↑` / `⇧⌘↓` |
 
-## Timeline Navigation
+## Timeline navigation
 
 | Action | Linux / Windows | macOS |
 |---|---|---|
@@ -56,7 +56,7 @@ Shortcuts adapt to the browser platform: `⌘` on macOS, `Ctrl` on Linux and Win
 | Previous / next step of a diagram or animation, after a click in it | `←` / `→` | `←` / `→` |
 | End a file walkthrough | `Esc` | `Esc` |
 
-## Readline Line Editing (in text fields)
+## Readline line editing (in text fields)
 
 Enabled by default; switch **Text field keys** to **Browser** in Settings → Web UI to leave `Ctrl` chords to the browser.
 
@@ -73,7 +73,7 @@ Enabled by default; switch **Text field keys** to **Browser** in Settings → We
 | `Ctrl+T` | Transpose characters |
 | `Ctrl+P` / `Ctrl+N` | Previous / next prompt from history, at the first / last line of the composer (like `↑` / `↓`) |
 
-## Requests & Settings
+## Requests and settings
 
 The request card in the Dock takes these keys while it waits, unless focus is in the composer, another field, or an open menu or dialog.
 

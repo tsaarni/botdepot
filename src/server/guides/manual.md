@@ -3,7 +3,7 @@ title: BotDepot User Manual
 summary: BotDepot's interface area by area, with `#ui:<spot>` links that point at its controls. Shortcuts and settings have their own guides.
 ---
 
-# BotDepot User Manual
+# BotDepot user manual
 
 BotDepot is a local web UI for ACP coding agents: streaming Markdown replies, diagrams, a side-by-side file viewer, group chat between sessions, and session management. Guide `manual-shortcuts` lists keyboard shortcuts; `manual-agents` lists what works differently with each agent; `manual-settings` covers the Settings page, `config.yaml`, file locations, permission rules, launching or attaching agents, the listener, TLS, and the token; `manual-security` covers what BotDepot protects and what it does not. For conceptual questions (session lifecycle, how remote attach authenticates), draw a diagram (guide `diagram`).
 
@@ -13,7 +13,7 @@ Prose stays in a centered 600px column; diagrams, code, tables, diffs, and tool 
 
 Link a control as `[the Dock](#ui:dock)`: hover outlines it; click flashes it and opens collapsed chrome (Dock, Sessions drawer, More menu). Use only spot IDs linked in this guide. For a view not on screen (Settings page, Start screen), link the control that opens it (`#ui:settings-button`, `#ui:brand-button`).
 
-## Top Bar
+## Top bar
 
 The single-line [top bar](#ui:top-bar), left to right:
 
@@ -28,7 +28,7 @@ The single-line [top bar](#ui:top-bar), left to right:
 - **[Tool steps toggle](#ui:steps-toggle)** cycles how work steps show: **folded** (`<Icon name="list-chevrons-up-down" />`), **steps** (`<Icon name="list-tree" />`, thoughts and narration), **tool cards** (`<Icon name="list-chevrons-down-up" />`). The browser keeps the choice; the default is set on the Settings page, and changing it there resets the choice.
 - **[More menu](#ui:session-action)** (`<Icon name="ellipsis" />`): [Settings](#ui:settings-button); [About BotDepot…](#ui:about-button) (version, GitHub link, npm update check); with a session open, [Export Markdown…](#ui:export-markdown) (`.md`, or `.zip` with a folder holding the `.md` and, beside it, diagrams as SVG/PNG, submitted files, workspace images, and attachments; options for diagram format, theme, and work steps) and [Terminate agent… / Delete session…](#ui:session-terminate) (confirmed). An agent can write the same export into a folder in the workspace.
 
-## Sessions Drawer
+## Sessions drawer
 
 The [Sessions drawer](#ui:sessions-drawer) opens with the top-left button (`Esc` closes it).
 
@@ -53,7 +53,7 @@ The [Sessions drawer](#ui:sessions-drawer) opens with the top-left button (`Esc`
 | <SessionStatus status="error" /> | Error | The agent failed and stopped. |
 | <SessionStatus status="ended" /> | Ended | The agent exited; the transcript stays and it can be launched again. |
 
-## Start Screen
+## Start screen
 
 The Start screen (`/`, from the [BotDepot button](#ui:brand-button)):
 
@@ -61,7 +61,7 @@ The Start screen (`/`, from the [BotDepot button](#ui:brand-button)):
 - **Recent sessions**: the six latest, with copy, continue (ended, when the agent supports restore), terminate, and delete buttons. `↑` / `↓` move into the list outside text fields.
 - **New session**: pick an agent, then **On the server host** (shown when `launch.enabled` is on): the server starts it in the **Directory** you give (recent directories, `Tab` completion; defaults to the latest session's), with **Launch** or `Enter`. Or **From a terminal**: copy the `npx botdepot@<version> attach` command; **This machine** finds the server through its local discovery file, **Connect string** adds `--connect` and `--auth` for another host.
 
-## Conversation Timeline
+## Conversation timeline
 
 The [timeline](#ui:timeline) shows turns in order:
 
@@ -76,11 +76,11 @@ The [timeline](#ui:timeline) shows turns in order:
 - **Where you were**: each tab keeps your place per session (scroll, Dock state, the [turn rail](#ui:turn-rail)'s Return button, the open file) across switching and reloads; a new tab opens at the latest content. The browser keeps drafts with their quotes.
 - **Permissions and questions** show as a [request card](#ui:request-card) above the composer, Dock compact or expanded; typing still works. One shows at a time, permissions first, with a `1 of 3` pager. A permission reads as a question ("Run a command?", "Edit `app.ts`?") with the command or diff, and raw input under **Details**; **Allow once** is primary, reject sits on the right. An "always" answer's arrow remembers it for **this session**, **this workspace**, or **all workspaces**. A question with one list of choices answers on a click of a numbered row; others show a form with **Answer**, **Decline** (refuse), and **Skip** (cancel).
 
-## Turn Rail
+## Turn rail
 
 The [turn rail](#ui:turn-rail) in the timeline's right margin has a tick per prompt: click or drag to scrub. Its index button lists all prompts to jump to. `Alt+Up` / `Alt+Down` step between prompts outside text fields.
 
-## Dock, Composer, and Plan Bar
+## Dock, composer, and plan bar
 
 The [Dock](#ui:dock) lies over the timeline's bottom as a compact one-line bar (always expanded on touch screens).
 
@@ -96,7 +96,7 @@ The [Dock](#ui:dock) lies over the timeline's bottom as a compact one-line bar (
 - **Ended sessions**: a one-line card replaces the composer, Dock compact or expanded: **Session ended**, **Session failed**, or **No agent yet** (a copy), with agent and directory. If this browser may launch, **Launch** (or **Try again**) restarts the agent on the server host in the same conversation; its arrow menu has **Copy terminal command**, which copies and shows `attach --continue <id>`. Otherwise the card shows that command to run on the session's host.
 - **[Plan bar](#ui:plan-bar)**: above the composer in the expanded Dock while the agent has a task plan; shows the current step and progress, and expands to all steps.
 
-## File Viewer
+## File viewer
 
 The side-by-side [File viewer](#ui:file-viewer) opens from a file link (such as `[app.tsx](src/web/app/app.tsx#L10-L20)`), an excerpt's open button, or a submitted file other than an image, media, PDF, or HTML page.
 

@@ -93,7 +93,7 @@ test("guides link only valid #ui:<spot> IDs, the manual links every one, and it 
   };
   const manual = getGuide("manual", ctx);
   assert.ok(manual);
-  assert.match(manual.content, /## Current BotDepot Instance/);
+  assert.match(manual.content, /## Current BotDepot instance/);
   assert.match(manual.content, /HTTPS\/WSS \(network-accessible\)/);
   assert.match(manual.content, /Claude Code, Kiro/);
   assert.match(manual.content, /Config directory:\*\* `~\/\.config\/botdepot`/);
@@ -102,7 +102,7 @@ test("guides link only valid #ui:<spot> IDs, the manual links every one, and it 
 
   const markdown = getGuide("markdown", ctx);
   assert.ok(markdown);
-  assert.doesNotMatch(markdown.content, /Current BotDepot Instance/);
+  assert.doesNotMatch(markdown.content, /Current BotDepot instance/);
   assert.ok(formatManualContext(ctx).includes("Current session agent"));
 
   const starting = formatManualContext({ ...ctx, session: { agentName: "Kiro" } });

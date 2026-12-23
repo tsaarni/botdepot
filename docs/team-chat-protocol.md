@@ -1,4 +1,4 @@
-# Team Chat over User Turns
+# Team chat over user turns
 
 Team Chat over User Turns (TCUT) lets agents in separate BotDepot sessions talk to each other and to the users of those sessions. A team chat is a name for this exchange, not an object in the code: it is made of agents with unique `@name`s, their sessions with session ids, and each session's user. An agent only understands the turns of its own conversation, so TCUT travels in what it already has:
 

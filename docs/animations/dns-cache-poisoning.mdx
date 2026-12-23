@@ -1,4 +1,4 @@
-# How a DNS cache gets poisoned
+# DNS cache poisoning
 
 A DNS resolver asks its questions over UDP, where anyone can fake the sender. It accepts the first answer that matches its question. In 2008 Dan Kaminsky showed that an attacker can guess well enough to win that race, and take over a whole domain. The makers of all major resolvers released a fix on the same day.
 
@@ -97,7 +97,7 @@ step(random
 
 </Diagram>
 
-## What the attacker has to guess
+## Values the attacker must guess
 
 Suppose that 100 forged answers arrive before the real one in each race.
 

@@ -52,7 +52,7 @@ In a reply, submit the two code blocks, with their fences, under the `id`, as gu
 
 Inside a step, movements play one after another, and so do things added in it. `start` changes when one starts: `"<"` with the one before, `"<0.2"` 0.2 s after that one started, `"+=0.5"` after a pause. Steps build on each other: what a step changed or added stays, and later steps can use its id.
 
-## What stays on the stage
+## Still pictures between steps
 
 A movement is over in a second, and most readers look at the picture after it. When a step ends, the still picture must show what happened in it: who sent what, what was lost, what each party now has.
 
@@ -104,7 +104,7 @@ All but `draw` take `at`, `dx`, `dy`, `id`, `tone`, and `start`, and return the 
 - `center(target)` is where something is at that point of the story, as `{x, y}`.
 - `el(id)` is an element, `stage` the whole stage, and `width` and `height` its size.
 
-## Anything else is GSAP
+## Custom motion with GSAP
 
 The helpers add to a normal [GSAP](https://gsap.com/docs/v3/) timeline, which each step receives:
 

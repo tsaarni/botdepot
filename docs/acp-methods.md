@@ -3,7 +3,7 @@
 Which standard ACP methods each agent implements, for protocol version 1 (v1, what BotDepot speaks) and version 2 (v2). Extension methods (`_`-prefixed) are in each `acp-capabilities-<agent>.md`.
 
 - Method lists: `@agentclientprotocol/sdk` 2.15.0, `dist/v<n>/schema/index.js` (stable) and `dist/v<n>/unstable/schema/index.js` (unstable: not in the spec yet). Each protocol version has its own stable and unstable list.
-- Probed 2026-12-16 with `pnpm acp-probe` (see [How to probe](#how-to-probe)), no model use: Claude Code (`@agentclientprotocol/claude-agent-acp` 0.118.1), Copilot (`copilot --acp` 1.0.128), agy (Antigravity ACP Server 1.5.31), Pi (`@openma/pi-acp` 0.1.9, Pi 1.9.0), Kiro (`kiro-cli acp --agent-engine v3` 3.11.0, over ssh).
+- Probed 2026-12-16 with `pnpm acp-probe` (see [Probe an agent](#probe-an-agent)), no model use: Claude Code (`@agentclientprotocol/claude-agent-acp` 0.118.1), Copilot (`copilot --acp` 1.0.128), agy (Antigravity ACP Server 1.5.31), Pi (`@openma/pi-acp` 0.1.9, Pi 1.9.0), Kiro (`kiro-cli acp --agent-engine v3` 3.11.0, over ssh).
 
 | Mark | Meaning |
 |---|---|
@@ -107,7 +107,7 @@ The rest of the v1 list (session, providers, quota, `mcp/message`) stays in v2.
 
 Next Edit Suggestions (`dist/nes/`): an editor reports `document/did{Open,Change,Save,Close,Focus}` and asks `nes/start`, `nes/suggest`, `nes/accept`, `nes/reject`, `nes/close` for the next edit. No agent advertises `nes` in `initialize`, and the method names do not occur in the code of Claude Code, Copilot, agy, or Pi (Kiro not searched). BotDepot has no editor, so NES does not apply.
 
-## How to probe
+## Probe an agent
 
 The probe calls each method with harmless params on a fresh session and reads the reply code. It leaves out `logout`, `authenticate`, `providers/set`, and `providers/disable`, which change the login. Run with each agent command from [acp-probing.md](acp-probing.md):
 

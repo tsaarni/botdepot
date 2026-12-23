@@ -3,13 +3,13 @@ title: BotDepot Settings & Attach
 summary: Configuring the listener, TLS, authentication, agents, and remote `botdepot attach`.
 ---
 
-# Settings, Configuration & Remote Attach
+# Settings, configuration and remote attach
 
 Open [Settings](#ui:settings-button) from the [More menu](#ui:session-action) in the [top bar](#ui:top-bar) (or visit `/settings`) to configure BotDepot. Press `⌘S` / `Ctrl+S` to save, or Discard to drop unsaved edits.
 
 This guide says what you can set and how. What each choice means for security is in guide `manual-security`.
 
-## Settings Page Sections
+## Settings page sections
 
 - **Agents** — enable or disable launching from the UI (`launch.enabled`, default `true`), and add, edit, or reorder (by drag or keyboard) configured agents (`agents.<id>` in `config.yaml`).
 - **Artifacts** — choose how connected agents submit diagrams and files (**MCP tools** or **Shell commands**) and toggle **Send agent instructions** (`prompts.instructions.enabled`). The **Agent instructions** box shows BotDepot's own instructions for the chosen channel, read-only; **Show all** unfolds them. Text in **Your additions** (`prompts.instructions.additions`, empty by default) is sent after them at the start of each new session. **Shell commands** needs `botdepot` on the agent's `PATH`; `npx botdepot serve` and `npx botdepot attach` add it for the agents they start. With **MCP tools**, a session shows a warning after a turn if the agent did not load BotDepot's MCP tools; switch to **Shell commands** for such agents and start a new session.
@@ -17,7 +17,7 @@ This guide says what you can set and how. What each choice means for security is
 - **Web UI** — choose **Color scheme** (System, Light, or Dark), **Text field keys** (**Readline** for `Ctrl+A/E/K/W`… terminal bindings, or **Browser** to leave `Ctrl` chords to the browser), and **Work steps** (default fold mode: folded, steps, or tool cards).
 - **Remote access** — configure the listener address, TLS mode/certificates, and authentication token.
 
-## Files & Directories
+## Files and directories
 
 The live section of the `manual` guide shows the directories this server uses.
 
@@ -60,7 +60,7 @@ Deleting a session removes `sessions/<id>/`.
 
 Local clients pick up the change from `server.json`; remote agents need the new attach command from the Start screen.
 
-## Permission Rules
+## Permission rules
 
 `permissions.allow` in `config.yaml` lists MCP tools BotDepot allows without showing you the permission prompt. Each entry is `tool: server/name`, where `*` matches any characters within the server or tool name:
 
@@ -76,7 +76,7 @@ permissions:
 - The agent must name the tool's MCP server; for an agent that does not, every prompt shows (guide `manual-agents`).
 - Rules are edited by hand (not on the Settings page) and apply to sessions started afterwards.
 
-## Listener & TLS
+## Listener and TLS
 
 BotDepot serves a single listener, configured in priority order:
 
@@ -88,16 +88,16 @@ BotDepot serves a single listener, configured in priority order:
 - **Plain HTTP/WS (`listen.insecure: true`)** is the default for local loopback use. On a non-loopback address the server logs a warning, and browsers give the page no clipboard access, so its copy buttons are disabled.
 - **HTTPS/WSS (`listen.insecure: false`)** uses either custom `listen.tls.cert` / `listen.tls.key` files or the generated certificate in the config directory.
 
-## Token & Login
+## Token and login
 
 The server token is `auth.token` in `config.yaml`: 6 to 128 letters and digits. The generated one has 43, and Settings warns about one under 16. Agents and `botdepot attach` send it as a bearer token.
 
 **Web login:** at startup the server prints a login link with the token, such as `http://127.0.0.1:5173/?token=…`. Opening it sets a login cookie and loads the same page without the token in the address. The cookie lasts 400 days, so each browser needs the link once. Without the cookie, the web UI shows a page that asks for the link, with the same addresses the startup log prints. There is no logout; rotate the token to log out every browser.
 
-## Launching vs. Attaching Agents
+## Launching vs. attaching agents
 
 - **Launching from the UI:** Controlled by `launch.enabled` (default `true`). Built-in and custom agents in `config.yaml` (`agents.<id>`) appear in the Start screen's agent list (reached via the [BotDepot button](#ui:brand-button)), each with its logo. The selected agent is the one both the launch form and the attach command start.
-- **Attaching locally:** In any project directory, run `npx botdepot@<version> attach -- <agent-command>` with the server's version, as the start page shows it. It finds the server as described in **Files & Directories**. To resume an ended session, run `attach --continue [session-id] -- <agent-command>` (omitting the ID resumes the newest ended session).
+- **Attaching locally:** In any project directory, run `npx botdepot@<version> attach -- <agent-command>` with the server's version, as the start page shows it. It finds the server as described in **Files and directories**. To resume an ended session, run `attach --continue [session-id] -- <agent-command>` (omitting the ID resumes the newest ended session).
 - **Attaching from another machine:** Copy the attach command from the Start screen:
   - Over HTTPS: `attach --connect https://<host>:<port> --auth <token>.<fingerprint> -- <agent-command>`.
   - Over plain HTTP: `attach --connect http://<host>:<port> --auth <token> -- <agent-command>`.
