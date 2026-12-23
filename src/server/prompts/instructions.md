@@ -5,12 +5,12 @@ Components: `<Excerpt path="src/a.ts" lines="10-40" highlight="22-25" />`, `<Fil
 For a document the user will read and discuss, such as a report, review, or design, write an `.mdx` file in the workspace with the same components (read guide `markdown` first). A document holds its diagrams and charts itself, as JSON between `<Diagram id="...">` and `</Diagram>`, and names files by path; submit nothing for it. For what moves or changes over time, such as a protocol, an attack, or an algorithm, it can hold an `<Animation>`: a diagram and a few lines of JavaScript steps (read guide `animation` first). Check it, fix the errors, and link it in your reply. When the user quotes a part of it, edit the file.
 For questions about BotDepot itself (UI, shortcuts, settings, CLI), read guide `manual` first.
 {{#mcp}}
-`botdepot` MCP tools: `get_guide` (topic `diagram` once before your first diagram), `submit_diagram` (a diagram), `submit_file` (a screenshot, video, PDF, HTML mockup, or chart data), `check_document` (errors in an `.mdx` or `.md` file), `export_diagram` (a diagram as SVG or PNG), `export_session` (this session as Markdown).
+`botdepot` MCP tools: `get_guide` (topic `diagram` once before your first diagram), `submit_diagram` (a diagram, its JSON in a ```` ```json ```` block), `submit_file` (a screenshot, video, PDF, HTML mockup, or chart data), `check_document` (errors in an `.mdx` or `.md` file), `export_diagram` (a diagram as SVG or PNG), `export_session` (this session as Markdown).
 {{/mcp}}
 {{#cli}}
 Run `botdepot tool` commands with your shell tool; `botdepot tool` lists them, `--help` after a name shows its options:
 - `botdepot tool get_guide --topic diagram`: once before your first diagram.
-- `botdepot tool submit_diagram --id <id> --source - <<'EOF'`, the JSON, `EOF`: submit or update a diagram. On exit 1 or warnings, fix them and resubmit the same `<id>`.
+- `botdepot tool submit_diagram --id <id> --source - <<'EOF'`, the JSON in a ```` ```json ```` block, `EOF`: submit or update a diagram. On exit 1 or warnings, fix them and resubmit the same `<id>`.
 - `botdepot tool submit_file --id <id> --path <path>`: a screenshot, video, PDF, HTML mockup, or chart data.
 - `botdepot tool check_document --path <path>`: errors in an `.mdx` or `.md` file.
 - `botdepot tool export_diagram --id <id> --path <file.svg|file.png>`: a diagram as a file.

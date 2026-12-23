@@ -3,6 +3,7 @@ import path from "node:path";
 import type { ArtifactDiagnostic, ArtifactEntry, ServerToUiMessage } from "../protocol/ws-ui.ts";
 import { artifactReference, compileDiagram, type SubmitArtifactResult } from "./artifacts.ts";
 import { dataReader } from "./chart-data.ts";
+import { parseFigureContent } from "./figure-source.ts";
 import { detectFile } from "./file-kind.ts";
 import type { SessionFileProvider } from "./host-rpc.ts";
 import { writeHostFiles } from "./host-write.ts";
@@ -103,12 +104,26 @@ export class SessionArtifacts {
     return [...this.byId.values()];
   }
 
-  /** Compile the JSON `source` as diagram `id`; a failed compile keeps the last good revision. */
-  async submitDiagram(id: string, source: string): Promise<SubmitArtifactResult> {
+  /**
+   * Compile the figure in `content`, Markdown code blocks, as diagram `id`; a failed compile keeps
+   * the last good revision.
+   */
+  async submitDiagram(id: string, content: string): Promise<SubmitArtifactResult> {
     const invalid = invalidArtifactId(id) ?? takenArtifactId(this.byId.get(id), false);
     if (invalid) return invalid;
     const readData = dataReader({ sessionId: this.hooks.sessionId });
-    const compiled = await compileDiagram(source, stepTextTree, readData);
+    const { source, diagnostics } = parseFigureContent(content);
+    if (source.js !== undefined) {
+      diagnostics.push({
+        severity: "error",
+        code: "ANIMATION",
+        message:
+          "A ```js block works only in an `.mdx` document. Write the animation there and link it.",
+      });
+    }
+    const compiled = diagnostics.length
+      ? { ok: false, diagnostics }
+      : await compileDiagram(source.json ?? "", stepTextTree, readData);
     // Read the revision after compiling, since another submit of `id` may have finished meanwhile.
     const prev = this.byId.get(id);
     const taken = takenArtifactId(prev, false);
@@ -119,7 +134,7 @@ export class SessionArtifacts {
       kind: "diagram",
       id,
       rev,
-      source,
+      source: source.json,
       compiled: compiled.compiled,
       diagnostics: compiled.diagnostics,
       updatedAt: Date.now(),

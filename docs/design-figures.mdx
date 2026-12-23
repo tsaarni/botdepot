@@ -1,0 +1,63 @@
+# One way to write a figure
+
+**Status:** in review. No code has changed.
+
+Animations work in documents and fail in replies, which confuses users and agents. This makes every figure work in both, written the same way.
+
+## The rule
+
+**The tag is the same everywhere. Only its content is submitted.**
+
+In a document, the content is between the tags:
+
+~~~mdx
+<Diagram id="stale-read" caption="The cache keeps an old price.">
+
+```json
+{"nodes": {"api": "API", "cache": "Cache: 5"}, "grid": ["api cache"], "gap": 160, "edges": ["api -> cache"]}
+```
+
+```js
+step("The cache still has the old price.", () => send("cache->api", "5"));
+```
+
+</Diagram>
+~~~
+
+For a reply, the agent submits the same content under an `id`:
+
+~~~text
+submit_diagram
+  id:     stale-read
+  source: ```json
+          {"nodes": {"api": "API", "cache": "Cache: 5"}, "grid": ["api cache"], "gap": 160, "edges": ["api -> cache"]}
+          ```
+
+          ```js
+          step("The cache still has the old price.", () => send("cache->api", "5"));
+          ```
+~~~
+
+and writes the tag without content:
+
+```mdx
+<Diagram id="stale-read" caption="The cache keeps an old price." />
+```
+
+## What changes
+
+- **`source` is always Markdown code blocks:** `json`, `js`, or both. Bare JSON is an error that says how to fix it.
+- **A `js` block makes the figure an animation.** `<Animation>` goes away, in documents too.
+- **One reader** finds the blocks for documents and for `submit_diagram`.
+- **Diagrams in existing chats** keep working.
+
+## Order of work
+
+1. `submit_diagram` takes code blocks.
+2. `<Diagram>` takes a `js` block in documents, and `<Animation>` goes away.
+3. Animations in replies. Each starts when it scrolls into view, since a long chat can hold many. The Markdown export shows the first picture.
+
+## Open
+
+- **`height`.** An animation can set it on the tag, but the server needs it with the content. First see whether it can go away.
+- **Chart data from a file.** A document names a path, and a reply needs the file submitted first. This is a separate change.

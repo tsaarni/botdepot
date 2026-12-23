@@ -9,7 +9,7 @@ Replies and `.mdx` documents render as GitHub Flavored Markdown plus the compone
 
 ## Components
 
-- `<Diagram id="..." caption="..." />` — in a reply, shows a submitted diagram; on its own line with blank lines around it; `caption` is optional and shows below the figure. Steps are in the diagram's JSON (guide `diagram`).
+- `<Diagram id="..." caption="..." />` — in a reply, shows the diagram submitted under that `id`; on its own line with blank lines around it; `caption` is optional and shows below the figure. Steps are in the diagram's JSON (guide `diagram`).
 - Artifacts, in a reply only — `![caption](artifact:<id>)` on its own line shows a submitted file (an image, a player for video or audio, a card for others); `[text](artifact:<id>)` links it in a sentence. Resubmitting the `id` updates every reply.
   - An HTML page opens sandboxed in its own tab: scripts and `https:` CDNs work; it must be one file, without `localStorage` or cookies.
   - An HTML file linked from the workspace previews in the file viewer with less access: inline scripts work, and scripts, styles, and fonts load only from `cdn.jsdelivr.net`, `unpkg.com`, and `cdnjs.cloudflare.com`; no `fetch` or remote images.

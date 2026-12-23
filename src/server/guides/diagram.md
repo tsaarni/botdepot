@@ -38,7 +38,7 @@ Ids are the keys you write: lowercase letters, digits, `_`, `-`. Steps focus the
 
 ## Workflow
 
-The JSON is the same in a reply and in a document (an `.mdx` file); how it gets there differs.
+The figure is written the same way in a reply and in a document (an `.mdx` file): its JSON in a `json` code block. How it gets there differs.
 
 ### In a document
 
@@ -46,7 +46,7 @@ Write the JSON in the file, in a `json` fence between `<Diagram id="checkout-flo
 
 ### In a reply
 
-1. Submit the JSON under an `id`, which is not a key in the JSON. It is also the title: `checkout-flow` shows as "Checkout flow". Unique in the session; the user names figures and elements by these ids.
+1. Submit the code block, with its ```` ```json ```` fence as at the top of this guide, under an `id`, which is not a key in the JSON. The `id` is also the title: `checkout-flow` shows as "Checkout flow". Unique in the session; the user names figures and elements by these ids.
 2. Each diagnostic states its fix: an unknown id with the nearest match, an edge that takes a detour or crosses another, a figure wider than 926 units. Apply every one and resubmit with the same `id`; a broken revision never replaces a working one.
 3. Put `<Diagram id="checkout-flow" caption="One sentence on what it shows." />` on its own line.
 

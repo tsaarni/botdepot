@@ -13,7 +13,7 @@ import { Session } from "../../../src/server/session.ts";
 import { loadSessionArtifacts, readArtifactData } from "../../../src/server/store.ts";
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
-const DRAW = '{"nodes": {"a": "A"}}';
+const DRAW = '```json\n{"nodes": {"a": "A"}}\n```';
 
 describe("file artifacts", () => {
   let prevStateDir: string | undefined;
@@ -181,7 +181,7 @@ describe("file artifacts", () => {
     assert.match(png.text, /light PNG, 300 × \d+ px/);
     assert.equal(readFileSync(path.join(workspace, "flow.PNG")).subarray(1, 4).toString(), "PNG");
 
-    await session.artifacts.submitDiagram("flow", "{ not json");
+    await session.artifacts.submitDiagram("flow", "```json\n{ not json\n```");
     const stale = await session.artifacts.exportDiagram("flow", "flow.svg", "light");
     assert.match(stale.text, /This is revision 1; revision 2 failed to compile\./);
 

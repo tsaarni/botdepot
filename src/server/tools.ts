@@ -120,11 +120,11 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
     name: "submit_diagram",
     title: "Submit Diagram",
     description:
-      "Submit or update a diagram or chart that BotDepot compiles from JSON and shows in the chat. Read guide 'diagram' first. On success, put the returned Reference on its own line in your reply, adding a `caption` attribute if the figure needs one. On error or warnings, fix the diagnostics and resubmit with the same id.",
+      "Submit or update a diagram or chart that BotDepot compiles and shows in the chat. Read guide 'diagram' first. On success, put the returned Reference on its own line in your reply, adding a `caption` attribute if the figure needs one. On error or warnings, fix the diagnostics and resubmit with the same id.",
     autoApprove: true,
     inputSchema: {
       id: idSchema,
-      source: z.string().describe("The diagram's JSON."),
+      source: z.string().describe("Markdown with the diagram's JSON in a ```json code block."),
     },
     async execute(ctx, { id, source }) {
       if (!ctx.session) return NO_SESSION_RESULT;
