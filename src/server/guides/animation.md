@@ -61,12 +61,12 @@ A movement is over in a second, and most readers look at the picture after it. W
 
 ## Movements
 
-A target is a diagram id, an edge id such as `"a->count"`, an element you added, or an id you gave it. Where several are allowed, use `"a b"` or an array.
+A target is a diagram id, an edge id such as `"a->count"`, a field of a record such as `"tcp.flags"`, an element you added, or an id you gave it. Where several are allowed, use `"a b"` or an array.
 
 | Call | Does |
 |---|---|
 | `send("a->b", "label", { id, tone, dx, dy, duration, stop })` | A labeled token travels the edge, either way round, or straight if there is no edge. It stays beside the receiver until you hide it. `stop: 0.5` ends halfway, for a lost message; `dy: -30` travels above the edge, clear of a message already there. Returns the token |
-| `set(target, "text")` | Changes the main label, to one line. The box keeps its size and long text shrinks, so give a node a `width` that fits what it will say |
+| `set(target, "text")` | Changes the main label, to one line. The box keeps its size and long text shrinks, so give a node a `width` that fits what it will say. In a record, write the values that change as fields (`"columns": 32`, `"Flags:8 | Window:16"`): a row with ` | ` columns turns into one text |
 | `tone(targets, "warning")` | Colors it: `accent`, `warning`, `error`, `success`, `muted`, `category1` to `category4`; `plain` gives back the first color |
 | `move(target, to, { dx, dy, bend })` | Moves it to a position, as below. Lines of `connect` follow; edges of the diagram do not. `bend` curves the way, in units, left of travel |
 | `swap(a, b)` | The two trade places, passing each other in a curve. If your script keeps them in an array, swap them there too |
@@ -111,6 +111,7 @@ step("The gate opens.", (tl) => {
 
 - Compute instead of repeating yourself: a loop can run the real algorithm and call `step` for each round.
 - Use `tl.to` and `tl.set`, not `from`, and change the stage in a step only through them, never directly or in a callback, so that Back can undo it.
+- Change colors and labels with `tone` and `set`, which avoid flicker. In your own tweens, fade `opacity` instead of a color from or to transparent, which passes through gray, and fade the old text out before the new one in.
 - For something that never stops, use `gsap.to(..., { repeat: -1 })` outside the steps. A script without steps simply runs.
 - In your own HTML, use the theme: `style="color: var(--accent)"`, with `text`, `textMuted`, `surface`, `surfaceRaised`, `border`, `borderControl`, and the tones, which have a fill such as `accentSurface`. `color("accent")` gives the value to a GSAP tween.
 - `const mode = option("Defense", ["Off", "On"])` offers the reader a choice above the stage and returns it, at first the first one. Choosing runs the script again from the start, so branch on it.

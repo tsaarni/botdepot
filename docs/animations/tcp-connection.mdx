@@ -1,0 +1,158 @@
+# A TCP connection, one header at a time
+
+Every TCP segment carries the same header. Most connection problems can be read from four of its fields: the sequence number, the acknowledgment number, the flags, and the window. This follows them through a whole connection.
+
+<Animation id="life-of-a-connection" caption="The header shows the segment that was sent last. Colored fields are the ones to look at.">
+
+```json
+{
+  "nodes": {
+    "client": {"box": "Client", "sub": "port 50312", "icon": "laptop", "width": 160},
+    "server": {"box": "Server", "sub": "port 443", "icon": "server", "width": 160},
+    "tcp": {
+      "record": [
+        "Source port:16 | Destination port:16",
+        "Sequence number:32",
+        "Acknowledgment number:32",
+        "Offset:4 | Rsvd:4 | Flags:8 | Window:16",
+        "Checksum:16 | Urgent pointer:16"
+      ],
+      "columns": 32, "title": "TCP header on the wire", "width": 640
+    }
+  },
+  "grid": ["client server", "tcp tcp"],
+  "gap": [280, 90],
+  "edges": ["client -> server"]
+}
+```
+
+```js
+const fields = { from: "source-port", to: "destination-port", seq: "sequence-number", ack: "acknowledgment-number", flags: "flags", window: "window" };
+const names = { from: "Source port", to: "Destination port", seq: "Sequence number", ack: "Acknowledgment number", flags: "", window: "Window" };
+const port = { client: 50312, server: 443 };
+const shown = {};
+let lit = [];
+const field = (key) => `tcp.${fields[key]}`;
+
+// Puts a segment's values into the header and sends it. `look` names the fields the step is about.
+const segment = (from, values, look, label, options = {}) => {
+  const to = from === "client" ? "server" : "client";
+  const all = { from: port[from], to: port[to], window: "64240", ...values };
+  if (lit.length) tone(lit, "plain");
+  for (const [key, value] of Object.entries(all)) {
+    if (shown[key] === value) continue;
+    shown[key] = value;
+    set(field(key), names[key] ? `${names[key]}: ${value}` : value, { start: "<" });
+  }
+  lit = look.map(field);
+  tone(lit, options.tone ?? "accent", { start: "<" });
+  return send(`${from}->${to}`, label, options);
+};
+const state = (side, name, color = "muted") => {
+  set(`${side}-state`, name);
+  tone(`${side}-state`, color, { start: "<" });
+};
+
+box("CLOSED", { at: "client", dy: 50, id: "client-state", size: [160, 26] });
+box("LISTEN", { at: "server", dy: 50, id: "server-state", size: [160, 26] });
+
+step("The client picks a random starting number, here `1000`, and asks to synchronize. There is nothing to acknowledge yet.", () => {
+  segment("client", { seq: "1000", ack: "0", flags: "SYN" }, ["seq", "flags"], "SYN", { id: "syn" });
+  state("client", "SYN-SENT", "warning");
+});
+step("The server picks its own number, `5000`, and acknowledges `1001`: the next byte it expects. A SYN counts as one byte.", () => {
+  hide("syn");
+  segment("server", { seq: "5000", ack: "1001", flags: "SYN, ACK" }, ["seq", "ack", "flags"], "SYN, ACK", { id: "synack" });
+  state("server", "SYN-RECEIVED", "warning");
+});
+step("The client acknowledges the server's number in the same way. Both sides now know where the other starts, and the connection is open.", () => {
+  hide("synack");
+  segment("client", { seq: "1001", ack: "5001", flags: "ACK" }, ["ack", "flags"], "ACK", { id: "ack" });
+  state("client", "ESTABLISHED", "success");
+  state("server", "ESTABLISHED", "success");
+});
+step("The client sends a request of 200 bytes, numbered `1001` to `1200`. The header has no length field: the length follows from the IP packet.", () => {
+  hide("ack");
+  segment("client", { seq: "1001", ack: "5001", flags: "PSH, ACK" }, ["seq"], "200 bytes", { id: "request" });
+});
+step("The answer acknowledges the request on the way: `1201` means that everything before it arrived. No separate ACK is needed.", () => {
+  hide("request");
+  segment("server", { seq: "5001", ack: "1201", flags: "PSH, ACK" }, ["seq", "ack"], "1400 bytes", { id: "answer" });
+});
+step("Many more segments follow, faster than the client's program reads them, until its buffer of 64,240 bytes is full. The window says how much more it can take: `0` stops the server, although the network is fine.", () => {
+  hide("answer");
+  segment("client", { seq: "1201", ack: "70641", flags: "ACK", window: "0 (full)" }, ["ack", "window"], "window 0", { id: "full", tone: "warning" });
+});
+step("The program has caught up, so the client opens the window again. A connection that hangs here has a slow reader, not a bad network.", () => {
+  hide("full");
+  segment("client", { seq: "1201", ack: "70641", flags: "ACK", window: "64240" }, ["window"], "window 64240", { id: "open", tone: "success" });
+});
+step("The client has nothing more to send. A FIN also counts as one byte.", () => {
+  hide("open");
+  segment("client", { seq: "1201", ack: "70641", flags: "FIN, ACK" }, ["seq", "flags"], "FIN, ACK", { id: "fin" });
+  state("client", "FIN-WAIT-1", "warning");
+});
+step("The server is done too, so it acknowledges the FIN and sends its own in one segment. If a server stays in `CLOSE-WAIT` instead, its program forgot to close the socket.", () => {
+  hide("fin");
+  segment("server", { seq: "70641", ack: "1202", flags: "FIN, ACK" }, ["ack", "flags"], "FIN, ACK", { id: "fin2" });
+  state("server", "LAST-ACK", "warning");
+});
+step("The last ACK closes the server's side. The client waits in `TIME-WAIT` for a while, in case this ACK is lost and the server repeats its FIN.", () => {
+  hide("fin2");
+  segment("client", { seq: "1202", ack: "70642", flags: "ACK" }, ["ack", "flags"], "ACK", { id: "last" });
+  state("client", "TIME-WAIT", "warning");
+  state("server", "CLOSED", "muted");
+});
+```
+
+</Animation>
+
+## Finding it in a real capture
+
+Wireshark shows sequence numbers relative to the start by default, so a real connection begins at `0` there too.
+
+| What you see | What it usually means | Wireshark filter |
+|---|---|---|
+| SYN repeated, no answer | A firewall drops it, or the host is down | `tcp.flags.syn == 1 && tcp.flags.ack == 0` |
+| RST right after SYN | Nothing listens on that port | `tcp.flags.reset == 1` |
+| The same ACK number again and again | A segment is missing | `tcp.analysis.duplicate_ack` |
+| Window 0 | The receiving program reads too slowly | `tcp.analysis.zero_window` |
+| Many sockets in `CLOSE-WAIT` | The local program does not close its sockets | `ss -tan state close-wait` in a shell |
+| Many sockets in `TIME-WAIT` | Many short connections closed from this side; often harmless | `ss -tan state time-wait` in a shell |
+
+## The states of both sides
+
+<Diagram id="connection-states" caption="The path of the connection above. Each side goes through its own states.">
+
+```json
+{
+  "nodes": {
+    "closed": {"box": "CLOSED", "mono": true},
+    "listen": {"box": "LISTEN", "mono": true},
+    "sent": {"box": "SYN-SENT", "mono": true},
+    "received": {"box": "SYN-RECEIVED", "mono": true},
+    "open": {"box": "ESTABLISHED", "mono": true, "role": "accent"},
+    "fin1": {"box": "FIN-WAIT-1", "mono": true},
+    "wait": {"box": "CLOSE-WAIT", "mono": true},
+    "time": {"box": "TIME-WAIT", "mono": true},
+    "last": {"box": "LAST-ACK", "mono": true}
+  },
+  "grid": ["sent closed listen", ". . received", ". open .", "fin1 . wait", "time . last"],
+  "gap": [110, 48],
+  "same": true,
+  "edges": [
+    "closed -> sent: send SYN", "closed -> listen: listen",
+    "listen -> received: get SYN", "sent -> open: get SYN, ACK", "received -> open: get ACK",
+    "open -> fin1: close first", "open -> wait: get FIN",
+    "fin1 -> time: get FIN, ACK", "wait -> last: send FIN"
+  ],
+  "steps": [
+    {"focus": "closed sent open", "text": "**The client opens.** It sends a SYN and is connected as soon as the answer arrives."},
+    {"focus": "closed listen received open", "text": "**The server waits.** It is connected one message later, when the client's ACK arrives. A SYN flood fills it with connections stuck in `SYN-RECEIVED`."},
+    {"focus": "open fin1 time", "text": "**Whoever closes first** ends in `TIME-WAIT`. On a busy proxy that is often the proxy itself."},
+    {"focus": "open wait last", "text": "**The other side** stays in `CLOSE-WAIT` until its program closes the socket. The kernel never does this by itself."}
+  ]
+}
+```
+
+</Diagram>

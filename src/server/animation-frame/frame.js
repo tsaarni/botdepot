@@ -454,39 +454,83 @@
         part.to(list(targets).flatMap(nodes), { autoAlpha, duration }, 0);
       });
 
-  /** Colors elements; "plain" gives back their first color. */
+  /**
+   * Colors elements; "plain" gives back their first color. An element that comes colored
+   * into a step, and that the step turns plain and later colors again, keeps its color in between,
+   * so it does not blink.
+   */
   function tone(targets, name, { start, duration = 0.35 } = {}) {
-    settle();
     const to = name === "plain" ? undefined : paint(name);
-    together(start, (part) => {
-      const set = (node, property, value) => {
-        node.plain ??= {};
-        node.plain[property] ??= getComputedStyle(node)[property];
-        if (node.plain[property] === "none") return;
-        part.to(node, { [property]: value ?? node.plain[property], duration }, 0);
-      };
-      for (const e of list(targets).flatMap(nodes)) {
-        if (e instanceof HTMLElement) {
-          if (e.matches(".text, .icon-item")) set(e, "color", to?.ink ?? to?.line);
-          else {
-            set(e, "color", to?.ink);
-            set(e, "borderColor", to?.line);
-            set(e, "backgroundColor", to?.fill);
-          }
-          continue;
-        }
-        for (const node of e.querySelectorAll(
-          ":scope > :is(.body, .line, .open, .detail, .edge, .tab)",
-        ))
-          set(node, "stroke", to?.line);
-        for (const node of e.querySelectorAll(":scope > .body")) set(node, "fill", to?.fill);
-        for (const node of e.querySelectorAll(":scope > .head")) set(node, "fill", to?.line);
-        for (const node of e.querySelectorAll(":scope > .t")) set(node, "fill", to?.ink);
+    const all = list(targets).flatMap(nodes);
+    settle();
+    const part = gsap.timeline();
+    if (current) {
+      current.add(part, start);
+      if (to) for (const e of all) keepColor(e, part.startTime());
+      for (const e of all) {
+        // Plain after a color of this same step is meant to be seen.
+        e.cleared = to || e.colored === current ? undefined : { step: current, part };
+        if (to) e.colored = current;
       }
-    });
+      settle();
+    }
+    const set = (node, property, value) => {
+      node.plain ??= {};
+      node.plain[property] ??= getComputedStyle(node)[property];
+      if (node.plain[property] === "none") return;
+      part.to(node, { [property]: value ?? node.plain[property], duration }, 0);
+    };
+    for (const e of all) {
+      if (e instanceof HTMLElement) {
+        if (e.matches(".text, .icon-item")) set(e, "color", to?.ink ?? to?.line);
+        else {
+          set(e, "color", to?.ink);
+          set(e, "borderColor", to?.line);
+          set(e, "backgroundColor", to?.fill);
+        }
+        continue;
+      }
+      for (const node of e.querySelectorAll(
+        ":scope > :is(.body, .line, .open, .detail, .edge, .tab)",
+      ))
+        set(node, "stroke", to?.line);
+      for (const node of e.querySelectorAll(":scope > .body")) {
+        if (e.matches(".member")) fillField(part, node, to?.fill, duration);
+        else set(node, "fill", to?.fill);
+      }
+      for (const node of e.querySelectorAll(":scope > .head")) set(node, "fill", to?.line);
+      for (const node of e.querySelectorAll(":scope > .t")) set(node, "fill", to?.ink);
+    }
+    if (!current) part.progress(1);
+  }
+  /** Drops the change to plain that `e` got earlier in this step, before `time`. */
+  function keepColor(e, time) {
+    const { step, part } = e.cleared ?? {};
+    if (step !== current || part.startTime() > time) return;
+    // Back to before the change, so the color it had is on the element again.
+    current.time(part.startTime());
+    part.time(0);
+    part.killTweensOf([e, ...e.children]);
+  }
+  /**
+   * Fills a record's field, which has no fill of its own. Its opacity fades, since a tween between
+   * "no color" and a color passes through gray.
+   */
+  function fillField(part, node, fill, duration) {
+    if (getComputedStyle(node).fill === "none") {
+      if (!fill) return;
+      gsap.set(node, { fill, fillOpacity: 0 });
+    }
+    if (!fill) part.to(node, { fillOpacity: 0, duration }, 0);
+    else {
+      const clear = Number(getComputedStyle(node).fillOpacity) === 0;
+      if (clear) part.set(node, { fill }, 0);
+      else part.to(node, { fill, duration }, 0);
+      part.to(node, { fillOpacity: 1, duration }, 0);
+    }
   }
 
-  /** Changes the label of an element; the old one fades into the new one. */
+  /** Changes the label of an element; the old one fades out before the new one fades in, so they never overlap. */
   function set(target, value, { start, duration = 0.35 } = {}) {
     settle();
     const e = el(target);
@@ -519,7 +563,9 @@
     }
     gsap.set(fresh, { autoAlpha: 0 });
     together(start, (part) => {
-      part.to(old, { autoAlpha: 0, duration }, 0).to(fresh, { autoAlpha: 1, duration }, 0);
+      const out = duration * 0.4;
+      part.to(old, { autoAlpha: 0, duration: out }, 0);
+      part.to(fresh, { autoAlpha: 1, duration: duration - out }, out);
     });
   }
 

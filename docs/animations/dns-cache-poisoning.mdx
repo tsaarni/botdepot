@@ -1,0 +1,141 @@
+# How a DNS cache gets poisoned
+
+A DNS resolver asks its questions over UDP, where anyone can fake the sender. It accepts the first answer that matches its question. In 2008 Dan Kaminsky showed that an attacker can guess well enough to win that race, and take over a whole domain. The makers of all major resolvers released a fix on the same day.
+
+<Animation id="race-for-the-cache" caption="Switch the source port to see the defense that resolvers got in 2008.">
+
+```json
+{
+  "nodes": {
+    "user": {"box": "User", "icon": "laptop", "width": 110},
+    "resolver": {"box": "Resolver", "icon": "server", "width": 130},
+    "ns": {"box": "shop.example", "sub": "name server", "icon": "globe", "width": 150},
+    "attacker": {"box": "Attacker", "icon": "bug", "width": 130},
+    "cache": {"record": ["entry"], "title": "Resolver's cache", "width": 205},
+    "want": {
+      "record": ["ID:16 | To port:16", "Question:32"],
+      "columns": 32, "title": "What the resolver waits for", "width": 330
+    },
+    "got": {
+      "record": ["ID:16 | To port:16", "Question:32"],
+      "columns": 32, "title": "Forged answer", "width": 330
+    },
+    "messages": {"group": ["want got"], "gap": 24}
+  },
+  "grid": ["user resolver ns", "attacker . cache", "messages messages messages"],
+  "gap": [115, 64],
+  "edges": ["user -> resolver", "resolver -> ns", "attacker -> resolver"]
+}
+```
+
+```js
+const random = option("Source port", ["Always the same", "Random"]) === "Random";
+const port = random ? "41873" : "53";
+const fill = (record, id, to, question) => {
+  set(`${record}.id`, `ID: ${id}`);
+  set(`${record}.to-port`, `To port: ${to}`, { start: "<" });
+  set(`${record}.question`, question, { start: "<" });
+};
+const judge = (id, to, start) => {
+  tone(["got.question"], "success", { start });
+  tone(["got.id"], id ? "success" : "error", { start: "<" });
+  tone(["got.to-port"], to ? "success" : "error", { start: "<" });
+};
+set("cache.entry", "shop.example: nothing yet");
+fill("want", "-", "-", "Question: -");
+fill("got", "-", "-", "Question: -");
+
+step("The attacker asks for a name that cannot be in the cache, such as `x1.shop.example`. Now the resolver has to ask the name server.", () => {
+  send("attacker->resolver", "x1.shop.example?", { id: "ask", tone: "warning" });
+});
+step(random
+  ? "The resolver notes what a valid answer must repeat: the question, a random ID, and the random port it asked from."
+  : "The resolver notes what a valid answer must repeat: the question and a random ID. Its port is always `53`, so it is no secret.", () => {
+  hide("ask");
+  fill("want", "23582", port, "Question: x1.shop.example");
+  send("resolver->ns", "ID 23582", { id: "query" });
+});
+step("The attacker knows the question, having asked it, and sends many forged answers with guessed IDs. This one is wrong, so the resolver drops it.", () => {
+  fill("got", "07114", "53", "Question: x1.shop.example");
+  send("attacker->resolver", "forged × 100", { id: "forged", tone: "error", stop: 0.6 });
+  judge(false, !random);
+});
+step("The real answer arrives: no such name. The attacker lost this race, but a new name can be tried at once. Before 2008 people believed that one had to wait for the cache to expire.", () => {
+  hide("query forged");
+  send("ns->resolver", "no such name", { id: "real", tone: "success" });
+});
+step(random
+  ? "Many races later, a guess has the right ID. It still goes to the wrong port, where nobody is listening."
+  : "Some hundred races later, a guess is right before the real answer comes. The resolver cannot tell it from a real one.", () => {
+  hide("real");
+  fill("want", "40961", random ? "60207" : "53", "Question: x482.shop.example");
+  fill("got", "40961", "53", "Question: x482.shop.example");
+  judge(true, !random, "<");
+  send("attacker->resolver", "forged", { id: "hit", tone: "error", stop: random ? 0.6 : undefined });
+});
+step(random
+  ? "Nothing was stored. The attacker now has to guess about 32 bits instead of 16, which takes tens of millions of races."
+  : "The forged answer says more than was asked: “for all of shop.example, ask this server”. The resolver stores it. One hit takes over the whole domain.", () => {
+  if (random) {
+    hide("hit");
+    return pulse("cache");
+  }
+  set("cache.entry", "shop.example: ask 203.0.113.66");
+  tone("cache.entry", "error", { start: "<" });
+  shake("resolver");
+});
+step(random
+  ? "A user asks for the shop and gets its real address."
+  : "From now on every user of this resolver is sent to the attacker, and nothing on their own computer looks wrong.", () => {
+  if (!random) hide("hit");
+  send("user->resolver", "www?", { dy: -30 });
+  send("resolver->user", random ? "198.51.100.7" : "203.0.113.66", { tone: random ? "success" : "error" });
+  if (random) set("cache.entry", "www.shop.example: 198.51.100.7", { start: "<" });
+  tone("user", random ? "success" : "error");
+});
+```
+
+</Animation>
+
+## What the attacker has to guess
+
+Suppose that 100 forged answers arrive before the real one in each race.
+
+| Resolver | Possible values | Races for an even chance |
+|---|---|---|
+| Fixed port, random ID | 65,536 | about 450 |
+| Random port and ID | about 4.3 billion | about 30 million |
+
+Random ports make the attack slow, not impossible. **DNSSEC** ends it for domains that use it: the answer is signed, so a guess that matches everything else is still rejected. **TLS** limits the harm, since the attacker's server has no certificate for the shop.
+
+> [!TIP]
+> A NAT or firewall in front of a resolver can replace its random ports with predictable ones and undo the defense. Capture the queries on the outside of the NAT to see the ports that an attacker would see.
+
+## The header that carries the ID
+
+<Diagram id="message-header" caption="The 12 bytes at the start of every DNS message, 16 bits to a row.">
+
+```json
+{
+  "nodes": {
+    "dns": {
+      "record": [
+        "ID:16",
+        "QR:1 | Opcode:4 | AA:1 | TC:1 | RD:1 | RA:1 | Z:1 | AD:1 | CD:1 | RCODE:4",
+        "Questions:16", "Answers:16", "Authority records:16", "Additional records:16"
+      ],
+      "columns": 16, "title": "DNS header", "width": 640
+    }
+  },
+  "grid": ["dns"],
+  "steps": [
+    {"focus": "dns.id", "text": "**ID** is copied from the question to the answer. Its 16 bits were the only secret before random ports."},
+    {"focus": "dns.qr dns.rcode", "text": "**QR** is 0 in a question and 1 in an answer. **RCODE** is the result: 0 is fine, 2 is `SERVFAIL`, and 3 is `NXDOMAIN`, no such name."},
+    {"focus": "dns.tc", "text": "**TC** means the answer did not fit, and the client should ask again over TCP. A firewall that blocks TCP port 53 breaks exactly these names."},
+    {"focus": "dns.ad dns.cd", "text": "**AD** says that the resolver checked the DNSSEC signatures. **CD** asks it not to, which helps to tell a DNSSEC error from other failures: `dig +cd`."},
+    {"focus": "dns.authority-records dns.additional-records", "text": "**Authority and additional records** say which server to ask next, and its address. This is where the forged answer hides the takeover."}
+  ]
+}
+```
+
+</Diagram>

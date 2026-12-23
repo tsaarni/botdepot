@@ -1,0 +1,151 @@
+# What the network sees of a TLS connection
+
+HTTPS hides what you read, but not everything about the connection. The start of it is readable for anyone on the way: the Wi-Fi owner, the provider, or a firewall. How much they learn, and how long you wait, depends on the TLS version.
+
+<Animation id="handshake-and-observer" caption="Green messages are encrypted. Switch the version to compare. The table collects what an observer has learned so far.">
+
+```json
+{
+  "nodes": {
+    "client": {"box": "Browser", "icon": "laptop", "width": 150},
+    "server": {"box": "shop.example", "icon": "server", "width": 150},
+    "seen": {
+      "record": [
+        "Site:1 | sni:3",
+        "Key shares:1 | shares:3",
+        "Certificate:1 | cert:3",
+        "Page and cookies:1 | data:3"
+      ],
+      "columns": 4, "title": "What an observer can read", "width": 600
+    }
+  },
+  "grid": ["client server", "seen seen"],
+  "gap": [330, 120],
+  "edges": ["client -> server"]
+}
+```
+
+```js
+const modern = option("Version", ["TLS 1.3", "TLS 1.2"]) === "TLS 1.3";
+for (const name of ["sni", "shares", "cert", "data"]) set(`seen.${name}`, "-");
+const observer = icon("eye", { at: along("client->server", 0.5), dy: 46, size: [26, 26], tone: "muted" });
+text("observer", { at: observer, dy: 24 });
+text("Round trips: 0", { at: along("client->server", 0.5), dy: -44, id: "trips" });
+
+const reads = (name, value) => {
+  pulse(observer);
+  set(`seen.${name}`, value, { start: "<" });
+  tone(`seen.${name}`, "warning", { start: "<" });
+};
+const hidden = (name, value) => {
+  set(`seen.${name}`, value);
+  tone(`seen.${name}`, "success", { start: "<" });
+};
+const trips = (n) => set("trips", `Round trips: ${n}`);
+const getKey = (side, start) => token("session key", { at: side, dy: 46, id: `${side}-key`, tone: "success", start });
+
+step(modern
+  ? "The browser names the site it wants and guesses which key exchange the server supports, so it sends its public key share right away."
+  : "The browser names the site it wants and lists the key exchanges it supports. It sends no key share yet.", () => {
+  send("client->server", modern ? "ClientHello + key share" : "ClientHello", { id: "hello" });
+  reads("sni", "shop.example");
+  if (modern) reads("shares", "browser's public share");
+});
+if (modern) {
+  step("The server answers with its own share. Each side combines its private half with the other's share and gets the same key. An observer has both shares, and still cannot compute it.", () => {
+    hide("hello");
+    send("server->client", "ServerHello + key share", { id: "answer" });
+    reads("shares", "both public shares: not enough for the key");
+    getKey("server");
+    getKey("client", "<");
+  });
+  step("In the same flight, already encrypted, come the certificate and a signature over the whole conversation. The signature proves that the server owns the certificate and that nobody changed a message.", () => {
+    hide("answer");
+    send("server->client", "certificate, signature", { id: "cert", tone: "success" });
+    hidden("cert", "encrypted");
+    trips(1);
+  });
+  step("After one round trip the browser has checked the certificate, and sends its request.", () => {
+    hide("cert");
+    send("client->server", "finished, GET /cart", { id: "get", tone: "success" });
+    hidden("data", "encrypted");
+  });
+} else {
+  step("The server sends its certificate and its signed key share in the open. An observer can read which sites the server is for and who issued the certificate.", () => {
+    hide("hello");
+    send("server->client", "certificate, key share", { id: "answer" });
+    reads("cert", "shop.example, issued by Example CA");
+    reads("shares", "server's public share");
+    trips(1);
+  });
+  step("Only now can the browser send its own share. Both sides compute the key.", () => {
+    hide("answer");
+    send("client->server", "key share, finished", { id: "share" });
+    reads("shares", "both public shares: not enough for the key");
+    getKey("client");
+    getKey("server", "<");
+  });
+  step("The server confirms. That is the second round trip, and the browser has not asked for anything yet.", () => {
+    hide("share");
+    send("server->client", "finished", { id: "done", tone: "success" });
+    trips(2);
+  });
+  step("Now the browser sends its request.", () => {
+    hide("done");
+    send("client->server", "GET /cart", { id: "get", tone: "success" });
+    hidden("data", "encrypted");
+  });
+}
+step(modern
+  ? "The page arrives after two round trips. The observer knows which site you visited, when, and how much you loaded, but not what."
+  : "The page arrives after three round trips. With 100 ms for a round trip, as on a slow phone connection, that is 100 ms more than TLS 1.3 for every new connection.", () => {
+  hide("get");
+  send("server->client", "200 OK", { id: "page", tone: "success" });
+  trips(modern ? 2 : 3);
+});
+```
+
+</Animation>
+
+The round trips do not count TCP, which needs one more before either version starts.
+
+## The two versions side by side
+
+| | TLS 1.2 | TLS 1.3 |
+|---|---|---|
+| Round trips before the first request | 2 | 1 |
+| Site name (SNI) | Readable | Readable, unless both sides support Encrypted Client Hello |
+| Certificate | Readable | Encrypted |
+| A stolen server key opens old recordings | Yes, with the RSA key exchange; no with ECDHE | No |
+
+- **A firewall that filters by certificate** goes blind with TLS 1.3. One that filters by site name still works, as long as the name is not encrypted.
+- **To see what a server supports**, run `openssl s_client -connect example.com:443 -servername example.com -tls1_3`.
+
+## From key shares to keys
+
+<Diagram id="keys-from-secrets" caption="TLS 1.3 never encrypts data with the shared secret itself. It derives a separate key for each purpose.">
+
+```json
+{
+  "nodes": {
+    "share": {"box": "Shared secret", "sub": "from both key shares", "role": "accent"},
+    "hello": {"doc": "Both hellos"},
+    "all": {"doc": "Handshake so far"},
+    "hs": {"box": "Handshake secret"},
+    "master": {"box": "Main secret"},
+    "hskeys": {"record": ["client | sends its Finished", "server | sends the certificate"], "title": "Handshake keys"},
+    "appkeys": {"record": ["client | sends requests", "server | sends pages"], "title": "Application keys"}
+  },
+  "grid": ["share hs master", "hello hskeys appkeys", ". . all"],
+  "gap": [70, 60],
+  "edges": ["share -> hs", "hs -> master", "hs -> hskeys", "hello -> hskeys", "master -> appkeys", "all -> appkeys"],
+  "steps": [
+    {"focus": "share hs", "text": "The key exchange gives both sides the same secret, which is never sent."},
+    {"focus": "hs hello hskeys", "text": "A hash of both hellos goes into the handshake keys. If someone changes a hello on the way, the two sides get different keys and the handshake fails."},
+    {"focus": "master all appkeys", "text": "The keys for the actual data also depend on the server's part of the handshake, certificate included."},
+    {"focus": "hskeys appkeys", "text": "Each direction has its own key, so a message cannot be sent back to its sender as if it came from the other side."}
+  ]
+}
+```
+
+</Diagram>
