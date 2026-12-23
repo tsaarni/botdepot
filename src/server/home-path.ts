@@ -1,4 +1,5 @@
-/** `~` expansion for paths in `config.yaml` and in launch requests from the browser. */
+/** Paths on the server's own host, from `config.yaml` and the launch dialog: `~` expansion and directory lookups. */
+import { readdirSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -12,4 +13,24 @@ export function expandTilde(value: string, home = os.homedir()): string {
 export function resolveHomePath(value: string, home = os.homedir()): string | undefined {
   const expanded = expandTilde(value.trim(), home);
   return path.isAbsolute(expanded) ? path.resolve(expanded) : undefined;
+}
+
+export function isDirectory(dir: string): boolean {
+  try {
+    return statSync(dir).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** Sorted subdirectory names of `dir`, following symlinks; empty when it cannot be read. */
+export function listSubdirectories(dir: string): string[] {
+  try {
+    return readdirSync(dir, { withFileTypes: true })
+      .filter((d) => d.isDirectory() || (d.isSymbolicLink() && isDirectory(path.join(dir, d.name))))
+      .map((d) => d.name)
+      .sort();
+  } catch {
+    return [];
+  }
 }

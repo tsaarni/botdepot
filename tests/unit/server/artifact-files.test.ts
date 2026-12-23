@@ -8,7 +8,7 @@ import type { ArtifactEntry } from "../../../src/protocol/ws-ui.ts";
 import { artifactReference } from "../../../src/server/artifacts.ts";
 import { LocalFileProvider } from "../../../src/server/local-file-provider.ts";
 import { picturePaintsOnce } from "../../../src/server/picture.ts";
-import { artifactDataHeaders, rawFileHeaders } from "../../../src/server/server.ts";
+import { artifactDataHeaders, rawFileHeaders } from "../../../src/server/responses.ts";
 import { Session } from "../../../src/server/session.ts";
 import { loadSessionArtifacts, readArtifactData } from "../../../src/server/store.ts";
 

@@ -1,0 +1,403 @@
+/** `SessionHub`, the sessions of one server: loading, launching, attaching, copying, and deleting them, and what links them. */
+import { existsSync, readFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { AttachRequest, ClientOs } from "../protocol/ws-agent.ts";
+import type {
+  ArtifactEntry,
+  ServerToUiMessage,
+  SessionInfo,
+  TimelineItem,
+} from "../protocol/ws-ui.ts";
+import { isStopped } from "../shared/session-status.ts";
+import type { McpServerConfig } from "./agent/agent.ts";
+import { AgentPreferences } from "./agent/agent-preferences.ts";
+import { type AgentCommand, resolveAgentCommands, resolveLaunchEnv } from "./agent-commands.ts";
+import { loadArchivedSessions } from "./archived-sessions.ts";
+import type { AppConfig } from "./config.ts";
+import { copyTitle } from "./copy-title.ts";
+import { sessionGuestCallbacks } from "./guest-callbacks.ts";
+import { Guests } from "./guests.ts";
+import { isDirectory, resolveHomePath } from "./home-path.ts";
+import { Session, type SessionInit } from "./session.ts";
+import type { SessionExportSource } from "./session-export.ts";
+import { newSessionId } from "./session-id.ts";
+import { sessionName } from "./session-name.ts";
+import { SHIPPED_SKILLS } from "./skills.ts";
+import {
+  appendSessionLog,
+  copyAttachment,
+  deleteSessionData,
+  readArtifactData,
+  replaySessionLog,
+  sessionLogPath,
+  writeArtifact,
+  writeArtifactData,
+} from "./store.ts";
+import { BOTDEPOT_MCP_SERVER } from "./tools.ts";
+
+/** The session a request started or found, or why it could not. */
+type SessionResult = { session: Session } | { error: string };
+
+export class SessionHub {
+  readonly guests: Guests;
+  private readonly onMessage: (msg: ServerToUiMessage) => void;
+  private readonly sessions = new Map<string, Session>();
+  private readonly agentPreferences = new AgentPreferences();
+  private currentConfig: AppConfig;
+  private agents: AgentCommand[];
+
+  /**
+   * Loads the saved sessions. `onMessage` gets every message for the browsers, whichever session
+   * they view; none is sent before the constructor returns.
+   */
+  constructor(config: AppConfig, onMessage: (msg: ServerToUiMessage) => void) {
+    this.onMessage = onMessage;
+    this.currentConfig = config;
+    this.agents = resolveAgentCommands(config.agents);
+    this.guests = new Guests(
+      sessionGuestCallbacks(this.sessions, (sessionId, artifact) =>
+        this.emit({ type: "artifact.upsert", sessionId, artifact }),
+      ),
+      { limits: () => this.config.teamChat.limits },
+    );
+
+    // Load oldest first so the original session keeps its name if two logs collide on disk.
+    const archived = loadArchivedSessions().sort((a, b) => a.data.createdAt - b.data.createdAt);
+    for (const data of archived) {
+      const unique = this.guests.uniqueTitle(data.data.id, data.data.title);
+      if (unique !== data.data.title) {
+        data.data.title = unique;
+        data.data.name = sessionName(unique);
+      }
+      const session = Session.fromArchived(data, (msg) => this.emit(msg), this.guests);
+      this.sessions.set(session.id, session);
+    }
+    this.guests.hydrate(archived.map((a) => ({ id: a.data.id, guests: a.guests })));
+  }
+
+  get config(): AppConfig {
+    return this.currentConfig;
+  }
+
+  /** The agents the config lets browsers launch. */
+  get launchAgents(): readonly AgentCommand[] {
+    return this.agents;
+  }
+
+  /** Use `config` for sessions started from now on; running ones keep theirs. */
+  applyConfig(config: AppConfig): void {
+    this.agents = resolveAgentCommands(config.agents);
+    this.currentConfig = config;
+  }
+
+  get(id: string): Session | undefined {
+    return this.sessions.get(id);
+  }
+
+  /** What browsers list, the last active session first. */
+  list(): SessionInfo[] {
+    return [...this.sessions.values()]
+      .map((s) => s.info())
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  close(): void {
+    for (const session of this.sessions.values()) session.close();
+  }
+
+  /**
+   * Start agent `agentId` on the server host in `dir` as a new session. The agent runs with the
+   * server's environment plus its `env`.
+   */
+  launch(agentId: string, dir: string): SessionResult {
+    if (!this.config.launch.enabled) return { error: LAUNCH_OFF };
+    const agent = this.agents.find((a) => a.id === agentId);
+    if (!agent) return { error: `Unknown agent: ${agentId}` };
+    const cwd = resolveHomePath(dir);
+    if (!cwd) return { error: "Enter an absolute directory or one that starts with ~/." };
+    if (!isDirectory(cwd)) return { error: `Not a directory: ${dir}` };
+    return { session: this.startLaunched(agent, cwd) };
+  }
+
+  /**
+   * Continue an ended session, or start a copy's first agent, on the server host. Only a
+   * configured agent with exactly the session's command and arguments runs, so a command an
+   * attached session recorded never runs on the server by itself.
+   */
+  continueLaunched(sessionId: string): SessionResult {
+    if (!this.config.launch.enabled) return { error: LAUNCH_OFF };
+    const previous = this.sessions.get(sessionId);
+    if (!previous) return { error: `No session ${sessionId}` };
+    if (!isStopped(previous.info().status)) return { error: "The session still has an agent." };
+    const agent = this.agents.find(
+      (a) =>
+        a.command === previous.command &&
+        a.args.length === previous.args.length &&
+        a.args.every((arg, i) => arg === previous.args[i]),
+    );
+    if (!agent) {
+      return {
+        error: `No configured agent runs ${[previous.command, ...previous.args].join(" ")}`,
+      };
+    }
+    if (!isDirectory(previous.cwd)) {
+      return { error: `Not a directory on this host: ${previous.cwd}` };
+    }
+    return { session: this.startLaunched(agent, previous.cwd, previous) };
+  }
+
+  /** List a session for an agent that `botdepot attach` runs; it starts once the agent is ready. */
+  attach(hello: AttachRequest): SessionResult {
+    let previous: Session | undefined;
+    if (hello.continue) {
+      const found = this.findSessionToContinue(hello);
+      if ("error" in found) return found;
+      previous = found.session;
+    }
+    const id = previous?.id ?? newSessionId(this.sessions);
+    const session = this.add({
+      id,
+      cwd: hello.cwd,
+      title: hello.title,
+      command: hello.agentCommand,
+      args: hello.agentArgs ?? [],
+      hostId: hello.hostId,
+      hostname: hello.hostname,
+      os: hello.os,
+      homeDir: hello.homeDir,
+      hostCommand: hello.hostCommand,
+      hostCliEntry: hello.hostCliEntry,
+      mcpServers: mcpServers(id, hello.hostCommand, hello.hostCliEntry),
+      continueFrom: previous,
+    });
+    return { session };
+  }
+
+  /**
+   * Write a copy of a session as a new ended session, load it, and list it. Its first agent attaches
+   * with `botdepot attach --continue <id>` and forks the source's history.
+   */
+  copy(sourceId: string): void {
+    const source = this.sessions.get(sourceId);
+    const info = source?.info();
+    if (!source || !info?.features?.canFork || info.awaitingAgent) return;
+    const copyId = newSessionId(this.sessions);
+    const titles = new Set([...this.sessions.values()].map((s) => s.info().title));
+    const title = this.guests.uniqueTitle(copyId, copyTitle(source.info().title, titles));
+    const copy = source.copyLog(copyId, title);
+    for (const record of copy.records) {
+      appendSessionLog(copyId, record);
+      if (record.type === "user_message" && record.attachments) {
+        for (const att of record.attachments) copyAttachment(sourceId, copyId, att.id);
+      }
+    }
+    for (const artifact of copy.artifacts) {
+      writeArtifact(copyId, artifact);
+      const data = artifact.file ? readArtifactData(sourceId, artifact.id) : null;
+      if (data) writeArtifactData(copyId, artifact.id, data);
+    }
+    const archived = replaySessionLog(readFileSync(sessionLogPath(copyId), "utf8"));
+    if (!archived) return;
+    const session = Session.fromArchived(archived, (msg) => this.emit(msg), this.guests);
+    this.sessions.set(copyId, session);
+    this.emit({ type: "session.info", session: session.info() });
+  }
+
+  /** Close and delete the given sessions, live or ended, then send one updated list. */
+  delete(ids: Iterable<string>): void {
+    let changed = false;
+    for (const id of ids) {
+      const session = this.sessions.get(id);
+      if (!session) continue;
+      changed = true;
+      this.guests.removeSession(id);
+      this.sessions.delete(id);
+      session.dispose();
+      try {
+        deleteSessionData(id);
+      } catch {
+        // Ignore already-deleted or unreadable session directory.
+      }
+    }
+    if (changed) this.emit({ type: "session.list", sessions: this.list() });
+  }
+
+  deleteEnded(): void {
+    this.delete(
+      [...this.sessions.values()].filter((s) => isStopped(s.info().status)).map((s) => s.id),
+    );
+  }
+
+  /** Remember a config value as the default of `session`'s agent, and show it in its other sessions. */
+  setConfigDefault(session: Session, configId: string, value: string | null): void {
+    const agentId = session.setConfigDefault(configId, value);
+    if (!agentId) return;
+    for (const other of this.sessions.values()) {
+      if (other !== session && other.agentId() === agentId) other.syncConfigDefaults();
+    }
+  }
+
+  /** The artifacts of the sessions linked to `sessionId` and of the sessions `items` quote. */
+  linkedArtifacts(
+    sessionId: string,
+    items: readonly TimelineItem[],
+  ): Record<string, ArtifactEntry[]> | undefined {
+    const foreignIds = new Set<string>(this.guests.linkedIdsOf(sessionId));
+    for (const item of items) {
+      if (item.kind === "agent_message" && item.from && item.from.sessionId !== sessionId) {
+        foreignIds.add(item.from.sessionId);
+      }
+    }
+    const result: Record<string, ArtifactEntry[]> = {};
+    let count = 0;
+    for (const sid of foreignIds) {
+      const s = this.sessions.get(sid);
+      if (!s) continue;
+      const list = s.artifacts.list();
+      if (list.length > 0) {
+        result[sid] = list;
+        count++;
+      }
+    }
+    return count > 0 ? result : undefined;
+  }
+
+  /** What an export of `session` reads; artifacts shown from team sessions resolve in their own session. */
+  exportSource(session: Session): SessionExportSource {
+    const data = session.data();
+    return {
+      id: data.id,
+      title: data.title,
+      agentName: data.agentName,
+      command: data.command,
+      displayCwd: data.displayCwd,
+      items: data.items,
+      getArtifact: (id, ownerId) =>
+        (ownerId ? this.sessions.get(ownerId)?.artifacts.get(id) : undefined) ??
+        session.artifacts.get(id),
+      fileProvider: session.getFileProvider(),
+    };
+  }
+
+  /**
+   * Create session `init.id` and list it. A copy's first agent forks from the source session's
+   * rewind point for where the copy ends, when the source has one.
+   */
+  private add(
+    init: Omit<SessionInit, "config" | "agentPreferences" | "emit" | "guests" | "skills">,
+  ): Session {
+    const session = new Session({
+      ...init,
+      config: this.config,
+      agentPreferences: this.agentPreferences,
+      emit: (msg) => this.emit(msg),
+      guests: this.guests,
+      skills: SHIPPED_SKILLS,
+    });
+    const source =
+      init.continueFrom && this.sessions.get(init.continueFrom.info().copiedFrom?.sessionId ?? "");
+    if (source) session.refineForkSource(source);
+    this.sessions.set(init.id, session);
+    this.emit({ type: "session.info", session: session.info() });
+    return session;
+  }
+
+  /** Create a session for `agent` in `cwd`, or continue `previous`, and run the agent. */
+  private startLaunched(agent: AgentCommand, cwd: string, previous?: Session): Session {
+    const id = previous?.id ?? newSessionId(this.sessions);
+    const session = this.add({
+      id,
+      cwd,
+      command: agent.command,
+      args: agent.args,
+      hostname: os.hostname(),
+      os: serverOs(),
+      homeDir: os.homedir(),
+      mcpServers: mcpServers(id),
+      continueFrom: previous,
+    });
+    void session.launch({
+      command: agent.command,
+      args: agent.args,
+      cwd,
+      env: { ...resolveLaunchEnv(agent, cwd), BOTDEPOT_SESSION_ID: id },
+    });
+    return session;
+  }
+
+  /**
+   * The ended session an attach asks to continue: by id, or the newest ended one on the same host
+   * in the same cwd with the same agent command. Close reasons must stay under 123 bytes.
+   */
+  private findSessionToContinue(hello: AttachRequest): SessionResult {
+    const isEnded = (s: Session) => isStopped(s.info().status);
+    const sameAgent = (s: Session) => s.cwd === hello.cwd && s.command === hello.agentCommand;
+    const wanted = hello.continue?.sessionId;
+    if (wanted) {
+      const session = this.sessions.get(wanted);
+      if (!session) return { error: `No session ${wanted}` };
+      if (!isEnded(session)) return { error: `Session ${wanted} is still attached` };
+      if (session.cwd !== hello.cwd) return { error: `Session ${wanted} ran in another directory` };
+      if (session.command !== hello.agentCommand) {
+        return { error: `Session ${wanted} ran another agent: ${session.command}`.slice(0, 120) };
+      }
+      return { session };
+    }
+    const newest = [...this.sessions.values()]
+      .filter((s) => isEnded(s) && sameAgent(s) && (!s.hostId || s.hostId === hello.hostId))
+      .sort((a, b) => b.info().updatedAt - a.info().updatedAt)[0];
+    return newest ? { session: newest } : { error: "No ended session here to continue" };
+  }
+
+  /** Send `msg`, and with a session's info that of its linked sessions, which show its title and status. */
+  private emit(msg: ServerToUiMessage): void {
+    this.onMessage(msg);
+    if (msg.type !== "session.info") return;
+    for (const id of this.guests.linkedIdsOf(msg.session.id)) {
+      const linked = this.sessions.get(id);
+      if (linked) this.onMessage({ type: "session.info", session: linked.info() });
+    }
+  }
+}
+
+const LAUNCH_OFF = "Launching agents from the web UI is turned off (launch.enabled in Settings).";
+
+/**
+ * BotDepot's MCP server for session `sessionId`: always the stdio `botdepot mcp` bridge, so the
+ * agent's own HTTP client never needs to trust self-signed or custom server certificates. An
+ * attached agent runs the bridge with its host's own command and CLI.
+ */
+function mcpServers(
+  sessionId: string,
+  hostCommand?: string,
+  hostCliEntry?: string,
+): McpServerConfig[] {
+  const env = [{ name: "BOTDEPOT_SESSION_ID", value: sessionId }];
+  if (process.env.BOTDEPOT_CONFIG_DIR) {
+    env.push({ name: "BOTDEPOT_CONFIG_DIR", value: process.env.BOTDEPOT_CONFIG_DIR });
+  }
+  return [
+    {
+      name: BOTDEPOT_MCP_SERVER,
+      command: hostCommand || process.execPath,
+      args: [hostCliEntry || resolveCliEntry(), "mcp"],
+      env,
+    },
+  ];
+}
+
+function resolveCliEntry(): string {
+  const siblingCli = path.join(import.meta.dirname, "cli.js");
+  if (existsSync(siblingCli)) return siblingCli;
+  const projectRoot = path.resolve(import.meta.dirname, "../..");
+  const builtCli = path.join(projectRoot, "dist", "cli.js");
+  return existsSync(builtCli) ? builtCli : path.join(projectRoot, "src", "cli", "index.ts");
+}
+
+/** The server host's OS, as `botdepot attach` reports a client's. */
+function serverOs(): ClientOs | undefined {
+  if (process.platform === "darwin") return "macos";
+  if (process.platform === "linux") return "linux";
+  return undefined;
+}
