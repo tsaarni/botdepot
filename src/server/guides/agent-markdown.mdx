@@ -94,8 +94,8 @@ Use one to three words. Within a list or table use only one of the two forms, an
 ## Small components
 
 - `<Icon name="loader-circle" tone="accent" spin />`: a [Lucide](https://lucide.dev/icons) icon by its kebab-case name; an unknown name shows nothing. `tone` is `muted`, `accent`, `success`, `warning`, or `error`. `spin` is for loaders.
-- Math: `$x^2$` inline, or TeX in a `$$` block. Prices such as "$5 and $10" stay as they are; keep shell variables such as `$HOME` in backticks.
-- GitHub alerts: `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`.
+- TeX math, inline in `$` or as a `$$` block. Prices such as "$5 and $10" stay as they are; keep shell variables such as `$HOME` in backticks.
+- GitHub alerts, such as `> [!NOTE]`.
 
 ## Links
 
@@ -127,17 +127,7 @@ In a reply, a numbered list with line links in two or more items lets the reader
 
 Write a report, review, or design that the user will read and discuss as an `.mdx` file, anywhere in the workspace, and link it in your reply. The file viewer shows it, and reloads it when you edit it. It takes everything above, with these differences:
 
-- **Diagrams** are written in the file, between an opening and a closing tag, with blank lines around the code block. The `id` is unique in the file:
-  ~~~mdx
-  <Diagram id="request-flow" caption="How a request is answered.">
-
-  ```json
-  {"nodes": {"client": "Client", "api": "API"}, "grid": ["client api"], "edges": ["client -> api: request"]}
-  ```
-
-  </Diagram>
-  ~~~
-- **Animations** add a `js` block of steps; the `json` block is then optional. Read guide `agent-animation` first.
+- **Diagrams, charts, and animations** are written in the file, inside the `<Diagram>` tag. Guide `agent-diagram` shows how.
 - **Files** are named by their path. Nothing is submitted, so there is no `artifact:<id>`.
 - **Paths** in links, images, excerpts, and chart data are relative to the document's directory, or absolute.
 - **Sections:** `[Findings](#findings)` links a heading or diagram in the file, `[the plan](plan.mdx#rollout)` one in another. A reply links them the same way: `[Findings](docs/review.mdx#findings)`.

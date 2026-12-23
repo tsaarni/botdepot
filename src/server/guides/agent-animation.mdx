@@ -5,7 +5,7 @@ summary: The JavaScript steps that move or change a diagram, in the `js` block o
 
 # Animations
 
-An animation explains something that moves or changes: messages between parties, a value that goes stale, an attack, an algorithm at work. Write only what happens; BotDepot supplies the page, colors, fonts, step buttons, and captions.
+Write only what happens; BotDepot supplies the page, colors, fonts, step buttons, and captions.
 
 An animation is a diagram with a `js` block. Guide `agent-diagram` describes the tag, the `json` block, and how a figure gets into a reply or a document; this guide describes the script. Leave the script out when a still figure or its `steps` are enough: the parts of a still figure can be quoted.
 
@@ -113,7 +113,7 @@ step("The gate opens.", (tl) => {
 });
 ```
 
-- Compute instead of repeating yourself: a loop can run the real algorithm and call `step` for each round.
+- A loop can run the real algorithm and call `step` for each round.
 - Use `tl.to` and `tl.set`, not `from`, and change the stage in a step only through them, never directly or in a callback, so that Back can undo it.
 - Change colors and labels with `tone` and `set`, which avoid flicker. In your own tweens, fade `opacity` instead of a color from or to transparent, which passes through gray, and fade the old text out before the new one in.
 - For something that never stops, use `gsap.to(..., { repeat: -1 })` outside the steps. A script without steps simply runs.
@@ -127,5 +127,5 @@ The script runs in a sandbox: no `fetch`, no remote images, no storage, and libr
 ## Checklist
 
 - One idea per animation, three to eight steps (100 at most, with 6 options of 12 values). Each step's text says why, not only what moves.
-- Go through the steps as still pictures: does each show what its text says, with nothing on top of anything else and nothing left from a finished exchange?
+- After each step, the still picture shows what its text says, and nothing overlaps.
 - Submitting it, or checking the document, reports diagram and syntax errors. That does not run the script: a wrong id shows only in the figure, with its line. Compare each id with the diagram before you reply.

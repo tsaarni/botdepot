@@ -42,7 +42,19 @@ A figure is its JSON in a `json` code block, in a reply and in a document (an `.
 
 ### In a document
 
-Write the code block in the file, between `<Diagram id="checkout-flow" caption="...">` and `</Diagram>`, as guide `agent-markdown` shows. Submit nothing. Check the file, apply the fix each diagnostic states, and check again.
+Write the code block in the file, inside the tag, with blank lines around it. The `id` is unique in the file:
+
+~~~mdx
+<Diagram id="request-flow" caption="How a request is answered.">
+
+```json
+{"nodes": {"client": "Client", "api": "API"}, "grid": ["client api"], "edges": ["client -> api: request"]}
+```
+
+</Diagram>
+~~~
+
+Submit nothing. Check the file, apply the fix each diagnostic states, and check again.
 
 ### In a reply
 
@@ -56,7 +68,7 @@ Resubmitting an `id` updates the figure in every reply, so do not place the tag 
 
 `box`, `cylinder` (database, cache), `queue`, `doc`, `io` (flow input/output), `actor` (person), `note`, `decision` (two or three words, `"Valid?"`), `text` (no outline), `start`, `end` (flow dots, label optional: `{"start": ""}`).
 
-Options on a node object or in `set`: `sub` (second line), `icon` (Lucide name: left of a box's label; above a `text` label, no outline), `role` (`accent` once per figure, `warning`, `muted`, `external`), `category` (colored, named in a legend, at most four), `width`, `height`, `mono`, `replicas` (2-4 stacked), `labelSide` (dots: `right`, `left`, `top`, `bottom`), `stepOnly` (shown only in steps that focus it).
+Options on a node object or in `set`: `sub` (second line), `icon` (Lucide name: left of a box's label; above a `text` label, no outline), `role` (`accent` once per figure, on what the text is about; `warning`, `muted`, `external`), `category` (colored, named in a legend, at most four), `width`, `height`, `mono`, `replicas` (2-4 stacked), `labelSide` (dots: `right`, `left`, `top`, `bottom`), `stepOnly` (shown only in steps that focus it).
 
 `\n` breaks a line. Labels wrap at 220 units (320 for `note`, `text`, and dots, or the node's `width`); `mono` labels never wrap.
 
@@ -204,7 +216,7 @@ A mark is a substring that occurs once, or `{"lines": n}` / `{"lines": [from, to
 
 ## Charts
 
-A chart plots numbers over a shared x axis: metrics over time, a benchmark run, versions compared. Use one when the point is in the values; a diagram when it is in the structure. BotDepot picks the colors and draws the legend, axes, and hover.
+A chart plots numbers over a shared x axis. Use one when the point is in the values, not in the structure. BotDepot picks the colors and draws the legend, axes, and hover.
 
 ```json
 {
@@ -304,17 +316,9 @@ Start with the whole cast, revisit an element when the story returns to it, and 
 
 ## Pictures
 
-A submitted diagram saves as an SVG or PNG file, such as for a README, without steps; an animation saves as the diagram in its `json` block. For GitHub, save the light and dark themes and let the reader's color scheme pick:
-
-```html
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/checkout-flow-dark.svg">
-  <img alt="Checkout flow" src="docs/checkout-flow-light.svg">
-</picture>
-```
+A submitted diagram saves as an SVG or PNG file, such as for a README, without steps; an animation saves as the diagram in its `json` block. For GitHub, save the light and dark themes and show them in a `<picture>` that follows the reader's color scheme.
 
 ## Checklist
 
 - Under 926 units wide, the most that shows at full size.
-- At most one `accent`, on the element the text is about.
 - Labels of two or three words.
