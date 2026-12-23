@@ -2007,7 +2007,7 @@ export class Session {
     this.mcpWarned = true;
     this.pushNotice(
       "warning",
-      "This agent did not load BotDepot's MCP tools, so it cannot show diagrams or submit files. Set Artifacts → Agents submit artifacts with to CLI in Settings and start a new session.",
+      'This agent did not load BotDepot\'s MCP tools, so it cannot show diagrams or submit files. In Settings, set "Agents submit artifacts with" to "Shell commands", then start a new session.',
     );
   }
 
