@@ -5,7 +5,7 @@ summary: BotDepot's interface area by area, with `#ui:<spot>` links that point a
 
 # BotDepot user manual
 
-BotDepot is a local web UI for ACP coding agents: streaming Markdown replies, diagrams, a side-by-side file viewer, group chat between sessions, and session management. Guide `manual-shortcuts` lists keyboard shortcuts; `manual-agents` lists what works differently with each agent; `manual-settings` covers the Settings page, `config.yaml`, file locations, permission rules, launching or attaching agents, the listener, TLS, and the token; `manual-security` covers what BotDepot protects and what it does not. For conceptual questions (session lifecycle, how remote attach authenticates), draw a diagram (guide `diagram`).
+BotDepot is a local web UI for ACP coding agents: streaming Markdown replies, diagrams, a side-by-side file viewer, group chat between sessions, and session management. Guide `manual-shortcuts` lists keyboard shortcuts; `manual-agents` lists what works differently with each agent; `manual-settings` covers the Settings page, `config.yaml`, file locations, permission rules, launching or attaching agents, the listener, TLS, and the token; `manual-architecture` covers the parts of BotDepot, how they connect, and what is protected. For conceptual questions (session lifecycle, how remote attach authenticates), draw a diagram (guide `diagram`).
 
 Prose stays in a centered 600px column; diagrams, code, tables, diffs, and tool cards widen to the right up to 760px or 960px.
 

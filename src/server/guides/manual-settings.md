@@ -7,7 +7,7 @@ summary: Configuring the listener, TLS, authentication, agents, and remote `botd
 
 Open [Settings](#ui:settings-button) from the [More menu](#ui:session-action) in the [top bar](#ui:top-bar) (or visit `/settings`) to configure BotDepot. Press `⌘S` / `Ctrl+S` to save, or Discard to drop unsaved edits.
 
-This guide says what you can set and how. What each choice means for security is in guide `manual-security`.
+This guide says what you can set and how. What each choice means for security is in guide `manual-architecture`.
 
 ## Settings page sections
 

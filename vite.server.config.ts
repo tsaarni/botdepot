@@ -14,7 +14,7 @@ function markdownDirs(dirs: string[]): Plugin {
     generateBundle() {
       for (const dir of dirs) {
         const names = readdirSync(`src/server/${dir}`, { recursive: true, encoding: "utf8" });
-        for (const name of names.filter((n) => n.endsWith(".md"))) {
+        for (const name of names.filter((n) => /\.mdx?$/.test(n))) {
           this.emitFile({
             type: "asset",
             fileName: `${dir}/${name.replaceAll("\\", "/")}`,

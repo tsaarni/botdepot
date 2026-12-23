@@ -1,13 +1,82 @@
 ---
-title: BotDepot Security
-summary: Access and login, the rights of agents, scripts and network access of replies and previews, outbound connections, and stored data.
+title: BotDepot Architecture and Security
+summary: How BotDepot is built and what it protects: its parts, interfaces, and boundaries, access and login, the rights of agents, scripts and network access of replies and previews, outbound connections, and stored data.
 ---
 
-# Security
+# Architecture and security
 
 BotDepot is for one user. Anyone who gets in can do what you can do on every connected machine: there are no roles and no read-only access. Guide `manual-settings` says how to change the settings named here.
 
-## Access
+## Overview
+
+<Diagram id="architecture" caption="Parts of BotDepot. Each dashed box is one machine, and they can all be the same one.">
+
+```json
+{
+  "nodes": {
+    "ui": {"box": "Web UI", "sub": "your session view"},
+    "frame": {"box": "Sandboxed frame", "sub": "animations, HTML"},
+    "server": {"box": "Server", "sub": "token, sessions"},
+    "agent1": {"box": "Agent", "sub": "launched"},
+    "wrapper": {"box": "Wrapper", "sub": "botdepot attach"},
+    "agent2": {"box": "Agent", "sub": "attached"},
+    "browser": {"group": ["ui", "frame"], "title": "Your browser"},
+    "host": {"group": ["server", "agent1"], "title": "Server machine"},
+    "remote": {"group": ["wrapper", "agent2"], "title": "Attached machine"}
+  },
+  "grid": ["browser host remote"],
+  "gap": [130, 60],
+  "edges": ["ui -> server: login cookie", "wrapper -> server: token", "ui -> frame: script", "server -> agent1: starts", "wrapper -> agent2: starts"],
+  "set": {"server": {"role": "accent"}, "frame": {"role": "warning"}}
+}
+```
+
+</Diagram>
+
+## Parts
+
+| Part | Runs on | Runs as | Does |
+|---|---|---|---|
+| Web UI | Your browser | A web page | Shows sessions and sends your prompts and answers |
+| Sandboxed frame | Your browser | A page cut off from the web UI | Runs the scripts of animations and HTML previews |
+| Server (`botdepot serve`) | One machine | The user who started it | Holds the token, settings, and all sessions; formats replies; starts the agents you launch from the web UI; reads files on its machine |
+| Agent wrapper (`botdepot attach`) | Any machine you start it on | The user who started it | Starts one agent, passes its messages to the server, and reads and writes files there for the server |
+| Agent | The machine of the server or wrapper that started it | The same user | Runs commands and edits files |
+| Agent tools (BotDepot's command, started by the agent) | The agent's machine | The same user | Send diagrams, files, and team chat messages to the server |
+
+## Interfaces
+
+Only the server accepts connections, all on its one listener. The wrapper and the agent tools connect out to it and open no port.
+
+| Interface | Needs | Lets through |
+|---|---|---|
+| Web UI → server (`/`, `/api`, `/ws/ui`) | Login cookie, from BotDepot's own page | Everything you can do: prompts, permission answers, files, settings with the token |
+| Wrapper ↔ server (`/ws/agent`) | Token | The agent's messages, your prompts and answers |
+| Server → files through the wrapper (`/ws/host`) | Token, sent by the wrapper | Reading and writing files, and reading git history, on the wrapper's machine |
+| Agent tools → server (`/api/mcp`, `/api/tools`) | Token | Showing content, team chat, exports |
+| Server or wrapper ↔ agent | Nothing: it is their child process | The agent's messages over its input and output |
+| Web UI ↔ sandboxed frame | Nothing: the web UI checks each message | The script and diagram in; step texts and errors out, shown only as text |
+
+The token opens every server interface, the web UI's too.
+
+## Boundaries
+
+| Between | Protected by |
+|---|---|
+| The network and the server | The token or login cookie, and HTTPS when it is on |
+| Other websites and the web UI | Checks of where a request comes from |
+| What agents write and the web UI | Replies run no code; scripts run only in the sandboxed frame or a sandboxed tab |
+
+There is no boundary between:
+
+- an agent and your account on its machine
+- the server and a machine attached to it
+- one session and another
+- an agent that can run commands and BotDepot itself
+
+## Risks
+
+### Access
 
 | Listener | Who can reach it |
 |---|---|
@@ -21,7 +90,7 @@ BotDepot is for one user. Anyone who gets in can do what you can do on every con
 - **Other websites:** a site you visit cannot use your login, embed BotDepot, or reach a loopback server through a host name of its own.
 - **HTTPS certificate:** BotDepot makes its own, so the browser warns about it. `attach` does not rely on that: it checks the certificate's fingerprint, part of the attach command, before it sends the token.
 
-## Agents
+### Agents
 
 - **Rights:** an agent runs as you, on the machine where it was started. BotDepot does not sandbox it. To limit an agent, run it and BotDepot in a container, a virtual machine, or another user account.
 - **Permission prompts:** they come from the agent, and BotDepot shows them. What an agent does without asking never appears. BotDepot allows its own tools for showing content and for team chat without a prompt, and what you list in `permissions.allow`.
@@ -30,7 +99,7 @@ BotDepot is for one user. Anyone who gets in can do what you can do on every con
 - **Attached machines:** attaching connects both ways. Users of the server can prompt the agent and read any file your account can read on that machine, and the agent there gets the server's token. Attach only between machines you trust equally.
 - **Turning off launching:** it stops browsers from starting agents, but it is no protection: any logged-in browser can turn it on again.
 
-## Replies and files
+### Replies and files
 
 Agents can be misled by what they read, so BotDepot treats what they write as untrusted.
 
@@ -46,7 +115,7 @@ Agents can be misled by what they read, so BotDepot treats what they write as un
 - **Looks can deceive:** a page or animation can imitate a login form. Type no secrets into one. A faulty script can also freeze the tab.
 - **File links:** they open any file the agent's account can read, also outside the session's directory. Opening one shows it to you only.
 
-## Outbound connections
+### Outbound connections
 
 The server makes none to the internet and sends no usage data. Agents make their own, such as to their model provider. Your browser connects to:
 
@@ -57,7 +126,7 @@ The server makes none to the internet and sends no usage data. Agents make their
 | jsDelivr, unpkg, cdnjs | An animation or HTML file asks for a library |
 | Any site | A reply shows an image from it, or you open a link or a submitted HTML page |
 
-## Stored data
+### Stored data
 
 - Settings, the token, the TLS key, and all sessions with their files are stored unencrypted, readable only by your account.
 - Sessions stay until you delete them. They can hold secrets the agent saw, and so can an exported session: read it before you share it.
