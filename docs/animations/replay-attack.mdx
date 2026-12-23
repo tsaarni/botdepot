@@ -2,7 +2,7 @@
 
 A signature proves who wrote a message, but not when. Switch the one-time challenge on and off to see whether a recorded "unlock" still opens the door.
 
-<Animation id="replay-attack" caption="An attacker replays a recorded unlock message." height="360">
+<Animation id="replay-attack" caption="An attacker replays a recorded unlock message." height="384">
 
 ```json
 {
@@ -25,15 +25,16 @@ const [phone, lock, attacker] = ["phone", "lock", "attacker"].map((id) => center
 
 if (nonce) {
   step("The phone asks to unlock. The lock answers with a random number, `71`, that it will accept only once.", () => {
-    send("phone->lock", "hello");
+    send("phone->lock", "hello", { id: "hello" });
     set("memo", "Needs: signature, 71");
-    send("lock->phone", "challenge 71");
+    send("lock->phone", "challenge 71", { id: "challenge" });
   });
 }
 step(nonce
   ? "The phone signs `unlock` together with `71`. The attacker cannot forge this, but can record it from the air."
   : "The phone sends a signed `unlock`. The attacker cannot forge the signature, but can record the message from the air.", () => {
-  send("phone->lock", message);
+  if (nonce) hide("hello challenge");
+  send("phone->lock", message, { id: "sent" });
   token(message, { at: [(phone.x + lock.x) / 2, phone.y], id: "copy", tone: "warning" });
   move("copy", [attacker.x, attacker.y + 45]);
 });
@@ -45,17 +46,19 @@ step(nonce
   if (nonce) set("memo", "Needs: signature");
 });
 step("The owner goes in and the door locks again. The attacker still has the recording.", () => {
+  hide("sent");
   set("lock", "Door: locked");
   tone("lock", "plain", { start: "<" });
   pulse("copy");
 });
 if (nonce) {
   step("At night the attacker says hello too, and gets a new number, `94`. Only the owner's key could sign it.", () => {
-    send("attacker->lock", "hello", { tone: "warning" });
+    send("attacker->lock", "hello", { id: "hello2", tone: "warning" });
     set("memo", "Needs: signature, 94");
-    send("lock->attacker", "challenge 94");
+    send("lock->attacker", "challenge 94", { id: "challenge2" });
   });
   step("All the attacker can send is the recording. Its signature is real, but it covers `71` and the lock wants `94`, so the door stays shut.", () => {
+    hide("hello2 challenge2");
     send("attacker->lock", message, { tone: "warning" });
     shake("memo");
     tone("memo", "success");

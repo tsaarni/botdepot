@@ -18,12 +18,13 @@ let next = 1;
 let allowed = 0;
 
 const request = () => {
-  const r = token(`GET #${next++}`, { at: [80, 172] });
+  const n = next++;
+  const r = token(`GET #${n}`, { at: [80, 172] });
   move(r, [235, 172], { duration: 0.4 });
   if (!coins.length) {
     tone(r, "error");
     shake(r);
-    set(r, "429 Too Many");
+    set(r, `GET #${n}: 429`);
     move(r, [80, 300], { duration: 0.5 });
     return;
   }
@@ -54,3 +55,45 @@ step("Now two more requests pass. The bucket's size sets the burst, and the refi
 ```
 
 </Animation>
+
+## The algorithm
+
+Nothing has to drop tokens in on a timer. Each customer's bucket stores two numbers, and a request first works out how many tokens have arrived since the last one.
+
+```ts
+const CAPACITY = 4; // the largest burst
+const RATE = 1; // tokens per second: the long-term average
+
+interface Bucket {
+  tokens: number;
+  /** When `tokens` was last worked out, in seconds. */
+  updated: number;
+}
+
+/** A new customer starts with a full bucket. */
+const newBucket = (now: number): Bucket => ({ tokens: CAPACITY, updated: now });
+
+/** Whether a request at `now` may pass. Takes a token if so. */
+function allow(bucket: Bucket, now: number): boolean {
+  const arrived = (now - bucket.updated) * RATE;
+  bucket.tokens = Math.min(CAPACITY, bucket.tokens + arrived);
+  bucket.updated = now;
+
+  if (bucket.tokens < 1) return false; // 429 Too Many Requests
+  bucket.tokens -= 1;
+  return true;
+}
+```
+
+- **Refill:** `tokens` may be a fraction. Half a second adds half a token, and a request needs a whole one.
+- **Cap:** `Math.min` throws away what does not fit, so a customer who was quiet for an hour still gets a burst of only four.
+- **Refusal:** a refused request takes nothing, so retrying too early does not delay the next token.
+- **Several servers:** reading and writing the bucket must be one atomic operation. Otherwise two requests at the same moment can both take the last token.
+
+The steps above, as calls:
+
+| Time | Tokens before | Requests | Result | Tokens after |
+|---|---|---|---|---|
+| 0 s | 4 | #1 to #4 | allowed | 0 |
+| 0 s | 0 | #5 | refused | 0 |
+| 2 s | 2 | #6 and #7 | allowed | 0 |

@@ -98,6 +98,8 @@
   function put(e, { at, dx = 0, dy = 0, size, id, tone: name, start } = {}) {
     const p = point(at ?? [scene.size.width / 2, scene.size.height / 2]);
     e.classList.add("item");
+    // What focus() dims; GSAP needs a first value to start from.
+    e.style.filter = "opacity(1)";
     if (id) e.id = id;
     if (size) Object.assign(e.style, { width: `${size[0]}px`, height: `${size[1]}px` });
     if (name) {
@@ -154,8 +156,8 @@
     else part.progress(1);
   }
 
-  /** 25 points along `route`: an edge id either way round, or `a->b` without an edge. */
-  function way(route) {
+  /** Points along `route`, in `parts` equal parts: an edge id either way round, or `a->b` without an edge. */
+  function way(route, parts = 24) {
     settle();
     const line = (id) => stage.querySelector(`[data-id="${CSS.escape(id)}"] > .line`);
     const ends = /^(.*\S)\s*->\s*(\S.*)$/.exec(route);
@@ -165,36 +167,58 @@
     if (!path) {
       if (!ends) nodes(route);
       const [a, b] = [center(from), center(to)];
-      return Array.from({ length: 25 }, (_, i) => ({
-        x: a.x + ((b.x - a.x) * i) / 24,
-        y: a.y + ((b.y - a.y) * i) / 24,
+      return Array.from({ length: parts + 1 }, (_, i) => ({
+        x: a.x + ((b.x - a.x) * i) / parts,
+        y: a.y + ((b.y - a.y) * i) / parts,
       }));
     }
     const matrix = path.getScreenCTM();
     const length = path.getTotalLength();
-    const points = Array.from({ length: 25 }, (_, i) => {
-      const p = path.getPointAtLength((length * i) / 24).matrixTransform(matrix);
+    const points = Array.from({ length: parts + 1 }, (_, i) => {
+      const p = path.getPointAtLength((length * i) / parts).matrixTransform(matrix);
       return toStage(p.x, p.y);
     });
     return forward ? points : points.reverse();
   }
   /** The point `share` of the way along `route`. */
   const along = (route, share = 0.5) => way(route)[Math.round(24 * share)];
-  /** Moves a labeled token along `route`, then removes it unless `keep`. Returns the token. */
+  /**
+   * How many of `points` a token travels to stop just before the box it goes to, so it covers
+   * neither the box nor its label. All of them when `route` names no box at its end.
+   */
+  function stopBefore(route, points, e) {
+    const to = /->\s*(\S.*)$/.exec(route)?.[1];
+    // A second edge between the same boxes has an id such as `a->b-2`.
+    const id = [to, to?.replace(/-\d+$/, "")].find(
+      (x) => x && stage.querySelector(`[data-id="${CSS.escape(x)}"], [id="${CSS.escape(x)}"]`),
+    );
+    if (!id) return points.length;
+    const r = shapeOf(el(id)).getBoundingClientRect();
+    const [a, b] = [toStage(r.left, r.top), toStage(r.right, r.bottom)];
+    const [w, h] = [e.offsetWidth / 2 + 6, e.offsetHeight / 2 + 6];
+    const covers = (p) => p.x > a.x - w && p.x < b.x + w && p.y > a.y - h && p.y < b.y + h;
+    const first = points.findIndex((p, i) => i > 0 && covers(p));
+    return first < 0 ? points.length : first;
+  }
+  /**
+   * Moves a labeled token along `route` and leaves it beside the receiver, or at the share `stop`
+   * of the way. `fade` removes it on arrival. Returns the token.
+   */
   function sendToken(
     route,
     label = "",
-    { start, tone: name, duration = 0.9, keep = false, stop = 1 } = {},
+    { start, tone: name, id, dx = 0, dy = 0, duration = 0.9, fade: gone = false, stop } = {},
   ) {
     if (!current) throw new Error("send() goes inside step(text, () => { ... }).");
-    const points = way(route);
+    const points = way(route, 96).map((p) => ({ x: p.x + dx, y: p.y + dy }));
     const step = current;
     // The token fades in with its own movement, so it is added as if outside the step.
     current = undefined;
-    const e = labeled("token", label, { at: points[0], tone: name });
+    const e = labeled("token", label, { at: points[0], tone: name, id });
     current = step;
+    const count = stop === undefined ? stopBefore(route, points, e) : Math.round(96 * stop) + 1;
+    const shown = points.slice(0, Math.max(2, count));
     gsap.set(e, { autoAlpha: 0 });
-    const shown = points.slice(0, Math.max(2, Math.round(24 * stop) + 1));
     together(start, (part) => {
       part.to(e, { autoAlpha: 1, duration: 0.2 }, 0);
       part.to(
@@ -206,7 +230,7 @@
         },
         0.1,
       );
-      if (!keep) part.to(e, { autoAlpha: 0, duration: 0.2 });
+      if (gone) part.to(e, { autoAlpha: 0, duration: 0.2 });
     });
     return e;
   }
@@ -332,10 +356,14 @@
     const all = [...stage.querySelectorAll("[data-id], .item")];
     together(start, (part) => {
       for (const e of all) {
-        const inner = e.children.length ? [...e.children] : [e];
         const dim = targets !== undefined && !keep.has(e);
-        // The children carry the dimming, so it does not fight show() and hide() on the element.
-        for (const child of inner) {
+        // Neither way touches the element's own opacity, which show() and hide() change.
+        if (e.matches(".item")) {
+          if (gsap.getProperty(e, "visibility") !== "hidden")
+            part.to(e, { filter: `opacity(${dim ? 0.3 : 1})`, duration }, 0);
+          continue;
+        }
+        for (const child of e.children.length ? e.children : [e]) {
           if (gsap.getProperty(child, "visibility") === "hidden") continue;
           part.to(child, { opacity: dim ? 0.3 : 1, duration }, 0);
         }

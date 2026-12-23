@@ -20,37 +20,41 @@ A trip is booked only if both the flight and the hotel can be reserved. Two-phas
 
 ```js
 step("Phase 1. The coordinator asks both services to prepare. Nothing is booked yet, because either one may still refuse.", () => {
-  send("coord->flight", "prepare");
-  send("coord->hotel", "prepare", { start: "<" });
+  send("coord->flight", "prepare", { id: "ask-flight" });
+  send("coord->hotel", "prepare", { id: "ask-hotel", start: "<" });
 });
 step("Each service locks what it needs and votes yes. A yes is a promise: from now on it may not back out by itself.", () => {
+  hide("ask-flight ask-hotel");
   token("seat 12A locked", { at: "flight", dy: 50, id: "seat", tone: "accent" });
   token("room 7 locked", { at: "hotel", dy: 50, id: "room", tone: "accent" });
-  send("flight->coord", "yes", { tone: "success" });
-  send("hotel->coord", "yes", { tone: "success", start: "<" });
+  send("flight->coord", "yes", { id: "yes-flight", tone: "success" });
+  send("hotel->coord", "yes", { id: "yes-hotel", tone: "success", start: "<" });
 });
 step("With two yes votes the coordinator decides to commit, and writes that to its log before telling anyone.", () => {
-  send("coord->log", "commit");
+  send("coord->log", "commit", { fade: true });
   set("log", "log: commit");
 });
 step("It crashes at the worst moment: the decision is made, but no participant has heard it.", () => {
   tone("coord", "error");
   set("coord", "Crashed", { start: "<" });
   shake("coord", { start: "<" });
+  hide("yes-flight yes-hotel", { start: "<" });
 });
 step("The services are stuck. Committing is wrong if the decision was abort, and releasing is wrong if it was commit, so they hold their locks and other customers wait.", () => {
-  send("flight->coord", "decision?", { stop: 0.6, tone: "warning" });
-  send("hotel->coord", "decision?", { stop: 0.6, tone: "warning", start: "<" });
+  send("flight->coord", "decision?", { id: "ask1", stop: 0.6, tone: "warning" });
+  send("hotel->coord", "decision?", { id: "ask2", stop: 0.6, tone: "warning", start: "<" });
   tone("seat room", "warning");
   text("next customer waits", { at: "flight", dy: 85, id: "wait-seat", tone: "warning" });
   text("next customer waits", { at: "hotel", dy: 85, id: "wait-room", tone: "warning" });
 });
 step("The coordinator restarts and reads its log. The decision survived the crash, so it does not need to ask again.", () => {
+  hide("ask1 ask2");
   tone("coord", "plain");
   set("coord", "Coordinator", { start: "<" });
-  send("log->coord", "commit");
+  send("log->coord", "commit", { id: "read" });
 });
 step("Phase 2. It finally sends the commit. Both services book and release their locks; the trip is consistent, but everyone waited for one machine.", () => {
+  hide("read");
   send("coord->flight", "commit", { tone: "success" });
   send("coord->hotel", "commit", { tone: "success", start: "<" });
   set("flight", "12A booked");

@@ -24,28 +24,33 @@ const pkce = option("PKCE", ["Off", "On"]) === "On";
 
 step(pkce ? "The app invents a secret, keeps it, and sends only its hash." : "The app asks the provider to log the user in.", () => {
   if (pkce) token("secret", { at: "app", dy: -44, id: "secret", tone: "success" });
-  send("app->idp", pkce ? "login + hash" : "login");
-  pulse("idp");
+  send("app->idp", pkce ? "login + hash" : "login", { id: "login" });
+  if (pkce) token("hash", { at: "idp", dy: -44, id: "hash", tone: "success" });
+  else pulse("idp");
 });
 
 step("The provider returns a one-time code. The operating system hands it to the wrong app.", () => {
-  send("idp->app", "code 7F3", { stop: 0.6 });
-  send("idp->evil", "code 7F3", { tone: "error" });
+  hide("login");
+  send("idp->app", "code 7F3", { stop: 0.6, id: "lost", tone: "muted" });
+  send("idp->evil", "code 7F3", { id: "stolen", tone: "error" });
   tone("evil", "error", { start: "<0.6" });
+  move("stolen", "evil", { dy: 44 });
 });
 
 step(pkce ? "The thief redeems the code, but cannot show the secret behind the hash." : "The thief redeems the code. The provider cannot tell the two apps apart.", () => {
-  send("evil->idp", pkce ? "code, no secret" : "code 7F3", { tone: "error" });
+  hide("lost");
+  send("evil->idp", pkce ? "code, no secret" : "code 7F3", { id: "redeem", tone: "error" });
   if (pkce) {
     shake("idp");
     tone("idp", "success", { start: "<" });
-    send("idp->evil", "denied", { tone: "success" });
-    tone("evil", "muted");
+    send("idp->evil", "denied", { id: "denied", tone: "success" });
+    tone("evil stolen", "muted");
   } else send("idp->evil", "access token", { tone: "error" });
 });
 
 step(pkce ? "The stolen code is worthless, and the orders stay private." : "With the token, the thief reads the customer's orders.", () => {
-  if (pkce) return focus("app idp secret api");
+  if (pkce) return focus("app idp secret hash api");
+  hide("redeem");
   send("evil->api", "access token", { tone: "error" });
   tone("api", "error");
   send("api->evil", "orders", { tone: "error" });

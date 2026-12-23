@@ -50,13 +50,22 @@ step("B does the same with its old value, so one update is lost.", () => {
 
 Inside a step, movements play one after another, and so do things added in it. `start` changes when one starts: `"<"` with the one before, `"<0.2"` 0.2 s after that one started, `"+=0.5"` after a pause. Steps build on each other: what a step changed or added stays, and later steps can use its id.
 
+## What stays on the stage
+
+A movement is over in a second, and most readers look at the picture after it. When a step ends, the still picture must show what happened in it: who sent what, what was lost, what each party now has.
+
+- A message stays where it arrived. Remove it when the story is done with it, usually first in a later step: `send("a->b", "hello", { id: "hello" })`, then `hide("hello")`. Old messages left behind crowd the stage and look current.
+- What a party keeps, such as a key or a stolen code, goes next to its box: `move("code", "thief", { dy: 44 })`.
+- Use `fade: true` only when the picture shows the result anyway, such as a value that `set` writes into the receiver.
+- When the order of many messages is the point, draw a sequence chart: a line down from each party, and a labeled arrow for each message, each lower than the last.
+
 ## Movements
 
 A target is a diagram id, an edge id such as `"a->count"`, an element you added, or an id you gave it. Where several are allowed, use `"a b"` or an array.
 
 | Call | Does |
 |---|---|
-| `send("a->b", "label", { tone, duration, keep, stop })` | A labeled token travels the edge, either way round, or straight if there is no edge. It fades on arrival; `keep: true` leaves it there. `stop: 0.5` ends halfway, for a lost message. Returns the token |
+| `send("a->b", "label", { id, tone, dx, dy, duration, stop, fade })` | A labeled token travels the edge, either way round, or straight if there is no edge. It stays beside the receiver until you hide it. `stop: 0.5` ends halfway, for a lost message; `dy: -30` travels above the edge, clear of a message already there; `fade: true` removes it on arrival. Returns the token |
 | `set(target, "text")` | Changes the main label, to one line. The box keeps its size and long text shrinks, so give a node a `width` that fits what it will say |
 | `tone(targets, "warning")` | Colors it: `accent`, `warning`, `error`, `success`, `muted`, `category1` to `category4`; `plain` gives back the first color |
 | `move(target, to, { dx, dy })` | Moves it to a position, as below. Edges do not follow |
@@ -80,7 +89,7 @@ All take `at`, `dx`, `dy`, `id`, `tone`, and `start`, and return the element. Ad
 
 `at` is where the center goes: a target, `[x, y]`, or `{x, y}`, moved by `dx` and `dy`. `{ at: "server", dy: 50 }` is just below a box. The stage is 640 units wide, or as wide as its diagram, and `[0, 0]` is its top left.
 
-- `along("a->b", 0.5)` is the point halfway along an edge, such as where someone listens in: `send("a->b", "key"); send("b->a", "ok"); token("copy", { at: along("a->b", 0.5), start: "<" })`.
+- `along("a->b", 0.5)` is the point halfway along an edge, such as where someone listens in: `send("a->b", "key"); token("copy", { at: along("a->b", 0.5), start: "<" })`.
 - `center(target)` is where something is at that point of the story, as `{x, y}`.
 - `el(id)` is an element, `stage` the whole stage, and `width` and `height` its size.
 
@@ -108,4 +117,5 @@ The script runs in a sandbox: no `fetch`, no remote images, no storage, and libr
 ## Checklist
 
 - One idea per animation, three to eight steps. Each step's text says why, not only what moves.
+- Go through the steps as still pictures: does each show what its text says, with nothing on top of anything else and nothing left from a finished exchange?
 - Checking the document reports diagram and syntax errors. It does not run the script: a wrong id shows only in the figure, with its line. Compare each id with the diagram before you reply.

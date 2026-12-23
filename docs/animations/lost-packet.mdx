@@ -2,55 +2,67 @@
 
 **Kestrel** is a made-up telemetry protocol. The sender may have three packets on the way at once. The receiver confirms the last packet it has received in order.
 
-<Animation id="lost-packet" caption="Packet 2 is lost; repeated confirmations tell the sender before any timer runs out." height="330">
+<Animation id="lost-packet" caption="Packet 2 is lost; repeated confirmations tell the sender before any timer runs out." height="420">
 
 ```js
 const X = { sender: 115, receiver: 525 };
-box("Sender", { at: [X.sender, 40], size: [140, 44] });
-box("Receiver", { at: [X.receiver, 40], size: [140, 44] });
-const state = text("waiting for 1", { at: [X.receiver, 82] });
+for (const x of Object.values(X))
+  add(`<div style="height:320px;border-left:1.5px dashed var(--borderControl)"></div>`, { at: [x, 250] });
+box("Sender", { at: [X.sender, 26], size: [140, 40] });
+box("Receiver", { at: [X.receiver, 26], size: [140, 40] });
 
 // One row of slots for each side: what is confirmed, and what has arrived.
 const slot = {};
 for (const side of ["sender", "receiver"])
   for (let n = 1; n <= 5; n++)
-    slot[side + n] = box(String(n), { at: [X[side] + (n - 3) * 42, 290], size: [36, 36], tone: "muted" });
+    slot[side + n] = box(String(n), { at: [X[side] + (n - 3) * 40, 70], size: [34, 30], tone: "muted" });
 
-const lane = (n) => 115 + n * 26;
-const across = (tl, label, y, from, to, options = {}) => {
-  const t = token(label, { at: [X[from], y], tone: options.tone });
-  tl.to(t, { x: X[from] + (X[to] - X[from]) * (options.stop ?? 1), duration: 0.9, ease: "none" }, options.start);
-  tl.to(t, { autoAlpha: 0, scale: options.stop ? 1.6 : 1, duration: 0.2 });
+// Each message is an arrow below the one before, so the chart keeps the whole exchange.
+let row = 0;
+const message = (tl, label, from, to, { tone = "accent", lost = false } = {}) => {
+  const y = 106 + row++ * 30;
+  const [x1, x2] = [X[from], lost ? 430 : X[to]];
+  const way = Math.sign(x2 - x1);
+  const end = x2 - way * 3;
+  const tip = lost
+    ? `M${end - 6} ${y + 4}l12 12m0 -12l-12 12`
+    : `M${end - way * 8} ${y + 5}L${end} ${y + 10}L${end - way * 8} ${y + 15}`;
+  const arrow = add(
+    `<svg width="640" height="420" fill="none" stroke="${color(tone)}" stroke-width="2"><path d="M${x1} ${y}L${end} ${y + 10}" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1"/><path d="${tip}" opacity="0"/></svg>`,
+    { at: [320, 210] },
+  );
+  const [line, head] = arrow.querySelectorAll("path");
+  tl.to(line, { attr: { "stroke-dashoffset": 0 }, duration: 0.7, ease: "none" }, "<");
+  token(label, { at: [320, y + 5], tone, start: "<0.2" });
+  tl.to(head, { attr: { opacity: 1 }, duration: 0.15 }, "<0.45");
 };
 
 step("The sender sends packets 1, 2, and 3 without waiting. Packet 2 is lost on the way.", (tl) => {
-  across(tl, "packet 1", lane(1), "sender", "receiver");
+  message(tl, "packet 1", "sender", "receiver");
   tone(slot.receiver1, "success");
-  set(state, "waiting for 2");
-  across(tl, "packet 2", lane(2), "sender", "receiver", { stop: 0.5, tone: "error" });
-  across(tl, "packet 3", lane(3), "sender", "receiver");
+  message(tl, "packet 2", "sender", "receiver", { tone: "error", lost: true });
+  message(tl, "packet 3", "sender", "receiver");
   tone(slot.receiver3, "warning");
 });
 step("Packet 3 arrives out of order. The receiver keeps it, and confirms only 1.", (tl) => {
   shake(slot.receiver2);
-  across(tl, "got 1", lane(1), "receiver", "sender");
+  message(tl, "got 1", "receiver", "sender", { tone: "success" });
   tone(slot.sender1, "success");
 });
 step("Packets 4 and 5 arrive too. Each time the answer is the same: still only 1.", (tl) => {
   for (const n of [4, 5]) {
-    across(tl, `packet ${n}`, lane(2), "sender", "receiver");
+    message(tl, `packet ${n}`, "sender", "receiver");
     tone(slot[`receiver${n}`], "warning");
-    across(tl, "got 1", lane(3), "receiver", "sender", { tone: "warning" });
+    message(tl, "got 1", "receiver", "sender", { tone: "warning" });
   }
 });
 step("Repeated confirmations mean that later packets arrive but 2 does not. The sender repeats only packet 2.", (tl) => {
   pulse(slot.sender2);
-  across(tl, "packet 2", lane(2), "sender", "receiver", { tone: "accent" });
+  message(tl, "packet 2 again", "sender", "receiver");
   tone([2, 3, 4, 5].map((n) => slot[`receiver${n}`]), "success");
-  set(state, "has everything to 5");
 });
 step("One confirmation now covers all five. Nothing else had to be sent again.", (tl) => {
-  across(tl, "got 5", lane(2), "receiver", "sender", { tone: "success" });
+  message(tl, "got 5", "receiver", "sender", { tone: "success" });
   tone([2, 3, 4, 5].map((n) => slot[`sender${n}`]), "success");
 });
 ```
