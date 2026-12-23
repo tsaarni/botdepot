@@ -4,6 +4,7 @@
  * colors before the server's `server.info` arrives.
  */
 import * as stylex from "@stylexjs/stylex";
+import { useSyncExternalStore } from "react";
 import type { ColorScheme } from "../../../protocol/ws-ui.ts";
 import { lightTheme } from "../../base/style/theme.stylex.ts";
 import { browserPreferences, createStoredValue } from "./stored-value.ts";
@@ -19,6 +20,7 @@ const systemLight = window.matchMedia("(prefers-color-scheme: light)");
 const lightClasses = (stylex.props(lightTheme).className ?? "").split(" ").filter(Boolean);
 
 let current: ColorScheme = "system";
+const listeners = new Set<() => void>();
 
 /** Apply the resolved theme classes, Shiki appearance attribute, and browser theme-color. */
 function apply() {
@@ -29,6 +31,17 @@ function apply() {
   document
     .querySelector('meta[name="theme-color"]')
     ?.setAttribute("content", getComputedStyle(root).backgroundColor);
+  for (const listener of listeners) listener();
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** The appearance shown, `light` or `dark`, for what cannot follow the theme's variables. */
+export function useAppearance(): string {
+  return useSyncExternalStore(subscribe, () => document.documentElement.dataset.appearance ?? "");
 }
 
 /** Install the cached color scheme before React mounts, and follow the OS while it is "system". */

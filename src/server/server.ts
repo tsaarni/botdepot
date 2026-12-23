@@ -8,7 +8,11 @@ import path from "node:path";
 import type { Duplex } from "node:stream";
 import type * as acp from "@agentclientprotocol/sdk/unstable";
 import { type WebSocket, WebSocketServer } from "ws";
-import type { DirListResponse, SettingsResponse } from "../protocol/rest-api.ts";
+import {
+  ANIMATION_FRAME_URL,
+  type DirListResponse,
+  type SettingsResponse,
+} from "../protocol/rest-api.ts";
 import type {
   AttachedResponse,
   AttachRequest,
@@ -36,6 +40,7 @@ import {
   resolveLaunchEnv,
 } from "./agent-commands.ts";
 import { AgentPreferences } from "./agent-preferences.ts";
+import { animationFramePage } from "./animation-frame.ts";
 import { loadArchivedSessions } from "./archived-sessions.ts";
 import { BrowserLogin } from "./browser-login.ts";
 import { dataReader } from "./chart-data.ts";
@@ -265,6 +270,16 @@ export class Server {
       }
       const params = decodeParams(res, match.slice(1));
       if (params) await route.handle(req, res, params, url);
+      return true;
+    }
+
+    if (url.pathname === ANIMATION_FRAME_URL && method === "GET") {
+      if (!authedAgent && !isAllowedRawBrowserRequest(req, listenHost)) {
+        sendJson(res, 403, { error: "Forbidden" });
+        return true;
+      }
+      const page = { mimeType: "text/html", inlineAllowed: true, fileName: "animation.html" };
+      sendFile(res, rawFileHeaders(page), animationFramePage());
       return true;
     }
 
@@ -1394,7 +1409,7 @@ async function readBinaryBody(
 }
 
 const MEDIA_ARTIFACT_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
-/** The CDNs an HTML file in the file viewer may load scripts, styles, and fonts from. */
+/** The CDNs an HTML file in the file viewer, or an animation, may load scripts, styles, and fonts from. */
 const HTML_FILE_CDNS = [
   "https://cdn.jsdelivr.net",
   "https://unpkg.com",

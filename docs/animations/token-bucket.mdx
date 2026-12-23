@@ -1,0 +1,56 @@
+# Why a token bucket allows bursts
+
+The API of the fictional weather service **Nimbus** limits each customer to one request per second on average, yet lets short bursts through.
+
+<Animation id="token-bucket" caption="The bucket holds four tokens. A request takes one, and a new one drops in each second." height="340">
+
+```js
+const BUCKET = { x: 330, bottom: 262, size: 4 };
+add(`<svg width="130" height="200" viewBox="0 0 130 200" fill="none" stroke="var(--borderControl)" stroke-width="2.5" stroke-linecap="round"><path d="M8 4 L20 194 H110 L122 4"/></svg>`, { at: [BUCKET.x, 172] });
+text("Requests", { at: [80, 40] });
+text("Allowed", { at: [555, 40] });
+const place = (i) => [BUCKET.x, BUCKET.bottom - 14 - i * 40];
+const coin = (at) =>
+  add(`<div style="width:34px;height:34px;border-radius:50%;background:var(--accentSurface);border:2.5px solid var(--accent)"></div>`, { at });
+
+const coins = Array.from({ length: BUCKET.size }, (_, i) => coin(place(i)));
+let next = 1;
+let allowed = 0;
+
+const request = () => {
+  const r = token(`GET #${next++}`, { at: [80, 172] });
+  move(r, [235, 172], { duration: 0.4 });
+  if (!coins.length) {
+    tone(r, "error");
+    shake(r);
+    set(r, "429 Too Many");
+    move(r, [80, 300], { duration: 0.5 });
+    return;
+  }
+  const c = coins.pop();
+  move(c, [235, 172], { duration: 0.35 });
+  hide(c, { duration: 0.15 });
+  tone(r, "success", { start: "<" });
+  move(r, [555, 80 + allowed++ * 36], { duration: 0.5 });
+};
+const refill = () => {
+  const c = coin([BUCKET.x, 30]);
+  move(c, place(coins.length), { duration: 0.5, ease: "bounce.out" });
+  coins.push(c);
+};
+
+step("Nimbus has been quiet, so the bucket is full. Four requests arrive at once, and all pass.", () => {
+  for (let i = 0; i < 4; i++) request();
+});
+step("The bucket is empty. The fifth request is refused.", request);
+step("Two seconds pass, and two tokens drop in.", () => {
+  refill();
+  refill();
+});
+step("Now two more requests pass. The bucket's size sets the burst, and the refill rate sets the average.", () => {
+  request();
+  request();
+});
+```
+
+</Animation>

@@ -350,6 +350,21 @@ export interface MarkdownNode {
   children?: MarkdownNode[];
 }
 
+/** What the frame of an `<Animation>` in a document runs. */
+export interface AnimationScene {
+  /** The JavaScript of its `js` fence. */
+  script: string;
+  /** The SVG bodies of the Lucide icons the script names. */
+  icons: Record<string, string>;
+  /** The diagram of its `json` fence, which the script moves. */
+  svg?: string;
+  /** The stage's size, in the script's units. */
+  width: number;
+  height: number;
+  /** Errors here mean the animation cannot run. */
+  diagnostics: ArtifactDiagnostic[];
+}
+
 export interface CompiledBlock {
   key: string;
   index: number;

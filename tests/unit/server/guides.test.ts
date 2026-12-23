@@ -31,7 +31,15 @@ test("parseGuide rejects a file without frontmatter or required fields", () => {
 test("the shipped guides load by file name, without their frontmatter", () => {
   assert.deepEqual(
     listGuides().map((g) => g.topic),
-    ["diagram", "manual", "manual-agents", "manual-settings", "manual-shortcuts", "markdown"],
+    [
+      "animation",
+      "diagram",
+      "manual",
+      "manual-agents",
+      "manual-settings",
+      "manual-shortcuts",
+      "markdown",
+    ],
   );
   const markdown = getGuide(" Markdown ");
   assert.ok(markdown);

@@ -15,10 +15,12 @@ import remarkRehype from "remark-rehype";
 import temml from "temml";
 import { type Processor, unified } from "unified";
 import type { ReadData } from "../diagram-next/data.ts";
+import type { SvgDiagram } from "../diagram-next/svg-diagram.ts";
 import { alertKinds, type FileTreeEntry } from "../document/page-module.ts";
 import type { HighlightedLine } from "../protocol/rest-api.ts";
-import type { CompiledBlock, MarkdownNode } from "../protocol/ws-ui.ts";
+import type { AnimationScene, CompiledBlock, MarkdownNode } from "../protocol/ws-ui.ts";
 import { markdownComponentNames } from "../shared/markdown-components.ts";
+import { animationIcons, checkAnimationScript } from "./animation-script.ts";
 import { compileDiagram } from "./artifacts.ts";
 import { type MarkdownBlock, markdownBlocks, splitMarkdownBlocks } from "./blocks.ts";
 import { highlightCodeLines, highlightPatch } from "./highlight.ts";
@@ -213,7 +215,14 @@ function remarkJsx(this: Processor) {
 }
 
 /** Components that stand as blocks; inline ones (`<Icon>`, `<SessionStatus>`) stay in their `<p>`. */
-const BLOCK_COMPONENTS = new Set(["Diagram", "Excerpt", "FileTree", "Columns", "Panel"]);
+const BLOCK_COMPONENTS = new Set([
+  "Diagram",
+  "Animation",
+  "Excerpt",
+  "FileTree",
+  "Columns",
+  "Panel",
+]);
 
 /**
  * Like MDX, lift block components out of a paragraph that holds only them and whitespace, so a
@@ -308,7 +317,7 @@ const ICON_ATTRIBUTES = new Set(["name", "tone", "spin"]);
  * Props the server computes. An author's attribute of the same name is ignored, so `body` (raw
  * SVG) and `drawn` (diagram data) only ever come from the server.
  */
-const SERVER_PROPS = new Set(["body", "drawn", "entries", "labels"]);
+const SERVER_PROPS = new Set(["body", "drawn", "entries", "labels", "scene"]);
 
 /** A JSX node with the props the server computed for it, added to its literal attributes. */
 interface JsxNode extends HastNode {
@@ -404,6 +413,59 @@ function rehypeDrawDiagrams() {
   };
 }
 
+/**
+ * The stage, in units: its least width, its height without a diagram, the room it leaves above and
+ * below one, and the bounds of its height.
+ */
+const STAGE = { width: 640, height: 320, room: 36, minHeight: 80, maxHeight: 900 };
+
+/**
+ * Rehype plugin for `.mdx` files: gives each `<Animation>` the prop `scene`, from the `js` fence
+ * that moves it and the optional `json` fence of the diagram it starts from. The script is parsed
+ * for errors here and runs only in the browser, in a sandboxed frame. Runs before Shiki.
+ */
+function rehypeAnimations() {
+  return async (tree: HastNode) => {
+    const animations: JsxNode[] = [];
+    visit(tree, (node) => {
+      if (isJsx(node) && node.name === "Animation") animations.push(node);
+    });
+    for (const node of animations) {
+      const fences = (node.children ?? []).filter((c) => c.tagName === "pre");
+      const fence = (language: string) => {
+        const pre = fences.find((f) =>
+          f.children?.some((c) => languageFromCodeNode(c) === language),
+        );
+        return pre && extractText(pre);
+      };
+      node.children = [];
+      if (!literalAttribute(node, "id")) compute(node, "id", "animation");
+      const script = fence("js");
+      if (!script) continue;
+      const source = fence("json");
+      const drawn = source === undefined ? undefined : await compileDiagram(source, stepTextTree);
+      const drawing = drawn?.compiled as SvgDiagram | undefined;
+      const own = drawing ? drawing.height + 2 * STAGE.room : STAGE.height;
+      const asked = Number(literalAttribute(node, "height")) || own;
+      const height = Math.max(asked, drawing?.height ?? 0);
+      const { icons, diagnostics } = animationIcons(script);
+      const scene: AnimationScene = {
+        script,
+        icons,
+        ...(drawing ? { svg: drawing.svg } : {}),
+        width: Math.ceil(Math.max(STAGE.width, drawing?.width ?? 0)),
+        height: Math.ceil(Math.min(STAGE.maxHeight, Math.max(STAGE.minHeight, height))),
+        diagnostics: [
+          ...(drawn?.diagnostics ?? []),
+          ...checkAnimationScript(script),
+          ...diagnostics,
+        ],
+      };
+      compute(node, "scene", scene);
+    }
+  };
+}
+
 /** A JSX node's props: its string and bare attributes, then what the server computed. */
 function jsxProperties(node: JsxNode): Record<string, unknown> {
   const properties: Record<string, unknown> = {};
@@ -437,7 +499,7 @@ function safeProperties(properties: Record<string, unknown>): Record<string, unk
 
 /** Elements and components a reader can quote from a file, which carry their source lines. */
 const LINE_MARKED = new Set(
-  "h1 h2 h3 h4 h5 h6 p li pre blockquote table tr hr Diagram Excerpt FileTree Columns Panel".split(
+  "h1 h2 h3 h4 h5 h6 p li pre blockquote table tr hr Diagram Animation Excerpt FileTree Columns Panel".split(
     " ",
   ),
 );
@@ -493,7 +555,7 @@ function processor(jsx: boolean, fileMdx: boolean) {
     .use([remarkGfm, remarkMath, remarkDollarPrices])
     .use(remarkRehype, { passThrough: ["mdxJsxFlowElement", "mdxJsxTextElement"] })
     .use(jsx ? [rehypeComponents] : [])
-    .use(fileMdx ? [rehypeDrawDiagrams] : [])
+    .use(fileMdx ? [rehypeDrawDiagrams, rehypeAnimations] : [])
     .use([rehypeAlerts, rehypeMath, rehypeShiki])
     .freeze();
 }

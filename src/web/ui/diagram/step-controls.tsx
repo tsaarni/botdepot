@@ -17,10 +17,13 @@ export function StepControls({
   steps,
   active,
   go,
+  resetLabel = "Show all",
 }: {
   steps: StepItem[];
   active: number | undefined;
   go: (step: number | undefined) => void;
+  /** The button that leaves the steps. */
+  resetLabel?: string;
 }) {
   return (
     <div
@@ -53,7 +56,7 @@ export function StepControls({
         </Button>
         {active !== undefined && (
           <Button size="small" variant="ghost" onClick={() => go(undefined)}>
-            Show all
+            {resetLabel}
           </Button>
         )}
       </div>

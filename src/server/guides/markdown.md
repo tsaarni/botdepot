@@ -66,6 +66,7 @@ A report, review, or design the user will read and discuss is an `.mdx` file, an
 
   </Diagram>
   ~~~
+- An animation, for what moves or changes over time, is written the same way: `<Animation id="..." caption="...">` around a `js` fence of steps and an optional `json` fence of the diagram it moves. Read guide `animation` first. It works only in a document.
 - Nothing is submitted: show an image or link a file by its path, not `artifact:<id>`.
 - Every path in the file (links, images, `<Excerpt>`, chart data) is relative to the file's own directory, or absolute.
 - `[Findings](#findings)` links a heading or a diagram in the same file, `[the plan](plan.mdx#rollout)` one in another file. A reply links a section the same way: `[Findings](docs/review.mdx#findings)`.

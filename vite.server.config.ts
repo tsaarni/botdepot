@@ -1,4 +1,4 @@
-/** Vite library build for the standalone production server (`dist/server.js`) with its `dist/guides/`, `dist/prompts/`, `dist/skills/`, and diagram paints. */
+/** Vite library build for the standalone production server (`dist/server.js`) with its `dist/guides/`, `dist/prompts/`, `dist/skills/`, `dist/animation-frame/`, and diagram paints. */
 import { readdirSync, readFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { defineConfig, type Plugin } from "vite";
@@ -26,6 +26,21 @@ function markdownDirs(dirs: string[]): Plugin {
   };
 }
 
+/** Copies the page that runs animations beside `dist/server.js`, where `animation-frame.ts` reads it. */
+function animationFrameFiles(): Plugin {
+  return {
+    name: "botdepot-animation-frame",
+    generateBundle() {
+      for (const name of readdirSync("src/server/animation-frame"))
+        this.emitFile({
+          type: "asset",
+          fileName: `animation-frame/${name}`,
+          source: readFileSync(`src/server/animation-frame/${name}`, "utf8"),
+        });
+    },
+  };
+}
+
 /** Writes each theme's diagram paint beside `dist/server.js`, so the server never loads the theme file. */
 function picturePaintsFile(): Plugin {
   return {
@@ -42,7 +57,11 @@ function picturePaintsFile(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [markdownDirs(["guides", "prompts", "skills"]), picturePaintsFile()],
+  plugins: [
+    markdownDirs(["guides", "prompts", "skills"]),
+    animationFrameFiles(),
+    picturePaintsFile(),
+  ],
   build: {
     outDir: "dist",
     emptyOutDir: false,

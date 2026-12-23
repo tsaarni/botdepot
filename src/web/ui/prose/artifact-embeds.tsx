@@ -3,7 +3,12 @@ import * as stylex from "@stylexjs/stylex";
 import { type ComponentProps, type MouseEvent, useContext, useState } from "react";
 import { isSvgDiagram, type SvgDiagram } from "../../../diagram-next/svg-diagram.ts";
 import { sessionFileUrl } from "../../../protocol/rest-api.ts";
-import type { ArtifactDiagnostic, ArtifactEntry, MarkdownNode } from "../../../protocol/ws-ui.ts";
+import type {
+  AnimationScene,
+  ArtifactDiagnostic,
+  ArtifactEntry,
+  MarkdownNode,
+} from "../../../protocol/ws-ui.ts";
 import { AppIcon } from "../../base/controls/app-icon.tsx";
 import { looks } from "../../base/controls/looks.ts";
 import { formatBytes } from "../../base/format.ts";
@@ -14,6 +19,7 @@ import {
   useFileViewer,
 } from "../../data/files/file-viewer-context.tsx";
 import { useArtifact } from "../../data/state/artifact-store.ts";
+import { AnimationFigure } from "../diagram/animation.tsx";
 import { DiagramFigure } from "../diagram/diagram.tsx";
 import type { StepItem } from "../diagram/step-controls.tsx";
 import { artifactDataUrl, parseArtifactHref } from "./artifact-links.ts";
@@ -79,6 +85,35 @@ function InlineDiagram({
         sourceLines={sourceLines}
         diagnostics={drawn.diagnostics}
       />
+    </WideBlock>
+  );
+}
+
+/** An animation runs only where its file is shown; a message has no script for it. */
+export function AnimationSlot({
+  id,
+  caption,
+  scene,
+  "data-lines": sourceLines,
+}: {
+  id: string;
+  caption?: string;
+  /** What the server read from the tag's fences in an `.mdx` file. */
+  scene?: AnimationScene;
+  "data-lines"?: string;
+}) {
+  const inDocument = useDocument() !== null;
+  if (!scene)
+    return (
+      <div {...stylex.props(styles.placeholder)}>
+        {inDocument
+          ? `Animation "${id}" holds no script.`
+          : "Animations run only in .mdx documents."}
+      </div>
+    );
+  return (
+    <WideBlock>
+      <AnimationFigure scene={scene} id={id} caption={caption} sourceLines={sourceLines} />
     </WideBlock>
   );
 }

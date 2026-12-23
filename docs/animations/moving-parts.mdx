@@ -1,0 +1,66 @@
+# Things that are not a walk-through
+
+Two smaller checks: an animation that simply runs, and one that computes its steps from the reader's choice.
+
+## A balancer that never stops
+
+<Animation id="round-robin" caption="Requests go to each server in turn.">
+
+```json
+{
+  "nodes": {
+    "in": {"box": "Balancer", "icon": "split"},
+    "s1": "Server 1", "s2": "Server 2", "s3": "Server 3",
+    "pool": {"group": ["s1", "s2", "s3"], "same": true}
+  },
+  "grid": ["in pool"],
+  "gap": [260, 36],
+  "edges": ["in -> s1", "in -> s2", "in -> s3"]
+}
+```
+
+```js
+["s1", "s2", "s3"].forEach((server, i) => {
+  const [from, to] = [center("in"), center(server)];
+  const dot = add(`<div style="width:14px;height:14px;border-radius:50%;background:var(--accent)"></div>`, { at: from });
+  gsap.timeline({ repeat: -1, delay: i * 0.6, repeatDelay: 0.8 })
+    .fromTo(dot, { x: from.x + 60, y: from.y, autoAlpha: 1 }, { x: to.x - 55, y: to.y, duration: 0.8, ease: "none" })
+    .set(dot, { autoAlpha: 0 })
+    .to(el(server), { scale: 1.06, transformOrigin: "50% 50%", yoyo: true, repeat: 1, duration: 0.1 });
+});
+```
+
+</Animation>
+
+## Binary search
+
+<Animation id="binary-search" caption="Each guess throws away half of what is left." height="200">
+
+```js
+const numbers = [3, 8, 12, 17, 21, 29, 34, 40, 47, 55, 61, 78];
+const wanted = Number(option("Find", ["34", "8", "50"]));
+const cells = numbers.map((n, i) => box(String(n), { at: [45 + i * 50, 110], size: [42, 42] }));
+const hand = text("▼", { at: [320, 66], tone: "accent" });
+
+let [low, high] = [0, numbers.length - 1];
+let found = false;
+while (low <= high && !found) {
+  const middle = Math.floor((low + high) / 2);
+  const n = numbers[middle];
+  found = n === wanted;
+  const verdict = found ? "found" : n < wanted ? "too small: drop it and everything left of it" : "too big: drop it and everything right of it";
+  step(`The middle is \`${n}\`, ${verdict}.`, () => {
+    move(hand, [45 + middle * 50, 66]);
+    tone(cells[middle], found ? "success" : "accent");
+    if (found) return pulse(cells[middle]);
+    const dropped = n < wanted ? cells.slice(low, middle + 1) : cells.slice(middle, high + 1);
+    tone(dropped, "muted");
+    gsap.utils.toArray(dropped).forEach((c) => move(c, [center(c).x, 130], { start: "<", duration: 0.3 }));
+  });
+  if (n < wanted) low = middle + 1;
+  else high = middle - 1;
+}
+if (!found) step(`Nothing is left, so \`${wanted}\` is not in the list.`, () => shake(cells));
+```
+
+</Animation>

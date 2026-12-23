@@ -1,0 +1,78 @@
+/* The stage and what the helpers put on it. Colors are the app's theme, set as custom properties. */
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--surface);
+  color: var(--textBody);
+  font: 14px / 1.45 var(--sans);
+}
+#stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+#stage > .diagram {
+  position: absolute;
+}
+/* Whatever a script adds is centered on its x and y. */
+#stage > .item {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.token {
+  z-index: 5;
+  padding: 3px 10px;
+  border: 1.5px solid var(--accent);
+  border-radius: 14px;
+  background: var(--accentSurface);
+  color: var(--text);
+  font: 600 12px / 1.5 var(--mono);
+  white-space: nowrap;
+}
+.box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 14px;
+  border: 1.5px solid var(--borderControl);
+  border-radius: 6px;
+  background: var(--surfaceRaised);
+  color: var(--text);
+  font-weight: 600;
+  text-align: center;
+}
+.text {
+  color: var(--textMuted);
+  font-size: 13px;
+  text-align: center;
+  white-space: nowrap;
+}
+.label {
+  display: inline-grid;
+}
+.label > span {
+  grid-area: 1 / 1;
+  text-align: center;
+}
+code,
+.mono {
+  font-family: var(--mono);
+}
+button {
+  padding: 5px 12px;
+  border: 1px solid var(--borderControl);
+  border-radius: 6px;
+  background: var(--surfaceRaised);
+  color: var(--text);
+  font: 500 13px var(--sans);
+  cursor: pointer;
+}
+.icon-item {
+  color: var(--text);
+}

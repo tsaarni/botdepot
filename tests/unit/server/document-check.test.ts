@@ -99,6 +99,34 @@ describe("compileMarkdownFile", () => {
 });
 
 describe("checkDocument", () => {
+  it("reports an animation's syntax error by script line, a missing script, and a repeated id", async () => {
+    write("docs/moving.mdx", [
+      '<Animation id="one">',
+      "",
+      "```js",
+      "const ok = 1;",
+      "step('x', () => {;",
+      "```",
+      "",
+      "</Animation>",
+      "",
+      '<Animation id="one">',
+      "",
+      "</Animation>",
+      "",
+      "[jump](#one)",
+    ]);
+    const { diagnostics } = await checkDocument(context(), "docs/moving.mdx");
+    assert.deepEqual(
+      diagnostics.map((d) => [d.line, d.code]),
+      [
+        [1, "ANIMATION_SCRIPT"],
+        [10, "DUPLICATE_ID"],
+        [10, "NO_SCRIPT"],
+      ],
+    );
+  });
+
   it("accepts a document whose targets all exist, relative to its own directory", async () => {
     write("docs/good.mdx", [
       "# Good",

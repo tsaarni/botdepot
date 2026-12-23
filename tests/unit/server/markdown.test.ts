@@ -6,7 +6,7 @@ import { createElement, type ReactNode } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { FileTreeEntry } from "../../../src/document/page-module.ts";
-import type { CompiledBlock, MarkdownNode } from "../../../src/protocol/ws-ui.ts";
+import type { AnimationScene, CompiledBlock, MarkdownNode } from "../../../src/protocol/ws-ui.ts";
 import { splitMarkdownBlocks } from "../../../src/server/blocks.ts";
 import {
   compileBlock,
@@ -288,6 +288,31 @@ test("An .mdx file reports a diagram that fails and names an untitled one", asyn
     steps: { tree: MarkdownNode }[];
   };
   assert.match(JSON.stringify(compiled.steps[0]?.tree), /"tagName":"code"/);
+});
+
+test("An animation's fences become its scene in an .mdx file only, never from an attribute", async () => {
+  const source = [
+    '<Animation id="a" scene="forged">',
+    "",
+    "```json",
+    '{"nodes": {"x": "X"}}',
+    "```",
+    "",
+    "```js",
+    'step("Go", () => icon("lock"));',
+    "```",
+    "",
+    "</Animation>",
+  ].join("\n");
+  const propsOf = (tree: MarkdownNode) =>
+    tree.children?.find((c) => c.tagName === "Animation")?.properties;
+  const { blocks } = await compileMarkdownFile(source, "mdx");
+  const scene = propsOf(blocks[0].tree)?.scene as AnimationScene;
+  assert.match(scene.script, /^step\("Go"/);
+  assert.deepEqual(Object.keys(scene.icons), ["lock"]);
+  assert.match(scene.svg ?? "", /data-id="x"/);
+  assert.deepEqual(scene.diagnostics, []);
+  assert.equal(propsOf((await compileBlock(source, 0)).tree)?.scene, undefined);
 });
 
 test("A message compiles whole, reusing unchanged blocks, and shrinks when blocks join", async () => {

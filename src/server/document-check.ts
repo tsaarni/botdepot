@@ -3,7 +3,7 @@
  * compile, unclosed tags, and links, images, and excerpts whose target is missing.
  */
 import path from "node:path";
-import type { ArtifactDiagnostic, MarkdownNode } from "../protocol/ws-ui.ts";
+import type { AnimationScene, ArtifactDiagnostic, MarkdownNode } from "../protocol/ws-ui.ts";
 import { headingSlug, parseAnchorTarget } from "../shared/anchors.ts";
 import {
   type FileTarget,
@@ -50,6 +50,10 @@ const documentFormat = (filePath: string) =>
 const DIAGRAM_FORM =
   '`<Diagram id="request-flow">`, a blank line, a ```json fence with the diagram\'s JSON, a blank line, `</Diagram>`';
 
+/** How an animation is written in a document, for messages. */
+const ANIMATION_FORM =
+  '`<Animation id="request-flow">`, a blank line, a ```js fence with its steps, a blank line, `</Animation>`';
+
 /** An element of the document with the line it is on. */
 interface DocumentElement {
   tag: string;
@@ -80,7 +84,10 @@ function anchorNames(elements: readonly DocumentElement[]): Set<string> {
   return new Set(
     elements.flatMap((el) => {
       if (isHeading(el)) return headingSlug(textOf(el.node));
-      return (el.tag === "Diagram" && stringProp(el, "id")?.toLowerCase()) || [];
+      return (
+        ((el.tag === "Diagram" || el.tag === "Animation") && stringProp(el, "id")?.toLowerCase()) ||
+        []
+      );
     }),
   );
 }
@@ -259,16 +266,34 @@ export async function checkDocument(
   };
 
   const figureIds = new Set<string>();
+  const checkFigureId = (el: DocumentElement, id: string, subject: string) => {
+    if (figureIds.has(id.toLowerCase()))
+      report(el, "error", "DUPLICATE_ID", subject, "Another figure has this id. Rename one.");
+    figureIds.add(id.toLowerCase());
+  };
   const checkElement = async (el: DocumentElement): Promise<void> => {
+    if (el.tag === "Animation") {
+      const id = stringProp(el, "id") ?? "";
+      const subject = `animation "${id}"`;
+      const scene = el.props.scene as AnimationScene | undefined;
+      checkFigureId(el, id, subject);
+      for (const d of scene?.diagnostics ?? []) report(el, d.severity, d.code, subject, d.message);
+      if (!scene)
+        report(
+          el,
+          "error",
+          "NO_SCRIPT",
+          subject,
+          `It holds no \`\`\`js fence, so nothing moves. Write ${ANIMATION_FORM}.`,
+        );
+      return;
+    }
     if (el.tag === "Diagram") {
       const id = stringProp(el, "id") ?? "";
       const subject = `diagram "${id}"`;
       const drawn = el.props.drawn as { diagnostics: ArtifactDiagnostic[] } | undefined;
       if (drawn) {
-        if (figureIds.has(id.toLowerCase())) {
-          report(el, "error", "DUPLICATE_ID", subject, "Another diagram has this id. Rename one.");
-        }
-        figureIds.add(id.toLowerCase());
+        checkFigureId(el, id, subject);
         for (const d of drawn.diagnostics) report(el, d.severity, d.code, subject, d.message);
       } else {
         report(

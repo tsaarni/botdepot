@@ -33,6 +33,7 @@ Each directory targets one runtime. Keep imports, type-only ones included, withi
 | `server/` | node | `protocol`, `shared`, `document`, `figure`, `diagram-next` |
 | `web/` | browser | `protocol`, the pure `shared/` files, `document`, `figure`, `diagram-next` |
 
+- `src/server/animation-frame/` holds the page that runs animations in a sandboxed frame: plain browser files that import nothing, sent as they are by `animation-frame.ts`.
 - One concept per file, named after it, lowercase with dashes. Small related functions share one module (`format.ts`, `keys.ts`) instead of a file each. No `utils`, catch-all files, or barrels.
 - `src/web/` has five layers. A layer uses only the layers below it:
   1. `app/`: the shell and entry point. Only `app/` imports features.

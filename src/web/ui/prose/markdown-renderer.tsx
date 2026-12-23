@@ -50,7 +50,7 @@ import {
   walkthroughSteps,
 } from "../components/walkthrough-list.tsx";
 import { Columns, Panel } from "./alternatives.tsx";
-import { DiagramSlot, openInPanel, ProseImage } from "./artifact-embeds.tsx";
+import { AnimationSlot, DiagramSlot, openInPanel, ProseImage } from "./artifact-embeds.tsx";
 import { artifactDataUrl, parseArtifactHref } from "./artifact-links.ts";
 import { Blockquote } from "./blockquote.tsx";
 import { FileTree } from "./file-tree.tsx";
@@ -365,7 +365,14 @@ function ProseBlockquote(props: ComponentProps<typeof Blockquote>) {
 }
 
 /** Flow (in column panels) lets blocks with this flag use the full panel width. */
-for (const wide of [DiagramSlot, FencedCodeBlock, ProseTable, BreakoutExcerpt, BreakoutFileTree]) {
+for (const wide of [
+  DiagramSlot,
+  AnimationSlot,
+  FencedCodeBlock,
+  ProseTable,
+  BreakoutExcerpt,
+  BreakoutFileTree,
+]) {
   (wide as typeof wide & FlowBreakout).breakout = true;
 }
 
@@ -393,6 +400,7 @@ const markdownComponents = {
   Icon: ProseIcon,
   SessionStatus: ProseSessionStatus,
   Diagram: DiagramSlot,
+  Animation: AnimationSlot,
   Excerpt: BreakoutExcerpt,
   FileTree: BreakoutFileTree,
   Columns: BreakoutColumns,
