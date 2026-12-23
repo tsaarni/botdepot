@@ -1,6 +1,6 @@
 /** `Dot`, a small colored dot for a state: filled or a ring, pulsing while something runs. */
 import * as stylex from "@stylexjs/stylex";
-import { duration, theme } from "../../base/style/theme.stylex.ts";
+import { duration } from "../../base/style/theme.stylex.ts";
 
 /** Pixel size of the dot. */
 const DOT_SIZE = 8;
@@ -9,7 +9,7 @@ const DOT_SIZE = 8;
 export function Dot({
   color,
   hollow = false,
-  pulse = false,
+  pulse: pulses = false,
   label,
 }: {
   color: string;
@@ -20,33 +20,13 @@ export function Dot({
   return (
     <span
       {...(label ? { role: "img", "aria-label": label, title: label } : { "aria-hidden": true })}
-      {...stylex.props(
-        styles.dot(color),
-        hollow && styles.dotHollow,
-        pulse && (hollow ? styles.dotPulseHollow : styles.dotPulse),
-      )}
+      {...stylex.props(styles.dot(color), hollow && styles.dotHollow, pulses && styles.dotPulse)}
     />
   );
 }
 
-const pulseFill = stylex.keyframes({
-  "0%, 100%": {
-    borderColor: theme.accentStrong,
-    backgroundColor: theme.accentStrong,
-  },
-  "50%": {
-    borderColor: theme.accentSurface,
-    backgroundColor: theme.accentSurface,
-  },
-});
-
-const pulseRing = stylex.keyframes({
-  "0%, 100%": {
-    borderColor: theme.accentStrong,
-  },
-  "50%": {
-    borderColor: theme.accentSurface,
-  },
+const pulse = stylex.keyframes({
+  "50%": { opacity: 0.25 },
 });
 
 const styles = stylex.create({
@@ -66,15 +46,8 @@ const styles = stylex.create({
   dotHollow: {
     backgroundColor: "transparent",
   },
-  // Swing from the strongest accent to its pale surface tone, so a working session is easy to spot.
   dotPulse: {
-    animationName: { default: pulseFill, "@media (prefers-reduced-motion: reduce)": "none" },
-    animationDuration: duration.live,
-    animationTimingFunction: "ease-in-out",
-    animationIterationCount: "infinite",
-  },
-  dotPulseHollow: {
-    animationName: { default: pulseRing, "@media (prefers-reduced-motion: reduce)": "none" },
+    animationName: { default: pulse, "@media (prefers-reduced-motion: reduce)": "none" },
     animationDuration: duration.live,
     animationTimingFunction: "ease-in-out",
     animationIterationCount: "infinite",

@@ -61,10 +61,10 @@ const styles = stylex.create({
     whiteSpace: "nowrap",
   },
   muted: { color: theme.textMuted, backgroundColor: theme.surfaceRaised },
-  accent: { color: theme.accent, backgroundColor: theme.accentSurface },
+  accent: { color: theme.accentStrong, backgroundColor: theme.accentSurface },
   success: {
     color: theme.success,
-    backgroundColor: `color-mix(in srgb, ${theme.success} 20%, transparent)`,
+    backgroundColor: `color-mix(in srgb, ${theme.success} 15%, transparent)`,
   },
   warning: { color: theme.warning, backgroundColor: theme.warningSurface },
   error: { color: theme.error, backgroundColor: theme.errorSurface },
