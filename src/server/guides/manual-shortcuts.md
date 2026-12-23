@@ -53,6 +53,7 @@ Shortcuts adapt to the browser platform: `⌘` on macOS, `Ctrl` on Linux and Win
 | Previous / next prompt, with focus on the page | `Alt+↑` / `Alt+↓` | `⌥↑` / `⌥↓` |
 | Back to the composer | Type any character | Type any character |
 | Previous / next link of a file walkthrough, outside the composer | `←` / `→` | `←` / `→` |
+| Previous / next step of a diagram or animation, after a click in it | `←` / `→` | `←` / `→` |
 | End a file walkthrough | `Esc` | `Esc` |
 
 ## Readline Line Editing (in text fields)

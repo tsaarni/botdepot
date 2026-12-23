@@ -10,7 +10,7 @@ import type { SvgDiagram } from "../../../diagram-next/svg-diagram.ts";
 import type { ArtifactDiagnostic } from "../../../protocol/ws-ui.ts";
 import { usePromptReferences } from "../../data/prompt-references.ts";
 import { FailedFigure, FigureFrame, useFigureReference } from "./figure-frame.tsx";
-import { StepControls, type StepItem } from "./step-controls.tsx";
+import { StepControls, type StepItem, stepByKey } from "./step-controls.tsx";
 import { eventElement, SvgDiagramView } from "./svg-diagram-view.tsx";
 
 export interface DiagramFigureProps {
@@ -106,10 +106,9 @@ export function DiagramFigure({
     if (canSelectElements) offerElement(el, { left: event.clientX, top: event.clientY });
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "Escape" && active !== undefined) go(undefined);
-    else if (event.key === "ArrowRight") go(active === undefined ? 0 : active + 1);
-    else if (event.key === "ArrowLeft" && active !== undefined) go(active - 1);
-    else return;
+    if (stepByKey(event, { active, count: steps.length, go })) return;
+    if (event.key !== "Escape" || active === undefined) return;
+    go(undefined);
     event.preventDefault();
   };
 
