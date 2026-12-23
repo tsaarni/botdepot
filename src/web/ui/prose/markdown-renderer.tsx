@@ -15,7 +15,7 @@ import {
 } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import type { HighlightedDiffResponse, HighlightedLine } from "../../../protocol/rest-api.ts";
-import type { CompiledBlock, MarkdownNode, SessionStatus } from "../../../protocol/ws-ui.ts";
+import type { CompiledBlock, MarkdownNode } from "../../../protocol/ws-ui.ts";
 import { parseFileLinkHref, targetRange } from "../../../shared/file-links.ts";
 import type { MarkdownComponentName } from "../../../shared/markdown-components.ts";
 import { parseUiSpotHref } from "../../../shared/ui-spots.ts";
@@ -38,10 +38,10 @@ import { useFileViewer } from "../../data/files/file-viewer-context.tsx";
 import { hoveredCodeLink } from "../../data/files/hovered-code-link.ts";
 import { useArtifact } from "../../data/state/artifact-store.ts";
 import { useWrap } from "../../data/state/wrap-preference.ts";
+import { Badge } from "../components/badge.tsx";
 import { codeCard } from "../components/code-card.tsx";
 import { DiffCard } from "../components/diff-view.tsx";
 import { Excerpt } from "../components/excerpt.tsx";
-import { PresenceDot } from "../components/presence-dot.tsx";
 import { SourceView } from "../components/source-view.tsx";
 import { useUiSpotlight } from "../components/ui-spotlight.tsx";
 import {
@@ -391,7 +391,7 @@ const markdownComponents = {
   th: (props: ComponentProps<"th">) => <th {...props} {...stylex.props(styles.th)} />,
   td: (props: ComponentProps<"td">) => <td {...props} {...stylex.props(styles.td)} />,
   Icon: ProseIcon,
-  SessionStatus: ProseSessionStatus,
+  Badge,
   Diagram: DiagramSlot,
   Excerpt: BreakoutExcerpt,
   FileTree: BreakoutFileTree,
@@ -472,31 +472,6 @@ function ProseIcon({
         // biome-ignore lint/security/noDangerouslySetInnerHtml: Lucide SVG body resolved on the server.
         dangerouslySetInnerHTML={{ __html: body }}
       />
-    </span>
-  );
-}
-
-const SESSION_STATUSES = new Set<string>([
-  "connecting",
-  "idle",
-  "running",
-  "waiting_permission",
-  "waiting_input",
-  "disconnected",
-  "ended",
-  "error",
-] satisfies SessionStatus[]);
-
-/**
- * A sample presence dot for `status` (a `SessionStatus`, or `unread` for a finished reply not yet
- * seen), so the manual can show the dots. Idle shows an empty slot; an unknown status renders nothing.
- */
-function ProseSessionStatus({ status }: { status?: string }) {
-  const unread = status === "unread";
-  if (!unread && !SESSION_STATUSES.has(status ?? "")) return null;
-  return (
-    <span aria-hidden="true" {...styled("prose-session-status", styles.inlineDot)}>
-      <PresenceDot status={unread ? "idle" : (status as SessionStatus)} unread={unread} />
     </span>
   );
 }
@@ -655,10 +630,6 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
     gap: space.md,
-  },
-  inlineDot: {
-    display: "inline-flex",
-    verticalAlign: "middle",
   },
   inlineIcon: {
     display: "inline-flex",

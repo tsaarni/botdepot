@@ -167,6 +167,8 @@ describe("exportSession", () => {
           '<Panel label="After">New</Panel>',
           "</Columns>",
           "",
+          '<Badge tone="error">`x` failed</Badge> <Icon name="check" />',
+          "",
           "```mdx",
           '<Diagram id="flow" />',
           "```",
@@ -260,6 +262,7 @@ describe("exportSession", () => {
     );
     assert.match(md, /\*\*Before\*\*\n\nOld/);
     assert.match(md, /\*\*After\*\*\n\nNew/);
+    assert.match(md, /\*\*`x` failed\*\*/);
     // Fenced MDX example must remain untouched.
     assert.match(md, /```mdx\n<Diagram id="flow" \/>\n```/);
   });

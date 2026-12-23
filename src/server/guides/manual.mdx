@@ -61,19 +61,19 @@ The browser tab's title starts with `(N)` when N other sessions wait for you, fa
 
 ## Session status
 
-A dot shows what a session is doing; point at it for the name. When you explain the dots, copy this table as it is, so the user sees the real ones:
+A dot shows what a session is doing; point at it for the name. When you explain the dots, copy this table as it is, so the user sees them:
 
-| Dot | Status | Meaning |
-|---|---|---|
-| <SessionStatus status="idle" /> | Idle | Ready, and you have seen its last reply. |
-| <SessionStatus status="unread" /> | Finished, unread | Finished a turn you have not opened. |
-| <SessionStatus status="connecting" /> | Connecting | Starting, not answering yet. The hollow dot pulses. |
-| <SessionStatus status="running" /> | Working | Running a turn, or working on its own, such as after a background command. The dot pulses. |
-| <SessionStatus status="waiting_permission" /> | Needs permission | Waits until you allow or reject a tool call. |
-| <SessionStatus status="waiting_input" /> | Needs input | Waits until you answer its question. |
-| <SessionStatus status="disconnected" /> | Reconnecting | The connection dropped and is being retried. |
-| <SessionStatus status="error" /> | Error | The agent failed and stopped. |
-| <SessionStatus status="ended" /> | Ended | The agent exited. The conversation stays, and the session can be continued. |
+| Status | Meaning |
+|---|---|
+| <Badge tone="success" dot>Idle</Badge> | Ready, and you have seen its last reply. |
+| <Badge tone="accent" dot>Finished, unread</Badge> | Finished a turn you have not opened. |
+| <Badge tone="accent" dot="hollow pulse">Connecting</Badge> | Starting, not answering yet. The hollow dot pulses. |
+| <Badge tone="accent" dot="pulse">Working</Badge> | Running a turn, or working on its own, such as after a background command. The dot pulses. |
+| <Badge tone="warning" dot>Needs permission</Badge> | Waits until you allow or reject a tool call. |
+| <Badge tone="warning" dot>Needs input</Badge> | Waits until you answer its question. |
+| <Badge tone="warning" dot="hollow">Reconnecting</Badge> | The connection dropped and is being retried. |
+| <Badge tone="error" dot>Error</Badge> | The agent failed and stopped. |
+| <Badge tone="muted" dot="hollow">Ended</Badge> | The agent exited. The conversation stays, and the session can be continued. |
 
 ## Sessions drawer
 

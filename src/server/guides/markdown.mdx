@@ -72,10 +72,28 @@ const user = await cache.get(id) ?? (await db.get(id));
 
 For a small change to one file, use a `diff` code block. With `@@` hunks it shows line numbers and marks the changed words. Start it with `--- a/<path>` and `+++ b/<path>` to name the file and highlight its language.
 
+## Badges
+
+A short label in a color: `tone` is `muted` (default), `accent`, `success`, `warning`, or `error`.
+
+```mdx
+| Finding | Severity |
+|---|---|
+| Missing `Origin` check | <Badge tone="error">High</Badge> |
+
+| Job | State |
+|---|---|
+| Deploy | <Badge tone="accent" dot="pulse">Running</Badge> |
+```
+
+- **Without `dot`**, a tinted label, for a verdict or category: High, Nit, Done, Blocked.
+- **With `dot`**, plain text after a dot, for the state of something live: Running, Reconnecting, Stopped. `dot="hollow"` draws a ring, `dot="pulse"` pulses while it runs, and `dot="hollow pulse"` does both.
+
+Use one to three words. Within a list or table use only one of the two forms, and in a sentence at most one badge.
+
 ## Small components
 
 - `<Icon name="loader-circle" tone="accent" spin />`: a [Lucide](https://lucide.dev/icons) icon by its kebab-case name; an unknown name shows nothing. `tone` is `muted`, `accent`, `success`, `warning`, or `error`. `spin` is for loaders.
-- `<SessionStatus status="..." />`: BotDepot's status dot for a session, to explain it: `idle`, `unread`, `connecting`, `running`, `waiting_permission`, `waiting_input`, `disconnected`, `error`, or `ended`.
 - Math: `$x^2$` inline, or TeX in a `$$` block. Prices such as "$5 and $10" stay as they are; keep shell variables such as `$HOME` in backticks.
 - GitHub alerts: `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`.
 

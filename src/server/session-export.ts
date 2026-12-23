@@ -414,12 +414,9 @@ async function rewriteMarkdownSegment(
     },
   );
 
-  // 5. <Icon ... /> and <SessionStatus ... />
+  // 5. <Icon ... /> goes; <Badge>High</Badge> becomes **High**
   text = text.replace(/<Icon\b[^>]*\/>/g, "");
-  text = text.replace(/<SessionStatus\b([^>]*)\/>/g, (_, rawAttrs: string) => {
-    const status = parseAttrs(rawAttrs).status;
-    return status ? `\`${status}\`` : "";
-  });
+  text = text.replace(/<\/?Badge\b[^>]*>/g, "**");
 
   // A message's own headings go two levels down, so they stay smaller than the session title and
   // do not read as sections of the transcript.

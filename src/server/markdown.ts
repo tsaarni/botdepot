@@ -213,7 +213,7 @@ function remarkJsx(this: Processor) {
   return unravelJsxParagraphs;
 }
 
-/** Components that stand as blocks; inline ones (`<Icon>`, `<SessionStatus>`) stay in their `<p>`. */
+/** Components that stand as blocks; inline ones (`<Icon>`, `<Badge>`) stay in their `<p>`. */
 const BLOCK_COMPONENTS = new Set(["Diagram", "Excerpt", "FileTree", "Columns", "Panel"]);
 
 /**

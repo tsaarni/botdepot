@@ -191,6 +191,32 @@ test("Icon resolves a Lucide body on the server and ignores an author-supplied b
   assert.doesNotMatch(html, /script/);
 });
 
+function StubBadge({
+  tone,
+  dot,
+  children,
+}: {
+  tone?: string;
+  dot?: unknown;
+  children?: ReactNode;
+}) {
+  return createElement("b", { "data-tone": tone, "data-dot": String(dot) }, children);
+}
+
+test("Badge keeps its label inline, in text and in a table cell", async () => {
+  const source =
+    'Unit <Badge tone="success">ok</Badge>.\n\n| Job |\n|---|\n| <Badge tone="accent" dot>Up</Badge> |';
+  const [text, table] = await Promise.all(source.split("\n\n").map((s) => compileBlock(s, 0)));
+  assert.match(
+    render(text, { Badge: StubBadge }),
+    /<p>Unit <b data-tone="success" data-dot="undefined">ok<\/b>\.<\/p>/,
+  );
+  assert.match(
+    render(table, { Badge: StubBadge }),
+    /<td><b data-tone="accent" data-dot="true">Up<\/b><\/td>/,
+  );
+});
+
 test("Math compiles to MathML inline and as a display block, and prices stay text", async () => {
   const source = "Area $\\pi r^2$ costs $5 and $10, or $5-$10, and $$x^2$$.";
   const inline = await compileBlock(source, 0);
