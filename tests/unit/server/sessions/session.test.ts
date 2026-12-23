@@ -911,6 +911,28 @@ describe("Session agent extension data", () => {
   );
 
   it(
+    "waits for input the agent asks for while its session still opens",
+    withStateDir(async () => {
+      const session = new Session({
+        id: "p4",
+        cwd: "/tmp",
+        command: "x",
+        args: [],
+        emit: () => {},
+      });
+      const internals = session as unknown as {
+        handleElicitationRequest(r: unknown): Promise<unknown>;
+      };
+      const answer = internals.handleElicitationRequest({ mode: "form", message: "Key?" });
+      assert.equal(session.info().status, "waiting_input");
+      const [request] = session.data().elicitationRequests;
+      session.respondToElicitation(request.requestId, { action: "decline" });
+      assert.deepEqual(await answer, { action: "decline" });
+      assert.equal(session.info().status, "connecting");
+    }),
+  );
+
+  it(
     "allows an MCP tool's permission request by config rule and asks for others",
     withStateDir(async () => {
       const session = new Session({

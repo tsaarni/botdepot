@@ -47,11 +47,7 @@ import type {
   SteerOutcome,
 } from "../agent/agent.ts";
 import type { AgentTransport } from "../agent/agent-transport.ts";
-import {
-  ProcessAgentTransport,
-  type ProcessExit,
-  type ProcessSpec,
-} from "../agent/process-transport.ts";
+import { ProcessAgentTransport, type ProcessSpec } from "../agent/process-transport.ts";
 import { ResumableAgentTransport } from "../agent/resumable-ws.ts";
 import { type AppConfig, defaultConfig } from "../base/config.ts";
 import type { HostRpcClient, SessionFileProvider } from "../base/host-rpc.ts";
@@ -100,8 +96,6 @@ const ACTIVE_TURN_STATUSES: ReadonlySet<SessionStatus> = new Set([
   "waiting_permission",
   "waiting_input",
 ]);
-/** How many of a launched agent's last stderr lines a failure notice shows. */
-const STDERR_NOTICE_LINES = 8;
 
 /** How long an account limits answer counts as fresh for `refreshQuota`. */
 const QUOTA_FRESH_MS = 30_000;
@@ -205,7 +199,6 @@ export class Session {
   private agentName?: string;
   private features?: AgentFeatures;
   private status: SessionStatus = "connecting";
-  private statusBeforeDisconnect?: SessionStatus;
   private updatedAt: number;
   private configOptions: ConfigOption[] = [];
   /**
@@ -578,18 +571,11 @@ export class Session {
     const transport = new ResumableAgentTransport(ws, resumable, {
       onDisconnected: () => {
         if (!isStopped(this.status) && this.status !== "disconnected") {
-          this.statusBeforeDisconnect = this.status;
           this.setStatus("disconnected");
         }
       },
       onResumed: () => {
-        if (this.status === "disconnected") {
-          const restored =
-            this.statusBeforeDisconnect ??
-            (this.turnActive || this.backgroundActive ? "running" : "idle");
-          this.statusBeforeDisconnect = undefined;
-          this.setStatus(restored);
-        }
+        if (this.status === "disconnected") this.setStatus(this.activeStatus());
       },
     });
     return this.start(transport);
@@ -601,25 +587,13 @@ export class Session {
    */
   launch(spec: ProcessSpec): Promise<void> {
     this.localFiles = new LocalFileProvider(this.cwd);
-    return this.start(new ProcessAgentTransport(spec, (exit) => this.reportExit(exit)));
+    return this.start(new ProcessAgentTransport(spec, (message) => this.reportFailure(message)));
   }
 
-  private reportExit(exit: ProcessExit): void {
-    const detail = exit.stderr.slice(-STDERR_NOTICE_LINES).join("\n");
-    const suffix = detail ? `\n${detail}` : "";
-    if (exit.error) {
-      this.exitReported = true;
-      this.ensureSessionHeader();
-      this.pushNotice("error", `The agent could not start: ${exit.error}${suffix}`);
-    } else if (exit.code !== null && exit.code !== 0) {
-      this.exitReported = true;
-      this.ensureSessionHeader();
-      this.pushNotice("error", `The agent exited with code ${exit.code}.${suffix}`);
-    } else if (exit.signal && exit.signal !== "SIGTERM" && exit.signal !== "SIGKILL") {
-      this.exitReported = true;
-      this.ensureSessionHeader();
-      this.pushNotice("error", `The agent was stopped by ${exit.signal}.${suffix}`);
-    }
+  private reportFailure(message: string): void {
+    this.exitReported = true;
+    this.ensureSessionHeader();
+    this.pushNotice("error", message);
   }
 
   private async start(transport: AgentTransport): Promise<void> {
@@ -1919,14 +1893,20 @@ export class Session {
     this.syncWaitingStatus();
   }
 
-  /** Show whether the session waits for the user, or what it does once nothing waits. */
+  /** What a session with a live connection is doing. */
+  private activeStatus(): SessionStatus {
+    // An agent can ask for input while its session still opens.
+    const waiting = this.requests.waitingStatus();
+    if (waiting) return waiting;
+    if (!this.adapter) return "connecting";
+    return this.turnActive || this.backgroundActive ? "running" : "idle";
+  }
+
+  /** Update the status after a request opened or closed. */
   private syncWaitingStatus(): void {
-    if (isStopped(this.status) || this.status === "disconnected") {
-      return;
-    }
-    const running = this.turnActive || this.backgroundActive;
-    const settled = waitsForUser(this.status) ? (running ? "running" : "idle") : this.status;
-    const status = this.requests.waitingStatus() ?? settled;
+    if (isStopped(this.status) || this.status === "disconnected") return;
+    if (!this.hasPendingInteraction() && !waitsForUser(this.status)) return;
+    const status = this.activeStatus();
     if (status !== this.status) this.setStatus(status);
   }
 

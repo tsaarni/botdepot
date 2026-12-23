@@ -2,8 +2,8 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import type { AgentTransport, AgentTransportCallbacks } from "./agent-transport.ts";
 
-/** How many trailing stderr lines are kept to explain an agent that fails or exits. */
-const STDERR_TAIL_LINES = 20;
+/** How many trailing stderr lines explain an agent that could not start or failed. */
+const STDERR_TAIL_LINES = 8;
 /** How long a closed agent gets to exit after SIGTERM before SIGKILL. */
 const KILL_GRACE_MS = 3_000;
 
@@ -29,15 +29,6 @@ function installExitHook(): void {
   });
 }
 
-export interface ProcessExit {
-  code: number | null;
-  signal: NodeJS.Signals | null;
-  /** Set when the process could not start, such as an unknown command. */
-  error?: string;
-  /** The last lines the agent wrote to stderr. */
-  stderr: string[];
-}
-
 export interface ProcessSpec {
   command: string;
   args: string[];
@@ -45,7 +36,11 @@ export interface ProcessSpec {
   env: NodeJS.ProcessEnv;
 }
 
-/** Runs an agent in its own process group with piped stdio; `close()` terminates the group. */
+/**
+ * Runs an agent in its own process group with piped stdio; `close()` terminates the group.
+ * `onFailure` gets a message for the user, with the last stderr lines, when the agent cannot start
+ * or fails.
+ */
 export class ProcessAgentTransport implements AgentTransport {
   private readonly child: ChildProcess;
   private callbacks: AgentTransportCallbacks = {};
@@ -54,7 +49,7 @@ export class ProcessAgentTransport implements AgentTransport {
   private spawnError?: string;
   private ended = false;
 
-  constructor(spec: ProcessSpec, onExit: (exit: ProcessExit) => void) {
+  constructor(spec: ProcessSpec, onFailure: (message: string) => void) {
     installExitHook();
     this.child = spawn(spec.command, spec.args, {
       cwd: spec.cwd,
@@ -77,12 +72,8 @@ export class ProcessAgentTransport implements AgentTransport {
       running.delete(this.child);
       if (this.stderrPartial) this.pushStderrLine(this.stderrPartial);
       this.ended = true;
-      onExit({
-        code,
-        signal,
-        ...(this.spawnError ? { error: this.spawnError } : {}),
-        stderr: this.stderrTail,
-      });
+      const failure = this.failure(code, signal);
+      if (failure) onFailure([failure, ...this.stderrTail].join("\n"));
       this.callbacks.onClosed?.();
     });
   }
@@ -104,6 +95,14 @@ export class ProcessAgentTransport implements AgentTransport {
     killGroup(this.child, "SIGTERM");
     const timer = setTimeout(() => killGroup(this.child, "SIGKILL"), KILL_GRACE_MS);
     timer.unref();
+  }
+
+  /** Why the process ended, unless it ended normally or was told to stop. */
+  private failure(code: number | null, signal: NodeJS.Signals | null): string | undefined {
+    if (this.spawnError) return `The agent could not start: ${this.spawnError}`;
+    if (code) return `The agent exited with code ${code}.`;
+    if (!signal || signal === "SIGTERM" || signal === "SIGKILL") return undefined;
+    return `The agent was stopped by ${signal}.`;
   }
 
   private keepStderr(text: string): void {
