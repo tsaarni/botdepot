@@ -56,8 +56,8 @@ A movement is over in a second, and most readers look at the picture after it. W
 
 - A message stays where it arrived. Remove it when the story is done with it, usually first in a later step: `send("a->b", "hello", { id: "hello" })`, then `hide("hello")`. Old messages left behind crowd the stage and look current.
 - What a party keeps, such as a key or a stolen code, goes next to its box: `move("code", "thief", { dy: 44 })`.
-- Use `fade: true` only when the picture shows the result anyway, such as a value that `set` writes into the receiver.
-- When the order of many messages is the point, draw a sequence chart: a line down from each party, and a labeled arrow for each message, each lower than the last.
+- Never hide a message in the step that sends it, even when `set` writes its value into the receiver: nobody can read it while it moves.
+- When the order of many messages is the point, draw a sequence chart: a line down from each party, and for each message a `connect` between two points with a `token` on it, each lower than the last.
 
 ## Movements
 
@@ -65,15 +65,20 @@ A target is a diagram id, an edge id such as `"a->count"`, an element you added,
 
 | Call | Does |
 |---|---|
-| `send("a->b", "label", { id, tone, dx, dy, duration, stop, fade })` | A labeled token travels the edge, either way round, or straight if there is no edge. It stays beside the receiver until you hide it. `stop: 0.5` ends halfway, for a lost message; `dy: -30` travels above the edge, clear of a message already there; `fade: true` removes it on arrival. Returns the token |
+| `send("a->b", "label", { id, tone, dx, dy, duration, stop })` | A labeled token travels the edge, either way round, or straight if there is no edge. It stays beside the receiver until you hide it. `stop: 0.5` ends halfway, for a lost message; `dy: -30` travels above the edge, clear of a message already there. Returns the token |
 | `set(target, "text")` | Changes the main label, to one line. The box keeps its size and long text shrinks, so give a node a `width` that fits what it will say |
 | `tone(targets, "warning")` | Colors it: `accent`, `warning`, `error`, `success`, `muted`, `category1` to `category4`; `plain` gives back the first color |
-| `move(target, to, { dx, dy })` | Moves it to a position, as below. Edges do not follow |
+| `move(target, to, { dx, dy, bend })` | Moves it to a position, as below. Lines of `connect` follow; edges of the diagram do not. `bend` curves the way, in units, left of travel |
+| `swap(a, b)` | The two trade places, passing each other in a curve. If your script keeps them in an array, swap them there too |
+| `connect(from, to, { label, tone, dashed, bend, head, stop, id })` | A line draws itself between two boxes and follows them when they move. An end can also be a point `[x, y]`. `stop: 0.7` ends it there with a cross, for what never arrives; `head: false` leaves out the arrowhead |
+| `cut("a->b", { at, tone, id })` | A cross on a line or edge, for a broken connection. It stays until `hide("cut-a->b")` |
 | `show(targets)`, `hide(targets)` | Fades in or out |
 | `pulse(targets)`, `shake(targets)` | Draws the eye; shake for a failure |
-| `focus(targets)`, `focus()` | Dims everything else; brings all back |
+| `focus(targets)`, `focus()` | Gives them a heavier outline and dims everything else; brings all back |
 
-Each takes `{ start }`, and most take `duration`. Outside the steps, all but `send` apply at once: use them to set up the first picture, such as `hide("secret")`.
+Each takes `{ start }`, and most take `duration`. A line of `connect` has the id `from->to`, and `send`, `tone`, `hide`, and `focus` take it like an edge; give a line between points, or a second one between the same boxes, its own `id`. For boxes that will move, use `connect` and leave the edge out of the diagram.
+
+Outside the steps, all but `send` apply at once: use them to set up the first picture, such as `hide("secret")`.
 
 ## Adding things
 

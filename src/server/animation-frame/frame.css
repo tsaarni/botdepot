@@ -19,6 +19,41 @@ body {
 #stage > .diagram {
   position: absolute;
 }
+/* Lines of `connect` and `cut`, as a diagram draws its edges. */
+#stage > .lines {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.lines .line,
+.lines .open {
+  fill: none;
+  stroke: var(--borderControl);
+  stroke-width: 1.5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.lines .dashed {
+  stroke-dasharray: 5 4;
+}
+.lines .head {
+  fill: var(--borderControl);
+}
+.lines .b {
+  fill: var(--textBody);
+}
+.lines .halo {
+  fill: var(--surface);
+  stroke: var(--surface);
+  stroke-width: 5px;
+  stroke-linejoin: round;
+}
+.lines .gap {
+  fill: var(--surface);
+}
 /* Whatever a script adds is centered on its x and y. */
 #stage > .item {
   position: absolute;

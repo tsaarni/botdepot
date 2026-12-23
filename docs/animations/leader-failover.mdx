@@ -1,0 +1,63 @@
+# A follower takes over from its leader
+
+**Marlin** is a made-up database that keeps three copies of its data. One node leads and accepts writes, and the other two follow. When the leader fails, the followers may replace it only if a majority of the three nodes agrees.
+
+<Animation id="leader-failover" caption="The leader fails, a follower wins the vote, and the connections move to it." height="360">
+
+```json
+{
+  "nodes": {
+    "client": {"box": "Client", "icon": "monitor", "width": 130},
+    "a": {"cylinder": "Node A", "width": 120},
+    "b": {"cylinder": "Node B", "width": 120},
+    "c": {"cylinder": "Node C", "width": 120}
+  },
+  "grid": [". client .", "b a c"],
+  "gap": [110, 90]
+}
+```
+
+```js
+text("leader", { at: "a", dy: 50, id: "role", tone: "accent" });
+
+step("The client connects to the leader, and the leader to its two followers.", () => {
+  connect("client", "a", { tone: "accent" });
+  connect("a", "b", { start: "<0.3" });
+  connect("a", "c", { start: "<" });
+});
+step("A write goes to the leader, which copies it to both followers. All three now hold `x = 1`.", () => {
+  send("client->a", "x = 1", { id: "write" });
+  send("a->b", "x = 1", { id: "copy-b" });
+  send("a->c", "x = 1", { id: "copy-c", start: "<" });
+  for (const node of ["a", "b", "c"]) set(node, `${node.toUpperCase()}: x = 1`, { start: "<0.1" });
+});
+step("The leader crashes. Nothing reaches the followers any more, and the client cannot write.", () => {
+  hide("write copy-b copy-c");
+  tone("a", "error");
+  shake("a", { start: "<" });
+  for (const line of ["client->a", "a->b", "a->c"]) cut(line, { start: "<0.1" });
+});
+step("B stops waiting and asks C for its vote, and C says yes. Two of three nodes are a majority, so B may lead.", () => {
+  connect("c", "b", { bend: 75, dashed: true, head: false, tone: "accent" });
+  send("b->c", "vote?", { id: "ask" });
+  send("c->b", "yes", { id: "yes", tone: "success" });
+  tone("b c", "success");
+  focus("b c c->b ask yes");
+});
+step("B takes the leader's place, and the client's connection moves with the role.", () => {
+  focus();
+  hide(["client->a", "a->b", "a->c", "c->b", "ask", "yes", "cut-client->a", "cut-a->b", "cut-a->c"]);
+  tone("c", "plain", { start: "<" });
+  swap("a", "b");
+  connect("client", "b", { tone: "accent" });
+  connect("b", "c", { start: "<0.3" });
+});
+step("Writes work again with one node down. When A returns, it follows B and copies what it missed.", () => {
+  send("client->b", "x = 2");
+  set("b", "B: x = 2");
+  send("b->c", "x = 2");
+  set("c", "C: x = 2");
+});
+```
+
+</Animation>

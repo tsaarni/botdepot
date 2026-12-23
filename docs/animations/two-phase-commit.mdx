@@ -31,14 +31,14 @@ step("Each service locks what it needs and votes yes. A yes is a promise: from n
   send("hotel->coord", "yes", { id: "yes-hotel", tone: "success", start: "<" });
 });
 step("With two yes votes the coordinator decides to commit, and writes that to its log before telling anyone.", () => {
-  send("coord->log", "commit", { fade: true });
+  send("coord->log", "commit", { id: "write" });
   set("log", "log: commit");
 });
 step("It crashes at the worst moment: the decision is made, but no participant has heard it.", () => {
   tone("coord", "error");
   set("coord", "Crashed", { start: "<" });
   shake("coord", { start: "<" });
-  hide("yes-flight yes-hotel", { start: "<" });
+  hide("yes-flight yes-hotel write", { start: "<" });
 });
 step("The services are stuck. Committing is wrong if the decision was abort, and releasing is wrong if it was commit, so they hold their locks and other customers wait.", () => {
   send("flight->coord", "decision?", { id: "ask1", stop: 0.6, tone: "warning" });

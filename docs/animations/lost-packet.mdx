@@ -19,50 +19,38 @@ for (const side of ["sender", "receiver"])
 
 // Each message is an arrow below the one before, so the chart keeps the whole exchange.
 let row = 0;
-const message = (tl, label, from, to, { tone = "accent", lost = false } = {}) => {
+const message = (label, from, to, { tone = "accent", stop } = {}) => {
   const y = 106 + row++ * 30;
-  const [x1, x2] = [X[from], lost ? 430 : X[to]];
-  const way = Math.sign(x2 - x1);
-  const end = x2 - way * 3;
-  const tip = lost
-    ? `M${end - 6} ${y + 4}l12 12m0 -12l-12 12`
-    : `M${end - way * 8} ${y + 5}L${end} ${y + 10}L${end - way * 8} ${y + 15}`;
-  const arrow = add(
-    `<svg width="640" height="420" fill="none" stroke="${color(tone)}" stroke-width="2"><path d="M${x1} ${y}L${end} ${y + 10}" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1"/><path d="${tip}" opacity="0"/></svg>`,
-    { at: [320, 210] },
-  );
-  const [line, head] = arrow.querySelectorAll("path");
-  tl.to(line, { attr: { "stroke-dashoffset": 0 }, duration: 0.7, ease: "none" }, "<");
+  connect([X[from], y], [X[to], y + 10], { tone, stop });
   token(label, { at: [320, y + 5], tone, start: "<0.2" });
-  tl.to(head, { attr: { opacity: 1 }, duration: 0.15 }, "<0.45");
 };
 
-step("The sender sends packets 1, 2, and 3 without waiting. Packet 2 is lost on the way.", (tl) => {
-  message(tl, "packet 1", "sender", "receiver");
+step("The sender sends packets 1, 2, and 3 without waiting. Packet 2 is lost on the way.", () => {
+  message("packet 1", "sender", "receiver");
   tone(slot.receiver1, "success");
-  message(tl, "packet 2", "sender", "receiver", { tone: "error", lost: true });
-  message(tl, "packet 3", "sender", "receiver");
+  message("packet 2", "sender", "receiver", { tone: "error", stop: 0.77 });
+  message("packet 3", "sender", "receiver");
   tone(slot.receiver3, "warning");
 });
-step("Packet 3 arrives out of order. The receiver keeps it, and confirms only 1.", (tl) => {
+step("Packet 3 arrives out of order. The receiver keeps it, and confirms only 1.", () => {
   shake(slot.receiver2);
-  message(tl, "got 1", "receiver", "sender", { tone: "success" });
+  message("got 1", "receiver", "sender", { tone: "success" });
   tone(slot.sender1, "success");
 });
-step("Packets 4 and 5 arrive too. Each time the answer is the same: still only 1.", (tl) => {
+step("Packets 4 and 5 arrive too. Each time the answer is the same: still only 1.", () => {
   for (const n of [4, 5]) {
-    message(tl, `packet ${n}`, "sender", "receiver");
+    message(`packet ${n}`, "sender", "receiver");
     tone(slot[`receiver${n}`], "warning");
-    message(tl, "got 1", "receiver", "sender", { tone: "warning" });
+    message("got 1", "receiver", "sender", { tone: "warning" });
   }
 });
-step("Repeated confirmations mean that later packets arrive but 2 does not. The sender repeats only packet 2.", (tl) => {
+step("Repeated confirmations mean that later packets arrive but 2 does not. The sender repeats only packet 2.", () => {
   pulse(slot.sender2);
-  message(tl, "packet 2 again", "sender", "receiver");
+  message("packet 2 again", "sender", "receiver");
   tone([2, 3, 4, 5].map((n) => slot[`receiver${n}`]), "success");
 });
-step("One confirmation now covers all five. Nothing else had to be sent again.", (tl) => {
-  message(tl, "got 5", "receiver", "sender", { tone: "success" });
+step("One confirmation now covers all five. Nothing else had to be sent again.", () => {
+  message("got 5", "receiver", "sender", { tone: "success" });
   tone([2, 3, 4, 5].map((n) => slot[`sender${n}`]), "success");
 });
 ```

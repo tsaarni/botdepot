@@ -28,18 +28,13 @@ function fontFaces(): string {
   }).join("");
 }
 
-let page: Buffer | undefined;
-
-/** The page's HTML, read once. */
+/** The page's HTML, read on each call, so `pnpm dev` shows a change to the files at once. */
 export function animationFramePage(): Buffer {
-  if (!page) {
-    const file = (name: string) => readFileSync(path.join(FRAME_DIR, name), "utf8");
-    page = Buffer.from(
-      file("frame.html")
-        .replace("/*fonts*/", fontFaces)
-        .replace("/*frame.css*/", () => file("frame.css"))
-        .replace("/*frame.js*/", () => file("frame.js")),
-    );
-  }
-  return page;
+  const file = (name: string) => readFileSync(path.join(FRAME_DIR, name), "utf8");
+  return Buffer.from(
+    file("frame.html")
+      .replace("/*fonts*/", fontFaces)
+      .replace("/*frame.css*/", () => file("frame.css"))
+      .replace("/*frame.js*/", () => file("frame.js")),
+  );
 }
