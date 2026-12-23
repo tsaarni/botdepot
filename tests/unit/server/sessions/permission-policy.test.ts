@@ -3,14 +3,22 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { mcpAllowPolicy } from "../../../../src/server/sessions/permission-policy.ts";
 
+const once = { optionId: "yes", name: "Yes", kind: "allow_once" };
+const always = { optionId: "always", name: "Always", kind: "allow_always" };
+
 describe("mcpAllowPolicy", () => {
   const policy = mcpAllowPolicy([{ tool: "mcpuppet/*" }, { tool: "github/get_*" }]);
   const decide = (server: string, name: string) =>
-    policy({ title: "", options: [], mcpTool: { server, name } });
+    policy({ title: "", options: [once, always], mcpTool: { server, name } });
 
   it("allows the MCP tools a rule names", () => {
-    assert.equal(decide("mcpuppet", "fetch_url"), "allow");
-    assert.equal(decide("github", "get_issue"), "allow");
+    assert.equal(decide("mcpuppet", "fetch_url"), "yes");
+    assert.equal(decide("github", "get_issue"), "yes");
+  });
+
+  it("never answers with more than allowing once", () => {
+    const mcpTool = { server: "mcpuppet", name: "fetch_url" };
+    assert.equal(policy({ title: "", options: [always], mcpTool }), undefined);
   });
 
   it("leaves other tools and requests without an MCP tool to the user", () => {

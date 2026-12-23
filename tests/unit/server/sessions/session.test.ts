@@ -894,7 +894,7 @@ describe("Session agent extension data", () => {
       };
 
       const first = ask(prompt);
-      const [req1] = session.listPermissionRequests();
+      const [req1] = session.data().permissionRequests;
       assert.deepEqual(req1.scopes, ["session", "workspace"]);
       session.respondToPermission(req1.requestId, "always", "workspace");
       assert.deepEqual(await first, {
@@ -904,7 +904,7 @@ describe("Session agent extension data", () => {
       });
 
       const second = ask(prompt);
-      const [req2] = session.listPermissionRequests();
+      const [req2] = session.data().permissionRequests;
       session.respondToPermission(req2.requestId, "always", "user");
       assert.deepEqual(await second, { outcome: "selected", optionId: "always" });
     }),
@@ -943,7 +943,7 @@ describe("Session agent extension data", () => {
         mcpTool: { server: "github", name: "create_issue" },
         options,
       });
-      assert.equal(session.listPermissionRequests().length, 1);
+      assert.equal(session.data().permissionRequests.length, 1);
     }),
   );
 
@@ -969,7 +969,7 @@ describe("Session agent extension data", () => {
         toolCallId: "c1",
         options: [{ optionId: "ok", name: "Allow", kind: "allow_once" }],
       });
-      assert.equal(session.listPermissionRequests()[0].toolCall, undefined);
+      assert.equal(session.data().permissionRequests[0].toolCall, undefined);
 
       patches.length = 0;
       const diff = { type: "diff", path: "/work/src/a.ts", oldText: "a", newText: "b" };
@@ -977,7 +977,7 @@ describe("Session agent extension data", () => {
         type: "tool_call",
         toolCall: { toolCallId: "c1", title: "Edit", status: "pending", content: [diff] },
       });
-      const [req] = session.listPermissionRequests();
+      const [req] = session.data().permissionRequests;
       assert.deepEqual(req.toolCall?.content, [diff]);
       assert.equal(req.toolCall?.target?.displayPath, "src/a.ts");
       assert.ok(patches.some((m) => JSON.stringify(m).includes('"permissionRequests"')));

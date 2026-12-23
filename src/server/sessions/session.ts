@@ -10,10 +10,8 @@ import type {
   ConfigOption,
   EarlierConversation,
   EarlierConversations,
-  ElicitationRequest,
   ElicitationResponse,
   NoticeSeverity,
-  PermissionRequest,
   PermissionScope,
   Plan,
   PromptAttachment,
@@ -29,19 +27,12 @@ import type {
   SessionSummary,
   SteerStatus,
   TimelineItem,
-  ToolCallContentItem,
-  ToolCallLocation,
   ToolCallState,
   TurnStopReason,
 } from "../../protocol/ws-ui.ts";
 import { tildePath } from "../../shared/host-fs.ts";
 import { isStopped, waitsForUser } from "../../shared/session-status.ts";
-import {
-  formatMemberPart,
-  formatPost,
-  parseLeadingMentions,
-  type TeamPost,
-} from "../../shared/team-frame.ts";
+import { formatPost, parseLeadingMentions, type TeamPost } from "../../shared/team-frame.ts";
 import { connectAcpAgent } from "../agent/acp-connection.ts";
 import type {
   AgentAdapter,
@@ -92,15 +83,14 @@ import { toolCallTarget } from "../conversation/tool-call-target.ts";
 import { checkDocument, type DocumentReport } from "../documents/document-check.ts";
 import { compileMarkdownBlocks } from "../documents/markdown.ts";
 import { formatPromptWithReferences } from "../prompts/prompt-references.ts";
-import { agentInstructions, groupChatIntro, memberJoin, teamMessage } from "../prompts/prompts.ts";
+import { agentInstructions, teamMessage } from "../prompts/prompts.ts";
 import { expandSkill, type Skill } from "../prompts/skills.ts";
 import type { AgentPreferences } from "./agent-preferences.ts";
 import type { GuestSessionRef, Guests } from "./guests.ts";
-import { PendingRequests } from "./pending-requests.ts";
-import { mcpAllowPolicy, type PermissionPolicy } from "./permission-policy.ts";
+import { allowBuiltinTools, mcpAllowPolicy } from "./permission-policy.ts";
 import { SessionArtifacts } from "./session-artifacts.ts";
-import { TeamContext } from "./team-context.ts";
-import { isAutoApprovedToolRequest } from "./tools.ts";
+import { TeamMember } from "./team-member.ts";
+import { UserRequests } from "./user-requests.ts";
 
 /** How much of the latest prompt the session summary carries. */
 const LAST_PROMPT_CHARS = 280;
@@ -138,14 +128,6 @@ const PART_COMMAND: AvailableCommand = {
   inputHint: "<@name>",
   kind: "botdepot",
 };
-
-interface PendingPermissionRequest {
-  request: PermissionRequest;
-  /** The tool call the request is for, with the request's own content and locations if it sent any. */
-  toolCallId?: string;
-  content?: ToolCallContentItem[];
-  locations?: ToolCallLocation[];
-}
 
 export interface SessionInit {
   id: string;
@@ -269,8 +251,6 @@ export class Session {
   private plans = new Map<string, Plan>();
   private sessionHeaderWritten = false;
   private readonly config: AppConfig;
-  /** Answer permission requests before the user sees them. */
-  private readonly permissionPolicies: readonly PermissionPolicy[];
   private readonly agentPreferences?: AgentPreferences;
   /** Conversations `/clear` archived, for the bar above the timeline. */
   private earlierConversations?: EarlierConversations;
@@ -279,31 +259,19 @@ export class Session {
   private compileQueue: Promise<void> = Promise.resolve();
   /** The pending compile of a streaming reply, and when its last compile started (ms). */
   private streamCompile: { itemId: string; timer?: NodeJS.Timeout; at: number } | undefined;
-  private permissionRequests = new PendingRequests<PendingPermissionRequest, PermissionDecision>(
-    { outcome: "cancelled" },
-    () => this.emitPermissionRequests(),
-  );
-  private elicitationRequests = new PendingRequests<ElicitationRequest, ElicitationResponse>(
-    { action: "cancel" },
-    () => this.emitElicitationRequests(),
-  );
+  private readonly requests: UserRequests;
   private emit: (msg: ServerToUiMessage) => void;
   /** Set once the session is deleted; it then neither emits nor persists. */
   private disposed = false;
   private readonly mcpServers?: McpServerConfig[];
   private readonly guests?: Guests;
-  /** Whether the one-time group-chat intro has been prepended in the current ACP conversation. */
-  private groupChatIntroSent = false;
   /** Guest `agent_message` items buffered while this host session is running a turn. */
   private pendingGuestReplies: Array<Extract<TimelineItem, { kind: "agent_message" }>> = [];
   /** Incoming cross-session prompts buffered while this session is running a turn. */
   private pendingIncomingPrompts: Array<() => Promise<void>> = [];
   /** Counts turn ends, so `runNextPrompt` can tell whether an incoming prompt ran a turn. */
   private turnEnds = 0;
-  /** Team chat messages this agent was not sent (`@guest` prompts, guest notes), for its next prompt. */
-  private teamContext = new TeamContext();
-  /** `botdepot-team-join` and `botdepot-team-part` frames for the agent, sent with its next team chat prompt. */
-  private memberChanges: string[] = [];
+  private readonly team: TeamMember;
   /** Whether the current agent process has reached BotDepot's MCP server (`POST /api/mcp`). */
   private mcpContacted = false;
   /** Whether the session has shown the notice that the agent never reached the MCP server. */
@@ -321,7 +289,6 @@ export class Session {
     this.hostCommand = init.hostCommand;
     this.hostCliEntry = init.hostCliEntry;
     this.config = init.config ?? defaultConfig;
-    this.permissionPolicies = [mcpAllowPolicy(this.config.permissions.allow)];
     this.agentPreferences = init.agentPreferences;
     const explicitTitle = init.title?.trim();
     this.facts = {
@@ -337,6 +304,19 @@ export class Session {
     this.guests = init.guests;
     this.skills = init.skills ?? [];
     const prev = init.continueFrom;
+    this.requests = new UserRequests({
+      policies: [allowBuiltinTools, mcpAllowPolicy(this.config.permissions.allow)],
+      cwd: this.cwd,
+      homeDir: this.homeDir,
+      toolCall: (id) => this.conversation.toolCall(id),
+      emitPatch: (patch) => this.emitPatch(patch),
+    });
+    this.team = new TeamMember({
+      sessionId: this.id,
+      guests: this.guests,
+      tools: this.config.tools,
+      context: prev?.team.context,
+    });
     this.artifacts = new SessionArtifacts(
       {
         sessionId: this.id,
@@ -356,7 +336,6 @@ export class Session {
       this.facts = { ...prev.facts };
       this.conversation = prev.conversation;
       this.earlierConversations = prev.earlierConversations;
-      this.teamContext = prev.teamContext;
       this.sessionHeaderWritten = true;
       if (explicitTitle) {
         // The header holds the first name; a new `--title` on continue is logged like a rename.
@@ -507,8 +486,8 @@ export class Session {
       usage: this.conversation.usage,
       ...(this.quota ? { quota: this.quota } : {}),
       queuedPrompts: this.queuedPrompts,
-      permissionRequests: this.listPermissionRequests(),
-      elicitationRequests: this.listElicitationRequests(),
+      permissionRequests: this.requests.permissions(),
+      elicitationRequests: this.requests.inputs(),
       plans: this.listPlans(),
       promptHistory: this.facts.promptHistory,
       ...(this.earlierConversations ? { earlierConversations: this.earlierConversations } : {}),
@@ -568,32 +547,6 @@ export class Session {
 
   private agentHasCommand(name: string): boolean {
     return this.availableCommands.some((c) => c.name === name);
-  }
-
-  listPermissionRequests(): PermissionRequest[] {
-    return this.permissionRequests.requests().map((p) => {
-      const timeline = p.toolCallId ? this.conversation.toolCall(p.toolCallId) : undefined;
-      const content = p.content ?? timeline?.content;
-      const locations = p.locations ?? timeline?.locations;
-      if (!content && !locations) return p.request;
-      const target = toolCallTarget(
-        { toolCallId: p.toolCallId ?? "", title: "", status: "pending", content, locations },
-        this.cwd,
-        this.homeDir,
-      );
-      return {
-        ...p.request,
-        toolCall: {
-          ...(content ? { content } : {}),
-          ...(locations ? { locations } : {}),
-          ...(target ? { target } : {}),
-        },
-      };
-    });
-  }
-
-  listElicitationRequests(): ElicitationRequest[] {
-    return this.elicitationRequests.requests();
   }
 
   listPlans(): Plan[] {
@@ -888,7 +841,7 @@ export class Session {
             quotes > 0
               ? `${rest}\n(with ${quotes} attached quote${quotes === 1 ? "" : "s"})`
               : rest;
-          this.teamContext.add({
+          this.team.context.add({
             from: "user",
             sessionId: this.id,
             to: names.map((n) => `@${n}`).join(" "),
@@ -940,7 +893,7 @@ export class Session {
     );
     // A slash command must stay first in the prompt for the agent to run it.
     if (!agentText.startsWith("/")) {
-      const prefixed = this.prefixTeamChat(promptText, Boolean(hasLinkedGuests || hasForeignRef));
+      const prefixed = this.team.prefix(promptText, Boolean(hasLinkedGuests || hasForeignRef));
       prefixed.commit();
       promptText = prefixed.text;
     }
@@ -952,7 +905,7 @@ export class Session {
    * this agent's next prompt so it knows what the guest told the user.
    */
   receiveGuestNote(item: Extract<TimelineItem, { kind: "agent_message" }>, post: TeamPost): void {
-    this.teamContext.add(post);
+    this.team.context.add(post);
     this.receiveGuestMessage(item);
   }
 
@@ -991,7 +944,7 @@ export class Session {
         });
       }
       this.beginTurn();
-      const prefixed = this.prefixTeamChat(
+      const prefixed = this.team.prefix(
         teamMessage(
           this.config.tools,
           formatPost({
@@ -1031,7 +984,7 @@ export class Session {
           fromSession,
         }),
       );
-      const prefixed = this.prefixTeamChat(
+      const prefixed = this.team.prefix(
         teamMessage(this.config.tools, promptText, "user", fromSession.sessionId),
         true,
       );
@@ -1136,64 +1089,13 @@ export class Session {
     void this.scheduleMarkdownCompile(item.id);
   }
 
-  /**
-   * `promptText` after the one-time team chat intro (when `withIntro` or team context waits and it
-   * was not sent yet) and the pending team context. Nothing changes until `commit()`, so a prompt
-   * the agent does not take keeps both for the next one.
-   */
-  private prefixTeamChat(
-    promptText: string,
-    withIntro: boolean,
-  ): { text: string; commit: () => void } {
-    const context = this.teamContext.take();
-    const members = this.guests?.memberNamesOf(this.id) ?? [];
-    const intro =
-      !this.groupChatIntroSent && members[0] && (withIntro || context)
-        ? groupChatIntro(sessionName(this.facts.title))
-        : undefined;
-    // The intro names the current members; before it, earlier joins and leaves mean nothing.
-    const changes = intro
-      ? members.flatMap((name) => this.memberJoinFrame(name) ?? [])
-      : this.groupChatIntroSent
-        ? this.memberChanges.slice()
-        : [];
-    const text = [intro, changes.join("\n\n"), context?.text, promptText]
-      .filter(Boolean)
-      .join("\n\n");
-    return {
-      text,
-      commit: () => {
-        if (intro) {
-          this.groupChatIntroSent = true;
-          this.memberChanges = [];
-        } else {
-          this.memberChanges.splice(0, changes.length);
-        }
-        context?.commit();
-      },
-    };
-  }
-
   /** Tell the agent, with its next team chat prompt, that `@name` joined or left its chat. */
   noteMemberChange(name: string, change: "joined" | "left"): void {
-    if (!this.groupChatIntroSent) return;
-    const frame = change === "joined" ? this.memberJoinFrame(name) : formatMemberPart(name);
-    if (frame) this.memberChanges.push(frame);
-  }
-
-  /**
-   * The join frame for member `name` (without `@`), with the calls that post to it, or `undefined`
-   * when it is no longer a member.
-   */
-  private memberJoinFrame(name: string): string | undefined {
-    const host = (this.guests?.listHosts(this.id) ?? []).find((m) => m.name === name);
-    const member = host ?? (this.guests?.listGuests(this.id) ?? []).find((m) => m.name === name);
-    if (!member) return undefined;
-    return memberJoin(this.config.tools, `@${name}`, member.sessionId, Boolean(host));
+    this.team.noteChange(name, change);
   }
 
   private hasPendingInteraction(): boolean {
-    return this.permissionRequests.size > 0 || this.elicitationRequests.size > 0;
+    return this.requests.waitingStatus() !== undefined;
   }
 
   /**
@@ -1230,7 +1132,7 @@ export class Session {
     this.guests?.resetBudgets(this.id);
     const itemId = randomUUID();
     let outcome: SteerOutcome;
-    const prefixed = this.prefixTeamChat(this.formatPrompt(trimmed, promptRefs), false);
+    const prefixed = this.team.prefix(this.formatPrompt(trimmed, promptRefs), false);
     this.inflightSteers.push(itemId);
     try {
       outcome = await adapter.steer(prefixed.text, resolved, itemId);
@@ -1628,9 +1530,7 @@ export class Session {
 
   /** Forget the team chat and plans of a conversation the agent no longer has. */
   private resetConversationState(): void {
-    this.groupChatIntroSent = false;
-    this.teamContext.clear();
-    this.memberChanges = [];
+    this.team.reset();
     this.plans.clear();
     this.usageDirty = false;
   }
@@ -1774,11 +1674,7 @@ export class Session {
     if (!this.adapter) return;
     // Only a running turn ends with `idle`, which clears the flag; otherwise it would leak into the next turn.
     if (this.turnActive) this.cancelling = true;
-    const clearedPermissions = this.permissionRequests.clear();
-    const clearedElicitations = this.elicitationRequests.clear();
-    if ((clearedPermissions || clearedElicitations) && waitsForUser(this.status)) {
-      this.setStatus("running");
-    }
+    if (this.requests.clear() && waitsForUser(this.status)) this.setStatus("running");
     await this.adapter.cancel();
   }
 
@@ -1841,17 +1737,14 @@ export class Session {
    * "always" answer is remembered; it is dropped unless the request offered it.
    */
   respondToPermission(requestId: string, optionId: string | null, scope?: PermissionScope): void {
-    const answered = this.permissionRequests.answer(requestId, ({ request }) => {
-      if (!optionId) return { outcome: "cancelled" };
-      const offered = scope && request.scopes?.includes(scope);
-      return { outcome: "selected", optionId, ...(offered ? { scope } : {}) };
-    });
-    if (answered) this.syncWaitingStatus();
+    this.requests.answerPermission(requestId, optionId, scope);
+    this.syncWaitingStatus();
   }
 
   /** Answer an elicitation request with accept/decline/cancel. */
   respondToElicitation(requestId: string, response: ElicitationResponse): void {
-    if (this.elicitationRequests.answer(requestId, () => response)) this.syncWaitingStatus();
+    this.requests.answerInput(requestId, response);
+    this.syncWaitingStatus();
   }
 
   /**
@@ -1902,8 +1795,7 @@ export class Session {
     this.turnActive = false;
     this.turnEnds++;
     this.dropPendingSteers();
-    this.permissionRequests.clear();
-    this.elicitationRequests.clear();
+    this.requests.clear();
     // Logs the open blocks before its first await, so they stay before the `turn_end`.
     const flushed = this.flushActiveBlocks();
     if (end) this.pushTurnEnd(end.stopReason);
@@ -1964,8 +1856,7 @@ export class Session {
   /** The agent finished, or Stop ended, work it did on its own: close it and run what waits. */
   private async endBackgroundTurn(stopReason: TurnStopReason | undefined): Promise<void> {
     if (!this.backgroundActive) return;
-    this.permissionRequests.clear();
-    this.elicitationRequests.clear();
+    this.requests.clear();
     await this.closeBackgroundTurn(stopReason);
     if (!this.turnActive && !this.backgroundActive) this.runNextPrompt();
   }
@@ -2012,69 +1903,31 @@ export class Session {
   }
 
   private handlePermissionRequest(req: AgentPermissionPrompt): Promise<PermissionDecision> {
-    if (isAutoApprovedToolRequest(req)) {
-      const allowOption =
-        req.options.find((o) => o.kind === "allow_once") ??
-        req.options.find((o) => o.kind === "allow_always") ??
-        req.options.find((o) => !o.kind?.startsWith("reject"));
-      if (allowOption) {
-        return Promise.resolve({ outcome: "selected", optionId: allowOption.optionId });
-      }
-    }
-
-    const allowed = this.permissionPolicies.some((policy) => policy(req) === "allow");
-    const allowOnce = allowed && req.options.find((o) => o.kind === "allow_once");
-    if (allowOnce) {
-      return Promise.resolve({ outcome: "selected", optionId: allowOnce.optionId });
-    }
-
-    const requestId = randomUUID();
-    const request: PermissionRequest = {
-      requestId,
-      title: req.title,
-      kind: req.kind,
-      rawInput: req.rawInput,
-      ...(req.command ? { command: req.command } : {}),
-      options: req.options,
-      ...(req.scopes?.length ? { scopes: req.scopes } : {}),
-    };
-
-    const decision = this.permissionRequests.add(requestId, {
-      request,
-      toolCallId: req.toolCallId,
-      content: req.content,
-      locations: req.locations,
-    });
+    const decision = this.requests.askPermission(req);
     this.syncWaitingStatus();
     return decision;
   }
 
   private handleElicitationRequest(req: AgentElicitationPrompt): Promise<ElicitationResponse> {
-    const requestId = randomUUID();
-    const response = this.elicitationRequests.add(requestId, { ...req, requestId });
+    const response = this.requests.askInput(req);
     this.syncWaitingStatus();
     return response;
   }
 
   private handleElicitationComplete(elicitationId: string): void {
-    const changed = this.elicitationRequests.answerWhere(
-      (request) => request.mode === "url" && request.elicitationId === elicitationId,
-      { action: "accept" },
-    );
-    if (changed) this.syncWaitingStatus();
+    this.requests.completeInput(elicitationId);
+    this.syncWaitingStatus();
   }
 
+  /** Show whether the session waits for the user, or what it does once nothing waits. */
   private syncWaitingStatus(): void {
     if (isStopped(this.status) || this.status === "disconnected") {
       return;
     }
-    if (this.permissionRequests.size > 0) {
-      this.setStatus("waiting_permission");
-    } else if (this.elicitationRequests.size > 0) {
-      this.setStatus("waiting_input");
-    } else if (waitsForUser(this.status)) {
-      this.setStatus(this.turnActive || this.backgroundActive ? "running" : "idle");
-    }
+    const running = this.turnActive || this.backgroundActive;
+    const settled = waitsForUser(this.status) ? (running ? "running" : "idle") : this.status;
+    const status = this.requests.waitingStatus() ?? settled;
+    if (status !== this.status) this.setStatus(status);
   }
 
   private handleAgentEvent(event: AgentEvent): void {
@@ -2250,7 +2103,7 @@ export class Session {
     // A new item was already counted by `putItem`.
     if (existing) this.touch(now);
     if (!existing || isTerminalToolStatus(tc.status)) this.flushToolCall(tc.toolCallId);
-    this.refreshPermissionFor(tc.toolCallId);
+    this.requests.toolCallChanged(tc.toolCallId);
   }
 
   private onDisconnect(): void {
@@ -2258,8 +2111,7 @@ export class Session {
     this.backgroundActive = false;
     this.dropPendingSteers();
     this.dequeuePrompt();
-    this.permissionRequests.clear();
-    this.elicitationRequests.clear();
+    this.requests.clear();
     this.cancelOpenToolCalls();
     if (this.plans.size > 0) {
       this.plans.clear();
@@ -2428,7 +2280,7 @@ export class Session {
     const ids = [...this.conversation.rewindPoints.keys()];
     this.record({ type: "compact", ts: Date.now() });
     for (const id of ids) this.emitItem(id);
-    this.groupChatIntroSent = false;
+    this.team.forgetIntro();
   }
 
   /** Attach a rewind point to the prompt just sent, unless the agent has answered it already. */
@@ -2529,21 +2381,6 @@ export class Session {
 
   private emitQueuedPrompts(): void {
     this.emitPatch({ queuedPrompts: this.queuedPrompts });
-  }
-
-  /** A tool call changed: resend the permission requests when one waits on it, so its card updates. */
-  private refreshPermissionFor(toolCallId: string): void {
-    if (this.permissionRequests.requests().some((p) => p.toolCallId === toolCallId)) {
-      this.emitPermissionRequests();
-    }
-  }
-
-  private emitPermissionRequests(): void {
-    this.emitPatch({ permissionRequests: this.listPermissionRequests() });
-  }
-
-  private emitElicitationRequests(): void {
-    this.emitPatch({ elicitationRequests: this.listElicitationRequests() });
   }
 
   private setStatus(status: SessionStatus): void {
