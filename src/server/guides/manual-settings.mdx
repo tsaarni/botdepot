@@ -1,68 +1,105 @@
 ---
-title: BotDepot Settings & Attach
-summary: Configuring the listener, TLS, authentication, agents, and remote `botdepot attach`.
+title: BotDepot Settings and Attach
+summary: The Settings page and `config.yaml`, the listener, HTTPS, the token, launching and attaching agents, permission rules, and where files are.
 ---
 
-# Settings, configuration and remote attach
+# Settings and attach
 
-Open [Settings](#ui:settings-button) from the [More menu](#ui:session-action) in the [top bar](#ui:top-bar) (or visit `/settings`) to configure BotDepot. Press `⌘S` / `Ctrl+S` to save, or Discard to drop unsaved edits.
+Open [Settings](#ui:settings-button) from the [More menu](#ui:session-action), or edit `config.yaml`. This guide says what you can set. What a choice means for security is in guide `manual-architecture`.
 
-This guide says what you can set and how. What each choice means for security is in guide `manual-architecture`.
-
-## Settings page sections
-
-- **Agents** — enable or disable launching from the UI (`launch.enabled`, default `true`), and add, edit, or reorder (by drag or keyboard) configured agents (`agents.<id>` in `config.yaml`).
-- **Artifacts** — choose how connected agents submit diagrams and files (**MCP tools** or **Shell commands**) and toggle **Send agent instructions** (`prompts.instructions.enabled`). The **Agent instructions** box shows BotDepot's own instructions for the chosen channel, read-only; **Show all** unfolds them. Text in **Your additions** (`prompts.instructions.additions`, empty by default) is sent after them at the start of each new session. **Shell commands** needs `botdepot` on the agent's `PATH`; `npx botdepot serve` and `npx botdepot attach` add it for the agents they start. With **MCP tools**, a session shows a warning after a turn if the agent did not load BotDepot's MCP tools; switch to **Shell commands** for such agents and start a new session.
-- **Team chat** — limits per host chat, counted from your last prompt there: **Agent posts** (`teamChat.limits.posts`, default `16`; posts that wake an agent, posts to you do not count) and **Minutes** (`teamChat.limits.minutes`, default `120`). When one is reached, agents' posts to each other fail and the chat shows a notice until you send a prompt. `0` turns a limit off.
-- **Web UI** — choose **Color scheme** (System, Light, or Dark), **Text field keys** (**Readline** for `Ctrl+A/E/K/W`… terminal bindings, or **Browser** to leave `Ctrl` chords to the browser), and **Work steps** (default fold mode: folded, steps, or tool cards).
-- **Remote access** — configure the listener address, TLS mode/certificates, and authentication token.
-
-## Files and directories
-
-The live section of the `manual` guide shows the directories this server uses.
-
-**Config directory:** `--config-dir <dir>`, else `BOTDEPOT_CONFIG_DIR`, else `$XDG_CONFIG_HOME/botdepot` (default `~/.config/botdepot`).
-
-| File | Content | Lifetime |
-|---|---|---|
-| `config.yaml` | Your settings, edited in Settings or by hand, including `auth.token`. | Created on first start, when the server generates `auth.token`. Changed only by you or a Settings save. |
-| `tls/cert.pem`, `tls/key.pem` | Self-signed ECDSA P-384 certificate (valid ten years) and its key. | Created the first time the server starts with HTTPS (`listen.insecure: false`) and no `listen.tls` files. Kept until you delete `tls/`. |
-| `server.json` | URL, token, certificate fingerprint (HTTPS only), and process ID of the running server. Local `attach` and agent tools read it to connect. | Written at every start, removed at stop. A crashed server can leave it behind until the next start. |
-
-`config.yaml` and `tls/` are the only sources; `server.json` is a copy the server makes for local clients. Edit `config.yaml`, never `server.json`.
-
-**State directory:** `BOTDEPOT_STATE_DIR`, else `$XDG_STATE_HOME/botdepot` (default `~/.local/state/botdepot`).
-
-| Path | Contents |
+| Change | Takes effect |
 |---|---|
-| `sessions/<id>/session.jsonl` | Session transcript, which restores the session after a restart. |
-| `sessions/<id>/conversations/` | Earlier conversations `/clear` set aside, one log and summary each. |
-| `sessions/<id>/artifacts/` | Submitted diagrams and files. |
-| `sessions/<id>/attachments/` | Files attached to prompts. |
-| `agent-preferences.json` | Per-agent defaults pinned in the session pickers. |
-| `host-id` | On a machine running `attach`: its host ID, generated when the OS has none. |
+| Web UI, Team chat | On save |
+| Agents, Artifacts | On save, for sessions started afterwards |
+| Remote access | After a server restart |
+| `config.yaml`, edited by hand | After a server restart |
 
-Deleting a session removes `sessions/<id>/`.
+A restart ends every running agent. Their sessions stay, and can be continued when the agent supports it.
 
-**Browser:** `localStorage` keeps drafts, read state, the sessions drawer's sort and folding, fold and wrap choices, the file viewer width, and the Start screen tab. `sessionStorage` keeps each tab's place in every session.
+## Settings page
 
-**Finding the server:** `attach` and the `botdepot` tool commands use the first of:
+| Section | Setting | Key in `config.yaml` | Default |
+|---|---|---|---|
+| Agents | **Start agents from the web UI** | `launch.enabled` | `true` |
+| | The list of agents and its order | `agents.<id>` | |
+| Artifacts | **Agents submit artifacts with**: MCP tools or Shell commands | `tools` (`mcp`, `cli`) | `mcp` |
+| | **Send agent instructions** | `prompts.instructions.enabled` | `true` |
+| | **Your additions**, sent after BotDepot's own instructions | `prompts.instructions.additions` | empty |
+| Team chat | **Agent posts**: posts between agents since your last prompt | `teamChat.limits.posts` | `16` |
+| | **Minutes** since your last prompt | `teamChat.limits.minutes` | `120` |
+| Web UI | **Color scheme**: System, Light, Dark | `ui.colorScheme` | `system` |
+| | **Text field keys**: Readline or Browser | `ui.lineEditing` | `readline` |
+| | **Work steps**: Folded, Steps, Tools | `ui.workSteps` | `steps` |
+| Remote access | **Listen address** | `listen.address` | `127.0.0.1:5173` |
+| | **HTTPS** | `listen.insecure: false` | off |
+| | **TLS certificate** and **TLS key** | `listen.tls.cert`, `listen.tls.key` | generated |
+| | **Auth token** | `auth.token` | generated |
 
-1. `--connect` and `--auth` (or `BOTDEPOT_CONNECT` and `BOTDEPOT_AUTH`), without reading any file.
-2. `server.json` in the config directory (`--config-dir`, `BOTDEPOT_CONFIG_DIR`, or the default).
+- **Shell commands** needs `botdepot` on the agent's `PATH`, which `npx botdepot` adds for the agents it starts. Use it for an agent that does not load MCP tools; a session warns you when that happens.
+- **Team chat limits:** at a limit, posts between agents fail until you send a prompt. `0` means no limit. Posts to you do not count.
 
-`attach` passes the server it found to the agent it starts, so the agent's tool commands reach the same server.
+### Agents in config.yaml
 
-**Rotating credentials:** the token and the certificate rotate separately. Restart the server after either:
+An entry takes `name`, `command`, `args`, and `env`. For a built-in ID (guide `manual-agents`) set only what differs; `env` replaces the built-in one as a whole. Any other ID needs `name` and `command`.
 
-- **Token:** click the refresh button next to **Auth token** in Settings and save, or type your own of 6 to 128 letters and digits. Clearing the field makes the server generate one at the next start. The certificate stays. Every browser is logged out and needs the new login link.
-- **Certificate:** delete `tls/`. The token stays.
+```yaml
+agents:
+  my-agent:
+    name: My agent
+    command: my-agent
+    args: [--acp]
+    env:
+      LOG_LEVEL: debug
+```
 
-Local clients pick up the change from `server.json`; remote agents need the new attach command from the Start screen.
+## Listener and HTTPS
+
+The address comes from the first of `--listen <host[:port]>`, `BOTDEPOT_LISTEN`, and `listen.address`.
+
+With HTTPS on, the server makes a certificate, or uses your own when you set both `listen.tls.cert` and `listen.tls.key`. These two need HTTPS on; otherwise the server does not start. Over plain HTTP on a network address, browsers turn off the copy buttons.
+
+## Token and login
+
+The token is 6 to 128 letters and digits. At startup the server prints a login link that contains it, such as `http://127.0.0.1:5173/?token=…`. Open the link once in each browser; the login lasts 400 days. There is no logout.
+
+### Rotate the token
+
+1. In Settings, click the button beside **Auth token** and save.
+2. Restart the server.
+3. Open the new login link in each browser, and copy a new attach command for each remote agent.
+
+### Rotate the certificate
+
+1. Delete `tls/` in the config directory. This applies to the generated certificate only.
+2. Restart the server.
+3. Copy a new attach command for each remote agent.
+
+## Launch and attach
+
+| The agent runs on | Do this |
+|---|---|
+| The server's machine, from the browser | Pick it on the Start screen (the [BotDepot button](#ui:brand-button)) and press **Launch** |
+| The server's machine, from a terminal | Run the **This machine** command in the project's directory |
+| Another machine | Set a network **Listen address**, restart, and run the **Connect string** command there |
+
+Copy the commands from the Start screen. They look like this:
+
+```sh
+# The server's machine
+npx botdepot@<version> attach -- <agent-command>
+# Another machine, HTTPS
+npx botdepot@<version> attach --connect https://<host>:<port> --auth <token>.<fingerprint> -- <agent-command>
+# Another machine, plain HTTP
+npx botdepot@<version> attach --connect http://<host>:<port> --auth <token> -- <agent-command>
+```
+
+- `--title <title>` names the session.
+- `--continue [session-id]` continues an ended session. Run it in the same directory with the same agent command. Without an ID it takes the newest such session.
+- Without `--connect`, `attach` reads `BOTDEPOT_CONNECT` and `BOTDEPOT_AUTH`, and then `server.json` in the config directory. The agent it starts uses the same server.
 
 ## Permission rules
 
-`permissions.allow` in `config.yaml` lists MCP tools BotDepot allows without showing you the permission prompt. Each entry is `tool: server/name`, where `*` matches any characters within the server or tool name:
+`permissions.allow` in `config.yaml` lists MCP tools that BotDepot allows without asking you. It is not on the Settings page.
 
 ```yaml
 permissions:
@@ -71,33 +108,34 @@ permissions:
     - tool: github/get_*
 ```
 
-- A matching request is answered with the agent's "allow once" option, so the agent remembers nothing.
-- Only requests the agent sends are covered: tools the agent runs without asking never reach BotDepot.
-- The agent must name the tool's MCP server; for an agent that does not, every prompt shows (guide `manual-agents`).
-- Rules are edited by hand (not on the Settings page) and apply to sessions started afterwards.
+- An entry is `server/name`. `*` matches any characters within the server or the name.
+- BotDepot answers "allow once", so the agent remembers nothing.
+- A request that does not name the tool's MCP server still shows.
+- The rules apply to sessions started after they are loaded.
 
-## Listener and TLS
+## Files and directories
 
-BotDepot serves a single listener, configured in priority order:
+The end of guide `manual` shows the directories this server uses.
 
-1. `--listen <host[:port]>` CLI flag
-2. `BOTDEPOT_LISTEN` environment variable
-3. `listen.address` in `config.yaml`
-4. Default: `127.0.0.1:5173`
+**Config directory:** `--config-dir`, else `BOTDEPOT_CONFIG_DIR`, else `$XDG_CONFIG_HOME/botdepot`, else `~/.config/botdepot`.
 
-- **Plain HTTP/WS (`listen.insecure: true`)** is the default for local loopback use. On a non-loopback address the server logs a warning, and browsers give the page no clipboard access, so its copy buttons are disabled.
-- **HTTPS/WSS (`listen.insecure: false`)** uses either custom `listen.tls.cert` / `listen.tls.key` files or the generated certificate in the config directory.
+| File | Holds | Written |
+|---|---|---|
+| `config.yaml` | Your settings and the token | On first start, and when you save Settings |
+| `tls/cert.pem`, `tls/key.pem` | The generated certificate, valid for ten years, and its key | On the first start with HTTPS |
+| `server.json` | Address, token, fingerprint, and process ID of the running server, for `attach` and the agents' tools | At every start; removed at stop. Never edit it |
 
-## Token and login
+**State directory:** `BOTDEPOT_STATE_DIR`, else `$XDG_STATE_HOME/botdepot`, else `~/.local/state/botdepot`.
 
-The server token is `auth.token` in `config.yaml`: 6 to 128 letters and digits. The generated one has 43, and Settings warns about one under 16. Agents and `botdepot attach` send it as a bearer token.
+| Path | Holds |
+|---|---|
+| `sessions/<id>/session.jsonl` | The conversation |
+| `sessions/<id>/conversations/` | Earlier conversations, set aside by `/clear` |
+| `sessions/<id>/artifacts/` | Submitted diagrams and files |
+| `sessions/<id>/attachments/` | Files attached to prompts |
+| `agent-preferences.json` | Models, modes, and options you pinned |
+| `host-id` | The ID of a machine that runs `attach`, when its system has none |
 
-**Web login:** at startup the server prints a login link with the token, such as `http://127.0.0.1:5173/?token=…`. Opening it sets a login cookie and loads the same page without the token in the address. The cookie lasts 400 days, so each browser needs the link once. Without the cookie, the web UI shows a page that asks for the link, with the same addresses the startup log prints. There is no logout; rotate the token to log out every browser.
+Deleting a session removes its directory.
 
-## Launching vs. attaching agents
-
-- **Launching from the UI:** Controlled by `launch.enabled` (default `true`). Built-in and custom agents in `config.yaml` (`agents.<id>`) appear in the Start screen's agent list (reached via the [BotDepot button](#ui:brand-button)), each with its logo. The selected agent is the one both the launch form and the attach command start.
-- **Attaching locally:** In any project directory, run `npx botdepot@<version> attach -- <agent-command>` with the server's version, as the start page shows it. It finds the server as described in **Files and directories**. To resume an ended session, run `attach --continue [session-id] -- <agent-command>` (omitting the ID resumes the newest ended session).
-- **Attaching from another machine:** Copy the attach command from the Start screen:
-  - Over HTTPS: `attach --connect https://<host>:<port> --auth <token>.<fingerprint> -- <agent-command>`.
-  - Over plain HTTP: `attach --connect http://<host>:<port> --auth <token> -- <agent-command>`.
+**Browser:** drafts, read marks, and view choices, such as folding, wrapping, and widths, stay in the browser's storage.

@@ -1,6 +1,6 @@
 ---
 title: BotDepot Agents
-summary: What works differently with each supported agent.
+summary: The built-in agents, and what works differently with each.
 ---
 
 # Agents
@@ -9,12 +9,32 @@ Everything else in the manual works the same with every agent.
 
 | | Claude Code | Kiro | Copilot | Antigravity | Pi |
 |---|---|---|---|---|---|
-| Rewind and fork | yes | yes | no | yes | yes |
-| Steer a running turn | yes | yes | no: `⌘Enter` queues | yes | yes |
+| ID in `config.yaml` | `claude` | `kiro` | `copilot` | `agy` | `pi` |
+| Copy a session | yes | yes | no | yes | yes |
+| Rewind, and edit a sent prompt | yes | yes | no | no | yes |
+| Steer a running turn | yes | yes | no, the prompt is queued | yes | yes |
 | Account limits in the context gauge | yes | yes | no | no | no |
-| Permission rules for MCP tools | yes | yes | no: every prompt shows | yes | never asks |
+| Permission rules for MCP tools | yes | yes | yes | yes | not needed, it never asks |
 
-- **Claude Code**: keeps working after a turn, such as when a background command finishes; that work shows as Working in its own background turn. Its slash commands (`/usage`, `/context`, `/recap`) run in the agent.
-- **Kiro**: `/compact [what to keep]` (summarizes the conversation, with optional instructions for the summary), `/recap` (where the conversation stands), and `/context` (what fills the context window), run by BotDepot. Notices for rate limits, its system messages, an unknown agent, and an MCP server that failed to start. Questions it asks in spec mode show as a question card: pick an option, or type an answer when it offers none. Usage in credits. Permission prompts remember "always" per session, workspace, or user, and offer Approve for me with `KIRO_TRUST_CLASSIFIER_MODE=enforce`.
-- **Copilot**: its `Info:` status lines show as notices.
-- **Pi**: takes no PDFs or other binary attachments; cost adds up per message.
+## Claude Code
+
+- It can go on working after a turn, such as when a background command finishes. That work shows as a background turn.
+- `/usage`, `/context`, and `/recap` run in the agent itself.
+
+## Kiro
+
+- BotDepot runs three commands for it: `/compact [what to keep]` summarizes the conversation, `/recap` says where it stands, and `/context` shows what fills the context window.
+- Notices show rate limits, Kiro's own messages, an unknown agent, and an MCP server that failed to start.
+- In spec mode it asks questions, which show as a question card.
+- Cost is in credits.
+- An "always" answer to a permission covers the session, the workspace, or all workspaces.
+- **Approve for me** needs `KIRO_TRUST_CLASSIFIER_MODE=enforce`. The built-in agent sets it. Keep it when you write your own `env` for `kiro`, which replaces the built-in one.
+
+## Copilot
+
+- Its `Info:` status lines show as notices.
+
+## Pi
+
+- It takes images and text files, but no PDFs.
+- Its cost is added up message by message.

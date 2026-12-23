@@ -1,88 +1,90 @@
 ---
 title: BotDepot Keyboard Shortcuts
-summary: Complete reference of keyboard shortcuts across navigation, composer, readline editing, agent requests, and settings.
+summary: Every keyboard shortcut, for navigation, the composer, the timeline, the file viewer, line editing, and request cards.
 ---
 
 # Keyboard shortcuts
 
-Shortcuts adapt to the browser platform: `⌘` on macOS, `Ctrl` on Linux and Windows.
+`⌘` is for macOS, `Ctrl` for Linux and Windows. "On the page" means that no text field has focus; `Esc` leaves the composer.
 
-## Global and navigation
+## Anywhere
 
 | Shortcut | Action |
 |---|---|
-| `⌘⇧E` / `Ctrl+Shift+E` | Toggle the [Sessions drawer](#ui:sessions-drawer) |
+| `⌘⇧E` / `Ctrl+Shift+E` | Open or close the [Sessions drawer](#ui:sessions-drawer) |
 | `⌘J` / `Ctrl+J` | Expand or minimize the [Dock](#ui:dock) |
-| Browser Back / Forward | Navigate between previously visited sessions, the Start screen, and Settings |
-| Mouse back / forward buttons over the file viewer | Move through the places opened in the viewer |
-| `Esc` | Close the Sessions drawer, File viewer, or popovers (in the File viewer, clear a selection, then leave full width, first); with none of those open and focus outside text fields, stop the running turn |
-| `Q` | Quote the lines, text, or diagram element selected in the [File viewer](#ui:file-viewer) into the prompt, outside text fields |
-| `↑` / `↓`, `Home` / `End` | Move between items in an open menu, such as `⋯` or **More**; a menu starts on its first item, and `Tab` closes it |
-| Any printable key (except Space) | Focus the [Composer](#ui:composer) directly when not in a text field or overlay (`Space` still scrolls the timeline) |
-| `⌘V` / `Ctrl+V` | Paste text or attachments into the [Composer](#ui:composer) from anywhere on the page outside text fields |
+| Browser Back / Forward | Go to the previous or next session or page |
+| `⌘S` / `Ctrl+S` | Save, on the Settings page |
+| `Esc` | Close the open menu, drawer, or file viewer. With none open, stop the running turn |
+
+In the file viewer, `Esc` first clears a selection, then leaves full width, then closes.
+
+## On the page
+
+| Shortcut | Action |
+|---|---|
+| Any character except `Space` | Type into the [Composer](#ui:composer), unless a request card waits |
+| `⌘V` / `Ctrl+V` | Paste text or files into the composer |
+| `Alt+↑` / `Alt+↓` (`⌥` on macOS) | Go to the previous or next prompt |
+| `Home` / `End`, `PageUp` / `PageDown`, arrows, `Space` | Scroll the timeline |
+| `Q` | Quote what is selected in the [File viewer](#ui:file-viewer) |
+| Mouse back / forward buttons, over the file viewer | Go through the places opened in it |
+| `←` / `→` | Previous or next link of a file walkthrough, or step of a diagram after a click in it |
+| `Esc` | End a file walkthrough |
+| `↑` / `↓` | Move in an open menu or the sessions drawer; on the Start screen, move into the recent sessions |
+| `Home` / `End` | First or last item of an open menu or the sessions drawer |
 
 ## Composer
 
 | Shortcut | Action |
 |---|---|
-| `Enter` | Send prompt (or queue it while the agent is running) |
-| `Shift+Enter` | Insert a newline (and continue bullet or numbered lists) |
-| `⌘Enter` / `Ctrl+Enter` | Steer a running turn immediately (when the agent supports steering and the message does not target a `@guest`) |
-| `Up` / `Down` | Recall the last queued prompt for editing when the input is empty, or cycle through the session's prompt history (which `/clear` and rewind keep; it holds BotDepot-run commands too, except `/clear`) at the first/last line |
-| `Tab` after `@` | Complete a team chat guest's `@name`; several matches open a menu |
-| `Tab` after a word | Complete a file or directory name, relative to the session directory or after `~/` or `/`; several matches open a menu |
-| `/` | Open slash command completion (at the start of the prompt) |
-| `Esc` | Close completion menu, or leave the prompt (a second `Esc` stops the running turn and returns to the prompt, where `Up` recalls the stopped prompt) |
+| `Enter` | Send the prompt, or queue it while the agent works |
+| `Shift+Enter` | New line, which continues a list |
+| `⌘Enter` / `Ctrl+Enter` | Send into the running turn, when the agent supports it. Queued instead: a prompt that starts with `/`, and any prompt while a permission or question waits. One that starts with `@name` goes to that agent |
+| `↑` / `↓`, on the first / last line | Go through the prompts you sent. In an empty composer, `↑` first takes back the last queued prompt |
+| `Tab` | Complete a path, or a name after `@` |
+| `/`, at the start | Open the slash commands |
+| `PageUp` / `PageDown` | Scroll the timeline |
+| `Esc` | Close the menu, then leave the composer. Once more stops the running turn and returns to the composer, where `↑` recalls the stopped prompt |
 
-## Composer navigation
+The prompt history survives `/clear` and rewind. It leaves out `/clear`, `/invite`, and `/part`.
 
-| Action | Linux / Windows | macOS |
+## Moving in text
+
+These are the browser's own keys. Add `Shift` to select.
+
+| Move to | Linux, Windows | macOS |
 |---|---|---|
-| Move to start / end of line | `Home` / `End` | `⌘←` / `⌘→`, `Home` / `End` (`fn+←` / `fn+→`) |
-| Select to start / end of line | `Shift+Home` / `Shift+End` | `⇧⌘←` / `⇧⌘→` |
-| Move to start / end of prompt | `Ctrl+Home` / `Ctrl+End` | `⌘↑` / `⌘↓` |
-| Select to start / end of prompt | `Ctrl+Shift+Home` / `Ctrl+Shift+End` | `⇧⌘↑` / `⇧⌘↓` |
+| Start / end of the line | `Home` / `End` | `⌘←` / `⌘→` |
+| Start / end of the prompt | `Ctrl+Home` / `Ctrl+End` | `⌘↑` / `⌘↓` |
 
-## Timeline navigation
+## Readline keys
 
-| Action | Linux / Windows | macOS |
-|---|---|---|
-| Scroll a page, from the composer | `PageUp` / `PageDown` | `PageUp` / `PageDown` (`fn+↑` / `fn+↓`) |
-| Jump to start / end, from the composer | `Esc`, then `Home` / `End` | `Esc`, then `Home` / `End` (`fn+←` / `fn+→`) |
-| Scroll, with focus on the page | `Home` / `End`, arrows, `Space` / `Shift+Space`, `PageUp` / `PageDown` | Same, with `fn` for `Home` / `End` / `PageUp` / `PageDown` |
-| Previous / next prompt, with focus on the page | `Alt+↑` / `Alt+↓` | `⌥↑` / `⌥↓` |
-| Back to the composer | Type any character | Type any character |
-| Previous / next link of a file walkthrough, outside the composer | `←` / `→` | `←` / `→` |
-| Previous / next step of a diagram or animation, after a click in it | `←` / `→` | `←` / `→` |
-| End a file walkthrough | `Esc` | `Esc` |
-
-## Readline line editing (in text fields)
-
-Enabled by default; switch **Text field keys** to **Browser** in Settings → Web UI to leave `Ctrl` chords to the browser.
+They work in the composer and in the Start screen's directory field. To leave them to the browser, set **Text field keys** to **Browser** in Settings; `Ctrl+P` and `Ctrl+N` stay.
 
 | Shortcut | Action |
 |---|---|
-| `Ctrl+A` / `Ctrl+E` | Move to start / end of line |
-| `Ctrl+B` / `Ctrl+F` | Move back / forward one character |
-| `Alt+B` / `Alt+F` | Move back / forward one word (Linux/Windows; use `Option+Left` / `Option+Right` on macOS) |
-| `Ctrl+D` / `Ctrl+H` | Delete character forward / backward |
-| `Ctrl+K` / `Ctrl+U` | Kill to end / start of line |
-| `Ctrl+W` / `Option+Backspace` / `Alt+Backspace` | Kill word backward |
-| `Alt+D` | Kill word forward (Linux/Windows) |
-| `Ctrl+Y` | Yank (paste) last killed text |
-| `Ctrl+T` | Transpose characters |
-| `Ctrl+P` / `Ctrl+N` | Previous / next prompt from history, at the first / last line of the composer (like `↑` / `↓`) |
+| `Ctrl+A` / `Ctrl+E` | Start / end of the line |
+| `Ctrl+B` / `Ctrl+F` | Back / forward one character |
+| `Alt+B` / `Alt+F` | Back / forward one word (macOS: `⌥←` / `⌥→`) |
+| `Ctrl+D` / `Ctrl+H` | Delete the next / previous character |
+| `Ctrl+K` / `Ctrl+U` | Cut to the end / start of the line |
+| `Ctrl+W`, `Alt+Backspace` (`⌥⌫` on macOS) | Cut the previous word |
+| `Alt+D` | Cut the next word (Linux, Windows) |
+| `Ctrl+Y` | Paste what was cut last |
+| `Ctrl+T` | Swap two characters |
+| `Ctrl+P` / `Ctrl+N` | Previous / next prompt, like `↑` / `↓` |
 
-## Requests and settings
+On Linux and Windows most browsers keep `Ctrl+W`, `Ctrl+T`, and `Ctrl+N` for their own tabs and windows.
 
-The request card in the Dock takes these keys while it waits, unless focus is in the composer, another field, or an open menu or dialog.
+## Request card and ended session
+
+The card takes these keys while no text field, menu, or dialog has focus.
 
 | Shortcut | Action |
 |---|---|
-| `Enter` | Permission: allow once. Question with choices: answer with the highlighted choice |
-| `Esc` | Permission: reject. Question: skip (outside form text fields) |
-| `1`–`9` | Question with choices: answer with that choice |
-| `↑` / `↓` | Question with choices: move the highlight |
-| `⌘Enter` / `Ctrl+Enter` | Question form: answer (also from inside its fields) |
-| `Enter` | Ended session: launch its agent again, when this browser may launch it |
-| `⌘S` / `Ctrl+S` | Save changes on the Settings page |
+| `Enter` | Permission: allow once. Question: answer with the highlighted choice. Ended session: launch the agent again |
+| `Esc` | Permission: reject. Question: skip |
+| `1` to `9` | Question: answer with that choice |
+| `↑` / `↓` | Question: move between the choices |
+| `⌘Enter` / `Ctrl+Enter` | Question form: answer, also from inside its fields |

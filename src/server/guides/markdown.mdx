@@ -1,62 +1,115 @@
 ---
 title: Markdown Response Components
-summary: Syntax details for Markdown components, artifacts, file links, and in-session links in replies, and how `.mdx` documents differ.
+summary: Syntax for components, artifacts, file links, and in-session links in replies, and how `.mdx` documents differ.
 ---
 
 # Markdown in BotDepot
 
-Replies and `.mdx` documents render as GitHub Flavored Markdown plus the components below. Diagrams and submitted files work differently in a document: see Documents. Attribute values are literal strings. `{expressions}`, `import`, and `export` show as plain text, and other HTML or JSX tags show only their content. An unclosed tag, such as `<br>` or a bare `Vec<T>`, makes its whole block (paragraph, list, or table) plain Markdown without components, so keep generics in backticks.
+Replies and `.mdx` documents take GitHub Flavored Markdown and the components below. Diagrams and submitted files work differently in a document: see Documents.
 
-## Components
+- Attribute values are literal strings. `{expressions}`, `import`, and `export` show as plain text, and other HTML or JSX tags show only their content.
+- An unclosed tag, such as `<br>` or a bare `Vec<T>`, makes its whole block (paragraph, list, or table) plain Markdown without components. So does a `<https://...>` link or an HTML comment. Keep generics in backticks.
+- Write links as `[text](target)`. Reference links and footnotes do not work.
 
-- `<Diagram id="..." caption="..." />` — in a reply, shows the diagram, chart, or animation submitted under that `id`; on its own line with blank lines around it; `caption` is optional and shows below the figure. Guide `diagram` describes diagrams and charts, guide `animation` animations.
-- Artifacts, in a reply only — `![caption](artifact:<id>)` on its own line shows a submitted file (an image, a player for video or audio, a card for others); `[text](artifact:<id>)` links it in a sentence. Resubmitting the `id` updates every reply.
-  - An HTML page opens sandboxed in its own tab: scripts and `https:` CDNs work; it must be one file, without `localStorage` or cookies.
-  - An HTML file linked from the workspace previews in the file viewer with less access: inline scripts work, and scripts, styles, and fonts load only from `cdn.jsdelivr.net`, `unpkg.com`, and `cdnjs.cloudflare.com`; no `fetch` or remote images.
-- Workspace images — `![alt](path/to/shot.png)`, relative like an `<Excerpt>` path or absolute, shows the file as it is now; in a reply, submit it as an artifact to keep this version.
-- `<Excerpt path lines highlight caption rev diff />` — `path` is relative to the session directory (in a document, to the document's own directory) or absolute; `lines` and `highlight` take `N` or `N-M`; `caption` is optional; `rev` shows the lines as they are at a git commit and `diff` their changes, as for links.
-- `<FileTree>` — a directory layout from a nested list:
-  ```mdx
-  <FileTree>
+## Diagrams
 
-  - src/
-    - **server/** backend handlers
-      - markdown.ts Markdown compiler
-    - ...
-  - package.json
+`<Diagram id="..." caption="..." />` shows the diagram, chart, or animation submitted under that `id`, on its own line with blank lines around it. `caption` is optional and shows below. Guide `diagram` describes diagrams and charts, guide `animation` animations.
 
-  </FileTree>
-  ```
-- `<Columns>` + `<Panel label="...">` — two or three short panels, stacked on a narrow page. For a small change to one file, a `diff` code block reads better:
-  ~~~mdx
-  <Columns>
-  <Panel label="Before">
+## Submitted files
 
-  ```ts
-  const user = await db.get(id);
-  ```
+In a reply, `![caption](artifact:<id>)` on its own line shows a submitted file: an image, a player for video or audio, or a card. `[text](artifact:<id>)` links it in a sentence. Resubmitting the `id` updates every reply.
 
-  </Panel>
-  <Panel label="After">
+| HTML page | Opens in | Can load |
+|---|---|---|
+| Submitted | Its own tab, sandboxed | Anything over `https:`. It must be one file |
+| Linked from the workspace | The file viewer, sandboxed | Scripts, styles, and fonts from `cdn.jsdelivr.net`, `unpkg.com`, and `cdnjs.cloudflare.com`; no `fetch`, no remote images |
 
-  ```ts
-  const user = await cache.get(id) ?? (await db.get(id));
-  ```
+Inline scripts run in both. Neither has `localStorage` or cookies.
 
-  </Panel>
-  </Columns>
-  ~~~
-- `<Icon name tone spin />` — `name` is a lowercase kebab-case [Lucide](https://lucide.dev/icons) name; an unknown name renders nothing. `tone`: `muted`, `accent`, `success`, `warning`, `error`. `spin` animates loaders.
-- `<SessionStatus status />` — a session status dot, for explaining BotDepot's session status. `status`: `idle`, `unread`, `connecting`, `running`, `waiting_permission`, `waiting_input`, `disconnected`, `error`, `ended`; an unknown status renders nothing.
-- Math — TeX as `$x^2$` inline or in `$$` blocks; prices such as "$5 and $10" stay literal, but keep shell variables such as `$HOME` in backticks.
-- GitHub alerts (`> [!NOTE]` etc.).
-- A `diff` code block with `@@` hunks shows as a file diff with line numbers and changed words marked. Start it with `--- a/<path>` and `+++ b/<path>` to name the file and highlight it in that file's language.
+## Images and excerpts
+
+- `![alt](path/to/shot.png)` shows a workspace image as it is now. In a reply, submit it to keep this version.
+- `<Excerpt path="src/a.ts" lines="10-40" highlight="22-25" caption="..." />` shows lines of a file. `lines` and `highlight` take `N` or `N-M`. `rev` shows them at a git commit and `diff` their changes, as for links.
+
+Paths are relative to the session's directory, or absolute.
+
+## File trees
+
+```mdx
+<FileTree>
+
+- src/
+  - **server/** backend handlers
+    - markdown.ts Markdown compiler
+  - ...
+- package.json
+
+</FileTree>
+```
+
+## Columns
+
+Two or three short panels, stacked on a narrow page:
+
+~~~mdx
+<Columns>
+<Panel label="Before">
+
+```ts
+const user = await db.get(id);
+```
+
+</Panel>
+<Panel label="After">
+
+```ts
+const user = await cache.get(id) ?? (await db.get(id));
+```
+
+</Panel>
+</Columns>
+~~~
+
+For a small change to one file, use a `diff` code block. With `@@` hunks it shows line numbers and marks the changed words. Start it with `--- a/<path>` and `+++ b/<path>` to name the file and highlight its language.
+
+## Small components
+
+- `<Icon name="loader-circle" tone="accent" spin />`: a [Lucide](https://lucide.dev/icons) icon by its kebab-case name; an unknown name shows nothing. `tone` is `muted`, `accent`, `success`, `warning`, or `error`. `spin` is for loaders.
+- `<SessionStatus status="..." />`: BotDepot's status dot for a session, to explain it: `idle`, `unread`, `connecting`, `running`, `waiting_permission`, `waiting_input`, `disconnected`, `error`, or `ended`.
+- Math: `$x^2$` inline, or TeX in a `$$` block. Prices such as "$5 and $10" stay as they are; keep shell variables such as `$HOME` in backticks.
+- GitHub alerts: `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`.
+
+## Links
+
+| Link | Goes to |
+|---|---|
+| `[a.ts](src/a.ts#L38-L55)` | Lines in the file viewer |
+| `[a.ts](src/a.ts#L42C17-L42C25)` | Characters: from 1, both ends included, also over several lines |
+| `[README.md](file:///abs/path/README.md)` | A file by its absolute path |
+| `[a.ts](src/a.ts?rev=f7b263a#L77-L82)` | The file at a commit, branch, or tag |
+| `[a.ts](src/a.ts?diff=main...f7b263a#L77-L82)` | What the commit changed since it split from `main`, as in a pull request |
+| `[a.ts](src/a.ts?diff=v1..v2)`, `?diff=v1` | The difference between two commits, or between a commit and the file on disk |
+| `[Auth flow](#auth-flow)` | A heading, by its lowercase slug with dashes; of several, the nearest above |
+| `[Request flow](#request-flow)` | A submitted diagram |
+| `[Auth Service](#request-flow--auth)` | An element in it, by its id |
+| `[the Dock](#ui:dock)` | A control of BotDepot; guide `manual` links every spot |
+
+A commit must be fetched (`git fetch origin pull/7703/head`), but not checked out. Prefer a commit to a branch, which can move. In a diff, line numbers are those of the newer side.
+
+### File walkthroughs
+
+In a reply, a numbered list with line links in two or more items lets the reader step through them in the file viewer. Order the items for reading, with one or two sentences each. A link title of `"bug"`, `"question"`, `"suggestion"`, or `"nit"` colors its number.
+
+```mdx
+1. The reply is parsed by [parseReply](src/a.ts#L45-L66).
+2. Each link becomes a [CodeRange](src/b.ts#L21-L26), compared with [sameRange](src/b.ts#L28-L35 "question").
+```
 
 ## Documents
 
-A report, review, or design the user will read and discuss is an `.mdx` file, anywhere in the workspace. Link it in your reply; the file viewer renders it and reloads it when you edit it. It takes every component here, with these differences:
+Write a report, review, or design that the user will read and discuss as an `.mdx` file, anywhere in the workspace, and link it in your reply. The file viewer shows it, and reloads it when you edit it. It takes everything above, with these differences:
 
-- A diagram or chart is written in the file, between an opening and a closing tag, never `<Diagram />`, with blank lines around the fence. Its `id` is unique in the file, and guide `diagram` describes the JSON, for charts too. The user can quote its parts, which an image file does not allow:
+- **Diagrams** are written in the file, between an opening and a closing tag, with blank lines around the code block. The `id` is unique in the file:
   ~~~mdx
   <Diagram id="request-flow" caption="How a request is answered.">
 
@@ -66,26 +119,12 @@ A report, review, or design the user will read and discuss is an `.mdx` file, an
 
   </Diagram>
   ~~~
-- An animation, for what moves or changes over time, is a `<Diagram>` that also holds a `js` block of steps; its `json` block, the diagram it moves, is then optional. Read guide `animation` first.
-- Nothing is submitted: show an image or link a file by its path, not `artifact:<id>`.
-- Every path in the file (links, images, `<Excerpt>`, chart data) is relative to the file's own directory, or absolute.
-- `[Findings](#findings)` links a heading or a diagram in the same file, `[the plan](plan.mdx#rollout)` one in another file. A reply links a section the same way: `[Findings](docs/review.mdx#findings)`.
-- A numbered list with line links is a plain list here, without stepping; its links open the code in place of the document, and Back returns.
-- Write links as `[text](target)`; reference links and footnotes show as plain text.
-- Check the file after writing or editing it. The check reports diagrams that do not compile, unclosed tags, and missing targets by line. Fix what it reports before you reply.
+- **Animations** add a `js` block of steps; the `json` block is then optional. Read guide `animation` first.
+- **Files** are named by their path. Nothing is submitted, so there is no `artifact:<id>`.
+- **Paths** in links, images, excerpts, and chart data are relative to the document's directory, or absolute.
+- **Sections:** `[Findings](#findings)` links a heading or diagram in the file, `[the plan](plan.mdx#rollout)` one in another. A reply links them the same way: `[Findings](docs/review.mdx#findings)`.
+- **Walkthroughs** do not work: a numbered list with line links is a plain list.
 
-The user quotes a section, selected text, or a diagram element from the rendered page. The quote names the source lines at that time; edit the file there, and keep heading texts and diagram ids stable so that links and quotes still find them.
+Check the file after each edit. The check reports diagrams that do not compile, unclosed tags, and missing targets by line. Fix them before you reply.
 
-## Links
-
-- File links open the file viewer and highlight the linked lines or characters: `[timeline.tsx](src/web/features/timeline/timeline.tsx#L38-L55)`, `#L42C17-L42C25` for characters (1-based, inclusive, may span lines as `#L42C17-L44C3`), `[README.md](file:///abs/path/README.md)`.
-- A file at a git commit, branch, or tag: `[listener.go](internal/listener.go?rev=f7b263a#L773-L782)`. The commit must be fetched (`git fetch origin pull/7703/head`), not checked out. Prefer a commit to a branch, which may move.
-- A file's changes: `[listener.go](internal/listener.go?diff=main...f7b263a#L773-L782)`. `A...B` is what `B` changed since it split from `A`, as in a pull request; `A..B` compares two commits; `A` compares a commit with the file on disk. Line numbers are the newer side's.
-- File walkthroughs — a numbered list where two or more items link to lines; the reader steps through the links in the file viewer. Items in reading order, one or two sentences each. A link title of `"bug"`, `"question"`, `"suggestion"`, or `"nit"` colors the number:
-  ```mdx
-  1. The reply is parsed by [parseReply](src/a.ts#L45-L66).
-  2. Each link becomes a [CodeRange](src/b.ts#L21-L26), compared with [sameRange](src/b.ts#L28-L35 "question").
-  ```
-- `[Auth flow](#auth-flow)` jumps to a heading by its lowercase dash-separated slug; with duplicates, the nearest one above wins.
-- `[Request flow](#request-flow)` jumps to a submitted diagram, and `[Auth Service](#request-flow--auth)` to an element in it by its id, with a brief highlight.
-- `[the Dock](#ui:dock)` outlines a UI control on hover and flashes it on click; guide `manual` links every spot ID.
+The user can quote a section, text, or a diagram element from the page. The quote names the source lines at that time; edit the file there. Keep heading texts and diagram ids stable, so that links and quotes still find them.
