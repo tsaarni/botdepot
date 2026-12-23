@@ -14,6 +14,15 @@ settings:
         figure: []
         document: []
 
+      src/server:
+        http: [..., sessions, conversation, documents, agent, prompts, base]
+        sessions: [..., conversation, documents, agent, prompts, base]
+        conversation: [..., agent, base]
+        documents: [..., base]
+        agent: [..., base]
+        prompts: [..., base]
+        base: [...]
+
       src/web:
         app: [..., features, ui, data, base]
         # Each feature is on its own, so features never import each other.

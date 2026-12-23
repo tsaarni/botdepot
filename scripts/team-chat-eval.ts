@@ -22,7 +22,12 @@ import type {
   TimelineItem,
   UiToServerMessage,
 } from "../src/protocol/ws-ui.ts";
-import { groupChatIntro, memberJoin, sentMessageNote, teamMessage } from "../src/server/prompts.ts";
+import {
+  groupChatIntro,
+  memberJoin,
+  sentMessageNote,
+  teamMessage,
+} from "../src/server/prompts/prompts.ts";
 import { formatPost } from "../src/shared/team-frame.ts";
 
 const { values: opts } = parseArgs({

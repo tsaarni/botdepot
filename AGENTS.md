@@ -2,11 +2,11 @@
 
 ## Docs to keep in sync
 
-- `src/server/guides/<audience>-<topic>.mdx`: guides, named by who they are written for. `agent-*` tells agents how to write replies and documents; `user-*` is the user manual, which agents also read to answer questions, so it holds no instructions for agents: those go in `src/server/prompts/answer-about-botdepot.md`, which agents get with each `user-*` guide. `src/server/prompts/<name>.md`: prompts for `src/server/prompts.ts`.
+- `src/server/prompts/guides/<audience>-<topic>.mdx`: guides, named by who they are written for. `agent-*` tells agents how to write replies and documents; `user-*` is the user manual, which agents also read to answer questions, so it holds no instructions for agents: those go in `src/server/prompts/templates/answer-about-botdepot.md`, which agents get with each `user-*` guide. `src/server/prompts/templates/<name>.md`: prompts for `src/server/prompts/prompts.ts`.
 - `docs/acp-capabilities-<agent>.md` and `docs/acp-methods.md`: ACP support by agent, verified per `docs/acp-probing.md` (`pnpm acp-probe`).
 - `docs/interface-<name>.md`: each network interface; update it with the protocol file or route it names.
 - `docs/timeline-jsonl.md` and `docs/artifact-json.md`: what a session stores; update them with the stored types.
-- When a change alters what agents write or submit, update its guide and `src/server/prompts/instructions.md`.
+- When a change alters what agents write or submit, update its guide and `src/server/prompts/templates/instructions.md`.
 - When a change alters user-visible behavior (UI, completion, shortcuts, settings, slash commands, CLI, export), update the matching `user-*` guide and link each spot in `src/shared/ui-spots.ts` from `user-manual.mdx`. Skip minor visual or internal tweaks.
 - Manual pages describe generic behavior and never name agents; what differs by agent goes in `user-agent-differences.mdx`. `user-settings.mdx` says what can be set and how; every risk and protection goes in `user-architecture.mdx`.
 - Guides never name MCP tools or agent CLI commands; only `instructions.md` does. `user-*` guides may name commands users run (`botdepot attach`).
@@ -34,7 +34,15 @@ Each directory targets one runtime. Keep imports, type-only ones included, withi
 | `server/` | node | `protocol`, `shared`, `document`, `figure`, `diagram-next` |
 | `web/` | browser | `protocol`, the pure `shared/` files, `document`, `figure`, `diagram-next` |
 
-- `src/server/animation-frame/` holds the page that runs animations in a sandboxed frame: plain browser files that import nothing, sent as they are by `animation-frame.ts`.
+- `src/server/` has these folders, the highest first. A folder uses only folders below it, and `.vibekill.yaml` says which:
+  1. `http/`: the listener, login, request checks, API routes, sockets, and settings. It changes sessions only through `SessionHub` and `Session`.
+  2. `sessions/`: `SessionHub`, `Session`, team chat, the tools agents call, and the session export. Nothing here sees an HTTP request.
+  3. `conversation/`: the session log and its replay, earlier conversations, and prompt history.
+  4. `documents/`: Markdown, highlighting, diagrams, pictures, file views, and the document check.
+  5. `agent/`: the agent interface (`agent.ts`), the ACP code behind it, and the transports and commands that run agents.
+  6. `prompts/`: the text agents read: `guides/`, `skills/`, and prompt `templates/`.
+  7. `base/`: the configuration, stored files, and files on a session's host.
+- `src/server/http/animation-frame/` holds the page that runs animations in a sandboxed frame: plain browser files that import nothing, sent as they are by `animation-frame.ts`.
 - One concept per file, named after it, lowercase with dashes. Small related functions share one module (`format.ts`, `keys.ts`) instead of a file each. No `utils`, catch-all files, or barrels.
 - `src/web/` has five layers. A layer uses only the layers below it:
   1. `app/`: the shell and entry point. Only `app/` imports features.
@@ -57,7 +65,7 @@ Each directory targets one runtime. Keep imports, type-only ones included, withi
 - Trust model: the login cookie or the bearer token gives the rights of the user agents run as, with no per-route limits. File paths may leave `session.cwd`; only `launch.enabled` gates launching agents and `/api/dirs`. Keep the settings-page and log warnings for plain HTTP on a non-loopback address.
 - Every browser-facing route needs the bearer token, or the login cookie plus the `Host` and `Origin` checks (`docs/interface-ui-http.md`). Vite's `server.allowedHosts` follows the same `Host` rule.
 - The CLI checks the pinned certificate fingerprint before sending the token over HTTPS, and warns for non-loopback hosts over plain HTTP.
-- `botdepot serve` sends the app page a Content-Security-Policy (`appContentSecurityPolicy` in `src/server/serve.ts`); `pnpm dev` and the browser tests do not. A feature that loads from or connects to another site, or uses `blob:` or workers, needs a matching directive and a check with `botdepot serve`.
+- `botdepot serve` sends the app page a Content-Security-Policy (`appContentSecurityPolicy` in `src/server/http/serve.ts`); `pnpm dev` and the browser tests do not. A feature that loads from or connects to another site, or uses `blob:` or workers, needs a matching directive and a check with `botdepot serve`.
 
 ## Writing
 

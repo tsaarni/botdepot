@@ -1,9 +1,9 @@
-/** Vite library build for the standalone production server (`dist/server.js`) with its `dist/guides/`, `dist/prompts/`, `dist/skills/`, `dist/animation-frame/`, and diagram paints. */
+/** Vite library build for the standalone production server (`dist/server.js`) with its `dist/guides/`, `dist/skills/`, `dist/templates/`, `dist/animation-frame/`, and diagram paints. */
 import { readdirSync, readFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { defineConfig, type Plugin } from "vite";
-import { PICTURE_PAINTS_FILE } from "./src/server/picture.ts";
-import { loadThemes, picturePaints } from "./src/server/theme-values.ts";
+import { PICTURE_PAINTS_FILE } from "./src/server/documents/picture.ts";
+import { loadThemes, picturePaints } from "./src/server/documents/theme-values.ts";
 
 const nodeBuiltins = new Set([...builtinModules, ...builtinModules.map((m) => `node:${m}`)]);
 
@@ -13,12 +13,15 @@ function markdownDirs(dirs: string[]): Plugin {
     name: "botdepot-markdown-dirs",
     generateBundle() {
       for (const dir of dirs) {
-        const names = readdirSync(`src/server/${dir}`, { recursive: true, encoding: "utf8" });
+        const names = readdirSync(`src/server/prompts/${dir}`, {
+          recursive: true,
+          encoding: "utf8",
+        });
         for (const name of names.filter((n) => /\.mdx?$/.test(n))) {
           this.emitFile({
             type: "asset",
             fileName: `${dir}/${name.replaceAll("\\", "/")}`,
-            source: readFileSync(`src/server/${dir}/${name}`, "utf8"),
+            source: readFileSync(`src/server/prompts/${dir}/${name}`, "utf8"),
           });
         }
       }
@@ -31,11 +34,11 @@ function animationFrameFiles(): Plugin {
   return {
     name: "botdepot-animation-frame",
     generateBundle() {
-      for (const name of readdirSync("src/server/animation-frame"))
+      for (const name of readdirSync("src/server/http/animation-frame"))
         this.emitFile({
           type: "asset",
           fileName: `animation-frame/${name}`,
-          source: readFileSync(`src/server/animation-frame/${name}`, "utf8"),
+          source: readFileSync(`src/server/http/animation-frame/${name}`, "utf8"),
         });
     },
   };
@@ -58,7 +61,7 @@ function picturePaintsFile(): Plugin {
 
 export default defineConfig({
   plugins: [
-    markdownDirs(["guides", "prompts", "skills"]),
+    markdownDirs(["guides", "skills", "templates"]),
     animationFrameFiles(),
     picturePaintsFile(),
   ],
@@ -67,7 +70,7 @@ export default defineConfig({
     emptyOutDir: false,
     target: "node22",
     lib: {
-      entry: "src/server/serve.ts",
+      entry: "src/server/http/serve.ts",
       formats: ["es"],
       fileName: () => "server.js",
     },

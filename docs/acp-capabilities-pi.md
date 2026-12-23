@@ -6,7 +6,7 @@ What the Pi ACP adapter supports, for BotDepot as an ACP client. Launch: `botdep
 - Pi itself: `@earendil-works/pi-coding-agent` 1.7.0 (peer range `>=1.3.0 <2`), runs in-process through Pi's SDK (`createAgentSessionRuntime`, `SessionManager`); it does not spawn `pi --mode rpc`.
 - Static code read on 2026-11-29; section 7 was run live. "CONFIRMED" means read in code, "INFERRED" means reasoned from code.
 - "Observed in BotDepot timelines" marks facts seen in two BotDepot sessions launched with `npx -y @openma/pi-acp` between 2026-12-09 and 2026-12-11 (startup banner: `pi v1.7.0 via openma-pi-acp v0.1.9`). Timelines hold BotDepot's normalized records, not raw ACP traffic, and show only the final state of each tool call.
-- Outside BotDepot, `npx -y @openma/pi-acp` exits with "could not find a @earendil-works/pi-coding-agent installation" unless `PI_ACP_PI_PACKAGE_DIR` points at Pi's package (`~/.pi/agent/install/releases/$(cat ~/.pi/agent/install/current-version)/node_modules/@earendil-works/pi-coding-agent`). BotDepot sets it (`src/server/agent-commands.ts`).
+- Outside BotDepot, `npx -y @openma/pi-acp` exits with "could not find a @earendil-works/pi-coding-agent installation" unless `PI_ACP_PI_PACKAGE_DIR` points at Pi's package (`~/.pi/agent/install/releases/$(cat ~/.pi/agent/install/current-version)/node_modules/@earendil-works/pi-coding-agent`). BotDepot sets it (`src/server/agent/agent-commands.ts`).
 - The other Pi adapter, `pi-acp` (github.com/svkozak/pi-acp, spawns `pi --mode rpc`), supports only `session/list`, `session/load` (text-only replay), and `session/delete`. Prefer `@openma/pi-acp`.
 
 ## Summary for BotDepot

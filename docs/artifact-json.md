@@ -7,7 +7,7 @@ artifacts/<id>.json    The artifact, as one JSON object
 artifacts/<id>.data    The stored copy of a submitted file
 ```
 
-The types are `ArtifactEntry` and `FigureAnimation` in `src/protocol/ws-ui.ts`; `src/server/store.ts` reads and writes the files. The browser gets the same object in `session.data` and `artifact.upsert`.
+The types are `ArtifactEntry` and `FigureAnimation` in `src/protocol/ws-ui.ts`; `src/server/base/session-files.ts` reads and writes the files. The browser gets the same object in `session.data` and `artifact.upsert`.
 
 Submitting an `id` again replaces its file, so only the last good revision is kept. An `id` stays a figure or a file.
 

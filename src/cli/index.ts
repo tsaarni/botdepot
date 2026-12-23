@@ -43,7 +43,7 @@ async function main(): Promise<void> {
 
   if (cmd === "serve") {
     const builtServer = new URL("./server.js", import.meta.url);
-    const devServer = new URL("../server/serve.ts", import.meta.url);
+    const devServer = new URL("../server/http/serve.ts", import.meta.url);
     const mod = (await import(existsSync(builtServer) ? builtServer.href : devServer.href)) as {
       runServe: (args: string[]) => Promise<void>;
     };

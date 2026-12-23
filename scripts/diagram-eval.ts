@@ -22,7 +22,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { compileNextPicture } from "../src/server/picture.ts";
+import { compileNextPicture } from "../src/server/documents/picture.ts";
 
 interface Brief {
   id: string;
@@ -269,7 +269,7 @@ function readGuide(relPath: string): string {
 }
 
 function buildInitialPrompt(brief: Brief): string {
-  const guide = readGuide("src/server/guides/agent-diagram.mdx");
+  const guide = readGuide("src/server/prompts/guides/agent-diagram.mdx");
   const formatInstr =
     "Output the diagram as a single ```json fenced code block containing only the JSON object.";
   const stepInstr = brief.steps ? ' Put the steps in its "steps" array.' : "";

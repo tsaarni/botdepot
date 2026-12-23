@@ -24,7 +24,7 @@ const codes = (doc: unknown) => compile(doc).diagnostics.map((d) => d.code);
 
 test("every JSON example in the guide compiles without diagnostics", () => {
   const guide = readFileSync(
-    new URL("../../../src/server/guides/agent-diagram.mdx", import.meta.url),
+    new URL("../../../src/server/prompts/guides/agent-diagram.mdx", import.meta.url),
     "utf8",
   );
   const blocks = [...guide.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1] as string);

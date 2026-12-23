@@ -9,7 +9,7 @@ The app page, the login, and the `/api/*` routes the web UI calls besides `/ws/u
 
 ## Page and login
 
-`src/server/browser-login.ts`. Scripts, styles, and other assets need no login.
+`src/server/http/browser-login.ts`. Scripts, styles, and other assets need no login.
 
 | Request | Answer |
 |---|---|
@@ -32,7 +32,7 @@ The cookie, `botdepot-session-<port>`, holds an HMAC of `auth.token`: `HttpOnly`
 
 | Route | Kind | Meaning |
 |---|---|---|
-| `GET /api/animation-frame` | raw | The fixed page an animation runs in, from `src/server/animation-frame/`. It has the headers of an HTML preview, so it cannot call BotDepot. |
+| `GET /api/animation-frame` | raw | The fixed page an animation runs in, from `src/server/http/animation-frame/`. It has the headers of an HTML preview, so it cannot call BotDepot. |
 
 The app loads it in a frame with `sandbox="allow-scripts"` and talks to it by `postMessage`. The app sends the scene (script, icons, diagram, size, theme), the step to show, and the option picked. The frame sends the messages in `src/web/ui/diagram/animation-messages.ts`, which the app checks and shows only as text.
 

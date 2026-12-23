@@ -3,7 +3,7 @@ import stylex from "@stylexjs/unplugin";
 import react from "@vitejs/plugin-react";
 import Icons from "unplugin-icons/vite";
 import { defineConfig } from "vite";
-import { botdepotPlugin } from "./src/server/plugin.ts";
+import { botdepotPlugin } from "./src/server/http/plugin.ts";
 
 export default defineConfig({
   /** Browser tests give their server its own dependency cache, so it runs beside `pnpm dev`. */
