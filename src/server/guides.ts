@@ -1,4 +1,4 @@
-/** Server-hosted syntax guides (`guides/<topic>.md` or `.mdx` with `title`/`summary` frontmatter) for connected ACP agents. */
+/** Server-hosted syntax guides (`guides/<topic>.mdx` with `title`/`summary` frontmatter) for connected ACP agents. */
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -76,7 +76,7 @@ export function formatManualContext(ctx: ManualRuntimeContext): string {
 }
 
 /**
- * Directory of `<topic>.md` and `<topic>.mdx` guide files beside this module: `src/server/guides/` from source,
+ * Directory of `<topic>.mdx` guide files beside this module: `src/server/guides/` from source,
  * `dist/guides/` from the bundled `dist/server.js` (copied by `vite.server.config.ts`). Built with
  * `path.join`, since Vite would inline a `new URL(..., import.meta.url)` asset.
  */
@@ -96,8 +96,10 @@ export function parseGuide(topic: string, text: string): GuideDocument {
 /** Reads every guide file once, sorted by topic. */
 function loadGuides(dir: string): GuideDocument[] {
   return readdirSync(dir)
-    .filter((name) => /\.mdx?$/.test(name))
-    .map((name) => parseGuide(path.parse(name).name, readFileSync(path.join(dir, name), "utf8")))
+    .filter((name) => name.endsWith(".mdx"))
+    .map((name) =>
+      parseGuide(path.basename(name, ".mdx"), readFileSync(path.join(dir, name), "utf8")),
+    )
     .sort((a, b) => (a.topic < b.topic ? -1 : a.topic > b.topic ? 1 : 0));
 }
 

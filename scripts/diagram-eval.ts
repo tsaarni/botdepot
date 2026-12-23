@@ -269,7 +269,7 @@ function readGuide(relPath: string): string {
 }
 
 function buildInitialPrompt(brief: Brief): string {
-  const guide = readGuide("src/server/guides/diagram.md");
+  const guide = readGuide("src/server/guides/diagram.mdx");
   const formatInstr =
     "Output the diagram as a single ```json fenced code block containing only the JSON object.";
   const stepInstr = brief.steps ? ' Put the steps in its "steps" array.' : "";

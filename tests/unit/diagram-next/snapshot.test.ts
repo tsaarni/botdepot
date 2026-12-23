@@ -109,7 +109,7 @@ const extra = [
 
 test("guide examples and edge cases render the stored SVGs", () => {
   const guide = readFileSync(
-    new URL("../../../src/server/guides/diagram.md", import.meta.url),
+    new URL("../../../src/server/guides/diagram.mdx", import.meta.url),
     "utf8",
   );
   const docs = [...guide.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => {
