@@ -88,8 +88,8 @@ export function useQuoteSelection({
     setSelection(null);
   }, [onQuote, view, sourceLines, selection, target]);
 
-  // On release, text selected in the source view becomes the lines or exact characters Quote
-  // sends, kept as a tint in place of the browser's selection. A plain click clears it.
+  // On release, a tint of what Quote sends replaces the browser's selection. A plain click
+  // clears it.
   const snapTextSelection = (ev: PointerEvent) => {
     if (!canQuote || (ev.target instanceof Element && ev.target.closest(".quote-pill"))) return;
     const body = bodyRef.current;
@@ -108,9 +108,7 @@ export function useQuoteSelection({
     setSelection(picked);
   };
 
-  // Measure where the Quote pill goes: above the first selected line, or below the last one
-  // when the selection starts at the top of the file, and within the visible width. Wrapping and
-  // the pane's width move the lines, so they measure again.
+  // The pill goes above the selection, or below it when there is no room above.
   // biome-ignore lint/correctness/useExhaustiveDependencies: layoutKey changes the layout measured here, and canQuote whether the lines are shown
   useLayoutEffect(() => {
     const body = bodyRef.current;
@@ -129,8 +127,7 @@ export function useQuoteSelection({
       setPill(null);
       return;
     }
-    // The pill sits in the scrolled content: keep it in the visible part, and within the lines,
-    // which are all as wide as the longest, so it never widens what scrolls after a wrap.
+    // Keep the pill in view, and within the lines so it never widens the scrolled content.
     const min = body.scrollLeft + PILL_HALF_WIDTH;
     const max =
       Math.min(body.scrollLeft + body.clientWidth, firstRow.offsetWidth) - PILL_HALF_WIDTH;
@@ -144,8 +141,7 @@ export function useQuoteSelection({
     setPill({ top: last + (lastRow?.offsetHeight ?? 0) + PILL_GAP, left });
   }, [canQuote, selection, releaseX, layoutKey, bodyRef]);
 
-  // Q quotes the selected lines unless the reader is typing. It listens in the capture phase so
-  // the Dock's type-to-focus does not take the key into the prompt first.
+  // Listens in the capture phase, else the Dock's type-to-focus takes the Q into the prompt.
   useEffect(() => {
     if (!selection || !canQuote) return;
     const onKeyDown = (ev: KeyboardEvent) => {

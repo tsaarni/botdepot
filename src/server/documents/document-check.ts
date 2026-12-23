@@ -50,7 +50,7 @@ const documentFormat = (filePath: string) =>
 const DIAGRAM_FORM =
   '`<Diagram id="request-flow">`, a blank line, a ```json block with the diagram\'s JSON, a blank line, `</Diagram>`';
 
-/** An element of the document with the line it is on. */
+/** What the checks look at: a compiled tag, and the source `line` its problems are reported on. */
 interface DocumentElement {
   tag: string;
   props: Record<string, unknown>;
