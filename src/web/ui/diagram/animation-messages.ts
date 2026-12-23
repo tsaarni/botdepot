@@ -17,7 +17,7 @@ export type FrameMessage =
   | { type: "ready"; steps: string[]; options: AnimationOption[] }
   /** The step shown, 0 for the start. */
   | { type: "at"; step: number }
-  /** The script failed, on `line` of its fence when known. */
+  /** The script failed, on `line` of its block when known. */
   | { type: "error"; message: string; line?: number };
 
 const LIMITS = { steps: 100, options: 6, values: 12, text: 2000 };

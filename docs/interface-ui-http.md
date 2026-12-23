@@ -32,9 +32,9 @@ The cookie, `botdepot-session-<port>`, holds an HMAC of `auth.token`: `HttpOnly`
 
 | Route | Kind | Meaning |
 |---|---|---|
-| `GET /api/animation-frame` | raw | The fixed page an `<Animation>` runs in, from `src/server/animation-frame/`. It has the headers of an HTML preview, so it cannot call BotDepot. |
+| `GET /api/animation-frame` | raw | The fixed page an animation runs in, from `src/server/animation-frame/`. It has the headers of an HTML preview, so it cannot call BotDepot. |
 
-The app loads it in a frame with `sandbox="allow-scripts"` and talks to it by `postMessage`. The app sends the scene (script, diagram, size, theme), the step to show, and the option picked. The frame sends the messages in `src/web/ui/diagram/animation-messages.ts`, which the app checks and shows only as text.
+The app loads it in a frame with `sandbox="allow-scripts"` and talks to it by `postMessage`. The app sends the scene (script, icons, diagram, size, theme), the step to show, and the option picked. The frame sends the messages in `src/web/ui/diagram/animation-messages.ts`, which the app checks and shows only as text.
 
 ## Sessions
 

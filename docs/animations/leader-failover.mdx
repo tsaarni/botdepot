@@ -2,7 +2,7 @@
 
 **Marlin** is a made-up database that keeps three copies of its data. One node leads and accepts writes, and the other two follow. When the leader fails, the followers may replace it only if a majority of the three nodes agrees.
 
-<Animation id="leader-failover" caption="The leader fails, a follower wins the vote, and the connections move to it." height="360">
+<Diagram id="leader-failover" caption="The leader fails, a follower wins the vote, and the connections move to it." height="360">
 
 ```json
 {
@@ -60,4 +60,4 @@ step("Writes work again with one node down. When A returns, it follows B and cop
 });
 ```
 
-</Animation>
+</Diagram>

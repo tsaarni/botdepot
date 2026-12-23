@@ -125,18 +125,12 @@ export function FigureFrame({
 }
 
 /** In place of a figure that cannot show: its errors, so the reader sees why. */
-export function FailedFigure({
-  what,
-  diagnostics,
-}: {
-  what: "diagram" | "animation";
-  diagnostics: ArtifactDiagnostic[];
-}) {
+export function FailedFigure({ diagnostics }: { diagnostics: ArtifactDiagnostic[] }) {
   return (
     <div {...stylex.props(styles.failedBody)}>
-      {what === "diagram" ? "This diagram could not be drawn." : "This animation cannot run."}
+      This figure cannot be shown.
       {diagnostics.length > 0 && (
-        <ul aria-label={`${figureTitle(what)} diagnostics`} {...stylex.props(styles.failedList)}>
+        <ul aria-label="Diagnostics" {...stylex.props(styles.failedList)}>
           {diagnostics.map((d, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: Diagnostics can repeat.
             <li key={i}>

@@ -2,7 +2,7 @@
 
 A DNS resolver asks its questions over UDP, where anyone can fake the sender. It accepts the first answer that matches its question. In 2008 Dan Kaminsky showed that an attacker can guess well enough to win that race, and take over a whole domain. The makers of all major resolvers released a fix on the same day.
 
-<Animation id="race-for-the-cache" caption="Switch the source port to see the defense that resolvers got in 2008.">
+<Diagram id="race-for-the-cache" caption="Switch the source port to see the defense that resolvers got in 2008.">
 
 ```json
 {
@@ -95,7 +95,7 @@ step(random
 });
 ```
 
-</Animation>
+</Diagram>
 
 ## What the attacker has to guess
 

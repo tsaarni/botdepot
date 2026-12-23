@@ -11,7 +11,7 @@ export function sessionFileUrl(sessionId: string, filePath: string, rev?: string
   return rev ? `${base}&rev=${encodeURIComponent(rev)}` : base;
 }
 
-/** The fixed page that runs a document's `<Animation>` in a sandboxed frame. */
+/** The fixed page that runs an animation in a sandboxed frame. */
 export const ANIMATION_FRAME_URL = "/api/animation-frame";
 
 export interface HighlightToken {

@@ -1,12 +1,15 @@
-/** Artifact references and the compiler for diagrams, which are JSON documents. */
+/** Artifact references and the compiler for figures: diagrams, which are JSON documents, and animations. */
 import { loadData, type ReadData } from "../diagram-next/data.ts";
-import { compileSvgDiagram } from "../diagram-next/svg-diagram.ts";
+import { compileSvgDiagram, type SvgDiagram } from "../diagram-next/svg-diagram.ts";
 import type {
+  AnimationScene,
   ArtifactDiagnostic,
   ArtifactEntry,
   ArtifactKind,
   MarkdownNode,
 } from "../protocol/ws-ui.ts";
+import { animationIcons, checkAnimationScript } from "./animation-script.ts";
+import type { FigureContent } from "./figure-source.ts";
 import { fontMeasure } from "./font-measure.ts";
 import { lucideIcons } from "./lucide-icons.ts";
 
@@ -14,6 +17,11 @@ export interface CompileDiagramResult {
   ok: boolean;
   compiled?: unknown;
   diagnostics: ArtifactDiagnostic[];
+}
+
+/** A compiled figure: a diagram, or with `scene` an animation, whose diagram is optional. */
+export interface CompileFigureResult extends CompileDiagramResult {
+  scene?: AnimationScene;
 }
 
 /** Turns a diagram step's Markdown text into the tree the browser renders. */
@@ -71,4 +79,50 @@ export async function compileDiagram(
       message,
     })),
   };
+}
+
+/**
+ * An animation's stage, in units: its least width, its height without a diagram, the room it leaves
+ * above and below one, and its least height.
+ */
+const STAGE = { width: 640, height: 320, room: 36, minHeight: 80 };
+
+/**
+ * Compile a figure's code blocks: `json` is its diagram, as for `compileDiagram`, and `js` makes it
+ * an animation. The script is only parsed for errors here; it runs in the browser, in a sandboxed
+ * frame. An animation with any error does not compile.
+ */
+export async function compileFigure(
+  { source, diagnostics: problems }: FigureContent,
+  renderText: RenderStepText,
+  readData?: ReadData,
+): Promise<CompileFigureResult> {
+  if (problems.length) return { ok: false, diagnostics: problems };
+  const { json, js: script } = source;
+  if (script === undefined) return compileDiagram(json ?? "", renderText, readData);
+  const drawn = json === undefined ? undefined : await compileDiagram(json, renderText, readData);
+  const drawing = drawn?.compiled as SvgDiagram | undefined;
+  const { icons, diagnostics: unknownIcons } = animationIcons(script);
+  const diagnostics = [
+    ...(drawn?.diagnostics ?? []),
+    ...checkAnimationScript(script),
+    ...unknownIcons,
+  ];
+  if (drawing?.steps.length) {
+    diagnostics.push({
+      severity: "error",
+      code: "ANIMATION_STEPS",
+      message:
+        "The JSON has `steps`, but the script has the steps of an animation. Remove `steps` from the JSON.",
+    });
+  }
+  if (diagnostics.some((d) => d.severity === "error")) return { ok: false, diagnostics };
+  const scene: AnimationScene = {
+    script,
+    icons,
+    width: Math.ceil(Math.max(STAGE.width, drawing?.width ?? 0)),
+    height: Math.ceil(drawing ? drawing.height + 2 * STAGE.room : STAGE.height),
+    minHeight: Math.ceil(Math.max(STAGE.minHeight, drawing?.height ?? 0)),
+  };
+  return { ok: true, ...(drawing ? { compiled: drawing } : {}), scene, diagnostics };
 }

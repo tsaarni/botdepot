@@ -1,4 +1,4 @@
-/** The figure that runs an `<Animation>` of a document in a sandboxed frame, with its steps and options. */
+/** The figure that runs an animation in a sandboxed frame, with its steps and options. */
 import * as stylex from "@stylexjs/stylex";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ANIMATION_FRAME_URL } from "../../../protocol/rest-api.ts";
@@ -12,7 +12,7 @@ import {
   type FrameMessage,
   parseFrameMessage,
 } from "./animation-messages.ts";
-import { FailedFigure, FigureFrame } from "./figure-frame.tsx";
+import { FigureFrame } from "./figure-frame.tsx";
 import { StepControls } from "./step-controls.tsx";
 
 /**
@@ -20,6 +20,8 @@ import { StepControls } from "./step-controls.tsx";
  * sight is worse than small text.
  */
 const minScale = 0.6;
+/** The most units a tag's `height` can give the stage. */
+const maxHeight = 900;
 /** The widest a small stage is drawn, in pixels: a diagram's full width. */
 const fullWidth = 860;
 
@@ -76,26 +78,49 @@ function StepText({ text }: { text: string }) {
 
 export interface AnimationFigureProps {
   scene: AnimationScene;
+  /** The diagram the script starts from. */
+  svg?: string;
+  /** The stage's height as the tag sets it, in units; by default the scene's. */
+  height?: string;
   id?: string;
   caption?: string;
   /** Its source lines in the document, such as `12-30`. */
   sourceLines?: string;
 }
 
-export function AnimationFigure({ scene, id, caption, sourceLines }: AnimationFigureProps) {
-  const errors = scene.diagnostics.filter((d) => d.severity === "error");
+export function AnimationFigure({
+  scene,
+  svg,
+  height,
+  id,
+  caption,
+  sourceLines,
+}: AnimationFigureProps) {
+  const asked = Number(height);
+  const tall = asked > 0 ? Math.max(asked, scene.minHeight) : scene.height;
   return (
     <FigureFrame id={id} caption={caption} sourceLines={sourceLines}>
-      {errors.length ? (
-        <FailedFigure what="animation" diagnostics={errors} />
-      ) : (
-        <AnimationStage scene={scene} title={caption ?? id ?? "Animation"} />
-      )}
+      <AnimationStage
+        scene={scene}
+        svg={svg}
+        height={Math.ceil(Math.min(maxHeight, tall))}
+        title={caption ?? id ?? "Animation"}
+      />
     </FigureFrame>
   );
 }
 
-function AnimationStage({ scene, title }: { scene: AnimationScene; title: string }) {
+function AnimationStage({
+  scene,
+  svg,
+  height,
+  title,
+}: {
+  scene: AnimationScene;
+  svg?: string;
+  height: number;
+  title: string;
+}) {
   const frame = useRef<HTMLIFrameElement>(null);
   const appearance = useAppearance();
   const [loaded, setLoaded] = useState(false);
@@ -103,7 +128,7 @@ function AnimationStage({ scene, title }: { scene: AnimationScene; title: string
   const [options, setOptions] = useState<AnimationOption[]>([]);
   const [at, setAt] = useState(0);
   const [error, setError] = useState<{ message: string; line?: number }>();
-  const { script, icons, svg, width, height } = scene;
+  const { script, icons, width } = scene;
 
   // The frame's origin is opaque, so there is no origin to name as the target.
   const post = useCallback(

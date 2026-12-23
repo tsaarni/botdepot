@@ -3,12 +3,7 @@ import * as stylex from "@stylexjs/stylex";
 import { type ComponentProps, type MouseEvent, useContext, useState } from "react";
 import { isSvgDiagram, type SvgDiagram } from "../../../diagram-next/svg-diagram.ts";
 import { sessionFileUrl } from "../../../protocol/rest-api.ts";
-import type {
-  AnimationScene,
-  ArtifactDiagnostic,
-  ArtifactEntry,
-  MarkdownNode,
-} from "../../../protocol/ws-ui.ts";
+import type { ArtifactEntry, DrawnFigure, MarkdownNode } from "../../../protocol/ws-ui.ts";
 import { AppIcon } from "../../base/controls/app-icon.tsx";
 import { looks } from "../../base/controls/looks.ts";
 import { formatBytes } from "../../base/format.ts";
@@ -27,17 +22,13 @@ import { StepTextContext } from "./step-text-context.ts";
 import { StreamingContext } from "./streaming-context.ts";
 import { WideBlock } from "./wide-block.tsx";
 
-/** A diagram compiled from a file's own `source`: its drawing (null when it failed) and diagnostics. */
-interface InlineDrawing {
-  compiled: unknown;
-  diagnostics: ArtifactDiagnostic[];
-}
-
 interface DiagramSlotProps {
   id: string;
   caption?: string;
-  /** The server compiled this diagram from the fenced JSON in an `.mdx` file; absent for an artifact. */
-  drawn?: InlineDrawing;
+  /** The height of an animation's stage. */
+  height?: string;
+  /** What the server compiled from the tag's code blocks in an `.mdx` file; absent for an artifact. */
+  drawn?: DrawnFigure;
   /** The tag's source lines in the file it is written in. */
   "data-lines"?: string;
 }
@@ -61,20 +52,35 @@ export function DiagramSlot(props: DiagramSlotProps) {
   if (!inDocument) return <ArtifactDiagram {...props} />;
   return (
     <div {...stylex.props(styles.placeholder)}>
-      {`The file holds no JSON for diagram "${props.id}".`}
+      {`Diagram "${props.id}" is empty in this file.`}
     </div>
   );
 }
 
-/** A diagram the file compiles itself; it has no revisions. */
+/** A figure the file holds itself; it has no revisions. */
 function InlineDiagram({
   id,
   caption,
+  height,
   drawn,
   "data-lines": sourceLines,
-}: DiagramSlotProps & { drawn: InlineDrawing }) {
+}: DiagramSlotProps & { drawn: DrawnFigure }) {
   const drawing = drawingOf(drawn.compiled);
   const steps = useSteps(drawing);
+  if (drawn.scene) {
+    return (
+      <WideBlock>
+        <AnimationFigure
+          scene={drawn.scene}
+          svg={drawing?.svg}
+          height={height}
+          id={id}
+          caption={caption}
+          sourceLines={sourceLines}
+        />
+      </WideBlock>
+    );
+  }
   return (
     <WideBlock>
       <DiagramFigure
@@ -85,35 +91,6 @@ function InlineDiagram({
         sourceLines={sourceLines}
         diagnostics={drawn.diagnostics}
       />
-    </WideBlock>
-  );
-}
-
-/** An animation runs only where its file is shown; a message has no script for it. */
-export function AnimationSlot({
-  id,
-  caption,
-  scene,
-  "data-lines": sourceLines,
-}: {
-  id: string;
-  caption?: string;
-  /** What the server read from the tag's fences in an `.mdx` file. */
-  scene?: AnimationScene;
-  "data-lines"?: string;
-}) {
-  const inDocument = useDocument() !== null;
-  if (!scene)
-    return (
-      <div {...stylex.props(styles.placeholder)}>
-        {inDocument
-          ? `Animation "${id}" holds no script.`
-          : "Animations run only in .mdx documents."}
-      </div>
-    );
-  return (
-    <WideBlock>
-      <AnimationFigure scene={scene} id={id} caption={caption} sourceLines={sourceLines} />
     </WideBlock>
   );
 }

@@ -99,20 +99,24 @@ describe("compileMarkdownFile", () => {
 });
 
 describe("checkDocument", () => {
-  it("reports an animation's syntax error by script line, a missing script, and a repeated id", async () => {
+  it("reports an animation's syntax error by script line, a wrong block, and a repeated id", async () => {
     write("docs/moving.mdx", [
-      '<Animation id="one">',
+      '<Diagram id="one">',
       "",
       "```js",
       "const ok = 1;",
       "step('x', () => {;",
       "```",
       "",
-      "</Animation>",
+      "</Diagram>",
       "",
-      '<Animation id="one">',
+      '<Diagram id="one">',
       "",
-      "</Animation>",
+      "```yaml",
+      "a: 1",
+      "```",
+      "",
+      "</Diagram>",
       "",
       "[jump](#one)",
     ]);
@@ -122,7 +126,7 @@ describe("checkDocument", () => {
       [
         [1, "ANIMATION_SCRIPT"],
         [10, "DUPLICATE_ID"],
-        [10, "NO_SCRIPT"],
+        [10, "BLOCK_LANGUAGE"],
       ],
     );
   });
@@ -178,10 +182,10 @@ describe("checkDocument", () => {
         "7 error LINK",
         "7 error IMAGE",
         "9 error NO_DIAGRAM",
-        "11 error NO_DIAGRAM",
+        "11 error NO_BLOCK",
       ],
     );
-    assert.match(diagnostics.at(-1)?.message ?? "", /```json fence/);
+    assert.match(diagnostics.at(-1)?.message ?? "", /```json block/);
   });
 
   it("reports each problem on its line", async () => {

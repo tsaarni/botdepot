@@ -2,7 +2,7 @@
 
 Every TCP segment carries the same header. Most connection problems can be read from four of its fields: the sequence number, the acknowledgment number, the flags, and the window. This follows them through a whole connection.
 
-<Animation id="life-of-a-connection" caption="The header shows the segment that was sent last. Colored fields are the ones to look at.">
+<Diagram id="life-of-a-connection" caption="The header shows the segment that was sent last. Colored fields are the ones to look at.">
 
 ```json
 {
@@ -105,7 +105,7 @@ step("The last ACK closes the server's side. The client waits in `TIME-WAIT` for
 });
 ```
 
-</Animation>
+</Diagram>
 
 ## Finding it in a real capture
 

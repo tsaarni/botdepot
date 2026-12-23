@@ -2,7 +2,7 @@
 
 The API of the fictional weather service **Nimbus** limits each customer to one request per second on average, yet lets short bursts through.
 
-<Animation id="token-bucket" caption="The bucket holds four tokens. A request takes one, and a new one drops in each second." height="340">
+<Diagram id="token-bucket" caption="The bucket holds four tokens. A request takes one, and a new one drops in each second." height="340">
 
 ```js
 const BUCKET = { x: 330, bottom: 262, size: 4 };
@@ -53,7 +53,7 @@ step("Now two more requests pass. The bucket's size sets the burst, and the refi
 });
 ```
 
-</Animation>
+</Diagram>
 
 ## The algorithm
 

@@ -6,7 +6,7 @@ import { createElement, type ReactNode } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { FileTreeEntry } from "../../../src/document/page-module.ts";
-import type { AnimationScene, CompiledBlock, MarkdownNode } from "../../../src/protocol/ws-ui.ts";
+import type { CompiledBlock, DrawnFigure, MarkdownNode } from "../../../src/protocol/ws-ui.ts";
 import { splitMarkdownBlocks } from "../../../src/server/blocks.ts";
 import {
   compileBlock,
@@ -290,9 +290,9 @@ test("An .mdx file reports a diagram that fails and names an untitled one", asyn
   assert.match(JSON.stringify(compiled.steps[0]?.tree), /"tagName":"code"/);
 });
 
-test("An animation's fences become its scene in an .mdx file only, never from an attribute", async () => {
+test("A js block makes a figure an animation in an .mdx file, with or without a diagram", async () => {
   const source = [
-    '<Animation id="a" scene="forged">',
+    '<Diagram id="a">',
     "",
     "```json",
     '{"nodes": {"x": "X"}}',
@@ -302,17 +302,24 @@ test("An animation's fences become its scene in an .mdx file only, never from an
     'step("Go", () => icon("lock"));',
     "```",
     "",
-    "</Animation>",
+    "</Diagram>",
   ].join("\n");
-  const propsOf = (tree: MarkdownNode) =>
-    tree.children?.find((c) => c.tagName === "Animation")?.properties;
-  const { blocks } = await compileMarkdownFile(source, "mdx");
-  const scene = propsOf(blocks[0].tree)?.scene as AnimationScene;
-  assert.match(scene.script, /^step\("Go"/);
-  assert.deepEqual(Object.keys(scene.icons), ["lock"]);
-  assert.match(scene.svg ?? "", /data-id="x"/);
-  assert.deepEqual(scene.diagnostics, []);
-  assert.equal(propsOf((await compileBlock(source, 0)).tree)?.scene, undefined);
+  const drawnIn = async (text: string) =>
+    diagramPropsOf((await compileMarkdownFile(text, "mdx")).blocks[0])?.drawn as DrawnFigure;
+  const { scene, compiled, diagnostics } = await drawnIn(source);
+  assert.match(scene?.script ?? "", /^step\("Go"/);
+  assert.deepEqual(Object.keys(scene?.icons ?? {}), ["lock"]);
+  assert.match((compiled as { svg: string }).svg, /data-id="x"/);
+  assert.deepEqual(diagnostics, []);
+
+  const alone = await drawnIn(source.replace(/```json[\s\S]*?```/, ""));
+  assert.equal(alone.compiled, null);
+  assert.equal(alone.scene?.height, 320);
+
+  const twice = await drawnIn(
+    source.replace('{"x": "X"}', '{"x": "X"}, "steps": [{"focus": "x", "text": "X"}]'),
+  );
+  assert.deepEqual([twice.scene, twice.diagnostics[0]?.code], [undefined, "ANIMATION_STEPS"]);
 });
 
 test("A message compiles whole, reusing unchanged blocks, and shrinks when blocks join", async () => {

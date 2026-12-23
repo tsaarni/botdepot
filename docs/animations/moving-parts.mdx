@@ -4,7 +4,7 @@ Two smaller checks: an animation that simply runs, and one that computes its ste
 
 ## A balancer that never stops
 
-<Animation id="round-robin" caption="Requests go to each server in turn.">
+<Diagram id="round-robin" caption="Requests go to each server in turn.">
 
 ```json
 {
@@ -30,11 +30,11 @@ Two smaller checks: an animation that simply runs, and one that computes its ste
 });
 ```
 
-</Animation>
+</Diagram>
 
 ## Binary search
 
-<Animation id="binary-search" caption="Each guess throws away half of what is left." height="200">
+<Diagram id="binary-search" caption="Each guess throws away half of what is left." height="200">
 
 ```js
 const numbers = [3, 8, 12, 17, 21, 29, 34, 40, 47, 55, 61, 78];
@@ -63,4 +63,4 @@ while (low <= high && !found) {
 if (!found) step(`Nothing is left, so \`${wanted}\` is not in the list.`, () => shake(cells));
 ```
 
-</Animation>
+</Diagram>

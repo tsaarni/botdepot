@@ -2,7 +2,7 @@
 
 The mobile app of the fictional shop **Pinecone** logs in through an identity provider. The provider returns a short-lived code through the phone's operating system, where another app can register for the same link and read it.
 
-<Animation id="code-theft" caption="Switch PKCE on and off to see what the stolen code is worth.">
+<Diagram id="code-theft" caption="Switch PKCE on and off to see what the stolen code is worth.">
 
 ```json
 {
@@ -57,4 +57,4 @@ step(pkce ? "The stolen code is worthless, and the orders stay private." : "With
 });
 ```
 
-</Animation>
+</Diagram>

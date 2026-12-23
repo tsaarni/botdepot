@@ -15,14 +15,13 @@ import remarkRehype from "remark-rehype";
 import temml from "temml";
 import { type Processor, unified } from "unified";
 import type { ReadData } from "../diagram-next/data.ts";
-import type { SvgDiagram } from "../diagram-next/svg-diagram.ts";
 import { alertKinds, type FileTreeEntry } from "../document/page-module.ts";
 import type { HighlightedLine } from "../protocol/rest-api.ts";
-import type { AnimationScene, CompiledBlock, MarkdownNode } from "../protocol/ws-ui.ts";
+import type { CompiledBlock, DrawnFigure, MarkdownNode } from "../protocol/ws-ui.ts";
 import { markdownComponentNames } from "../shared/markdown-components.ts";
-import { animationIcons, checkAnimationScript } from "./animation-script.ts";
-import { compileDiagram } from "./artifacts.ts";
+import { compileFigure } from "./artifacts.ts";
 import { type MarkdownBlock, markdownBlocks, splitMarkdownBlocks } from "./blocks.ts";
+import { readFigureContent } from "./figure-source.ts";
 import { highlightCodeLines, highlightPatch } from "./highlight.ts";
 import { markInlineChanges } from "./inline-diff.ts";
 import { lucideIcons } from "./lucide-icons.ts";
@@ -215,14 +214,7 @@ function remarkJsx(this: Processor) {
 }
 
 /** Components that stand as blocks; inline ones (`<Icon>`, `<SessionStatus>`) stay in their `<p>`. */
-const BLOCK_COMPONENTS = new Set([
-  "Diagram",
-  "Animation",
-  "Excerpt",
-  "FileTree",
-  "Columns",
-  "Panel",
-]);
+const BLOCK_COMPONENTS = new Set(["Diagram", "Excerpt", "FileTree", "Columns", "Panel"]);
 
 /**
  * Like MDX, lift block components out of a paragraph that holds only them and whitespace, so a
@@ -315,9 +307,9 @@ const ICON_ATTRIBUTES = new Set(["name", "tone", "spin"]);
 
 /**
  * Props the server computes. An author's attribute of the same name is ignored, so `body` (raw
- * SVG) and `drawn` (diagram data) only ever come from the server.
+ * SVG) and `drawn` (a figure's drawing and script) only ever come from the server.
  */
-const SERVER_PROPS = new Set(["body", "drawn", "entries", "labels", "scene"]);
+const SERVER_PROPS = new Set(["body", "drawn", "entries", "labels"]);
 
 /** A JSX node with the props the server computed for it, added to its literal attributes. */
 interface JsxNode extends HastNode {
@@ -381,87 +373,28 @@ function blockCacheKey(index: number, source: string): string {
 const MARKDOWN_COMPONENTS = new Set<string>(markdownComponentNames);
 
 /**
- * Takes the fenced code block out of a `<Diagram>` and returns its text, the diagram's JSON, or
- * undefined when the tag holds none.
+ * Remark plugin for `.mdx` files: compiles what each `<Diagram>` holds and gives the tag `drawn`,
+ * the result, and the `id` "diagram" when it has none. An empty tag gets no `drawn`. Charts read
+ * their data through the file's `data.readData`.
  */
-function takeDiagramSource(node: HastNode): string | undefined {
-  const children = node.children ?? [];
-  const fence = children.find((c) => c.type === "element" && c.tagName === "pre");
-  if (!fence) return undefined;
-  node.children = children.filter((c) => c !== fence);
-  return extractText(fence);
-}
-
-/**
- * Rehype plugin for `.mdx` files: compiles the fenced JSON in each `<Diagram>` and gives
- * the tag `drawn`, the result, and the `id` "diagram" when it has none. Charts read their data
- * through the file's `data.readData`. Runs before Shiki, so the fence is never highlighted as code.
- */
-function rehypeDrawDiagrams() {
+function remarkDrawFigures() {
   return async (tree: HastNode, file: { data: object }) => {
     const { readData } = file.data as { readData?: ReadData };
-    const diagrams: Array<{ node: JsxNode; source: string }> = [];
+    const figures: JsxNode[] = [];
     visit(tree, (node) => {
-      const source = isJsx(node) && node.name === "Diagram" ? takeDiagramSource(node) : undefined;
-      if (source !== undefined) diagrams.push({ node, source });
+      if (isJsx(node) && node.name === "Diagram" && node.children?.length) figures.push(node);
     });
-    for (const { node, source } of diagrams) {
-      const { compiled, diagnostics } = await compileDiagram(source, stepTextTree, readData);
-      if (!literalAttribute(node, "id")) compute(node, "id", "diagram");
-      compute(node, "drawn", { compiled: compiled ?? null, diagnostics });
-    }
-  };
-}
-
-/**
- * The stage, in units: its least width, its height without a diagram, the room it leaves above and
- * below one, and the bounds of its height.
- */
-const STAGE = { width: 640, height: 320, room: 36, minHeight: 80, maxHeight: 900 };
-
-/**
- * Rehype plugin for `.mdx` files: gives each `<Animation>` the prop `scene`, from the `js` fence
- * that moves it and the optional `json` fence of the diagram it starts from. The script is parsed
- * for errors here and runs only in the browser, in a sandboxed frame. Runs before Shiki.
- */
-function rehypeAnimations() {
-  return async (tree: HastNode) => {
-    const animations: JsxNode[] = [];
-    visit(tree, (node) => {
-      if (isJsx(node) && node.name === "Animation") animations.push(node);
-    });
-    for (const node of animations) {
-      const fences = (node.children ?? []).filter((c) => c.tagName === "pre");
-      const fence = (language: string) => {
-        const pre = fences.find((f) =>
-          f.children?.some((c) => languageFromCodeNode(c) === language),
-        );
-        return pre && extractText(pre);
-      };
+    for (const node of figures) {
+      const content = readFigureContent(node.children ?? []);
       node.children = [];
-      if (!literalAttribute(node, "id")) compute(node, "id", "animation");
-      const script = fence("js");
-      if (!script) continue;
-      const source = fence("json");
-      const drawn = source === undefined ? undefined : await compileDiagram(source, stepTextTree);
-      const drawing = drawn?.compiled as SvgDiagram | undefined;
-      const own = drawing ? drawing.height + 2 * STAGE.room : STAGE.height;
-      const asked = Number(literalAttribute(node, "height")) || own;
-      const height = Math.max(asked, drawing?.height ?? 0);
-      const { icons, diagnostics } = animationIcons(script);
-      const scene: AnimationScene = {
-        script,
-        icons,
-        ...(drawing ? { svg: drawing.svg } : {}),
-        width: Math.ceil(Math.max(STAGE.width, drawing?.width ?? 0)),
-        height: Math.ceil(Math.min(STAGE.maxHeight, Math.max(STAGE.minHeight, height))),
-        diagnostics: [
-          ...(drawn?.diagnostics ?? []),
-          ...checkAnimationScript(script),
-          ...diagnostics,
-        ],
+      const { compiled, scene, diagnostics } = await compileFigure(content, stepTextTree, readData);
+      if (!literalAttribute(node, "id")) compute(node, "id", "diagram");
+      const drawn: DrawnFigure = {
+        compiled: compiled ?? null,
+        ...(scene ? { scene } : {}),
+        diagnostics,
       };
-      compute(node, "scene", scene);
+      compute(node, "drawn", drawn);
     }
   };
 }
@@ -499,7 +432,7 @@ function safeProperties(properties: Record<string, unknown>): Record<string, unk
 
 /** Elements and components a reader can quote from a file, which carry their source lines. */
 const LINE_MARKED = new Set(
-  "h1 h2 h3 h4 h5 h6 p li pre blockquote table tr hr Diagram Animation Excerpt FileTree Columns Panel".split(
+  "h1 h2 h3 h4 h5 h6 p li pre blockquote table tr hr Diagram Excerpt FileTree Columns Panel".split(
     " ",
   ),
 );
@@ -553,9 +486,9 @@ function processor(jsx: boolean, fileMdx: boolean) {
     .use(remarkParse)
     .use(jsx ? [remarkJsx] : [])
     .use([remarkGfm, remarkMath, remarkDollarPrices])
+    .use(fileMdx ? [remarkDrawFigures] : [])
     .use(remarkRehype, { passThrough: ["mdxJsxFlowElement", "mdxJsxTextElement"] })
     .use(jsx ? [rehypeComponents] : [])
-    .use(fileMdx ? [rehypeDrawDiagrams, rehypeAnimations] : [])
     .use([rehypeAlerts, rehypeMath, rehypeShiki])
     .freeze();
 }

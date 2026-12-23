@@ -1,4 +1,4 @@
-/** The fixed page an `<Animation>` runs in: `animation-frame/` with its style, script, and fonts inlined. */
+/** The fixed page an animation runs in: `animation-frame/` with its style, script, and fonts inlined. */
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";

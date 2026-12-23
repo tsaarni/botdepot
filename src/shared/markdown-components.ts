@@ -3,7 +3,6 @@ export const markdownComponentNames = [
   "Icon",
   "SessionStatus",
   "Diagram",
-  "Animation",
   "Excerpt",
   "FileTree",
   "Columns",

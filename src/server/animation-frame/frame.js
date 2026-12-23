@@ -1,5 +1,5 @@
 /**
- * Runs one `<Animation>` script inside the sandboxed frame: the stage, the steps, and the helpers
+ * Runs one animation's script inside the sandboxed frame: the stage, the steps, and the helpers
  * of guide `animation`. The page around the frame draws the step buttons and texts; the two talk by
  * `postMessage` (`src/web/ui/diagram/animation-messages.ts`).
  */

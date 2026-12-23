@@ -350,18 +350,25 @@ export interface MarkdownNode {
   children?: MarkdownNode[];
 }
 
-/** What the frame of an `<Animation>` in a document runs. */
+/** What an animation's frame runs, besides the diagram it may start from. */
 export interface AnimationScene {
-  /** The JavaScript of its `js` fence. */
+  /** The JavaScript of its `js` block. */
   script: string;
   /** The SVG bodies of the Lucide icons the script names. */
   icons: Record<string, string>;
-  /** The diagram of its `json` fence, which the script moves. */
-  svg?: string;
-  /** The stage's size, in the script's units. */
+  /** The stage's size in the script's units, unless the tag sets a `height`. */
   width: number;
   height: number;
-  /** Errors here mean the animation cannot run. */
+  /** The least `height` a tag can set. */
+  minHeight: number;
+}
+
+/** A figure written in a document, as its `<Diagram>` tag gets it. */
+export interface DrawnFigure {
+  /** The drawing, or null when the figure failed or its script starts from an empty stage. */
+  compiled: unknown;
+  /** Makes the figure an animation. */
+  scene?: AnimationScene;
   diagnostics: ArtifactDiagnostic[];
 }
 

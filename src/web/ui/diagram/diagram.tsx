@@ -133,7 +133,7 @@ export function DiagramFigure({
           {...(steps.length ? { onKeyDown } : {})}
         />
       ) : (
-        <FailedFigure what="diagram" diagnostics={diagnostics ?? []} />
+        <FailedFigure diagnostics={diagnostics ?? []} />
       )}
       {drawing && steps.length > 0 && <StepControls steps={steps} active={active} go={go} />}
     </FigureFrame>

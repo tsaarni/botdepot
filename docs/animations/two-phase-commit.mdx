@@ -2,7 +2,7 @@
 
 A trip is booked only if both the flight and the hotel can be reserved. Two-phase commit guarantees that, but if the coordinator crashes after both have voted, neither may let go of its lock until it returns.
 
-<Animation id="two-phase-commit" caption="The coordinator crashes between the votes and the commit." height="320">
+<Diagram id="two-phase-commit" caption="The coordinator crashes between the votes and the commit." height="320">
 
 ```json
 {
@@ -64,4 +64,4 @@ step("Phase 2. It finally sends the commit. Both services book and release their
 });
 ```
 
-</Animation>
+</Diagram>
