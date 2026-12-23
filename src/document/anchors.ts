@@ -1,5 +1,7 @@
-/** Pure heading-slug and `#anchor` target parsers for in-session navigation. */
-import { elementSeparator } from "../document/address.ts";
+/** The `#anchor`s that lead to a heading or to a diagram element of a document or reply. */
+
+/** Separates a figure id from an element inside it: `system-map--api`. */
+const elementSeparator = "--";
 
 /** Convert heading text into a lowercase URL-friendly anchor slug. */
 export function headingSlug(text: string): string {
@@ -9,6 +11,11 @@ export function headingSlug(text: string): string {
     .replace(/[^\w\s-]/g, "")
     .replace(/\s+/g, "-")
     .replace(/^-+|-+$/g, "");
+}
+
+/** The anchor of `element` inside the diagram `figure`, or of the whole diagram without one. */
+export function elementAnchor(figure: string, element?: string): string {
+  return element ? `${figure}${elementSeparator}${element}` : figure;
 }
 
 /** Parse a `#hash` into a normalized anchor target and optional `figure--element` pair. */

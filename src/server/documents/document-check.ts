@@ -3,8 +3,8 @@
  * compile, unclosed tags, and links, images, and excerpts whose target is missing.
  */
 import path from "node:path";
+import { headingSlug, parseAnchorTarget } from "../../document/anchors.ts";
 import type { ArtifactDiagnostic, DrawnFigure, MarkdownNode } from "../../protocol/ws-ui.ts";
-import { headingSlug, parseAnchorTarget } from "../../shared/anchors.ts";
 import {
   type FileTarget,
   parseFileLinkHref,

@@ -3,7 +3,7 @@
  * composer or the card that takes its place. Keyed by session, so its state starts fresh for each.
  */
 import { type RefObject, useCallback, useMemo, useState } from "react";
-import { elementSeparator } from "../../document/address.ts";
+import { elementAnchor, headingSlug } from "../../document/anchors.ts";
 import type {
   EarlierConversation,
   PromptAttachment,
@@ -11,7 +11,6 @@ import type {
   SessionData,
   TimelineItem,
 } from "../../protocol/ws-ui.ts";
-import { headingSlug } from "../../shared/anchors.ts";
 import type { FileTarget } from "../../shared/file-links.ts";
 import { isStopped, waitsForUser } from "../../shared/session-status.ts";
 import { FileViewerContext, type OpenFileOptions } from "../data/files/file-viewer-context.tsx";
@@ -87,8 +86,8 @@ export function SessionWorkspace({
       const owner = ref.fromSessionId ? { sessionId: ref.fromSessionId } : {};
       if (ref.kind === "diagram" && ref.file) {
         const { path, rev } = ref.file;
-        const element = ref.elementId === undefined ? "" : `${elementSeparator}${ref.elementId}`;
-        openFile({ path, anchor: `${ref.diagramId}${element}`, ...(rev ? { rev } : {}), ...owner });
+        const anchor = elementAnchor(ref.diagramId, ref.elementId);
+        openFile({ path, anchor, ...(rev ? { rev } : {}), ...owner });
         return;
       }
       if (ref.kind !== "lines") {

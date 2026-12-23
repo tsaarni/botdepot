@@ -1,7 +1,7 @@
 /** Headings of Markdown text, each an anchor; in a document, a button quotes the section. */
 import * as stylex from "@stylexjs/stylex";
 import type { ComponentProps, ReactNode } from "react";
-import { headingSlug } from "../../../shared/anchors.ts";
+import { headingSlug } from "../../../document/anchors.ts";
 import { IconAction } from "../../base/controls/icon-action.tsx";
 import {
   fontSize,

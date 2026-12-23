@@ -14,10 +14,10 @@ import {
   useMemo,
 } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
+import type { MarkdownComponentName } from "../../../document/markdown-components.ts";
 import type { HighlightedDiffResponse, HighlightedLine } from "../../../protocol/rest-api.ts";
 import type { CompiledBlock, MarkdownNode } from "../../../protocol/ws-ui.ts";
 import { parseFileLinkHref, targetRange } from "../../../shared/file-links.ts";
-import type { MarkdownComponentName } from "../../../shared/markdown-components.ts";
 import { parseUiSpotHref } from "../../../shared/ui-spots.ts";
 import { AppIcon } from "../../base/controls/app-icon.tsx";
 import { IconAction } from "../../base/controls/icon-action.tsx";

@@ -1,6 +1,6 @@
 /** Jumps within the timeline or a rendered document: to `#anchor` targets, text, and quoted references. */
+import { parseAnchorTarget } from "../../../document/anchors.ts";
 import type { PromptReference } from "../../../protocol/ws-ui.ts";
-import { parseAnchorTarget } from "../../../shared/anchors.ts";
 import { flash } from "../../base/flash.ts";
 import { unclipQuote } from "../../data/prompt-references.ts";
 import { diagramElements } from "../diagram/svg-diagram-view.tsx";
