@@ -9,7 +9,7 @@ Replies and `.mdx` documents render as GitHub Flavored Markdown plus the compone
 
 ## Components
 
-- `<Diagram id="..." caption="..." />` — in a reply, shows the diagram submitted under that `id`; on its own line with blank lines around it; `caption` is optional and shows below the figure. Steps are in the diagram's JSON (guide `diagram`).
+- `<Diagram id="..." caption="..." />` — in a reply, shows the diagram, chart, or animation submitted under that `id`; on its own line with blank lines around it; `caption` is optional and shows below the figure. Guide `diagram` describes diagrams and charts, guide `animation` animations.
 - Artifacts, in a reply only — `![caption](artifact:<id>)` on its own line shows a submitted file (an image, a player for video or audio, a card for others); `[text](artifact:<id>)` links it in a sentence. Resubmitting the `id` updates every reply.
   - An HTML page opens sandboxed in its own tab: scripts and `https:` CDNs work; it must be one file, without `localStorage` or cookies.
   - An HTML file linked from the workspace previews in the file viewer with less access: inline scripts work, and scripts, styles, and fonts load only from `cdn.jsdelivr.net`, `unpkg.com`, and `cdnjs.cloudflare.com`; no `fetch` or remote images.
@@ -66,7 +66,7 @@ A report, review, or design the user will read and discuss is an `.mdx` file, an
 
   </Diagram>
   ~~~
-- An animation, for what moves or changes over time, is a `<Diagram>` that also holds a `js` block of steps; its `json` block, the diagram it moves, is then optional. Read guide `animation` first. It works only in a document.
+- An animation, for what moves or changes over time, is a `<Diagram>` that also holds a `js` block of steps; its `json` block, the diagram it moves, is then optional. Read guide `animation` first.
 - Nothing is submitted: show an image or link a file by its path, not `artifact:<id>`.
 - Every path in the file (links, images, `<Excerpt>`, chart data) is relative to the file's own directory, or absolute.
 - `[Findings](#findings)` links a heading or a diagram in the same file, `[the plan](plan.mdx#rollout)` one in another file. A reply links a section the same way: `[Findings](docs/review.mdx#findings)`.

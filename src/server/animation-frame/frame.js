@@ -818,7 +818,12 @@
           }
           send({ type: "at", step: now });
         },
-        (error) => own === run && error?.name !== "AbortError" && fail(error),
+        (error) => {
+          if (own !== run || error?.name === "AbortError") return;
+          // Takes away the last run's steps, but keeps the options, which may lead out of the error.
+          send({ type: "ready", steps: [], options });
+          fail(error);
+        },
       );
     };
     const names =

@@ -1,8 +1,9 @@
 /** The figure that runs an animation in a sandboxed frame, with its steps and options. */
 import * as stylex from "@stylexjs/stylex";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { SvgDiagram } from "../../../diagram-next/svg-diagram.ts";
 import { ANIMATION_FRAME_URL } from "../../../protocol/rest-api.ts";
-import type { AnimationScene } from "../../../protocol/ws-ui.ts";
+import type { FigureAnimation } from "../../../protocol/ws-ui.ts";
 import { ErrorBox } from "../../base/controls/error-box.tsx";
 import { Segmented } from "../../base/controls/segmented.tsx";
 import { fontSize, space, theme } from "../../base/style/theme.stylex.ts";
@@ -20,8 +21,13 @@ import { StepControls } from "./step-controls.tsx";
  * sight is worse than small text.
  */
 const minScale = 0.6;
-/** The most units a tag's `height` can give the stage. */
-const maxHeight = 900;
+/** How far outside the view an animation starts, so that its steps are there when it scrolls in. */
+const startMargin = "300px";
+/**
+ * The stage, in units: its least width, its height without a diagram, the room it leaves above and
+ * below one, and the bounds of its height.
+ */
+const stage = { width: 640, height: 320, room: 36, minHeight: 80, maxHeight: 900 };
 /** The widest a small stage is drawn, in pixels: a diagram's full width. */
 const fullWidth = 860;
 
@@ -68,6 +74,16 @@ function themeValues(): Record<string, string> {
   );
 }
 
+/** The stage's size around `drawing`, with the height the tag asks for unless it would cut the drawing. */
+function stageSize(drawing: SvgDiagram | undefined, asked: number) {
+  const own = drawing ? drawing.height + 2 * stage.room : stage.height;
+  const height = Math.max(asked > 0 ? asked : own, drawing?.height ?? 0, stage.minHeight);
+  return {
+    width: Math.ceil(Math.max(stage.width, drawing?.width ?? 0)),
+    height: Math.ceil(Math.min(stage.maxHeight, height)),
+  };
+}
+
 /** A step's text, which comes from the frame: plain text with `code`. */
 function StepText({ text }: { text: string }) {
   return text.split(/`([^`]+)`/).map((part, i) =>
@@ -77,33 +93,42 @@ function StepText({ text }: { text: string }) {
 }
 
 export interface AnimationFigureProps {
-  scene: AnimationScene;
+  animation: FigureAnimation;
   /** The diagram the script starts from. */
-  svg?: string;
-  /** The stage's height as the tag sets it, in units; by default the scene's. */
+  drawing?: SvgDiagram;
+  /** The stage's height as the tag sets it, in units; by default it fits the diagram. */
   height?: string;
   id?: string;
   caption?: string;
   /** Its source lines in the document, such as `12-30`. */
   sourceLines?: string;
+  /** The revision shown, and a later one that failed, as for a diagram. */
+  revision?: number;
+  failedRevision?: number;
 }
 
 export function AnimationFigure({
-  scene,
-  svg,
+  animation,
+  drawing,
   height,
   id,
   caption,
   sourceLines,
+  revision,
+  failedRevision,
 }: AnimationFigureProps) {
-  const asked = Number(height);
-  const tall = asked > 0 ? Math.max(asked, scene.minHeight) : scene.height;
   return (
-    <FigureFrame id={id} caption={caption} sourceLines={sourceLines}>
+    <FigureFrame
+      id={id}
+      caption={caption}
+      sourceLines={sourceLines}
+      revision={revision}
+      failedRevision={failedRevision}
+    >
       <AnimationStage
-        scene={scene}
-        svg={svg}
-        height={Math.ceil(Math.min(maxHeight, tall))}
+        animation={animation}
+        svg={drawing?.svg}
+        size={stageSize(drawing, Number(height))}
         title={caption ?? id ?? "Animation"}
       />
     </FigureFrame>
@@ -111,30 +136,51 @@ export function AnimationFigure({
 }
 
 function AnimationStage({
-  scene,
+  animation,
   svg,
-  height,
+  size,
   title,
 }: {
-  scene: AnimationScene;
+  animation: FigureAnimation;
   svg?: string;
-  height: number;
+  size: { width: number; height: number };
   title: string;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const appearance = useAppearance();
+  const [near, setNear] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [steps, setSteps] = useState<string[]>([]);
   const [options, setOptions] = useState<AnimationOption[]>([]);
   const [at, setAt] = useState(0);
   const [error, setError] = useState<{ message: string; line?: number }>();
-  const { script, icons, width } = scene;
+  const { script, icons } = animation;
+  const { width, height } = size;
+  // As text, so that equal icons from a reconnect or a failed revision do not start it again.
+  const iconsText = JSON.stringify(icons);
 
   // The frame's origin is opaque, so there is no origin to name as the target.
   const post = useCallback(
     (message: object) => frame.current?.contentWindow?.postMessage(message, "*"),
     [],
   );
+
+  // A long chat can hold many animations, and each loads GSAP. `loading="lazy"` starts them
+  // thousands of pixels away.
+  useEffect(() => {
+    if (!frame.current) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        setNear(true);
+        observer.disconnect();
+      },
+      // Newer than the DOM types; a browser without it starts the animation once it is in view.
+      { scrollMargin: startMargin } as IntersectionObserverInit,
+    );
+    observer.observe(frame.current);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     const receive = (message: FrameMessage) => {
@@ -156,11 +202,11 @@ function AnimationStage({
     return () => window.removeEventListener("message", onMessage);
   }, []);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: The theme's values change with the appearance.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: The theme's values change with the appearance, and `iconsText` stands for `icons`.
   useEffect(() => {
     if (!loaded) return;
     post({ type: "scene", script, icons, svg, size: { width, height }, theme: themeValues() });
-  }, [loaded, script, icons, svg, width, height, appearance, post]);
+  }, [loaded, script, iconsText, svg, width, height, appearance, post]);
 
   const items = useMemo(
     () => steps.map((text) => ({ focus: [], content: <StepText text={text} /> })),
@@ -187,10 +233,9 @@ function AnimationStage({
       <iframe
         ref={frame}
         title={title}
-        src={ANIMATION_FRAME_URL}
+        src={near ? ANIMATION_FRAME_URL : undefined}
         // Never add `allow-same-origin`: with `allow-scripts` the script could act as the user.
         sandbox="allow-scripts"
-        loading="lazy"
         {...stylex.props(
           styles.stage,
           styles.size(

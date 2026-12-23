@@ -38,7 +38,7 @@ Ids are the keys you write: lowercase letters, digits, `_`, `-`. Steps focus the
 
 ## Workflow
 
-The figure is written the same way in a reply and in a document (an `.mdx` file): its JSON in a `json` code block. How it gets there differs.
+The figure is written the same way in a reply and in a document (an `.mdx` file): its JSON in a `json` code block. A `js` block beside it animates the diagram (guide `animation`). How it gets there differs.
 
 ### In a document
 
@@ -304,7 +304,7 @@ Start with the whole cast, revisit an element when the story returns to it, and 
 
 ## Pictures
 
-A submitted diagram saves as an SVG or PNG file, such as for a README, without steps. For GitHub, save the light and dark themes and let the reader's color scheme pick:
+A submitted diagram saves as an SVG or PNG file, such as for a README, without steps; an animation saves as the diagram in its `json` block. For GitHub, save the light and dark themes and let the reader's color scheme pick:
 
 ```html
 <picture>

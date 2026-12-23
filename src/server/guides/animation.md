@@ -1,13 +1,13 @@
 ---
 title: Animations
-summary: Write an animation in an `.mdx` document as a diagram and a few lines of JavaScript steps inside a `<Diagram>`; BotDepot supplies the stage, theme, icons, step buttons, and GSAP.
+summary: Write an animation, for a reply or a document, as a diagram and a few lines of JavaScript steps; BotDepot supplies the stage, theme, icons, step buttons, and GSAP.
 ---
 
 # Animations
 
 An animation explains something that moves or changes: messages between parties, a value that goes stale, an attack, an algorithm at work. Write only what happens. BotDepot supplies the page, colors for light and dark, fonts, step buttons, captions, and sizing.
 
-An animation is a `<Diagram>` with a `js` block. Leave the script out when a still figure or its `steps` are enough: the parts of a still figure can be quoted. Animations work only in `.mdx` documents.
+An animation is a `<Diagram>` with a `js` block. Leave the script out when a still figure or its `steps` are enough: the parts of a still figure can be quoted. In a document (an `.mdx` file) it is written in the tag:
 
 ~~~mdx
 <Diagram id="lost-update" caption="Two workers overwrite each other.">
@@ -40,9 +40,11 @@ step("B does the same with its old value, so one update is lost.", () => {
 </Diagram>
 ~~~
 
+In a reply, submit the two code blocks, with their fences, under the `id`, as guide `diagram` describes, and write the tag without content: `<Diagram id="lost-update" caption="Two workers overwrite each other." />`.
+
 - `json` (optional): the figure it starts from, written as guide `diagram` describes, without `steps`, which the script has. Leave room for what travels: a `"gap"` of about 160 between parties, and at most three in a row.
 - `js`: what happens. It is the body of an async function, so there is nothing to import, export, or start.
-- `id` is unique in the document; `caption` is optional. `height` on the tag sets the stage's height. Without it, a diagram gets 36 units of room above and below, and a stage without one is 320 high. The diagram is centered; what lies outside the stage is cut off.
+- `id` is unique in the document or session; `caption` is optional. `height` on the tag sets the stage's height. Without it, a diagram gets 36 units of room above and below, and a stage without one is 320 high. The diagram is centered; what lies outside the stage is cut off.
 
 ## Steps
 
@@ -128,4 +130,4 @@ The script runs in a sandbox: no `fetch`, no remote images, no storage, and libr
 
 - One idea per animation, three to eight steps. Each step's text says why, not only what moves.
 - Go through the steps as still pictures: does each show what its text says, with nothing on top of anything else and nothing left from a finished exchange?
-- Checking the document reports diagram and syntax errors. It does not run the script: a wrong id shows only in the figure, with its line. Compare each id with the diagram before you reply.
+- Submitting it, or checking the document, reports diagram and syntax errors. That does not run the script: a wrong id shows only in the figure, with its line. Compare each id with the diagram before you reply.

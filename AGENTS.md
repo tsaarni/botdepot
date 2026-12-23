@@ -5,6 +5,7 @@
 - `src/server/guides/<topic>.md`: guides for connected agents. `src/server/prompts/<name>.md`: prompts for `src/server/prompts.ts`.
 - `docs/acp-capabilities-<agent>.md` and `docs/acp-methods.md`: ACP support by agent, verified per `docs/acp-probing.md` (`pnpm acp-probe`).
 - `docs/interface-<name>.md`: each network interface; update it with the protocol file or route it names.
+- `docs/timeline-jsonl.md` and `docs/artifact-json.md`: what a session stores; update them with the stored types.
 - When a change alters what agents write or submit, update its guide and `src/server/prompts/instructions.md`.
 - When a change alters user-visible behavior (UI, completion, shortcuts, settings, slash commands, CLI, export), update the matching `manual*.md` and link each spot in `src/shared/ui-spots.ts` from `manual.md`. Skip minor visual or internal tweaks.
 - Manual pages describe generic behavior and never name agents; what differs by agent goes in `manual-agents.md`.

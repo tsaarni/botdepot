@@ -120,11 +120,15 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
     name: "submit_diagram",
     title: "Submit Diagram",
     description:
-      "Submit or update a diagram or chart that BotDepot compiles and shows in the chat. Read guide 'diagram' first. On success, put the returned Reference on its own line in your reply, adding a `caption` attribute if the figure needs one. On error or warnings, fix the diagnostics and resubmit with the same id.",
+      "Submit or update a diagram, chart, or animation that BotDepot compiles and shows in the chat. Read guide 'diagram' first, and 'animation' before animating. On success, put the returned Reference on its own line in your reply, adding a `caption` attribute if the figure needs one. On error or warnings, fix the diagnostics and resubmit with the same id.",
     autoApprove: true,
     inputSchema: {
       id: idSchema,
-      source: z.string().describe("Markdown with the diagram's JSON in a ```json code block."),
+      source: z
+        .string()
+        .describe(
+          "Markdown code blocks: the diagram's JSON in a ```json block, and for an animation its steps in a ```js block.",
+        ),
     },
     async execute(ctx, { id, source }) {
       if (!ctx.session) return NO_SESSION_RESULT;
@@ -186,7 +190,7 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
     name: "export_diagram",
     title: "Export Diagram",
     description:
-      "Write a submitted diagram as an SVG or PNG file, such as for a repository README. The path's extension picks the format: SVG is sharp and small, PNG suits tools that need a bitmap. Asks the user before writing.",
+      "Write a submitted diagram as an SVG or PNG file, such as for a repository README; an animation is saved as the diagram it starts from. The path's extension picks the format: SVG is sharp and small, PNG suits tools that need a bitmap. Asks the user before writing.",
     autoApprove: false,
     inputSchema: {
       id: z.string().min(1).describe("Id of a diagram submitted in this session."),

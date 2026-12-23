@@ -165,6 +165,24 @@ describe("file artifacts", () => {
     }
   });
 
+  it("stores an animation's script beside its diagram, which gives its picture", async () => {
+    const session = makeSession("files-animation");
+    const js = '```js\nstep("Go", () => pulse("a"));\n```';
+    const result = await session.artifacts.submitDiagram("move", `${DRAW}\n\n${js}`);
+    assert.equal(result.reference, '<Diagram id="move" />');
+    const [stored] = loadSessionArtifacts("files-animation");
+    assert.match(stored?.animation?.script ?? "", /^step/);
+    assert.equal(stored?.source, '{"nodes": {"a": "A"}}');
+    assert.equal((await session.artifacts.exportDiagram("move", "move.svg", "light")).ok, true);
+
+    await session.artifacts.submitDiagram("move", js);
+    const bare = await session.artifacts.exportDiagram("move", "move.svg", "light");
+    assert.match(bare.text, /has no diagram to save/);
+
+    await session.artifacts.submitDiagram("move", DRAW);
+    assert.equal(session.artifacts.get("move")?.animation, undefined);
+  });
+
   it("saves a diagram as an SVG or PNG picture and refuses what has no picture", async () => {
     const session = makeSession("files-pictures");
     await session.artifacts.submitDiagram("flow", DRAW);

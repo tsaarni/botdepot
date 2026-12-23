@@ -36,7 +36,7 @@ export function readFigureContent(nodes: readonly ContentNode[]): FigureContent 
   if (!blocks.some((b) => b.lang)) {
     error(
       "NO_BLOCK",
-      "The figure has no code block with a language. Put the diagram's JSON in a ```json block.",
+      "The figure has no code block with a language. Put a diagram's JSON in a ```json block and an animation's steps in a ```js block.",
     );
     return { source, diagnostics };
   }

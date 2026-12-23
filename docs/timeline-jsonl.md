@@ -20,7 +20,7 @@ Each session has its own directory:
   conversations/<id>.jsonl  An earlier conversation's log, moved here by /clear
   conversations/<id>.json   Its summary
   attachments/<id>       Raw bytes for prompt attachments (<uuid>.<ext>)
-  artifacts/<id>.json    Artifact metadata (diagrams and submitted files)
+  artifacts/<id>.json    A submitted figure or file; see artifact-json.md
   artifacts/<id>.data    Raw bytes for file artifacts
 ```
 

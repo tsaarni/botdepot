@@ -1,7 +1,7 @@
 /** A session's artifacts: agent-submitted diagrams, documents, and files, and pictures saved from diagrams. */
 import path from "node:path";
 import type { ArtifactDiagnostic, ArtifactEntry, ServerToUiMessage } from "../protocol/ws-ui.ts";
-import { artifactReference, compileDiagram, type SubmitArtifactResult } from "./artifacts.ts";
+import { artifactReference, compileFigure, type SubmitArtifactResult } from "./artifacts.ts";
 import { dataReader } from "./chart-data.ts";
 import { parseFigureContent } from "./figure-source.ts";
 import { detectFile } from "./file-kind.ts";
@@ -112,18 +112,8 @@ export class SessionArtifacts {
     const invalid = invalidArtifactId(id) ?? takenArtifactId(this.byId.get(id), false);
     if (invalid) return invalid;
     const readData = dataReader({ sessionId: this.hooks.sessionId });
-    const { source, diagnostics } = parseFigureContent(content);
-    if (source.js !== undefined) {
-      diagnostics.push({
-        severity: "error",
-        code: "ANIMATION",
-        message:
-          "A ```js block works only in an `.mdx` document. Write the animation there and link it.",
-      });
-    }
-    const compiled = diagnostics.length
-      ? { ok: false, diagnostics }
-      : await compileDiagram(source.json ?? "", stepTextTree, readData);
+    const figure = parseFigureContent(content);
+    const compiled = await compileFigure(figure, stepTextTree, readData);
     // Read the revision after compiling, since another submit of `id` may have finished meanwhile.
     const prev = this.byId.get(id);
     const taken = takenArtifactId(prev, false);
@@ -134,8 +124,9 @@ export class SessionArtifacts {
       kind: "diagram",
       id,
       rev,
-      source: source.json,
+      source: figure.source.json,
       compiled: compiled.compiled,
+      animation: compiled.animation,
       diagnostics: compiled.diagnostics,
       updatedAt: Date.now(),
     });
@@ -188,8 +179,9 @@ export class SessionArtifacts {
 
   /**
    * Save diagram artifact `id` as an SVG or PNG file at `filePath` on the session's host, by its
-   * extension, in `theme`, `width` pixels wide when given. Fails on an unknown id, a file artifact,
-   * or an unsupported extension.
+   * extension, in `theme`, `width` pixels wide when given; an animation as the diagram it starts
+   * from. Fails on an unknown id, a file artifact, an animation without a diagram, or an
+   * unsupported extension.
    */
   async exportDiagram(
     id: string,
@@ -212,6 +204,11 @@ export class SessionArtifacts {
     if (entry.kind !== "diagram") {
       return fail(
         `"${id}" is a ${entry.kind} artifact, which is already a file. Only diagrams have pictures.`,
+      );
+    }
+    if (entry.animation && !entry.compiled) {
+      return fail(
+        `"${id}" is an animation without a \`\`\`json block, so it has no diagram to save as a picture.`,
       );
     }
     if (!entry.compiled) {

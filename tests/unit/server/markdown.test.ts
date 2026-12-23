@@ -306,20 +306,20 @@ test("A js block makes a figure an animation in an .mdx file, with or without a 
   ].join("\n");
   const drawnIn = async (text: string) =>
     diagramPropsOf((await compileMarkdownFile(text, "mdx")).blocks[0])?.drawn as DrawnFigure;
-  const { scene, compiled, diagnostics } = await drawnIn(source);
-  assert.match(scene?.script ?? "", /^step\("Go"/);
-  assert.deepEqual(Object.keys(scene?.icons ?? {}), ["lock"]);
+  const { animation, compiled, diagnostics } = await drawnIn(source);
+  assert.match(animation?.script ?? "", /^step\("Go"/);
+  assert.deepEqual(Object.keys(animation?.icons ?? {}), ["lock"]);
   assert.match((compiled as { svg: string }).svg, /data-id="x"/);
   assert.deepEqual(diagnostics, []);
 
   const alone = await drawnIn(source.replace(/```json[\s\S]*?```/, ""));
   assert.equal(alone.compiled, null);
-  assert.equal(alone.scene?.height, 320);
+  assert.ok(alone.animation);
 
   const twice = await drawnIn(
     source.replace('{"x": "X"}', '{"x": "X"}, "steps": [{"focus": "x", "text": "X"}]'),
   );
-  assert.deepEqual([twice.scene, twice.diagnostics[0]?.code], [undefined, "ANIMATION_STEPS"]);
+  assert.deepEqual([twice.animation, twice.diagnostics[0]?.code], [undefined, "ANIMATION_STEPS"]);
 });
 
 test("A message compiles whole, reusing unchanged blocks, and shrinks when blocks join", async () => {

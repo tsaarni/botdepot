@@ -311,7 +311,7 @@ export interface ArtifactDiagnostic {
 /** Artifact kinds the server detects from a submitted file's content. */
 export type FileArtifactKind = "image" | "video" | "audio" | "pdf" | "html" | "file";
 
-/** `diagram` is compiled from the JSON an agent submits. */
+/** `diagram` is a figure compiled from the code blocks an agent submits. */
 export type ArtifactKind = "diagram" | FileArtifactKind;
 
 /** A submitted file's stored copy; its bytes are served at `/api/sessions/<sessionId>/artifacts/<id>/data`. */
@@ -328,9 +328,12 @@ export interface ArtifactEntry {
   kind: ArtifactKind;
   id: string;
   rev: number;
-  /** JSON source of a diagram. */
+  /** JSON source of a diagram; unset for an animation that starts from an empty stage. */
   source?: string;
+  /** The drawing compiled from `source`. */
   compiled?: unknown;
+  /** Makes the diagram an animation. */
+  animation?: FigureAnimation;
   /** Stored copy of a file kind. */
   file?: ArtifactFile;
   diagnostics: ArtifactDiagnostic[];
@@ -350,17 +353,12 @@ export interface MarkdownNode {
   children?: MarkdownNode[];
 }
 
-/** What an animation's frame runs, besides the diagram it may start from. */
-export interface AnimationScene {
+/** What makes a figure an animation, besides the diagram it may start from. */
+export interface FigureAnimation {
   /** The JavaScript of its `js` block. */
   script: string;
   /** The SVG bodies of the Lucide icons the script names. */
   icons: Record<string, string>;
-  /** The stage's size in the script's units, unless the tag sets a `height`. */
-  width: number;
-  height: number;
-  /** The least `height` a tag can set. */
-  minHeight: number;
 }
 
 /** A figure written in a document, as its `<Diagram>` tag gets it. */
@@ -368,7 +366,7 @@ export interface DrawnFigure {
   /** The drawing, or null when the figure failed or its script starts from an empty stage. */
   compiled: unknown;
   /** Makes the figure an animation. */
-  scene?: AnimationScene;
+  animation?: FigureAnimation;
   diagnostics: ArtifactDiagnostic[];
 }
 

@@ -33,9 +33,6 @@ interface DiagramSlotProps {
   "data-lines"?: string;
 }
 
-/** The drawing of a compiled diagram, or undefined when there is none to show. */
-const drawingOf = (compiled: unknown) => (isSvgDiagram(compiled) ? compiled : undefined);
-
 /** The drawing's steps, each with its text rendered by the Markdown around the diagram. */
 function useSteps(drawing: SvgDiagram | undefined): StepItem[] {
   const render = useContext(StepTextContext);
@@ -48,7 +45,10 @@ function useSteps(drawing: SvgDiagram | undefined): StepItem[] {
 /** A document draws only the diagrams its file holds; a message draws the session's. */
 export function DiagramSlot(props: DiagramSlotProps) {
   const inDocument = useDocument() !== null;
-  if (props.drawn) return <InlineDiagram {...props} drawn={props.drawn} />;
+  if (props.drawn) {
+    const { drawn, "data-lines": sourceLines, ...tag } = props;
+    return <Figure {...tag} figure={drawn} sourceLines={sourceLines} />;
+  }
   if (!inDocument) return <ArtifactDiagram {...props} />;
   return (
     <div {...stylex.props(styles.placeholder)}>
@@ -57,49 +57,45 @@ export function DiagramSlot(props: DiagramSlotProps) {
   );
 }
 
-/** A figure the file holds itself; it has no revisions. */
-function InlineDiagram({
+/** A compiled figure: an animation when it has a script, else a diagram. */
+function Figure({
+  figure,
   id,
   caption,
   height,
-  drawn,
-  "data-lines": sourceLines,
-}: DiagramSlotProps & { drawn: DrawnFigure }) {
-  const drawing = drawingOf(drawn.compiled);
+  ...source
+}: {
+  figure: DrawnFigure;
+  id: string;
+  caption?: string;
+  height?: string;
+  sourceLines?: string;
+  /** Of an artifact: the revision shown, and a later one that failed. */
+  revision?: number;
+  failedRevision?: number;
+}) {
+  const drawing = isSvgDiagram(figure.compiled) ? figure.compiled : undefined;
   const steps = useSteps(drawing);
-  if (drawn.scene) {
-    return (
-      <WideBlock>
-        <AnimationFigure
-          scene={drawn.scene}
-          svg={drawing?.svg}
-          height={height}
-          id={id}
-          caption={caption}
-          sourceLines={sourceLines}
-        />
-      </WideBlock>
-    );
-  }
+  const shared = { ...source, id, caption, drawing };
   return (
     <WideBlock>
-      <DiagramFigure
-        drawing={drawing}
-        id={id}
-        caption={caption}
-        steps={steps}
-        sourceLines={sourceLines}
-        diagnostics={drawn.diagnostics}
-      />
+      {figure.animation ? (
+        <AnimationFigure {...shared} animation={figure.animation} height={height} />
+      ) : (
+        <DiagramFigure
+          {...shared}
+          steps={steps}
+          stale={source.failedRevision !== undefined}
+          diagnostics={figure.diagnostics}
+        />
+      )}
     </WideBlock>
   );
 }
 
-function ArtifactDiagram({ id, caption }: DiagramSlotProps) {
+function ArtifactDiagram({ id, caption, height }: DiagramSlotProps) {
   const isStreaming = useContext(StreamingContext);
   const entry = useArtifact(id);
-  const drawing = entry?.kind === "diagram" ? drawingOf(entry.compiled) : undefined;
-  const steps = useSteps(drawing);
 
   if (!entry) {
     return (
@@ -111,20 +107,16 @@ function ArtifactDiagram({ id, caption }: DiagramSlotProps) {
     );
   }
   if (entry.kind !== "diagram") return <FileArtifact entry={entry} caption={caption} />;
-
+  const { compiled, animation, error } = entry;
   return (
-    <WideBlock>
-      <DiagramFigure
-        drawing={drawing}
-        id={entry.id}
-        caption={caption}
-        revision={entry.rev}
-        failedRevision={entry.error?.rev}
-        steps={steps}
-        stale={Boolean(entry.error)}
-        diagnostics={entry.error ? entry.error.diagnostics : entry.diagnostics}
-      />
-    </WideBlock>
+    <Figure
+      figure={{ compiled, animation, diagnostics: (error ?? entry).diagnostics }}
+      id={entry.id}
+      caption={caption}
+      height={height}
+      revision={entry.rev}
+      failedRevision={error?.rev}
+    />
   );
 }
 

@@ -387,11 +387,15 @@ function remarkDrawFigures() {
     for (const node of figures) {
       const content = readFigureContent(node.children ?? []);
       node.children = [];
-      const { compiled, scene, diagnostics } = await compileFigure(content, stepTextTree, readData);
+      const { compiled, animation, diagnostics } = await compileFigure(
+        content,
+        stepTextTree,
+        readData,
+      );
       if (!literalAttribute(node, "id")) compute(node, "id", "diagram");
       const drawn: DrawnFigure = {
         compiled: compiled ?? null,
-        ...(scene ? { scene } : {}),
+        ...(animation ? { animation } : {}),
         diagnostics,
       };
       compute(node, "drawn", drawn);

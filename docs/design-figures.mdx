@@ -1,6 +1,6 @@
 # One way to write a figure
 
-**Status:** in review. No code has changed.
+**Status:** implemented.
 
 Animations work in documents and fail in replies, which confuses users and agents. This makes every figure work in both, written the same way.
 
@@ -50,6 +50,7 @@ and writes the tag without content:
 - **A `js` block makes the figure an animation.** `<Animation>` goes away, in documents too.
 - **One reader** finds the blocks for documents and for `submit_diagram`.
 - **Diagrams in existing chats** keep working.
+- **`height` stays on the tag**, in replies too. The browser applies it; the server stores only the script and its icons, beside the diagram.
 
 ## Order of work
 
@@ -59,5 +60,4 @@ and writes the tag without content:
 
 ## Open
 
-- **`height`.** An animation can set it on the tag, but the server needs it with the content. First see whether it can go away.
 - **Chart data from a file.** A document names a path, and a reply needs the file submitted first. This is a separate change.
