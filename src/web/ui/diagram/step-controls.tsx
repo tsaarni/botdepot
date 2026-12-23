@@ -12,7 +12,10 @@ export interface StepItem {
   content: ReactNode;
 }
 
-/** Previous and next buttons, and the text of every step; print shows all of them. */
+/**
+ * The text of the shown step, and below it the previous and next buttons, which stay in place while
+ * stepping. Print shows every text and no buttons.
+ */
 export function StepControls({
   steps,
   active,
@@ -34,6 +37,18 @@ export function StepControls({
             "data-step": `Step ${active + 1} of ${steps.length}`,
           })}
     >
+      <ol aria-live="polite" {...stylex.props(styles.stepList)}>
+        {steps.map((step, i) => (
+          <li
+            // biome-ignore lint/suspicious/noArrayIndexKey: Steps are positional.
+            key={i}
+            {...(active === i ? { "data-active": "" } : {})}
+            {...stylex.props(styles.stepText, active === i && styles.stepActive)}
+          >
+            {step.content}
+          </li>
+        ))}
+      </ol>
       <div {...stylex.props(styles.stepBar)}>
         <Button
           variant="icon"
@@ -60,18 +75,6 @@ export function StepControls({
           </Button>
         )}
       </div>
-      <ol aria-live="polite" {...stylex.props(styles.stepList)}>
-        {steps.map((step, i) => (
-          <li
-            // biome-ignore lint/suspicious/noArrayIndexKey: Steps are positional.
-            key={i}
-            {...(active === i ? { "data-active": "" } : {})}
-            {...stylex.props(styles.stepText, active === i && styles.stepActive)}
-          >
-            {step.content}
-          </li>
-        ))}
-      </ol>
     </div>
   );
 }
@@ -88,6 +91,7 @@ const styles = stylex.create({
     display: { default: "flex", [when.print]: "none" },
     alignItems: "center",
     gap: space.xs,
+    marginTop: space.sm,
     marginInlineStart: `calc(-1 * ${space.sm})`,
   },
   stepCount: {
@@ -110,7 +114,7 @@ const styles = stylex.create({
     gridRowStart: 1,
     gridColumnStart: 1,
     visibility: { default: "hidden", [when.print]: "visible" },
-    marginTop: space.xs,
+    marginTop: { default: 0, [when.print]: space.xs },
   },
   stepActive: { visibility: "visible" },
 });
