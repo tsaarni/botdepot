@@ -3,7 +3,7 @@
  * steering, and agy's own tool input names.
  */
 
-import type { AgentPermissionPrompt } from "./agent-adapter.ts";
+import type { AgentPermissionPrompt } from "./agent.ts";
 import { type AgentExtension, commandField, nonEmpty, record } from "./agent-extension.ts";
 
 export const antigravityExtension: AgentExtension = {

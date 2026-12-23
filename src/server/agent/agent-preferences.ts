@@ -1,7 +1,7 @@
 /** Explicit per-agent default config option values (`<stateDir>/agent-preferences.json`), applied to new sessions. */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { stateDir } from "../shared/paths.ts";
+import { stateDir } from "../../shared/paths.ts";
 
 /** Config option values by agent id (ACP `agentInfo.name`), then by config option id. */
 type PreferenceFile = Record<string, Record<string, string>>;

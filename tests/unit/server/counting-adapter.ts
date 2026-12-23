@@ -1,6 +1,6 @@
 /** A mock agent adapter for `Session` tests that records the calls it gets. */
 import type { AvailableCommand } from "../../../src/protocol/ws-ui.ts";
-import type { AgentAdapter, RewindPoint, SteerOutcome } from "../../../src/server/agent-adapter.ts";
+import type { AgentAdapter, RewindPoint, SteerOutcome } from "../../../src/server/agent/agent.ts";
 
 /**
  * A mock adapter that records prompts, steers, `newSession()`, `reopen()`, and extension command

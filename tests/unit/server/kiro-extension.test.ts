@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type * as acp from "@agentclientprotocol/sdk/unstable";
-import type { ExtensionConnection } from "../../../src/server/agent-extension.ts";
+import type { ExtensionConnection } from "../../../src/server/agent/agent-extension.ts";
 import {
   KiroNotices,
   kiroContextOutput,
@@ -14,7 +14,7 @@ import {
   kiroQuotaPools,
   SteerNoteFilter,
   type SteerNoteOutput,
-} from "../../../src/server/kiro-extension.ts";
+} from "../../../src/server/agent/kiro-extension.ts";
 
 const initResponse = {
   protocolVersion: 1,

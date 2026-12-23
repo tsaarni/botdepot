@@ -15,8 +15,8 @@ import {
   verifyCertFingerprint,
 } from "../../../src/cli/tls-client.ts";
 import { generateToken } from "../../../src/protocol/connect.ts";
+import { ResumableAgentTransport } from "../../../src/server/agent/resumable-ws.ts";
 import { loadConfig } from "../../../src/server/config.ts";
-import { ResumableAgentTransport } from "../../../src/server/resumable-ws.ts";
 import {
   computeCertFingerprint,
   generateSelfSignedCert,

@@ -20,7 +20,7 @@ import type {
   UsageInfo,
 } from "../protocol/ws-ui.ts";
 import { configDir, serverConfigPath, sessionsDir } from "../shared/paths.ts";
-import type { ForkPoint, RewindPoint } from "./agent-adapter.ts";
+import type { ForkPoint, RewindPoint } from "./agent/agent.ts";
 import { PROMPT_HISTORY_LIMIT, recallsCommand, withPrompt } from "./prompt-history.ts";
 import { sessionName } from "./session-name.ts";
 

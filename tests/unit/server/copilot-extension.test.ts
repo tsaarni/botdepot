@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type * as acp from "@agentclientprotocol/sdk/unstable";
-import { copilotExtension } from "../../../src/server/copilot-extension.ts";
+import { copilotExtension } from "../../../src/server/agent/copilot-extension.ts";
 
 const initResponse = {
   protocolVersion: 1,

@@ -1,7 +1,6 @@
 /** Protocol-agnostic session state: timeline, prompt queue, artifacts, Markdown, persistence, and permissions. */
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import type * as acp from "@agentclientprotocol/sdk/unstable";
 import type { WebSocket } from "ws";
 import type { ClientOs } from "../protocol/ws-agent.ts";
 import type {
@@ -44,20 +43,27 @@ import {
   parseLeadingMentions,
   type TeamPost,
 } from "../shared/team-frame.ts";
+import { connectAcpAgent } from "./agent/acp-connection.ts";
+import type {
+  AgentAdapter,
+  AgentElicitationPrompt,
+  AgentEvent,
+  AgentPermissionPrompt,
+  ForkPoint,
+  McpServerConfig,
+  PermissionDecision,
+  ResolvedAttachment,
+  RewindPoint,
+  SteerOutcome,
+} from "./agent/agent.ts";
+import type { AgentPreferences } from "./agent/agent-preferences.ts";
+import type { AgentTransport } from "./agent/agent-transport.ts";
 import {
-  type AgentAdapter,
-  type AgentElicitationPrompt,
-  type AgentEvent,
-  type AgentPermissionPrompt,
-  connectAcpAgent,
-  type ForkPoint,
-  type PermissionDecision,
-  type ResolvedAttachment,
-  type RewindPoint,
-  type SteerOutcome,
-} from "./agent-adapter.ts";
-import type { AgentPreferences } from "./agent-preferences.ts";
-import type { AgentTransport } from "./agent-transport.ts";
+  ProcessAgentTransport,
+  type ProcessExit,
+  type ProcessSpec,
+} from "./agent/process-transport.ts";
+import { ResumableAgentTransport } from "./agent/resumable-ws.ts";
 import { type AppConfig, defaultConfig } from "./config.ts";
 import {
   archiveConversation,
@@ -79,11 +85,9 @@ import { LocalFileProvider } from "./local-file-provider.ts";
 import { compileMarkdownBlocks } from "./markdown.ts";
 import { PendingRequests } from "./pending-requests.ts";
 import { mcpAllowPolicy, type PermissionPolicy } from "./permission-policy.ts";
-import { ProcessAgentTransport, type ProcessExit, type ProcessSpec } from "./process-transport.ts";
 import { recallsCommand, withPrompt } from "./prompt-history.ts";
 import { formatPromptWithReferences } from "./prompt-references.ts";
 import { agentInstructions, groupChatIntro, memberJoin, teamMessage } from "./prompts.ts";
-import { ResumableAgentTransport } from "./resumable-ws.ts";
 import { SessionArtifacts } from "./session-artifacts.ts";
 import { sessionName } from "./session-name.ts";
 import { expandSkill, type Skill } from "./skills.ts";
@@ -164,7 +168,8 @@ export interface SessionInit {
   /** The config values users chose per agent: a new session starts with them, and user picks update them. */
   agentPreferences?: AgentPreferences;
   emit: (msg: ServerToUiMessage) => void;
-  getMcpServers?: (sessionId: string, supportsHttp: boolean) => acp.McpServer[];
+  /** BotDepot's MCP server as the agent starts it, offered when the config gives agents MCP tools. */
+  mcpServers?: McpServerConfig[];
   /** Cross-session guest coordinator shared across sessions on the server. */
   guests?: Guests;
   /** The skills offered as slash commands. Without it, none. */
@@ -311,7 +316,7 @@ export class Session {
   private emit: (msg: ServerToUiMessage) => void;
   /** Set once the session is deleted; it then neither emits nor persists. */
   private disposed = false;
-  private getMcpServers?: (sessionId: string, supportsHttp: boolean) => acp.McpServer[];
+  private readonly mcpServers?: McpServerConfig[];
   private readonly guests?: Guests;
   /** Whether the one-time group-chat intro has been prepended in the current ACP conversation. */
   private groupChatIntroSent = false;
@@ -350,7 +355,7 @@ export class Session {
     this.createdAt = init.continueFrom?.createdAt ?? init.createdAt ?? Date.now();
     this.updatedAt = this.createdAt;
     this.emit = init.emit;
-    this.getMcpServers = init.getMcpServers;
+    this.mcpServers = init.mcpServers;
     this.guests = init.guests;
     this.skills = init.skills ?? [];
     const prev = init.continueFrom;
@@ -706,7 +711,6 @@ export class Session {
   }
 
   private async start(transport: AgentTransport): Promise<void> {
-    const getMcpServers = this.config.tools === "mcp" ? this.getMcpServers : undefined;
     // Agents reach the MCP server during `session/new`, inside `connectAcpAgent`, so reset first.
     this.mcpContacted = false;
     if (this.status !== "connecting") this.setStatus("connecting");
@@ -721,9 +725,7 @@ export class Session {
           instructions: this.config.prompts.instructions.enabled
             ? agentInstructions(this.config.tools, this.config.prompts.instructions.additions)
             : undefined,
-          getMcpServers: getMcpServers
-            ? (supportsHttp) => getMcpServers(this.id, supportsHttp)
-            : undefined,
+          mcpServers: this.config.tools === "mcp" ? this.mcpServers : undefined,
           restoreSessionId: this.restoreTarget(),
           forkFrom: this.acpSessionId ? undefined : this.forkSource?.point,
         },
@@ -2003,7 +2005,7 @@ export class Session {
    * without reaching it. Every probed agent reaches it during `session/new`.
    */
   private warnIfMcpUnreached(): void {
-    const offered = this.config.tools === "mcp" && this.getMcpServers !== undefined;
+    const offered = this.config.tools === "mcp" && this.mcpServers !== undefined;
     if (!offered || this.mcpContacted || this.mcpWarned) return;
     this.mcpWarned = true;
     this.pushNotice(

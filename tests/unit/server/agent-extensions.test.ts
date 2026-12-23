@@ -5,7 +5,7 @@ import type * as acp from "@agentclientprotocol/sdk/unstable";
 import {
   clientCapabilityMeta,
   resolveAgentExtension,
-} from "../../../src/server/agent-extensions.ts";
+} from "../../../src/server/agent/agent-extensions.ts";
 
 const conn = { request: async () => ({}) as never };
 

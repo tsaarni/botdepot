@@ -1,6 +1,6 @@
 /** Swappable, seq/ack-buffered WebSocket transport with ping/pong heartbeats for `/ws/agent`. */
 import type { WebSocket } from "ws";
-import { HEARTBEAT_INTERVAL_MS, SeqChannel } from "../protocol/ws-agent.ts";
+import { HEARTBEAT_INTERVAL_MS, SeqChannel } from "../../protocol/ws-agent.ts";
 import type { AgentTransport, AgentTransportCallbacks } from "./agent-transport.ts";
 
 interface ResumableTransportCallbacks extends AgentTransportCallbacks {

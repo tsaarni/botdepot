@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type * as acp from "@agentclientprotocol/sdk/unstable";
-import { antigravityExtension } from "../../../src/server/antigravity-extension.ts";
+import { antigravityExtension } from "../../../src/server/agent/antigravity-extension.ts";
 
 const hooks = antigravityExtension.open({} as acp.InitializeResponse, {
   request: async () => ({}) as never,

@@ -6,7 +6,7 @@
  * `docs/acp-capabilities-copilot.md`.
  */
 import type * as acp from "@agentclientprotocol/sdk/unstable";
-import type { AgentEvent } from "./agent-adapter.ts";
+import type { AgentEvent } from "./agent.ts";
 import { type AgentExtension, record } from "./agent-extension.ts";
 
 /** `Info:` and the notice text after it, if any. */

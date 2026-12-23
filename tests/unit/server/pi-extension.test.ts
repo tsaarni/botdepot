@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type * as acp from "@agentclientprotocol/sdk/unstable";
-import { piExtension } from "../../../src/server/pi-extension.ts";
+import { piExtension } from "../../../src/server/agent/pi-extension.ts";
 
 const initResponse = {
   protocolVersion: 1,

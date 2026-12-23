@@ -6,7 +6,6 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import type { Duplex } from "node:stream";
-import type * as acp from "@agentclientprotocol/sdk/unstable";
 import { type WebSocket, WebSocketServer } from "ws";
 import {
   ANIMATION_FRAME_URL,
@@ -33,13 +32,14 @@ import type {
 import { HostFsError, tildePath } from "../shared/host-fs.ts";
 import { configDir, stateDir } from "../shared/paths.ts";
 import { isStopped } from "../shared/session-status.ts";
+import type { McpServerConfig } from "./agent/agent.ts";
+import { AgentPreferences } from "./agent/agent-preferences.ts";
 import {
   type AgentCommand,
   builtinAgents,
   resolveAgentCommands,
   resolveLaunchEnv,
 } from "./agent-commands.ts";
-import { AgentPreferences } from "./agent-preferences.ts";
 import { animationFramePage } from "./animation-frame.ts";
 import { loadArchivedSessions } from "./archived-sessions.ts";
 import { BrowserLogin } from "./browser-login.ts";
@@ -737,12 +737,12 @@ export class Server {
     sessionId: string,
     hostCommand?: string,
     hostCliEntry?: string,
-  ): acp.McpServer[] {
+  ): McpServerConfig[] {
     // Always route MCP through the stdio `botdepot mcp` bridge so the agent's own HTTP client
     // never needs to trust self-signed or custom server certificates.
     const command = hostCommand || process.execPath;
     const cliEntry = hostCliEntry || resolveCliEntry();
-    const env: acp.EnvVariable[] = [{ name: "BOTDEPOT_SESSION_ID", value: sessionId }];
+    const env: McpServerConfig["env"] = [{ name: "BOTDEPOT_SESSION_ID", value: sessionId }];
     if (process.env.BOTDEPOT_CONFIG_DIR) {
       env.push({ name: "BOTDEPOT_CONFIG_DIR", value: process.env.BOTDEPOT_CONFIG_DIR });
     }
@@ -879,7 +879,7 @@ export class Server {
       hostname: os.hostname(),
       os: serverOs(),
       homeDir: os.homedir(),
-      getMcpServers: (id) => this.buildMcpServers(id),
+      mcpServers: this.buildMcpServers(sessionId),
       continueFrom,
     });
     void session.launch({
@@ -1041,7 +1041,7 @@ export class Server {
         homeDir: hello.homeDir,
         hostCommand: hello.hostCommand,
         hostCliEntry: hello.hostCliEntry,
-        getMcpServers: (id) => this.buildMcpServers(id, hello.hostCommand, hello.hostCliEntry),
+        mcpServers: this.buildMcpServers(sessionId, hello.hostCommand, hello.hostCliEntry),
         continueFrom: previous,
       });
 

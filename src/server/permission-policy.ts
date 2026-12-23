@@ -1,5 +1,5 @@
 /** Policies that answer agent permission requests before the user sees them. */
-import type { AgentPermissionPrompt } from "./agent-adapter.ts";
+import type { AgentPermissionPrompt } from "./agent/agent.ts";
 
 /**
  * Answers a permission request: `allow` lets it run once, undefined leaves it to the next policy or

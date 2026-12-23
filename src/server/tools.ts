@@ -1,7 +1,7 @@
 /** Unified server-side registry of agent-facing BotDepot tools shared by MCP and `/api/tools`. */
 import { z } from "zod";
 import type { ToolDescriptor } from "../protocol/rest-api.ts";
-import type { AgentPermissionPrompt } from "./agent-adapter.ts";
+import type { AgentPermissionPrompt } from "./agent/agent.ts";
 import type { SubmitArtifactResult } from "./artifacts.ts";
 import { type DocumentReport, formatDocumentReport } from "./document-check.ts";
 import { getGuide, listGuides, type ManualRuntimeContext } from "./guides.ts";

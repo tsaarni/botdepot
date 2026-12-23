@@ -7,18 +7,20 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import {
-  type AgentElicitationPrompt,
-  type AgentEvent,
-  type AgentPermissionPrompt,
   acceptedAttachmentTypesFrom,
   connectAcpAgent,
   isPromptEchoTitle,
-} from "../../../src/server/agent-adapter.ts";
-import { commandField } from "../../../src/server/agent-extension.ts";
+} from "../../../src/server/agent/acp-connection.ts";
+import type {
+  AgentElicitationPrompt,
+  AgentEvent,
+  AgentPermissionPrompt,
+} from "../../../src/server/agent/agent.ts";
+import { commandField } from "../../../src/server/agent/agent-extension.ts";
 import type {
   AgentTransport,
   AgentTransportCallbacks,
-} from "../../../src/server/agent-transport.ts";
+} from "../../../src/server/agent/agent-transport.ts";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();

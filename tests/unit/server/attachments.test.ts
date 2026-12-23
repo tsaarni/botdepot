@@ -1,7 +1,7 @@
 /** Unit tests for ACP prompt block encoding and attachment disk persistence. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildPromptBlocks } from "../../../src/server/agent-adapter.ts";
+import { buildPromptBlocks } from "../../../src/server/agent/acp-adapter.ts";
 import {
   attachmentExtension,
   attachmentMimeType,

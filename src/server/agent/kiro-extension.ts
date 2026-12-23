@@ -10,12 +10,11 @@ import type {
   QuotaMeter,
   QuotaPool,
   ToolCallState,
-} from "../protocol/ws-ui.ts";
-import type { AgentEvent } from "./agent-adapter.ts";
+} from "../../protocol/ws-ui.ts";
+import type { AgentEvent, CommandOutput } from "./agent.ts";
 import {
   type AgentExtension,
   type AgentHooks,
-  type CommandOutput,
   type ExtensionCommand,
   markdownText,
   nonEmpty,

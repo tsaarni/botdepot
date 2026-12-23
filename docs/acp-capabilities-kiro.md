@@ -608,7 +608,7 @@ Probed with `pnpm acp-probe` over `ssh <host> 'bash -lc "kiro-cli acp --agent-en
 - An enterprise `ask` rule for MCP shows in the permission request: `consent {askType:"explicit", matchedRule:{capability:"mcp", effect:"ask"}, source:"enterprise-management", scope:"organization", alwaysAllowUnavailableReason:"managed_rule"}`, `agentManagesTrust: true`, and options `accept`, `reject`, `always-reject` (no `always-accept`).
 - A failed MCP call ends `failed` with `rawOutput {response, message:"MCP tool error: …"}` and the message as a text `content` item.
 
-### Use in BotDepot (`src/server/kiro-extension.ts`)
+### Use in BotDepot (`src/server/agent/kiro-extension.ts`)
 | Kiro | BotDepot |
 |---|---|
 | `approveForMeOption` opt-in | `clientMeta`; the option shows in the composer's session settings when Kiro offers it (needs `KIRO_TRUST_CLASSIFIER_MODE=enforce`, which the built-in `kiro` agent sets) |

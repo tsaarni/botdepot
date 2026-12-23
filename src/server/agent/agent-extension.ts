@@ -4,21 +4,23 @@
  * types, so `Session` and the browser never see vendor names. Facts cite
  * `docs/acp-capabilities-<agent>.md`.
  */
+
 import type * as acp from "@agentclientprotocol/sdk/unstable";
 import type {
   ConfigOption,
   ElicitationResponse,
   QuotaPool,
   ToolCallState,
-} from "../protocol/ws-ui.ts";
+} from "../../protocol/ws-ui.ts";
 import type {
   AgentElicitationPrompt,
   AgentEvent,
   AgentPermissionPrompt,
+  CommandOutput,
   ForkPoint,
   PermissionDecision,
   RewindPoint,
-} from "./agent-adapter.ts";
+} from "./agent.ts";
 
 /**
  * How a message reaches a running turn: `_session/steering` (advertised by `_meta.steering`),
@@ -48,12 +50,6 @@ export interface AgentExtension {
   match(init: acp.InitializeResponse): boolean;
   /** The hooks for one connection; they may keep per-connection state. */
   open(init: acp.InitializeResponse, conn: ExtensionConnection): AgentHooks;
-}
-
-/** What an extension command shows: a notice line and optional Markdown the reader can open. */
-export interface CommandOutput {
-  message: string;
-  details?: string;
 }
 
 /**

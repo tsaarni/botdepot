@@ -8,8 +8,8 @@ import type {
   AgentAdapter,
   RestoreOutcome,
   SteerOutcome,
-} from "../../../src/server/agent-adapter.ts";
-import { AgentPreferences } from "../../../src/server/agent-preferences.ts";
+} from "../../../src/server/agent/agent.ts";
+import { AgentPreferences } from "../../../src/server/agent/agent-preferences.ts";
 import { loadArchivedSessions } from "../../../src/server/archived-sessions.ts";
 import { appConfigSchema } from "../../../src/server/config.ts";
 import { listConversations } from "../../../src/server/conversation-archive.ts";
@@ -1709,7 +1709,7 @@ describe("Session MCP contact", () => {
           command: "x",
           args: [],
           emit: () => {},
-          getMcpServers: () => [],
+          mcpServers: [],
         });
         await session.startAdapter(countingAdapter().adapter);
         return session;
