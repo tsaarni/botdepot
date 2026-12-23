@@ -42,16 +42,16 @@ Link a control as `[the Dock](#ui:dock)`. Pointing at the link outlines the cont
 
 The [top bar](#ui:top-bar), left to right. The chips and pills show only when they have something to say.
 
-- **[Sessions button](#ui:sessions-toggle)** (`<Icon name="panel-left" />`): opens and closes the Sessions drawer. While it is closed, a dot flags other sessions: amber when one needs you, red for an error, accent for an unread reply.
+- **[Sessions button](#ui:sessions-toggle)** (<Icon name="panel-left" />): opens and closes the Sessions drawer. While it is closed, a dot flags other sessions: amber when one needs you, red for an error, accent for an unread reply.
 - **[BotDepot button](#ui:brand-button)**: opens the Start screen.
-- **Offline badge** (`<Icon name="wifi-off" tone="error" />`): the browser is reconnecting to the server.
+- **Offline badge** (<Icon name="wifi-off" tone="error" />): the browser is reconnecting to the server.
 - **[Session title](#ui:session-title)**: the agent, the title, and the directory. Click the title to rename the session. The title is also its `@name`: "Attach reconnect" is `@attach-reconnect`. A name another session has is refused. A session in a team chat cannot be renamed, and shows a lock.
 - **[Team chat pill](#ui:team-chat)**: `Team · @name` lists the guests this session invited, `Guest in @name` the chats it joined. Click a name to open that session.
-- **[Attention pill](#ui:attention-pill)** (`<Icon name="shield-question" tone="warning" />`): `N waiting for you`, the other sessions that need a permission or an answer. Click it to open the first.
-- **[Cost chip](#ui:cost-chip)** (`<Icon name="coins" />`): the cost so far, in the agent's unit, such as USD or credits.
-- **[Context gauge](#ui:context-gauge)** (`<Icon name="gauge" />`): how full the context window is, amber from 80%. Click it for token counts, cost, and the account's usage limits when the agent reports them. The limits cover the whole account.
-- **[Tool steps toggle](#ui:steps-toggle)**: how much of the agent's work shows: **folded** (`<Icon name="list-chevrons-up-down" />`), **steps** with thoughts and narration (`<Icon name="list-tree" />`), or **tool cards** (`<Icon name="list-chevrons-down-up" />`). The browser keeps the choice until you change the default in Settings.
-- **[More menu](#ui:session-action)** (`<Icon name="ellipsis" />`):
+- **[Attention pill](#ui:attention-pill)** (<Icon name="shield-question" tone="warning" />): `N waiting for you`, the other sessions that need a permission or an answer. Click it to open the first.
+- **[Cost chip](#ui:cost-chip)** (<Icon name="coins" />): the cost so far, in the agent's unit, such as USD or credits.
+- **[Context gauge](#ui:context-gauge)** (<Icon name="gauge" />): how full the context window is, amber from 80%. Click it for token counts, cost, and the account's usage limits when the agent reports them. The limits cover the whole account.
+- **[Tool steps toggle](#ui:steps-toggle)**: how much of the agent's work shows: **folded** (<Icon name="list-chevrons-up-down" />), **steps** with thoughts and narration (<Icon name="list-tree" />), or **tool cards** (<Icon name="list-chevrons-down-up" />). The browser keeps the choice until you change the default in Settings.
+- **[More menu](#ui:session-action)** (<Icon name="ellipsis" />):
   - [Export Markdown…](#ui:export-markdown): the session as a `.md` file, or a `.zip` that also holds its diagrams, files, images, and attachments. You choose the picture format, theme, and work steps. An agent can also export the session into the workspace, without these options.
   - [Settings](#ui:settings-button).
   - [About BotDepot…](#ui:about-button): the version, and whether a newer one exists.
@@ -80,7 +80,7 @@ A dot shows what a session is doing; point at it for the name. When you explain 
 The [Sessions drawer](#ui:sessions-drawer) lists every session.
 
 - **Grouping:** by recent activity (Today, Yesterday, This week, Older) or by directory.
-- **Group heading:** pointing at it shows **Delete**, for all sessions in the group. A directory on the server's machine also has **New session** (`<Icon name="plus" />`), which starts an agent there, unless launching is off.
+- **Group heading:** pointing at it shows **Delete**, for all sessions in the group. A directory on the server's machine also has **New session** (<Icon name="plus" />), which starts an agent there, unless launching is off.
 - **Row:** pointing at it shows its actions: continue an ended session or terminate a live one, and copy and delete under `⋯`. Continue works when Settings has an agent with the session's exact command and launching is on; otherwise attach from a terminal. If it fails, the reason shows with **Try again**.
 - **Clear N ended:** deletes all ended and failed sessions, after asking.
 - **Hover card:** the last prompt, agent and model, directory, counts of prompts and tool calls, cost, context use, times, and session ID. It names the host of a session that runs on another machine than most.
@@ -106,7 +106,7 @@ The [timeline](#ui:timeline) shows the turns in order. Text keeps to a 600px col
 - **Actions:** pointing at a prompt or reply shows its time and **Copy**.
 - **Quote:** select text, or click an element or the title of a diagram, and press **Quote** to attach it to your next prompt. In a team chat, **Quote** under a reply attaches the whole reply.
 - **Rewind** goes back to a reply, after asking, and drops what came later. **Edit** on a prompt puts it back in the composer; sending it rewinds to before that prompt. Both need an agent that supports it, and neither reaches back past a compaction.
-- **Wrap** (`<Icon name="text-wrap" />`): wraps long lines, in all prose or all code at once. Prose starts wrapped, code does not.
+- **Wrap** (<Icon name="text-wrap" />): wraps long lines, in all prose or all code at once. Prose starts wrapped, code does not.
 - **Jump to latest:** the round arrow button shows when you have scrolled up. New content does not move the view until you return to the end.
 - **Your place:** each tab remembers where you were in every session, also after a reload. The browser keeps unsent drafts.
 
@@ -118,7 +118,7 @@ The [timeline](#ui:timeline) shows the turns in order. Text keeps to a 600px col
 
 ### Work steps and notices
 
-- **Background activity** (`<Icon name="clock" />`): work the agent does after its turn has ended gets a turn of its own. **Stop** ends it.
+- **Background activity** (<Icon name="clock" />): work the agent does after its turn has ended gets a turn of its own. **Stop** ends it.
 - **Notices:** a compaction, a linked agent that ended, or a warning from the agent shows where it happened. Click a compaction notice to read the summary, when the agent gave one.
 
 ### Permissions and questions
@@ -133,8 +133,8 @@ A [request card](#ui:request-card) shows above the composer, one at a time, perm
 `/clear` starts a new conversation in the same session and keeps the old one. A line at the top of the timeline, such as "3 conversations", then opens the [conversation switcher](#ui:earlier-conversations).
 
 - **Read:** click a conversation. Prompts go only to the current one, so a card replaces the composer with **Back to current** and **Resume**. Your draft waits.
-- **Resume** (`<Icon name="undo-2" />`): the agent continues that conversation, and the current one is set aside. It needs an agent that can reopen sessions, and no turn may be running.
-- **Delete** (`<Icon name="trash-2" />`): deletes at once, with the attachments and diagrams only that conversation uses. **Delete all but current…** asks first.
+- **Resume** (<Icon name="undo-2" />): the agent continues that conversation, and the current one is set aside. It needs an agent that can reopen sessions, and no turn may be running.
+- **Delete** (<Icon name="trash-2" />): deletes at once, with the attachments and diagrams only that conversation uses. **Delete all but current…** asks first.
 
 ### Turn rail
 
@@ -169,11 +169,11 @@ The menu also lists the agent's own commands, and commands BotDepot runs for som
 
 ### Models and modes
 
-- **[Model picker](#ui:model-picker)** (`<Icon name="sparkles" />`): the model, and settings such as effort and speed.
-- **[Mode picker](#ui:mode-picker)** (`<Icon name="shield" />`): how freely the agent works.
-- **[Session settings](#ui:session-settings)** (`<Icon name="sliders-horizontal" />`): the agent's other options.
+- **[Model picker](#ui:model-picker)** (<Icon name="sparkles" />): the model, and settings such as effort and speed.
+- **[Mode picker](#ui:mode-picker)** (<Icon name="shield" />): how freely the agent works.
+- **[Session settings](#ui:session-settings)** (<Icon name="sliders-horizontal" />): the agent's other options.
 
-A choice applies to this session. Its pin (`<Icon name="pin" />`) makes it the default for the agent's new sessions.
+A choice applies to this session. Its pin (<Icon name="pin" />) makes it the default for the agent's new sessions.
 
 ### Ended sessions
 
@@ -203,8 +203,8 @@ The [File viewer](#ui:file-viewer) opens beside the timeline from a file link, a
 |---|---|
 | `src/app.ts#L10-L20` | The file, with those lines highlighted |
 | `src/app.ts#L42C17-L42C25` | The file, with those characters highlighted |
-| `src/app.ts?rev=f7b263a` (`<Icon name="git-commit-horizontal" />`) | The file at that commit, branch, or tag |
-| `src/app.ts?diff=main...f7b263a` (`<Icon name="git-compare" />`) | What the commit changed since it split from `main`, as a pull request shows it |
+| `src/app.ts?rev=f7b263a` (<Icon name="git-commit-horizontal" />) | The file at that commit, branch, or tag |
+| `src/app.ts?diff=main...f7b263a` (<Icon name="git-compare" />) | What the commit changed since it split from `main`, as a pull request shows it |
 | `src/app.ts?diff=main..f7b263a` | The difference between the two commits |
 | `src/app.ts?diff=main` | The difference between the commit and the file on disk |
 
@@ -215,7 +215,7 @@ The [File viewer](#ui:file-viewer) opens beside the timeline from a file link, a
 ### Quoting from a file
 
 - **Lines:** click a line number, drag over several, or select text, then press **Quote** or `Q`. The agent gets the path, the lines, and the text.
-- **Documents:** select text, click a diagram element or title, or press the quote button (`<Icon name="message-square-quote" />`) at a heading for the whole section.
+- **Documents:** select text, click a diagram element or title, or press the quote button (<Icon name="message-square-quote" />) at a heading for the whole section.
 - **The chip** opens the quoted place again. In a document it finds the place after edits, or says that the text has changed or is gone.
 
 ### File walkthroughs
