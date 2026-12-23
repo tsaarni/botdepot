@@ -1395,25 +1395,36 @@ async function readBinaryBody(
 
 const MEDIA_ARTIFACT_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 /** The CDNs an HTML file in the file viewer may load scripts, styles, and fonts from. */
-const HTML_FILE_CDNS = "https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com";
+const HTML_FILE_CDNS = [
+  "https://cdn.jsdelivr.net",
+  "https://unpkg.com",
+  "https://cdnjs.cloudflare.com",
+];
+const HTML_FILE_CDN_SOURCES = HTML_FILE_CDNS.join(" ");
 /**
  * For a workspace HTML file in the file viewer: scripts run in an opaque origin, and only libraries
  * from `HTML_FILE_CDNS` load from the network. Fetches and remote images stay blocked, so a page a
- * prompt-injected agent wrote cannot easily send data out. WebRTC still can: Chromium ignores CSP's
- * `webrtc 'block'`.
+ * prompt-injected agent wrote cannot easily send data out. `HTML_FILE_CONNECTIONS` closes what CSP
+ * leaves open.
  */
 const HTML_FILE_CSP = [
   "sandbox allow-scripts",
   "default-src 'none'",
-  `script-src 'unsafe-inline' ${HTML_FILE_CDNS}`,
-  `style-src 'unsafe-inline' ${HTML_FILE_CDNS}`,
-  `font-src data: ${HTML_FILE_CDNS}`,
+  `script-src 'unsafe-inline' ${HTML_FILE_CDN_SOURCES}`,
+  `style-src 'unsafe-inline' ${HTML_FILE_CDN_SOURCES}`,
+  `font-src data: ${HTML_FILE_CDN_SOURCES}`,
   "img-src data: blob:",
   "media-src data: blob:",
   "base-uri 'none'",
   "form-action 'none'",
   "frame-ancestors 'self'",
 ].join("; ");
+/**
+ * The `Connection-Allowlist` of the same page. It also blocks WebRTC, and navigation to any other
+ * host, which CSP does not. Chromium applies it from version 152; other browsers ignore it.
+ * Redirects are allowed for CDN URLs such as `lucide@latest`; CSP still checks where they lead.
+ */
+const HTML_FILE_CONNECTIONS = `(${HTML_FILE_CDNS.map((cdn) => `"${cdn}"`).join(" ")});redirects=allow`;
 const HTML_ARTIFACT_CSP =
   "sandbox allow-scripts allow-forms allow-modals allow-popups; default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https:";
 /** For URLs that name a revision, so their content never changes. */
@@ -1455,7 +1466,9 @@ export function rawFileHeaders(
       ...(raw.inlineAllowed ? {} : { disposition: "attachment", fileName: raw.fileName }),
     }),
     // CSP does not cover DNS prefetching, which could carry data in a host name.
-    ...(html ? { "x-dns-prefetch-control": "off" } : {}),
+    ...(html
+      ? { "connection-allowlist": HTML_FILE_CONNECTIONS, "x-dns-prefetch-control": "off" }
+      : {}),
   };
 }
 

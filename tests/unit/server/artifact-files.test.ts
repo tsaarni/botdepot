@@ -153,6 +153,12 @@ describe("file artifacts", () => {
     assert.match(html, /img-src data: blob:;/);
     // Every source names a host: no wildcard, whole scheme, or BotDepot itself.
     assert.doesNotMatch(html, /allow-same-origin|connect-src|\*|https?:(?!\/\/)|'self'(?!$)/);
+    // Without `webrtc=allow`, the header blocks WebRTC, which CSP leaves open.
+    const page = rawFileHeaders({ mimeType: "text/html", inlineAllowed: true, fileName: "f" });
+    assert.equal(
+      page["connection-allowlist"],
+      '("https://cdn.jsdelivr.net" "https://unpkg.com" "https://cdnjs.cloudflare.com");redirects=allow',
+    );
     for (const mimeType of ["image/svg+xml", "application/pdf", "application/octet-stream"]) {
       assert.match(cspOf(mimeType), /sandbox/);
       assert.doesNotMatch(cspOf(mimeType), /allow-scripts/);
