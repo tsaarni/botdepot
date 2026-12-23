@@ -8,7 +8,7 @@
 - `docs/timeline-jsonl.md` and `docs/artifact-json.md`: what a session stores; update them with the stored types.
 - When a change alters what agents write or submit, update its guide and `src/server/prompts/instructions.md`.
 - When a change alters user-visible behavior (UI, completion, shortcuts, settings, slash commands, CLI, export), update the matching `manual*.md` and link each spot in `src/shared/ui-spots.ts` from `manual.md`. Skip minor visual or internal tweaks.
-- Manual pages describe generic behavior and never name agents; what differs by agent goes in `manual-agents.md`.
+- Manual pages describe generic behavior and never name agents; what differs by agent goes in `manual-agents.md`. `manual-settings.md` says what can be set and how; every risk and protection goes in `manual-security.md`.
 - Guides never name MCP tools or agent CLI commands; only `instructions.md` does. `manual*.md` may name commands users run (`botdepot attach`).
 
 ## Engineering
@@ -62,5 +62,6 @@ Each directory targets one runtime. Keep imports, type-only ones included, withi
 ## Writing
 
 - Simple, direct technical English in code comments, commits, guides, and docs. No filler, marketing tone, em dashes, or "not X, but Y" contrasts.
+- Headings: short, in sentence case, the key word first, never a question. A noun phrase for a topic ("Stored data"), a verb for a task ("Rotate the token").
 - Start each file with a short `/** */` on what it holds. Doc-comment exported types and non-trivial functions from the caller's view (side effects, failures, defaults, units, what empty means) unless the signature says it all. Inside functions, comment only the why, a quirk, an invariant, or a required order.
 - Commits are a short title with no description. When a change is done, offer to commit and suggest the title.

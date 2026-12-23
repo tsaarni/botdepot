@@ -1,11 +1,13 @@
 ---
-title: BotDepot Settings, Attach & Security
-summary: Configuring the listener, TLS, authentication, agents, remote `botdepot attach`, and security boundaries.
+title: BotDepot Settings & Attach
+summary: Configuring the listener, TLS, authentication, agents, and remote `botdepot attach`.
 ---
 
 # Settings, Configuration & Remote Attach
 
 Open [Settings](#ui:settings-button) from the [More menu](#ui:session-action) in the [top bar](#ui:top-bar) (or visit `/settings`) to configure BotDepot. Press `⌘S` / `Ctrl+S` to save, or Discard to drop unsaved edits.
+
+This guide says what you can set and how. What each choice means for security is in guide `manual-security`.
 
 ## Settings Page Sections
 
@@ -17,7 +19,7 @@ Open [Settings](#ui:settings-button) from the [More menu](#ui:session-action) in
 
 ## Files & Directories
 
-The live section of the `manual` guide shows the directories this server uses. Files are created owner-only (`0600`, directories `0700`).
+The live section of the `manual` guide shows the directories this server uses.
 
 **Config directory:** `--config-dir <dir>`, else `BOTDEPOT_CONFIG_DIR`, else `$XDG_CONFIG_HOME/botdepot` (default `~/.config/botdepot`).
 
@@ -83,12 +85,12 @@ BotDepot serves a single listener, configured in priority order:
 3. `listen.address` in `config.yaml`
 4. Default: `127.0.0.1:5173`
 
-- **Plain HTTP/WS (`listen.insecure: true`)** is the default for local loopback use. Serving plain HTTP on a non-loopback address logs a warning because tokens travel unencrypted. Browsers also give such a page no clipboard access, so its copy buttons are disabled.
+- **Plain HTTP/WS (`listen.insecure: true`)** is the default for local loopback use. On a non-loopback address the server logs a warning, and browsers give the page no clipboard access, so its copy buttons are disabled.
 - **HTTPS/WSS (`listen.insecure: false`)** uses either custom `listen.tls.cert` / `listen.tls.key` files or the generated certificate in the config directory.
 
-## Authentication
+## Token & Login
 
-The server token is `auth.token` in `config.yaml`: 6 to 128 letters and digits. A short token is easier to type but easier to guess; the generated one has 43. The server does not limit login tries, so Settings warns about a token under 16 characters. Agents and `botdepot attach` send it as a bearer token.
+The server token is `auth.token` in `config.yaml`: 6 to 128 letters and digits. The generated one has 43, and Settings warns about one under 16. Agents and `botdepot attach` send it as a bearer token.
 
 **Web login:** at startup the server prints a login link with the token, such as `http://127.0.0.1:5173/?token=…`. Opening it sets a login cookie and loads the same page without the token in the address. The cookie lasts 400 days, so each browser needs the link once. Without the cookie, the web UI shows a page that asks for the link, with the same addresses the startup log prints. There is no logout; rotate the token to log out every browser.
 
@@ -97,14 +99,5 @@ The server token is `auth.token` in `config.yaml`: 6 to 128 letters and digits. 
 - **Launching from the UI:** Controlled by `launch.enabled` (default `true`). Built-in and custom agents in `config.yaml` (`agents.<id>`) appear in the Start screen's agent list (reached via the [BotDepot button](#ui:brand-button)), each with its logo. The selected agent is the one both the launch form and the attach command start.
 - **Attaching locally:** In any project directory, run `npx botdepot@<version> attach -- <agent-command>` with the server's version, as the start page shows it. It finds the server as described in **Files & Directories**. To resume an ended session, run `attach --continue [session-id] -- <agent-command>` (omitting the ID resumes the newest ended session).
 - **Attaching from another machine:** Copy the attach command from the Start screen:
-  - Over HTTPS: `attach --connect https://<host>:<port> --auth <token>.<fingerprint> -- <agent-command>`. The CLI verifies the server's SHA-256 certificate fingerprint before sending the bearer token.
-  - Over plain HTTP: `attach --connect http://<host>:<port> --auth <token> -- <agent-command>`. The CLI warns if the host is not loopback.
-
-## Security Model
-
-- **Web login:** The web UI and its API need the login cookie, which only the token link sets. A logged-in browser can prompt agents, which run commands as the user running the agent on its host.
-- **Login cookie:** It holds a value derived from the token, not the token. It is `HttpOnly` and `SameSite=Lax`, and `Secure` over HTTPS. Browsers send a cookie to every port of a host, so any other web server you open on the same host name receives it and can use it on BotDepot. Over plain HTTP on a network address, the cookie and the token travel unencrypted; serve HTTPS or bind only to a trusted network (such as a VPN or Tailscale).
-- **Content-Security-Policy:** `botdepot serve` tells the browser to run only BotDepot's own scripts, to send requests only to BotDepot and the npm registry (for the update check), and to refuse embedding BotDepot in other sites. Images in replies still load from any site.
-- **HTML previews and animations:** An HTML file in the file viewer, and an animation in a reply or an `.mdx` file, runs its scripts in a sandbox that cannot act on BotDepot. From the network it can load only scripts, styles, and fonts from jsDelivr, unpkg, and cdnjs, which then see your IP address. Chrome and other Chromium browsers from version 152 also block WebRTC and navigation to other sites there; in other browsers a page may still send out what it holds. A page can show anything, so do not type secrets into one. A submitted HTML page opens in its own tab and may also connect to `https:` sites.
-- **DNS-rebinding & Origin checks:** Browser-facing routes validate `Host` and `Origin` (loopback listeners accept only loopback hostnames; network listeners require same-origin requests).
-- **Workspace file access:** File links and excerpts resolve against `session.cwd` on the session's host, with the permissions of the user running that agent.
+  - Over HTTPS: `attach --connect https://<host>:<port> --auth <token>.<fingerprint> -- <agent-command>`.
+  - Over plain HTTP: `attach --connect http://<host>:<port> --auth <token> -- <agent-command>`.

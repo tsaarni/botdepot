@@ -59,3 +59,4 @@ Under `/api/sessions/<id>/`. File paths resolve on the session's host, through `
 |---|---|---|
 | `GET https://registry.npmjs.org/botdepot` | browser | The About dialog's update check. |
 | Images in replies | browser | Load from any site. |
+| Scripts, styles, and fonts from jsDelivr, unpkg, and cdnjs | browser | An animation loads GSAP from jsDelivr when it comes into view; animations and HTML previews load the libraries they name. |

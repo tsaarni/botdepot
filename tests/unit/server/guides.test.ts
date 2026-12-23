@@ -36,6 +36,7 @@ test("the shipped guides load by file name, without their frontmatter", () => {
       "diagram",
       "manual",
       "manual-agents",
+      "manual-security",
       "manual-settings",
       "manual-shortcuts",
       "markdown",
