@@ -311,6 +311,11 @@ function activityTime(rec: SessionLogRecord): number | undefined {
   }
 }
 
+/** Whether a tool call with `status` has ended, so no update will follow. */
+export function isTerminalToolStatus(status: string): boolean {
+  return status === "completed" || status === "failed" || status === "cancelled";
+}
+
 /**
  * Rebuild a session from its log. `artifacts: false` skips reading the session's artifacts, for
  * callers that need only the timeline. `null` when the log has no `session` header.
@@ -446,10 +451,12 @@ export function replaySessionLog(
 
   if (!header) return null;
 
-  // An ended or crashed session cannot keep a steered message pending.
+  // An ended or crashed session cannot keep a steered message pending or a tool call running.
   for (const [id, item] of itemsById) {
     if (item.kind === "user_message" && item.steered === "pending") {
       itemsById.set(id, { ...item, steered: "dropped" });
+    } else if (item.kind === "tool_call" && !isTerminalToolStatus(item.toolCall.status)) {
+      itemsById.set(id, { ...item, toolCall: { ...item.toolCall, status: "cancelled" } });
     }
   }
 

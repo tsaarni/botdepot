@@ -1564,6 +1564,103 @@ describe("Session steering", () => {
   );
 });
 
+describe("Session log order", () => {
+  /** Timeline order of a live session next to the order its log replays in. */
+  async function orders(id: string, run: (session: Session) => void) {
+    const session = new Session({ id, cwd: "/tmp", command: "x", args: [], emit: () => {} });
+    await session.startAdapter(countingAdapter().adapter);
+    await session.sendPrompt("go");
+    run(session);
+    await agentSide(session).handleTurnState("idle");
+    const replayed = replaySessionLog(readFileSync(sessionLogPath(id), "utf8"));
+    const order = (items: TimelineItem[] = []) =>
+      items.map((i) => ("text" in i ? i.text : i.kind === "notice" ? i.message : i.id));
+    return { live: order(session.data().items), replayed: order(replayed?.data.items) };
+  }
+
+  it(
+    "keeps parallel tool calls in the order they started",
+    withStateDir(async () => {
+      const { live, replayed } = await orders("lo1", (session) => {
+        const agent = agentSide(session);
+        for (const toolCallId of ["a", "b"]) {
+          agent.handleAgentEvent({
+            type: "tool_call",
+            toolCall: { toolCallId, title: toolCallId, status: "in_progress" },
+          });
+        }
+        agent.handleAgentEvent({ type: "agent_message_delta", text: "meanwhile" });
+        for (const toolCallId of ["b", "a"]) {
+          agent.handleAgentEvent({
+            type: "tool_call_update",
+            update: { toolCallId, status: "completed" },
+          });
+        }
+      });
+      assert.deepEqual(live.slice(0, 4), ["go", "tool:a", "tool:b", "meanwhile"]);
+      assert.deepEqual(replayed, live);
+    }),
+  );
+
+  it(
+    "keeps a reply and a thought above what is added while they stream",
+    withStateDir(async () => {
+      const { live, replayed } = await orders("lo2", (session) => {
+        const agent = agentSide(session);
+        agent.handleAgentEvent({ type: "agent_thought_delta", text: "think" });
+        session.pushNotice("info", "during thought");
+        agent.handleAgentEvent({ type: "agent_thought_delta", text: "ing" });
+        agent.handleAgentEvent({ type: "agent_message_delta", text: "rep" });
+        session.pushNotice("info", "during reply");
+        agent.handleAgentEvent({ type: "agent_message_delta", text: "ly" });
+      });
+      assert.deepEqual(live.slice(0, 5), [
+        "go",
+        "thinking",
+        "during thought",
+        "reply",
+        "during reply",
+      ]);
+      assert.deepEqual(replayed, live);
+    }),
+  );
+});
+
+describe("Session unfinished tool calls", () => {
+  it(
+    "are cancelled after a crash and when the agent disconnects",
+    withStateDir(async () => {
+      const session = new Session({
+        id: "ut1",
+        cwd: "/tmp",
+        command: "x",
+        args: [],
+        emit: () => {},
+      });
+      await session.startAdapter(countingAdapter().adapter);
+      await session.sendPrompt("go");
+      agentSide(session).handleAgentEvent({
+        type: "tool_call",
+        toolCall: { toolCallId: "a", title: "a", status: "in_progress" },
+      });
+      const tool = (items: TimelineItem[] = []) => {
+        const item = items.find((i) => i.kind === "tool_call");
+        return item?.kind === "tool_call" ? item.toolCall : undefined;
+      };
+      const replayed = () =>
+        tool(replaySessionLog(readFileSync(sessionLogPath("ut1"), "utf8"))?.data.items);
+
+      // The log as a crash leaves it: the call started and nothing settled it.
+      assert.equal(replayed()?.status, "cancelled");
+      assert.equal(replayed()?.completedAt, undefined);
+
+      (session as unknown as { onDisconnect(): void }).onDisconnect();
+      assert.equal(tool(session.data().items)?.status, "cancelled");
+      assert.deepEqual(replayed(), tool(session.data().items));
+    }),
+  );
+});
+
 describe("Session activity time", () => {
   it(
     "moves only on visible activity and broadcasts it while the session is idle",

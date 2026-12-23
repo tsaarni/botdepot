@@ -92,6 +92,7 @@ import {
   appendSessionLog,
   type ForkSource,
   hostFields,
+  isTerminalToolStatus,
   readAttachment,
   type SessionLogRecord,
   timelineLogRecord,
@@ -2310,7 +2311,10 @@ export class Session {
     }
   }
 
-  /** Show `tc` as its timeline item, keeping the item's first timestamp, and log it once it settles. */
+  /**
+   * Show `tc` as its timeline item, keeping the item's first timestamp. Logs it when it first
+   * appears, to hold its place, and once it settles.
+   */
   private storeToolCall(tc: ToolCallState, now: number): void {
     this.toolCalls.set(tc.toolCallId, tc);
     this.dirtyToolCalls.add(tc.toolCallId);
@@ -2319,7 +2323,7 @@ export class Session {
     this.upsertItem({ kind: "tool_call", id, toolCall: tc, timestamp: existing?.timestamp ?? now });
     // A new item was already counted by `pushItem`.
     if (existing) this.touch(now);
-    if (isTerminalToolStatus(tc.status)) this.flushToolCall(tc.toolCallId);
+    if (!existing || isTerminalToolStatus(tc.status)) this.flushToolCall(tc.toolCallId);
     this.refreshPermissionFor(tc.toolCallId);
   }
 
@@ -2327,6 +2331,7 @@ export class Session {
     this.turnActive = false;
     this.backgroundActive = false;
     this.dropPendingSteers();
+    this.cancelOpenToolCalls();
     this.dequeuePrompt();
     this.permissionRequests.clear();
     this.elicitationRequests.clear();
@@ -2369,6 +2374,26 @@ export class Session {
     const item = this.items.find((i) => i.id === id);
     if (item && item.kind === "agent_thought") {
       this.logRecord(timelineLogRecord(item));
+    }
+  }
+
+  /**
+   * Log the open reply or thought as it is now, to hold its place before an item added while it
+   * streams. It stays open, and its full text is logged when it closes.
+   */
+  private logOpenBlocks(): void {
+    for (const id of [this.activeThoughtId, this.activeAssistantId]) {
+      const item = id && this.items.find((i) => i.id === id);
+      if (item) this.logRecord(timelineLogRecord(item));
+    }
+  }
+
+  /** The agent is gone, so no update will settle the tool calls still running. */
+  private cancelOpenToolCalls(): void {
+    const now = Date.now();
+    for (const tc of [...this.toolCalls.values()]) {
+      if (isTerminalToolStatus(tc.status)) continue;
+      this.storeToolCall({ ...tc, status: "cancelled", completedAt: now }, now);
     }
   }
 
@@ -2506,6 +2531,7 @@ export class Session {
   }
 
   private pushItem(item: TimelineItem): void {
+    this.logOpenBlocks();
     const beforeId =
       this.pendingSteers.length > 0 && item.kind !== "user_message" && item.kind !== "notice"
         ? this.pendingSteers[0]
@@ -2684,10 +2710,6 @@ function compactToolOutput(tc: ToolCallState): ToolCallState {
   if (JSON.stringify(tc.rawOutput).length <= MAX_REDUNDANT_RAW_OUTPUT) return tc;
   const { rawOutput: _, ...rest } = tc;
   return rest;
-}
-
-function isTerminalToolStatus(status: string): boolean {
-  return status === "completed" || status === "failed" || status === "cancelled";
 }
 
 /** Whether a prompt invokes the slash command `name`, with or without arguments. */
