@@ -87,6 +87,7 @@ export class CompactionTracker {
   }
 }
 
+/** The event an ACP `session/update` stands for, or null when BotDepot shows nothing for it. */
 export function normalizeSessionUpdate(
   update: acp.SessionUpdate,
   hooks: AgentHooks,
@@ -197,6 +198,7 @@ export function normalizeSessionUpdate(
   }
 }
 
+/** A tool call's content items; undefined when there are none BotDepot can show. */
 export function normalizeToolCallContent(
   raw: acp.ToolCallContent[] | null | undefined,
 ): ToolCallContentItem[] | undefined {
@@ -277,6 +279,7 @@ function extractTextContent(content: acp.ContentBlock | undefined): string {
 /** The fields `session/new`, `session/resume`, and `session/load` responses share. */
 type SessionSetupResponse = Pick<acp.NewSessionResponse, "configOptions" | "modes">;
 
+/** The config options an opened session offers; an agent with only ACP modes gets a `mode` option. */
 export function extractInitialConfigOptions(
   res: SessionSetupResponse,
   hooks: AgentHooks,

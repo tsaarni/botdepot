@@ -1,4 +1,4 @@
-/** What the server knows of an agent, whatever protocol it speaks: the adapter, its events, and its requests. */
+/** The server's side of an agent: its adapter, events, and requests, in BotDepot's own types instead of the ACP SDK's. */
 import type {
   AgentFeatures,
   AvailableCommand,

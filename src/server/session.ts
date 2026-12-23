@@ -2333,10 +2333,10 @@ export class Session {
     this.turnActive = false;
     this.backgroundActive = false;
     this.dropPendingSteers();
-    this.cancelOpenToolCalls();
     this.dequeuePrompt();
     this.permissionRequests.clear();
     this.elicitationRequests.clear();
+    this.cancelOpenToolCalls();
     if (this.plans.size > 0) {
       this.plans.clear();
       this.emitPatch({ plans: [] });
@@ -2390,7 +2390,7 @@ export class Session {
     }
   }
 
-  /** The agent is gone, so no update will settle the tool calls still running. */
+  /** Mark the tool calls still running as cancelled now, for when the agent is gone and cannot settle them. */
   private cancelOpenToolCalls(): void {
     const now = Date.now();
     for (const tc of [...this.toolCalls.values()]) {

@@ -67,7 +67,8 @@ export class AcpV1Adapter implements AgentAdapter {
   readonly restore?: RestoreOutcome;
   readonly extensionCommands: readonly AvailableCommand[];
 
-  private readonly init: AcpV1AdapterInit;
+  /** Without the fields that only describe the first session. */
+  private readonly init: Omit<AcpV1AdapterInit, "acpSessionId" | "instructionsPending">;
   private currentAcpSessionId: string;
   private pendingInstructions?: string;
   private cancelling = false;

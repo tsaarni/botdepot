@@ -95,8 +95,8 @@ function transportToAcpStream(transport: AgentTransport): acp.Stream {
 }
 
 /**
- * Run ACP `initialize` + `session/new` over an agent transport and return the versioned adapter.
- * Currently instantiates `AcpV1Adapter`; future ACP v2 support dispatches here based on negotiated version.
+ * Connect to the agent on `transport` and open its first ACP session: reopened, forked, or new, as
+ * `opts` asks. Throws when the agent refuses `initialize` or a new session.
  */
 export async function connectAcpAgent(
   transport: AgentTransport,
