@@ -18,7 +18,7 @@ export interface ToolSessionTarget {
 export interface ToolContext {
   /** Caller's session resolved from `X-Botdepot-Session` (may be undefined for sessionless calls). */
   session?: ToolSessionTarget;
-  /** Live runtime context appended to the `user-manual` guide. */
+  /** Live runtime context appended to the `user-*` guides. */
   manualContext?: ManualRuntimeContext;
   /** Cross-session messaging handler backed by `Guests`. */
   sendMessage?: (input: {
@@ -122,7 +122,7 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
     name: "submit_diagram",
     title: "Submit Diagram",
     description:
-      "Submit or update a diagram, chart, or animation that BotDepot compiles and shows in the chat. Read guide 'diagram' first, and 'animation' before animating. On success, put the returned Reference on its own line in your reply, adding a `caption` attribute if the figure needs one. On error or warnings, fix the diagnostics and resubmit with the same id.",
+      "Submit or update a diagram, chart, or animation that BotDepot compiles and shows in the chat. Read guide 'agent-diagram' first, and 'agent-animation' before animating. On success, put the returned Reference on its own line in your reply, adding a `caption` attribute if the figure needs one. On error or warnings, fix the diagnostics and resubmit with the same id.",
     autoApprove: true,
     inputSchema: {
       id: idSchema,

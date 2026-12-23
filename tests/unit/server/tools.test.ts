@@ -1,7 +1,8 @@
 /** Unit tests for the unified server-side tool registry (`src/server/tools.ts`). */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { ManualRuntimeContext } from "../../../src/server/guides.ts";
+import { getGuide, type ManualRuntimeContext } from "../../../src/server/guides.ts";
+import { agentInstructions } from "../../../src/server/prompts.ts";
 import {
   BOTDEPOT_TOOLS,
   describeTools,
@@ -85,6 +86,16 @@ describe("server tool registry", () => {
     assert.match(manual.text, /## Answer the user/);
     assert.match(manual.text, /Current BotDepot instance/);
     assert.match(manual.text, /plain HTTP\/WS/);
+    const shortcuts = await executeTool(
+      "get_guide",
+      { manualContext },
+      { topic: "user-shortcuts" },
+    );
+    assert.match(shortcuts?.text ?? "", /The controls: `top-bar`, .*`file-viewer`\./);
+
+    const told = [...BOTDEPOT_TOOLS.map((tool) => tool.description), agentInstructions("cli")];
+    for (const [name] of told.join("\n").matchAll(/\b(agent|user)-[a-z][a-z-]*/g))
+      assert.ok(getGuide(name), `Agents are told to read the unknown guide "${name}"`);
 
     const unknown = await executeTool("get_guide", {}, { topic: "does-not-exist" });
     assert.ok(unknown);

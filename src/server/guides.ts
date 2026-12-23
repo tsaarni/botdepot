@@ -18,7 +18,7 @@ interface GuideDocument extends GuideSummary {
   content: string;
 }
 
-/** Non-secret live server and session facts appended to the `user-manual` guide. */
+/** Non-secret live server and session facts appended to the `user-*` guides. */
 export interface ManualRuntimeContext {
   launchEnabled: boolean;
   agents: string[];
@@ -117,7 +117,7 @@ export function getGuide(topic: string, context?: ManualRuntimeContext): GuideDo
   const normalized = topic.trim().toLowerCase();
   const guide = GUIDES.find((g) => g.topic === normalized);
   if (!guide) return null;
-  if (normalized === "user-manual" && context) {
+  if (normalized.startsWith("user-") && context) {
     const content = [guide.content, answerAboutBotdepot(), formatManualContext(context)];
     return { ...guide, content: content.join("\n\n") };
   }

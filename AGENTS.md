@@ -2,7 +2,7 @@
 
 ## Docs to keep in sync
 
-- `src/server/guides/<audience>-<topic>.mdx`: guides, named by who they are written for. `agent-*` tells agents how to write replies and documents; `user-*` is the user manual, which agents also read to answer questions, so it holds no instructions for agents: those go in `src/server/prompts/answer-about-botdepot.md`, which agents get with `user-manual`. `src/server/prompts/<name>.md`: prompts for `src/server/prompts.ts`.
+- `src/server/guides/<audience>-<topic>.mdx`: guides, named by who they are written for. `agent-*` tells agents how to write replies and documents; `user-*` is the user manual, which agents also read to answer questions, so it holds no instructions for agents: those go in `src/server/prompts/answer-about-botdepot.md`, which agents get with each `user-*` guide. `src/server/prompts/<name>.md`: prompts for `src/server/prompts.ts`.
 - `docs/acp-capabilities-<agent>.md` and `docs/acp-methods.md`: ACP support by agent, verified per `docs/acp-probing.md` (`pnpm acp-probe`).
 - `docs/interface-<name>.md`: each network interface; update it with the protocol file or route it names.
 - `docs/timeline-jsonl.md` and `docs/artifact-json.md`: what a session stores; update them with the stored types.

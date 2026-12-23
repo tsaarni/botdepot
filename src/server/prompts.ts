@@ -6,6 +6,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { UI_SPOTS } from "../shared/ui-spots.ts";
 import type { ToolChannel } from "./config.ts";
 
 /**
@@ -66,9 +67,10 @@ export function agentInstructions(tools: ToolChannel, additions?: string): strin
   return extra ? `${own}\n\n${extra}` : own;
 }
 
-/** Notes for an agent that answers a question about BotDepot, added to the `user-manual` guide it reads. */
+/** Notes for an agent that answers a question about BotDepot, added to each `user-*` guide it reads. */
 export function answerAboutBotdepot(): string {
-  return promptTemplate("answer-about-botdepot");
+  const spots = Object.keys(UI_SPOTS).map((id) => `\`${id}\``);
+  return promptTemplate("answer-about-botdepot").replace("{{spots}}", () => spots.join(", "));
 }
 
 /** The team chat introduction an agent gets once per conversation, naming it `self` (without `@`). */

@@ -950,7 +950,7 @@ export class Server {
     };
   }
 
-  /** Build non-secret server and session facts appended to the `user-manual` guide. */
+  /** Build non-secret server and session facts appended to the `user-*` guides. */
   private manualContext(session?: Session): ManualRuntimeContext {
     const info = session?.info();
     const features = info?.features;
