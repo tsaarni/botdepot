@@ -88,9 +88,13 @@ Outside the steps, all but `send` apply at once: use them to set up the first pi
 | `token("5")` | A pill, for a value or message, about 26 high |
 | `text("Label")` | Plain text |
 | `icon("lock", { size: [28, 28] })` | A [Lucide](https://lucide.dev/icons) icon. Write the name in the call, so that it can be checked |
-| `add(html, { size, class })` | Any HTML or SVG |
+| `circle({ size: 34 })` | A circle, `size` across |
+| `draw("M265 80 L277 266 H367", { fill, dashed, tone, id })` | An SVG path in units of the stage, for any other outline: a container, a curve, a bracket. In a step it draws itself. `fill: true` fills it. It lies above the diagram and below what the other calls add |
+| `add(html, { size, class })` | Any HTML or SVG, for an illustration the others cannot draw. `tone` does not color what is inside |
 
-All take `at`, `dx`, `dy`, `id`, `tone`, and `start`, and return the element. Added outside the steps, they are there from the start; inside a step, they appear in it.
+Draw with these rather than with your own HTML, since they have the theme's look and work with every movement above. A plain line is `connect([x, 90], [x, 410], { head: false })`.
+
+All but `draw` take `at`, `dx`, `dy`, `id`, `tone`, and `start`, and return the element. Added outside the steps, they are there from the start; inside a step, they appear in it.
 
 `at` is where the center goes: a target, `[x, y]`, or `{x, y}`, moved by `dx` and `dy`. `{ at: "server", dy: 50 }` is just below a box. The stage is 640 units wide, or as wide as its diagram, and `[0, 0]` is its top left.
 

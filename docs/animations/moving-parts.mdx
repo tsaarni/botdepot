@@ -22,7 +22,7 @@ Two smaller checks: an animation that simply runs, and one that computes its ste
 ```js
 ["s1", "s2", "s3"].forEach((server, i) => {
   const [from, to] = [center("in"), center(server)];
-  const dot = add(`<div style="width:14px;height:14px;border-radius:50%;background:var(--accent)"></div>`, { at: from });
+  const dot = circle({ at: from, size: 14, tone: "accent" });
   gsap.timeline({ repeat: -1, delay: i * 0.6, repeatDelay: 0.8 })
     .fromTo(dot, { x: from.x + 60, y: from.y, autoAlpha: 1 }, { x: to.x - 55, y: to.y, duration: 0.8, ease: "none" })
     .set(dot, { autoAlpha: 0 })

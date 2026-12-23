@@ -158,6 +158,13 @@
   const token = (text, options) => labeled("token", text, options);
   const text = (content, options) => labeled("text", content, options);
 
+  /** A circle; `size` is its diameter. */
+  function circle({ size = 34, ...options } = {}) {
+    const e = document.createElement("div");
+    e.className = "circle";
+    return put(e, { ...options, size: [size, size] });
+  }
+
   // ---- Movements. Each adds to the step being built; `start` is a GSAP position such as "<".
 
   /**
@@ -426,6 +433,38 @@
     return e;
   }
 
+  /**
+   * Draws the SVG path `d`, in units of the stage. Inside a step the outline draws itself, or fades
+   * in when it is dashed. Returns the shape.
+   */
+  function draw(d, { start, id, tone: name, fill = false, dashed, duration = 0.7 } = {}) {
+    const own = id ?? `shape-${stage.querySelectorAll(".lines > .wire").length + 1}`;
+    if (stage.querySelector(`[data-id="${CSS.escape(own)}"], [id="${CSS.escape(own)}"]`))
+      throw new Error(`There is already something with the id "${own}". Give this shape another.`);
+    const e = wire(own);
+    const cls = ["body", fill && "filled", dashed && "dashed"].filter(Boolean).join(" ");
+    const path = svgPart(e, "path", { class: cls, d });
+    const length = path.getTotalLength();
+    if (!length)
+      throw new Error(`draw() needs an SVG path, such as "M100 80 L200 80", not "${d}".`);
+    if (name) {
+      const to = paint(name);
+      path.style.stroke = to.line;
+      if (fill) path.style.fill = to.fill;
+    }
+    if (dashed) appear(e, start);
+    else if (current) {
+      // The dash starts a little before the path, so its round end does not show as a dot.
+      const dash = length + 10;
+      gsap.set(path, { strokeDasharray: dash, strokeDashoffset: dash + 4, fillOpacity: 0 });
+      together(start, (part) => {
+        part.to(path, { strokeDashoffset: 0, duration, ease: "power1.inOut" }, 0);
+        part.to(path, { fillOpacity: 1, duration: duration / 2 }, duration / 2);
+      });
+    }
+    return e;
+  }
+
   /** Puts a cross on `route`, at the share `at` of the way, where it stays. Returns the cross. */
   function cut(route, { start, at = 0.5, id = `cut-${route}`, tone: name = "error" } = {}) {
     if (!way(route).length) throw new Error(`"${route}" is not drawn, so it cannot be cut.`);
@@ -621,7 +660,7 @@
     const html = e instanceof HTMLElement;
     const property = html ? "borderWidth" : "strokeWidth";
     const parts = html
-      ? [e].filter((x) => x.matches(".box, .token"))
+      ? [e].filter((x) => x.matches(".box, .token, .circle"))
       : e.querySelectorAll(":scope > :is(.body, .line, .open, .detail, .edge)");
     for (const node of parts) {
       if (!heavy && node.thin === undefined) continue;
@@ -754,6 +793,8 @@
         move: moveTo,
         swap,
         connect,
+        draw,
+        circle,
         cut,
         show: fade(1),
         hide: fade(0),
@@ -781,7 +822,7 @@
       );
     };
     const names =
-      "stage, width, height, el, center, along, color, gsap, step, option, add, icon, box, token, text, send, move, swap, connect, cut, show, hide, tone, set, pulse, shake, focus";
+      "stage, width, height, el, center, along, color, gsap, step, option, add, icon, box, token, text, send, move, swap, connect, draw, circle, cut, show, hide, tone, set, pulse, shake, focus";
     const script = document.createElement("script");
     script.textContent = `runAnimation(async function ({ ${names} }) {\n${scene.script}\n});\n//# sourceURL=animation.js`;
     document.body.append(script);

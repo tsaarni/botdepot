@@ -6,12 +6,11 @@ The API of the fictional weather service **Nimbus** limits each customer to one 
 
 ```js
 const BUCKET = { x: 330, bottom: 262, size: 4 };
-add(`<svg width="130" height="200" viewBox="0 0 130 200" fill="none" stroke="var(--borderControl)" stroke-width="2.5" stroke-linecap="round"><path d="M8 4 L20 194 H110 L122 4"/></svg>`, { at: [BUCKET.x, 172] });
+draw("M273 76 L285 266 H375 L387 76", { id: "bucket" });
 text("Requests", { at: [80, 40] });
 text("Allowed", { at: [555, 40] });
 const place = (i) => [BUCKET.x, BUCKET.bottom - 14 - i * 40];
-const coin = (at) =>
-  add(`<div style="width:34px;height:34px;border-radius:50%;background:var(--accentSurface);border:2.5px solid var(--accent)"></div>`, { at });
+const coin = (at) => circle({ at, tone: "accent" });
 
 const coins = Array.from({ length: BUCKET.size }, (_, i) => coin(place(i)));
 let next = 1;

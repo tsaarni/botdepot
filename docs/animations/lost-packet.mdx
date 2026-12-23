@@ -7,7 +7,7 @@
 ```js
 const X = { sender: 115, receiver: 525 };
 for (const x of Object.values(X))
-  add(`<div style="height:320px;border-left:1.5px dashed var(--borderControl)"></div>`, { at: [x, 250] });
+  connect([x, 90], [x, 410], { dashed: true, head: false });
 box("Sender", { at: [X.sender, 26], size: [140, 40] });
 box("Receiver", { at: [X.receiver, 26], size: [140, 40] });
 

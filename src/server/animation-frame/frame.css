@@ -36,6 +36,16 @@ body {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+.lines .body {
+  fill: none;
+  stroke: var(--borderControl);
+  stroke-width: 1.5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.lines .filled {
+  fill: var(--surfaceRaised);
+}
 .lines .dashed {
   stroke-dasharray: 5 4;
 }
@@ -81,6 +91,11 @@ body {
   color: var(--text);
   font-weight: 600;
   text-align: center;
+}
+.circle {
+  border: 1.5px solid var(--borderControl);
+  border-radius: 50%;
+  background: var(--surfaceRaised);
 }
 .text {
   color: var(--textMuted);
