@@ -80,7 +80,7 @@ A target is a diagram id, an edge id such as `"a->count"`, a field of a record s
 | Call | Does |
 |---|---|
 | `send("a->b", "label", { tone, lost, into, keep, dx, dy, id })` | A labeled token travels the edge, either way round, or straight if there is no edge. `"a->b->c"` goes on through `b`. An array of edges sends one along each, together. `lost: 0.5` ends halfway with a cross; `dy: -30` travels above the edge, clear of a message already there. Returns the token |
-| `set(target, "text")` | Changes the main label, to one line. `set("n", (n) => n + 1)` makes the new text from the old one, which is a number when the label is one. A label that starts with a number, such as `0 ms`, counts to its new value. A box of the diagram keeps its size and long text shrinks, so give the node a `width` that fits what it will say. A `box` you add without `size` is as wide as its longest text from the start; with `size`, the text wraps. In a record, write the values that change as fields (`"columns": 32`, `"Flags:8 | Window:16"`): a row with ` | ` columns turns into one text |
+| `set(target, "text")` | Changes the main label, to one line. `set("n", (n) => n + 1)` makes the new text from the old one, which is a number when the label is one. A label counts to its new value only when it starts with the number, such as `0 ms`; `Round trips: 2` changes at once. A box of the diagram keeps its size and long text shrinks, so give the node a `width` that fits what it will say. A `box` you add without `size` is as wide as its longest text from the start; with `size`, the text wraps. In a record, write the values that change as fields (`"columns": 32`, `"Flags:8 | Window:16"`): a row with ` | ` columns turns into one text |
 | `tone(targets, "warning")` | Colors it: `accent`, `warning`, `error`, `success`, `muted`, `category1` to `category4`; `plain` gives back the first color |
 | `set({ a: "1", b: "2" }, { tone })` | Several labels at once, each with its own text. `tone` colors them too, and works for one target as well. `tone({ a: "success", b: "error" })` does the same for colors |
 | `spotlight(targets, tone)` | Colors these, `accent` by default, and gives those of the last spotlight their own color back |
@@ -91,9 +91,24 @@ A target is a diagram id, an edge id such as `"a->count"`, a field of a record s
 | `cut("a->b", { at, tone, id })` | A cross on a line or edge, for a broken connection. It stays until `hide("cut-a->b")`. An array cuts several |
 | `show(targets)`, `hide(targets)` | Fades in or out. Edges, lines, and shapes draw themselves, and `show("a->b", { lost: 0.7 })` ends one there with a cross |
 | `pulse(targets)`, `shake(targets)` | Draws the eye; shake for a failure |
-| `focus(targets)`, `focus()` | Gives them a heavier outline and dims everything else; brings all back |
+| `focus(targets)`, `focus()` | Gives them a heavier outline and dims everything else; brings all back. Lines of code dim only the other lines of their block |
+| `zoom(targets)`, `zoom()` | Brings a part of a large figure close, up to 2.5 times; shows all again. What later steps change must be in view |
+| `animate(targets, { scale, rotate, opacity }, { duration, ease, repeat })` | Changes plain properties, `rotate` in degrees. A value can be a function of the old one: `{ rotate: (r) => r + 90 }`. `repeat: 3` does it three times, each from the start. To move something, use `move` |
 
 A line of `connect` has the id `from->to`, and `send`, `tone`, `hide`, and `focus` take it like an edge; give a line between points, or a second one between the same boxes, its own `id`.
+
+### Motion that goes on
+
+These start at once and go on while the reader looks at the picture, until `rest` ends them. Use them for a state that lasts, and a movement above for what happens once.
+
+| Call | Shows |
+|---|---|
+| `flow(edges, { stagger })` | Dots that travel along edges or lines, for a stream. `"b->a"` flows back along the edge `a->b`. `stagger: 0.4` has the edges take turns, that many seconds apart |
+| `spin(targets)` | A box, token, or dot whose outline runs around it, or an icon that turns, for something at work |
+| `blink(targets)` | An alarm, or something that waits for an answer |
+| `rest(targets)`, `rest()` | Ends the motion of these, or of all |
+
+In a still picture, a flow shows its dots, what spins a dashed outline, and what blinks a heavier one.
 
 Outside the steps, all but `send` apply at once: use them to set up the first picture, such as `hide("secret")`.
 
@@ -107,11 +122,15 @@ Outside the steps, all but `send` apply at once: use them to set up the first pi
 | `icon("lock", { size: [28, 28] })` | A [Lucide](https://lucide.dev/icons) icon. Write the name in the call, so that it can be checked |
 | `dot({ size: 34 })` | A circle, `size` across |
 | `row(things, { title, slots, frame, spacing })`, `column`, `grid` | A container that lays out what is in it, as below |
+| `code(source, { lang, title })` | A block of code, as below |
+| `pointer("lo", target, { side })` | An arrow at a thing with a label, which can be empty, such as an index into an array. It is `"below"` unless `side` says `"above"`, `"left"`, or `"right"`. `move(lo, other)` points it at something else; two at one thing stand side by side. When things trade places with `swap` or `replace`, it stays at the place |
+| `note(target, "text", { side, size })` | A few words in a box with a line to what they are about. It finds the nearest place where it covers nothing, also in later steps. `side` picks the side |
+| `brace(targets, "label", { side })` | A brace along several things |
 | `shape("M265 80 L277 266 H367", { fill, dashed, tone, id })` | An SVG path in units of the stage, for any other outline, such as a curve. In a step it draws itself. `fill: true` fills it. It lies above the diagram and below what the other calls add |
 
 A plain line is `connect([x, 90], [x, 410], { head: false })`.
 
-All but `shape` take a place, `id`, and `tone`, and return the element. Added outside the steps, they are there from the start; inside a step, they appear in it.
+All take `id` and `tone`, and return the element. All but `shape`, `pointer`, `note`, and `brace` take a place. When something moves, its pointers, notes, and braces go along. Added outside the steps, they are there from the start; inside a step, they appear in it.
 
 ### Places
 
@@ -147,6 +166,21 @@ step("A new one arrives.", () => token("job 3", { in: queue }));
 - A container is as large from the start as it will ever need to be, so what you place beside it stays clear.
 - As a target, a container means all that is in it. `move` takes everything along, and `set` changes its title. No container goes into another.
 
+### Code
+
+```js
+const walk = code(`
+  const mid = (lo + hi) >> 1;
+  if (a[mid] < x) lo = mid + 1;
+  else hi = mid - 1;
+`, { id: "walk", lang: "ts", below: "list" });
+step("The middle is too small.", () => focus("walk:2"));
+```
+
+- `"walk:2"` is a line and `"walk:2-3"` are several, wherever a call takes targets: `focus`, `tone`, `note`, `pointer`, `brace`, `zoom`, `hide`.
+- `lang` colors the code, and `title` is a line above it, such as the name of the file. The indent of the script does not count.
+- Show the few lines that matter, at most 60. The lines keep their text and their order.
+
 ## Loops and choices
 
 - A loop can run the real algorithm and call `step` for each round.
@@ -156,4 +190,4 @@ step("A new one arrives.", () => token("job 3", { in: queue }));
 
 - One idea per animation, three to eight steps (100 at most, with 6 options of 12 values). Each step's text says why, not only what moves.
 - After each step, the still picture shows what its text says.
-- Submitting it, or checking the document, runs the script and reports its errors by line: a wrong id, a wrong argument, a loop without end. It also looks at the picture after every step of every choice, and warns when things overlap or a text does not fit. Each warning says what to change. When one thing belongs on another, place it with `on`, and it does not warn.
+- Submitting it, or checking the document, runs the script and reports its errors by line: a wrong id, a wrong argument, a loop without end. It also looks at the picture after every step of every choice, and warns when things overlap, a text does not fit, or a zoom hides what a step changes. Each warning says what to change. When one thing belongs on another, place it with `on`, and it does not warn.

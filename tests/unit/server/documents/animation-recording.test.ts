@@ -93,6 +93,16 @@ describe("a hostile or broken script", () => {
       ["error: Line 1 of the script: A function calls itself without end."],
     ],
     [
+      "names a line that its code does not have",
+      'code("one\\ntwo", { id: "walk" }); focus("walk:2-3");',
+      ['error: Line 1 of the script: "walk" has the lines 1 to 2, so there is no "walk:2-3".'],
+    ],
+    [
+      "rests what is at rest",
+      'box("A", { id: "a" }); step("One.", () => rest("a"));',
+      /^warning: rest\("a"\) does nothing: /,
+    ],
+    [
       "passes a wrong argument",
       'box("A", { id: "a" });\nstep("One.", () => {\n  tone("a", "pink");\n});',
       /^error: Line 3 of the script: tone\(\) needs a color: .*, not "pink"\.$/,
@@ -519,12 +529,111 @@ describe("the edges of a box that moves", () => {
   });
 });
 
+describe("code, notes, and pointers", () => {
+  it("place a note where nothing is, now or later", async () => {
+    const { recording, found } = await onDiagram(
+      `note("b", "Mind this one", { id: "n" });
+       step("1", () => { box("Late", { rightOf: "b", size: [160, 60] }); });
+       step("2", () => box("Later", { above: "b", size: [120, 60] }));`,
+    );
+    assert.ok(recording);
+    // The checks find no overlap after either step.
+    assert.deepEqual(found, []);
+    const [x, y] = centersAfter(recording, 0)("n");
+    const alone = await onDiagram('note("b", "Mind this one", { id: "n" });');
+    assert.ok(alone.recording);
+    assert.notDeepEqual([x, y], centersAfter(alone.recording, 0)("n"));
+  });
+
+  it("have pointers at one thing side by side, which follow it", async () => {
+    const recording = await recorded(
+      `pointer("lo", "a", { id: "lo" }); pointer("hi", "b", { id: "hi" });
+       step("1", () => move("hi", "a"));
+       step("2", () => move("a", { dy: 50 }));
+       step("3", () => move("lo", "b"));`,
+    );
+    const at = (count: number) => {
+      const center = centersAfter(recording, count);
+      const [[a = 0], [lo = 0, loY = 0], [hi = 0, hiY = 0]] = [
+        center("a"),
+        center("lo"),
+        center("hi"),
+      ];
+      return { lo: lo - a, hi: hi - a, loY, hiY };
+    };
+    const [one, two, three] = [at(1), at(2), at(3)];
+    assert.ok(one.lo < 0 && one.hi > 0 && one.loY === one.hiY);
+    assert.deepEqual(two, { ...one, loY: one.loY + 50, hiY: one.hiY + 50 });
+    assert.equal(three.hi, 0);
+  });
+
+  it("follow what they are about in a container, where an index stays when two swap", async () => {
+    const recording = await recorded(
+      `const cells = ["1", "2", "3"].map((n) => box(n, { id: n, size: [40, 40] }));
+       const list = row(cells, { below: "a", gap: 90 });
+       note("3", "The last", { id: "n", side: "above" }); pointer("i", "3", { id: "i" }); pointer("j", "3", { id: "j" });
+       step("1", () => { take(list, 0); hide("1"); });
+       step("2", () => swap("2", "3"));
+       step("3", () => hide("j"));`,
+    );
+    const from = (count: number) => {
+      const center = centersAfter(recording, count);
+      const x = (id: string) => center(id)[0] ?? 0;
+      return {
+        note: x("n") - x("3"),
+        i: x("i") - x("3"),
+        j: x("j") - x("3"),
+        other: x("i") - x("2"),
+      };
+    };
+    const [zero, one, two, three] = [from(0), from(1), from(2), from(3)];
+    assert.deepEqual([one.note, one.i, one.j], [zero.note, zero.i, zero.j]);
+    // The note goes with its box, and the pointers are at the box that is now last.
+    assert.deepEqual([two.note, two.other], [zero.note, zero.i]);
+    // The one that is left goes to the middle.
+    assert.ok(Math.abs(three.other) <= 1);
+  });
+
+  it("keep the shape of the figure in a zoom, and stay in it", async () => {
+    const recording = await recorded(
+      'box("C", { at: [300, 500] }); step("1", () => zoom("a")); step("2", () => zoom("a b")); step("3", () => zoom());',
+    );
+    const [run] = recording.runs;
+    assert.ok(run);
+    const { left, top, width, height } = recording;
+    for (const count of [1, 2, 3]) {
+      const [x, y, w, h] = stateAfter(recording, run, count).looks.get("")?.view ?? [0, 0, 0, 0];
+      assert.ok(Math.abs(w / h - width / height) < 0.01);
+      assert.ok(
+        x >= left && y >= top && x + w <= left + width + 0.02 && y + h <= top + height + 0.02,
+      );
+      if (count === 1) assert.equal(w, width / 2.5);
+      if (count === 3) assert.deepEqual([x, y, w, h], [left, top, width, height]);
+    }
+  });
+
+  it("color the code on the server, and never take its text as markup", async () => {
+    const js = 'code("const a = \'<b>\' + 1;", { lang: "ts" });';
+    const { animation } = await compileFigure({ source: { js }, diagnostics: [] }, stepTextTree);
+    assert.ok(animation);
+    const { stage } = animation.playable as Playable;
+    assert.match(stage, /<tspan style="fill:light-dark\(#\w+,#\w+\)">const<\/tspan>/);
+    assert.match(stage, /&lt;b&gt;/);
+    assert.doesNotMatch(stage, /<b>/);
+  });
+});
+
 describe("the pictures", () => {
   const cases: [what: string, script: string, expected: RegExp | undefined][] = [
     [
       "things without a place",
       'box("One"); box("Two"); box("Three");',
       /"box-1" \("One"\), "box-2" \("Two"\) and "box-3" \("Three"\) lie on each other at the start\. None of them was given a place.*`below: "box-1"` for "box-2"/,
+    ],
+    [
+      "a box that shrinks with its label",
+      'box("Some words", { id: "s", below: "a" }); step("1", () => animate("s", { scale: 0.5 }));',
+      undefined,
     ],
     ["a thing on another", 'token("x", { on: "a" });', undefined],
     [
@@ -554,6 +663,16 @@ describe("the pictures", () => {
       /too small to read after step 1\. Give the node "a" `"width": \d+` in the JSON/,
     ],
     [
+      "a change that the zoom leaves out",
+      'step("1", () => zoom("a")); step("2", () => pulse("c"));',
+      /"c" changes where the zoom does not show it after step 2\. Name it in `zoom\(\)`/,
+    ],
+    [
+      "a pointer over something",
+      'pointer("a label that is much too long", "a", { side: "right" });',
+      /"pointer-1" \("a label that is much too long"\) overlaps "b" at the start\. Give "pointer-1" another `side`/,
+    ],
+    [
       "a choice",
       `const on = option("Mode", ["Off", "On"]) === "On";
        step("1", () => { if (on) box("N", { at: center("a") }); });`,
@@ -578,6 +697,13 @@ it("the validator refuses what a player could not trust", async () => {
     recordingProblem(JSON.parse(JSON.stringify(good).replace(from, to)));
   assert.match(broken('"ids":["a"]', '"ids":["zz"]') ?? "", /names "zz", which is not there/);
   assert.match(broken('"tone":"error"', '"tone":"url(x)"') ?? "", /is not one of/);
+  const zoomed = JSON.stringify(await recorded('step("One.", () => zoom("a"));'));
+  const flat = zoomed.replace(/"view":\[([^,]*),([^,]*),[^,]*,/, '"view":[$1,$2,0,');
+  assert.match(recordingProblem(JSON.parse(flat)) ?? "", /shows nothing/);
+  assert.match(
+    recordingProblem(JSON.parse(zoomed.replace('"ids":[""]', '"ids":["a"]'))) ?? "",
+    /ids/,
+  );
   assert.match(broken('"kind":"box"', '"kind":"box","html":"<b>"') ?? "", /html/);
 });
 

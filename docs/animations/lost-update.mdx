@@ -1,0 +1,40 @@
+# A lost update
+
+Two workers add one to the same counter, and the counter goes up by one.
+
+<Diagram id="lost-update" caption="Both workers start from the same value, so one of the two updates is lost.">
+
+```json
+{
+  "nodes": {"a": "Worker A", "count": {"cylinder": "count = 5"}, "b": "Worker B"},
+  "grid": ["a count b"],
+  "gap": 160,
+  "edges": ["a -> count", "b -> count"]
+}
+```
+
+```js
+step("Both workers read `5`.", () => {
+  together(() => {
+    send("count->a", "5");
+    send("count->b", "5");
+  });
+});
+step("A adds one and writes `6`.", () => {
+  send("a->count", "6", { into: true });
+  set("count", "count = 6");
+});
+step("B does the same with its old value, so one update is lost.", () => {
+  send("b->count", "6", { tone: "warning", into: true });
+  together(() => {
+    tone("count", "warning");
+    shake("count");
+  });
+});
+```
+
+</Diagram>
+
+## The fix
+
+The read and the write must be one operation. A database does this with `UPDATE counters SET count = count + 1`, which locks the row while it reads and writes it.

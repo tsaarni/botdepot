@@ -7,11 +7,14 @@ import {
   type Item,
   type Look,
   type Point,
+  type Properties,
+  plain,
   type RecordedRun,
   type RecordedStep,
   type Recording,
   type StageState,
   stateAfter,
+  type View,
 } from "./recording.ts";
 
 /** A look between two others. What is absent is as in a still picture. */
@@ -20,8 +23,8 @@ export interface Moment extends Look {
   opacity?: number;
   /** The opacity of its label, which fades out before the next one fades in. */
   labelOpacity?: number;
-  /** Its size as a share of its own, around its center. */
-  scale?: number;
+  /** Its size as a share of what it is otherwise, while it pulses. */
+  pulse?: number;
   /** How far it is right of its place. */
   shift?: number;
   /** An edge goes straight between its ends, instead of on its way. */
@@ -67,6 +70,8 @@ export function firstPart(path: readonly Point[], share: number): Point[] {
   return [...path];
 }
 
+const mixed = (from: number, to: number, share: number) => from + (to - from) * share;
+
 /** Where a shake is after each seventh of its time. */
 const SHAKE = [0, 0, -6, 6, -4, 2, 0];
 /** The share of a label's change in which the old one fades out. */
@@ -78,7 +83,7 @@ function during(change: Change, look: Moment, item: Item | undefined, p: number)
   if ("opacity" in change) {
     const from = look.opacity ?? (look.hidden ? 0 : 1);
     const { hidden: _, ...shown } = look;
-    return { ...shown, opacity: from + (change.opacity - from) * ease };
+    return { ...shown, opacity: mixed(from, change.opacity, ease) };
   }
   if ("path" in change) return { ...look, center: firstPart(change.path, ease).at(-1) as Point };
   if ("label" in change) {
@@ -118,11 +123,22 @@ function during(change: Change, look: Moment, item: Item | undefined, p: number)
       // The label of an edge fades in with the edge.
       ...(item && { labelOpacity: Math.max(0, (p - 0.5) * 2) }),
     };
+  if ("to" in change) {
+    const next = { ...look };
+    for (const [key, to] of Object.entries(change.to) as [keyof Properties, number][])
+      next[key] = mixed(look[key] ?? plain[key], to, ease);
+    return next;
+  }
+  if ("view" in change)
+    return {
+      ...look,
+      view: change.from.map((from, i) => mixed(from, change.view[i] as number, ease)) as View,
+    };
   if ("effect" in change) {
-    if (change.effect === "pulse") return { ...look, scale: 1 + Math.sin(Math.PI * p) / 10 };
+    if (change.effect === "pulse") return { ...look, pulse: 1 + Math.sin(Math.PI * p) / 10 };
     const place = p * (SHAKE.length - 1);
     const [a = 0, b = 0] = SHAKE.slice(Math.floor(place));
-    return { ...look, shift: a + (b - a) * (place % 1) };
+    return { ...look, shift: mixed(a, b, place % 1) };
   }
   return look;
 }

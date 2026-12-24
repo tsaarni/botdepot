@@ -28,6 +28,13 @@ Two smaller checks: an animation with a step for each round of a loop, and one t
     pulse(server);
   });
 });
+step("Under load the requests form a stream, and each server gets every third one.", () => {
+  flow(["in->s1", "in->s2", "in->s3"], { stagger: 0.4 });
+});
+step("Server 2 fails. The balancer skips it, and the others take turns.", () => {
+  rest("in->s2");
+  tone("s2 in->s2", "error");
+});
 ```
 
 </Diagram>
@@ -41,7 +48,7 @@ const numbers = [3, 8, 12, 17, 21, 29, 34, 40, 47, 55, 61, 78];
 const wanted = Number(option("Find", ["34", "8", "50"]));
 const cells = numbers.map((n) => box(n, { size: [42, 42] }));
 row(cells);
-const hand = text("▼", { above: cells[6], tone: "accent" });
+const hand = pointer("", cells[5], { side: "above", tone: "accent" });
 
 let [low, high] = [0, numbers.length - 1];
 let found = false;
@@ -51,7 +58,7 @@ while (low <= high && !found) {
   found = n === wanted;
   const verdict = found ? "found" : n < wanted ? "too small: drop it and everything left of it" : "too big: drop it and everything right of it";
   step(`The middle is \`${n}\`, ${verdict}.`, () => {
-    move(hand, { above: cells[middle] });
+    move(hand, cells[middle]);
     tone(cells[middle], found ? "success" : "accent");
     if (found) return pulse(cells[middle]);
     const dropped = n < wanted ? cells.slice(low, middle + 1) : cells.slice(middle, high + 1);

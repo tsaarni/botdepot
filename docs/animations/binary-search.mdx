@@ -1,0 +1,41 @@
+# Binary search, line by line
+
+A binary search finds a value in a sorted list by looking at the middle and dropping the half that cannot hold it.
+
+<Diagram id="search-code" caption="Looking for 23: each comparison halves what is left.">
+
+```js
+const cells = [2, 5, 8, 12, 16, 23, 38].map((v) => box(v));
+const list = row(cells, { title: "sorted" });
+const walk = code(`
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (a[mid] === x) return mid;
+    if (a[mid] < x) lo = mid + 1;
+    else hi = mid - 1;
+  }
+`, { id: "walk", lang: "ts", below: list, gap: 56 });
+const lo = pointer("lo", cells[0]);
+const hi = pointer("hi", cells[6]);
+
+step("Everything from `lo` to `hi` can still hold `23`. The middle is `12`.", () => {
+  focus("walk:2");
+  tone(cells[3], "accent");
+});
+step("`12` is too small, and so is all that is left of it.", () => {
+  focus("walk:4");
+  together(() => {
+    tone(cells.slice(0, 4), "muted");
+    move(lo, cells[4]);
+  });
+});
+step("The middle of the rest is `23`, after two comparisons instead of six.", () => {
+  focus("walk:2-3");
+  tone(cells[5], "success");
+  note(cells[5], "Found");
+});
+```
+
+</Diagram>
+
+A list of a million values takes at most 20 rounds, since each one halves what is left.

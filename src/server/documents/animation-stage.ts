@@ -22,8 +22,12 @@ import {
 } from "../../figure/recording.ts";
 import { crossPath, GAP_RADIUS } from "../../figure/stage-geometry.ts";
 import { type GroupLook, lineShift, StagePicture } from "../../figure/stage-picture.ts";
+import type { HighlightToken } from "../../protocol/rest-api.ts";
+import { pointerDrawing } from "./animation-callouts.ts";
+import { type CodeColors, itemKey } from "./animation-code.ts";
 import { FRAME_PADDING, looks } from "./animation-looks.ts";
 import { fontMeasure, textGlyphs } from "./font-measure.ts";
+import type { PictureTheme } from "./theme-values.ts";
 
 /** The diagram that an animation starts from. A stage takes it drawn in the same paint. */
 export interface StartingDiagram {
@@ -75,6 +79,10 @@ const webPaint: Paint = {
 
 /** The outlines of a thing, which take its tone and get heavier. */
 const outlines = ["body", "line", "open", "detail", "edge", "tab"];
+/** How fast the dots of a flow are, in units per second. */
+const FLOW_SPEED = 80;
+/** The outline of a thing that spins: its dashes, and how far they are apart. */
+const SPIN = { dash: "9 5", length: 14 };
 const under = (parent: string, parts: readonly string[]) =>
   parts.map((part) => `${parent}>.${part}`).join(",");
 
@@ -104,17 +112,33 @@ function stageCss({ colors: c, stroke, dash }: Paint, tone: Colors): string {
     `.token>.body{fill:${c.accentSurface};stroke:${c.accent}}.icon-item{color:${c.text}}`,
     `.outline>.body{fill:none;stroke-linecap:round}.filled>.body{fill:${c.surfaceRaised}}.gap{fill:${c.surface}}`,
     `.frame-item>.body{fill:none}.frame-item>.label{fill:${c.textMuted}}.slot{fill:none;stroke:${c.borderStrong};stroke-width:${stroke.hairline};stroke-dasharray:${dash.dashed}}`,
+    `.callout>.body{fill:${c.surface};stroke:${c.borderStrong}}.code-line>.body{fill:none}.pointer>.label{fill:${c.text}}`,
+    `.code-line.heavy>.body{fill:${c.accentSurface}}`,
+    `.stream{fill:none;stroke:${c.accent};stroke-width:6;stroke-linecap:round;visibility:hidden}.flow>.stream,.back>.stream{visibility:visible}`,
     ...toneRules,
+    ...tones.map((name) => `.tone-${name}>.stream{stroke:${tone[name].line}}`),
+    `.code-line>.body{stroke:none}.code-line.tone-muted>.label{opacity:0.45}`,
+    `.spin>.body{stroke-dasharray:${SPIN.dash}}`,
     // What has no outline or no fill of its own gets none from a tone.
-    ...["card", "bare", "member"].map((kind) => toned(kind, "stroke:none")),
+    ...["card", "bare", "member", "code-line"].map((kind) => toned(kind, "stroke:none")),
     ...["bare", "rim", "outline", "frame-item"].map((kind) => toned(kind, "fill:none")),
     ...tones.map((name) => `.filled.tone-${name}.tone-${name}>.body{fill:${tone[name].fill}}`),
-    `${under(".heavy", outlines)}{stroke-width:${stroke.line + 0.75}}`,
+    `${under(".heavy", outlines)},${under(".blink", outlines)}{stroke-width:${stroke.line + 0.75}}`,
     `${under(".accent.heavy", outlines)}{stroke-width:${stroke.strong + 0.75}}`,
     ".dim>*{opacity:0.3}",
     `${under(".relabeled", ["t", "b", "halo"])},.relabeled>a{opacity:0}`,
   ].join("");
 }
+
+/** What goes on in a browser while a state lasts. The class of a thing starts and ends it. */
+const motionCss = [
+  "@keyframes flow{from{stroke-dashoffset:var(--gap)}to{stroke-dashoffset:0}}",
+  ".stream{animation:flow var(--every) var(--after) linear infinite}.back>.stream{animation-direction:reverse}",
+  `@keyframes spin{to{stroke-dashoffset:${-SPIN.length}}}.spin>.body{animation:spin 0.8s linear infinite}`,
+  "@keyframes turn{to{transform:rotate(1turn)}}.icon-item.spin>svg>*{transform-origin:12px 12px;animation:turn 1.8s linear infinite}",
+  "@keyframes blink{50%{opacity:0.35}}.blink{animation:blink 1.4s ease-in-out infinite}",
+  "@media (prefers-reduced-motion:reduce){.stream,.spin>.body,.icon-item.spin>svg>*,.blink{animation:none}}",
+].join("");
 
 /** One line of a label. */
 interface LabelLine {
@@ -131,6 +155,8 @@ interface LabelLine {
   opacity: number;
   /** Its index in its label. */
   index: number;
+  /** The words of a line of code, which no step changes. */
+  words?: readonly HighlightToken[];
 }
 
 /** Moves what is directly in `markup`, such as the label of an edge, with the transform `move`. */
@@ -154,8 +180,11 @@ function groupAttributes(own: string, { classes, transform, opacity }: GroupLook
 }
 
 /** Text for a browser, which the player can change: its elements know their line and own size. */
-function webText({ text, x, y, font, size, start, classes, opacity, index }: LabelLine): string {
+function webText(line: LabelLine): string {
+  const { text, x, y, font, size, start, classes, opacity, index, words } = line;
   const family = font.family === fonts.mono ? "mono" : "sans";
+  if (words)
+    return `<text class="${classes.join(" ")} ${family}" x="${n(x)}" y="${n(y)}" font-size="${font.size}" font-weight="${font.weight}" dominant-baseline="central">${words.map(webWord).join("")}</text>`;
   return classes
     .map(
       (own) =>
@@ -164,11 +193,29 @@ function webText({ text, x, y, font, size, start, classes, opacity, index }: Lab
     .join("");
 }
 
+/** A word in its color of the page's theme. Spaces are kept as they are written. */
+function webWord({ content, light, dark }: HighlightToken): string {
+  const text = esc(content.replaceAll(" ", "\u00a0"));
+  if (!light || !dark) return text;
+  return `<tspan style="fill:light-dark(${esc(light)},${esc(dark)})">${text}</tspan>`;
+}
+
 /** Text as outlines, so that a picture needs no fonts. */
-function outlineText(writer: GlyphWriter): (line: LabelLine) => string {
+function outlineText(writer: GlyphWriter, theme: PictureTheme): (line: LabelLine) => string {
   const { measure } = fontMeasure();
-  return ({ text, x, y, font: own, size, start, classes }) => {
+  return ({ text, x, y, font: own, size, start, classes, words }) => {
     const font = size ? { ...own, size } : own;
+    if (words) {
+      let before = "";
+      const drawn = words.map(({ content, [theme]: color }) => {
+        const at = x + measure(before, font);
+        before += content;
+        const fill = color ? ` style="fill:${esc(color)}"` : "";
+        const uses = writer.place(textGlyphs(content, font, at, y));
+        return `<g${fill}>${uses.map((use) => `<use href="${use.href}" x="${use.x}" y="${use.y}"/>`).join("")}</g>`;
+      });
+      return `<g class="${classes.join(" ")}">${drawn.join("")}</g>`;
+    }
     const uses = writer
       .place(textGlyphs(text, font, start ? x : x - measure(text, font) / 2, y))
       .map((use) => `<use href="${use.href}" x="${use.x}" y="${use.y}"/>`)
@@ -183,6 +230,9 @@ class StageDrawing {
   private readonly picture: StagePicture;
   private readonly icons: (name: string) => string | undefined;
   private readonly text: (line: LabelLine) => string;
+  private readonly colors: CodeColors;
+  /** The dots on each edge or line that flows in any step. */
+  private readonly dots = new Map<string, [every: number, after: number]>();
   /** The most lines that the label of each item ever has. */
   private readonly lineCounts = new Map<string, number>();
 
@@ -191,20 +241,33 @@ class StageDrawing {
     picture: StagePicture,
     icons: (name: string) => string | undefined,
     text: (line: LabelLine) => string,
+    colors: CodeColors,
   ) {
     this.recording = recording;
     this.picture = picture;
     this.icons = icons;
     this.text = text;
+    this.colors = colors;
     for (const { items, changes } of Object.values(recording.steps)) {
       for (const item of items) if ("label" in item) this.countLines(item.id, item.label);
       for (const change of changes)
         if ("label" in change) for (const id of change.ids) this.countLines(id, change.label);
+        else if ("motion" in change && change.dots)
+          for (const id of change.ids) if (!this.dots.has(id)) this.dots.set(id, change.dots);
     }
   }
   private countLines(id: string, label = "") {
     const count = label.split("\n").length;
     this.lineCounts.set(id, Math.max(count, this.lineCounts.get(id) ?? 0));
+  }
+
+  /** The dots of a flow along `d`; nothing for what never flows. */
+  private stream(id: string, d: string): string {
+    const [every, after] = this.dots.get(id) ?? [0, 0];
+    if (!every) return "";
+    const gap = n(FLOW_SPEED * every);
+    // The negative delay has the dots everywhere from the start.
+    return `<path class="stream" d="${d}" stroke-dasharray="0 ${gap}" stroke-dashoffset="${n(FLOW_SPEED * after)}" style="--gap:${gap};--every:${n(every)}s;--after:${n(after - every)}s"/>`;
   }
 
   /** The lines of an item's label around `x` and `y`, with empty ones for longer labels to come. */
@@ -228,7 +291,7 @@ class StageDrawing {
   }
 
   /** What is inside the group of an item, and the group's own classes. */
-  private inside(item: Item): [classes: string, markup: string] {
+  private inside(item: Item, step: string): [classes: string, markup: string] {
     if (item.kind === "line") {
       const { d, head, cross, label } = this.picture.line(item);
       const font = { family: fonts.sans, ...fonts.edge };
@@ -241,7 +304,18 @@ class StageDrawing {
           : item.head
             ? `<polygon class="head" points="${head}"/>`
             : "";
-      return ["wire", `<path class="line${item.dashed ? " dashed" : ""}" d="${d}"/>${end}${text}`];
+      return [
+        "wire",
+        `<path class="line${item.dashed ? " dashed" : ""}" d="${d}"/>${this.stream(item.id, d)}${end}${text}`,
+      ];
+    }
+    if (item.kind === "pointer") {
+      const { d, head, label } = pointerDrawing(item);
+      const { size, weight, family } = looks.pointer;
+      return [
+        "words pointer",
+        `<path class="line" d="${d}"/>${head && `<polygon class="head" points="${head}"/>`}${this.label(item, { size, weight, family }, ["label"], label.x, label.y)}`,
+      ];
     }
     if (item.kind === "cross")
       return [
@@ -276,15 +350,29 @@ class StageDrawing {
     const rect = (radius: number) =>
       `<rect class="body" x="${n(-width / 2)}" y="${n(-height / 2)}" width="${n(width)}" height="${n(height)}" rx="${n(radius)}"/>`;
     if (item.kind === "dot") return ["round", rect(width / 2)];
-    const { size, weight, family } = looks[item.kind];
-    const text = this.label(item, { size, weight, family }, ["label"]);
+    const { size, weight, family, padding } = looks[item.kind];
+    const font = { size, weight, family };
+    if (item.kind === "code") {
+      const words = this.colors.get(itemKey(step, item.id)) ?? [{ content: item.label }];
+      const place = { x: (padding - w) / 2, y: 0, start: true, opacity: 1, index: 0 };
+      const line = this.text({ text: item.label, font, classes: ["label"], words, ...place });
+      return [
+        "code-line",
+        `<rect class="body" x="${n(-w / 2)}" y="${n(-h / 2)}" width="${n(w)}" height="${n(h)}" rx="3"/>${line}`,
+      ];
+    }
+    const text = this.label(item, font, ["label"]);
     if (item.kind === "text") return ["words", text];
-    return [item.kind, rect(item.kind === "token" ? height / 2 : 5.25) + text];
+    // A note of a diagram has the class `note`.
+    return [
+      item.kind === "note" ? "callout" : item.kind,
+      rect(item.kind === "token" ? height / 2 : 5.25) + text,
+    ];
   }
 
-  /** `key` is how the player finds it. */
-  item(item: Item, key: string): string {
-    const [classes, markup] = this.inside(item);
+  /** `key` is how the player finds it, and `step` the one that adds it. */
+  item({ item, key, step }: DrawnItem): string {
+    const [classes, markup] = this.inside(item, step);
     const look = this.picture.item(item);
     return `<g data-item="${esc(key)}"${groupAttributes(classes, look)}>${markup}</g>`;
   }
@@ -306,7 +394,7 @@ class StageDrawing {
           /points="[^"]*"/g,
           () => `points="${edge.marks[mark++] ?? ""}"`,
         );
-        return `${start}${line} d="${edge.d}"/>${marks}${moved(label, edge.labelMove)}`;
+        return `${start}${line} d="${edge.d}"/>${this.stream(unesc(id), edge.d)}${marks}${moved(label, edge.labelMove)}`;
       },
     );
     const changed = new Set(
@@ -369,19 +457,27 @@ const titleMiddle = ({ h, outline }: Item & FrameItem) =>
 const layerOf = ({ kind }: Item) =>
   ["line", "cross", "shape", "frame"].includes(kind) ? 0 : kind === "token" ? 2 : 1;
 
+/** An item with how the player finds it and the step that adds it. */
+interface DrawnItem {
+  item: Item;
+  key: string;
+  step: string;
+}
+
 function stageSvg(
   drawing: StageDrawing,
   recording: Recording,
-  items: readonly { item: Item; key: string }[],
+  items: readonly DrawnItem[],
   diagram: StartingDiagram | undefined,
   css: { diagram: string; stage: string },
+  view: string,
 ): string {
-  const { left, top, width, height, offset } = recording;
+  const { width, height, offset } = recording;
   const layers = [0, 1, 2].map(
     (layer) =>
       `<g>${items
         .filter(({ item }) => layerOf(item) === layer)
-        .map(({ item, key }) => drawing.item(item, key))
+        .map((one) => drawing.item(one))
         .join("")}</g>`,
   );
   const start = diagram
@@ -392,11 +488,8 @@ function stageSvg(
           `<svg x="${n(offset[0] + diagram.origin.x)}" y="${n(offset[1] + diagram.origin.y)}" overflow="visible" `,
         )
     : `<style>${css.diagram}</style>`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${left} ${top} ${width} ${height}" width="${width}" height="${height}">${start}<style>${css.stage}</style>${layers.join("")}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${view}" width="${width}" height="${height}">${start}<style>${css.stage}</style>${layers.join("")}</svg>`;
 }
-
-/** The key of an item for the player: the step that adds it, and its id. */
-export const itemKey = (step: string, id: string) => `${step}/${id}`;
 
 /**
  * The stage for the browser, painted with the page's theme, as the first run starts, or as in
@@ -406,17 +499,20 @@ export function webStage(
   recording: Recording,
   diagram: StartingDiagram | undefined,
   icons: (name: string) => string | undefined,
+  colors: CodeColors,
   state = stateAfter(recording, recording.runs[0] as RecordedRun, 0),
 ): string {
-  const drawing = new StageDrawing(recording, new StagePicture(recording, state), icons, webText);
+  const picture = new StagePicture(recording, state);
+  const drawing = new StageDrawing(recording, picture, icons, webText, colors);
   const items = Object.entries(recording.steps).flatMap(([step, { items: added }]) =>
-    added.map((item) => ({ item, key: itemKey(step, item.id) })),
+    added.map((item) => ({ item, key: itemKey(step, item.id), step })),
   );
   const mix = (a: string, b: string) => `color-mix(in srgb,${a} 20%,${b})`;
-  return stageSvg(drawing, recording, items, diagram, {
+  const css = {
     diagram: diagramCss(webPaint),
-    stage: stageCss(webPaint, toneColors(webPaint.colors, mix)),
-  });
+    stage: stageCss(webPaint, toneColors(webPaint.colors, mix)) + motionCss,
+  };
+  return stageSvg(drawing, recording, items, diagram, css, picture.view());
 }
 
 /** A picture of the stage after step `count` of `run`, 0 for the first picture, with text as outlines. */
@@ -426,22 +522,22 @@ export function stillPicture(
   count: number,
   diagram: StartingDiagram | undefined,
   icons: (name: string) => string | undefined,
+  colors: CodeColors,
   paint: Paint,
+  theme: PictureTheme,
 ): string {
   const state = stateAfter(recording, run, count);
   const writer = new GlyphWriter("s");
-  const drawing = new StageDrawing(
-    recording,
-    new StagePicture(recording, state),
-    icons,
-    outlineText(writer),
+  const picture = new StagePicture(recording, state);
+  const drawing = new StageDrawing(recording, picture, icons, outlineText(writer, theme), colors);
+  const items = [run.start, ...run.steps.slice(0, count)].flatMap((step) =>
+    (recording.steps[step]?.items ?? []).map((item) => ({ item, key: item.id, step })),
   );
-  const items = state.items.map((item) => ({ item, key: item.id }));
   const css = {
     diagram: diagramCss(paint),
     stage: stageCss(paint, toneColors(paint.colors, mixHex)),
   };
-  const svg = stageSvg(drawing, recording, items, diagram, css);
+  const svg = stageSvg(drawing, recording, items, diagram, css, picture.view());
   const { left, top, width, height } = recording;
   const backdrop = `<rect class="backdrop" x="${left}" y="${top}" width="${width}" height="${height}"/>`;
   return svg.replace(/^<svg [^>]*>/, (tag) => `${tag}${writer.defs()}${backdrop}`);

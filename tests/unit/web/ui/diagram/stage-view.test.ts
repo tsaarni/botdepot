@@ -8,9 +8,11 @@ import { unesc } from "../../../../../src/diagram-next/render.ts";
 import { compileSvgDiagram } from "../../../../../src/diagram-next/svg-diagram.ts";
 import { type Playable, stateAfter } from "../../../../../src/figure/recording.ts";
 import { changeKinds, itemKinds } from "../../../../../src/figure/recording-check.ts";
+import { colorCode } from "../../../../../src/server/documents/animation-code.ts";
 import { webStage } from "../../../../../src/server/documents/animation-stage.ts";
 import { compileFigure } from "../../../../../src/server/documents/artifacts.ts";
 import { fontMeasure } from "../../../../../src/server/documents/font-measure.ts";
+import { highlightCodeLines } from "../../../../../src/server/documents/highlight.ts";
 import { lucideIcons } from "../../../../../src/server/documents/lucide-icons.ts";
 import { stepTextTree } from "../../../../../src/server/documents/markdown.ts";
 import { StageView } from "../../../../../src/web/ui/diagram/stage-view.ts";
@@ -33,8 +35,9 @@ class Fake {
   }
   matches = (selector: string): boolean =>
     selector.split(",").some((one) => {
-      const [, name, attribute] = /^(?:\.([\w-]+)|\[([\w-]+)\])$/.exec(one) ?? [];
-      assert.ok(name || attribute, `the stand-in does not know the selector ${one}`);
+      const [, tag, name, attribute] = /^(?:([a-z]+)|\.([\w-]+)|\[([\w-]+)\])$/.exec(one) ?? [];
+      assert.ok(tag || name || attribute, `the stand-in does not know the selector ${one}`);
+      if (tag) return this.tag === tag;
       return name ? this.classList.includes(name) : this.attributes.has(attribute as string);
     });
   querySelectorAll(selector: string): Fake[] {
@@ -87,11 +90,12 @@ function seen(root: Fake): unknown[] {
     element.children.filter((one) => one.tag !== "text" || one.textContent).map(written),
   ];
   const isHidden = (one: Fake) => one.getAttribute("visibility") === "hidden";
-  return root
+  const things = root
     .querySelectorAll("[data-item],[data-id]")
     .map((one) =>
       isHidden(one) ? [one.getAttribute("data-item") ?? one.getAttribute("data-id")] : written(one),
     );
+  return [root.querySelector("svg")?.getAttribute("viewBox"), ...things];
 }
 
 const PARTIES = {
@@ -134,6 +138,27 @@ const cases: [what: string, json: object, js: string][] = [
      step("Shows.", () => { hide("a->c"); connect("a", "b", { id: "l" }); hide("l"); show("a->c l"); });`,
   ],
   [
+    "code, pointers, and notes",
+    PARTIES,
+    `const cells = [box("1"), box("2"), box("3")];
+     row(cells, { below: "a", gap: 70 });
+     code("if (a) {\\n  b();\\n}", { id: "walk", lang: "ts", below: "c", gap: 60 });
+     const [lo, hi] = [pointer("lo", cells[0]), pointer("", cells[2])];
+     const all = note("a", "A note that is long enough to need a second line");
+     step("One.", () => { focus("walk:2"); move(lo, cells[2]); brace(cells, "all", { id: "all" }); note("a->b", "New"); });
+     step("Two.", () => { tone("walk:1-2", "muted"); set(all, "Short"); set(lo, "low"); zoom("walk"); });
+     step("Three.", () => { focus("a"); move("a", { dy: -20 }); zoom(); hide("all"); });`,
+  ],
+  [
+    "motion that goes on, and plain properties",
+    PARTIES,
+    `connect("b", "a", { id: "l", bend: 40 });
+     const cog = icon("lock", { above: "b" });
+     step("One.", () => { flow("a->b->c", { stagger: 0.3 }); spin(["c", cog]); blink("b"); flow("l"); });
+     step("Two.", () => { move("b", { dy: 40 }); rest("b->c"); animate("c", { scale: 1.5, rotate: 30 }); animate(cog, { opacity: 0.5 }, { repeat: 2 }); });
+     step("Three.", () => { rest(); animate("a b", { scale: (s) => s * 2 }); });`,
+  ],
+  [
     "a hidden sequence",
     CHART,
     `step("One.", () => show("ask", { lost: 0.5 }));
@@ -160,11 +185,12 @@ for (const [what, json, js] of cases)
         for (const kind of changeKinds) if (kind in change) recorded.changes.add(kind);
     }
     const icons = lucideIcons();
+    const { colors } = await colorCode(recording, highlightCodeLines);
     const { result } = compileSvgDiagram(source, { measure: fontMeasure().measure, icons });
     const { scene } = result;
     assert.ok(scene);
     const draw = (state: ReturnType<typeof stateAfter>) =>
-      webStage(recording, { ...result, scene }, icons.body, state);
+      webStage(recording, { ...result, scene }, icons.body, colors, state);
     const page = parsed(stage);
     const view = new StageView(page as unknown as ParentNode, recording);
     const [run] = recording.runs;

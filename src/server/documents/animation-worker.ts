@@ -42,8 +42,8 @@ const NOTHING: Pick<RunAnswer, "findings" | "content"> = {
 };
 
 /**
- * Runs the script, and once more when something got larger after others were placed beside it: the
- * second run has every size from the start.
+ * Runs the script, and once more when something got larger after others were placed beside it, or
+ * something came to a note: the second run knows every size and what comes from the start.
  */
 async function record({ script, stage, choices, limit }: RunRequest): Promise<RunAnswer> {
   const started = performance.now();
@@ -61,7 +61,8 @@ async function record({ script, stage, choices, limit }: RunRequest): Promise<Ru
     return { recorder, result };
   };
   let { recorder, result } = await run();
-  if (result.ok && recorder.outgrown.size) ({ recorder, result } = await run(recorder.sizes));
+  const isLearned = recorder.outgrown.size > 0 || recorder.crowded.size > 0;
+  if (result.ok && isLearned) ({ recorder, result } = await run(recorder.sizes));
   const recorded = recorder.result();
   const { findings, content } = result.ok ? checkRun(recorder.toCheck()) : NOTHING;
   for (const id of recorder.outgrown)

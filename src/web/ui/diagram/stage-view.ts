@@ -12,7 +12,7 @@ import {
 } from "../../../figure/stage-picture.ts";
 
 /** What the classes of a group say about its look, besides what it is. */
-const LOOK = /^(tone-.*|heavy|dim|relabeled)$/;
+const LOOK = /^(tone-.*|heavy|dim|relabeled|flow|back|spin|blink)$/;
 
 /** The elements of one thing on the stage. */
 interface Group {
@@ -22,6 +22,8 @@ interface Group {
   item?: Item;
   classes: string;
   line: Element | null;
+  /** The dots that flow along a line. */
+  stream: Element | null;
   head: Element | null;
   stop: Element | null;
   /** The heads of an edge of the diagram, and what its label is made of. */
@@ -47,10 +49,12 @@ const opacity = (value: number) => (value === 1 ? "" : value);
 export class StageView {
   private readonly recording: Recording;
   private readonly groups: Group[];
+  private readonly svg: Element | null;
 
   /** Takes over the stage of `recording` in `root`. */
   constructor(root: ParentNode, recording: Recording) {
     this.recording = recording;
+    this.svg = root.querySelector("svg");
     this.groups = [...root.querySelectorAll("[data-item],[data-id]")].map((element) => {
       const key = element.getAttribute("data-item");
       const slash = key?.indexOf("/") ?? 0;
@@ -65,10 +69,11 @@ export class StageView {
         ...(step && { item: step.items.find((item) => item.id === id) }),
         classes: [...element.classList].filter((name) => !LOOK.test(name)).join(" "),
         line: child(".line"),
+        stream: child(".stream"),
         head: child(".head"),
         stop: child(".open"),
         marks: parts.filter((part) => part.matches(".head,.open")),
-        words: parts.filter((part) => !part.matches(".line,.head,.open")),
+        words: parts.filter((part) => !part.matches(".line,.stream,.head,.open")),
         shape: child("[pathLength]"),
         texts: [...element.querySelectorAll(":scope>[data-line]")].map((text) => ({
           element: text,
@@ -82,6 +87,7 @@ export class StageView {
   /** Makes the stage look as at one moment, which comes from `stageAt` or `stateAfter`. */
   show(moment: ConstructorParameters<typeof StagePicture>[1]): void {
     const picture = new StagePicture(this.recording, moment);
+    set(this.svg, "viewBox", picture.view());
     for (const group of this.groups) {
       const { id, item } = group;
       const look = item ? picture.item(item) : picture.part(id);
@@ -90,19 +96,19 @@ export class StageView {
       const label = group.texts.length ? picture.label(id, item) : undefined;
       if (item?.kind === "line") {
         const drawing = picture.line(item);
-        set(group.line, "d", drawing.d);
+        this.showWay(group, drawing.d);
         set(group.head, "points", drawing.head);
         set(group.stop, "d", drawing.cross);
         for (const { element } of group.texts) set(element, "x", drawing.label.x);
         if (label) this.showLabel(group, label, drawing.label.y);
       } else if (item) {
         if (group.shape) this.showShare(group.shape, picture.share(id));
-        // Only the lines of a box move, when their number changes.
-        if (label) this.showLabel(group, label, item.kind === "box" ? 0 : undefined);
+        // Only the lines of a box or note move, when their number changes.
+        if (label) this.showLabel(group, label, /box|note/.test(item.kind) ? 0 : undefined);
       } else {
         const edge = picture.edge(id);
         if (edge) {
-          set(group.line, "d", edge.d);
+          this.showWay(group, edge.d);
           for (const [i, mark] of group.marks.entries()) set(mark, "points", edge.marks[i] ?? "");
           for (const word of group.words) set(word, "transform", edge.labelMove);
         }
@@ -111,6 +117,11 @@ export class StageView {
         this.showLabel(group, { opacity: 1, ...label, lines });
       }
     }
+  }
+
+  private showWay({ line, stream }: Group, d: string): void {
+    set(line, "d", d);
+    set(stream, "d", d);
   }
 
   private showGroup({ element, classes }: Group, look: GroupLook): void {

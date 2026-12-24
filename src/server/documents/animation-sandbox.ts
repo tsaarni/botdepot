@@ -237,6 +237,18 @@ const STUBS = `(() => {
         for (let i = 0; i < all.length; i += 1) block("inOrder", () => build(all[i], i), i * every);
       });
     },
+    // A function gets the old value of its property.
+    animate: (targets, to, options) => {
+      if (!to || !Object.values(to).some((one) => typeof one === "function")) {
+        call("animate", targets, to, options);
+        return;
+      }
+      block("together", () => {
+        for (const [target, old] of call("properties", targets))
+          call("animate", target, Object.fromEntries(Object.entries(to).map(([key, one]) =>
+            [key, typeof one === "function" ? one(old[key]) : one])), options);
+      });
+    },
     // A function gets what a label says now, as a number when it is one.
     set: (targets, value, options) => {
       const isMap = typeof value !== "function" && targets && typeof targets === "object"

@@ -3,7 +3,7 @@
  * option is read by its kind, or refused with a message for the author.
  */
 import type { Vec } from "../../figure/curve.ts";
-import { eases, recordingLimits, tones } from "../../figure/recording.ts";
+import { eases, recordingLimits, sides as sideWords, tones } from "../../figure/recording.ts";
 
 /** The script passed something that a call cannot use. The message is for its author. */
 export class ScriptError extends Error {}
@@ -81,6 +81,13 @@ export const targets = kind("ids", (value) => {
 export const oneOf = <T extends string>(what: string, words: readonly T[]): Kind<T> =>
   kind(`${what}: ${words.join(", ")}`, (value) => words.find((word) => word === value));
 export const color = oneOf("a tone", tones);
+export const side = oneOf("a side", sideWords);
+export const degrees = kind("a number of degrees", (value) =>
+  isNumber(value) ? value : undefined,
+);
+export const scale = kind("a number from 0 to 10", (value) =>
+  isNumber(value) && value >= 0 && value <= 10 ? value : undefined,
+);
 export const colorOrPlain = oneOf("a tone", ["plain", ...tones]);
 /** How long a change takes: one of the two. */
 export const timing = { duration: seconds, speed: oneOf("a speed", ["slow", "fast"]) };

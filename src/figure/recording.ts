@@ -77,6 +77,11 @@ export type Item = {
   tone?: Tone;
 } /** A line break in a label starts a new line; nothing else does. */ & (
   | ({ kind: "box" | "token" | "text"; label: string } & Place)
+  /** A box whose words are about something else, with a line to it. */
+  | ({ kind: "note"; label: string } & Place)
+  /** One line of code, in the language `lang`. Lines that follow each other belong together. */
+  | ({ kind: "code"; label: string; lang?: string } & Place)
+  | PointerItem
   | ({ kind: "dot" } & Place)
   | ({ kind: "icon"; icon: string } & Place)
   | LineItem
@@ -85,6 +90,18 @@ export type Item = {
   | FrameItem
   | CrossItem
 );
+
+export const sides = ["above", "below", "left", "right"] as const;
+/** Where something is, seen from what it is about. */
+export type Side = (typeof sides)[number];
+
+/** An arrow at something, or with `span` a brace along that length of it, and a label on its far end. */
+export type PointerItem = {
+  kind: "pointer";
+  label: string;
+  side: Side;
+  span?: number;
+} & Place;
 
 /** What is around the things of a row, column, or grid. They are items of their own. */
 export type FrameItem = {
@@ -142,7 +159,33 @@ export type Change = { ids: string[]; at: number; for: number; ease?: Ease } & (
   | (Route & { out: number; in: number })
   /** `ids` get a heavier outline and `dim` fade back; all others look as at first. */
   | { dim: string[] }
+  /** Plain properties go to these values. */
+  | { to: Partial<Properties> }
+  /**
+   * A motion that goes on until the next one, or until `rest`. For a flow, `dots` has the seconds
+   * between two dots at one place, and the seconds until the next one starts; the drawing takes
+   * those of the first flow of an edge.
+   */
+  | { motion: LastingMotion | "rest"; dots?: [every: number, after: number] }
+  /** What shows of the stage. `ids` has only the empty id, which stands for the stage. */
+  | { view: View; from: View }
 );
+
+/** What `animate` changes. */
+export interface Properties {
+  scale: number;
+  /** In degrees, to the right. */
+  rotate: number;
+  /** Its opacity while it shows. */
+  alpha: number;
+}
+export const plain: Properties = { scale: 1, rotate: 0, alpha: 1 };
+
+/** The class of a thing while it moves like that. `back` is a flow from the end of an edge to its start. */
+export const motions = ["flow", "back", "spin", "blink"] as const;
+export type LastingMotion = (typeof motions)[number];
+
+export type View = [left: number, top: number, width: number, height: number];
 
 export const tones = [
   "accent",
@@ -195,7 +238,7 @@ export const recordingLimits = {
 };
 
 /** How a thing looks between steps, where that differs from how it was drawn or added. */
-export interface Look {
+export interface Look extends Partial<Properties> {
   /** Where its center is. */
   center?: Point;
   hidden?: boolean;
@@ -206,6 +249,9 @@ export interface Look {
   way?: Route;
   /** How much of a line, shape, or edge is drawn, where that is less than 1. */
   drawn?: number;
+  motion?: LastingMotion;
+  /** What shows of the stage, where that is not all; only in the look of the stage. */
+  view?: View;
 }
 
 /** The stage between two steps: the things added so far, and the looks by id. */
@@ -269,6 +315,11 @@ export function applyChange(looks: Map<string, Look>, change: Change) {
     } else if ("tone" in change) {
       if (change.tone === "plain") delete look.tone;
       else look.tone = change.tone;
+    } else if ("to" in change) Object.assign(look, change.to);
+    else if ("view" in change) look.view = change.view;
+    else if ("motion" in change) {
+      if (change.motion === "rest") delete look.motion;
+      else look.motion = change.motion;
     }
     looks.set(id, look);
   }

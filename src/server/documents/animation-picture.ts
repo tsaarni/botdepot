@@ -1,7 +1,9 @@
 /** A still picture of an animation after any step of any run. */
 import { type Recording, runWith } from "../../figure/recording.ts";
+import { colorCode } from "./animation-code.ts";
 import { stillPicture } from "./animation-stage.ts";
 import { compileInTheme, picturePaintsOnce } from "./diagram-picture.ts";
+import { highlightCodeLines } from "./highlight.ts";
 import { lucideIcons } from "./lucide-icons.ts";
 import { encodePicture, type PictureFile, type PictureFormat } from "./picture-file.ts";
 import type { PictureTheme } from "./theme-values.ts";
@@ -36,6 +38,7 @@ export async function animationStill(
   const paint = (await picturePaintsOnce())[theme];
   const { body } = lucideIcons();
   const start = result?.scene && { ...result, scene: result.scene };
-  const svg = stillPicture(recording, run, step, start, body, paint);
+  const { colors } = await colorCode(recording, highlightCodeLines);
+  const svg = stillPicture(recording, run, step, start, body, colors, paint, theme);
   return encodePicture({ svg, width: recording.width, height: recording.height }, format);
 }

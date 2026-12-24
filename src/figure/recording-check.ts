@@ -4,10 +4,12 @@ import {
   type End,
   eases,
   type Item,
+  motions,
   type Playable,
   type RecordedStep,
   type Recording,
   recordingLimits,
+  sides,
   tones,
 } from "./recording.ts";
 
@@ -53,7 +55,8 @@ export function recordingProblem(
 }
 
 const isId = (end: End): end is string => typeof end === "string";
-const idsOf = (change: Change) => [...change.ids, ...("dim" in change ? change.dim : [])];
+const idsOf = (change: Change) =>
+  "view" in change ? [] : [...change.ids, ...("dim" in change ? change.dim : [])];
 
 function endsOf(item: Item): string[] {
   if (item.kind === "line") return [item.from, item.to].filter(isId);
@@ -112,6 +115,9 @@ const point = pair(number());
 const end = either(text, point);
 const share = number(0, 1);
 const seconds = number(0, 600);
+const view: Check = (value, at) =>
+  list(number(), 4, 4)(value, at) ??
+  ((value as number[]).slice(2).every((size) => size > 0) ? undefined : `${at} shows nothing.`);
 const place = { x: number(), y: number(), w: number(0), h: number(0) };
 /** An object whose keys are ids, with values that pass `check`. */
 const byId =
@@ -136,6 +142,9 @@ const itemFields: Record<string, [Record<string, Check>, Record<string, Check>?]
   box: [{ label: text, ...place }],
   token: [{ label: text, ...place }],
   text: [{ label: text, ...place }],
+  note: [{ label: text, ...place }],
+  code: [{ label: text, ...place }, { lang: text }],
+  pointer: [{ label: text, side: oneOf(...sides), ...place }, { span: number(0) }],
   dot: [place],
   icon: [{ icon: text, ...place }],
   line: [
@@ -169,6 +178,9 @@ const changeFields: Record<string, Check> = {
   effect: oneOf("pulse", "shake"),
   route: list(point, 1000, 2),
   dim: list(text),
+  to: object({}, { scale: number(0, 10), rotate: number(), alpha: share }),
+  motion: oneOf("rest", ...motions),
+  view,
 };
 export const changeKinds = Object.keys(changeFields);
 const isChange: Check = (value, at) => {
@@ -177,16 +189,18 @@ const isChange: Check = (value, at) => {
   if (!kind || kinds.length > 1) return `${at} is not one change.`;
   return object(
     {
-      ids: list(text),
+      ids: kind === "view" ? list(oneOf(""), 1, 1) : list(text),
       at: seconds,
       for: seconds,
       [kind]: changeFields[kind] as Check,
       ...(kind === "route" && { out: seconds, in: seconds }),
+      ...(kind === "view" && { from: view }),
     },
     {
       ease: oneOf(...eases),
       ...(kind === "label" && { size: number(0), counts: list(text, recordingLimits.counts, 1) }),
       ...(kind === "route" && { labelAt: point }),
+      ...(kind === "motion" && { dots: pair(seconds) }),
     },
   )(value, at);
 };

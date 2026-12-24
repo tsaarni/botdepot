@@ -9,11 +9,13 @@ import type {
   FigureAnimation,
   MarkdownNode,
 } from "../../protocol/ws-ui.ts";
+import { colorCode } from "./animation-code.ts";
 import { recordAnimation, type ScriptBudget, scriptBudget } from "./animation-recording.ts";
 import { animationIcons, checkAnimationScript } from "./animation-script.ts";
 import { type StartingDiagram, webStage } from "./animation-stage.ts";
 import type { FigureContent } from "./figure-source.ts";
 import { fontMeasure } from "./font-measure.ts";
+import { highlightCodeLines } from "./highlight.ts";
 import { lucideIcons } from "./lucide-icons.ts";
 
 export interface CompileDiagramResult {
@@ -145,12 +147,19 @@ export async function compileFigure(
   diagnostics.push(...recorded.diagnostics);
   const { recording } = recorded;
   if (!recording) return { ok: false, diagnostics };
+  const { colors, unknown } = await colorCode(recording, highlightCodeLines);
+  for (const lang of unknown)
+    diagnostics.push({
+      severity: "warning",
+      code: "ANIMATION_CODE",
+      message: `code() has no colors for the language "${lang.slice(0, 40)}". Name one such as "ts", "python", or "sh", or leave out \`lang\`.`,
+    });
   const texts = Object.entries(recording.steps).map(
     async ([key, { text }]) => [key, await renderText(text)] as const,
   );
   const playable: Playable = {
     recording,
-    stage: webStage(recording, start, (name) => icons[name]),
+    stage: webStage(recording, start, (name) => icons[name], colors),
     texts: Object.fromEntries(await Promise.all(texts)),
   };
   return {

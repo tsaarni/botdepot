@@ -19,6 +19,7 @@ import { coordinate } from "./animation-path.ts";
 import { runAnimation } from "./animation-runner.ts";
 import { scriptError } from "./animation-script.ts";
 import type { StartingDiagram } from "./animation-stage.ts";
+import { fitViews, outOfView } from "./animation-view.ts";
 import type { RunRequest } from "./animation-worker.ts";
 
 /** The time of one run, and of all runs for one document, so that a file is never long in the check. */
@@ -193,6 +194,11 @@ async function recordRuns(
     runs,
     steps,
   };
+  fitViews(recording);
+  for (const [i, run] of runs.entries())
+    for (const finding of outOfView(recording, i))
+      if (!findings.has(finding.key))
+        findings.set(finding.key, { ...finding, when: i ? chosenText(run.choices) : "" });
   if (JSON.stringify(recording).length > recordingLimits.characters)
     return failed(scriptError("The animation is too long to record. Split it."));
   const problem = recordingProblem(recording, drawnIds(stage.scene));

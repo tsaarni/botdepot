@@ -5,7 +5,7 @@
 import { headCorners, lineEnd } from "./arrowhead.ts";
 import { between, distance, type Vec } from "./curve.ts";
 import { firstPart, type Moment } from "./motion.ts";
-import type { Item, LineItem, Point, Recording } from "./recording.ts";
+import { type Item, type LineItem, type Point, plain, type Recording } from "./recording.ts";
 import { type LineDrawing, type Placed, StageGeometry } from "./stage-geometry.ts";
 
 /** What the group of a thing gets. */
@@ -73,8 +73,14 @@ export class StagePicture {
     } = (item && "x" in item ? item : this.recording.drawn[id]) ?? {
       ...NOWHERE,
     };
-    const [x, y] = this.looks.get(id)?.center ?? [home.x, home.y];
-    return { center: { x, y }, w, h, ...(item && { item }) };
+    const { center: [x, y] = [home.x, home.y], scale = 1 } = this.looks.get(id) ?? AS_DRAWN;
+    return { center: { x, y }, w: w * scale, h: h * scale, ...(item && { item }) };
+  }
+
+  /** What shows of the stage, as a `viewBox`. */
+  view(): string {
+    const { left, top, width, height } = this.recording;
+    return (this.looks.get("")?.view ?? [left, top, width, height]).map(round).join(" ");
   }
 
   /** The look of a part of the diagram. */
@@ -181,13 +187,18 @@ function group(
   home: Vec | undefined,
   center: Vec,
 ): GroupLook {
-  const { scale = 1, shift = 0 } = look;
-  const [x, y] = home ? [center.x - scale * home.x + shift, center.y - scale * home.y] : [0, 0];
-  const move = translation(x, y);
-  const classes = [tone && `tone-${tone}`, look.outline];
+  const { pulse = 1, shift = 0 } = look;
+  const { scale, rotate, alpha } = { ...plain, ...look };
+  const size = scale * pulse;
+  const [x, y] = [center.x + shift, center.y];
+  let transform = home ? translation(x - home.x, y - home.y) : "";
+  // Turning and growing need the center in the origin.
+  if (home && (size !== 1 || rotate))
+    transform = `${translation(x, y)}rotate(${round(rotate)})scale(${round(size * 100) / 100})${translation(-home.x, -home.y)}`;
+  const classes = [tone && `tone-${tone}`, look.outline, look.motion];
   return {
     classes: classes.filter(Boolean).join(" "),
-    transform: home && scale !== 1 ? `${move}scale(${round(scale * 100) / 100})` : move,
-    opacity: round(look.opacity ?? (look.hidden ? 0 : 1)),
+    transform,
+    opacity: round((look.opacity ?? (look.hidden ? 0 : 1)) * alpha),
   };
 }

@@ -14,6 +14,7 @@ import {
   stateAfter,
 } from "../../figure/recording.ts";
 import { StagePicture } from "../../figure/stage-picture.ts";
+import { around, NOTE_WIDTH, pointerDrawing, union } from "./animation-callouts.ts";
 import { LINE_HEIGHT, looks } from "./animation-looks.ts";
 import { type CheckedRun, pairOf } from "./animation-recorder.ts";
 
@@ -48,18 +49,14 @@ interface Seen {
   isNameless?: boolean;
   /** Which of the texts of its thing it is. */
   line?: number;
+  /** It stands at another thing, on a side that its call can choose. */
+  hasSide?: boolean;
   /** Whether it is only a text, such as the label of an edge. */
   isLabel?: boolean;
   /** Whether it is a part of the diagram where the diagram put it. */
   isDrawn?: boolean;
 }
 
-const around = ({ x, y }: Vec, w: number, h: number): Bounds => ({
-  x1: x - w / 2,
-  y1: y - h / 2,
-  x2: x + w / 2,
-  y2: y + h / 2,
-});
 const shares = (a: Bounds, b: Bounds) =>
   Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1) > TOUCH &&
   Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1) > TOUCH;
@@ -159,6 +156,12 @@ class RunCheck {
       const { items, looks: all } = stateAfter(this.recording, run, still);
       const picture = new StagePicture(this.recording, { items, looks: all });
       this.reachMotion(still, picture);
+      for (const [id, { rotate, hidden }] of all) {
+        if (!rotate || hidden) continue;
+        // What turns can reach as far as its corners on every side.
+        const { center, w, h } = picture.placed(id);
+        this.reach(id, around(center, Math.hypot(w, h), Math.hypot(w, h)));
+      }
       const seen = [...this.drawnThings(all, picture), ...this.added(items, all, picture, still)];
       // Only what is new or somewhere else can cover other things than before.
       const now = new Map(seen.map((one) => [keyOf(one), JSON.stringify([one.bounds, one.text])]));
@@ -234,7 +237,8 @@ class RunCheck {
     picture: StagePicture,
     still: number,
   ): Seen[] {
-    return items.flatMap((item): Seen[] => {
+    const code = new Map<string, Seen>();
+    const seen = items.flatMap((item): Seen[] => {
       const look = all.get(item.id);
       if (look?.hidden) return [];
       const placed = picture.placed(item.id);
@@ -242,9 +246,24 @@ class RunCheck {
       this.reach(item.id, bounds);
       const { id, kind } = item;
       if (kind === "cross" || kind === "shape") return [];
+      if (kind === "code") {
+        // The lines of a block count as one.
+        const block = this.run.containers.get(id) ?? id;
+        const all = union([bounds, code.get(block)?.bounds ?? bounds]);
+        code.set(block, { id: block, name: `the code "${block}"`, bounds: all, text: all });
+        return [];
+      }
       const text = look?.label?.text ?? ("label" in item ? item.label : undefined);
       const short = text?.replaceAll("\n", " ").slice(0, 40);
       const name = short && short !== id ? `"${id}" ("${short}")` : `"${id}"`;
+      if (kind === "pointer") {
+        const { label } = pointerDrawing(item);
+        const { height, padding: _, ...font } = looks.pointer;
+        const { x, y } = placed.center;
+        const w = this.run.measure(text ?? "", font);
+        const words = around({ x: x + label.x, y: y + label.y }, w, height);
+        return [{ id, name, bounds, text: words, hasSide: true }];
+      }
       if (kind === "line") {
         if (!text) return [];
         const font = { family: fonts.sans, ...fonts.edge };
@@ -267,14 +286,16 @@ class RunCheck {
       }
       const lines = (text ?? "").split("\n");
       const { padding: _, height: __, ...font } = looks[kind];
+      // The label grows and shrinks with its thing.
+      const { scale = 1 } = look ?? {};
       const w = Math.max(...lines.map((line) => this.run.measure(line, font)));
       const h = (lines.length - 1) * LINE_HEIGHT + font.size;
-      const words = around(placed.center, w, h);
+      const words = around(placed.center, w * scale, h * scale);
       if (kind === "text") return text ? [{ id, name, bounds: words, isLabel: true }] : [];
-      if (w > placed.w - 4 || h > placed.h)
-        this.reportOverflow(item, kind, text ?? "", [w, h], still);
-      return [{ id, name, bounds, text: words }];
+      if (w > item.w - 4 || h > item.h) this.reportOverflow(item, kind, text ?? "", [w, h], still);
+      return [{ id, name, bounds, text: words, ...(kind === "note" && { hasSide: true }) }];
     });
+    return [...seen, ...code.values()];
   }
 
   private reach(id: string, { x1, y1, x2, y2 }: Bounds) {
@@ -350,15 +371,18 @@ class RunCheck {
   private apart(over: Seen, under: Seen, isUnplaced: boolean): string {
     const { messages, containers } = this.run;
     const { id: b } = under;
+    const other = [over, under].find(({ hasSide }) => hasSide);
+    if (other)
+      return `Give "${other.id}" another \`side\`, or leave more room there, such as with a \`gap\`.`;
     const [isSent, wasSent] = [messages.has(over.id), messages.has(b)];
     if (isSent && wasSent)
       return `Call \`hide("${b}")\` before sending "${over.id}", or send that with \`dy: -30\`.`;
     if (isSent)
       return `Send "${over.id}" with \`dy: -30\`, or call \`hide("${over.id}")\` when it is no longer needed.`;
     // What is in a container goes where the container goes.
-    const [own, other] = [containers.get(over.id), containers.get(b)];
-    const a = own && own !== other ? own : over.id;
-    const target = other && own !== other ? other : b;
+    const [own, theirs] = [containers.get(over.id), containers.get(b)];
+    const a = own && own !== theirs ? own : over.id;
+    const target = theirs && own !== theirs ? theirs : b;
     const [p, q] = [middle(over.bounds), middle(under.bounds)];
     const [dx, dy] = [p.x - q.x, p.y - q.y];
     const side =
@@ -389,7 +413,7 @@ class RunCheck {
 
   private reportOverflow(
     item: { id: string; w: number; h: number },
-    kind: "box" | "token",
+    kind: "box" | "token" | "note",
     text: string,
     [w, h]: readonly [number, number],
     still: number,
@@ -397,9 +421,13 @@ class RunCheck {
     const { padding, height, ...font } = looks[kind];
     // In one line, unless that is very wide.
     const line = this.run.measure(text.replaceAll("\n", " "), font) + padding;
-    const size = (line <= 300 ? [line, height] : [Math.max(item.w, w + padding), h + 14]).map(
-      Math.ceil,
-    );
+    const size = (
+      kind === "note" && line > NOTE_WIDTH + padding
+        ? [NOTE_WIDTH + padding, height + Math.floor(line / (0.9 * NOTE_WIDTH)) * LINE_HEIGHT]
+        : line <= 300
+          ? [line, height]
+          : [Math.max(item.w, w + padding), h + 14]
+    ).map(Math.ceil);
     this.report(
       `overflow ${item.id}`,
       `The text of "${item.id}" does not fit in its ${Math.round(item.w)} by ${Math.round(item.h)} units`,

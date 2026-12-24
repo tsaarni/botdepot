@@ -18,7 +18,7 @@ type Root = ReturnType<typeof fromHtml>;
 type RootContent = Root["children"][number];
 type Element = Extract<RootContent, { type: "element" }>;
 
-/** A font file of the page. */
+/** One subset of a web font, written beside the page or into it. */
 export interface PageFont {
   family: string;
   /** Its file name, with a hash of the content. `face` refers to it by this name. */

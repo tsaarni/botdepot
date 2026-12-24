@@ -23,15 +23,30 @@ import {
   type Edge,
   type End,
   type Item,
+  type LastingMotion,
   type Place,
   type Point,
+  type Properties,
+  plain,
   type RecordedStep,
   type Route,
   recordingLimits,
+  type Side,
   type Tone,
+  type View,
 } from "../../figure/recording.ts";
 import { StageGeometry } from "../../figure/stage-geometry.ts";
 import { type Placement, ScriptError } from "./animation-arguments.ts";
+import {
+  around,
+  clearPlace,
+  LEAST_SPAN,
+  NOTE_WIDTH,
+  pointerSize,
+  type Surroundings,
+  shared,
+  union,
+} from "./animation-callouts.ts";
 import {
   ContainerLayout,
   type ContainerSize,
@@ -39,8 +54,9 @@ import {
   emptySize,
   grown,
 } from "./animation-container.ts";
-import { FRAME_PADDING, looks } from "./animation-looks.ts";
+import { FRAME_PADDING, LINE_HEIGHT, looks } from "./animation-looks.ts";
 import { coordinate, readPath, roundCorners, straighten } from "./animation-path.ts";
+import { viewOf, WHOLE } from "./animation-view.ts";
 
 /** What a script starts from. */
 export interface AnimationStage {
@@ -93,8 +109,17 @@ export interface Thing {
   stays?: boolean;
   /** A message whose step is over, so that no call can name it any more. */
   isGone?: boolean;
-  /** The cross of a message or line that is lost on the way. */
+  /** What shows and leaves with it: the cross of what is lost on the way, or the line of a note. */
   mark?: Thing;
+  /** What a pointer, brace, or note is about. `move` takes it along with these. */
+  about?: Thing[];
+  /** Where a pointer points: what the script calls it. */
+  aim?: string;
+  /** Whether the recorder chose the place of this note. */
+  isPlacedClear?: boolean;
+  /** What `animate` changed. */
+  properties?: Partial<Properties>;
+  motion?: LastingMotion;
   /** It does not show, by the last call that changed that. */
   isHidden?: boolean;
   /** The tone a script gave it, and whether `spotlight` lights it up over that. */
@@ -112,6 +137,8 @@ export interface Thing {
 interface Holding {
   spec: ContainerSpec;
   things: Thing[];
+  /** They are the lines of a block of code. */
+  isCode?: boolean;
 }
 
 /** How something moves. */
@@ -133,6 +160,11 @@ interface Label {
   /** The width at which it starts a new line. */
   wrap?: number;
 }
+
+/** Between pointers at one thing. */
+const POINTER_GAP = 8;
+/** How a call that places something names the sides. */
+const PLACES = { above: "above", below: "below", left: "leftOf", right: "rightOf" } as const;
 
 interface OpenStep extends RecordedStep {
   /** The blocks that are open, the step itself first. */
@@ -166,6 +198,8 @@ const SAME_WAY = 2;
 export interface LearnedSizes {
   widths: Map<string, number>;
   containers: Map<string, ContainerSize>;
+  /** What covers its place around each note, while the note shows. */
+  taken: Map<string, Map<string, Bounds>>;
 }
 
 /** What a run recorded until it ended. */
@@ -224,12 +258,17 @@ export class AnimationRecorder {
   private readonly counts = new Map<string, number>();
   private readonly geometry = new StageGeometry((id) => {
     this.followEdges();
-    return this.things.get(id) as Thing;
+    return scaled(this.things.get(id) as Thing);
   });
   /** What the next run can start with. */
   readonly sizes: LearnedSizes;
   /** Things whose size grew after others may have been placed beside them. */
   readonly outgrown = new Set<string>();
+  /** Notes that something covers later, which a second run can place elsewhere. */
+  readonly crowded = new Set<string>();
+  /** What the run before learned about the places of notes. */
+  private readonly taken: ReadonlyMap<string, ReadonlyMap<string, Bounds>>;
+  private view: View = WHOLE;
   private readonly meant: Meant[] = [];
   private readonly edges: Record<string, Edge> = {};
   /** How far each shape of the diagram is from where it was drawn. */
@@ -249,9 +288,10 @@ export class AnimationRecorder {
   constructor(
     stage: AnimationStage,
     choices: ReadonlyMap<string, string>,
-    sizes: LearnedSizes = { widths: new Map(), containers: new Map() },
+    sizes: LearnedSizes = { widths: new Map(), containers: new Map(), taken: new Map() },
   ) {
-    this.sizes = sizes;
+    this.taken = sizes.taken;
+    this.sizes = { ...sizes, taken: new Map() };
     this.stage = stage;
     this.choices = choices;
     if (stage.scene) this.addScene(stage.scene, stage.offset);
@@ -359,7 +399,7 @@ export class AnimationRecorder {
 
   /** Everything with the id `target`; fails when there is nothing. */
   find(target: string): Thing[] {
-    const found = this.named.get(target) ?? this.handle(target);
+    const found = this.named.get(target) ?? this.handle(target) ?? this.linesOf(target);
     if (found) return found;
     const step = this.gone.get(target);
     if (step !== undefined)
@@ -374,6 +414,19 @@ export class AnimationRecorder {
   private handle(id: string): Thing[] | undefined {
     const thing = this.things.get(id);
     return thing && !thing.isGone ? [thing] : undefined;
+  }
+  /** The lines of code that `walk:3` or `walk:3-5` names; fails for lines that `walk` does not have. */
+  private linesOf(target: string): Thing[] | undefined {
+    const [, id = "", first, last = first] = /^(.+):(\d+)(?:-(\d+))?$/.exec(target) ?? [];
+    const block = this.named.get(id)?.[0];
+    if (!block?.holds?.isCode) return undefined;
+    const { things } = block.holds;
+    const [from, to] = [Number(first), Number(last)];
+    if (from < 1 || to < from || to > things.length)
+      throw new ScriptError(
+        `"${id}" has the lines 1 to ${things.length}, so there is no "${target}".`,
+      );
+    return things.slice(from - 1, to);
   }
   /** All of `targets`, with what a row, column, or grid holds, and the cross of what is lost. */
   findAll = (targets: readonly string[]): Thing[] => [
@@ -395,12 +448,17 @@ export class AnimationRecorder {
 
   bounds = (thing: Thing): Bounds => {
     this.followEdges();
-    return this.geometry.bounds(thing);
+    return this.geometry.bounds(scaled(thing));
   };
   center = (thing: Thing): Vec => {
     this.followEdges();
     return this.geometry.center(thing);
   };
+  /** What is around `target`: one thing, or some lines of code. */
+  area(target: string): Bounds {
+    const found = this.find(target);
+    return union((isCodeLine(found[0]) ? found : found.slice(0, 1)).map(this.bounds));
+  }
 
   /** The points of an edge or line, and none for anything else. */
   private wayOf(thing: Thing): Vec[] {
@@ -446,6 +504,20 @@ export class AnimationRecorder {
     };
   }
 
+  /** The edges of `a->b` or `a->b->c`, and whether the route goes back along them. */
+  hopsOf(route: string): { thing: Thing; isBack: boolean }[] {
+    const stops = route.split("->").map((one) => one.trim());
+    const isOne = stops.length < 3 || this.isKnown(route);
+    const hops = isOne ? [route] : stops.slice(1).map((to, i) => `${stops[i]}->${to}`);
+    return hops.map((hop) => {
+      const { on, isBack } = this.way(hop);
+      const thing = typeof on === "string" ? this.things.get(on) : undefined;
+      if (!thing)
+        throw new ScriptError(`There is no edge "${hop}". Add one, or draw one with connect().`);
+      return { thing, isBack };
+    });
+  }
+
   /** The way along all edges of `a->b->c`, and how many those are. */
   waysOf(route: string): { points: Vec[]; to?: string; hops: number } {
     const stops = route.split("->").map((one) => one.trim());
@@ -468,14 +540,14 @@ export class AnimationRecorder {
     if ("at" in place) return place.at;
     const target = "on" in place ? place.on : place.of;
     const thing = this.named.get(target)?.[0] ?? this.things.get(target);
-    let around: Bounds;
-    if (this.isLine(thing) || (!thing && target.includes("->"))) {
-      const { x, y } = sample(this.way(target).points, 24)[
-        Math.round(24 * (place.along ?? 0.5))
-      ] as Vec;
-      around = { x1: x, y1: y, x2: x, y2: y };
-    } else around = this.bounds(this.one(target));
-    const { x1, y1, x2, y2 } = around;
+    const spot = this.spot(target, place.along);
+    const { y1, y2 } = spot;
+    // Beside a line of code is beside its block.
+    const [block] = "side" in place ? this.subject(target) : [];
+    const { x1, x2 } =
+      block && isCodeLine(block) && "side" in place && place.side.endsWith("Of")
+        ? this.bounds(block.within as Thing)
+        : spot;
     const center = { x: (x1 + x2) / 2, y: (y1 + y2) / 2 };
     if ("on" in place) return center;
     const gap = place.gap ?? (spec || thing?.holds ? GAP.container : GAP.thing);
@@ -489,6 +561,21 @@ export class AnimationRecorder {
       leftOf: { x: x1 - gap - w / 2, y: beside },
       rightOf: { x: x2 + gap + w / 2, y: beside },
     }[place.side];
+  }
+
+  /** What is around `target`, which for an edge is the point at the share `along` of its way. */
+  private spot(target: string, along = 0.5): Bounds {
+    if (this.subject(target).length) return this.area(target);
+    const point = sample(this.way(target).points, 24)[Math.round(24 * along)] as Vec;
+    return around(point, 0, 0);
+  }
+
+  /** The thing or the lines of code that `target` names; none for an edge. */
+  private subject(target: string): Thing[] {
+    const thing = this.named.get(target)?.[0] ?? this.things.get(target);
+    if (this.isLine(thing) || (!thing && target.includes("->"))) return [];
+    const found = this.find(target);
+    return isCodeLine(found[0]) ? found : found.slice(0, 1);
   }
 
   // ---- What a run records
@@ -539,11 +626,14 @@ export class AnimationRecorder {
   change(change: Change): Change {
     const { open } = this;
     let [at, end] = open ? [change.at, change.at + change.for] : [0, 0];
-    const kind = ["tone", "dim", "opacity", "path", "label", "draw"].find((key) => key in change);
+    const kind = ORDERED.find((key) => key in change);
     if (open && kind) {
-      const keys = kind === "dim" ? [kind] : change.ids.map((id) => `${kind} ${id}`);
+      // Each of the plain properties is a kind of its own.
+      const kinds = "to" in change ? Object.keys(change.to) : [kind];
+      const keys =
+        kind === "dim" ? kinds : change.ids.flatMap((id) => kinds.map((one) => `${one} ${id}`));
       const before = keys.flatMap((key) => open.busy.get(key) ?? []);
-      if (kind === "tone" || kind === "dim") {
+      if (kind === "tone" || kind === "dim" || kind === "motion") {
         // These apply as they start, and what ends last stays.
         at = Math.max(at, ...before.map((one) => one.at));
         end = Math.max(at + change.for, ...before.map((one) => one.end));
@@ -564,6 +654,8 @@ export class AnimationRecorder {
   fade(things: Thing[], opacity: 0 | 1, at: number, duration: number) {
     this.change({ ids: things.map(({ id }) => id), at, for: duration, opacity });
     for (const thing of things) thing.isHidden = opacity === 0;
+    // The others at the same thing close up, or make room.
+    this.lineUpAll(things, () => ({ at, duration, bend: 0, ease: "power2.inOut" }));
   }
   /**
    * `things` with what shows and hides along with them: what is in a fragment of a sequence, and
@@ -714,7 +806,10 @@ export class AnimationRecorder {
   /** The own id of what lies at `target`; an edge is no such thing. */
   private restingOn(target: string): string | undefined {
     const thing = this.named.get(target)?.[0] ?? this.things.get(target);
-    return this.isLine(thing) ? undefined : thing?.id;
+    // The checks see a block of code as one.
+    const [line] = thing ? [] : (this.linesOf(target) ?? []);
+    const found = thing ?? line;
+    return this.isLine(found) ? undefined : isCodeLine(found) ? found?.within?.id : found?.id;
   }
 
   // ---- Rows, columns, and grids
@@ -783,6 +878,8 @@ export class AnimationRecorder {
       throw new ScriptError(
         `"${target}" holds nothing. Only what row(), column(), and grid() return does.`,
       );
+    if (thing.holds.isCode)
+      throw new ScriptError(`"${target}" is code, which keeps its lines. \`hide\` hides one.`);
     return thing;
   }
   private checkLoose(thing: Thing) {
@@ -792,6 +889,15 @@ export class AnimationRecorder {
       );
     if (this.isLine(thing) || thing.item?.kind === "cross")
       throw new ScriptError(`"${thing.id}" is a line, which no container can hold.`);
+    if (thing.about)
+      throw new ScriptError(
+        `"${thing.id}" stays with what it is about, so no container can hold it.`,
+      );
+    this.checkNoCode(thing);
+  }
+  private checkNoCode(thing: Thing) {
+    if (isCodeLine(thing) && thing.within)
+      throw new ScriptError(`"${thing.id}" is a line of code, which stays where it is.`);
   }
   private checkRoom({ id, holds }: Thing, more = 1) {
     const { slots } = holds?.spec ?? {};
@@ -803,6 +909,14 @@ export class AnimationRecorder {
 
   /** Puts `things` into `container`, at `index` or the end. `how` is asked for when one moves. */
   put(things: Thing[], container: Thing, index: number | undefined, how: () => Motion) {
+    this.carrying(how, () => this.putAlone(things, container, index, how));
+  }
+  private putAlone(
+    things: Thing[],
+    container: Thing,
+    index: number | undefined,
+    how: () => Motion,
+  ) {
     const holds = container.holds as Holding;
     for (const thing of things) this.checkLoose(thing);
     const fresh = things.filter(({ within }) => within !== container).length;
@@ -820,6 +934,9 @@ export class AnimationRecorder {
 
   /** Takes `thing` out of its container, where the others close up; not yet in `next`. */
   leave(thing: Thing, how: () => Motion, next?: Thing) {
+    this.carrying(how, () => this.leaveAlone(thing, how, next));
+  }
+  private leaveAlone(thing: Thing, how: () => Motion, next?: Thing) {
     const { within } = thing;
     delete thing.within;
     delete thing.isTaken;
@@ -839,15 +956,18 @@ export class AnimationRecorder {
       const { x, y } = centers[i] as Vec;
       const { x: nx, y: ny } = thing.nudge ?? { x: 0, y: 0 };
       const to = { x: container.center.x + x + nx, y: container.center.y + y + ny };
-      const { item, unplaced } = thing;
-      if (unplaced && unplaced.step === this.open && item && "x" in item && item.kind !== "shape") {
-        // Nobody has seen it anywhere yet.
-        delete thing.unplaced;
-        thing.center = to;
-        thing.home = to;
-        Object.assign(item, coordinates(to));
-      } else this.travel(thing, to, how);
+      this.settle(thing, to, how);
     }
+  }
+  /** Puts `thing` at `to`: at once when nobody has seen it anywhere yet. */
+  private settle(thing: Thing, to: Vec, how: () => Motion) {
+    const { item, unplaced } = thing;
+    if (unplaced && unplaced.step === this.open && item && "x" in item && item.kind !== "shape") {
+      delete thing.unplaced;
+      thing.center = to;
+      thing.home = to;
+      Object.assign(item, coordinates(to));
+    } else this.travel(thing, to, how);
   }
 
   /** Makes `container` as large as what it holds needs, from its top left. */
@@ -867,6 +987,364 @@ export class AnimationRecorder {
     Object.assign(container.item as Item, now, coordinates(container.center));
   }
 
+  // ---- Code, pointers, and notes
+
+  /** Adds a block of code, whose lines have ids such as `walk:3`. */
+  addCode(
+    lines: readonly string[],
+    { lang, title, id, ...rest }: AddOptions & { lang?: string; title?: string },
+  ): Thing {
+    const own = id ?? this.numbered("code");
+    if (this.isKnown(own))
+      throw new ScriptError(`There is already something with the id "${own}". Give this another.`);
+    const { height: h, padding, ...font } = looks.code;
+    const w = padding + Math.max(...lines.map((line) => this.stage.measure(line, font)));
+    const added = lines.map((label, i) =>
+      this.addPlaced(
+        { w, h },
+        undefined,
+        (at) => ({ kind: "code", label, ...(lang && { lang }), ...at, w: coordinate(w), h }),
+        this.naming("", `${own}:${i + 1}`),
+        {},
+      ),
+    );
+    const spec = {
+      kind: "column",
+      columns: 1,
+      spacing: 0,
+      hasTitle: Boolean(title),
+      hasOutline: true,
+    } as const;
+    const block = this.addContainer(added, spec, title, { ...rest, id: own });
+    (block.holds as Holding).isCode = true;
+    return block;
+  }
+
+  /** The pointers, braces, and notes that are about nothing but `things`. */
+  private calloutsOf(things: readonly Thing[]): Thing[] {
+    const all = new Set(things);
+    return [...this.things.values()].filter(
+      ({ about }) => about?.length && about.every((one) => all.has(one)),
+    );
+  }
+
+  /** Adds an arrow with a label at `target`. Those on one side of a thing stand side by side. */
+  addPointer(label: string, target: string, side: Side, { id, tone }: AddOptions): Thing {
+    const { height: _, padding: __, ...font } = looks.pointer;
+    const text = oneLine(label);
+    const naming = this.naming("pointer", id);
+    const width = this.stage.measure(text, font);
+    const { w: needed, h } = pointerSize(side, width);
+    const w = Math.max(needed, this.sizes.widths.get(naming.own) ?? 0);
+    const added = this.addPlaced(
+      { w, h, label: { text, font, padding: pointerSize(side, 100).w - 100 } },
+      undefined,
+      (at) => ({ kind: "pointer", label: text, side, ...at, w: coordinate(w), h }),
+      naming,
+      { ...(tone && { tone }) },
+    );
+    this.aim(added, target, () => this.showing(added));
+    return added;
+  }
+  /** Points `pointer` at `target`, on the same side as before. */
+  aim(pointer: Thing, target: string, how: () => Motion) {
+    const { item, aim: before } = pointer;
+    if (item?.kind !== "pointer" || item.span !== undefined) return;
+    this.spot(target);
+    const about = this.subject(target);
+    const [only, second] = about;
+    // One thing can have several names.
+    const aim = only && !second ? only.id : target;
+    if (aim === before) return;
+    pointer.aim = aim;
+    pointer.about = about;
+    // The latest one goes last.
+    this.pointers.delete(pointer);
+    this.pointers.add(pointer);
+    for (const at of [before, aim]) if (at !== undefined) this.lineUp(at, item.side, how);
+  }
+  private readonly pointers = new Set<Thing>();
+  /** Puts what is left of the pointers beside each of `pointers` in order. */
+  private lineUpAll(pointers: readonly Thing[], how: () => Motion) {
+    const places = new Map(
+      pointers.flatMap(({ aim, item }) =>
+        aim !== undefined && item?.kind === "pointer"
+          ? [[`${item.side} ${aim}`, [aim, item.side]] as const]
+          : [],
+      ),
+    );
+    for (const [aim, side] of places.values()) this.lineUp(aim, side, how);
+  }
+  /** Points what points at `from` at `to`, which is or will be in its place. */
+  private exchange(pairs: readonly (readonly [from: Thing, to: Thing])[]) {
+    const all = [...this.pointers].map((pointer) => {
+      const [, to] = pairs.find(([{ id }]) => id === pointer.aim) ?? [];
+      return [pointer, to] as const;
+    });
+    for (const [pointer, to] of all) if (to) Object.assign(pointer, { aim: to.id, about: [to] });
+  }
+
+  private isCarrying = false;
+  /**
+   * Does `act`, which moves things, and then moves their pointers, notes, and braces as far. What
+   * is about several things goes along when all of them move by the same way.
+   */
+  private carrying(how: () => Motion, act: () => void) {
+    if (this.isCarrying) return act();
+    const callouts = [...this.things.values()].filter(({ about }) => about?.length);
+    const before = new Map(
+      callouts.flatMap((one) => [one, ...(one.about ?? [])]).map((one) => [one, this.center(one)]),
+    );
+    this.isCarrying = true;
+    try {
+      act();
+    } finally {
+      this.isCarrying = false;
+    }
+    const by = (thing: Thing): Vec => {
+      const [now, was] = [this.center(thing), before.get(thing) as Vec];
+      return { x: now.x - was.x, y: now.y - was.y };
+    };
+    const late: Thing[] = [];
+    for (const callout of callouts) {
+      const [first = { x: 0, y: 0 }, ...others] = (callout.about ?? []).map((one) =>
+        before.has(one) ? by(one) : { x: 0, y: 0 },
+      );
+      if (callout.aim !== undefined) late.push(callout);
+      else if (
+        others.every((other) => distance(other, first) < 0.01) &&
+        distance(by(callout), { x: 0, y: 0 }) < 0.01
+      ) {
+        const { x, y } = this.center(callout);
+        this.travel(callout, { x: x + first.x, y: y + first.y }, how);
+      }
+    }
+    this.lineUpAll(late, how);
+  }
+  /** Puts all pointers on `side` of `target` beside each other. */
+  private lineUp(target: string, side: Side, how: () => Motion) {
+    const all = [...this.pointers].filter(
+      ({ item, aim, isHidden }) =>
+        aim === target && item?.kind === "pointer" && item.side === side && !isHidden,
+    );
+    const isAcross = side === "above" || side === "below";
+    const sizes = all.map(({ w, h }) => (isAcross ? w : h));
+    const total = sizes.reduce((sum, size) => sum + size, 0) + POINTER_GAP * (all.length - 1);
+    let passed = -total / 2;
+    for (const [i, pointer] of all.entries()) {
+      const { x, y } = this.placeAt(
+        { side: PLACES[side], of: target, gap: 3 },
+        pointer.w,
+        pointer.h,
+        undefined,
+      );
+      const shift = passed + (sizes[i] as number) / 2;
+      passed += (sizes[i] as number) + POINTER_GAP;
+      this.settle(pointer, isAcross ? { x: x + shift, y } : { x, y: y + shift }, how);
+    }
+  }
+
+  /** Adds a brace along all of `targets`. Without `side`, it is above, or right of what is higher than wide. */
+  addBrace(label: string, targets: readonly string[], given: Side | undefined, look: AddOptions) {
+    const things = this.findAll(targets);
+    const [first] = things;
+    if (!first) throw new ScriptError("brace() needs what it goes along: ids.");
+    const all = union(things.map(this.bounds));
+    const side =
+      given ?? (all.y2 - all.y1 > all.x2 - all.x1 || isCodeLine(first) ? "right" : "above");
+    const isAcross = side === "above" || side === "below";
+    const span = Math.max(LEAST_SPAN, isAcross ? all.x2 - all.x1 : all.y2 - all.y1);
+    const box = isCodeLine(first) && !isAcross ? this.bounds(first.within as Thing) : all;
+    const { height: _, padding, ...font } = looks.pointer;
+    const text = oneLine(label);
+    const { w, h } = pointerSize(side, this.stage.measure(text, font), span);
+    const center = {
+      above: { x: (all.x1 + all.x2) / 2, y: all.y1 - 4 - h / 2 },
+      below: { x: (all.x1 + all.x2) / 2, y: all.y2 + 4 + h / 2 },
+      left: { x: box.x1 - 4 - w / 2, y: (all.y1 + all.y2) / 2 },
+      right: { x: box.x2 + 4 + w / 2, y: (all.y1 + all.y2) / 2 },
+    }[side];
+    const { id, tone } = look;
+    const added = this.addItem(
+      {
+        kind: "pointer",
+        label: text,
+        side,
+        span: coordinate(span),
+        ...coordinates(center),
+        w: coordinate(w),
+        h: coordinate(h),
+      },
+      { center, w, h, label: { text, font, padding } },
+      this.naming("brace", id),
+      { ...(tone && { tone }) },
+    );
+    added.about = things;
+    return added;
+  }
+
+  /** Adds a note about `target` where it covers nothing, with a line to it. */
+  addNote(
+    label: string,
+    target: string,
+    { side, size, id, tone }: AddOptions & { side?: Side; size?: [number, number] },
+  ): Thing {
+    const text = oneLine(label);
+    const { height, padding, ...font } = looks.note;
+    const naming = this.naming("note", id);
+    const width = Math.min(NOTE_WIDTH, this.stage.measure(text, font));
+    const wrap = size ? size[0] - padding : width;
+    const wrapped = this.wrapped(text, { font, wrap });
+    const widest = Math.max(...wrapped.split("\n").map((line) => this.stage.measure(line, font)));
+    const h = height + (wrapped.split("\n").length - 1) * LINE_HEIGHT;
+    const box = size ? { w: size[0], h: size[1] } : { w: widest + padding, h };
+    const about = this.subject(target);
+    const spot = this.spot(target);
+    const holder = this.holderOf(about);
+    const surroundings = this.surroundings(about);
+    surroundings.solid.push(...(this.taken.get(naming.own)?.values() ?? []));
+    const center = clearPlace(spot, holder ? this.bounds(holder) : spot, box, surroundings, side);
+    const block = this.beginBlock("together");
+    const look = { ...(tone && { tone }) };
+    const added = this.addItem(
+      {
+        kind: "note",
+        label: wrapped,
+        ...coordinates(center),
+        w: coordinate(box.w),
+        h: coordinate(box.h),
+      },
+      { center, ...box, label: { text, font, wrap: Math.max(wrap, widest) } },
+      naming,
+      look,
+    );
+    const point = { x: (spot.x1 + spot.x2) / 2, y: (spot.y1 + spot.y2) / 2 };
+    const [first, second] = about;
+    // A line can follow one thing. An edge and several lines of code stay where they are.
+    const to: End = first && !second ? first.id : [coordinate(point.x), coordinate(point.y)];
+    added.mark = this.addItem(
+      { kind: "line", from: naming.own, to, head: false, bend: 0 },
+      { center: point, w: 0, h: 0, cuts: naming.own },
+      this.naming("note-line", undefined),
+      look,
+    );
+    this.endBlock(block);
+    added.about = about;
+    added.isPlacedClear = true;
+    return added;
+  }
+  /** The container, block of code, or record that `about` is in. */
+  private holderOf = ([first]: readonly Thing[]): Thing | undefined =>
+    first?.within ?? this.things.get(first?.parent ?? "");
+
+  /** What shows now and a note about `about` must keep clear of; without `note`. */
+  private surroundings(about: readonly Thing[], note?: Thing): Surroundings {
+    this.followEdges();
+    const holder = this.holderOf(about);
+    const { scene, offset, measure } = this.stage;
+    const found: Surroundings = { solid: [], areas: [], ways: [] };
+    const textAt = (label: Label, at: Vec) =>
+      found.solid.push(around(at, measure(label.text, label.font), label.font.size));
+    const [frames, decos] = [scene?.frames, scene?.decos].map(
+      (all) => new Set(all?.map(({ id }) => id)),
+    ) as [Set<string | undefined>, Set<string | undefined>];
+    for (const thing of this.things.values()) {
+      const { id, item, label, holds } = thing;
+      if (!isShown(thing) || about.includes(thing) || thing === note) continue;
+      if (this.isLine(thing)) {
+        found.ways.push(this.wayOf(thing));
+        const { labelAt } = this.routes.get(id) ?? {};
+        if (label && labelAt) textAt(label, vec(labelAt));
+        else if (label && item?.kind === "line")
+          textAt(label, this.geometry.lineDrawing(item, 1).label);
+        continue;
+      }
+      const bounds = this.bounds(thing);
+      // The shape of a script can be a curve around anything.
+      if (frames.has(id) || decos.has(id) || item?.kind === "shape") found.areas.push(bounds);
+      else if (holds && thing === holder && !holds.spec.hasOutline) {
+        const middle = { x: thing.center.x, y: bounds.y1 + looks.title.height / 2 };
+        if (label?.text) textAt(label, middle);
+      } else if (thing.parent === undefined) found.solid.push(bounds);
+      if (frames.has(id) && label)
+        found.solid.push({
+          x1: bounds.x1,
+          y1: bounds.y1 - 10,
+          x2: bounds.x1 + measure(label.text, label.font) + 40,
+          y2: bounds.y1 + 20,
+        });
+    }
+    for (const { text, x, y, size, weight, mono, start } of scene?.texts ?? []) {
+      const font = { family: mono ? fonts.mono : fonts.sans, size, weight };
+      const w = measure(text, font);
+      found.solid.push(around({ x: x + offset.x + (start ? w / 2 : 0), y: y + offset.y }, w, size));
+    }
+    return found;
+  }
+  /** Notes what is around `note` in the picture that ends now, for a second run. */
+  private learnPlaces(note: Thing) {
+    const known = this.sizes.taken.get(note.id) ?? new Map<string, Bounds>();
+    this.sizes.taken.set(note.id, known);
+    const own = this.bounds(note);
+    const { solid } = this.surroundings(note.about ?? [], note);
+    for (const one of solid) {
+      known.set(Object.values(one).map(Math.round).join(), one);
+      if (shared(one, own) > 0) this.crowded.add(note.id);
+    }
+  }
+
+  /** Sets plain properties of `things`, `repeat` times from what they are now. */
+  animate(things: Thing[], to: Partial<Properties>, repeat: number, how: Omit<Motion, "bend">) {
+    const { at, duration, ease } = how;
+    for (const thing of things) {
+      const { scale, rotate, alpha } = { ...plain, ...thing.properties };
+      const from = Object.fromEntries(
+        Object.entries({ scale, rotate, alpha }).filter(([key]) => key in to),
+      );
+      const ids = [thing.id];
+      for (let i = 0; i < (this.open ? repeat : 1); i += 1) {
+        const start = at + i * duration;
+        if (i) this.change({ ids, at: start, for: 0, to: from });
+        this.change({ ids, at: start, for: duration, ease, to });
+      }
+      thing.properties = { ...thing.properties, ...to };
+    }
+  }
+
+  /** Starts a motion that goes on, or with `rest` ends it. `dots` is that of the change. */
+  keepMoving(things: Thing[], motion: LastingMotion | "rest", at: number, dots?: [number, number]) {
+    const changing = things.filter((thing) => (thing.motion ?? "rest") !== motion);
+    if (!changing.length) return;
+    const ids = changing.map(({ id }) => id);
+    this.change({ ids, at, for: 0, motion, ...(dots && { dots }) });
+    for (const thing of changing) {
+      if (thing.way) this.keepEdge(thing.id);
+      if (motion === "rest") delete thing.motion;
+      else thing.motion = motion;
+    }
+  }
+  /** All that `flow`, `spin`, or `blink` keep moving. */
+  inMotion = (): Thing[] => [...this.things.values()].filter(({ motion }) => motion);
+  /** Whether `thing` has an outline or is an icon, which `spin` can turn. */
+  canSpin({ id, item, way }: Thing): boolean {
+    if (item) return ["box", "token", "dot", "icon", "note"].includes(item.kind);
+    const shape = this.stage.scene?.shapes.find((one) => one.id === id);
+    return !way && shape !== undefined && shape.kind !== "text" && shape.kind !== "actor";
+  }
+
+  /** What `zoom` shows from now on: what is around `targets` with their notes, or everything without them. */
+  zoom(targets: readonly string[] | undefined, how: () => Motion) {
+    const things = targets ? this.findAll(targets) : [];
+    const shown = [...things, ...this.calloutsOf(things).filter(isShown)];
+    const view = targets ? viewOf(union(shown.map(this.bounds))) : WHOLE;
+    if (view.join() === this.view.join()) return;
+    const { at, duration, ease } = how();
+    this.change({ ids: [""], at, for: duration, ease, view, from: this.view });
+    this.view = view;
+    this.hasView = true;
+  }
+  private hasView = false;
+
   // ---- Moves
 
   /**
@@ -874,6 +1352,9 @@ export class AnimationRecorder {
    * hold goes along, and what was in a container leaves it, unless it is only nudged.
    */
   move(things: Thing[], to: Placement | { nudge: Vec }, how: () => Motion) {
+    this.carrying(how, () => this.moveAlone(things, to, how));
+  }
+  private moveAlone(things: Thing[], to: Placement | { nudge: Vec }, how: () => Motion) {
     const [first] = things;
     if (!first || "in" in to) return;
     for (const thing of things) {
@@ -908,7 +1389,13 @@ export class AnimationRecorder {
     const on = "on" in to ? this.restingOn(to.on) : undefined;
     if (on) for (const thing of things) thing.on = on;
   }
-  private checkMovable({ id, item, way }: Thing) {
+  private checkMovable(thing: Thing) {
+    const { id, item, way } = thing;
+    this.checkNoCode(thing);
+    if (item?.kind === "pointer")
+      throw new ScriptError(
+        `"${id}" stays at its thing. ${item.span ? "Hide it, and add another." : `Write \`move("${id}", target)\`.`}`,
+      );
     if (way || item?.kind === "line" || item?.kind === "cross")
       throw new ScriptError(`"${id}" follows its ends, so it cannot move. Move those.`);
   }
@@ -952,6 +1439,9 @@ export class AnimationRecorder {
 
   /** `a` and `b` get each other's place, in a container as well. */
   swap(a: Thing, b: Thing, how: () => Motion) {
+    this.carrying(how, () => this.swapAlone(a, b, how));
+  }
+  private swapAlone(a: Thing, b: Thing, how: () => Motion) {
     a.stays = true;
     b.stays = true;
     for (const [thing, other] of [
@@ -961,6 +1451,11 @@ export class AnimationRecorder {
       this.checkMovable(thing);
       if (other.within) this.checkLoose(thing);
     }
+    // A pointer such as an index stays where it points.
+    this.exchange([
+      [a, b],
+      [b, a],
+    ]);
     const spots = [a, b].map((thing) => ({
       center: this.center(thing),
       on: thing.on,
@@ -988,9 +1483,14 @@ export class AnimationRecorder {
 
   /** `fresh` gets the place of `old`, which leaves the stage. */
   replace(old: Thing, fresh: Thing, how: () => Motion) {
+    this.carrying(how, () => this.replaceAlone(old, fresh, how));
+  }
+  private replaceAlone(old: Thing, fresh: Thing, how: () => Motion) {
     const center = this.center(old);
     const { within, on } = old;
     this.checkLoose(fresh);
+    this.checkNoCode(old);
+    this.exchange([[old, fresh]]);
     fresh.stays = true;
     if (within?.holds) {
       // It may be in the same container, before the old one.
@@ -1055,6 +1555,8 @@ export class AnimationRecorder {
   relabel(thing: Thing, written: string, how: () => { at: number; duration: number }) {
     const counts = this.countsTo(thing, written);
     const { label, item } = thing;
+    if (isCodeLine(thing))
+      throw new ScriptError(`"${thing.id}" is a line of code, which keeps its text.`);
     if (!label || (item?.kind === "frame" && !label.text))
       throw new ScriptError(`"${thing.id}" has no label to change.`);
     const line = oneLine(written);
@@ -1119,11 +1621,19 @@ export class AnimationRecorder {
     return lines.join("\n");
   }
   /**
-   * What `focus` on `lit` outlines and what it dims: everything else on the stage. An edge stays
-   * with its two ends, and a cross with the line it cuts. Nothing of either without `lit`.
+   * What `focus` on `lit` outlines and what it dims: everything else on the stage, or for lines of
+   * code the others of their block. An edge stays with its two ends, a cross with the line it cuts,
+   * and a pointer or note with what it is about. Nothing of either without `lit`.
    */
   focused(lit: readonly Thing[] | undefined): { ids: string[]; dim: string[] } {
     if (!lit) return { ids: [], dim: [] };
+    if (lit.length && lit.every(isCodeLine)) {
+      const lines = new Set(lit.flatMap(({ within }) => within?.holds?.things ?? []));
+      return {
+        ids: lit.map(({ id }) => id),
+        dim: [...lines].flatMap((line) => (lit.includes(line) ? [] : [line.id])),
+      };
+    }
     const all = [...this.things.values()].filter(({ isGone }) => !isGone);
     const kept = new Set(lit.map(({ id }) => id));
     for (const { id, way, item } of all) {
@@ -1131,6 +1641,7 @@ export class AnimationRecorder {
       if ((way || item?.kind === "line") && from && to && kept.has(from) && kept.has(to))
         kept.add(id);
     }
+    for (const { id } of this.calloutsOf(all.filter((one) => kept.has(one.id)))) kept.add(id);
     for (const { id, cuts } of all) if (cuts !== undefined && kept.has(cuts)) kept.add(id);
     return { ids: [...kept], dim: all.flatMap(({ id }) => (kept.has(id) ? [] : [id])) };
   }
@@ -1215,6 +1726,7 @@ export class AnimationRecorder {
       this.change({ ids: [id], at, for: end + into - at, ...route, out, in: into });
     }
     const all = [...this.things.values()];
+    for (const thing of all) if (thing.isPlacedClear && isShown(thing)) this.learnPlaces(thing);
     this.meant.push({
       pairs: new Set(all.flatMap(({ id, on }) => (on ? [pairOf(id, on)] : []))),
       unplaced: new Set(all.flatMap(({ id, unplaced }) => (unplaced ? [id] : []))),
@@ -1299,7 +1811,9 @@ export class AnimationRecorder {
             ? [item.on].flat().filter(isId)
             : [],
       ),
-      ...changes.flatMap((change) => ("path" in change || "effect" in change ? change.ids : [])),
+      ...changes.flatMap((change) =>
+        "path" in change || "effect" in change || "to" in change || this.hasView ? change.ids : [],
+      ),
     ]);
     // Something may hold on to an edge that never moves.
     for (const id of named) if (this.things.get(id)?.way) this.keepEdge(id);
@@ -1330,6 +1844,27 @@ export class AnimationRecorder {
     return index;
   }
 }
+
+/** The changes that wait for each other on one thing. */
+const ORDERED = [
+  "tone",
+  "dim",
+  "motion",
+  "opacity",
+  "path",
+  "label",
+  "draw",
+  "to",
+  "view",
+] as const;
+
+const isCodeLine = (thing: Thing | undefined): boolean => thing?.item?.kind === "code";
+const isShown = ({ isHidden, isGone }: Thing) => !isHidden && !isGone;
+/** `thing` with the size that `animate` gave it. */
+const scaled = (thing: Thing): Thing => {
+  const { scale = 1 } = thing.properties ?? {};
+  return scale === 1 ? thing : { ...thing, w: thing.w * scale, h: thing.h * scale };
+};
 
 /** What a new thing is called: the name that a script uses, and an id that nothing else has. */
 export interface Naming {

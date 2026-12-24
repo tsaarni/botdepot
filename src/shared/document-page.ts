@@ -28,7 +28,7 @@ export interface PageArticle {
   next?: PageLink;
 }
 
-/** The menu of a site. */
+/** What readers move between the pages with: the list of them, and the search. */
 export interface SiteMenu {
   title?: string;
   /** Where the title leads: the first page. */

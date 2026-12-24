@@ -4,7 +4,13 @@
  */
 import { fonts } from "../../diagram-next/style.ts";
 import { boundsOf, sample, type Vec } from "../../figure/curve.ts";
-import { type End, recordingLimits, type Tone } from "../../figure/recording.ts";
+import {
+  type End,
+  type LastingMotion,
+  plain,
+  recordingLimits,
+  type Tone,
+} from "../../figure/recording.ts";
 import { GAP_RADIUS } from "../../figure/stage-geometry.ts";
 import {
   type Arguments,
@@ -12,6 +18,7 @@ import {
   color,
   colorOrPlain,
   count,
+  degrees,
   ease,
   flag,
   id,
@@ -27,8 +34,10 @@ import {
   placing,
   type Read,
   ScriptError,
+  scale,
   seconds,
   share,
+  side,
   sides,
   size,
   target,
@@ -36,6 +45,7 @@ import {
   timing,
   units,
 } from "./animation-arguments.ts";
+import { codeLines } from "./animation-code.ts";
 import { coordinate, readPath } from "./animation-path.ts";
 import {
   type AddOptions,
@@ -49,6 +59,19 @@ import {
 
 /** Does one call and returns what the script gets, as plain data. */
 type Verb = (stage: AnimationRecorder, args: Arguments) => unknown;
+
+/** What `pointer`, `note`, and `brace` take instead of the options that place a thing. */
+const HAS_SIDE = Object.fromEntries(
+  ["above", "below", "leftOf", "rightOf", "on", "at", "gap"].map((key) => [
+    key,
+    'It goes to the thing that it names. Choose the side with `side: "above"`, `"below"`, `"left"`, or `"right"`.',
+  ]),
+);
+const PROPERTIES = { scale, rotate: degrees, opacity: share };
+const isPointer = ({ item }: Thing) => item?.kind === "pointer" && item.span === undefined;
+const pointed = kind("an id, or what a call returned; it stays on its side", (value) =>
+  target.read(value),
+);
 
 /** Does the call that `args` belong to. */
 export function callVerb(stage: AnimationRecorder, args: Arguments): unknown {
@@ -211,6 +234,20 @@ const effect =
     if (stage.step) stage.change({ ids: idsOf(things), at, for: time, effect: name });
   };
 
+/** Starts a motion that goes on until `rest`. It takes no time, so the next call goes along with it. */
+const lastingMotion =
+  (motion: LastingMotion): Verb =>
+  (stage, args) => {
+    const things = stage.findAll(args.get(0, "what to move", targets));
+    args.options(1, {});
+    const wrong = things.find((thing) => motion === "spin" && !stage.canSpin(thing));
+    if (wrong)
+      throw new ScriptError(
+        `"${wrong.id}" has no outline that can turn. spin() is for a box, token, dot, or icon; flow() is for an edge.`,
+      );
+    stage.keepMoving(things, motion, stage.schedule(0));
+  };
+
 /** Whether the first argument gives each target a value of its own, as `{ a: "1", b: "2" }`. */
 const isMap = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value) && !("thing" in value);
@@ -273,6 +310,10 @@ const verbs: Record<string, Verb> = {
   },
 
   center: (stage, args) => plainPoint(stage.center(stage.one(args.get(0, "a thing", target)))),
+  bounds: (stage, args) => {
+    const { x1, y1, x2, y2 } = stage.area(args.get(0, "a thing", target));
+    return { left: x1, top: y1, right: x2, bottom: y2 };
+  },
   along: (stage, args) => {
     const { points } = stage.way(args.get(0, "an edge", target));
     const at = args.has(1) ? args.get(1, "how far along", share) : 0.5;
@@ -301,6 +342,38 @@ const verbs: Record<string, Verb> = {
   row: container("row"),
   column: container("column"),
   grid: container("grid"),
+  code: (stage, args) => {
+    const source = args.get(0, "its lines", kind("a text", asText));
+    const { lang, title, ...options } = addOptions(args, 1, { lang: id, title: label });
+    if (options.place && "in" in options.place)
+      throw new ScriptError("A block of code cannot go into a container. Place it beside one.");
+    const block = stage.beginBlock("together");
+    const added = stage.addCode(codeLines(source), {
+      ...options,
+      ...(lang && { lang }),
+      ...(title && { title }),
+    });
+    stage.endBlock(block);
+    return returned(added);
+  },
+  pointer: (stage, args) => {
+    const text = args.get(0, "a label, which can be empty", label);
+    const at = args.get(1, "what it points at", target);
+    const { side: where = "below", ...look } = args.options(2, { side, id, tone: color }, HAS_SIDE);
+    return returned(stage.addPointer(text, at, where, look));
+  },
+  note: (stage, args) => {
+    const about = args.get(0, "what it is about", target);
+    const text = args.get(1, "a text", label);
+    const kinds = { side, size: sides, id, tone: color };
+    return returned(stage.addNote(text, about, args.options(2, kinds, HAS_SIDE)));
+  },
+  brace: (stage, args) => {
+    const along = args.get(0, "what it goes along", targets);
+    const text = args.has(1) ? args.get(1, "a label", label) : "";
+    const { side: where, ...look } = args.options(2, { side, id, tone: color }, HAS_SIDE);
+    return returned(stage.addBrace(text, along, where, look));
+  },
   shape: (stage, args) => {
     const d = args.get(0, "an SVG path", kind("a text", asText));
     const path = readPath(d.slice(0, 20_000));
@@ -363,6 +436,13 @@ const verbs: Record<string, Verb> = {
   move: (stage, args) => {
     const names = args.get(0, "what to move", targets);
     const to = args.at(1);
+    const pointers = names.flatMap((name) => stage.find(name)).filter(isPointer);
+    if (pointers.length === names.length && pointers.length) {
+      const how = moving(stage, args.options(2, motion));
+      const at = args.get(1, "what it points at now", pointed);
+      for (const pointer of pointers) stage.aim(pointer, at, how);
+      return;
+    }
     if (typeof to !== "object" || to === null || Array.isArray(to) || "thing" in to) {
       const written = typeof to === "string" ? `{ on: "${to}" }` : "{ at: [x, y] }";
       throw new ScriptError(
@@ -494,6 +574,61 @@ const verbs: Record<string, Verb> = {
     return isList ? crosses : crosses[0];
   },
 
+  animate: (stage, args) => {
+    const things = stage.findAll(args.get(0, "what to change", targets));
+    const { opacity, ...rest } = args.options(1, PROPERTIES, {
+      x: "Use `move`, which also takes `dx` and `dy`.",
+      y: "Use `move`, which also takes `dx` and `dy`.",
+    });
+    const to = { ...rest, ...(opacity !== undefined && { alpha: opacity }) };
+    if (!Object.keys(to).length)
+      throw new ScriptError("animate() needs `scale`, `rotate`, or `opacity`.");
+    const options = args.options(2, { ...timing, ease, repeat: count });
+    const { repeat = 1 } = options;
+    const duration = lasting(options, 0.7);
+    const at = stage.schedule(duration * repeat);
+    const how = { at, duration, ease: options.ease ?? "power2.inOut" };
+    stage.animate(things, to, repeat, how);
+  },
+  properties: (stage, args) =>
+    stage.findAll(args.get(0, "what to change", targets)).map((thing) => {
+      const { scale, rotate, alpha } = { ...plain, ...thing.properties };
+      return [returned(thing), { scale, rotate, opacity: alpha }];
+    }),
+  flow: (stage, args) => {
+    const routes = args.get(0, "edges", targets);
+    const { stagger = 0 } = args.options(1, { stagger: seconds });
+    const at = stage.schedule(0);
+    const every = Math.max(FLOW_EVERY, stagger * routes.length);
+    for (const [i, route] of routes.entries())
+      for (const { thing, isBack } of stage.hopsOf(route))
+        stage.keepMoving([thing], isBack ? "back" : "flow", at, [every, i * stagger]);
+  },
+  spin: lastingMotion("spin"),
+  blink: lastingMotion("blink"),
+  rest: (stage, args) => {
+    args.options(1, {});
+    const names = args.has(0) ? args.get(0, "what to rest", targets) : undefined;
+    const moving = names
+      ? names.flatMap((name) => {
+          const things = name.includes("->")
+            ? stage.hopsOf(name).map(({ thing }) => thing)
+            : stage.findAll([name]);
+          const found = things.filter(({ motion }) => motion);
+          if (!found.length)
+            args.warn(
+              `rest("${name}") does nothing: no flow(), spin(), or blink() moves it. Remove the call, or name what moves.`,
+            );
+          return found;
+        })
+      : stage.inMotion();
+    stage.keepMoving(moving, "rest", stage.schedule(0));
+  },
+  zoom: (stage, args) => {
+    const names = args.has(0) ? args.get(0, "what to show", targets) : undefined;
+    stage.zoom(names, moving(stage, args.options(1, { ...timing, ease }), 0.8));
+  },
+
   show: fade(1),
   hide: fade(0),
   pulse: effect("pulse", 0.5),
@@ -512,7 +647,7 @@ const verbs: Record<string, Verb> = {
   },
   set: (stage, args) => {
     const kinds = { ...timing, tone: colorOrPlain };
-    // What a container holds keeps its text when the container gets another title.
+    // What a container holds and the cross of a message keep their text.
     const { pairs, options } = values(stage, args, "a text", label, kinds);
     const { tone, ...time } = options;
     const isCounting = pairs.some(([things, text]) =>
@@ -520,7 +655,7 @@ const verbs: Record<string, Verb> = {
     );
     const how = moving(stage, time, isCounting ? 0.8 : 0.35);
     for (const [things, text] of pairs) {
-      const inside = new Set(things.flatMap(({ holds }) => holds?.things ?? []));
+      const inside = new Set(things.flatMap(({ holds, mark }) => [...(holds?.things ?? []), mark]));
       const own = things.filter((thing) => !inside.has(thing));
       for (const thing of own) stage.relabel(thing, text, how);
       if (tone) stage.tone(own, tone, how().at, how().duration);
@@ -533,6 +668,9 @@ const verbs: Record<string, Verb> = {
     stage.change({ ids, dim, at: stage.schedule(duration), for: duration });
   },
 };
+
+/** The least time between two dots of a flow at one place. */
+const FLOW_EVERY = 0.5;
 
 /** How wide the cross of a lost message is. */
 const CROSS = 2 * GAP_RADIUS;

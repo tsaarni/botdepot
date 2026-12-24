@@ -210,6 +210,7 @@ function stageSample({ steps }: Recording): string {
   const characters = new Set<string>();
   const read = (change: Change) => {
     if ("tone" in change) classes.add(`tone-${change.tone}`);
+    if ("motion" in change) classes.add(change.motion);
     if ("dim" in change) classes.add("heavy").add("dim");
     if (!("label" in change)) return;
     classes.add("relabeled");
