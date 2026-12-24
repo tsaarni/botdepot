@@ -4,11 +4,14 @@
  */
 import { execFile } from "node:child_process";
 import {
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   realpathSync,
+  rmdirSync,
   statSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import os from "node:os";
@@ -18,6 +21,7 @@ import type {
   HostDirEntry,
   HostReaddirResult,
   HostReadResult,
+  HostRemoveResult,
   HostRevision,
   HostRpcBinaryHeader,
   HostRpcError,
@@ -152,6 +156,40 @@ export function hostWrite(rawPath: string, cwd: string, data: Uint8Array): HostW
     return { resolvedPath, displayPath, size: data.byteLength };
   } catch (err) {
     throw wrapFsError(err, resolvedPath);
+  }
+}
+
+/**
+ * Delete the file `file` below the directory `rawRoot`, then the directories between them that are
+ * empty. Refuses with `BAD_REQUEST` a path that is absolute or has `..`, one with a symbolic link
+ * below the root, and anything but a regular file.
+ */
+export function hostRemove(rawRoot: string, file: string, cwd: string): HostRemoveResult {
+  const { resolvedPath: root } = resolveHostPath(rawRoot, cwd);
+  const refuse = (reason: string) => new HostFsError("BAD_REQUEST", `${file} ${reason}`);
+  if (!file || path.isAbsolute(file) || file.split(/[\\/]/).includes(".."))
+    throw refuse("is not a path inside the folder");
+  try {
+    const realRoot = realpathSync(root);
+    const target = path.join(realRoot, file);
+    const dir = path.dirname(target);
+    // Also a link that stays inside: the file it leads to has another path, which may be in use.
+    if (realpathSync(dir) !== dir) throw refuse("is behind a symbolic link");
+    if (!lstatSync(target).isFile()) throw refuse("is not a regular file");
+    unlinkSync(target);
+    removeEmptyDirectories(dir, realRoot);
+    return { resolvedPath: target, displayPath: formatDisplayPath(target, cwd) };
+  } catch (err) {
+    throw wrapFsError(err, path.join(root, file));
+  }
+}
+
+/** Remove `dir` and its parents below `root`, up to the first that holds something. */
+function removeEmptyDirectories(dir: string, root: string): void {
+  try {
+    for (let at = dir; at !== root; at = path.dirname(at)) rmdirSync(at);
+  } catch {
+    // Not empty, or not ours to remove: the file is gone either way.
   }
 }
 
@@ -309,7 +347,11 @@ async function commitOf(top: string, rev: string): Promise<string> {
 }
 
 /** `commit` described for display: short SHA and the branches pointing at it. */
-async function describeCommit(top: string, rev: string, commit: string): Promise<HostRevision> {
+async function describeCommit(
+  { top, rel }: { top: string; rel: string },
+  rev: string,
+  commit: string,
+): Promise<HostRevision> {
   const [shortCommit, refs] = await Promise.all([
     gitText(top, ["rev-parse", "--short", commit]),
     gitText(top, [
@@ -325,6 +367,8 @@ async function describeCommit(top: string, rev: string, commit: string): Promise
     commit,
     shortCommit,
     branches: refs ? refs.split("\n").filter((ref) => !ref.endsWith("/HEAD")) : [],
+    repository: top,
+    repositoryPath: rel,
   };
 }
 
@@ -341,9 +385,10 @@ export async function hostGitRevision(
   mergeWith?: string,
 ): Promise<HostRevision> {
   const { resolvedPath, displayPath } = resolveHostPath(rawPath, cwd);
-  const { top } = await repositoryOf(resolvedPath, displayPath);
+  const place = await repositoryOf(resolvedPath, displayPath);
+  const { top } = place;
   const commit = await commitOf(top, rev);
-  if (mergeWith === undefined) return describeCommit(top, rev, commit);
+  if (mergeWith === undefined) return describeCommit(place, rev, commit);
   const other = await commitOf(top, mergeWith);
   let base: string;
   try {
@@ -354,7 +399,7 @@ export async function hostGitRevision(
       `${rev} and ${mergeWith} share no commit here; fetch more history (the clone may be shallow)`,
     );
   }
-  return describeCommit(top, rev, base);
+  return describeCommit(place, rev, base);
 }
 
 /**
@@ -392,7 +437,7 @@ export async function hostGitShow(
   }
   const [data, revision] = await Promise.all([
     git(top, ["cat-file", "blob", object], size + 1),
-    describeCommit(top, rev, commit),
+    describeCommit({ top, rel }, rev, commit),
   ]);
   return { resolvedPath, displayPath, size, mtimeMs: 0, revision, data };
 }
@@ -433,6 +478,12 @@ export async function handleHostRpc(req: HostRpcRequest, cwd: string): Promise<H
           id: req.id,
           result: hostWrite(req.params.path, cwd, Buffer.from(data, "base64")),
         };
+      }
+      case "fs.remove": {
+        const { root, path: file } = req.params;
+        if (typeof root !== "string" || !root.trim() || typeof file !== "string")
+          throw new HostFsError("BAD_REQUEST", "fs.remove needs root and path");
+        return { id: req.id, result: hostRemove(root, file, cwd) };
       }
       default: {
         const unknown = req as { id: number; method: unknown };

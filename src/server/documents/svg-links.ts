@@ -11,7 +11,10 @@ export function svgLinks(svg: string): string[] {
 export function mapSvgLinks(svg: string, resolve: (href: string) => string | undefined): string {
   return svg.replace(LINK, (_, written: string, content: string) => {
     const href = resolve(unescapeXml(written));
-    if (href !== undefined) return `<a href="${escapeXml(href)}">${content}</a>`;
+    if (href !== undefined) {
+      const tab = /^https?:/i.test(href) ? ' target="_blank" rel="noreferrer"' : "";
+      return `<a href="${escapeXml(href)}"${tab}>${content}</a>`;
+    }
     // The renderer marks a link's text `lk` and draws its underline.
     return content.replace(/<path class="ul"[^>]*\/>/g, "").replaceAll('class="lk', 'class="t');
   });

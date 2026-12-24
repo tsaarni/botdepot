@@ -2,6 +2,7 @@
 import type {
   HostReaddirResult,
   HostReadResult,
+  HostRemoveResult,
   HostRevision,
   HostStatResult,
   HostWriteResult,
@@ -11,6 +12,7 @@ import {
   hostGitShow,
   hostRead,
   hostReaddir,
+  hostRemove,
   hostStat,
   hostWrite,
   MAX_HOST_FILE_BYTES,
@@ -47,5 +49,9 @@ export class LocalFileProvider implements SessionFileProvider {
 
   async write(filePath: string, data: Uint8Array): Promise<HostWriteResult> {
     return hostWrite(filePath, this.cwd, data);
+  }
+
+  async remove(root: string, file: string): Promise<HostRemoveResult> {
+    return hostRemove(root, file, this.cwd);
   }
 }

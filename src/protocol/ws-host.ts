@@ -19,6 +19,9 @@ export interface HostRevision {
   shortCommit: string;
   /** Local and remote-tracking branches whose tip is this commit; empty when none is. */
   branches: string[];
+  /** The top directory of the repository on the host, and the path in it that was asked about. */
+  repository: string;
+  repositoryPath: string;
 }
 
 interface HostReadMeta {
@@ -64,8 +67,15 @@ export interface HostWriteResult {
   size: number;
 }
 
+export interface HostRemoveResult {
+  resolvedPath: string;
+  displayPath: string;
+}
+
 /**
  * A request from the server; `fs.write` creates parent directories and overwrites the file.
+ * `fs.remove` deletes the file `path` below the directory `root`, and the directories between them
+ * that are then empty.
  * `git.show` reads `path` as it is at the commit `rev` from the git repository holding `path`;
  * `git.revision` resolves `rev` there, or the merge base of `rev` and `mergeWith`.
  */
@@ -73,6 +83,7 @@ export type HostRpcRequest = { id: number } & (
   | { method: "fs.stat" | "fs.readdir"; params: { path: string } }
   | { method: "fs.read"; params: { path: string; maxBytes?: number } }
   | { method: "fs.write"; params: { path: string /** File bytes in base64. */; data: string } }
+  | { method: "fs.remove"; params: { root: string; path: string } }
   | { method: "git.show"; params: { path: string; rev: string; maxBytes?: number } }
   | { method: "git.revision"; params: { path: string; rev: string; mergeWith?: string } }
 );

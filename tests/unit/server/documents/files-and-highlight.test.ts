@@ -1,7 +1,16 @@
 /** Unit tests for host-fs RPC, Shiki highlighting, unified diffs, and safe file viewing. */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -25,6 +34,7 @@ import {
   hostGitShow,
   hostRead,
   hostReaddir,
+  hostRemove,
   hostStat,
   hostWrite,
   MAX_HOST_FILE_BYTES,
@@ -101,6 +111,32 @@ describe("host-fs RPC", () => {
     assert.equal(readFileSync(path.join(tmpDir, "out/a/b.svg"), "utf8"), "<svg></svg>");
     assert.equal((await write(42)).error?.code, "BAD_REQUEST");
     assert.equal((await write("A".repeat(MAX_HOST_FILE_BYTES * 2))).error?.code, "FILE_TOO_LARGE");
+  });
+
+  it("handles fs.remove: deletes only regular files inside the root, and directories left empty", async () => {
+    const inRoot = (name: string) => path.join(tmpDir, "rm/root", name);
+    for (const dir of ["a/b", "full"]) mkdirSync(inRoot(dir), { recursive: true });
+    mkdirSync(path.join(tmpDir, "rm/out"));
+    for (const file of ["a/b/x", "full/x", "full/y", "../out/x"]) writeFileSync(inRoot(file), "");
+    symlinkSync("../out", inRoot("out"));
+    symlinkSync("full", inRoot("inside"));
+    symlinkSync("../out/x", inRoot("link"));
+    const remove = async (file: unknown) =>
+      (
+        await handleHostRpc(
+          { id: 9, method: "fs.remove", params: { root: "rm/root", path: file } } as never,
+          tmpDir,
+        )
+      ).error?.code;
+    const refused = ["../out/x", "a/../../out/x", inRoot("full/y"), "out/x", "inside/y", "link"];
+    for (const file of [...refused, "full", ".", "", 42])
+      assert.equal(await remove(file), "BAD_REQUEST", String(file));
+    assert.equal(await remove("gone/x"), "ENOENT");
+    for (const file of ["../out/x", "full/y", "link"]) assert.ok(existsSync(inRoot(file)), file);
+
+    assert.equal(await remove("a/b/x"), undefined);
+    assert.equal(await remove("full/x"), undefined);
+    assert.deepEqual(readdirSync(inRoot("")).sort(), ["full", "inside", "link", "out"]);
   });
 
   it("reads a file at a git commit, names its branch, and refuses unsafe or unknown revisions", async () => {
@@ -274,6 +310,7 @@ describe("host-fs RPC", () => {
       revision: async (p, rev, mergeWith) => hostGitRevision(p, rev, tmpDir, mergeWith),
       readdir: async (p) => hostReaddir(p, tmpDir),
       write: async (p, data) => hostWrite(p, tmpDir, data),
+      remove: async (root, file) => hostRemove(root, file, tmpDir),
     };
 
     const excerpt = await loadSessionFileView("s1", provider, {

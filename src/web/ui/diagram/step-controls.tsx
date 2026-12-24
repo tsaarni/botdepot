@@ -16,6 +16,9 @@ import {
 } from "../../base/style/theme.stylex.ts";
 import { buttonBetween, lightButton, stepBar, stepByKey } from "./stepping.ts";
 
+/** What the button that leaves the steps of a diagram is called. */
+export const SHOW_ALL = "Show all";
+
 /** One step: the ids it focuses, as written, and its rendered text. */
 export interface StepItem {
   focus: string[];
@@ -51,7 +54,7 @@ export function StepControls({
   steps,
   active,
   go,
-  resetLabel = "Show all",
+  resetLabel = SHOW_ALL,
 }: {
   steps: StepItem[];
   active: number | undefined;
@@ -64,7 +67,6 @@ export function StepControls({
   // A button that turns disabled under the focus would swallow the arrow keys.
   const takeFocus = () => controls.current?.focus({ preventScroll: true });
   const buttons = useLitButtons(active);
-  const bar = stepBar(active, steps.length);
   const isStatic = useContext(StaticPageContext);
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: The keys repeat what the buttons in it do.
@@ -117,46 +119,77 @@ export function StepControls({
           </li>
         ))}
       </ol>
-      <ScriptOnly>
-        <div {...stylex.props(styles.stepBar)}>
-          <Button
-            variant="icon"
-            ref={buttons.previous}
-            aria-label="Previous step"
-            data-button="previous"
-            disabled={bar.previous.disabled}
-            onClick={() => go(bar.previous.step)}
-          >
-            <AppIcon name="previous" />
-          </Button>
-          <Button
-            variant="icon"
-            ref={buttons.next}
-            aria-label={bar.next.label}
-            data-button="next"
-            disabled={bar.next.disabled}
-            onClick={() => go(bar.next.step)}
-          >
-            <span {...stylex.props(styles.nextIcon)}>
-              <AppIcon name="next" />
-            </span>
-          </Button>
-          <Button
-            variant="icon"
-            ref={buttons.reset}
-            aria-label={resetLabel}
-            title={resetLabel}
-            data-button="reset"
-            disabled={bar.reset.disabled}
-            onClick={() => go(bar.reset.step)}
-          >
-            <AppIcon name="rewind" />
-          </Button>
-          <span aria-live="polite" data-count="" {...stylex.props(styles.stepCount)}>
-            {bar.count}
-          </span>
-        </div>
-      </ScriptOnly>
+      {isStatic ? (
+        <template data-step-bar="" />
+      ) : (
+        <StepBar
+          active={active}
+          count={steps.length}
+          go={go}
+          resetLabel={resetLabel}
+          buttons={buttons}
+        />
+      )}
+    </div>
+  );
+}
+
+/** The buttons that walk through the steps, and which step of how many shows. */
+export function StepBar({
+  active,
+  count,
+  go,
+  resetLabel,
+  buttons,
+  countText,
+}: {
+  active: number | undefined;
+  count: number;
+  go: (step: number | undefined) => void;
+  resetLabel: string;
+  buttons?: ReturnType<typeof useLitButtons>;
+  /** Shown in place of the count, by a page whose script writes the count later. */
+  countText?: string;
+}) {
+  const bar = stepBar(active, count);
+  return (
+    <div {...stylex.props(styles.stepBar)}>
+      <Button
+        variant="icon"
+        ref={buttons?.previous}
+        aria-label="Previous step"
+        data-button="previous"
+        disabled={bar.previous.disabled}
+        onClick={() => go(bar.previous.step)}
+      >
+        <AppIcon name="previous" />
+      </Button>
+      <Button
+        variant="icon"
+        ref={buttons?.next}
+        aria-label={bar.next.label}
+        data-button="next"
+        disabled={bar.next.disabled}
+        onClick={() => go(bar.next.step)}
+      >
+        <span {...stylex.props(styles.nextIcon)}>
+          <AppIcon name="next" />
+        </span>
+      </Button>
+      <Button
+        variant="icon"
+        ref={buttons?.reset}
+        aria-label={resetLabel}
+        title={resetLabel}
+        data-button="reset"
+        disabled={bar.reset.disabled}
+        onClick={() => go(bar.reset.step)}
+      >
+        <AppIcon name="rewind" />
+      </Button>
+      <span aria-live="polite" data-count="" {...stylex.props(styles.stepCount)}>
+        {countText ?? bar.count}
+      </span>
     </div>
   );
 }

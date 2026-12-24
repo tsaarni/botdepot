@@ -136,3 +136,19 @@ Write a report, review, or design that the user will read and discuss as an `.md
 Check the file after each edit. The check reports diagrams that do not compile, unclosed tags, and missing targets by line. Fix them before you reply.
 
 The user can quote a section, text, or a diagram element from the page. The quote names the source lines at that time; edit the file there. Keep heading texts and diagram ids stable, so that links and quotes still find them.
+
+### Sites
+
+Several documents can be exported together as HTML pages with a menu and links to each other. Without more, the pages of a directory go by name, `index` or `README` first, with a section for each directory. A `site.yaml` in the directory changes that; everything in it is optional:
+
+```yaml
+title: Orders service
+repository: https://github.com/acme/orders
+nav:
+  - README.md
+  - Guides:
+      - guide/install.mdx
+      - guide/upgrade.md
+```
+
+`nav` takes paths from that directory, and sections one level deep. Without a `title`, the site has the name of the directory. A page's name is the `title` in its frontmatter, or else its first heading. With `repository`, a link to a file outside the export, such as `[check](../src/a.ts#L10-L20)`, goes to that site at the commit that is checked out; without it, only the text stays.

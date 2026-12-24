@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -7,11 +8,6 @@ import { after, before, describe, it } from "node:test";
 import * as fontkit from "fontkit";
 import type { CompiledBlock } from "../../../../src/protocol/ws-ui.ts";
 import { LocalFileProvider } from "../../../../src/server/base/local-file-provider.ts";
-import {
-  documentRenderer,
-  exportDocument as exportFile,
-  singleHtmlFile,
-} from "../../../../src/server/documents/document-export.ts";
 import {
   faceFor,
   type fontFile,
@@ -25,6 +21,10 @@ import {
   usedCss,
 } from "../../../../src/server/documents/page-css.ts";
 import type { PageFont } from "../../../../src/server/documents/page-fonts.ts";
+import { documentRenderer } from "../../../../src/server/documents/page-renderer.ts";
+import { exportSite } from "../../../../src/server/documents/site-export.ts";
+import { planDirectory, planFiles } from "../../../../src/server/documents/site-plan.ts";
+import { oneFile, siteFolder } from "../../../../src/server/documents/site-writers.ts";
 
 /** A home directory with a project in it, whose documents are in `docs/`. */
 let home = "";
@@ -49,13 +49,28 @@ after(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
-/** Exports `text` as the file `name` in the project's `docs/`. */
-const exportDocument = (name: string, text: string, options: { title?: string } = {}) =>
-  exportFile(path.join(home, "project/docs", name), text, {
+/** Exports `text` as the file `name` in the project's `docs/`, into one HTML file. */
+async function exportDocument(name: string, text: string, options: { title?: string } = {}) {
+  const file = path.join(home, "project/docs", name);
+  writeFileSync(file, text);
+  const plan = planFiles([file]);
+  const writer = oneFile([name]);
+  const site = await exportSite(plan, writer, {
     ...options,
     sessionId: "s1",
     provider: new LocalFileProvider(path.join(home, "project")),
   });
+  const { files, sizes } = writer.write(site);
+  const [page] = site.pages;
+  assert.ok(page && files[0]);
+  return {
+    ...page,
+    fonts: site.fonts,
+    problems: site.documents[0]?.problems ?? [],
+    html: files[0].data.toString("utf8"),
+    sizes,
+  };
+}
 
 const problemsOf = ({ problems }: { problems: { code: string; line: number }[] }) =>
   problems.map(({ code, line }) => `${line} ${code}`);
@@ -110,7 +125,7 @@ it("exports a document as HTML that shows without scripts", async () => {
   assert.match(body, /It asks\..*It answers\./s);
   assert.doesNotMatch(body.replace(/<template(?! shadow).*?<\/template>/gs, ""), /<button/);
 
-  const { html, sizes } = singleHtmlFile(page);
+  const { html, sizes } = page;
   assert.match(html, /<title>Static &amp; plain<\/title>/);
   // The page needs no other file.
   assert.deepEqual(html.match(/url\((?!["']?(data:|#|%23))[^)]*\)/g), null);
@@ -195,19 +210,18 @@ describe("scripts", () => {
 
   it("leaves scripts out of a page without parts that move", async () => {
     const page = await exportDocument("plain.mdx", plain);
-    const { html, sizes } = singleHtmlFile(page);
+    const { html, sizes } = page;
     assert.doesNotMatch(html, /<script|data-behavior/);
     assert.deepEqual(sizes.scripts, []);
     assert.ok(!policyOf(html).some((rule) => rule.startsWith("script-src")));
   });
 
   it("adds the scripts a page uses, which its policy allows by hash", async () => {
-    const names = async (text: string) =>
-      (await exportDocument("a.mdx", text)).scripts.map(({ name }) => name);
+    const names = async (text: string) => (await exportDocument("a.mdx", text)).scripts;
     assert.deepEqual(await names("```ts\nlet a;\n```\n"), ["code"]);
     assert.deepEqual(await names(chart), ["chart"]);
 
-    const { html, sizes } = singleHtmlFile(await exportDocument("a.mdx", source + chart));
+    const { html, sizes } = await exportDocument("a.mdx", source + chart);
     const scripts = [...html.matchAll(/<script>(.*?)<\/script>/gs)].map(([, code = ""]) => code);
     assert.deepEqual(
       sizes.scripts,
@@ -224,9 +238,7 @@ describe("scripts", () => {
 
   it("allows web images only on a page that has some", async () => {
     const rule = async (text: string) =>
-      policyOf(singleHtmlFile(await exportDocument("a.md", text)).html).find((r) =>
-        r.startsWith("img-src"),
-      );
+      policyOf((await exportDocument("a.md", text)).html).find((r) => r.startsWith("img-src"));
     assert.equal(await rule("Text\n"), "img-src data:");
     assert.equal(await rule("![](https://a.test/x.png)\n"), "img-src data: https:");
     assert.equal(
@@ -294,7 +306,7 @@ describe("embedded content", () => {
       "13 EXCERPT",
     ]);
     assert.ok(page.problems.some(({ line }) => line === 15));
-    assert.equal(singleHtmlFile(page).sizes.images, url.length);
+    assert.equal(page.sizes.images, url.length);
   });
 
   it("keeps the links that work on the page, and the text of the others", async () => {
@@ -343,15 +355,16 @@ it("colors code with a class for each look, in both themes", () => {
     token(plain, "f"),
   ].join("");
   // An italic look stays off the line's element, where the other runs would inherit it.
-  assert.equal(
-    colorCode(`<b>${token(red, "a")}${token(plain, "b")}${token(red, "c")}</b>`).body,
-    '<b class="k1"><span class="k2">a</span>b<span class="k2">c</span></b>',
+  assert.deepEqual(
+    colorCode([`<b>${token(red, "a")}${token(plain, "b")}${token(red, "c")}</b>`]).bodies,
+    ['<b class="k1"><span class="k2">a</span>b<span class="k2">c</span></b>'],
   );
-  const { body, css } = colorCode(
-    `<b class="x">${line}</b><b><span data-shiki-token="">t</span></b>`,
-  );
+  const { bodies, css } = colorCode([
+    `<b class="x">${line}</b>`,
+    `<b><span data-shiki-token="">t</span></b>`,
+  ]);
   assert.equal(
-    body,
+    bodies.join(""),
     '<b class="k1 x">(<span class="k2">let </span>a<span class="k2">b</span>c' +
       '<span class="kept">d</span><span class="k2">e</span>f</b><b>t</b>',
   );
@@ -446,4 +459,187 @@ it("keeps the style rules a page can match, inside their layers and queries", ()
       "p > .used:not(.gone):is(.x, .y){top:0}.used{animation-name:spin}" +
       "@keyframes spin{to{rotate:1turn}}",
   );
+});
+
+describe("sites", () => {
+  /** Writes `files` below a new directory of the home, and gives its path and a file provider. */
+  function project(files: Record<string, string | Buffer>) {
+    const root = mkdtempSync(path.join(home, "site-"));
+    for (const [name, content] of Object.entries(files)) {
+      mkdirSync(path.join(root, path.dirname(name)), { recursive: true });
+      writeFileSync(path.join(root, name), content);
+    }
+    return { root, provider: new LocalFileProvider(root) };
+  }
+  const orderOf = (plan: { sections: { title?: string; documents: string[] }[] }) =>
+    plan.sections.map(({ title, documents }) => [title ?? "", ...documents]);
+
+  async function exportDirectory(files: Record<string, string | Buffer>, layout = siteFolder) {
+    const { root, provider } = project(files);
+    const plan = await planDirectory(provider, root);
+    const writer = layout(plan.sections.flatMap(({ documents }) => documents));
+    const site = await exportSite(plan, writer, { provider });
+    const written = writer.write(site);
+    return {
+      root,
+      provider,
+      site,
+      paths: written.files.map((file) => file.path),
+      read: (name: string) =>
+        written.files.find((file) => file.path === name)?.data.toString("utf8") ?? "",
+    };
+  }
+
+  it("orders the pages by index, name, and directory when `site.yaml` does not", async () => {
+    const { root, provider } = project({
+      "zebra.md": "",
+      "README.md": "",
+      "part-10.md": "",
+      "part-2.md": "",
+      "guide/install.mdx": "",
+      "guide/index.md": "",
+      "api/a.md": "",
+      "notes.txt": "",
+      ".hidden/a.md": "",
+      "node_modules/x/README.md": "",
+      "out/old.md": "",
+    });
+    const plan = await planDirectory(provider, root, path.join(root, "out"));
+    assert.deepEqual(orderOf(plan), [
+      ["", "README.md", "part-2.md", "part-10.md", "zebra.md"],
+      ["api", "api/a.md"],
+      ["guide", "guide/index.md", "guide/install.mdx"],
+    ]);
+    assert.deepEqual(plan.problems, []);
+  });
+
+  it("follows `nav`, and reports what it misses and what it leaves out", async () => {
+    const { root, provider } = project({
+      "site.yaml":
+        "title: Docs\nrepository: https://git.test/o/r.git\ncolour: red\nnav:\n  - b.md\n  - Guide:\n      - ./a.md\n      - gone.md\n",
+      "a.md": "",
+      "b.md": "",
+      "c.md": "",
+    });
+    const plan = await planDirectory(provider, root);
+    assert.deepEqual(orderOf(plan), [
+      ["", "b.md"],
+      ["Guide", "a.md"],
+    ]);
+    assert.equal(plan.title, "Docs");
+    assert.equal(plan.repository, "https://git.test/o/r");
+    assert.deepEqual(
+      plan.problems.map(({ severity, message }) => `${severity} ${message.split(",")[0]}`),
+      [
+        "warning site.yaml has `colour`",
+        "error `nav` names gone.md",
+        "warning `nav` leaves out c.md",
+      ],
+    );
+  });
+
+  const linked = {
+    "README.md":
+      "# Home\n\n[in](guide/install.mdx#the-first-step) [dir](guide) [self](#home) [bad](guide/install.mdx#nope) [web](https://x.test/)\n\n![](shot.png)\n",
+    "guide/index.md": "# Guide\n",
+    "guide/install.mdx":
+      "# Install\n\n## The first: step\n\n[up](../README.md) [here](#install)\n\n![](../shot.png)\n\n```ts\nlet a;\n```\n",
+    "shot.png": png,
+  };
+  const linksOf = (html: string) =>
+    Object.fromEntries(
+      [...html.matchAll(/<a [^>]*href="([^"]*)"[^>]*>([a-z]+)<\/a>/g)].map(([, to, name]) => [
+        name,
+        to,
+      ]),
+    );
+
+  it("links the pages of a folder by relative addresses, and writes shared assets once", async () => {
+    const { root, paths, read, site } = await exportDirectory(linked);
+    const pages = ["index.html", "guide/index.html", "guide/install.html"];
+    assert.deepEqual(paths.slice(0, 3), pages);
+    assert.deepEqual(linksOf(read("index.html")), {
+      in: "guide/install.html#the-first-step",
+      dir: "guide/index.html",
+      self: "#home",
+      bad: "guide/install.html",
+      web: "https://x.test/",
+    });
+    assert.deepEqual(linksOf(read("guide/install.html")), {
+      up: "../index.html",
+      here: "#install",
+    });
+    assert.deepEqual(site.documents.map(problemsOf), [["3 LINK"], [], []]);
+    // Only links to the web open a new tab.
+    assert.deepEqual(
+      [...read("index.html").matchAll(/<a [^>]*target="_blank"[^>]*>/g)].map(
+        ([tag]) => tag.match(/href="([^"]*)"/)?.[1],
+      ),
+      ["https://x.test/"],
+    );
+    const name = path.basename(root);
+    assert.match(read("guide/install.html"), new RegExp(`<title>Install · ${name}</title>`));
+    assert.match(read("index.html"), new RegExp(`<aside[^>]*><a [^>]*>${name}</a>`));
+
+    // One stylesheet, one image, and one script, though two pages have the image.
+    const assets = paths.slice(3).map((file) => file.replace(/-[0-9a-f]{8}\./, "."));
+    assert.deepEqual(assets.filter((file) => !file.endsWith(".woff2")).sort(), [
+      "assets/code.js",
+      "assets/shot.png",
+      "assets/site.css",
+    ]);
+    // Every address on a page leads to a file of the export, from where the page is.
+    for (const page of pages) {
+      const html = read(page);
+      const addresses = [...html.matchAll(/ (?:href|src)="(?!https:)([^"#]+)[^"]*"/g)].map(
+        ([, to]) => to,
+      );
+      assert.ok(addresses.length > 3);
+      for (const to of addresses)
+        assert.ok(paths.includes(path.posix.join(path.posix.dirname(page), to ?? "")), to);
+    }
+    const css = read(paths.find((file) => file.endsWith(".css")) ?? "");
+    for (const [, font] of css.matchAll(/url\(["']?([^)"']+\.woff2)/g))
+      assert.ok(paths.includes(`assets/${font}`), font);
+  });
+
+  it("gives each document of one file its own ids, which the links use", async () => {
+    const { read } = await exportDirectory(linked, oneFile);
+    const html = read("");
+    const links = linksOf(html);
+    assert.equal(links.in, "#guide-install--the-first-step");
+    assert.equal(links.dir, "#guide");
+    assert.equal(links.here, "#guide-install--install");
+    const ids = [...html.matchAll(/ id="([^"]*)"/g)].map(([, id]) => id);
+    assert.equal(new Set(ids).size, ids.length);
+    for (const [, id] of html.matchAll(/ href="#([^"]*)"/g)) assert.ok(ids.includes(id), id);
+  });
+
+  it("links to source files at the exported commit when `site.yaml` names the repository", async () => {
+    const files = {
+      "docs/site.yaml": "repository: https://git.test/o/r\n",
+      "docs/a.md":
+        "[lines](../src/a%20b.ts#L2-L3) [dir](../src) [new](../new.ts) [out](../../project/src/a.ts)\n",
+      "src/a b.ts": "1\n2\n3\n",
+    };
+    const { root, provider } = project(files);
+    const git = (...args: string[]) =>
+      execFileSync(
+        "git",
+        ["-c", "user.name=T", "-c", "user.email=t@x.test", "-c", "commit.gpgsign=false", ...args],
+        { cwd: root, encoding: "utf8" },
+      ).trim();
+    git("init", "-q");
+    git("add", ".");
+    git("commit", "-qm", "One");
+    const commit = git("rev-parse", "HEAD");
+    writeFileSync(path.join(root, "new.ts"), "");
+    const plan = await planDirectory(provider, path.join(root, "docs"));
+    const site = await exportSite(plan, siteFolder(["a.md"]), { provider });
+    assert.deepEqual(linksOf(site.pages[0]?.body ?? ""), {
+      lines: `https://git.test/o/r/blob/${commit}/src/a%20b.ts#L2-L3`,
+      dir: `https://git.test/o/r/tree/${commit}/src`,
+    });
+    assert.deepEqual(site.documents.map(problemsOf), [["1 LINK"]]);
+  });
 });

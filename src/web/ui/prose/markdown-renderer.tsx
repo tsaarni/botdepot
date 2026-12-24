@@ -21,6 +21,7 @@ import { parseFileLinkHref, targetRange } from "../../../shared/file-links.ts";
 import { parseUiSpotHref } from "../../../shared/ui-spots.ts";
 import { AppIcon } from "../../base/controls/app-icon.tsx";
 import { looks } from "../../base/controls/looks.ts";
+import { StaticPageContext } from "../../base/static-page.tsx";
 import { styled } from "../../base/style/styled.ts";
 import {
   fontSize,
@@ -92,6 +93,7 @@ function ArtifactLink({ id, children }: { id: string; children?: ReactNode }) {
 }
 
 function ProseLink({ href, children, ...rest }: ComponentProps<"a">) {
+  const isStatic = useContext(StaticPageContext);
   const viewer = useFileViewer();
   const spotlight = useUiSpotlight();
   const walkthroughHref = useContext(WalkthroughLinkContext);
@@ -186,7 +188,13 @@ function ProseLink({ href, children, ...rest }: ComponentProps<"a">) {
   }
 
   return (
-    <a {...rest} href={href} target="_blank" rel="noreferrer" {...stylex.props(styles.a)}>
+    <a
+      {...rest}
+      href={href}
+      // In an exported document the other links lead to its own pages.
+      {...((!isStatic || /^https?:/i.test(href ?? "")) && { target: "_blank", rel: "noreferrer" })}
+      {...stylex.props(styles.a)}
+    >
       {children}
     </a>
   );

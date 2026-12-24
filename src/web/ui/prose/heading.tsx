@@ -3,7 +3,7 @@ import * as stylex from "@stylexjs/stylex";
 import { type ComponentProps, type ReactNode, useContext } from "react";
 import { headingSlug } from "../../../document/anchors.ts";
 import { IconAction } from "../../base/controls/icon-action.tsx";
-import { StaticPageContext } from "../../base/static-page.tsx";
+import { IdPrefixContext, StaticPageContext } from "../../base/static-page.tsx";
 import {
   fontSize,
   fontWeight,
@@ -84,10 +84,11 @@ function proseHeading(Tag: HeadingTag, style: stylex.StyleXStyles) {
     const anchor = fileAnchor ?? (headingSlug(nodeText(children)) || undefined);
     // The app scrolls to anchors itself, since a chat can hold the same heading many times.
     const isStatic = useContext(StaticPageContext);
+    const idPrefix = useContext(IdPrefixContext);
     return (
       <Tag
         {...props}
-        {...(isStatic && { id: anchor })}
+        {...(isStatic && { id: anchor && idPrefix + anchor })}
         data-anchor={anchor}
         {...stylex.props(style, quoteSection && headingHost)}
       >

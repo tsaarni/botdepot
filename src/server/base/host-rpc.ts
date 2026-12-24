@@ -3,6 +3,7 @@ import type { RawData, WebSocket } from "ws";
 import type {
   HostReaddirResult,
   HostReadResult,
+  HostRemoveResult,
   HostRevision,
   HostRpcRequest,
   HostRpcResponse,
@@ -41,6 +42,12 @@ export interface SessionFileProvider {
   readdir(dirPath: string): Promise<HostReaddirResult>;
   /** Write a file, creating parent directories; at most `MAX_HOST_FILE_BYTES`. */
   write(filePath: string, data: Uint8Array): Promise<HostWriteResult>;
+  /**
+   * Delete the regular file `file`, a relative path below the directory `root`, and the
+   * directories between them that are then empty. Fails with `BAD_REQUEST` when the path leaves
+   * the root or passes a symbolic link.
+   */
+  remove(root: string, file: string): Promise<HostRemoveResult>;
 }
 
 const RPC_TIMEOUT_MS = 10_000;
@@ -132,6 +139,10 @@ export class HostRpcClient implements SessionFileProvider {
       method: "fs.write",
       params: { path: filePath, data: Buffer.from(data).toString("base64") },
     });
+  }
+
+  remove(root: string, file: string): Promise<HostRemoveResult> {
+    return this.call<HostRemoveResult>({ method: "fs.remove", params: { root, path: file } });
   }
 
   private call<T>(request: DistributiveOmit<HostRpcRequest, "id">): Promise<T> {

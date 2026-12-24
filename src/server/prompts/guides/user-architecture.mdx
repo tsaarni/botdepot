@@ -42,7 +42,7 @@ Everything outside the browser runs as the user who started it.
 | Web UI | Your browser | Shows sessions; sends your prompts and answers |
 | Sandboxed frame | Your browser, cut off from the web UI | Runs the scripts of animations and HTML previews |
 | Server (`botdepot serve`) | One machine | Holds the token, settings, and sessions; formats replies; starts the agents you launch; reads and writes files there |
-| Wrapper (`botdepot attach`) | Any machine you start it on | Starts one agent and passes its messages on; reads and writes files there for the server |
+| Wrapper (`botdepot attach`) | Any machine you start it on | Starts one agent and passes its messages on; reads, writes, and deletes files there for the server |
 | Agent | The machine of the server or wrapper that started it | Runs commands and edits files |
 | Agent tools (BotDepot's command, started by the agent) | The agent's machine | Send diagrams, files, and team chat messages to the server |
 
@@ -143,6 +143,8 @@ What agents read can mislead them, so BotDepot treats what they write as untrust
 - **Looks can deceive:** a page or animation can imitate a login form. Type no secrets into one. A faulty script can also freeze the tab.
 - **File links:** they open any file the agent's account can read, also outside the session's directory. Opening one shows it to you only.
 
+- **Exports delete files:** an export into a folder with an earlier one deletes the files that the folder's `.botdepot-export.json` lists and the new export does not write. Anyone who can change that file chooses what is deleted, but only inside the folder: paths that lead out of it, also through a symbolic link, are refused. Look at the list before you export into a folder you got from someone else.
+
 ### Outbound connections
 
 The server makes none to the internet and sends no usage data. Agents make their own, such as to their model provider, and an agent whose command is `npx` can be downloaded from npm when it starts. Your browser connects to:
@@ -157,5 +159,5 @@ The server makes none to the internet and sends no usage data. Agents make their
 ### Stored data
 
 - Settings, the token, the generated TLS key, and all sessions with their files are stored unencrypted, readable only by your account. A `config.yaml` or key file you create yourself keeps the permissions you gave it.
-- Sessions stay until you delete them. They can hold secrets the agent saw, and so can an exported session or document: read it before you share it. An exported document holds the lines and images of the files it names, also from outside the project. It runs only BotDepot's own small scripts, for diagrams and code, and its policy has the browser refuse any other. It sends nothing, but it loads images from the sites it names.
+- Sessions stay until you delete them. They can hold secrets the agent saw, and so can an exported session or document: read it before you share it. An exported document holds the lines and images of the files it names, also from outside the project. With `repository` in `site.yaml`, its links name that repository, the commit, and paths in it. It runs only BotDepot's own small scripts, for diagrams, code, and the menu. The policy of a single file has the browser refuse any other script; that of a page in a folder allows the scripts beside it, so publish the folder where only you can add files. An exported document sends nothing, but it loads images from the sites it names.
 - The browser keeps drafts and view settings, but not the token.

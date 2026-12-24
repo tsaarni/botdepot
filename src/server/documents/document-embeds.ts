@@ -17,7 +17,7 @@ import type { SessionFileProvider } from "../base/host-rpc.ts";
 import { type DocumentDiagnostic, documentAnchors } from "./document-check.ts";
 import { IMAGE_MIME, loadSessionFileView, loadSessionRawFile } from "./files.ts";
 import { drawingOf } from "./markdown.ts";
-import { mapSvgLinks } from "./svg-links.ts";
+import { mapSvgLinks, svgLinks } from "./svg-links.ts";
 
 /** What an exported page holds beyond its document's own text. */
 export interface Embedded {
@@ -27,31 +27,68 @@ export interface Embedded {
   remote: string[];
 }
 
+/** Where a link leads; without `href` only its text shows. `problem` is what to report about it. */
+export interface FileLink {
+  href?: string;
+  problem?: string;
+}
+
+/** The page around a document, which decides the addresses in it. */
+export interface PageContext {
+  /** The session whose artifacts and files count; a command has none. */
+  sessionId?: string;
+  provider: SessionFileProvider;
+  /** The address of the anchor `#anchor` of the document. */
+  anchorHref: (anchor: string) => string;
+  /**
+   * Where a link to a file leads, its path absolute or from `~`: a page of the export or a web
+   * address.
+   */
+  fileHref: (target: FileTarget) => Promise<FileLink>;
+  /** Makes an image part of the export, and returns its address. */
+  imageSrc: (image: { name: string; type: string; data: Uint8Array }) => string;
+}
+
 const WEB_ADDRESS = /^(https?:|\/\/)/i;
 
 /**
  * Put into `blocks`, compiled from the document at the absolute path `document`, what they name:
- * excerpts get their lines or why these cannot show, and workspace images become `data:` URLs. A
- * link stays when it goes to the web or into the document, there with the target's real id, and
- * otherwise gives way to its text. A file that cannot be read shows as missing. Paths in errors
- * start from the session's directory or `~`.
+ * excerpts get their lines or why these cannot show, and workspace images the address that `page`
+ * gives them. A link stays when it goes to the web, into the document, there with the target's
+ * real id, or where `page` says, and otherwise gives way to its text. A file that cannot be read
+ * shows as missing. Paths in errors start from the session's directory or `~`.
  */
 export async function embedContent(
   blocks: readonly CompiledBlock[],
   document: string,
-  files: { sessionId: string; provider: SessionFileProvider },
+  page: PageContext,
 ): Promise<Embedded> {
-  const { sessionId, provider } = files;
+  const { provider } = page;
   const problems: DocumentDiagnostic[] = [];
   const remote = new Set<string>();
   const anchors = documentAnchors(blocks.map((block) => block.tree));
   const shortPaths = await pathShortener(provider);
 
-  const pageHref = (href: string): string | undefined => {
+  const linkHref = async (written: string, line: number): Promise<string | undefined> => {
+    const href = written.trim();
     if (/^(https?|mailto):/i.test(href)) return href;
-    if (!href.startsWith("#") || href.startsWith("#ui:")) return undefined;
-    const anchor = matchAnchor(anchors, href);
-    return anchor && `#${anchor}`;
+    if (href.startsWith("#ui:")) return undefined;
+    if (href.startsWith("#")) {
+      const anchor = matchAnchor(anchors, href);
+      return anchor && page.anchorHref(anchor);
+    }
+    const target = href.startsWith("//") ? null : parseFileLinkHref(href);
+    if (!target) return undefined;
+    const link = await page.fileHref(resolveLinkFromFile(target, document));
+    if (link.problem)
+      problems.push({
+        severity: "warning",
+        code: "LINK",
+        subject: `link "${href}"`,
+        message: shortPaths(link.problem),
+        line,
+      });
+    return link.href;
   };
 
   const excerpt = async (
@@ -71,7 +108,7 @@ export async function embedContent(
       document,
     );
     try {
-      const view = await loadSessionFileView(sessionId, provider, {
+      const view = await loadSessionFileView(page.sessionId ?? "", provider, {
         ...target,
         ...parseLineRange(text("lines")),
       });
@@ -95,7 +132,7 @@ export async function embedContent(
     const target = parseFileLinkHref(src);
     if (!target || WEB_ADDRESS.test(src)) return;
     try {
-      Object.assign(props, await workspaceImage(provider, resolveLinkFromFile(target, document)));
+      Object.assign(props, await workspaceImage(page, resolveLinkFromFile(target, document)));
     } catch {
       props.src = shortPaths(src);
       props.dataMissing = true;
@@ -116,19 +153,28 @@ export async function embedContent(
       const drawn = props.drawn as DrawnFigure;
       drawn.diagnostics = drawn.diagnostics.map((d) => ({ ...d, message: shortPaths(d.message) }));
       const drawing = drawingOf(node);
-      if (drawing) drawing.svg = mapSvgLinks(drawing.svg, pageHref);
+      if (drawing) {
+        const hrefs = new Map<string, string | undefined>();
+        for (const href of svgLinks(drawing.svg)) hrefs.set(href, await linkHref(href, line));
+        drawing.svg = mapSvgLinks(drawing.svg, (href) => hrefs.get(href));
+      }
       for (const step of drawing?.steps ?? [])
         if (step.tree) await embed(step.tree as MarkdownNode, line);
     }
     if (!node.children) return;
     // One at a time, so a document with many files never floods the host connection.
-    for (const child of node.children) await embed(child, line);
-    node.children = node.children.flatMap((child) => {
-      if (child.tagName !== "a") return [child];
-      const href = pageHref(String(child.properties?.href ?? "").trim());
-      if (href === undefined) return child.children ?? [];
-      return [{ ...child, properties: { ...child.properties, href } }];
-    });
+    const children: MarkdownNode[] = [];
+    for (const child of node.children) {
+      await embed(child, line);
+      if (child.tagName !== "a") {
+        children.push(child);
+        continue;
+      }
+      const href = await linkHref(String(child.properties?.href ?? ""), line);
+      if (href === undefined) children.push(...(child.children ?? []));
+      else children.push({ ...child, properties: { ...child.properties, href } });
+    }
+    node.children = children;
   };
   for (const block of blocks) await embed(block.tree, 1);
   return { problems, remote: [...remote] };
@@ -136,13 +182,13 @@ export async function embedContent(
 
 /** The attributes of an image file as part of the page. Throws when it cannot be read or is no image. */
 async function workspaceImage(
-  provider: SessionFileProvider,
+  page: PageContext,
   { path: file, rev }: FileTarget,
 ): Promise<{ src: string; width?: number; height?: number }> {
   const type = IMAGE_MIME[path.extname(file).toLowerCase()];
   if (!type) throw new Error(`${file} is not an image.`);
-  const { data } = await loadSessionRawFile(provider, file, rev);
-  return { src: `data:${type};base64,${data.toString("base64")}`, ...displaySize(data) };
+  const { data } = await loadSessionRawFile(page.provider, file, rev);
+  return { src: page.imageSrc({ name: path.basename(file), type, data }), ...displaySize(data) };
 }
 
 function displaySize(data: Uint8Array): { width?: number; height?: number } {

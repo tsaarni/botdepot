@@ -1,12 +1,14 @@
-/** Browser test of an exported document: its script walks through a diagram, from a file without a server. */
-import { readFileSync, writeFileSync } from "node:fs";
+/** Browser test of exported documents, from files without a server: the menu leads to a page, whose script walks through a diagram. */
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect } from "@playwright/test";
 import { attachMockAgent } from "../mock-agent/presets.ts";
 import { test, testConfigDir } from "./test.ts";
 
-const source = `<Diagram id="flow">
+const source = `# Flow
+
+<Diagram id="flow">
 
 \`\`\`json
 {
@@ -20,24 +22,30 @@ const source = `<Diagram id="flow">
 </Diagram>
 `;
 
-test("an exported document steps through its diagram", async ({ page }, testInfo) => {
-  const [document, exported] = ["flow.mdx", "flow.html"].map((name) => testInfo.outputPath(name));
-  writeFileSync(document, source);
+test("exported documents lead to each other and step through a diagram", async ({
+  page,
+}, testInfo) => {
+  const at = (...names: string[]) => testInfo.outputPath(...names);
+  mkdirSync(at("docs"));
+  writeFileSync(at("docs", "index.md"), "# Home\n");
+  writeFileSync(at("docs", "flow.mdx"), source);
   const { child, sessionId } = await attachMockAgent({ configDir: testConfigDir });
   try {
     const { url, token } = JSON.parse(
       readFileSync(path.join(testConfigDir, "server.json"), "utf8"),
     );
-    const response = await fetch(`${url}/api/tools/export_documents`, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-        "x-botdepot-session": sessionId,
-      },
-      body: JSON.stringify({ paths: document, output: exported }),
-    });
-    expect(await response.text()).toContain("Exported");
+    for (const output of ["site", "one.html"]) {
+      const response = await fetch(`${url}/api/tools/export_documents`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+          "x-botdepot-session": sessionId,
+        },
+        body: JSON.stringify({ paths: at("docs"), output: at(output) }),
+      });
+      expect(await response.text()).toContain("Exported");
+    }
   } finally {
     child.kill();
   }
@@ -45,15 +53,26 @@ test("an exported document steps through its diagram", async ({ page }, testInfo
   // The page's policy refuses with an error in the console.
   const errors: string[] = [];
   page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
-  await page.goto(pathToFileURL(exported).href);
+  for (const start of [at("site", "index.html"), at("one.html")]) {
+    await page.goto(pathToFileURL(start).href);
+    const heading = (name: string) => page.getByRole("heading", { name, level: 1 });
+    await expect(heading("Home")).toBeVisible();
+    await expect(heading("Flow")).toBeHidden();
+    await page.getByRole("navigation").getByRole("link", { name: "Flow" }).first().click();
+    await expect(heading("Flow")).toBeVisible();
+    await expect(heading("Home")).toBeHidden();
 
-  await expect(page.getByText("2 steps")).toBeVisible();
-  await page.getByRole("button", { name: "Start steps" }).click();
-  await expect(page.locator("[data-id=client]")).toHaveAttribute("data-state", "focus");
-  await page.getByRole("button", { name: "Next step" }).click();
-  await expect(page.getByText("It answers.")).toBeVisible();
-  await expect(page.getByText("It asks.")).toBeHidden();
-  await expect(page.locator("[data-id=server]")).toHaveAttribute("data-state", "focus");
-  await expect(page.locator("[data-id=client]")).toHaveAttribute("data-state", "dim");
+    await expect(page.getByText("2 steps")).toBeVisible();
+    await page.getByRole("button", { name: "Start steps" }).click();
+    await expect(page.locator("[data-id=client]")).toHaveAttribute("data-state", "focus");
+    await page.getByRole("button", { name: "Next step" }).click();
+    await expect(page.getByText("It answers.")).toBeVisible();
+    await expect(page.getByText("It asks.")).toBeHidden();
+    await expect(page.locator("[data-id=server]")).toHaveAttribute("data-state", "focus");
+    await expect(page.locator("[data-id=client]")).toHaveAttribute("data-state", "dim");
+
+    await page.goBack();
+    await expect(heading("Home")).toBeVisible();
+  }
   expect(errors).toEqual([]);
 });

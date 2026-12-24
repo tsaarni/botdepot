@@ -4,6 +4,7 @@ import type { ToolDescriptor } from "../../protocol/rest-api.ts";
 import type { AgentPermissionPrompt } from "../agent/agent.ts";
 import type { SubmitArtifactResult } from "../documents/artifacts.ts";
 import { type DocumentReport, formatDocumentReport } from "../documents/document-check.ts";
+import type { ExportRequest } from "../documents/export-documents.ts";
 import { pictureWidth } from "../documents/picture-file.ts";
 import { getGuide, listGuides, type ManualRuntimeContext } from "../prompts/guides.ts";
 import type { SessionArtifacts } from "./session-artifacts.ts";
@@ -28,8 +29,8 @@ export interface ToolContext {
   }) => Promise<ToolResult> | ToolResult;
   /** Export the caller's session into a directory on its host. */
   exportSession?: (input: { dir: string }) => Promise<ToolResult>;
-  /** Export a document on the caller's host as one HTML file there. */
-  exportDocument?: (input: { path: string; output: string; title?: string }) => Promise<ToolResult>;
+  /** Export documents on the caller's host into an HTML file or a folder there. */
+  exportDocuments?: (input: ExportRequest) => Promise<ToolResult>;
 }
 
 export interface ToolResult {
@@ -43,6 +44,8 @@ interface ToolDefinition<Shape extends Record<string, z.ZodType> = Record<string
   description: string;
   /** Auto-approve MCP permission prompts for this tool without asking the user. */
   autoApprove: boolean;
+  /** What the user should know before allowing the tool, shown in the permission request. */
+  approvalNote?: string;
   /** Zod raw shape passed to `McpServer.registerTool` and wrapped in `z.object()` for HTTP. */
   inputSchema: Shape;
   execute(ctx: ToolContext, input: z.infer<z.ZodObject<Shape>>): Promise<ToolResult> | ToolResult;
@@ -254,39 +257,36 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
     name: "export_documents",
     title: "Export Documents",
     description:
-      "Export a Markdown or MDX document as one HTML file that opens in any browser without BotDepot or a network: styles, fonts, code, math, diagrams, excerpts, and workspace images are inside, and it follows the reader's light or dark theme. A diagram's steps, hover values, and legend work as in BotDepot, and code has wrap and copy buttons; without scripts and in print, a diagram's steps are listed below it. An animation shows the diagram it starts from. Links to files become plain text, and images from the web stay links to the web. Asks the user before writing. Returns the file's path, its size by part, the problems `check_document` finds and others, each with its line, and the web addresses the page loads.",
+      "Export Markdown and MDX documents as HTML that opens in any browser without BotDepot or a network: one file with everything inside, or a site folder with a page for each document. Several documents get a menu and links between them; a directory can hold a `site.yaml` that sets the title, the order, and the repository (guide `agent-markdown`). Styles, fonts, code, math, diagrams, excerpts, and workspace images are inside, and pages follow the reader's light or dark theme. A diagram's steps, hover values, and legend work as in BotDepot, and code has wrap and copy buttons; without scripts and in print, a diagram's steps are listed below it. An animation shows the diagram it starts from. Links to files outside the export become plain text unless `site.yaml` names the repository, and images from the web stay links to the web. Asks the user before writing. An existing export is replaced: files that only the earlier one wrote are deleted. Returns where it went, its size by part, the deleted files, the problems `check_document` finds and others, each with its line, and the web addresses the pages load.",
     autoApprove: false,
+    approvalNote:
+      "An existing export at the output is replaced. Files that only the earlier export wrote are deleted.",
     inputSchema: {
       paths: z
         .union([z.array(z.string().min(1)).min(1), z.string().min(1)])
         .describe(
-          "The .md or .mdx file, relative to the session's directory or absolute. One document per call for now.",
+          "Several .md or .mdx files, in the order of the pages, or one directory for all documents in it. Relative to the session's directory or absolute.",
         ),
       output: z
         .string()
         .min(1)
         .describe(
-          "Output file ending in .html, relative to the session's directory or absolute. Parent directories are created and an existing file is replaced.",
+          "A file ending in .html, which is replaced, or else a site folder, which must be new, empty, or hold an earlier export. Relative to the session's directory or absolute.",
         ),
       title: z
         .string()
         .optional()
-        .describe("Page title. Default: the frontmatter's title, else the first heading."),
+        .describe(
+          "Title of the site, or of the page when there is one document. Default: from `site.yaml`, the document's frontmatter, or its first heading.",
+        ),
     },
     async execute(ctx, { paths, output, title }) {
-      if (!ctx.session || !ctx.exportDocument) return NO_SESSION_RESULT;
-      const [path = "", ...more] = [paths].flat().map((p) => p.trim());
-      if (more.length > 0) {
-        return {
-          isError: true,
-          text: `One document per call for now, but \`paths\` names ${more.length + 1}. Call the tool once for each, with its own \`output\`.`,
-        };
-      }
-      const file = output.trim();
-      if (!/\.html?$/i.test(file)) {
-        return { isError: true, text: `\`output\` must be a file ending in .html, not ${file}.` };
-      }
-      return ctx.exportDocument({ path, output: file, ...(title ? { title } : {}) });
+      if (!ctx.session || !ctx.exportDocuments) return NO_SESSION_RESULT;
+      return ctx.exportDocuments({
+        paths: [paths].flat().map((path) => path.trim()),
+        output: output.trim(),
+        ...(title ? { title } : {}),
+      });
     },
   }),
 
@@ -368,11 +368,11 @@ const AUTO_APPROVE_TOOL_NAMES = BOTDEPOT_TOOLS.filter((t) => t.autoApprove).map(
 /** The name of BotDepot's own MCP server in every agent session. */
 export const BOTDEPOT_MCP_SERVER = "botdepot";
 
-/** A title that is a tool's name, or ends in it right after BotDepot's server name. */
-const AUTO_APPROVE_TITLE_RE = new RegExp(
-  `^(?:(?:.*[^a-z0-9])?${BOTDEPOT_MCP_SERVER}[\\s_:./-]+)?(?:${AUTO_APPROVE_TOOL_NAMES.join("|")})$`,
-  "i",
-);
+/** Matches a title that is one of the tools' names, or ends in it right after BotDepot's server name. */
+const titleOf = (names: readonly string[]) =>
+  new RegExp(`^(?:(?:.*[^a-z0-9])?${BOTDEPOT_MCP_SERVER}[\\s_:./-]+)?(?:${names.join("|")})$`, "i");
+
+const AUTO_APPROVE_TITLE_RE = titleOf(AUTO_APPROVE_TOOL_NAMES);
 
 /**
  * Whether a permission request runs one of BotDepot's auto-approved tools. A request that names
@@ -392,4 +392,21 @@ export function isAutoApprovedToolRequest(
   }
   if (req.kind === "execute" || req.kind === "edit" || req.kind === "delete") return false;
   return AUTO_APPROVE_TITLE_RE.test(req.title);
+}
+
+/**
+ * The note of the BotDepot tool that a permission request runs, over MCP or as a `botdepot tool`
+ * command; undefined for tools without one.
+ */
+export function toolApprovalNote(
+  req: Pick<AgentPermissionPrompt, "title" | "command" | "mcpTool">,
+): string | undefined {
+  return BOTDEPOT_TOOLS.find(({ name, approvalNote }) => {
+    if (!approvalNote) return false;
+    if (req.mcpTool) return req.mcpTool.server === BOTDEPOT_MCP_SERVER && req.mcpTool.name === name;
+    return (
+      titleOf([name]).test(req.title) ||
+      new RegExp(`\\btool\\s(?:.*\\s)?${name}\\b`).test(req.command ?? "")
+    );
+  })?.approvalNote;
 }

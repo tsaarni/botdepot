@@ -29,9 +29,12 @@ eachDiagram("diagram", (host, root, data) => {
     show();
   });
 
+  const buttonBar = document.querySelector<HTMLTemplateElement>("[data-step-buttons]")?.content;
   const controls = host.closest("figure")?.querySelector<HTMLElement>("[data-all]");
   const texts = controls?.querySelector("ol")?.children;
-  if (!controls || !texts) return;
+  const mark = controls?.querySelector(":scope > [data-step-bar]");
+  if (!controls || !texts || !mark || !buttonBar) return;
+  mark.replaceWith(buttonBar.cloneNode(true));
   for (const template of controls.querySelectorAll<HTMLTemplateElement>(":scope > template"))
     template.replaceWith(template.content);
   const segments = [...controls.querySelectorAll<HTMLElement>("[data-step]")];

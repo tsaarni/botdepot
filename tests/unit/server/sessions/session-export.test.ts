@@ -200,6 +200,9 @@ describe("exportSession", () => {
             readdir: async () => {
               throw new Error("unused");
             },
+            remove: async () => {
+              throw new Error("unused");
+            },
             readAt: async () => {
               throw new Error("unused");
             },

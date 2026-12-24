@@ -70,7 +70,7 @@ export default defineConfig({
     emptyOutDir: false,
     target: "node22",
     lib: {
-      entry: "src/server/http/serve.ts",
+      entry: "src/server/commands.ts",
       formats: ["es"],
       fileName: () => "server.js",
     },

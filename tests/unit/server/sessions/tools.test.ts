@@ -10,6 +10,7 @@ import {
   formatSubmitReport,
   isAutoApprovedToolRequest,
   type ToolSessionTarget,
+  toolApprovalNote,
 } from "../../../../src/server/sessions/tools.ts";
 
 function makeStubSession(
@@ -248,7 +249,7 @@ describe("server tool registry", () => {
     assert.deepEqual(failed, { text: "nope", isError: true });
   });
 
-  it("export_documents asks before writing, and takes one document and an .html file", async () => {
+  it("export_documents asks before writing, and takes one path as text", async () => {
     assert.equal(BOTDEPOT_TOOLS.find((t) => t.name === "export_documents")?.autoApprove, false);
     const calls: unknown[] = [];
     const run = (input: unknown) =>
@@ -256,24 +257,33 @@ describe("server tool registry", () => {
         "export_documents",
         {
           session: makeStubSession(),
-          exportDocument: async (given) => {
+          exportDocuments: async (given) => {
             calls.push(given);
             return { text: "Exported" };
           },
         },
         input,
       );
-    assert.deepEqual(await run({ paths: ["a.mdx"], output: " out/a.html " }), { text: "Exported" });
+    assert.deepEqual(await run({ paths: ["a.mdx", "b.md"], output: " out " }), {
+      text: "Exported",
+    });
     // The CLI sends every parameter as text.
     await run({ paths: "a.mdx", output: "a.html", title: "A" });
     assert.deepEqual(calls, [
-      { path: "a.mdx", output: "out/a.html" },
-      { path: "a.mdx", output: "a.html", title: "A" },
+      { paths: ["a.mdx", "b.md"], output: "out" },
+      { paths: ["a.mdx"], output: "a.html", title: "A" },
     ]);
-    const two = await run({ paths: ["a.mdx", "b.mdx"], output: "a.html" });
-    assert.match(two?.text ?? "", /One document per call for now, but `paths` names 2\./);
-    assert.equal((await run({ paths: ["a.mdx"], output: "a.mdx" }))?.isError, true);
-    assert.equal(calls.length, 2);
+  });
+
+  it("says in the permission request that an export replaces an earlier one", () => {
+    const name = "export_documents";
+    const mcp = (server: string) => ({ title: "x", mcpTool: { server, name } });
+    assert.match(toolApprovalNote(mcp("botdepot")) ?? "", /deleted/);
+    assert.match(toolApprovalNote({ title: `mcp__botdepot__${name}` }) ?? "", /deleted/);
+    const command = `botdepot tool ${name} --paths docs --output site`;
+    assert.match(toolApprovalNote({ title: "Run", command }) ?? "", /deleted/);
+    assert.equal(toolApprovalNote(mcp("other")), undefined);
+    assert.equal(toolApprovalNote({ title: "export_session" }), undefined);
   });
 
   it("registers send_message with autoApprove=true and delegates to ctx.sendMessage", async () => {

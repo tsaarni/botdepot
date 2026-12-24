@@ -6,8 +6,7 @@ import type { ConnectInfo } from "../../protocol/ws-ui.ts";
 import { tildePath } from "../../shared/host-fs.ts";
 import { configDir, stateDir } from "../../shared/paths.ts";
 import { writeHostFiles } from "../base/host-write.ts";
-import { formatDiagnostic, isDocumentPath } from "../documents/document-check.ts";
-import { exportDocument, type PageSizes, singleHtmlFile } from "../documents/document-export.ts";
+import { type ExportRequest, exportDocuments } from "../documents/export-documents.ts";
 import type { ManualRuntimeContext } from "../prompts/guides.ts";
 import type { Session } from "../sessions/session.ts";
 import { exportSession, type SessionExport } from "../sessions/session-export.ts";
@@ -34,7 +33,7 @@ export function toolRoutes(hub: SessionHub, connectInfo: () => ConnectInfo | und
       ? {
           sendMessage: (input) => hub.guests.sendAgentMessage(session.id, input),
           exportSession: (input) => exportSessionTo(hub, session, input.dir),
-          exportDocument: (input) => exportDocumentTo(session, input),
+          exportDocuments: (input) => exportDocumentsTo(session, input),
         }
       : {}),
   });
@@ -110,61 +109,20 @@ async function exportSessionTo(
   };
 }
 
-/** Export the document at `input.path` on the session's host as the HTML file `input.output` there, for the `export_documents` tool. */
-async function exportDocumentTo(
-  session: Session,
-  input: { path: string; output: string; title?: string },
-): Promise<ToolResult> {
+/** Export documents on the session's host into a file or folder there, for the `export_documents` tool. */
+async function exportDocumentsTo(session: Session, input: ExportRequest): Promise<ToolResult> {
   const failed = (reason: string): ToolResult => ({
     isError: true,
-    text: `Could not export ${input.path}: ${reason}`,
+    text: `Could not export ${input.paths.join(", ")}: ${reason}`,
   });
-  if (!isDocumentPath(input.path)) return failed("it is not a .md or .mdx file.");
   const provider = session.getFileProvider();
   if (!provider) return failed("the session's host is not connected.");
   try {
-    const { data, resolvedPath } = await provider.read(input.path);
-    const document = await exportDocument(resolvedPath, Buffer.from(data).toString("utf8"), {
-      title: input.title,
-      sessionId: session.id,
-      provider,
-    });
-    const { html, sizes } = singleHtmlFile(document);
-    const outcome = await writeHostFiles(provider, [
-      { path: input.output, data: Buffer.from(html, "utf8") },
-    ]);
-    if (!outcome.ok) return { isError: true, text: outcome.text };
-    const lines = [
-      `Exported "${document.title}" to ${outcome.written[0]?.displayPath ?? input.output}`,
-      formatSizes(sizes),
-    ];
-    if (document.problems.length > 0) {
-      lines.push("", "Problems:", ...document.problems.map(formatDiagnostic));
-    }
-    if (document.remote.length > 0) {
-      lines.push("", "The page loads from the web:", ...document.remote.map((url) => `- ${url}`));
-    }
-    return { text: lines.join("\n") };
+    const { text } = await exportDocuments(input, { provider, sessionId: session.id });
+    return { text };
   } catch (err) {
     return failed(err instanceof Error ? err.message : String(err));
   }
-}
-
-/** A page's sizes in one line, such as `62.1 KB: body 29.2 KB, styles 6.1 KB, Inter Variable 22.3 KB`. */
-function formatSizes({ body, data, images, styles, fonts, scripts, total }: PageSizes): string {
-  const size = (bytes: number) => `${(bytes / 1000).toFixed(1)} KB`;
-  // A family can have a file for each script.
-  const families = new Map<string, number>();
-  for (const { family, bytes } of fonts) families.set(family, (families.get(family) ?? 0) + bytes);
-  const parts = [
-    ["body", body],
-    ...(data ? [["data", data]] : []),
-    ...(images ? [["images", images]] : []),
-    ["styles", styles],
-    ...families,
-    ...scripts.map(({ name, bytes }) => [`${name} script`, bytes]),
-  ] as [string, number][];
-  return `Size ${size(total)}: ${parts.map(([name, bytes]) => `${name} ${size(bytes)}`).join(", ")}`;
 }
 
 /** Build non-secret server and session facts appended to the `user-*` guides. */

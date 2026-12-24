@@ -138,6 +138,8 @@ export interface PermissionRequest {
   rawInput?: unknown;
   /** The shell command the request would run, read by the server from the agent's input. */
   command?: string;
+  /** What BotDepot adds about its own tool, such as that it deletes files. */
+  note?: string;
   options: PermissionOption[];
   /** Where an `allow_always` or `reject_always` answer can be remembered; the first is the default. */
   scopes?: PermissionScope[];

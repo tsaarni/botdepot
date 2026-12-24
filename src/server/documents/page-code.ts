@@ -1,7 +1,7 @@
 /** The colors of code on an exported page: one short class for each look, and few elements. */
 
 export interface ColoredCode {
-  body: string;
+  bodies: string[];
   css: string;
 }
 
@@ -21,16 +21,17 @@ interface Run {
 
 /**
  * Replaces each token's two color variables with a class. Neighbors of one look share an element,
- * and a line's element itself takes the look most of its runs have, so these need none.
+ * and a line's element itself takes the look most of its runs have, so these need none. The pages
+ * `bodies` share the classes.
  */
-export function colorCode(body: string): ColoredCode {
+export function colorCode(bodies: readonly string[]): ColoredCode {
   const names = new Map<string, string>();
   const nameOf = (look: string) => {
     const name = names.get(look) ?? `k${names.size + 1}`;
     names.set(look, name);
     return name;
   };
-  const colored = body.replace(LINE, (_, tag: string, given: string, tokens: string) => {
+  const line = (_: string, tag: string, given: string, tokens: string) => {
     const runs = lineRuns(tokens);
     const base = baseLook(runs);
     const attributes = base ? withClass(given, nameOf(base)) : given;
@@ -39,8 +40,8 @@ export function colorCode(body: string): ColoredCode {
       return all ? `<span class="${all}">${text}</span>` : text;
     });
     return `<${tag}${attributes}>${spans.join("")}`;
-  });
-  return { body: colored, css: lookRules(names) };
+  };
+  return { bodies: bodies.map((body) => body.replace(LINE, line)), css: lookRules(names) };
 }
 
 function lineRuns(tokens: string): Run[] {

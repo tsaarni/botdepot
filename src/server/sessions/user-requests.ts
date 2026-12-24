@@ -18,6 +18,7 @@ import type {
 import { toolCallTarget } from "../conversation/tool-call-target.ts";
 import { PendingRequests } from "./pending-requests.ts";
 import type { PermissionPolicy } from "./permission-policy.ts";
+import { toolApprovalNote } from "./tools.ts";
 
 interface OpenPermission {
   request: PermissionRequest;
@@ -93,6 +94,7 @@ export class UserRequests {
       if (optionId !== undefined) return Promise.resolve({ outcome: "selected", optionId });
     }
     const requestId = randomUUID();
+    const note = toolApprovalNote(req);
     return this.openPermissions.add(requestId, {
       request: {
         requestId,
@@ -100,6 +102,7 @@ export class UserRequests {
         kind: req.kind,
         rawInput: req.rawInput,
         ...(req.command ? { command: req.command } : {}),
+        ...(note ? { note } : {}),
         options: req.options,
         ...(req.scopes?.length ? { scopes: req.scopes } : {}),
       },

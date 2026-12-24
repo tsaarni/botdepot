@@ -15,6 +15,8 @@ function printHelp(): void {
       "                                                   Start the server (default 127.0.0.1:5173, plain HTTP)",
       "  attach [--title <title>] [--connect <https://...> --auth <token>.<fp> | --connect <http://...> --auth <token>] [--config-dir <dir>] -- <cmd> [args...]",
       "                                                   Attach an ACP agent from the current directory",
+      "  export <dir or files> -o <file.html or folder> [--title <title>]",
+      "                                                   Export Markdown and MDX documents as HTML, without a server",
       "  mcp [--session <id>] [--config-dir <dir>]        Stdio-to-HTTP/HTTPS MCP bridge for ACP session/new",
       "  tool [--session <id>] [--config-dir <dir>] [<name> [--<param> <value> ...]]",
       "                                                   List or invoke BotDepot's agent tools",
@@ -28,8 +30,19 @@ function printHelp(): void {
       "  botdepot attach -- npx @agentclientprotocol/claude-agent-acp",
       "  botdepot attach -- npx -y @openma/pi-acp",
       "  botdepot attach -- copilot --acp",
+      "  botdepot export docs -o site",
     ].join("\n"),
   );
+}
+
+/** The commands that need the server bundle, which only they load. */
+async function serverCommands() {
+  const built = new URL("./server.js", import.meta.url);
+  const source = new URL("../server/commands.ts", import.meta.url);
+  return (await import(existsSync(built) ? built.href : source.href)) as Record<
+    "runServe" | "runExport",
+    (args: string[]) => Promise<void>
+  >;
 }
 
 async function main(): Promise<void> {
@@ -42,12 +55,12 @@ async function main(): Promise<void> {
   }
 
   if (cmd === "serve") {
-    const builtServer = new URL("./server.js", import.meta.url);
-    const devServer = new URL("../server/http/serve.ts", import.meta.url);
-    const mod = (await import(existsSync(builtServer) ? builtServer.href : devServer.href)) as {
-      runServe: (args: string[]) => Promise<void>;
-    };
-    await mod.runServe(argv.slice(1));
+    await (await serverCommands()).runServe(argv.slice(1));
+    return;
+  }
+
+  if (cmd === "export") {
+    await (await serverCommands()).runExport(argv.slice(1));
     return;
   }
 

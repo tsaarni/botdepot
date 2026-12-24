@@ -8,6 +8,12 @@ import { createContext, type ReactNode, useContext } from "react";
 export const StaticPageContext = createContext(false);
 
 /**
+ * What goes before the ids on a page that holds several documents, so that theirs do not clash.
+ * Empty for a document alone on its page.
+ */
+export const IdPrefixContext = createContext("");
+
+/**
  * Controls that need a script. A static page holds them in a `<template>`, which shows nothing,
  * and its script puts them in place.
  */

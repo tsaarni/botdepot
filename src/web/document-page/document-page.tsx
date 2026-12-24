@@ -1,31 +1,41 @@
-/** Node entry that renders a compiled document as static HTML, with the app's own components. */
+/** Node entry that renders compiled documents, and pages of them, as static HTML with the app's own components. */
 import * as stylex from "@stylexjs/stylex";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { CompiledBlock } from "../../protocol/ws-ui.ts";
-import type { DocumentPageRenderer, RenderedDocument } from "../../shared/document-page.ts";
+import type {
+  DocumentPageRenderer,
+  PageBehavior,
+  RenderedDocument,
+} from "../../shared/document-page.ts";
 import { AppIcon } from "../base/controls/app-icon.tsx";
 import { IconAction } from "../base/controls/icon-action.tsx";
-import { StaticPageContext } from "../base/static-page.tsx";
+import { IdPrefixContext, StaticPageContext } from "../base/static-page.tsx";
 import { page } from "../base/style/page.ts";
 import { sizes, space, systemTheme, when } from "../base/style/theme.stylex.ts";
 import { DocumentContext } from "../data/files/document-context.ts";
+import { SHOW_ALL, StepBar } from "../ui/diagram/step-controls.tsx";
 import { Markdown } from "../ui/prose/markdown-renderer.tsx";
+import { Menu, Neighbors } from "./site-menu.tsx";
 
-export const renderDocument: DocumentPageRenderer["renderDocument"] = (path, blocks) => {
+export const renderDocument: DocumentPageRenderer["renderDocument"] = (
+  path,
+  blocks,
+  idPrefix = "",
+) => {
   const render = (shown: CompiledBlock[]) =>
     renderToStaticMarkup(
-      <main {...stylex.props(styles.main)}>
-        <StaticPageContext value={true}>
+      <StaticPageContext value={true}>
+        <IdPrefixContext value={idPrefix}>
           <DocumentContext value={{ path }}>
             <Markdown blocks={shown} />
           </DocumentContext>
-        </StaticPageContext>
-      </main>,
+        </IdPrefixContext>
+      </StaticPageContext>,
     );
   const failed: RenderedDocument["failed"] = [];
-  let body: string;
+  let html: string;
   try {
-    body = render(blocks);
+    html = render(blocks);
   } catch {
     // Error boundaries do not run on a server, so trying each block alone finds those that fail.
     const shown = blocks.map((block, index) => {
@@ -37,29 +47,82 @@ export const renderDocument: DocumentPageRenderer["renderDocument"] = (path, blo
         return { ...block, tree: sourceTree(block.source) };
       }
     });
-    body = render(shown);
+    html = render(shown);
   }
-  return {
-    body: body.includes('data-behavior="code"') ? body + codeButtons() : body,
-    rootAttributes: {
-      "data-appearance": "system",
-      class: stylex.props(page.root, systemTheme).className ?? "",
-    },
-    failed,
-  };
+  return { html, failed };
 };
 
-/** The buttons that the script puts into every code card, once: a card has only their mark. */
-function codeButtons(): string {
-  const nothing = () => {};
+export const rootAttributes: DocumentPageRenderer["rootAttributes"] = {
+  "data-appearance": "system",
+  class: stylex.props(page.root, systemTheme).className ?? "",
+};
+
+export const renderPage: DocumentPageRenderer["renderPage"] = (articles, menu) => {
+  const needs = (mark: string) => articles.some(({ html }) => html.includes(mark));
+  const main = (
+    <main
+      data-behavior={articles.length > 1 ? ("pages" satisfies PageBehavior) : undefined}
+      {...stylex.props(styles.main, menu && styles.beside)}
+    >
+      {articles.map(({ html, id, windowTitle, previous, next }, i) => (
+        <article
+          // biome-ignore lint/suspicious/noArrayIndexKey: Articles are positional.
+          key={i}
+          id={id}
+          data-window-title={windowTitle}
+          {...stylex.props(styles.article)}
+        >
+          {/* biome-ignore lint/security/noDangerouslySetInnerHtml: What `renderDocument` made. */}
+          <div dangerouslySetInnerHTML={{ __html: html }} />
+          <Neighbors previous={previous} next={next} />
+        </article>
+      ))}
+    </main>
+  );
   return renderToStaticMarkup(
+    <>
+      {menu ? (
+        <div {...stylex.props(styles.site)}>
+          <Menu menu={menu} />
+          {main}
+        </div>
+      ) : (
+        main
+      )}
+      {needs('data-behavior="code"') && <CodeButtons />}
+      {needs('data-step-bar=""') && <StepButtons />}
+    </>,
+  );
+};
+
+const nothing = () => {};
+
+/** The buttons that the script puts into every code card, once: a card has only their mark. */
+function CodeButtons() {
+  return (
     <template data-code-buttons="">
       <span {...stylex.props(styles.codeButtons)}>
         <IconAction icon="wrap" label="" pressed={false} onClick={nothing} />
         <IconAction icon="copy" label="" onClick={nothing} />
       </span>
       <AppIcon name="check" />
-    </template>,
+    </template>
+  );
+}
+
+/** The same for the buttons below a diagram with steps. */
+function StepButtons() {
+  return (
+    <template data-step-buttons="">
+      <StepBar
+        active={undefined}
+        count={0}
+        go={nothing}
+        resetLabel={SHOW_ALL}
+        // Every character a count can have, so that the page's fonts hold them.
+        countText="0123456789 / steps"
+      />
+    </template>
   );
 }
 
@@ -85,6 +148,12 @@ const styles = stylex.create({
     paddingBlock: space.xl2,
     paddingInline: space.lg,
   },
+  site: {
+    display: { default: "block", "@media (min-width: 1000px)": "flex", [when.print]: "block" },
+    alignItems: "flex-start",
+  },
+  article: { marginBottom: { default: 0, ":not(:last-child)": space.xl2 } },
+  beside: { flexGrow: 1, minWidth: 0 },
   codeButtons: {
     display: { default: "inline-flex", [when.print]: "none" },
     gap: space.xs,

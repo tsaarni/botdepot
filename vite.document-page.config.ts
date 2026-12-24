@@ -1,6 +1,6 @@
 /**
  * Vite build of the renderer for exported documents, in `dist/document-page/`: a Node module with
- * React bundled in, its stylesheet, and the scripts that pages can have. `document-export.ts` loads them, and runs this build itself in
+ * React bundled in, its stylesheet, and the scripts that pages can have. `page-renderer.ts` loads them, and runs this build itself in
  * dev and tests.
  */
 import { builtinModules } from "node:module";
@@ -13,7 +13,7 @@ import {
   DOCUMENT_PAGE_CSS,
   DOCUMENT_PAGE_DIR,
   DOCUMENT_PAGE_MODULE,
-} from "./src/server/documents/document-export.ts";
+} from "./src/server/documents/page-renderer.ts";
 import { PAGE_BEHAVIORS } from "./src/shared/document-page.ts";
 
 const nodeBuiltins = new Set([...builtinModules, ...builtinModules.map((m) => `node:${m}`)]);

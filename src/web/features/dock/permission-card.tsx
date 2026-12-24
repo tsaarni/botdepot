@@ -11,6 +11,7 @@ import { Button } from "../../base/controls/button.tsx";
 import { Disclosure } from "../../base/controls/disclosure.tsx";
 import { KeyHints } from "../../base/controls/key-hints.tsx";
 import { SplitButton } from "../../base/controls/split-button.tsx";
+import { styled } from "../../base/style/styled.ts";
 import {
   fontSize,
   lineHeight,
@@ -148,6 +149,7 @@ export const PermissionCard = memo(function PermissionCard({
           </div>
         )
       )}
+      {request.note && <p {...styled("permission-note", styles.note)}>{request.note}</p>}
       {request.rawInput !== undefined && (
         <Disclosure variant="inline" summary={<span>Details</span>}>
           <pre {...stylex.props(styles.code)}>{formatPayload(request.rawInput)}</pre>
@@ -223,6 +225,12 @@ const styles = stylex.create({
     color: theme.text,
     whiteSpace: "pre-wrap",
     wordBreak: "break-word",
+  },
+  note: {
+    marginBlock: 0,
+    color: theme.textBody,
+    fontSize: fontSize.sm,
+    lineHeight: lineHeight.normal,
   },
   evidence: {
     display: "flex",
