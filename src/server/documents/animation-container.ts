@@ -17,7 +17,7 @@ export interface ContainerSpec {
   kind: "row" | "column" | "grid";
   /** Of a grid. */
   columns: number;
-  /** Between two things. */
+  /** Between two things, or between two slots. */
   spacing: number;
   /** How many places it has; without it, as many as it holds. */
   slots?: number;
@@ -44,6 +44,8 @@ export const emptySize = (): ContainerSize => ({
 
 /** The place of a thing when nothing is known about what will be there. */
 const EMPTY_CELL = 34;
+/** Between the outline of a slot and its largest thing, so that the two lines stay apart. */
+const SLOT_MARGIN = 4;
 /** Between the title and what is under it. */
 const TITLE_GAP = 8;
 
@@ -78,6 +80,7 @@ export class ContainerLayout {
   readonly w: number;
   readonly h: number;
   private readonly spec: ContainerSpec;
+  /** One place, with the margin of a slot. */
   private readonly cell: Size;
   private readonly count: number;
   private readonly columns: number;
@@ -87,10 +90,14 @@ export class ContainerLayout {
 
   constructor(spec: ContainerSpec, size: ContainerSize) {
     const { kind, spacing, slots = 0, hasTitle, hasOutline } = spec;
+    const margin = slots ? 2 * SLOT_MARGIN : 0;
     this.spec = spec;
     this.count = Math.max(slots, size.count, 1);
     this.columns = kind === "row" ? this.count : kind === "column" ? 1 : spec.columns;
-    this.cell = { w: size.cell.w || EMPTY_CELL, h: size.cell.h || EMPTY_CELL };
+    this.cell = {
+      w: (size.cell.w || EMPTY_CELL) + margin,
+      h: (size.cell.h || EMPTY_CELL) + margin,
+    };
     const rows = Math.ceil(this.count / this.columns);
     this.content = isEven(spec)
       ? {

@@ -508,6 +508,26 @@ describe("rows, columns, and grids", () => {
     assert.ok(right("column-1") < find("right").x - find("right").w / 2);
   });
 
+  it("keep the outline of a slot clear of the largest thing in it", async () => {
+    const recording = await recorded(
+      `const stack = column([box("1", { id: "1" }), box("2", { id: "2" })], { slots: 3, below: "a", id: "stack" });
+       step("Longer.", () => set("1", "a much longer label"));`,
+    );
+    const [run] = recording.runs;
+    assert.ok(run);
+    const { items } = stateAfter(recording, run, 1);
+    const [stack, ...things] = ["stack", "1", "2"].map((id) => items.find((one) => one.id === id));
+    assert.ok(stack?.kind === "frame");
+    const { slots = [] } = stack;
+    const widest = Math.max(...things.map((thing) => (thing?.kind === "box" ? thing.w : 0)));
+    for (const [i, thing] of things.entries()) {
+      const slot = slots[i];
+      assert.ok(slot && thing?.kind === "box");
+      assert.deepEqual([slot.w - widest, slot.h - thing.h], [8, 8]);
+      assert.deepEqual([stack.x + slot.x, stack.y + slot.y], [thing.x, thing.y]);
+    }
+  });
+
   it("take their things along, and cannot hold more than their slots", async () => {
     const recording = await recorded(
       `const pair = row([box("1", { id: "1" })], { slots: 2, at: [300, 200], id: "pair" });

@@ -216,7 +216,7 @@ All take `id` and `tone`, and return the thing. All take a place but `pointer`, 
 | `token("5")`, `text("Label")` | A pill for a value or message; plain text |
 | `icon("lock", { size: [28, 28] })` | A [Lucide](https://lucide.dev/icons) icon, its name written in the call |
 | `dot({ size: 34 })` | A circle |
-| `row(things, { title, slots, frame, spacing })`, `column`, `grid` | A container. `slots: 4` outlines four places, also empty ones; `frame: true` outlines all; `spacing` is the room between things. A `grid` needs `columns`. None goes into another |
+| `row(things, { title, slots, frame, spacing })`, `column`, `grid` | A container. `slots: 4` outlines four places, also empty ones; `frame: true` outlines all; `spacing` is the room between things, or between slots. A `grid` needs `columns`. None goes into another |
 | `code(source, { lang, title })` | At most 60 lines, colored by `lang`. `"walk:2"` is a line and `"walk:2-3"` are several. Lines keep their text and place |
 | `pointer("lo", target, { side })` | An arrow with a label, which can be empty; `"below"` unless `side` says `"above"`, `"left"`, or `"right"`. `move(lo, other)` points it elsewhere. On `swap` it stays at the place, as an index does |
 | `note(target, "text", { side })` | A few words with a line to the target, where they cover nothing |
