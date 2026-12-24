@@ -23,6 +23,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { compileNextPicture } from "../src/server/documents/diagram-picture.ts";
+import { askModel, type ClaudeJsonOutput } from "./ask-model.ts";
 
 interface Brief {
   id: string;
@@ -37,21 +38,6 @@ interface EvalDiagnostic {
   code: string;
   message: string;
   ids: string[];
-}
-
-interface ClaudeUsage {
-  input_tokens?: number;
-  output_tokens?: number;
-  cache_creation_input_tokens?: number;
-  cache_read_input_tokens?: number;
-}
-
-interface ClaudeJsonOutput {
-  result?: string;
-  usage?: ClaudeUsage;
-  total_cost_usd?: number;
-  duration_ms?: number;
-  is_error?: boolean;
 }
 
 interface RoundRecord {
@@ -327,152 +313,6 @@ function extractSteps(source: string): string[][] {
   }
 }
 
-interface AgyJsonOutput {
-  status?: string;
-  response?: string;
-  duration_seconds?: number;
-  usage?: {
-    input_tokens?: number;
-    output_tokens?: number;
-    thinking_tokens?: number;
-    cache_read_tokens?: number;
-  };
-}
-
-interface ModelReply {
-  text: string;
-  outputTokens: number;
-  inputTokens: number;
-  costUsd: number;
-  durationMs: number;
-}
-
-/** Run `agy --output-format json` in `workDir` for `agy:*` or `gemini-*` models. */
-async function runAgy(model: string, prompt: string): Promise<ModelReply> {
-  const agyModel = model.startsWith("agy:") ? model.slice(4) : model;
-  return new Promise((resolve, reject) => {
-    const child = spawn(
-      "agy",
-      ["--output-format", "json", "--model", agyModel, "--disable-slash-commands", "-p", prompt],
-      { cwd: workDir, stdio: ["ignore", "pipe", "pipe"] },
-    );
-    let stdout = "";
-    let stderr = "";
-    child.stdout.on("data", (chunk: Buffer) => {
-      stdout += chunk.toString("utf8");
-    });
-    child.stderr.on("data", (chunk: Buffer) => {
-      stderr += chunk.toString("utf8");
-    });
-    child.on("error", reject);
-    child.on("close", (code) => {
-      if (code !== 0) {
-        reject(new Error(`agy exited ${code}: ${stderr.trim() || stdout.trim()}`));
-        return;
-      }
-      let parsed: AgyJsonOutput;
-      try {
-        parsed = JSON.parse(stdout) as AgyJsonOutput;
-      } catch (err) {
-        reject(
-          new Error(
-            `Failed to parse agy JSON output: ${err instanceof Error ? err.message : String(err)}\n${stdout.slice(0, 400)}`,
-          ),
-        );
-        return;
-      }
-      if (parsed.status && parsed.status !== "SUCCESS") {
-        reject(new Error(`agy returned status ${parsed.status}: ${parsed.response ?? "unknown"}`));
-        return;
-      }
-      const usage = parsed.usage ?? {};
-      resolve({
-        text: parsed.response ?? "",
-        outputTokens: usage.output_tokens ?? 0,
-        inputTokens: (usage.input_tokens ?? 0) + (usage.cache_read_tokens ?? 0),
-        costUsd: 0,
-        durationMs: Math.round((parsed.duration_seconds ?? 0) * 1000),
-      });
-    });
-  });
-}
-
-/** Dispatch to `agy` for `agy:*` / `gemini-*` models, else `claude`. */
-function runModel(model: string, prompt: string): Promise<ModelReply> {
-  if (model.startsWith("agy:") || model.startsWith("gemini-")) return runAgy(model, prompt);
-  return runClaude(model, prompt);
-}
-
-/** Run `claude -p --output-format json` in `workDir` with the prompt on stdin. */
-async function runClaude(model: string, prompt: string): Promise<ModelReply> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(
-      "claude",
-      [
-        "-p",
-        "--output-format",
-        "json",
-        "--model",
-        model,
-        "--effort",
-        opts.effort,
-        "--tools",
-        "",
-        "--strict-mcp-config",
-        "--system-prompt",
-        "You author diagrams strictly following the provided guide. Output only the requested fenced code block(s).",
-        "--no-session-persistence",
-        "--max-turns",
-        "1",
-      ],
-      { cwd: workDir, stdio: ["pipe", "pipe", "pipe"] },
-    );
-    let stdout = "";
-    let stderr = "";
-    child.stdout.on("data", (chunk: Buffer) => {
-      stdout += chunk.toString("utf8");
-    });
-    child.stderr.on("data", (chunk: Buffer) => {
-      stderr += chunk.toString("utf8");
-    });
-    child.on("error", reject);
-    child.on("close", (code) => {
-      if (code !== 0) {
-        reject(new Error(`claude exited ${code}: ${stderr.trim() || stdout.trim()}`));
-        return;
-      }
-      let parsed: ClaudeJsonOutput;
-      try {
-        parsed = JSON.parse(stdout) as ClaudeJsonOutput;
-      } catch (err) {
-        reject(
-          new Error(
-            `Failed to parse claude JSON output: ${err instanceof Error ? err.message : String(err)}\n${stdout.slice(0, 400)}`,
-          ),
-        );
-        return;
-      }
-      if (parsed.is_error) {
-        reject(new Error(`claude returned error: ${parsed.result ?? "unknown"}`));
-        return;
-      }
-      const usage = parsed.usage ?? {};
-      resolve({
-        text: parsed.result ?? "",
-        outputTokens: usage.output_tokens ?? 0,
-        inputTokens:
-          (usage.input_tokens ?? 0) +
-          (usage.cache_creation_input_tokens ?? 0) +
-          (usage.cache_read_input_tokens ?? 0),
-        costUsd: parsed.total_cost_usd ?? 0,
-        durationMs: parsed.duration_ms ?? 0,
-      });
-    });
-    child.stdin.write(prompt);
-    child.stdin.end();
-  });
-}
-
 /** Compile a JSON source and return diagnostics, and PNG bytes when it compiles. */
 async function compileSource(source: string): Promise<{
   ok: boolean;
@@ -556,7 +396,12 @@ async function runCase(model: string, brief: Brief, run: number): Promise<CaseRe
       round === 1
         ? buildInitialPrompt(brief)
         : buildFeedbackPrompt(brief, lastSource, lastDiagnostics);
-    const reply = await runModel(model, prompt);
+    const reply = await askModel(model, prompt, {
+      cwd: workDir,
+      system:
+        "You author diagrams strictly following the provided guide. Output only the requested fenced code block(s).",
+      effort: opts.effort,
+    });
     totalOutputTokens += reply.outputTokens;
     totalInputTokens += reply.inputTokens;
     totalCostUsd += reply.costUsd;
