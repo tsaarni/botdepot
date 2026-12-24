@@ -6,8 +6,7 @@ import type { ConnectInfo } from "../../protocol/ws-ui.ts";
 import { tildePath } from "../../shared/host-fs.ts";
 import { configDir, stateDir } from "../../shared/paths.ts";
 import { writeHostFiles } from "../base/host-write.ts";
-import { dataReader } from "../documents/chart-data.ts";
-import { isDocumentPath } from "../documents/document-check.ts";
+import { formatDiagnostic, isDocumentPath } from "../documents/document-check.ts";
 import { exportDocument, type PageSizes, singleHtmlFile } from "../documents/document-export.ts";
 import type { ManualRuntimeContext } from "../prompts/guides.ts";
 import type { Session } from "../sessions/session.ts";
@@ -127,10 +126,8 @@ async function exportDocumentTo(
     const { data, resolvedPath } = await provider.read(input.path);
     const document = await exportDocument(resolvedPath, Buffer.from(data).toString("utf8"), {
       title: input.title,
-      readData: dataReader({
-        sessionId: session.id,
-        files: { provider, dir: path.dirname(resolvedPath) },
-      }),
+      sessionId: session.id,
+      provider,
     });
     const { html, sizes } = singleHtmlFile(document);
     const outcome = await writeHostFiles(provider, [
@@ -142,9 +139,10 @@ async function exportDocumentTo(
       formatSizes(sizes),
     ];
     if (document.problems.length > 0) {
-      lines.push("", "Not shown as written:");
-      for (const { severity, line, message, code } of document.problems)
-        lines.push(`- ${severity} line ${line}: ${message} (${code})`);
+      lines.push("", "Problems:", ...document.problems.map(formatDiagnostic));
+    }
+    if (document.remote.length > 0) {
+      lines.push("", "The page loads from the web:", ...document.remote.map((url) => `- ${url}`));
     }
     return { text: lines.join("\n") };
   } catch (err) {
@@ -153,12 +151,17 @@ async function exportDocumentTo(
 }
 
 /** A page's sizes in one line, such as `62.1 KB: body 29.2 KB, styles 6.1 KB, Inter Variable 22.3 KB`. */
-function formatSizes({ body, styles, fonts, total }: PageSizes): string {
+function formatSizes({ body, images, styles, fonts, total }: PageSizes): string {
   const size = (bytes: number) => `${(bytes / 1000).toFixed(1)} KB`;
   // A family can have a file for each script.
   const families = new Map<string, number>();
   for (const { family, bytes } of fonts) families.set(family, (families.get(family) ?? 0) + bytes);
-  const parts = [["body", body], ["styles", styles], ...families] as [string, number][];
+  const parts = [
+    ["body", body],
+    ...(images ? [["images", images]] : []),
+    ["styles", styles],
+    ...families,
+  ] as [string, number][];
   return `Size ${size(total)}: ${parts.map(([name, bytes]) => `${name} ${size(bytes)}`).join(", ")}`;
 }
 

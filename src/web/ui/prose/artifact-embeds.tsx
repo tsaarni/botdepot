@@ -129,10 +129,19 @@ function ArtifactDiagram({ id, caption, height }: DiagramSlotProps) {
  * an image, a player, or a file card; a path into the workspace shows the file as it is now;
  * anything else is a plain URL.
  */
-export function ProseImage({ src, alt, ...rest }: ComponentProps<"img">) {
+export function ProseImage({
+  src,
+  alt,
+  "data-missing": missing,
+  ...rest
+}: ComponentProps<"img"> & {
+  /** Set in an exported document for a workspace image that could not be read. */
+  "data-missing"?: boolean;
+}) {
   const viewer = useFileViewer();
   const href = typeof src === "string" ? src.trim() : undefined;
   const id = parseArtifactHref(href);
+  if (missing) return <MissingImage path={href ?? ""} />;
   if (id) return <ArtifactImage id={id} caption={alt || undefined} />;
   if (href && viewer && !/^([a-z][a-z0-9+.-]*:|\/\/)/i.test(href)) {
     return <WorkspaceImage sessionId={viewer.sessionId} path={href} alt={alt} />;
@@ -152,9 +161,7 @@ function WorkspaceImage({
 }) {
   const { path, rev } = targetInDocument(useDocument(), { path: written });
   const [failed, setFailed] = useState(false);
-  if (failed) {
-    return <span {...stylex.props(styles.missingImage)}>{`Image not found: ${written}`}</span>;
-  }
+  if (failed) return <MissingImage path={written} />;
   return (
     <img
       src={sessionFileUrl(sessionId, path, rev)}
@@ -163,6 +170,10 @@ function WorkspaceImage({
       {...stylex.props(styles.image)}
     />
   );
+}
+
+function MissingImage({ path }: { path: string }) {
+  return <span {...stylex.props(styles.missingImage)}>{`Image not found: ${path}`}</span>;
 }
 
 function ArtifactImage({ id, caption }: { id: string; caption?: string }) {

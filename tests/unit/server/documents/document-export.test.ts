@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, before, describe, it } from "node:test";
 import * as fontkit from "fontkit";
+import type { CompiledBlock } from "../../../../src/protocol/ws-ui.ts";
+import { LocalFileProvider } from "../../../../src/server/base/local-file-provider.ts";
 import {
   documentRenderer,
-  exportDocument,
+  exportDocument as exportFile,
   singleHtmlFile,
 } from "../../../../src/server/documents/document-export.ts";
 import {
@@ -11,8 +16,48 @@ import {
   type fontFile,
   webFontFaces,
 } from "../../../../src/server/documents/font-measure.ts";
-import { formatCss, parseCss, usedCss } from "../../../../src/server/documents/page-css.ts";
+import { colorCode } from "../../../../src/server/documents/page-code.ts";
+import {
+  type CssItem,
+  formatCss,
+  parseCss,
+  usedCss,
+} from "../../../../src/server/documents/page-css.ts";
 import type { PageFont } from "../../../../src/server/documents/page-fonts.ts";
+
+/** A home directory with a project in it, whose documents are in `docs/`. */
+let home = "";
+const realHome = process.env.HOME;
+/** A PNG image of 2 by 1 pixels. */
+const png = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAQAAABeK7cBAAAADElEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+  "base64",
+);
+before(() => {
+  home = mkdtempSync(path.join(os.tmpdir(), "botdepot-export-"));
+  for (const dir of ["project/docs", "project/src", "other"])
+    mkdirSync(path.join(home, dir), { recursive: true });
+  writeFileSync(path.join(home, "project/src/a.ts"), "// one\nconst two = 2;\nlet three;\n");
+  writeFileSync(path.join(home, "other/b.ts"), "export {};\n");
+  writeFileSync(path.join(home, "project/docs/shot.png"), png);
+  process.env.HOME = home;
+});
+after(() => {
+  if (realHome === undefined) delete process.env.HOME;
+  else process.env.HOME = realHome;
+  rmSync(home, { recursive: true, force: true });
+});
+
+/** Exports `text` as the file `name` in the project's `docs/`. */
+const exportDocument = (name: string, text: string, options: { title?: string } = {}) =>
+  exportFile(path.join(home, "project/docs", name), text, {
+    ...options,
+    sessionId: "s1",
+    provider: new LocalFileProvider(path.join(home, "project")),
+  });
+
+const problemsOf = ({ problems }: { problems: { code: string; line: number }[] }) =>
+  problems.map(({ code, line }) => `${line} ${code}`);
 
 const source = `# Static & plain
 
@@ -34,15 +79,19 @@ Euler: $e^{i\\pi} = -1$
   "grid": ["client server cache"],
   "edges": ["client -> server", "server -> cache"],
   "set": {"cache": {"stepOnly": true}},
-  "steps": [{"focus": "client", "text": "It asks."}, {"focus": "server", "text": "It answers."}]
+  "steps": [{"focus": "client", "text": "It asks."}, {"focus": "cache", "text": "It answers."}]
 }
 \`\`\`
 
 </Diagram>
+
+<Excerpt path="../src/a.ts" lines="1-2" />
+
+![Shot](shot.png)
 `;
 
 it("exports a document as HTML that shows without scripts", async () => {
-  const page = await exportDocument("docs/static.mdx", `${source}\n<Unknown>x</Unknown>\n`);
+  const page = await exportDocument("static.mdx", `${source}\n<Unknown>x</Unknown>\n`);
   const { body } = page;
   assert.equal(page.title, "Static & plain");
   assert.deepEqual(
@@ -50,7 +99,6 @@ it("exports a document as HTML that shows without scripts", async () => {
     [{ code: "UNKNOWN_TAG", line: source.split("\n").length + 1 }],
   );
   assert.match(body, /<h2 [^>]*id="the-code"/);
-  assert.match(body, /<span[^>]* data-shiki-token[^>]*>const<\/span>/);
   assert.match(body, /<math [^>]*>.*<msup>/s);
   const shadow = body.match(/<template shadowrootmode="open">(.*?)<\/template>/s)?.[1] ?? "";
   assert.match(shadow, /<svg .*Client.*Server/s);
@@ -92,24 +140,146 @@ it("gives headings with the same text their own ids", async () => {
   );
 });
 
-it("shows a block that cannot be rendered as its source, and says which it is", async () => {
-  const { renderDocument } = await documentRenderer();
-  const block = (index: number, source: string, properties = {}) => ({
-    key: String(index),
-    index,
-    source,
-    tree: { type: "root", children: [{ type: "element", tagName: "p", properties, children: [] }] },
+it("shows a block that cannot be rendered as its source, and says where it is", async (t) => {
+  const renderer = await documentRenderer();
+  const { renderDocument } = renderer;
+  t.mock.method(renderer, "renderDocument", (file: string, blocks: CompiledBlock[]) =>
+    renderDocument(
+      file,
+      blocks.map((block) =>
+        block.source.startsWith("a <b")
+          ? // React refuses this property's value.
+            {
+              ...block,
+              tree: {
+                type: "element",
+                tagName: "p",
+                properties: { ref: "x", dangerouslySetInnerHTML: "x" },
+                children: [],
+              },
+            }
+          : block,
+      ),
+    ),
+  );
+  const page = await exportDocument("a.md", "Fine\n\na <b\n");
+  assert.match(page.body, /Fine.*a &lt;b/s);
+  assert.deepEqual(problemsOf(page), ["3 BLOCK_NOT_SHOWN"]);
+});
+
+describe("embedded content", () => {
+  it("holds the lines of excerpts and workspace images, with paths that hide the home", async () => {
+    const page = await exportDocument(
+      "a.mdx",
+      [
+        '<Excerpt path="../src/a.ts" lines="2" />', // 1
+        "",
+        '<Excerpt path="~/other/b.ts" />', // 3
+        "",
+        "![Shot](shot.png) ![Web](https://img.test/x.png)", // 5
+        "",
+        '<Excerpt path="../src/gone.ts" />', // 7
+        "",
+        `<Excerpt path="${home}/other/gone.ts" /> `, // 9
+        "",
+        `![Gone](gone.png) ![Else](${home}else/x.png)`, // 11
+        "",
+        '<Excerpt path="shot.png" />', // 13
+        "",
+        '<Diagram id="data">', // 15
+        "",
+        "```json",
+        '{"nodes": {"c": {"chart": {"series": {"a": {"y": "a"}}}, "data": "gone.csv"}}, "grid": ["c"]}',
+        "```",
+        "",
+        "</Diagram>",
+      ].join("\n"),
+    );
+    const { body } = page;
+    assert.match(body, />src\/a\.ts<.*>2<.*two.*~\/other\/b\.ts/s);
+    assert.doesNotMatch(body, /three|Loading/);
+    const url = `data:image/png;base64,${png.toString("base64")}`;
+    assert.ok(body.includes(` width="2" height="1" src="${url}"`));
+    assert.match(body, /src="https:\/\/img\.test\/x\.png"/);
+    assert.deepEqual(page.remote, ["https://img.test/x.png"]);
+    assert.match(body, /src\/gone\.ts does not exist/);
+    assert.match(body, /Image not found: gone\.png/);
+    // Another directory whose name starts like the home keeps its name.
+    assert.ok(body.includes(`Image not found: ${home}else/x.png`));
+    assert.ok(!body.replace(`${home}else`, "").includes(home), "The page names the home.");
+    assert.deepEqual(problemsOf(page).slice(0, 5), [
+      "7 EXCERPT",
+      "9 EXCERPT",
+      "11 IMAGE",
+      "11 IMAGE",
+      "13 EXCERPT",
+    ]);
+    assert.ok(page.problems.some(({ line }) => line === 15));
+    assert.equal(singleHtmlFile(page).sizes.images, url.length);
   });
-  const { body, failed } = renderDocument("a.mdx", [
-    block(0, "fine"),
-    // React refuses this property's value.
-    block(1, "a <b", { dangerouslySetInnerHTML: "x" }),
-  ]);
-  assert.match(body, /a &lt;b/);
-  assert.doesNotMatch(body, /fine/);
-  assert.deepEqual(
-    failed.map((failure) => failure.block),
-    [1],
+
+  it("keeps the links that work on the page, and the text of the others", async () => {
+    const page = await exportDocument(
+      "a.mdx",
+      [
+        "# A & B",
+        "",
+        "[web](https://x.test/y), [mail](mailto:a@x.test), [`code`](../src/a.ts#L1), [ui](#ui:dock)",
+        "",
+        "[loose](#a-b), [figure](#Flow), [node](#flow--c), [nowhere](#nowhere)",
+        "",
+        '<Diagram id="flow">',
+        "",
+        "```json",
+        '{"nodes": {"c": "[in](#a-b)", "d": "[out](../src/a.ts)"}, "grid": ["c d"], "steps": [{"focus": "c", "text": "[step](#a-b) [file](../src/a.ts)"}]}',
+        "```",
+        "",
+        "</Diagram>",
+      ].join("\n"),
+    );
+    assert.deepEqual(
+      [...page.body.matchAll(/<a [^>]*href="([^"]*)"/g)].map((match) => match[1]),
+      ["https://x.test/y", "mailto:a@x.test", "#a--b", "#flow", "#flow", "#a--b", "#a--b"],
+    );
+    assert.match(page.body, /<code[^>]*>code<\/code>, ui/);
+    assert.match(page.body, / id="a--b".* id="flow"/s);
+    assert.match(page.body, /<text class="t [^>]*>out</);
+    assert.deepEqual(problemsOf(page), ["5 LINK"]);
+  });
+});
+
+it("colors code with a class for each look, in both themes", () => {
+  const token = (look: string, text: string, classes = "") =>
+    `<span data-shiki-token=""${classes && ` class="${classes}"`} style="${look}">${text}</span>`;
+  const [plain, red] = ["--sd:#eee;--sl:#111", "--sd:#f00;--sl:#a00;font-style:italic"];
+  const line = [
+    token(plain, "("),
+    token(red, "let"),
+    token(plain, " "),
+    token(plain, "a"),
+    token(red, "b"),
+    token(plain, "c"),
+    token(plain, "d", "kept"),
+    token(red, "e"),
+    token(plain, "f"),
+  ].join("");
+  // An italic look stays off the line's element, where the other runs would inherit it.
+  assert.equal(
+    colorCode(`<b>${token(red, "a")}${token(plain, "b")}${token(red, "c")}</b>`).body,
+    '<b class="k1"><span class="k2">a</span>b<span class="k2">c</span></b>',
+  );
+  const { body, css } = colorCode(
+    `<b class="x">${line}</b><b><span data-shiki-token="">t</span></b>`,
+  );
+  assert.equal(
+    body,
+    '<b class="k1 x">(<span class="k2">let </span>a<span class="k2">b</span>c' +
+      '<span class="kept">d</span><span class="k2">e</span>f</b><b>t</b>',
+  );
+  assert.equal(
+    css,
+    ".k1{color:#eee}.k2{color:#f00;font-style:italic}" +
+      "@media (prefers-color-scheme: light), print{.k1{color:#111}.k2{color:#a00}}",
   );
 });
 
@@ -150,6 +320,27 @@ describe("page fonts", () => {
     const latin = page.fonts.find((font) => /^inter-latin-standard/.test(font.file));
     assert.match(latin?.face ?? "", /font-weight:400 900/);
   });
+});
+
+it("has no style rule that changes a font only at times, which the fonts would not cover", async () => {
+  const { css } = await documentRenderer();
+  const found: string[] = [];
+  const look = (items: readonly CssItem[], sometimes: string) => {
+    for (const item of items) {
+      if (typeof item === "string") {
+        if (sometimes && /^font(-family|-weight)?\s*:/.test(item))
+          found.push(`${sometimes} ${item}`);
+      } else if (item.prelude.startsWith("@")) {
+        look(item.items, /^@(layer|supports)/.test(item.prelude) ? sometimes : item.prelude);
+      } else {
+        // `:not(#\\#)` only raises the weight of a StyleX rule.
+        const selector = item.prelude.replace(/:not\(#\\#\)|:root|:where\([^)]*\)/g, "");
+        look(item.items, sometimes || (/:|\[/.test(selector) ? item.prelude : ""));
+      }
+    }
+  };
+  look(css, "");
+  assert.deepEqual(found, []);
 });
 
 it("keeps the style rules a page can match, inside their layers and queries", () => {

@@ -254,7 +254,7 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
     name: "export_documents",
     title: "Export Documents",
     description:
-      "Export a Markdown or MDX document as one HTML file that opens in any browser without BotDepot or a network: styles, fonts, code, math, and diagrams are inside, and it follows the reader's light or dark theme. It is static: a diagram's steps are listed below it, and an animation shows the diagram it starts from. Excerpts are not filled in yet, and images and links to files stay as written. Asks the user before writing. Returns the file's path, its size by part, and what does not show as written.",
+      "Export a Markdown or MDX document as one HTML file that opens in any browser without BotDepot or a network: styles, fonts, code, math, diagrams, excerpts, and workspace images are inside, and it follows the reader's light or dark theme. It is static: a diagram's steps are listed below it, and an animation shows the diagram it starts from. Links to files become plain text, and images from the web stay links to the web. Asks the user before writing. Returns the file's path, its size by part, the problems `check_document` finds and others, each with its line, and the web addresses the page loads.",
     autoApprove: false,
     inputSchema: {
       paths: z

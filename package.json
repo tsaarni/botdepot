@@ -67,6 +67,7 @@
     "diff": "^9.0.0",
     "fontkit": "^3.0.0",
     "hast-util-from-html": "^2.1.0",
+    "image-size": "^2.4.0",
     "mdast-util-mdx-jsx": "^3.2.2",
     "micromark-extension-mdx-jsx": "^3.0.2",
     "micromark-extension-mdx-md": "^2.0.0",

@@ -73,5 +73,10 @@ export function sectionQuote(
   });
   const end = linesOf(next)?.[0];
   const lines: [number, number] = [own[0], Math.max(own[1], end ? end - 1 : totalLines)];
-  return { ...reference(document, lines, title), section: title };
+  const { anchor } = heading.dataset;
+  return {
+    ...reference(document, lines, title),
+    section: title,
+    ...(anchor ? { anchor } : {}),
+  };
 }

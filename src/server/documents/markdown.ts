@@ -15,6 +15,7 @@ import remarkRehype from "remark-rehype";
 import temml from "temml";
 import { type Processor, unified } from "unified";
 import type { ReadData } from "../../diagram-next/data.ts";
+import { isSvgDiagram, type SvgDiagram } from "../../diagram-next/svg-diagram.ts";
 import { headingAnchors } from "../../document/anchors.ts";
 import { markdownComponentNames } from "../../document/markdown-components.ts";
 import { alertKinds, type FileTreeEntry } from "../../document/page-module.ts";
@@ -299,9 +300,10 @@ const ICON_ATTRIBUTES = new Set(["name", "tone", "spin"]);
 
 /**
  * Props the server computes. An author's attribute of the same name is ignored, so `body` (raw
- * SVG) and `drawn` (a figure's drawing and script) only ever come from the server.
+ * SVG), `drawn` (a figure's drawing and script), and `view` (an exported excerpt's lines) only ever
+ * come from the server.
  */
-const SERVER_PROPS = new Set(["body", "drawn", "entries", "labels"]);
+const SERVER_PROPS = new Set(["body", "drawn", "entries", "labels", "view"]);
 
 /** A JSX node with the props the server computed for it, added to its literal attributes. */
 interface JsxNode extends HastNode {
@@ -574,6 +576,12 @@ function anchorHeadings(trees: readonly MarkdownNode[]): void {
       return false;
     });
   }
+}
+
+/** The drawing of a compiled `<Diagram>` in a file; undefined for any other node or a failed one. */
+export function drawingOf(node: MarkdownNode): SvgDiagram | undefined {
+  const drawn = node.tagName === "Diagram" ? (node.properties?.drawn as DrawnFigure) : undefined;
+  return drawn && isSvgDiagram(drawn.compiled) ? drawn.compiled : undefined;
 }
 
 /** Something in a file's Markdown that does not show as written, on `line` of the file. */

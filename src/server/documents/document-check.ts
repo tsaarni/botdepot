@@ -3,7 +3,7 @@
  * compile, unclosed tags, and links, images, and excerpts whose target is missing.
  */
 import path from "node:path";
-import { parseAnchorTarget } from "../../document/anchors.ts";
+import { type DocumentAnchors, matchAnchor } from "../../document/anchors.ts";
 import type { ArtifactDiagnostic, DrawnFigure, MarkdownNode } from "../../protocol/ws-ui.ts";
 import {
   type FileTarget,
@@ -15,7 +15,8 @@ import { HostFsError, MAX_HOST_FILE_BYTES } from "../../shared/host-fs.ts";
 import type { SessionFileProvider } from "../base/host-rpc.ts";
 import { dataReader } from "./chart-data.ts";
 import { IMAGE_MIME, MARKDOWN_EXTS, parseDiffSpec } from "./files.ts";
-import { compileMarkdownFile } from "./markdown.ts";
+import { type CompiledFile, compileMarkdownFile, drawingOf } from "./markdown.ts";
+import { svgLinks } from "./svg-links.ts";
 
 /** One problem of a document, on `line` of the file, from 1. */
 export interface DocumentDiagnostic extends ArtifactDiagnostic {
@@ -63,6 +64,11 @@ function collectElements(node: MarkdownNode, line: number, into: DocumentElement
   const own = typeof props.dataLines === "string" ? Number.parseInt(props.dataLines, 10) : line;
   if (node.tagName) into.push({ tag: node.tagName, props, node, line: own });
   for (const child of node.children ?? []) collectElements(child, own, into);
+  const drawing = drawingOf(node);
+  for (const step of drawing?.steps ?? [])
+    if (step.tree) collectElements(step.tree as MarkdownNode, own, into);
+  for (const href of drawing ? svgLinks(drawing.svg) : [])
+    into.push({ tag: "a", props: { href }, node, line: own });
 }
 
 const stringProp = (el: DocumentElement, name: string): string | undefined => {
@@ -70,22 +76,15 @@ const stringProp = (el: DocumentElement, name: string): string | undefined => {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 };
 
-/** The names a `#link` can use: heading anchors and figure ids. */
-function anchorNames(elements: readonly DocumentElement[]): Set<string> {
-  return new Set(
-    elements.flatMap((el) => {
-      const figure = el.tag === "Diagram" ? stringProp(el, "id")?.toLowerCase() : undefined;
-      return stringProp(el, "dataAnchor") ?? figure ?? [];
-    }),
-  );
-}
-
-/** Whether `hash` names one of `names`. For `#figure--element`, only the figure is checked. */
-function hasAnchor(names: ReadonlySet<string>, hash: string): boolean {
-  const parsed = parseAnchorTarget(hash);
-  if (!parsed) return true;
-  const figure = parsed.diagramElement?.figure;
-  return [parsed.target, parsed.collapsed, figure].some((name) => name && names.has(name));
+/** The anchors in a document's compiled blocks. */
+export function documentAnchors(trees: readonly MarkdownNode[]): DocumentAnchors {
+  const elements: DocumentElement[] = [];
+  for (const tree of trees) collectElements(tree, 1, elements);
+  const figures = elements.filter((el) => el.tag === "Diagram");
+  return {
+    headings: new Set(elements.flatMap((el) => stringProp(el, "dataAnchor") ?? [])),
+    figures: new Set(figures.flatMap((el) => stringProp(el, "id")?.toLowerCase() ?? [])),
+  };
 }
 
 /** A file a link or excerpt names: its text, or null for a directory or a file too large to read. */
@@ -181,13 +180,30 @@ export async function checkDocument(
   const read = await provider.read(filePath);
   const document = read.resolvedPath;
   const text = Buffer.from(read.data).toString("utf8");
-  const { blocks, problems } = await compileMarkdownFile(
+  const compiled = await compileMarkdownFile(
     text,
     documentFormat(document),
     dataReader({ sessionId: ctx.sessionId, files: { provider, dir: path.dirname(document) } }),
   );
+  return {
+    path: document,
+    displayPath: read.displayPath,
+    diagnostics: await checkCompiled(provider, document, compiled),
+  };
+}
+
+/**
+ * What would show wrong in the `compiled` document whose absolute path is `document`, with the
+ * problems its compiler found, in the order of its lines.
+ */
+export async function checkCompiled(
+  provider: SessionFileProvider,
+  document: string,
+  { blocks, problems }: Pick<CompiledFile, "blocks" | "problems">,
+): Promise<DocumentDiagnostic[]> {
+  const trees = blocks.map((block) => block.tree);
   const elements: DocumentElement[] = [];
-  for (const block of blocks) collectElements(block.tree, 1, elements);
+  for (const tree of trees) collectElements(tree, 1, elements);
 
   const diagnostics: DocumentDiagnostic[] = [...problems];
   const report = (
@@ -199,7 +215,7 @@ export async function checkDocument(
   ) => diagnostics.push({ severity, code, subject, message, line: el.line });
 
   const targets = new Targets(provider);
-  const anchors = anchorNames(elements);
+  const anchors = documentAnchors(trees);
 
   /** Check the file and lines that `target`, relative to the document, points at. */
   const checkTarget = async (
@@ -223,6 +239,10 @@ export async function checkDocument(
       return;
     }
     const { startLine, endLine = startLine } = target;
+    if (file.isDirectory && code === "IMAGE") {
+      report(el, "error", code, subject, "This is a directory.");
+      return;
+    }
     if (file.isDirectory && (code === "EXCERPT" || startLine !== undefined)) {
       report(el, "error", code, subject, "This is a directory, which has no lines to show.");
       return;
@@ -239,7 +259,11 @@ export async function checkDocument(
         return;
       }
     }
-    if (file.text === null) return;
+    // A browser shows a large image, but no more than the host sends.
+    if (file.text === null) {
+      if (code === "IMAGE") report(el, "error", code, subject, "The file is over 10 MB.");
+      return;
+    }
     const last = endLine;
     const count = lineCount(file.text);
     if (last !== undefined && last > count) {
@@ -320,7 +344,7 @@ export async function checkDocument(
     if (href.startsWith("#")) {
       if (isImage) report(el, "error", code, subject, "An image needs the path of an image file.");
       // `#ui:` links point at BotDepot's own screen.
-      else if (!href.startsWith("#ui:") && !hasAnchor(anchors, href)) {
+      else if (!href.startsWith("#ui:") && href.length > 1 && !matchAnchor(anchors, href)) {
         report(el, "error", code, subject, "The document has no heading or figure with this id.");
       }
       return;
@@ -339,11 +363,7 @@ export async function checkDocument(
   // One at a time, so a document with many links never floods the host connection.
   for (const el of elements) await checkElement(el);
 
-  return {
-    path: document,
-    displayPath: read.displayPath,
-    diagnostics: diagnostics.sort((a, b) => a.line - b.line),
-  };
+  return diagnostics.sort((a, b) => a.line - b.line);
 }
 
 /** `2 errors, 1 warning`, or `no problems`. */
@@ -361,9 +381,10 @@ function countSummary(diagnostics: readonly DocumentDiagnostic[]): string {
 export function formatDocumentReport(report: DocumentReport): string {
   return [
     `${report.displayPath}: ${countSummary(report.diagnostics)}`,
-    ...report.diagnostics.map(
-      (d) =>
-        `- ${d.severity} line ${d.line}${d.subject ? `, ${d.subject}` : ""}: ${d.message} (${d.code})`,
-    ),
+    ...report.diagnostics.map(formatDiagnostic),
   ].join("\n");
+}
+
+export function formatDiagnostic(d: DocumentDiagnostic): string {
+  return `- ${d.severity} line ${d.line}${d.subject ? `, ${d.subject}` : ""}: ${d.message} (${d.code})`;
 }

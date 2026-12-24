@@ -5,10 +5,11 @@
  */
 
 import * as stylex from "@stylexjs/stylex";
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useContext, useEffect, useMemo, useState } from "react";
 import type { FileViewResponse } from "../../../protocol/rest-api.ts";
 import { parseLineRange } from "../../../shared/file-links.ts";
 import { IconAction } from "../../base/controls/icon-action.tsx";
+import { StaticPageContext } from "../../base/static-page.ts";
 import { fontSize, fontWeight, sizes, space, theme } from "../../base/style/theme.stylex.ts";
 import { targetInDocument, useDocument } from "../../data/files/document-context.ts";
 import { fetchSessionFile } from "../../data/files/file-fetch.ts";
@@ -29,6 +30,8 @@ export interface ExcerptProps {
   rev?: string;
   /** Show the lines' changes: `A...B`, `A..B`, or `A`, as in a `?diff=` link. */
   diff?: string;
+  /** What to show, or why it cannot, in a document exported with its excerpts; nothing is loaded then. */
+  view?: FileViewResponse | { error: string };
 }
 
 export const Excerpt = memo(function Excerpt({
@@ -38,6 +41,7 @@ export const Excerpt = memo(function Excerpt({
   caption,
   rev,
   diff,
+  view: given,
 }: ExcerptProps) {
   const path = typeof givenPath === "string" ? givenPath.trim() : "";
   const viewer = useFileViewer();
@@ -53,14 +57,17 @@ export const Excerpt = memo(function Excerpt({
     () => (hiStart !== undefined ? { startLine: hiStart, endLine: hiEnd ?? hiStart } : null),
     [hiStart, hiEnd],
   );
-  const [view, setView] = useState<FileViewResponse | null>(null);
+  const [loaded, setView] = useState<FileViewResponse | null>(null);
   const [loadError, setError] = useState<string | null>(null);
-  const error = path ? loadError : "The excerpt needs a path.";
+  const givenError = given && "error" in given ? given.error : null;
+  const error = path ? (givenError ?? loadError) : "The excerpt needs a path.";
+  const view = given && "kind" in given ? given : loaded;
+  const isStatic = useContext(StaticPageContext);
   const [wrap, toggleWrap] = useWrap(view?.kind === "code" ? view.language : undefined);
 
   const sessionId = viewer?.sessionId;
   useEffect(() => {
-    if (!sessionId || !path) return;
+    if (!sessionId || !path || given) return;
     const ctrl = new AbortController();
     setError(null);
     fetchSessionFile(
@@ -78,7 +85,7 @@ export const Excerpt = memo(function Excerpt({
         }
       });
     return () => ctrl.abort();
-  }, [sessionId, path, file.path, file.rev, startLine, endLine, diff]);
+  }, [sessionId, path, given, file.path, file.rev, startLine, endLine, diff]);
 
   const displayPath = view?.displayPath ?? path;
   const lineBadge =
@@ -133,7 +140,8 @@ export const Excerpt = memo(function Excerpt({
 
       {view && view.kind !== "code" && (
         <div {...stylex.props(codeCard.status)}>
-          Non-text file ({view.kind}) — click the header to open in the file viewer.
+          Non-text file ({view.kind})
+          {!isStatic && " — click the header to open in the file viewer."}
         </div>
       )}
 

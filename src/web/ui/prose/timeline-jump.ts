@@ -1,5 +1,5 @@
 /** Jumps within the timeline or a rendered document: to `#anchor` targets, text, and quoted references. */
-import { parseAnchorTarget } from "../../../document/anchors.ts";
+import { looseAnchor, parseAnchorTarget } from "../../../document/anchors.ts";
 import type { PromptReference } from "../../../protocol/ws-ui.ts";
 import { flash } from "../../base/flash.ts";
 import { unclipQuote } from "../../data/prompt-references.ts";
@@ -85,11 +85,11 @@ export function revealAnchor(
     const exact = [...scroller.querySelectorAll(`[data-anchor="${CSS.escape(parsed.target)}"]`)];
     if (exact.length > 0) return pickNearestTarget(exact, origin);
 
-    if (parsed.collapsed !== parsed.target) {
-      const relaxed = [
-        ...scroller.querySelectorAll(`[data-anchor="${CSS.escape(parsed.collapsed)}"]`),
-      ];
-      if (relaxed.length > 0) return pickNearestTarget(relaxed, origin);
+    if (parsed.loose) {
+      const loose = [...scroller.querySelectorAll<HTMLElement>("[data-anchor]")].filter(
+        (el) => looseAnchor(el.dataset.anchor ?? "") === parsed.loose,
+      );
+      if (loose.length > 0) return pickNearestTarget(loose, origin);
     }
     const byId = [...scroller.querySelectorAll(`[id="${CSS.escape(parsed.target)}"]`)];
     return pickNearestTarget(byId, origin);

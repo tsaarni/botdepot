@@ -3,7 +3,7 @@
  * composer or the card that takes its place. Keyed by session, so its state starts fresh for each.
  */
 import { type RefObject, useCallback, useMemo, useState } from "react";
-import { elementAnchor, headingSlug } from "../../document/anchors.ts";
+import { elementAnchor } from "../../document/anchors.ts";
 import type {
   EarlierConversation,
   PromptAttachment,
@@ -97,9 +97,9 @@ export function SessionWorkspace({
       if (ref.rendered || ref.section !== undefined) {
         openFile({
           path: ref.path,
-          ...(ref.section === undefined
-            ? { find: { text: ref.text, line: ref.startLine } }
-            : { anchor: headingSlug(ref.section) }),
+          ...(ref.anchor
+            ? { anchor: ref.anchor }
+            : { find: { text: ref.text, line: ref.startLine } }),
           ...(ref.rev ? { rev: ref.rev } : {}),
           ...owner,
         });

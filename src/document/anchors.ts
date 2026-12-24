@@ -3,14 +3,18 @@
 /** Separates a figure id from an element inside it: `system-map--api`. */
 const elementSeparator = "--";
 
-/** Convert heading text into a lowercase URL-friendly anchor slug. */
+/** The anchor GitHub gives a heading with this text: `A & B` is `a--b`. Letters of any script stay. */
 export function headingSlug(text: string): string {
   return text
     .toLowerCase()
     .trim()
-    .replace(/[^\w\s-]/g, "")
-    .replace(/\s+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(/[^\p{L}\p{M}\p{Nd}\p{Pc} -]/gu, "")
+    .replaceAll(" ", "-");
+}
+
+/** An anchor as links may misspell it, with single dashes: `#a-b` finds `a--b`, and the reverse. */
+export function looseAnchor(anchor: string): string {
+  return anchor.replace(/-+/g, "-").replace(/^-|-$/g, "");
 }
 
 /**
@@ -43,7 +47,7 @@ export function elementAnchor(figure: string, element?: string): string {
 /** Parse a `#hash` into a normalized anchor target and optional `figure--element` pair. */
 export function parseAnchorTarget(rawHash: string): {
   target: string;
-  collapsed: string;
+  loose: string;
   diagramElement?: { figure: string; element: string };
 } | null {
   const stripped = rawHash.replace(/^#/, "").trim();
@@ -55,7 +59,6 @@ export function parseAnchorTarget(rawHash: string): {
     // Keep raw hash if malformed percent-encoding.
   }
   const target = decoded.toLowerCase();
-  const collapsed = target.replace(/-+/g, "-");
   const sepIdx = target.indexOf(elementSeparator);
   const diagramElement =
     sepIdx > 0 && sepIdx + elementSeparator.length < target.length
@@ -64,5 +67,30 @@ export function parseAnchorTarget(rawHash: string): {
           element: target.slice(sepIdx + elementSeparator.length),
         }
       : undefined;
-  return { target, collapsed, ...(diagramElement ? { diagramElement } : {}) };
+  return { target, loose: looseAnchor(target), ...(diagramElement ? { diagramElement } : {}) };
+}
+
+/** What a `#link` in a document can go to. */
+export interface DocumentAnchors {
+  headings: ReadonlySet<string>;
+  /** Figure ids in lower case. */
+  figures: ReadonlySet<string>;
+}
+
+/**
+ * The anchor that the link `hash` goes to, found as the file viewer finds it; undefined when there
+ * is none. `#figure--element` gives the figure.
+ */
+export function matchAnchor(
+  { headings, figures }: DocumentAnchors,
+  hash: string,
+): string | undefined {
+  const parsed = parseAnchorTarget(hash);
+  if (!parsed) return undefined;
+  const { target, loose, diagramElement } = parsed;
+  if (headings.has(target) || figures.has(target)) return target;
+  if (diagramElement && figures.has(diagramElement.figure)) return diagramElement.figure;
+  return loose
+    ? [...headings, ...figures].find((anchor) => looseAnchor(anchor) === loose)
+    : undefined;
 }

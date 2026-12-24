@@ -12,7 +12,7 @@ import { compileMarkdownFile } from "../../../../src/server/documents/markdown.t
 let dir = "";
 before(() => {
   dir = mkdtempSync(path.join(os.tmpdir(), "botdepot-doc-"));
-  mkdirSync(path.join(dir, "docs"));
+  mkdirSync(path.join(dir, "docs/dir.png"), { recursive: true });
   mkdirSync(path.join(dir, "src"));
   writeFileSync(path.join(dir, "src/a.ts"), "one\ntwo\nthree\n");
   writeFileSync(path.join(dir, "docs/shot.png"), "png");
@@ -171,7 +171,7 @@ describe("checkDocument", () => {
       "",
       "</Diagram>",
       "",
-      "<Excerpt /> <Excerpt path />", // 17
+      "<Excerpt /> <Excerpt path /> ![dir](dir.png)", // 17
     ]);
     const { diagnostics } = await checkDocument(context(), "docs/odd.mdx");
     assert.deepEqual(
@@ -187,8 +187,10 @@ describe("checkDocument", () => {
         "11 error NO_BLOCK",
         "17 error EXCERPT",
         "17 error EXCERPT",
+        "17 error IMAGE",
       ],
     );
+    assert.equal(diagnostics.at(-1)?.message, "This is a directory.");
     assert.match(diagnostics.find((d) => d.code === "NO_BLOCK")?.message ?? "", /```json block/);
   });
 

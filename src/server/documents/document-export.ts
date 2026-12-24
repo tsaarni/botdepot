@@ -3,11 +3,15 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import type { ReadData } from "../../diagram-next/data.ts";
 import type { MarkdownNode } from "../../protocol/ws-ui.ts";
 import type { DocumentPageRenderer, RenderedDocument } from "../../shared/document-page.ts";
 import { splitFrontmatter } from "../base/frontmatter.ts";
-import { compileMarkdownFile, type MarkdownProblem } from "./markdown.ts";
+import type { SessionFileProvider } from "../base/host-rpc.ts";
+import { dataReader } from "./chart-data.ts";
+import { checkCompiled, type DocumentDiagnostic } from "./document-check.ts";
+import { embedContent } from "./document-embeds.ts";
+import { compileMarkdownFile } from "./markdown.ts";
+import { colorCode } from "./page-code.ts";
 import { type CssItem, formatCss, parseCss, usedCss } from "./page-css.ts";
 import { fontUse, markupNames, type PageFont, subsetFonts } from "./page-fonts.ts";
 
@@ -16,18 +20,16 @@ export const DOCUMENT_PAGE_DIR = "document-page";
 export const DOCUMENT_PAGE_MODULE = "page.js";
 export const DOCUMENT_PAGE_CSS = "page.css";
 
-/** Something in a document that does not show as written, on `line` of the file. */
-export interface ExportProblem extends Omit<MarkdownProblem, "code"> {
-  code: MarkdownProblem["code"] | "BLOCK_NOT_SHOWN";
-}
-
 /** A document as the parts of a page, which hold only what the document uses. */
 export interface ExportedDocument extends Omit<RenderedDocument, "failed"> {
   title: string;
   /** The stylesheet, without `@font-face` rules. */
   css: string;
   fonts: PageFont[];
-  problems: ExportProblem[];
+  /** What the document check finds, and what else does not show as written, by line. */
+  problems: DocumentDiagnostic[];
+  /** The addresses of web images, which the page loads when it opens. */
+  remote: string[];
 }
 
 interface Renderer extends DocumentPageRenderer {
@@ -78,26 +80,42 @@ async function readRenderer(dir: string): Promise<Renderer> {
 }
 
 /**
- * The document `text` of the file at `file` as the parts of a page. An `.mdx` file keeps its
- * components, whose charts read their data through `readData`; any other is plain Markdown. A block
- * that cannot be rendered shows its source and is reported in `problems`. The title is `title`, else
- * the frontmatter's, the first heading, or the file name. Frontmatter itself does not show.
+ * The document `text` of the file at the absolute path `file` as the parts of a page. An `.mdx`
+ * file keeps its components; any other is plain Markdown. Excerpts, images, and chart data are read
+ * through `provider`, and one that is missing shows as such. A block that cannot be rendered shows
+ * its source. `problems` has both. The title is `title`, else the frontmatter's, the first heading,
+ * or the file name. Frontmatter itself does not show.
  */
 export async function exportDocument(
   file: string,
   text: string,
-  { title, readData }: { title?: string; readData?: ReadData } = {},
+  {
+    title,
+    sessionId,
+    provider,
+  }: {
+    title?: string;
+    /** The session whose artifacts charts can read. */
+    sessionId: string;
+    provider: SessionFileProvider;
+  },
 ): Promise<ExportedDocument> {
   const frontmatter = documentFrontmatter(text);
   const format = path.extname(file).toLowerCase() === ".mdx" ? "mdx" : "md";
-  const [{ renderDocument, css }, { blocks, lines, problems }] = await Promise.all([
+  const readData = dataReader({ sessionId, files: { provider, dir: path.dirname(file) } });
+  const [{ renderDocument, css }, compiled] = await Promise.all([
     documentRenderer(),
     compileMarkdownFile(frontmatter.rest, format, readData),
   ]);
+  const { blocks, lines } = compiled;
+  // Before anything is embedded, which replaces what the check looks at.
+  const checked = await checkCompiled(provider, file, compiled);
+  const embedded = await embedContent(blocks, file, { sessionId, provider });
   const { failed, rootAttributes, ...rendered } = renderDocument(file, blocks);
-  const body = trimShadowStyles(rendered.body);
+  const code = colorCode(trimShadowStyles(rendered.body));
+  const { body } = code;
   const names = markupNames(`<html class="${rootAttributes.class ?? ""}"><body>${body}`);
-  const used = usedCss(css, names, body);
+  const used = usedCss([...css, ...parseCss(code.css)], names, body);
   return {
     body,
     rootAttributes,
@@ -109,9 +127,10 @@ export async function exportDocument(
     css: formatCss(used),
     fonts: await subsetFonts(fontUse(body, rootAttributes.class ?? "", used)),
     problems: [
-      ...problems,
+      ...checked,
+      ...embedded.problems,
       ...failed.map(
-        ({ block, message }): ExportProblem => ({
+        ({ block, message }): DocumentDiagnostic => ({
           severity: "error",
           code: "BLOCK_NOT_SHOWN",
           message: `This block shows as its source, since it could not be rendered: ${message}`,
@@ -119,6 +138,7 @@ export async function exportDocument(
         }),
       ),
     ].sort((a, b) => a.line - b.line),
+    remote: embedded.remote,
   };
 }
 
@@ -153,7 +173,9 @@ function trimShadowStyles(body: string): string {
 
 /** How many bytes each part takes in a file, fonts in base64. `total` counts the rest too. */
 export interface PageSizes {
+  /** Without its images. */
   body: number;
+  images: number;
   styles: number;
   /** By file, in the order of the page's fonts. */
   fonts: { family: string; bytes: number }[];
@@ -181,10 +203,15 @@ export function singleHtmlFile(document: ExportedDocument): { html: string; size
 <body>${body}</body>
 </html>
 `;
+  const images = [...body.matchAll(/ src="(data:[^"]*)"/g)].reduce(
+    (sum, [, data = ""]) => sum + data.length,
+    0,
+  );
   return {
     html,
     sizes: {
-      body: Buffer.byteLength(body),
+      body: Buffer.byteLength(body) - images,
+      images,
       styles: Buffer.byteLength(css),
       fonts: fonts.map(({ family }, i) => ({ family, bytes: Buffer.byteLength(faces[i] ?? "") })),
       total: Buffer.byteLength(html),
