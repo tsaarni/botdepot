@@ -33,6 +33,9 @@ const dark = {
   warningSurface: "#3a301b",
   warningBorder: "#5e4d2a",
   success: "#7fd8b4",
+  /** The background of changed words in a diff; changed lines use a lighter mix of it. */
+  diffAdded: "#0d442c",
+  diffRemoved: "#5d2527",
   /**
    * Diagram categories: colors a figure assigns, in this order, to the categories its
    * author names. Ordered so the first two stay apart with red-green color blindness.
@@ -84,6 +87,8 @@ const light: Record<Role, string> = {
   warningSurface: "#ecd59f",
   warningBorder: "#e2c88a",
   success: "#1a6b48",
+  diffAdded: "#aee9c8",
+  diffRemoved: "#ffc5c3",
   category1: "#a36e00",
   category1Surface: "#e2d7bf",
   category2: "#2173bf",
@@ -165,6 +170,8 @@ export const theme = stylex.defineVars({
   warningSurface: darkRole("warningSurface"),
   warningBorder: darkRole("warningBorder"),
   success: darkRole("success"),
+  diffAdded: darkRole("diffAdded"),
+  diffRemoved: darkRole("diffRemoved"),
   category1: darkRole("category1"),
   category1Surface: darkRole("category1Surface"),
   category2: darkRole("category2"),
@@ -211,6 +218,8 @@ export const lightTheme = stylex.createTheme(theme, {
   warningSurface: lightRole("warningSurface"),
   warningBorder: lightRole("warningBorder"),
   success: lightRole("success"),
+  diffAdded: lightRole("diffAdded"),
+  diffRemoved: lightRole("diffRemoved"),
   category1: lightRole("category1"),
   category1Surface: lightRole("category1Surface"),
   category2: lightRole("category2"),

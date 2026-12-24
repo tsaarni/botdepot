@@ -43,27 +43,27 @@ export function lineTint(tokens: HighlightToken[], change?: Change) {
   return change === "add" ? styles.added : styles.removed;
 }
 
-// The text tints lie over the pale line tints, and together look like the strong ones.
+// Three even steps: a changed word has the full color, a new line half, a partly changed one a quarter.
 const styles = stylex.create({
   added: {
-    backgroundColor: `color-mix(in srgb, ${theme.success} 24%, transparent)`,
+    backgroundColor: `color-mix(in srgb, ${theme.diffAdded} 50%, transparent)`,
   },
   removed: {
-    backgroundColor: `color-mix(in srgb, ${theme.error} 24%, transparent)`,
+    backgroundColor: `color-mix(in srgb, ${theme.diffRemoved} 50%, transparent)`,
   },
   partlyAdded: {
-    backgroundColor: `color-mix(in srgb, ${theme.success} 10%, transparent)`,
+    backgroundColor: `color-mix(in srgb, ${theme.diffAdded} 25%, transparent)`,
   },
   partlyRemoved: {
-    backgroundColor: `color-mix(in srgb, ${theme.error} 10%, transparent)`,
+    backgroundColor: `color-mix(in srgb, ${theme.diffRemoved} 25%, transparent)`,
   },
   addedText: {
-    backgroundColor: `color-mix(in srgb, ${theme.success} 16%, transparent)`,
+    backgroundColor: theme.diffAdded,
   },
   removedText: {
-    backgroundColor: `color-mix(in srgb, ${theme.error} 16%, transparent)`,
+    backgroundColor: theme.diffRemoved,
   },
   kept: {
-    opacity: 0.75,
+    opacity: 0.8,
   },
 });
