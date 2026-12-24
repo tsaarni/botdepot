@@ -26,6 +26,7 @@ import {
   theme,
   when,
 } from "../../base/style/theme.stylex.ts";
+import { browserPreferences } from "../../data/state/stored-value.ts";
 import { InFigureContext } from "./figure-context.ts";
 import { Flow } from "./flow.tsx";
 
@@ -96,7 +97,7 @@ let choices: string[] = readChoices();
 /** The stored choices, or none when storage is unavailable or holds something else. */
 function readChoices(): string[] {
   try {
-    const value = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
+    const value = JSON.parse(browserPreferences?.getItem(storageKey) ?? "[]");
     return Array.isArray(value) ? value.filter((v) => typeof v === "string") : [];
   } catch {
     return [];
@@ -107,7 +108,7 @@ function readChoices(): string[] {
 function choose(label: string) {
   choices = [label, ...choices.filter((c) => c !== label)].slice(0, 20);
   try {
-    localStorage.setItem(storageKey, JSON.stringify(choices));
+    browserPreferences?.setItem(storageKey, JSON.stringify(choices));
   } catch {}
   for (const listener of listeners) listener();
 }

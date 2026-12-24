@@ -22,6 +22,12 @@ button {
 [data-appearance="light"] [data-shiki-token] {
   color: var(--sl, inherit);
 }
+/* An exported document has no script to pick the theme, so it follows the system and print. */
+@media (prefers-color-scheme: light), print {
+  [data-appearance="system"] [data-shiki-token] {
+    color: var(--sl, inherit);
+  }
+}
 /* A reply's first and last blocks keep no outer margin: the prose grid does not collapse
    margins, so they would add to the timeline's own spacing. */
 .prose > :first-child {

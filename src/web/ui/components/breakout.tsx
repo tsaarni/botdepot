@@ -78,6 +78,7 @@ export function Breakout({
 
 const styles = stylex.create({
   breakout: {
+    width: "fit-content",
     minWidth: `min(${sizes.stepWidth}, 100%)`,
     maxWidth: "100%",
     justifySelf: "start",

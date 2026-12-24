@@ -1,8 +1,9 @@
 /** The steps of a diagram or animation: their progress, the text of each, and the buttons that walk through them. */
 import * as stylex from "@stylexjs/stylex";
-import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef } from "react";
+import { type KeyboardEvent, type ReactNode, useContext, useLayoutEffect, useRef } from "react";
 import { AppIcon } from "../../base/controls/app-icon.tsx";
 import { Button } from "../../base/controls/button.tsx";
+import { StaticPageContext } from "../../base/static-page.ts";
 import { styled } from "../../base/style/styled.ts";
 import {
   duration,
@@ -65,7 +66,8 @@ function useLitButtons(active: number | undefined) {
 /**
  * A line across the figure with a segment for each step, the text of the shown step, and the
  * buttons, which stay in place while stepping. Before the first step its text shows muted, as what
- * comes next. After a click in here, `←` and `→` step too. Print shows every text and nothing to press.
+ * comes next. After a click in here, `←` and `→` step too. Print and a static page show every text
+ * and nothing to press.
  */
 export function StepControls({
   steps,
@@ -85,6 +87,19 @@ export function StepControls({
   const takeFocus = () => controls.current?.focus({ preventScroll: true });
   const buttons = useLitButtons(active);
   const started = active !== undefined;
+  const isStatic = useContext(StaticPageContext);
+  if (isStatic) {
+    return (
+      <ol {...styled("diagram-steps", styles.steps, styles.allSteps)}>
+        {steps.map((step, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: Steps are positional.
+          <li key={i} {...stylex.props(styles.listedStep)}>
+            {step.content}
+          </li>
+        ))}
+      </ol>
+    );
+  }
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: The keys repeat what the buttons in it do.
     <div
@@ -245,6 +260,13 @@ const styles = stylex.create({
     listStylePosition: "outside",
     listStyleType: { default: "none", [when.print]: "decimal" },
   },
+  /** A static page: the list as print shows it. */
+  allSteps: {
+    maxWidth: sizes.textWidth,
+    marginBottom: 0,
+    paddingInlineStart: space.xl,
+  },
+  listedStep: { marginTop: space.xs },
   stepText: {
     display: "list-item",
     gridRowStart: 1,

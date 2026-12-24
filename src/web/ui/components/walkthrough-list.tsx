@@ -70,7 +70,11 @@ export function WalkthroughList({ steps, start }: { steps: ReactNode[]; start?: 
   const viewer = useFileViewer();
   const root = useRef<HTMLDivElement>(null);
   const items = useRef<(HTMLLIElement | null)[]>([]);
-  const walkthrough = useSyncExternalStore(activeWalkthrough.subscribe, activeWalkthrough.get);
+  const walkthrough = useSyncExternalStore(
+    activeWalkthrough.subscribe,
+    activeWalkthrough.get,
+    activeWalkthrough.get,
+  );
   const current = walkthrough?.owner === owner ? walkthrough.stops[walkthrough.stop] : undefined;
   const active = current !== undefined;
 

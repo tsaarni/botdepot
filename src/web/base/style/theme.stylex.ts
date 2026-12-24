@@ -108,6 +108,7 @@ const light: Record<Role, string> = {
 
 const print = "@media print";
 const more = "@media (prefers-contrast: more)";
+const systemLight = "@media (prefers-color-scheme: light)";
 
 /** Stronger values for the dark theme when the system asks for more contrast. */
 const darkMore: Partial<Record<Role, string>> = {
@@ -141,6 +142,16 @@ const role = (
   default: screen[name],
   [print]: light[name],
   ...(name in stronger ? { [more]: stronger[name] } : {}),
+});
+/** A role that follows the system: the dark theme unless the system asks for light. */
+const systemRole = (name: Role) => ({
+  default: dark[name],
+  [print]: light[name],
+  ...(name in darkMore ? { [more]: darkMore[name] } : {}),
+  [systemLight]: {
+    default: light[name],
+    ...(name in lightMore ? { [more]: lightMore[name] } : {}),
+  },
 });
 const darkRole = (name: Role) => role(name, dark, darkMore);
 const lightRole = (name: Role) => role(name, light, lightMore);
@@ -235,6 +246,50 @@ export const lightTheme = stylex.createTheme(theme, {
   codeConstant: lightRole("codeConstant"),
   shadowRaised: lightRole("shadowRaised"),
   shadowOverlay: lightRole("shadowOverlay"),
+});
+
+/** Light or dark as the system asks, for a page without the script that applies `lightTheme`. */
+export const systemTheme = stylex.createTheme(theme, {
+  colorScheme: systemRole("colorScheme"),
+  canvas: systemRole("canvas"),
+  surface: systemRole("surface"),
+  surfaceRaised: systemRole("surfaceRaised"),
+  surfaceHover: systemRole("surfaceHover"),
+  scrim: systemRole("scrim"),
+  border: systemRole("border"),
+  borderStrong: systemRole("borderStrong"),
+  borderControl: systemRole("borderControl"),
+  text: systemRole("text"),
+  textBody: systemRole("textBody"),
+  textMuted: systemRole("textMuted"),
+  accent: systemRole("accent"),
+  accentStrong: systemRole("accentStrong"),
+  accentSurface: systemRole("accentSurface"),
+  accentBorder: systemRole("accentBorder"),
+  error: systemRole("error"),
+  errorSurface: systemRole("errorSurface"),
+  errorBorder: systemRole("errorBorder"),
+  warning: systemRole("warning"),
+  warningSurface: systemRole("warningSurface"),
+  warningBorder: systemRole("warningBorder"),
+  success: systemRole("success"),
+  diffAdded: systemRole("diffAdded"),
+  diffRemoved: systemRole("diffRemoved"),
+  category1: systemRole("category1"),
+  category1Surface: systemRole("category1Surface"),
+  category2: systemRole("category2"),
+  category2Surface: systemRole("category2Surface"),
+  category3: systemRole("category3"),
+  category3Surface: systemRole("category3Surface"),
+  category4: systemRole("category4"),
+  category4Surface: systemRole("category4Surface"),
+  diagramShade: systemRole("diagramShade"),
+  codeKeyword: systemRole("codeKeyword"),
+  codeString: systemRole("codeString"),
+  codeFunction: systemRole("codeFunction"),
+  codeConstant: systemRole("codeConstant"),
+  shadowRaised: systemRole("shadowRaised"),
+  shadowOverlay: systemRole("shadowOverlay"),
 });
 
 /**

@@ -1,9 +1,10 @@
 /** The frame of a figure in the prose, shared by diagrams and animations: title, card, and caption. */
 import * as stylex from "@stylexjs/stylex";
-import type { ReactNode } from "react";
+import { type ReactNode, useContext } from "react";
 import type { ArtifactDiagnostic, PromptReference } from "../../../protocol/ws-ui.ts";
 import { figureTitle } from "../../../shared/figure-title.ts";
 import { AppIcon } from "../../base/controls/app-icon.tsx";
+import { StaticPageContext } from "../../base/static-page.ts";
 import { focus } from "../../base/style/focus.ts";
 import { styled } from "../../base/style/styled.ts";
 import {
@@ -82,8 +83,10 @@ export function FigureFrame({
 }) {
   const promptRefs = usePromptReferences();
   const reference = useFigureReference({ id, caption, sourceLines });
+  const isStatic = useContext(StaticPageContext);
   return (
     <figure
+      {...(isStatic && { id: id?.toLowerCase() })}
       data-anchor={id?.toLowerCase()}
       data-figure-id={id}
       data-lines={sourceLines}

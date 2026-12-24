@@ -16,7 +16,12 @@ const cachedScheme = createStoredValue<ColorScheme>(
   (raw) => (raw === "light" || raw === "dark" ? raw : "system"),
   (scheme) => scheme === "system",
 );
-const systemLight = window.matchMedia("(prefers-color-scheme: light)");
+let systemLightQuery: MediaQueryList | undefined;
+/** Asked for on first use, since exported documents load this module without a browser. */
+function systemLight(): MediaQueryList {
+  systemLightQuery ??= window.matchMedia("(prefers-color-scheme: light)");
+  return systemLightQuery;
+}
 const lightClasses = (stylex.props(lightTheme).className ?? "").split(" ").filter(Boolean);
 
 let current: ColorScheme = "system";
@@ -24,7 +29,7 @@ const listeners = new Set<() => void>();
 
 /** Apply the resolved theme classes, Shiki appearance attribute, and browser theme-color. */
 function apply() {
-  const appearance = current === "system" ? (systemLight.matches ? "light" : "dark") : current;
+  const appearance = current === "system" ? (systemLight().matches ? "light" : "dark") : current;
   const root = document.documentElement;
   for (const name of lightClasses) root.classList.toggle(name, appearance === "light");
   root.dataset.appearance = appearance;
@@ -41,14 +46,18 @@ function subscribe(listener: () => void) {
 
 /** The appearance shown, `light` or `dark`, for what cannot follow the theme's variables. */
 export function useAppearance(): string {
-  return useSyncExternalStore(subscribe, () => document.documentElement.dataset.appearance ?? "");
+  return useSyncExternalStore(
+    subscribe,
+    () => document.documentElement.dataset.appearance ?? "",
+    () => "",
+  );
 }
 
 /** Install the cached color scheme before React mounts, and follow the OS while it is "system". */
 export function installColorScheme() {
   current = cachedScheme.get();
   apply();
-  systemLight.addEventListener("change", () => {
+  systemLight().addEventListener("change", () => {
     if (current === "system") apply();
   });
 }

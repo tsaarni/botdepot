@@ -44,12 +44,13 @@ Each directory targets one runtime. Keep imports, type-only ones included, withi
   7. `base/`: the configuration, stored files, and files on a session's host.
 - `src/server/http/animation-frame/` holds the page that runs animations in a sandboxed frame: plain browser files that import nothing, sent as they are by `animation-frame.ts`.
 - One concept per file, named after it, lowercase with dashes. Small related functions share one module (`format.ts`, `keys.ts`) instead of a file each. No `utils`, catch-all files, or barrels.
-- `src/web/` has five layers. A layer uses only the layers below it:
+- `src/web/` has five layers, and `document-page/` beside them. A layer uses only the layers below it:
   1. `app/`: the shell and entry point. Only `app/` imports features.
   2. `features/<name>/`: one big part of the UI each: `composer/`, `timeline/`, `dock/`, `sessions/`, `start/`, `settings/`, `viewer/` (the file drawer). A feature folder holds code that only it and `app/` use; features never import each other.
   3. `ui/`: views that several features show: `completion/`, `prose/` (Markdown rendering), `components/`, `diagram/`. `prose/` uses `components/` and `diagram/`, never the reverse.
   4. `data/`: what the views show, without drawing it: `state/` (stores and saved preferences), `files/` (file links, fetching, and history), and modules for attachments, prompt references, agents, and shell commands.
   5. `base/`: building blocks that know nothing about sessions: `controls/` (UI kit and its hooks), `editing/` (text field editing), `style/` (theme), and modules for keys, formatting, and scrolling.
+- `src/web/document-page/` renders a document as static HTML in Node, from `ui/`, `data/`, and `base/`. It builds to `dist/document-page/`, which `src/server/documents/document-export.ts` loads by path. What it renders must load without a browser: no browser globals at import, and a server snapshot in each `useSyncExternalStore`. `StaticPageContext` tells a component that no script will run.
 - `.vibekill.yaml` lists which folders may import which, for `vibekill`. When you add a folder or allow a new import, update it and this section.
 
 ## Web UI

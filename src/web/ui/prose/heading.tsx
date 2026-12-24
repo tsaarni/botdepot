@@ -1,8 +1,9 @@
 /** Headings of Markdown text, each an anchor; in a document, a button quotes the section. */
 import * as stylex from "@stylexjs/stylex";
-import type { ComponentProps, ReactNode } from "react";
+import { type ComponentProps, type ReactNode, useContext } from "react";
 import { headingSlug } from "../../../document/anchors.ts";
 import { IconAction } from "../../base/controls/icon-action.tsx";
+import { StaticPageContext } from "../../base/static-page.ts";
 import {
   fontSize,
   fontWeight,
@@ -73,10 +74,14 @@ const styles = stylex.create({
 function proseHeading(Tag: HeadingTag, style: stylex.StyleXStyles) {
   return function ProseHeading({ children, ...props }: ComponentProps<HeadingTag>) {
     const quoteSection = useDocument()?.quoteSection;
+    const anchor = headingSlug(nodeText(children)) || undefined;
+    // The app scrolls to anchors itself, since a chat can hold the same heading many times.
+    const isStatic = useContext(StaticPageContext);
     return (
       <Tag
         {...props}
-        data-anchor={headingSlug(nodeText(children)) || undefined}
+        {...(isStatic && { id: anchor })}
+        data-anchor={anchor}
         {...stylex.props(style, quoteSection && headingHost)}
       >
         {children}

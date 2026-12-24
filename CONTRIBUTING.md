@@ -17,7 +17,7 @@ With npm, run the commands below as `npm run <script>`.
 
 ```bash
 pnpm dev           # Start local Vite dev server
-pnpm build         # Build web SPA, dist/cli.js, and dist/server.js
+pnpm build         # Build web SPA, dist/cli.js, dist/server.js, and dist/document-page/
 pnpm format        # Format with Biome
 pnpm verify        # Biome check + tsc --noEmit
 pnpm test          # Run all tests (unit + browser)

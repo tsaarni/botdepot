@@ -7,6 +7,7 @@ import type { ArtifactEntry, DrawnFigure, MarkdownNode } from "../../../protocol
 import { AppIcon } from "../../base/controls/app-icon.tsx";
 import { looks } from "../../base/controls/looks.ts";
 import { formatBytes } from "../../base/format.ts";
+import { StaticPageContext } from "../../base/static-page.ts";
 import { fontSize, radius, space, theme } from "../../base/style/theme.stylex.ts";
 import { targetInDocument, useDocument } from "../../data/files/document-context.ts";
 import {
@@ -76,10 +77,13 @@ function Figure({
 }) {
   const drawing = isSvgDiagram(figure.compiled) ? figure.compiled : undefined;
   const steps = useSteps(drawing);
+  const isStatic = useContext(StaticPageContext);
   const shared = { ...source, id, caption, drawing };
+  // Nothing runs a script on a static page: it shows the diagram the animation starts from.
+  if (isStatic && figure.animation && !drawing) return null;
   return (
     <WideBlock>
-      {figure.animation ? (
+      {figure.animation && !isStatic ? (
         <AnimationFigure {...shared} animation={figure.animation} height={height} />
       ) : (
         <DiagramFigure

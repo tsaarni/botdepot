@@ -1,14 +1,15 @@
 /** The frame code excerpts, diffs, and fenced code blocks share: a bordered card under a header row. */
 import * as stylex from "@stylexjs/stylex";
-import type { ReactNode } from "react";
+import { type ReactNode, useContext } from "react";
 import { AppIcon } from "../../base/controls/app-icon.tsx";
 import { IconAction } from "../../base/controls/icon-action.tsx";
 import { looks } from "../../base/controls/looks.ts";
 import { canCopy, copyLabel, useCopy } from "../../base/controls/use-copy.ts";
+import { StaticPageContext } from "../../base/static-page.ts";
 import { focus } from "../../base/style/focus.ts";
 import { fontSize, radius, space, theme } from "../../base/style/theme.stylex.ts";
 
-/** The file path in a card's header, followed by `children` such as a line range; opens it with `onOpen`. */
+/** The file path in a card's header, followed by `children` such as a line range; opens it with `onOpen`, except on a static page. */
 export function CodeCardPath({
   path,
   title,
@@ -20,6 +21,15 @@ export function CodeCardPath({
   onOpen?: () => void;
   children?: ReactNode;
 }) {
+  const content = (
+    <>
+      <AppIcon name="file" size={13} />
+      <span {...stylex.props(looks.truncate)}>{path}</span>
+      {children}
+    </>
+  );
+  if (useContext(StaticPageContext))
+    return <span {...stylex.props(codeCard.path, codeCard.pathStatic)}>{content}</span>;
   return (
     <button
       type="button"
@@ -28,15 +38,14 @@ export function CodeCardPath({
       title={title}
       {...stylex.props(codeCard.path, focus.ring)}
     >
-      <AppIcon name="file" size={13} />
-      <span {...stylex.props(looks.truncate)}>{path}</span>
-      {children}
+      {content}
     </button>
   );
 }
 
-/** Turns wrapping of long lines on and off; `wrap` and `onToggle` come from `useWrap`. */
+/** Turns wrapping of long lines on and off; `wrap` and `onToggle` come from `useWrap`. A static page has none. */
 export function WrapAction({ wrap, onToggle }: { wrap: boolean; onToggle: () => void }) {
+  if (useContext(StaticPageContext)) return null;
   return (
     <IconAction
       icon="wrap"
@@ -47,9 +56,10 @@ export function WrapAction({ wrap, onToggle }: { wrap: boolean; onToggle: () => 
   );
 }
 
-/** Copies `text`; `label` says what it is, such as "Copy code". */
+/** Copies `text`; `label` says what it is, such as "Copy code". A static page has none. */
 export function CopyAction({ text, label }: { text: string; label: string }) {
   const [copied, copy] = useCopy();
+  if (useContext(StaticPageContext)) return null;
   return (
     <IconAction
       icon={copied ? "check" : "copy"}
@@ -95,6 +105,7 @@ export const codeCard = stylex.create({
     cursor: "pointer",
     textAlign: "left",
   },
+  pathStatic: { color: theme.text, cursor: "auto" },
   actions: {
     display: "inline-flex",
     alignItems: "center",

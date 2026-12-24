@@ -3,9 +3,10 @@
  * apart from the page. Each element's step state is a `data-state` attribute on its `data-id` group.
  */
 import * as stylex from "@stylexjs/stylex";
-import { type KeyboardEvent, type MouseEvent, useLayoutEffect, useRef } from "react";
+import { type KeyboardEvent, type MouseEvent, useContext, useLayoutEffect, useRef } from "react";
 import type { ElementState } from "../../../diagram-next/step-view.ts";
 import type { SvgDiagram } from "../../../diagram-next/svg-diagram.ts";
+import { StaticPageContext } from "../../base/static-page.ts";
 import { focus } from "../../base/style/focus.ts";
 import { theme } from "../../base/style/theme.stylex.ts";
 import { attachChartHover, chartHoverCss } from "./chart-hover.ts";
@@ -57,6 +58,25 @@ export function diagramElements(scope: ParentNode, figures: string, id: string):
   });
 }
 
+/** What the shadow root of a diagram holds. */
+const shadowHtml = (svg: string) => `<style>${stateCss}</style>${svg}`;
+
+/** An attribute's value as the diagram's renderer escaped it, plain again. */
+const unescapeAttribute = (value: string) =>
+  value
+    .replaceAll("&quot;", '"')
+    .replaceAll("&gt;", ">")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&amp;", "&");
+
+/** `svg` with each element's state written in, for a page without the script that sets it. */
+function svgWithStates(svg: string, stateOf: (element: string) => ElementState): string {
+  return svg.replace(/ data-id="([^"]*)"/g, (attribute, id: string) => {
+    const state = stateOf(unescapeAttribute(id));
+    return state ? `${attribute} data-state="${state}"` : attribute;
+  });
+}
+
 export function SvgDiagramView({
   diagram,
   title,
@@ -82,12 +102,14 @@ export function SvgDiagramView({
   onKeyDown?: (event: KeyboardEvent) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  const isStatic = useContext(StaticPageContext);
+  const focusable = onKeyDown !== undefined && !isStatic;
 
   useLayoutEffect(() => {
     const el = host.current;
     if (!el) return;
     const root = el.shadowRoot ?? el.attachShadow({ mode: "open" });
-    root.innerHTML = `<style>${stateCss}</style>${diagram.svg}`;
+    root.innerHTML = shadowHtml(diagram.svg);
     const detachChart = attachChartHover(root, diagram.charts);
     const detachLegend = attachLegendHover(root, onLegend);
     return () => {
@@ -115,16 +137,24 @@ export function SvgDiagramView({
       data-figure={marker}
       role="group"
       aria-label={title}
-      tabIndex={onKeyDown ? 0 : undefined}
+      tabIndex={focusable ? 0 : undefined}
       onClick={onClick}
       onKeyDown={onKeyDown}
       {...stylex.props(
         styles.host,
         styles.minWidth(Math.round(diagram.width * minScale)),
         stale && styles.stale,
-        onKeyDown && focus.ring,
+        focusable && focus.ring,
       )}
-    />
+    >
+      {isStatic && (
+        <template
+          shadowrootmode="open"
+          // biome-ignore lint/security/noDangerouslySetInnerHtml: The SVG our compiler drew.
+          dangerouslySetInnerHTML={{ __html: shadowHtml(svgWithStates(diagram.svg, stateOf)) }}
+        />
+      )}
+    </div>
   );
 }
 

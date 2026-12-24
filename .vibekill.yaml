@@ -25,6 +25,7 @@ settings:
 
       src/web:
         app: [..., features, ui, data, base]
+        document-page: [..., ui, data, base]
         # Each feature is on its own, so features never import each other.
         features/*: [..., ui, data, base]
         ui: [..., data, base]

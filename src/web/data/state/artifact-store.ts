@@ -87,5 +87,6 @@ export function useArtifact(id: string): ArtifactEntry | undefined {
   return useSyncExternalStore(
     (onStoreChange) => artifactStore.subscribe(sessionId, id, onStoreChange),
     () => artifactStore.get(sessionId, id),
+    () => artifactStore.get(sessionId, id),
   );
 }

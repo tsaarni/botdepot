@@ -80,7 +80,7 @@ export function createStoredValue<T>(
 
 /** Subscribe a component to a stored value. */
 export function useStoredValue<T>(stored: StoredValue<T>): T {
-  return useSyncExternalStore(stored.subscribe, stored.get);
+  return useSyncExternalStore(stored.subscribe, stored.get, stored.get);
 }
 
 function browserStorage(name: "localStorage" | "sessionStorage"): KeyValueStorage | undefined {
