@@ -10,10 +10,10 @@ import {
   type SubmitArtifactResult,
 } from "../documents/artifacts.ts";
 import { dataReader } from "../documents/chart-data.ts";
+import { diagramPictureFile } from "../documents/diagram-picture.ts";
 import { parseFigureContent } from "../documents/figure-source.ts";
 import { detectFile } from "../documents/file-kind.ts";
 import { stepTextTree } from "../documents/markdown.ts";
-import { diagramPictureFile } from "../documents/picture.ts";
 import { type PictureFile, pictureFormatOf } from "../documents/picture-file.ts";
 import type { PictureTheme } from "../documents/theme-values.ts";
 

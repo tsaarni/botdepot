@@ -2,7 +2,7 @@
 import { timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { BrowserLogin } from "./browser-login.ts";
-import { isLoopbackHost, stripHostBrackets } from "./listen.ts";
+import { isLoopbackHost, stripHostBrackets } from "./listen-address.ts";
 
 /**
  * Who may call an API route. The bearer token opens every route; without it, `agent` routes are

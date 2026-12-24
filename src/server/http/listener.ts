@@ -18,7 +18,7 @@ import {
   isLoopbackHost,
   type ListenAddress,
   parseListenAddress,
-} from "./listen.ts";
+} from "./listen-address.ts";
 import { detectConnectHosts, type GeneratedCertificate, loadOrCreateCertificate } from "./tls.ts";
 
 const DEFAULT_HOST = "127.0.0.1";

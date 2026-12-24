@@ -1,4 +1,4 @@
-/** React contexts shared by the Markdown components. */
+/** Whether a Markdown component is inside a figure. */
 import { createContext } from "react";
 
 /** Inside a figure, which already draws the frame, so content inside draws none of its own. */

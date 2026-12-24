@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { lightPaint } from "../../../src/diagram-next/style.ts";
-import { picturePaintsOnce } from "../../../src/server/documents/picture.ts";
+import { picturePaintsOnce } from "../../../src/server/documents/diagram-picture.ts";
 
 test("lightPaint matches the app's light theme", async () => {
   const { light } = await picturePaintsOnce();

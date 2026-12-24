@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { defineConfig, type Plugin } from "vite";
-import { PICTURE_PAINTS_FILE } from "./src/server/documents/picture.ts";
+import { PICTURE_PAINTS_FILE } from "./src/server/documents/diagram-picture.ts";
 import { loadThemes, picturePaints } from "./src/server/documents/theme-values.ts";
 
 const nodeBuiltins = new Set([...builtinModules, ...builtinModules.map((m) => `node:${m}`)]);

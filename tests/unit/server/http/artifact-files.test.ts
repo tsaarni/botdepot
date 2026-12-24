@@ -11,7 +11,7 @@ import {
   readArtifactData,
 } from "../../../../src/server/base/session-files.ts";
 import { artifactReference } from "../../../../src/server/documents/artifacts.ts";
-import { picturePaintsOnce } from "../../../../src/server/documents/picture.ts";
+import { picturePaintsOnce } from "../../../../src/server/documents/diagram-picture.ts";
 import { artifactDataHeaders, rawFileHeaders } from "../../../../src/server/http/responses.ts";
 import { Session } from "../../../../src/server/sessions/session.ts";
 

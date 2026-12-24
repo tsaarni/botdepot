@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { configDir } from "../../shared/paths.ts";
-import { isWildcardHost, stripHostBrackets } from "./listen.ts";
+import { isWildcardHost, stripHostBrackets } from "./listen-address.ts";
 
 export interface GeneratedCertificate {
   certPem: string;

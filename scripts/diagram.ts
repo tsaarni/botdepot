@@ -7,7 +7,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { compileNextPicture } from "../src/server/documents/picture.ts";
+import { compileNextPicture } from "../src/server/documents/diagram-picture.ts";
 import { pictureFormatOf } from "../src/server/documents/picture-file.ts";
 
 const { values, positionals } = parseArgs({

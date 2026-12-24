@@ -44,7 +44,7 @@ function quotedRev(view: FileViewResponse, target: FileTarget): string | undefin
  * pill never shows. A new `place` clears the selection. `layoutKey` changes whenever the lines
  * move, as with wrapping or the drawer's width, so the pill is placed again.
  */
-export function useQuoteSelection({
+export function useLineQuote({
   onQuote,
   view,
   sourceLines,

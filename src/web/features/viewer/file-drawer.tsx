@@ -60,7 +60,7 @@ import { revealAnchor, revealText } from "../../ui/prose/timeline-jump.ts";
 import { FileView } from "./file-view.tsx";
 import { useDocumentQuote } from "./use-document-quote.ts";
 import { useFileViewLoad } from "./use-file-view-load.ts";
-import { useQuoteSelection } from "./use-quote-selection.ts";
+import { useLineQuote } from "./use-line-quote.ts";
 
 const VIEW_MODES = [
   { value: "preview", name: "Preview" },
@@ -131,7 +131,7 @@ export const FileDrawer = memo(function FileDrawer({
       ? view.lines
       : undefined;
   const [wrap, toggleWrap] = useWrap(view ? sourceLanguage(view) : undefined);
-  const quote = useQuoteSelection({
+  const quote = useLineQuote({
     onQuote,
     view,
     sourceLines,

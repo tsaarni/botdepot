@@ -14,7 +14,7 @@ import {
   space,
   theme,
 } from "../../base/style/theme.stylex.ts";
-import { InFigureContext } from "./contexts.ts";
+import { InFigureContext } from "./figure-context.ts";
 
 /**
  * A folder layout, written as a Markdown list inside `<FileTree>`. The compiler reads the list

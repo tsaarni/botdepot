@@ -4,7 +4,7 @@
  */
 import type { Plugin } from "vite";
 import type { AppConfig } from "../base/config.ts";
-import { isLoopbackHost } from "./listen.ts";
+import { isLoopbackHost } from "./listen-address.ts";
 import { type ListenerSetup, resolveListener } from "./listener.ts";
 import { loadServerSettings, MountedBackend } from "./mounted-backend.ts";
 

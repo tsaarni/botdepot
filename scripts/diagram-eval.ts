@@ -22,7 +22,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { compileNextPicture } from "../src/server/documents/picture.ts";
+import { compileNextPicture } from "../src/server/documents/diagram-picture.ts";
 
 interface Brief {
   id: string;

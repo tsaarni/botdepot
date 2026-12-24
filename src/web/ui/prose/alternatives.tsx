@@ -26,7 +26,7 @@ import {
   theme,
   when,
 } from "../../base/style/theme.stylex.ts";
-import { InFigureContext } from "./contexts.ts";
+import { InFigureContext } from "./figure-context.ts";
 import { Flow } from "./flow.tsx";
 
 interface PanelProps {

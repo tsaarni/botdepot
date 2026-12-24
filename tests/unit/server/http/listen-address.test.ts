@@ -11,7 +11,7 @@ import {
   isLoopbackHost,
   isWildcardHost,
   parseListenAddress,
-} from "../../../../src/server/http/listen.ts";
+} from "../../../../src/server/http/listen-address.ts";
 import { listenerConnectInfo, resolveListener } from "../../../../src/server/http/listener.ts";
 import { appContentSecurityPolicy, parseServeArgs } from "../../../../src/server/http/serve.ts";
 import { ensureAuthToken } from "../../../../src/server/http/settings-file.ts";
