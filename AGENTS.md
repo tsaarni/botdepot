@@ -35,7 +35,7 @@ Each directory targets one runtime. Keep imports, type-only ones included, withi
 | `web/` | browser | `protocol`, the pure `shared/` files, `document`, `figure`, `diagram-next` |
 
 - `src/server/` has these folders, the highest first. A folder uses only folders below it, and `.vibekill.yaml` says which:
-  1. `http/`: the listener, login, request checks, API routes, sockets, and settings. It changes sessions only through `SessionHub` and `Session`.
+  1. `http/`: the listener, login, request checks, API routes, sockets, settings, and the entry of the server bundle (`commands.ts`). It changes sessions only through `SessionHub` and `Session`.
   2. `sessions/`: `SessionHub`, `Session`, team chat, the tools agents call, and the session export. Nothing here sees an HTTP request.
   3. `conversation/`: the current conversation (`Conversation`, which live sessions and replay both change), the session log and its replay, earlier conversations, and prompt history.
   4. `documents/`: Markdown, highlighting, diagrams, pictures, file views, and the document check.

@@ -38,7 +38,7 @@ function printHelp(): void {
 /** The commands that need the server bundle, which only they load. */
 async function serverCommands() {
   const built = new URL("./server.js", import.meta.url);
-  const source = new URL("../server/commands.ts", import.meta.url);
+  const source = new URL("../server/http/commands.ts", import.meta.url);
   return (await import(existsSync(built) ? built.href : source.href)) as Record<
     "runServe" | "runExport",
     (args: string[]) => Promise<void>

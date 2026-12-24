@@ -52,7 +52,7 @@ export default defineConfig({
     target: "node22",
     lib: {
       entry: {
-        server: "src/server/commands.ts",
+        server: "src/server/http/commands.ts",
         // `animation-runner.ts` starts it as a thread.
         "animation-worker": "src/server/documents/animation-worker.ts",
       },
