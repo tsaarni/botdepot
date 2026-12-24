@@ -51,10 +51,10 @@ An animation, with its drawings, texts, and recording shortened:
   "source": "{\"nodes\": {\"api\": \"API\", \"cache\": \"Cache: 5\"}, \"edges\": [\"api -> cache\"]}",
   "compiled": { "format": "svg", "svg": "<svg…>", "width": 420, "height": 64 },
   "animation": {
-    "script": "step(\"Locked.\", () => icon(\"lock\", { at: \"cache\", dy: 50 }));",
+    "script": "step(\"Locked.\", () => icon(\"lock\", { below: \"cache\" }));",
     "playable": {
       "recording": {
-        "width": 640, "height": 126, "top": 20, "offset": [110, 36], "drawn": {}, "options": [],
+        "left": 0, "top": 36, "width": 640, "height": 120, "offset": [110, 36], "drawn": {}, "edges": {}, "options": [],
         "runs": [{ "choices": [], "start": "1f0c…", "steps": ["9b3e…"] }],
         "steps": { "9b3e…": { "text": "Locked.", "duration": 0.3, "items": [{ "kind": "icon", "id": "icon-1", "icon": "lock", "…": "…" }], "changes": [{ "ids": ["icon-1"], "at": 0, "for": 0.3, "opacity": 1 }] }, "1f0c…": {} }
       },

@@ -77,7 +77,9 @@ function heard(thread: Thread, limit: number): Promise<Message | undefined> {
 const lateAnswer = (spentMs: number): RunAnswer => ({
   result: TOO_LONG,
   spentMs,
-  recorded: { start: "", steps: [], content: {}, drawn: {}, extent: { top: 0, bottom: 0 } },
+  recorded: { start: "", steps: [], content: {}, drawn: {}, edges: {} },
+  findings: [],
+  content: { x1: 0, y1: 0, x2: 0, y2: 0 },
   options: [],
   warnings: [],
 });

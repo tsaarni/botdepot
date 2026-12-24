@@ -6,7 +6,7 @@
 
 import type { TextGlyphs } from "../figure/picture.ts";
 import { checkScene } from "./checks.ts";
-import { Context, type Json, type Kind } from "./context.ts";
+import { Context, type EdgeSpec, type Json, type Kind } from "./context.ts";
 import { gridBox, groupKind } from "./grid.ts";
 import { chartKind } from "./kinds/chart.ts";
 import { markedTextKind } from "./kinds/marked-text.ts";
@@ -58,6 +58,8 @@ export interface CompileResult {
   groups: Record<string, string[]>;
   /** Edge id to the two elements it joins, for edges that follow their ends. */
   ends: Record<string, [string, string]>;
+  /** The edges between nodes with their options, for `routeAgain`. */
+  edges: EdgeSpec[];
   /** The categories in the legend, in color order. */
   categories: string[];
   /** The steps and whether the figure grows with them; no steps when the source did not parse. */
@@ -84,6 +86,7 @@ export function compileNext(
       ids: [],
       groups: {},
       ends: {},
+      edges: [],
       categories: [],
       walkthrough: { steps: [], build: false },
     };
@@ -119,6 +122,7 @@ export function compileNext(
     ids,
     groups: scene.groups,
     ends,
+    edges: ctx.edges,
     categories: ctx.categories.slice(0, 4),
     walkthrough,
     scene,

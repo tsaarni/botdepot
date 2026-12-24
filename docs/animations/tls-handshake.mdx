@@ -27,22 +27,18 @@ HTTPS hides what you read, but not everything about the connection. The start of
 
 ```js
 const modern = option("Version", ["TLS 1.3", "TLS 1.2"]) === "TLS 1.3";
-for (const name of ["sni", "shares", "cert", "data"]) set(`seen.${name}`, "-");
-const observer = icon("eye", { at: along("client->server", 0.5), dy: 46, size: [26, 26], tone: "muted" });
-text("observer", { at: observer, dy: 24 });
-text("Round trips: 0", { at: along("client->server", 0.5), dy: -44, id: "trips" });
+set("seen.sni seen.shares seen.cert seen.data", "-");
+const observer = icon("eye", { below: "client->server", gap: 33, size: [26, 26], tone: "muted" });
+text("observer", { below: observer, gap: 2 });
+text("Round trips: 0", { above: "client->server", gap: 34, id: "trips" });
 
 const reads = (name, value) => {
   pulse(observer);
-  set(`seen.${name}`, value, { start: "<" });
-  tone(`seen.${name}`, "warning", { start: "<" });
+  set(`seen.${name}`, value, { tone: "warning", start: "<" });
 };
-const hidden = (name, value) => {
-  set(`seen.${name}`, value);
-  tone(`seen.${name}`, "success", { start: "<" });
-};
+const hidden = (name, value) => set(`seen.${name}`, value, { tone: "success" });
 const trips = (n) => set("trips", `Round trips: ${n}`);
-const getKey = (side, start) => token("session key", { at: side, dy: 46, id: `${side}-key`, tone: "success", start });
+const getKey = (side, start) => token("session key", { below: side, id: `${side}-key`, tone: "success", start });
 
 step(modern
   ? "The browser names the site it wants and guesses which key exchange the server supports, so it sends its public key share right away."

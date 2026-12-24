@@ -27,6 +27,10 @@ export function recordingProblem(
   const recording = value as Recording;
   const unknownPlace = Object.keys(recording.drawn).find((id) => !drawn.has(id));
   if (unknownPlace !== undefined) return `The diagram has no "${unknownPlace}".`;
+  for (const [id, { ends = [] }] of Object.entries(recording.edges)) {
+    const unknown = [id, ...ends].find((one) => !drawn.has(one));
+    if (unknown !== undefined) return `The diagram has no "${unknown}".`;
+  }
   for (const { start, steps } of recording.runs) {
     const known = new Set(drawn);
     for (const key of [start, ...steps]) {
@@ -37,6 +41,10 @@ export function recordingProblem(
         known.add(item.id);
       }
       const named = [...step.items.flatMap(endsOf), ...step.changes.flatMap(idsOf)];
+      const still = step.changes.find(
+        (change) => "route" in change && change.ids.some((id) => !recording.edges[id]?.ends),
+      );
+      if (still) return `Step ${key} gives "${still.ids}" a way, which is no edge that follows.`;
       const unknown = named.find((id) => !known.has(id));
       if (unknown !== undefined) return `Step ${key} names "${unknown}", which is not there.`;
     }
@@ -128,16 +136,17 @@ const itemFields: Record<string, [Record<string, Check>, Record<string, Check>?]
   box: [{ label: text, ...place }],
   token: [{ label: text, ...place }],
   text: [{ label: text, ...place }],
-  circle: [place],
+  dot: [place],
   icon: [{ icon: text, ...place }],
   line: [
     { from: end, to: end, head: oneOf(true, false), bend: number() },
     { label: text, dashed: yes, stop: share },
   ],
-  path: [
+  shape: [
     { d: pathData, ...place },
     { fill: yes, dashed: yes },
   ],
+  frame: [place, { label: text, outline: yes, slots: list(object(place), 1000) }],
   cross: [{ at: share, on: either(text, pair(end)) }],
 };
 const isItem: Check = (value, at) => {
@@ -157,6 +166,7 @@ const changeFields: Record<string, Check> = {
   label: text,
   draw: yes,
   effect: oneOf("pulse", "shake"),
+  route: list(point, 1000, 2),
   dim: list(text),
 };
 const isChange: Check = (value, at) => {
@@ -164,8 +174,18 @@ const isChange: Check = (value, at) => {
   const [kind] = kinds;
   if (!kind || kinds.length > 1) return `${at} is not one change.`;
   return object(
-    { ids: list(text), at: seconds, for: seconds, [kind]: changeFields[kind] as Check },
-    { ease: oneOf(...eases), ...(kind === "label" && { size: number(0) }) },
+    {
+      ids: list(text),
+      at: seconds,
+      for: seconds,
+      [kind]: changeFields[kind] as Check,
+      ...(kind === "route" && { out: seconds, in: seconds }),
+    },
+    {
+      ease: oneOf(...eases),
+      ...(kind === "label" && { size: number(0) }),
+      ...(kind === "route" && { labelAt: point }),
+    },
   )(value, at);
 };
 
@@ -176,11 +196,23 @@ const isStep = object({
   changes: list(isChange),
 });
 const isRecording = object({
+  left: number(),
+  top: number(),
   width: number(1),
   height: number(1),
-  top: number(),
   offset: point,
   drawn: byId(object(place)),
+  edges: byId(
+    object(
+      { route: list(point, 1000, 2) },
+      {
+        ends: pair(text),
+        labelAt: point,
+        head: oneOf("filled", "open"),
+        tail: oneOf("filled", "open"),
+      },
+    ),
+  ),
   options: list(
     object({ name: text, values: list(text, recordingLimits.values, 1) }),
     recordingLimits.options,

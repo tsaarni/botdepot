@@ -4,6 +4,7 @@
  */
 import { createHash } from "node:crypto";
 import type { Scene } from "../../diagram-next/types.ts";
+import type { Bounds } from "../../figure/curve.ts";
 import {
   type RecordedRun,
   type RecordedStep,
@@ -13,6 +14,7 @@ import {
 import { recordingProblem } from "../../figure/recording-check.ts";
 import { maxStageHeight, shownPart, stageSize } from "../../figure/stage.ts";
 import type { ArtifactDiagnostic } from "../../protocol/ws-ui.ts";
+import { type Finding, stillsText } from "./animation-checks.ts";
 import { coordinate } from "./animation-path.ts";
 import { runAnimation } from "./animation-runner.ts";
 import { scriptError } from "./animation-script.ts";
@@ -85,6 +87,7 @@ export async function recordAnimation(
     width,
     height,
     offset: { x: 0, y: 0 },
+    edges: diagram?.edges ?? [],
     ...(diagram && {
       scene: diagram.scene,
       offset: {
@@ -117,9 +120,12 @@ async function recordRuns(
   diagram: StartingDiagram | undefined,
   budget: ScriptBudget,
 ): Promise<RecordingResult | string> {
-  const { width, offset } = stage;
-  const extent = { top: Infinity, bottom: -Infinity };
+  const { offset } = stage;
+  const content: Bounds = { x1: Infinity, y1: Infinity, x2: -Infinity, y2: -Infinity };
   const drawn: Recording["drawn"] = {};
+  const edges: Recording["edges"] = {};
+  /** Each finding as the first run with it has it. */
+  const findings = new Map<string, Finding & { when: string }>();
   const options = new Map<string, string[]>();
   const runs: RecordedRun[] = [];
   const steps: Record<string, RecordedStep> = {};
@@ -141,14 +147,20 @@ async function recordRuns(
     for (const warning of run.warnings) warnings.add(warning);
     if (!result.ok) {
       if (result.late && limit < RUN_MS) return OUT_OF_TIME;
-      const chosen = choices.map(([name, value]) => `"${name}" set to "${value}"`).join(" and ");
+      const chosen = chosenText(choices);
       const when = chosen && ` This happens with ${chosen}.`;
       return failed(scriptError(result.message + when, result.line));
     }
     Object.assign(steps, recorded.content);
     Object.assign(drawn, recorded.drawn);
-    extent.top = Math.min(extent.top, recorded.extent.top);
-    extent.bottom = Math.max(extent.bottom, recorded.extent.bottom);
+    Object.assign(edges, recorded.edges);
+    content.x1 = Math.min(content.x1, run.content.x1);
+    content.y1 = Math.min(content.y1, run.content.y1);
+    content.x2 = Math.max(content.x2, run.content.x2);
+    content.y2 = Math.max(content.y2, run.content.y2);
+    for (const finding of run.findings)
+      if (!findings.has(finding.key))
+        findings.set(finding.key, { ...finding, when: chosenText(choices) });
     const answers = met.map(({ name, value }): [string, string] => [name, value]);
     runs.push({ choices: answers, start: recorded.start, steps: recorded.steps });
     for (const [i, { name, values }] of met.entries()) {
@@ -164,17 +176,19 @@ async function recordRuns(
         ),
       );
   }
-  const { top, height } = shownPart(diagram, extent);
+  const shown = shownPart(diagram, content);
+  const { height } = shown;
   if (height > maxStageHeight)
     return failed(
-      scriptError(`The animation is ${height} units high, and at most ${maxStageHeight} show.`),
+      scriptError(
+        `The animation is ${height} units high, and at most ${maxStageHeight} show. Place things \`rightOf\` others, or split it.`,
+      ),
     );
   const recording: Recording = {
-    width,
-    height,
-    top,
+    ...shown,
     offset: [coordinate(offset.x), coordinate(offset.y)],
     drawn,
+    edges,
     options: [...options].map(([name, values]) => ({ name, values: [...new Set(values)] })),
     runs,
     steps,
@@ -183,7 +197,23 @@ async function recordRuns(
     return failed(scriptError("The animation is too long to record. Split it."));
   const problem = recordingProblem(recording, drawnIds(stage.scene));
   if (problem) return `its recording is not valid. ${problem.replace(/\.$/, "")}`;
-  return { recording, diagnostics: [...warnings].map(optionWarning) };
+  const found = [...findings.values()].slice(0, MOST_FINDINGS).map(pictureWarning);
+  return { recording, diagnostics: [...[...warnings].map(optionWarning), ...found] };
+}
+
+/** An author fixes these first; the next check then shows what is left. */
+const MOST_FINDINGS = 10;
+
+const chosenText = (choices: readonly [option: string, value: string][]) =>
+  choices.map(([name, value]) => `"${name}" set to "${value}"`).join(" and ");
+
+function pictureWarning({ problem, advice, stills, when }: Finding & { when: string }) {
+  const where = [stillsText(stills), when && `with ${when}`].filter(Boolean).join(", ");
+  return {
+    severity: "warning",
+    code: "ANIMATION_PICTURE",
+    message: `${problem}${where && ` ${where}`}. ${advice}`,
+  } as const;
 }
 
 const optionWarning = (message: string): ArtifactDiagnostic => ({

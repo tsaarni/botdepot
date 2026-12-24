@@ -30,31 +30,21 @@ Every TCP segment carries the same header. Most connection problems can be read 
 const fields = { from: "source-port", to: "destination-port", seq: "sequence-number", ack: "acknowledgment-number", flags: "flags", window: "window" };
 const names = { from: "Source port", to: "Destination port", seq: "Sequence number", ack: "Acknowledgment number", flags: "", window: "Window" };
 const port = { client: 50312, server: 443 };
-const shown = {};
-let lit = [];
 const field = (key) => `tcp.${fields[key]}`;
 
 // Puts a segment's values into the header and sends it. `look` names the fields the step is about.
 const segment = (from, values, look, label, options = {}) => {
   const to = from === "client" ? "server" : "client";
   const all = { from: port[from], to: port[to], window: "64240", ...values };
-  if (lit.length) tone(lit, "plain");
-  for (const [key, value] of Object.entries(all)) {
-    if (shown[key] === value) continue;
-    shown[key] = value;
-    set(field(key), names[key] ? `${names[key]}: ${value}` : value, { start: "<" });
-  }
-  lit = look.map(field);
-  tone(lit, options.tone ?? "accent", { start: "<" });
+  spotlight(look.map(field), options.tone);
+  const written = Object.entries(all).map(([key, value]) => [field(key), names[key] ? `${names[key]}: ${value}` : value]);
+  set(Object.fromEntries(written), { start: "<" });
   return send(`${from}->${to}`, label, options);
 };
-const state = (side, name, color = "muted") => {
-  set(`${side}-state`, name);
-  tone(`${side}-state`, color, { start: "<" });
-};
+const state = (side, name, color = "muted") => set(`${side}-state`, name, { tone: color });
 
-box("CLOSED", { at: "client", dy: 50, id: "client-state", size: [160, 26] });
-box("LISTEN", { at: "server", dy: 50, id: "server-state", size: [160, 26] });
+box("CLOSED", { below: "client", id: "client-state", size: [160, 26] });
+box("LISTEN", { below: "server", id: "server-state", size: [160, 26] });
 
 step("The client picks a random starting number, here `1000`, and asks to synchronize. There is nothing to acknowledge yet.", () => {
   segment("client", { seq: "1000", ack: "0", flags: "SYN" }, ["seq", "flags"], "SYN", { id: "syn" });

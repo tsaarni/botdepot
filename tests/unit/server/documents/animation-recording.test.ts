@@ -32,6 +32,32 @@ async function recorded(script: string): Promise<Recording> {
   return recording;
 }
 const PARTIES = 'box("A", { id: "a", at: [100, 100] }); box("B", { id: "b", at: [500, 100] });\n';
+const DIAGRAM = JSON.stringify({
+  nodes: { a: "Alpha", b: "Beta", c: "Gamma" },
+  grid: ["a b", ". c"],
+  gap: 160,
+  edges: ["a -> b: says", "b -> c", "a -> c"],
+});
+/** The recording and the messages of a script on `DIAGRAM`. */
+async function onDiagram(js: string) {
+  const { animation, diagnostics } = await compileFigure(
+    { source: { json: DIAGRAM, js }, diagnostics: [] },
+    stepTextTree,
+  );
+  const found = diagnostics.map(({ severity, message }) => `${severity}: ${message}`);
+  return { recording: (animation?.playable as Playable | undefined)?.recording, found };
+}
+/** Where things are after `count` steps, by id. */
+function centersAfter(recording: Recording, count: number) {
+  const [run] = recording.runs;
+  assert.ok(run);
+  const state = stateAfter(recording, run, count);
+  const picture = new StagePicture(recording, state);
+  return (id: string) => {
+    const { x, y } = picture.placed(id).center;
+    return [Math.round(x), Math.round(y)];
+  };
+}
 const messages = async (script: string) =>
   (await record(script)).diagnostics.map(({ severity, message }) => `${severity}: ${message}`);
 
@@ -73,8 +99,8 @@ describe("a hostile or broken script", () => {
     ],
     [
       "asks for a negative size",
-      "circle({ size: -10 });",
-      ["error: Line 1 of the script: circle() needs `size` to be a number from 0, not -10."],
+      "dot({ size: -10 });",
+      ["error: Line 1 of the script: dot() needs `size` to be a number from 0, not -10."],
     ],
     [
       "names a wrong option",
@@ -85,6 +111,23 @@ describe("a hostile or broken script", () => {
       "uses what only a browser has",
       "document.title = 'x';",
       /^error: Line 1 of the script: `?document`? is not defined/,
+    ],
+    [
+      "uses a name of before",
+      "circle();",
+      ["error: Line 1 of the script: `circle` is not defined. Write `dot()`."],
+    ],
+    [
+      "moves into a container",
+      'const r = row(); box("A", { id: "a", below: r }); move("a", { in: r });',
+      [
+        "error: Line 1 of the script: move() takes no `in`. To move a thing into a container, use put(thing, container).",
+      ],
+    ],
+    [
+      "gives two places",
+      'box("A", { at: [1, 2], above: "b" });',
+      ["error: Line 1 of the script: box() takes one place, not both `above` and `at`."],
     ],
     [
       "fails with another choice",
@@ -161,7 +204,7 @@ describe("a recording", () => {
   it("gives the state after each step", async () => {
     const recording = await recorded(
       `step("One.", () => { send("a->b", "5", { id: "m" }); });
-       step("Two.", () => { hide("m"); move("a", [200, 300]); set("b", "New"); tone("b", "error"); });`,
+       step("Two.", () => { hide("m"); move("a", { at: [200, 300] }); set("b", "New"); tone("b", "error"); });`,
     );
     const run = recording.runs[0];
     assert.ok(run);
@@ -184,11 +227,11 @@ describe("a recording", () => {
          set("b", "New");
          tone("b", "error");
          set("b", "Newer", { start: "<" });
-         move("a", [200, 300], { bend: 40 });
+         move("a", { at: [200, 300], bend: 40 });
          pulse("a", { start: "<" });
          focus("a");
        });
-       step("Two.", () => { hide("m"); shake("b"); draw("M10 10 L90 90", { id: "d" }); focus(); });`,
+       step("Two.", () => { hide("m"); shake("b"); shape("M10 10 L90 90", { id: "d" }); focus(); });`,
     );
     const run = recording.runs[0];
     assert.ok(run);
@@ -276,6 +319,159 @@ describe("a recording", () => {
     // The first picture, the step they share, and one each.
     assert.equal(Object.keys(steps).length, 4);
   });
+});
+
+describe("rows, columns, and grids", () => {
+  it("close up when what was taken leaves, and make room", async () => {
+    const recording = await recorded(
+      `const queue = row(["1", "2", "3"].map((n) => box(n, { id: n, size: [40, 40] })), { below: "a", gap: 40 });
+       const next = take(queue, 0);
+       step("Taken.", () => pulse(next));
+       step("Gone.", () => move(next, { at: [300, 300] }));
+       step("Back.", () => put(next, queue, 1));
+       step("Traded.", () => swap("2", "3"));
+       step("New.", () => replace("1", box("4", { id: "4", size: [40, 40] })));`,
+    );
+    const order = (count: number) => {
+      const center = centersAfter(recording, count);
+      // Three boxes of 40 with 8 between them, around the middle of `a`.
+      return ["1", "2", "3"].map((id) => ((center(id)[0] as number) - 52) / 48);
+    };
+    assert.deepEqual(order(1), [0, 1, 2]);
+    assert.deepEqual(order(2).slice(1), [0, 1]);
+    assert.deepEqual(order(3), [1, 0, 2]);
+    assert.deepEqual(order(4), [1, 2, 0]);
+    const center = centersAfter(recording, 5);
+    assert.deepEqual(center("4"), center("1"));
+    // One that is in the same container, before the old one, leaves its own place.
+    const same = await recorded(
+      `const r = row(["1", "2", "3"].map((n) => box(n, { id: n, size: [40, 40] })), { below: "a", gap: 40 });
+       step("One.", () => replace("2", "1"));`,
+    );
+    const [before, after] = [centersAfter(same, 0), centersAfter(same, 1)];
+    assert.deepEqual([after("1"), after("3")], [before("1"), before("2")]);
+    // The things that move do so together.
+    const step = recording.steps[recording.runs[0]?.steps[1] ?? ""];
+    assert.equal(new Set(step?.changes.map(({ at }) => at)).size, 1);
+  });
+
+  it("have their full size from the start, so that nothing beside them is covered", async () => {
+    const recording = await recorded(
+      `token("1", { id: "t", below: "a" });
+       token("beside", { rightOf: "t", id: "beside" });
+       const left = column([], { at: [200, 300] });
+       column([], { rightOf: left, id: "right", title: "Right" });
+       step("One.", () => { set("t", "a much longer text"); token("another long text", { in: left }); });`,
+    );
+    const [run] = recording.runs;
+    assert.ok(run);
+    const { items } = stateAfter(recording, run, 1);
+    const find = (id: string) => {
+      const item = items.find((one) => one.id === id);
+      assert.ok(item && "x" in item);
+      return item;
+    };
+    const right = (id: string) => find(id).x + find(id).w / 2;
+    assert.ok(right("t") < find("beside").x - find("beside").w / 2);
+    assert.ok(right("column-1") < find("right").x - find("right").w / 2);
+  });
+
+  it("take their things along, and cannot hold more than their slots", async () => {
+    const recording = await recorded(
+      `const pair = row([box("1", { id: "1" })], { slots: 2, at: [300, 200], id: "pair" });
+       step("Down.", () => move(pair, { at: [300, 260] }));`,
+    );
+    assert.equal(
+      (centersAfter(recording, 1)("1")[1] ?? 0) - (centersAfter(recording, 0)("1")[1] ?? 0),
+      60,
+    );
+    assert.match(
+      (await messages('const r = row([box("1", { id: "1" })]); swap("1", r);')).join(),
+      /"row-1" cannot go into another container/,
+    );
+    assert.match(
+      (await messages("const r = row([], { slots: 1 }); dot({ in: r }); dot({ in: r });")).join(),
+      /All 1 slots of "row-1" are taken/,
+    );
+  });
+});
+
+describe("the edges of a box that moves", () => {
+  it("go straight on the way and get a new route, which later messages take", async () => {
+    const { recording, found } = await onDiagram(
+      `step("One.", () => { swap("b", "c"); send("a->b", "x", { id: "m" }); });
+       step("Two.", () => hide("m"));`,
+    );
+    assert.deepEqual(found, []);
+    const run = recording?.runs[0];
+    assert.ok(recording && run);
+    const step = recording.steps[run.steps[0] ?? ""];
+    assert.ok(step);
+    const drawn = (moment: ConstructorParameters<typeof StagePicture>[1]) => {
+      const picture = new StagePicture(recording, moment);
+      return ["a->b", "b->c", "a->c"].map((id) => [picture.edge(id), picture.part(id)]);
+    };
+    const [start, end] = [stateAfter(recording, run, 0), stateAfter(recording, run, 1)];
+    assert.notDeepEqual(drawn(end), drawn(start));
+    assert.deepEqual(drawn(momentsAt(start, step, step.duration)), drawn(end));
+    // The message ends at the box, where that is now.
+    const center = centersAfter(recording, 1);
+    const [message = [], box = []] = [center("m"), center("b")];
+    const distance = Math.hypot(...message.map((value, i) => value - (box[i] ?? 0)));
+    assert.ok(distance < 90, `the message is ${distance} from the box`);
+  });
+});
+
+describe("the pictures", () => {
+  const cases: [what: string, script: string, expected: RegExp | undefined][] = [
+    [
+      "two things without a place",
+      'box("One"); box("Two");',
+      /"box-2" \("Two"\) overlaps "box-1" \("One"\) at the start\. Neither was given a place.*`below: "box-1"`/,
+    ],
+    ["a thing on another", 'token("x", { on: "a" });', undefined],
+    [
+      "two things on another",
+      'token("x", { on: "a" }); token("y", { on: "a" });',
+      /"token-2" \("y"\) overlaps "token-1"/,
+    ],
+    [
+      "a label of the diagram",
+      'token("x", { at: center("a") });',
+      /overlaps the label of "a" at the start\. Place "token-1" with `below: "a"`/,
+    ],
+    [
+      "an old message",
+      `step("1", () => send("a->b", "one")); step("2", () => send("a->b", "two"));
+       step("3", () => pulse("a")); step("4", () => hide("token-1"));`,
+      /"token-2" \("two"\) overlaps "token-1" \("one"\) after steps 2 and 3\. Call `hide\("token-1"\)`/,
+    ],
+    [
+      "a text that is too long",
+      'box("A long text that cannot fit", { below: "c", size: [60, 30] });',
+      /does not fit in its 60 by 30 units at the start\. Give it `size: \[\d+, 40\]`/,
+    ],
+    [
+      "a label that gets too small",
+      'step("1", () => set("a", "A very long text that will not fit in here"));',
+      /too small to read after step 1\. Give the node "a" `"width": \d+` in the JSON/,
+    ],
+    [
+      "a choice",
+      `const on = option("Mode", ["Off", "On"]) === "On";
+       step("1", () => { if (on) box("N", { at: center("a") }); });`,
+      /after step 1, with "Mode" set to "On"\./,
+    ],
+  ];
+  for (const [what, script, expected] of cases)
+    it(`are checked for ${what}`, async () => {
+      const { recording, found } = await onDiagram(script);
+      assert.ok(recording);
+      if (!expected) return assert.deepEqual(found, []);
+      assert.equal(found.length, 1, found.join("\n"));
+      assert.match(found[0] as string, /^warning: /);
+      assert.match(found[0] as string, expected);
+    });
 });
 
 it("the validator refuses what a player could not trust", async () => {

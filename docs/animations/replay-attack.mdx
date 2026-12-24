@@ -21,7 +21,6 @@ A signature proves who wrote a message, but not when. Switch the one-time challe
 ```js
 const nonce = option("One-time challenge", ["Off", "On"]) === "On";
 const message = nonce ? "unlock 71 + sig" : "unlock + sig";
-const [phone, lock, attacker] = ["phone", "lock", "attacker"].map((id) => center(id));
 
 if (nonce) {
   step("The phone asks to unlock. The lock answers with a random number, `71`, that it will accept only once.", () => {
@@ -35,20 +34,18 @@ step(nonce
   : "The phone sends a signed `unlock`. The attacker cannot forge the signature, but can record the message from the air.", () => {
   if (nonce) hide("hello challenge");
   send("phone->lock", message, { id: "sent" });
-  token(message, { at: [(phone.x + lock.x) / 2, phone.y], id: "copy", tone: "warning" });
-  move("copy", [attacker.x, attacker.y + 45]);
+  token(message, { on: "phone->lock", id: "copy", tone: "warning" });
+  move("copy", { below: "attacker" });
 });
 step(nonce
   ? "The signature and the number both match, so the door opens. The lock then forgets `71`."
   : "The signature is valid, so the door opens. The lock keeps no trace of having seen this message.", () => {
-  set("lock", "Door: open");
-  tone("lock", "success", { start: "<" });
+  set("lock", "Door: open", { tone: "success" });
   if (nonce) set("memo", "Needs: signature");
 });
 step("The owner goes in and the door locks again. The attacker still has the recording.", () => {
   hide("sent");
-  set("lock", "Door: locked");
-  tone("lock", "plain", { start: "<" });
+  set("lock", "Door: locked", { tone: "plain" });
   pulse("copy");
 });
 if (nonce) {
@@ -66,8 +63,7 @@ if (nonce) {
 } else {
   step("At night the attacker sends the recording. It is identical to the original, signature included, so the lock cannot tell them apart and opens.", () => {
     send("attacker->lock", message, { tone: "warning" });
-    set("lock", "Door: open");
-    tone("lock", "error", { start: "<" });
+    set("lock", "Door: open", { tone: "error" });
     shake("lock");
   });
 }

@@ -24,6 +24,9 @@ interface Group {
   line: Element | null;
   head: Element | null;
   stop: Element | null;
+  /** The heads of an edge of the diagram, and what its label is made of. */
+  marks: Element[];
+  words: Element[];
   /** A shape that can be drawn in part. */
   shape: Element | null;
   /** Of labels that a script gives or changes. */
@@ -54,6 +57,8 @@ export class StageView {
       const id = key?.slice(slash + 1) ?? element.getAttribute("data-id") ?? "";
       const step = key && recording.steps[key.slice(0, slash)];
       const child = (part: string) => element.querySelector(`:scope>${part}`);
+      const isEdge = !key && Object.hasOwn(recording.edges, id);
+      const parts = isEdge ? [...element.children] : [];
       return {
         element,
         id,
@@ -62,6 +67,8 @@ export class StageView {
         line: child(".line"),
         head: child(".head"),
         stop: child(".open"),
+        marks: parts.filter((part) => part.matches(".head,.open")),
+        words: parts.filter((part) => !part.matches(".line,.head,.open")),
         shape: child("[pathLength]"),
         texts: [...element.querySelectorAll(":scope>[data-line]")].map((text) => ({
           element: text,
@@ -92,6 +99,12 @@ export class StageView {
         if (group.shape) this.showShare(group.shape, picture.share(id));
         if (label) this.showLabel(group, label, 0);
       } else {
+        const edge = picture.edge(id);
+        if (edge) {
+          set(group.line, "d", edge.d);
+          for (const [i, mark] of group.marks.entries()) set(mark, "points", edge.marks[i] ?? "");
+          for (const word of group.words) set(word, "transform", edge.labelMove);
+        }
         // A part of the diagram has a new label only after a step gives it one.
         const lines = label ? [label.lines.join(" ")] : [];
         this.showLabel(group, { opacity: 1, ...label, lines });

@@ -1,28 +1,45 @@
 /**
- * Records one run of an animation's script: a model of the stage, and a table with what each call
- * does to it. The script runs elsewhere (`animation-sandbox.ts`) and can pass anything, so every
- * argument is checked here. Places are the centers of things.
+ * Records one run of an animation's script: a model of the stage, which the calls of
+ * `animation-verbs.ts` change, and the steps with their changes. Places are the centers of things.
  */
 import { createHash } from "node:crypto";
-import { linePoints } from "../../diagram-next/render.ts";
+import type { EdgeSpec } from "../../diagram-next/context.ts";
+import { routeAgain } from "../../diagram-next/route.ts";
 import { fonts } from "../../diagram-next/style.ts";
-import type { Scene, TextLine } from "../../diagram-next/types.ts";
-import { type Bounds, boundsOf, control, curve, sample, type Vec } from "../../figure/curve.ts";
+import type { Scene, TextLine, Wire } from "../../diagram-next/types.ts";
+import {
+  type Bounds,
+  boundsOf,
+  control,
+  curve,
+  distance,
+  sample,
+  type Vec,
+} from "../../figure/curve.ts";
 import type { FontSpec, Measure } from "../../figure/font.ts";
 import {
   type Change,
   type Ease,
+  type Edge,
   type End,
-  eases,
   type Item,
   type Place,
   type Point,
   type RecordedStep,
+  type Route,
   recordingLimits,
   type Tone,
-  tones,
 } from "../../figure/recording.ts";
 import { StageGeometry } from "../../figure/stage-geometry.ts";
+import { type Placement, ScriptError, type Start } from "./animation-arguments.ts";
+import {
+  ContainerLayout,
+  type ContainerSize,
+  type ContainerSpec,
+  emptySize,
+  grown,
+} from "./animation-container.ts";
+import { FRAME_PADDING, looks } from "./animation-looks.ts";
 import { coordinate, readPath, roundCorners, straighten } from "./animation-path.ts";
 
 /** What a script starts from. */
@@ -31,17 +48,16 @@ export interface AnimationStage {
   height: number;
   /** The diagram, `offset` from the stage's top left. */
   scene?: Scene;
+  /** The edges of the diagram that can be routed again. */
+  edges: readonly EdgeSpec[];
   offset: Vec;
   measure: Measure;
   /** The Lucide icons that a script may add. */
   icons: ReadonlySet<string>;
 }
 
-/** The script passed something that a call cannot use. The message is for its author. */
-export class ScriptError extends Error {}
-
 /** Anything on the stage with an id. */
-interface Thing {
+export interface Thing {
   id: string;
   item?: Item;
   /** Its center now. Lines find theirs from their ends. */
@@ -52,9 +68,29 @@ interface Thing {
   h: number;
   /** How many lines and marks it hangs on, one on the other. */
   depth: number;
-  /** An edge of the diagram, where it was drawn. */
-  points?: Vec[];
+  /** The way of an edge of the diagram now, from outline to outline. */
+  way?: Vec[];
+  /** The part of the diagram that it belongs to, such as the record of a field. */
+  parent?: string;
   label?: Label;
+  /** It was added without a place, in this step or before the first. */
+  unplaced?: { step: OpenStep | undefined };
+  /** When it starts to show in the step that adds it. */
+  shownAt?: number;
+  /** What a row, column, or grid holds. */
+  holds?: Holding;
+  /** The row, column, or grid that it is in. */
+  within?: Thing;
+  /** `take` picked it, so its place is free once it leaves. */
+  isTaken?: boolean;
+  /** How far `move` nudged it from its place in a container. */
+  nudge?: Vec;
+  /** The thing that it was put on, so that lying over it is meant. */
+  on?: string;
+  /** A message that `send` added. */
+  isMessage?: boolean;
+  /** The tone a script gave it, and whether `spotlight` lights it up over that. */
+  tone?: Tone | "plain";
   /** The line or edge that this cross lies on. */
   cuts?: string;
   /** Whether it has had a tone, and in which step it got the last. */
@@ -65,7 +101,22 @@ interface Thing {
   settled: { step?: OpenStep; at: Record<string, number> };
 }
 
+interface Holding {
+  spec: ContainerSpec;
+  things: Thing[];
+}
+
+/** How something moves. */
+export interface Motion {
+  at: number;
+  duration: number;
+  bend: number;
+  ease: Ease;
+}
+
 interface Label {
+  /** What it says now. */
+  text: string;
   font: FontSpec;
   /** The width it must fit, for shapes that keep their size. */
   room?: number;
@@ -82,15 +133,18 @@ interface OpenStep extends RecordedStep {
 
 /** The most calls that a run makes. */
 const CALLS = 10_000;
-/** Half the height of the label of a line. */
-const LABEL_ROOM = 10;
+/** Between a thing and what is placed beside it, and the same for a row, column, or grid. */
+const GAP = { thing: 12, container: 40 };
+/** How long an edge takes to fade between its way and the straight line of a move. */
+const EDGE_FADE = 0.3;
+/** A way this close to the straight line needs no fade. */
+const SAME_WAY = 2;
 
-/** The labels of things, and the size of the things around them. */
-export const looks = {
-  box: { size: 14, weight: 600, family: fonts.sans, padding: 31, height: 39.3 },
-  token: { size: 12, weight: 600, family: fonts.mono, padding: 23, height: 27 },
-  text: { size: 13, weight: 400, family: fonts.sans, padding: 0, height: 18.9 },
-};
+/** The sizes that things turned out to need, by id, for a second run. */
+export interface LearnedSizes {
+  widths: Map<string, number>;
+  containers: Map<string, ContainerSize>;
+}
 
 /** What a run recorded until it ended. */
 export interface RecordedStage {
@@ -99,9 +153,36 @@ export interface RecordedStage {
   steps: string[];
   content: Record<string, RecordedStep>;
   drawn: Record<string, Place>;
-  /** The highest and lowest place that anything was at; infinite for an empty stage. */
-  extent: { top: number; bottom: number };
+  edges: Record<string, Edge>;
 }
+
+/** What the picture alone does not tell about a still. */
+export interface Meant {
+  /** The pairs of things of which one was put on the other. */
+  pairs: ReadonlySet<string>;
+  /** The things that nobody gave a place. */
+  unplaced: ReadonlySet<string>;
+}
+
+/** What the checks in `animation-checks.ts` read, besides the steps. */
+export interface CheckedRun {
+  start: RecordedStep;
+  steps: readonly RecordedStep[];
+  edges: Record<string, Edge>;
+  /** Every part of the diagram but its edges, where it was drawn. */
+  parts: ReadonlyMap<string, Place>;
+  meant: readonly Meant[];
+  /** The tokens that `send` added. */
+  messages: ReadonlySet<string>;
+  /** The container of each thing that is in one after the last step. */
+  containers: ReadonlyMap<string, string>;
+  scene?: Scene;
+  offset: Vec;
+  measure: Measure;
+}
+
+/** The key in `Meant.pairs` of two things, either way round. */
+export const pairOf = (a: string, b: string) => [a, b].sort().join("\n");
 
 /** One run of a script. `choices` answers its options by name; others get their first value. */
 export class AnimationRecorder {
@@ -117,27 +198,46 @@ export class AnimationRecorder {
   /** By the id that a script uses, which several things can share. */
   private readonly named = new Map<string, Thing[]>();
   private readonly counts = new Map<string, number>();
-  private readonly geometry = new StageGeometry((id) => this.things.get(id) as Thing);
-  /** How far down and up the stage anything has been. */
-  private readonly extent = { top: Infinity, bottom: -Infinity };
+  private readonly geometry = new StageGeometry((id) => {
+    this.followEdges();
+    return this.things.get(id) as Thing;
+  });
+  /** What the next run can start with. */
+  readonly sizes: LearnedSizes;
+  /** Things whose size grew after others may have been placed beside them. */
+  readonly outgrown = new Set<string>();
+  private readonly meant: Meant[] = [];
+  private readonly edges: Record<string, Edge> = {};
+  /** How far each shape of the diagram is from where it was drawn. */
+  private readonly shifted = new Map<string, Vec>();
+  /** Whether a shape has moved since its edges were routed. */
+  private isEdgeLate = false;
+  /** The ways of edges now, and by the last step. */
+  private readonly routes = new Map<string, Route>();
+  private readonly recorded = new Map<string, Route>();
+  /** The moves of the shapes of the diagram in this step. */
+  private moves: { id: string; at: number; end: number; from: Vec }[] = [];
+  private lit: Thing[] = [];
   private open: OpenStep | undefined;
   private calls = 0;
   private characters = 0;
 
-  constructor(stage: AnimationStage, choices: ReadonlyMap<string, string>) {
+  constructor(
+    stage: AnimationStage,
+    choices: ReadonlyMap<string, string>,
+    sizes: LearnedSizes = { widths: new Map(), containers: new Map() },
+  ) {
+    this.sizes = sizes;
     this.stage = stage;
     this.choices = choices;
     if (stage.scene) this.addScene(stage.scene, stage.offset);
   }
 
-  /** Does the call `name` of the script, and returns what the script gets, as plain data. */
-  call(name: string, args: unknown): unknown {
+  /** Counts a call of the script, and fails when there are too many. */
+  countCall() {
     this.calls += 1;
     if (this.calls > CALLS)
       throw new ScriptError(`The script makes over ${CALLS} calls. Check its loops.`);
-    const verb = Object.hasOwn(verbs, name) ? verbs[name] : undefined;
-    if (!verb || !Array.isArray(args)) throw new ScriptError(`There is no call "${name}".`);
-    return verb(this, new Arguments(name, args, this.warnings));
   }
 
   // ---- The stage
@@ -167,34 +267,67 @@ export class AnimationRecorder {
       if (!line) return {};
       const { size, weight, mono } = line;
       const font = { family: mono ? fonts.mono : fonts.sans, size, weight };
-      return { label: { font, ...(room !== undefined && { room }) } };
+      const text = lines.flatMap((one) => (one.muted ? [] : [one.text])).join(" ");
+      return { label: { text, font, ...(room !== undefined && { room }) } };
     };
     // As the renderer stacks them, so an id that two share means the lower one.
     for (const { id, rect, title, tab } of scene.frames) {
-      const label = (title ?? tab) ? { font: { family: fonts.sans, ...fonts.tab } } : undefined;
+      const text = title ?? tab;
+      const label = text ? { text, font: { family: fonts.sans, ...fonts.tab } } : undefined;
       add(id, corners(rect), label && { label });
     }
     for (const { id, d, lines } of scene.decos)
       add(id, boundsOf(readPath(d)?.points ?? [{ x: 0, y: 0 }]), labelOf(lines ?? []));
     for (const wire of scene.wires) {
-      const { id, curve: isCurve, label } = wire;
-      const points = linePoints(wire);
-      const [a, k, b] = points;
-      const line = (isCurve && a && k && b ? curve(a, k, b) : roundCorners(points, 6)).map(
-        ({ x, y }) => ({ x: x + dx, y: y + dy }),
-      );
+      const { id, label } = wire;
+      const route = this.routeOf(wire);
+      this.routes.set(id, route);
+      this.recorded.set(id, route);
       const font = { family: fonts.sans, ...fonts.edge };
-      add(id, boundsOf(points), { points: line, ...(label && { label: { font } }) });
+      add(id, boundsOf(wire.points), {
+        way: route.route.map(vec),
+        ...(label && { label: { text: label.text, font } }),
+      });
     }
-    for (const { id, rect, lines, kind } of scene.shapes) {
+    for (const { id, rect, lines, kind, parent } of scene.shapes) {
       const isBare = kind === "text" || kind === "actor";
-      add(id, corners(rect), labelOf(lines, isBare ? undefined : rect.w - 16));
+      const more = labelOf(lines, isBare ? undefined : rect.w - 16);
+      add(id, corners(rect), { ...more, ...(parent && { parent }) });
     }
   }
 
   private add(thing: Thing, name: string) {
     this.things.set(thing.id, thing);
     this.named.set(name, [...(this.named.get(name) ?? []), thing]);
+  }
+
+  /** The way of an edge of the diagram on the stage. */
+  private routeOf({ points, curve: isCurve, label }: Wire): Route {
+    const [a, k, b] = points;
+    const { x: dx, y: dy } = this.stage.offset;
+    const line = isCurve && a && k && b ? curve(a, k, b) : roundCorners(points, 6);
+    return {
+      route: rounded(line.map(({ x, y }) => ({ x: x + dx, y: y + dy }))),
+      ...(label && {
+        labelAt: [
+          coordinate(label.rect.x + label.rect.w / 2 + dx),
+          coordinate(label.rect.y + label.rect.h / 2 + dy),
+        ] as Point,
+      }),
+    };
+  }
+
+  /** Routes the edges of the shapes that moved, before anything reads where they are. */
+  private followEdges() {
+    const { scene, edges } = this.stage;
+    if (!this.isEdgeLate || !scene) return;
+    this.isEdgeLate = false;
+    for (const wire of routeAgain(scene, edges, this.shifted)) {
+      const route = this.routeOf(wire);
+      const thing = this.things.get(wire.id);
+      this.routes.set(wire.id, route);
+      if (thing) thing.way = route.route.map(vec);
+    }
   }
 
   /** Everything with the id `target`; fails when there is nothing. */
@@ -210,21 +343,33 @@ export class AnimationRecorder {
     const thing = this.things.get(id);
     return thing && [thing];
   }
-  findAll = (targets: readonly string[]) => targets.flatMap((target) => this.find(target));
+  /** All of `targets`; a row, column, or grid stands for what it holds as well. */
+  findAll = (targets: readonly string[]): Thing[] => [
+    ...new Set(
+      targets
+        .flatMap((target) => this.find(target))
+        .flatMap((thing) => [thing, ...(thing.holds?.things ?? [])]),
+    ),
+  ];
   one = (target: string) => this.find(target)[0] as Thing;
 
-  bounds = (thing: Thing): Bounds => this.geometry.bounds(thing);
-  center = (thing: Thing): Vec => this.geometry.center(thing);
+  bounds = (thing: Thing): Bounds => {
+    this.followEdges();
+    return this.geometry.bounds(thing);
+  };
+  center = (thing: Thing): Vec => {
+    this.followEdges();
+    return this.geometry.center(thing);
+  };
 
   /** The points of an edge or line, and none for anything else. */
   private wayOf(thing: Thing): Vec[] {
+    this.followEdges();
     if (thing.item?.kind === "line") return this.geometry.lineWay(thing.item);
-    const { center, home } = thing;
-    return (thing.points ?? []).map(({ x, y }) => ({
-      x: x + center.x - home.x,
-      y: y + center.y - home.y,
-    }));
+    return [...(thing.way ?? [])];
   }
+  private isLine = (thing: Thing | undefined): boolean =>
+    thing !== undefined && (thing.way !== undefined || thing.item?.kind === "line");
 
   /**
    * The way along `route`: an edge either way round, or straight from `a` to `b` for an `a->b`
@@ -234,7 +379,7 @@ export class AnimationRecorder {
     const [, from, to] = /^(.*\S)\s*->\s*(\S.*)$/s.exec(route) ?? [];
     const line = (id: string) => {
       const thing = this.named.get(id)?.[0] ?? this.things.get(id);
-      return thing && (thing.points || thing.item?.kind === "line") ? thing : undefined;
+      return this.isLine(thing) ? thing : undefined;
     };
     const forward = line(from ? `${from}->${to}` : route);
     const thing = forward ?? (from ? line(`${to}->${from}`) : undefined);
@@ -261,9 +406,37 @@ export class AnimationRecorder {
     };
   }
 
-  /** A place on the stage: a point, or the center of a thing. */
-  place(at: string | Vec): Vec {
-    return typeof at === "string" ? this.center(this.one(at)) : at;
+  /** Where the center of something `w` by `h` goes; `spec` is that of a row, column, or grid. */
+  private placeAt(
+    place: Exclude<Placement, { in: string }>,
+    w: number,
+    h: number,
+    spec: ContainerSpec | undefined,
+  ): Vec {
+    if ("at" in place) return place.at;
+    const target = "on" in place ? place.on : place.of;
+    const thing = this.named.get(target)?.[0] ?? this.things.get(target);
+    let around: Bounds;
+    if (this.isLine(thing) || (!thing && target.includes("->"))) {
+      const { x, y } = sample(this.way(target).points, 24)[
+        Math.round(24 * (place.along ?? 0.5))
+      ] as Vec;
+      around = { x1: x, y1: y, x2: x, y2: y };
+    } else around = this.bounds(this.one(target));
+    const { x1, y1, x2, y2 } = around;
+    const center = { x: (x1 + x2) / 2, y: (y1 + y2) / 2 };
+    if ("on" in place) return center;
+    const gap = place.gap ?? (spec || thing?.holds ? GAP.container : GAP.thing);
+    // Containers side by side have their titles in line.
+    const inset = (one: ContainerSpec) => (one.hasOutline ? FRAME_PADDING : 0);
+    const beside =
+      spec && thing?.holds ? y1 + inset(thing.holds.spec) - inset(spec) + h / 2 : center.y;
+    return {
+      above: { x: center.x, y: y1 - gap - h / 2 },
+      below: { x: center.x, y: y2 + gap + h / 2 },
+      leftOf: { x: x1 - gap - w / 2, y: beside },
+      rightOf: { x: x2 + gap + w / 2, y: beside },
+    }[place.side];
   }
 
   // ---- What a run records
@@ -290,10 +463,6 @@ export class AnimationRecorder {
     const at = open ? coordinate(change.at) : 0;
     const recorded = { ...change, at, for: open ? coordinate(change.for) : 0 };
     this.count(recorded);
-    if ("path" in recorded) {
-      const h = Math.max(...recorded.ids.map((id) => this.things.get(id)?.h ?? 0));
-      for (const [, y] of recorded.path) this.reach(y - h / 2, y + h / 2);
-    }
     (open ?? this.first).changes.push(recorded);
     return recorded;
   }
@@ -307,20 +476,6 @@ export class AnimationRecorder {
     return true;
   }
 
-  private reach(top: number, bottom: number) {
-    this.extent.top = Math.min(this.extent.top, top);
-    this.extent.bottom = Math.max(this.extent.bottom, bottom);
-  }
-  /** Lines and crosses go where the things they hold on to are after a step. */
-  private reachLines() {
-    for (const thing of this.things.values()) {
-      if (thing.item?.kind !== "line" && thing.item?.kind !== "cross") continue;
-      const { y1, y2 } = this.bounds(thing);
-      const label = "label" in thing.item ? LABEL_ROOM : 0;
-      this.reach(Math.min(y1, (y1 + y2) / 2 - label), Math.max(y2, (y1 + y2) / 2 + label));
-    }
-  }
-
   /** Counts what is recorded, so that a script cannot fill the server's memory. */
   private count(part: unknown) {
     this.characters += JSON.stringify(part).length;
@@ -328,16 +483,22 @@ export class AnimationRecorder {
       throw new ScriptError("The animation is too long to record. Split it, or check its loops.");
   }
 
-  /** Adds an item, named `id` or by its kind and number, that fades in at `start` within a step. */
-  put(
-    item: ItemWithoutId,
-    thing: Pick<Thing, "center" | "w" | "h" | "label" | "cuts">,
-    { id, tone, start }: { id?: string; tone?: Tone; start?: Start },
-    appear = true,
-  ): Thing {
-    const name = id ?? this.numbered(item.kind);
+  /** The name of a new thing, `id` or its kind and number, and the id of its own. */
+  naming(kind: string, id: string | undefined): Naming {
+    const name = id ?? this.numbered(kind);
     let own = name;
     for (let n = 2; this.things.has(own); n += 1) own = `${name}-${n}`;
+    return { name, own };
+  }
+
+  /** Adds an item that fades in at `start` within a step. */
+  addItem(
+    item: ItemWithoutId,
+    thing: Pick<Thing, "center" | "w" | "h" | "label" | "cuts">,
+    { name, own }: Naming,
+    { tone, start }: { tone?: Tone; start?: Start },
+    appear = true,
+  ): Thing {
     const { open } = this;
     const full = { ...item, id: own, ...(tone && { tone }), ...(open && { hidden: true }) } as Item;
     this.count(full);
@@ -352,16 +513,11 @@ export class AnimationRecorder {
     };
     this.add(added, name);
     (open ?? this.first).items.push(full);
-    const { y1, y2 } = this.bounds(added);
-    this.reach(y1, y2);
-    if (open && appear)
-      this.change({
-        ids: [own],
-        at: this.schedule(start, 0.3),
-        for: 0.3,
-        ease: "power2.inOut",
-        opacity: 1,
-      });
+    if (open && appear) {
+      const at = this.schedule(start, 0.3);
+      added.shownAt = at;
+      this.change({ ids: [own], at, for: 0.3, ease: "power2.inOut", opacity: 1 });
+    }
     return added;
   }
   /** Each line looks up its ends, so a long chain of lines on lines would take forever. */
@@ -381,39 +537,449 @@ export class AnimationRecorder {
   /** The id that a new line or shape has when the script gives none. */
   lineId = (kind: string) => {
     const lines = [...this.things.values()].filter(
-      ({ item }) => item && ["line", "path", "cross"].includes(item.kind),
+      ({ item }) => item && ["line", "shape", "cross"].includes(item.kind),
     );
     return `${kind}-${lines.length + 1}`;
   };
-  isTaken = (id: string) => this.named.has(id);
-  /** Whether the thing with the own id `id` was added by the script. */
-  isItem = (id: string) => this.things.get(id)?.item !== undefined;
-
+  /** Whether a script can use `id` for something on the stage. */
+  isKnown = (id: string) => this.named.has(id);
   /** A box, token, or text around `label`. */
   labeled(
     kind: "box" | "token" | "text",
     label: string,
-    { at, dx = 0, dy = 0, size, ...rest }: PlaceOptions,
+    { place, size, id, ...rest }: AddOptions & { size?: [number, number] },
     appear = true,
   ): Thing {
     const { height, padding, ...font } = looks[kind];
     const line = oneLine(label);
-    const [w, h] = size ?? [
-      Math.min(this.stage.measure(line, font) + padding, this.stage.width),
-      height,
-    ];
+    const naming = this.naming(kind, id);
+    const needed = Math.min(this.stage.measure(line, font) + padding, this.stage.width);
+    const [w, h] = size ?? [Math.max(needed, this.sizes.widths.get(naming.own) ?? 0), height];
     const wrap = kind === "box" ? w - padding : undefined;
-    const center = this.placed(at, dx, dy);
-    const place = { x: coordinate(center.x), y: coordinate(center.y), w: coordinate(w), h };
-    return this.put(
-      { kind, label: this.wrapped(line, { font, wrap }), ...place },
-      { center, w, h, label: { font, wrap, ...(!size && { padding }) } },
+    return this.addPlaced(
+      { w, h, label: { text: line, font, wrap, ...(!size && { padding }) } },
+      place,
+      (at) => ({ kind, label: this.wrapped(line, { font, wrap }), ...at, w: coordinate(w), h }),
+      naming,
       rest,
       appear,
     );
   }
+
+  /**
+   * Adds something with a size where `place` says. Without a place it goes to the middle of the
+   * stage, until a row, column, or grid takes it. `spec` is that of a container.
+   */
+  addPlaced(
+    thing: Pick<Thing, "w" | "h" | "label">,
+    place: Placement | undefined,
+    item: (at: Vec) => ItemWithoutId,
+    naming: Naming,
+    look: { tone?: Tone; start?: Start },
+    appear = true,
+    spec?: ContainerSpec,
+  ): Thing {
+    const { width, height } = this.stage;
+    const isIn = place && "in" in place;
+    // It must exist before anything is added.
+    const container = isIn ? this.container(place.in) : undefined;
+    if (container) this.checkRoom(container);
+    const center =
+      !place || isIn
+        ? { x: width / 2, y: height / 2 }
+        : this.placeAt(place, thing.w, thing.h, spec);
+    const added = this.addItem(
+      item(coordinates(center)),
+      { ...thing, center },
+      naming,
+      look,
+      appear,
+    );
+    if (!place || isIn) added.unplaced = { step: this.open };
+    else if ("on" in place) added.on = this.restingOn(place.on);
+    if (container) this.put([added], container, undefined, () => this.showing(added));
+    return added;
+  }
+  /** The motion that goes along with a new thing that fades in. */
+  showing = ({ shownAt = 0 }: Thing): Motion => {
+    const { open } = this;
+    if (open) open.duration = Math.max(open.duration, shownAt + 0.3);
+    return { at: shownAt, duration: 0.3, bend: 0, ease: "power2.inOut" };
+  };
+  /** The own id of what lies at `target`; an edge is no such thing. */
+  private restingOn(target: string): string | undefined {
+    const thing = this.named.get(target)?.[0] ?? this.things.get(target);
+    return this.isLine(thing) ? undefined : thing?.id;
+  }
+
+  // ---- Rows, columns, and grids
+
+  /** Adds a container for `things`, which move into it. */
+  addContainer(
+    things: Thing[],
+    spec: ContainerSpec,
+    title: string | undefined,
+    { place, id, ...look }: AddOptions,
+  ): Thing {
+    for (const thing of things) this.checkLoose(thing);
+    if (spec.slots !== undefined && things.length > spec.slots)
+      throw new ScriptError(
+        `${spec.kind}() has ${spec.slots} slots for ${things.length} things. Give it more \`slots\`.`,
+      );
+    const naming = this.naming(spec.kind, id);
+    const { height: _, padding, ...font } = looks.title;
+    const line = oneLine(title ?? "");
+    const known = this.sizes.containers.get(naming.own) ?? emptySize();
+    const size = grown(
+      spec,
+      { ...known, title: Math.max(known.title, line ? this.stage.measure(line, font) : 0) },
+      things,
+    );
+    this.sizes.containers.set(naming.own, size);
+    const { w, h } = new ContainerLayout(spec, size);
+    const frame = this.addPlaced(
+      { w, h, label: { text: line, font } },
+      place,
+      (at) => ({
+        kind: "frame",
+        ...(line && { label: line }),
+        ...(spec.hasOutline && { outline: true }),
+        ...this.frameOf(spec, size),
+        ...at,
+      }),
+      naming,
+      look,
+      true,
+      spec,
+    );
+    frame.holds = { spec, things: [] };
+    this.put(things, frame, undefined, () => this.showing(frame));
+    return frame;
+  }
+  /** The size and the places of a container, as its item has them. */
+  private frameOf(spec: ContainerSpec, size: ContainerSize) {
+    const layout = new ContainerLayout(spec, size);
+    const slots = layout.slots().map(({ x, y, w, h }) => ({
+      ...coordinates({ x, y }),
+      w: coordinate(w),
+      h: coordinate(h),
+    }));
+    return {
+      w: coordinate(layout.w),
+      h: coordinate(layout.h),
+      ...(slots.length && { slots }),
+    };
+  }
+
+  /** The container `target`; fails for anything else. */
+  container(target: string): Thing {
+    const thing = this.one(target);
+    if (!thing.holds)
+      throw new ScriptError(
+        `"${target}" holds nothing. Only what row(), column(), and grid() return does.`,
+      );
+    return thing;
+  }
+  private checkLoose(thing: Thing) {
+    if (thing.holds)
+      throw new ScriptError(
+        `"${thing.id}" cannot go into another container. Use one grid(), or place it with \`below\` or \`rightOf\`.`,
+      );
+    if (this.isLine(thing) || thing.item?.kind === "cross")
+      throw new ScriptError(`"${thing.id}" is a line, which no container can hold.`);
+  }
+  private checkRoom({ id, holds }: Thing, more = 1) {
+    const { slots } = holds?.spec ?? {};
+    if (slots !== undefined && (holds?.things.length ?? 0) + more > slots)
+      throw new ScriptError(
+        `All ${slots} slots of "${id}" are taken. Give it more \`slots\`, or move or hide what take() returned first.`,
+      );
+  }
+
+  /** Puts `things` into `container`, at `index` or the end. `how` is asked for when one moves. */
+  put(things: Thing[], container: Thing, index: number | undefined, how: () => Motion) {
+    const holds = container.holds as Holding;
+    for (const thing of things) this.checkLoose(thing);
+    const fresh = things.filter(({ within }) => within !== container).length;
+    this.checkRoom(container, fresh);
+    for (const thing of things) {
+      this.leave(thing, how, container);
+      delete thing.on;
+      thing.within = container;
+    }
+    const at = Math.min(index ?? holds.things.length, holds.things.length);
+    holds.things.splice(at, 0, ...things);
+    this.arrange(container, how);
+  }
+
+  /** Takes `thing` out of its container, where the others close up; not yet in `next`. */
+  leave(thing: Thing, how: () => Motion, next?: Thing) {
+    const { within } = thing;
+    delete thing.within;
+    delete thing.isTaken;
+    delete thing.nudge;
+    if (!within?.holds) return;
+    within.holds.things = within.holds.things.filter((one) => one !== thing);
+    if (within !== next) this.arrange(within, how);
+  }
+
+  /** Moves everything in `container` to its place. */
+  private arrange(container: Thing, how: () => Motion) {
+    const { spec, things } = container.holds as Holding;
+    this.resize(container);
+    const size = this.sizes.containers.get(container.id) as ContainerSize;
+    const centers = new ContainerLayout(spec, size).centers(things);
+    for (const [i, thing] of things.entries()) {
+      const { x, y } = centers[i] as Vec;
+      const { x: nx, y: ny } = thing.nudge ?? { x: 0, y: 0 };
+      const to = { x: container.center.x + x + nx, y: container.center.y + y + ny };
+      const { item, unplaced } = thing;
+      if (unplaced && unplaced.step === this.open && item && "x" in item && item.kind !== "shape") {
+        // Nobody has seen it anywhere yet.
+        delete thing.unplaced;
+        thing.center = to;
+        thing.home = to;
+        Object.assign(item, coordinates(to));
+      } else this.travel(thing, to, how);
+    }
+  }
+
+  /** Makes `container` as large as what it holds needs, from its top left. */
+  private resize(container: Thing) {
+    const { spec, things } = container.holds as Holding;
+    const before = this.sizes.containers.get(container.id) as ContainerSize;
+    const size = grown(spec, before, things);
+    this.sizes.containers.set(container.id, size);
+    const [was, now] = [this.frameOf(spec, before), this.frameOf(spec, size)];
+    if (JSON.stringify(was) === JSON.stringify(now)) return;
+    // The next run knows its size from the start.
+    this.outgrown.add(container.id);
+    const { x, y } = container.center;
+    container.center = { x: x + (now.w - was.w) / 2, y: y + (now.h - was.h) / 2 };
+    container.home = container.center;
+    Object.assign(container, { w: now.w, h: now.h });
+    Object.assign(container.item as Item, now, coordinates(container.center));
+  }
+
+  // ---- Moves
+
+  /**
+   * Moves `things` by the same way, so that the first gets to `to`, or all by `nudge`. What they
+   * hold goes along, and what was in a container leaves it, unless it is only nudged.
+   */
+  move(things: Thing[], to: Placement | { nudge: Vec }, how: () => Motion) {
+    const [first] = things;
+    if (!first || "in" in to) return;
+    for (const thing of things) this.checkMovable(thing);
+    const from = this.center(first);
+    const isNudge = "nudge" in to;
+    const end = isNudge
+      ? { x: from.x + to.nudge.x, y: from.y + to.nudge.y }
+      : this.placeAt(to, first.w, first.h, first.holds?.spec);
+    const all = [...new Set(things.flatMap((thing) => [thing, ...this.partsOf(thing)]))];
+    const targets = all.map((thing) => {
+      const { x, y } = this.center(thing);
+      return { x: end.x + x - from.x, y: end.y + y - from.y };
+    });
+    const moving = new Set(all.map(({ id }) => id));
+    for (const thing of this.things.values())
+      if (!moving.has(thing.id) && thing.on && moving.has(thing.on)) delete thing.on;
+    for (const [i, thing] of all.entries()) {
+      delete thing.unplaced;
+      if (isNudge) {
+        const { x, y } = thing.nudge ?? { x: 0, y: 0 };
+        if (thing.within && !moving.has(thing.within.id))
+          thing.nudge = { x: x + to.nudge.x, y: y + to.nudge.y };
+      } else {
+        if (thing.on && !moving.has(thing.on)) delete thing.on;
+        if (thing.within && !moving.has(thing.within.id)) this.leave(thing, how);
+      }
+      this.travel(thing, targets[i] as Vec, how);
+    }
+    const on = "on" in to ? this.restingOn(to.on) : undefined;
+    if (on) for (const thing of things) thing.on = on;
+  }
+  private checkMovable({ id, item, way }: Thing) {
+    if (way || item?.kind === "line" || item?.kind === "cross")
+      throw new ScriptError(`"${id}" follows its ends, so it cannot move. Move those.`);
+  }
+  /** What moves along with `thing`. */
+  private partsOf({ id, holds, item }: Thing): Thing[] {
+    if (holds) return holds.things;
+    return item ? [] : [...this.things.values()].filter(({ parent }) => parent === id);
+  }
+
+  /** Moves `thing` alone to `to`; records nothing when it is there. */
+  private travel(thing: Thing, to: Vec, how: () => Motion) {
+    const from = this.center(thing);
+    delete thing.unplaced;
+    if (distance(from, to) < 0.01) return;
+    const { item } = thing;
+    if (!this.open && item && "x" in item && item.kind !== "shape") {
+      thing.center = to;
+      thing.home = to;
+      Object.assign(item, coordinates(to));
+      return;
+    }
+    const { at, duration, bend, ease } = how();
+    const path = rounded(curve(from, control(from, to, bend), to));
+    if (!this.settles(thing, "path", at + duration)) {
+      this.change({ ids: [thing.id], at, for: duration, ease, path });
+      return;
+    }
+    thing.center = to;
+    this.change({ ids: [thing.id], at, for: duration, ease, path });
+    if (item) return;
+    this.moves.push({ id: thing.id, at, end: at + duration, from });
+    this.shifted.set(thing.id, { x: to.x - thing.home.x, y: to.y - thing.home.y });
+    this.isEdgeLate = true;
+  }
+
+  /** `a` and `b` get each other's place, in a container as well. */
+  swap(a: Thing, b: Thing, how: () => Motion) {
+    for (const [thing, other] of [
+      [a, b],
+      [b, a],
+    ] as const) {
+      this.checkMovable(thing);
+      if (other.within) this.checkLoose(thing);
+    }
+    const spots = [a, b].map((thing) => ({
+      center: this.center(thing),
+      on: thing.on,
+      nudge: thing.nudge,
+      container: thing.within,
+      index: thing.within?.holds?.things.indexOf(thing) ?? -1,
+    }));
+    for (const [i, thing] of [b, a].entries()) {
+      const { container, nudge, index } = spots[i] as (typeof spots)[number];
+      delete thing.within;
+      delete thing.isTaken;
+      delete thing.nudge;
+      if (!container?.holds) continue;
+      container.holds.things[index] = thing;
+      thing.within = container;
+      if (nudge) thing.nudge = nudge;
+    }
+    for (const [i, thing] of [b, a].entries()) {
+      const { container, center, on } = spots[i] as (typeof spots)[number];
+      if (container) this.arrange(container, how);
+      else this.move([thing], { at: center }, how);
+      if (on && on !== thing.id) thing.on = on;
+    }
+  }
+
+  /** `fresh` gets the place of `old`, which leaves the stage. */
+  replace(old: Thing, fresh: Thing, how: () => Motion) {
+    const center = this.center(old);
+    const { within, on } = old;
+    this.checkLoose(fresh);
+    if (within?.holds) {
+      // It may be in the same container, before the old one.
+      this.leave(fresh, how, within);
+      const { things } = within.holds;
+      things[things.indexOf(old)] = fresh;
+      delete fresh.on;
+      fresh.within = within;
+      delete old.within;
+      delete old.isTaken;
+      delete old.nudge;
+      this.arrange(within, how);
+      return;
+    }
+    if (fresh.unplaced?.step === this.open && fresh.item && "x" in fresh.item) {
+      delete fresh.unplaced;
+      fresh.center = center;
+      fresh.home = center;
+      Object.assign(fresh.item, coordinates(center));
+    } else this.move([fresh], { at: center }, how);
+    if (on) fresh.on = on;
+  }
+
+  // ---- Looks
+
+  /** Colors `things`; `plain` gives them their first color back. */
+  color(things: Thing[], name: Tone | "plain", at: number, duration: number) {
+    const { step } = this;
+    const change = this.change({ ids: things.map(({ id }) => id), at, for: duration, tone: name });
+    for (const thing of things) {
+      const { cleared } = thing;
+      // A thing that turns plain and is colored again in one step keeps its color in between.
+      if (name !== "plain" && cleared && cleared.step === step && cleared.change.at <= at)
+        cleared.change.ids = cleared.change.ids.filter((id) => id !== thing.id);
+      delete thing.cleared;
+      if (step && name === "plain" && thing.colored !== step) thing.cleared = { step, change };
+      if (step && name !== "plain") thing.colored = step;
+    }
+  }
+  /** Colors `things` for good, so that a spotlight on them ends. */
+  tone(things: Thing[], name: Tone | "plain", at: number, duration: number) {
+    this.color(things, name, at, duration);
+    for (const thing of things) thing.tone = name;
+    this.lit = this.lit.filter((thing) => !things.includes(thing));
+  }
+  /** Colors `things`, and gives those of the last spotlight their own color back. */
+  spotlight(things: Thing[], name: Tone, at: number, duration: number) {
+    const over = this.lit.filter((thing) => !things.includes(thing));
+    const colors = new Set(over.map(({ tone = "plain" }) => tone));
+    for (const own of colors)
+      this.color(
+        over.filter(({ tone = "plain" }) => tone === own),
+        own,
+        at,
+        duration,
+      );
+    if (things.length) this.color(things, name, at, duration);
+    this.lit = things;
+  }
+
+  /** Gives the label of `thing` the text `line`, unless it says that already. */
+  relabel(thing: Thing, written: string, how: () => { at: number; duration: number }) {
+    const { label, item } = thing;
+    if (!label || (item?.kind === "frame" && !label.text))
+      throw new ScriptError(`"${thing.id}" has no label to change.`);
+    const line = oneLine(written);
+    if (label.text === line) return;
+    label.text = line;
+    const { font, room, padding } = label;
+    const width = this.stage.measure(line, font);
+    if (padding !== undefined && item && "w" in item && width + padding > thing.w + 0.01) {
+      const wide = Math.min(width + padding, this.stage.width);
+      if (wide > thing.w) this.widen(thing, item, wide);
+    }
+    if (thing.holds) {
+      const size = this.sizes.containers.get(thing.id) as ContainerSize;
+      const title = Math.max(size.title, width);
+      const before = { ...size };
+      this.sizes.containers.set(thing.id, { ...size, title });
+      if (
+        this.frameOf(thing.holds.spec, before).w !==
+        this.frameOf(thing.holds.spec, { ...size, title }).w
+      )
+        this.outgrown.add(thing.id);
+    }
+    const size = room !== undefined && width > room ? coordinate((font.size * room) / width) : 0;
+    const { at, duration } = how();
+    this.change({
+      ids: [thing.id],
+      at,
+      for: duration,
+      label: this.wrapped(line, label),
+      ...(size && { size }),
+    });
+  }
+  /** Makes an item as wide as its longest text, from when it was added. */
+  private widen(thing: Thing, item: Item & Place, w: number) {
+    thing.w = w;
+    item.w = coordinate(w);
+    if (thing.label?.wrap !== undefined) thing.label.wrap = w - (thing.label.padding ?? 0);
+    this.sizes.widths.set(thing.id, w);
+    this.outgrown.add(thing.id);
+    if (thing.within) this.resize(thing.within);
+  }
+
   /** `line` with a line break wherever the next word would go past the width of its label. */
-  wrapped(line: string, { font, wrap }: Label): string {
+  private wrapped(line: string, { font, wrap }: Pick<Label, "font" | "wrap">): string {
     if (wrap === undefined) return line;
     // Its own width must fit in spite of rounding.
     const fits = (text: string) => this.stage.measure(text, font) <= wrap + 0.5;
@@ -425,13 +991,6 @@ export class AnimationRecorder {
     }
     return lines.join("\n");
   }
-  /** `at` moved by `dx` and `dy`; the middle of the stage without it. */
-  placed(at: string | Vec | undefined, dx = 0, dy = 0): Vec {
-    const { width, height } = this.stage;
-    const { x, y } = at === undefined ? { x: width / 2, y: height / 2 } : this.place(at);
-    return { x: x + dx, y: y + dy };
-  }
-
   /**
    * What `focus` on `lit` outlines and what it dims: everything else on the stage. An edge stays
    * with its two ends, and a cross with the line it cuts. Nothing of either without `lit`.
@@ -440,9 +999,9 @@ export class AnimationRecorder {
     if (!lit) return { ids: [], dim: [] };
     const all = [...this.things.values()];
     const kept = new Set(lit.map(({ id }) => id));
-    for (const { id, points, item } of all) {
+    for (const { id, way, item } of all) {
       const [, from, to] = /^(.+?)->(.+?)(-\d+)?$/.exec(id) ?? [];
-      if ((points || item?.kind === "line") && from && to && kept.has(from) && kept.has(to))
+      if ((way || item?.kind === "line") && from && to && kept.has(from) && kept.has(to))
         kept.add(id);
     }
     for (const { id, cuts } of all) if (cuts !== undefined && kept.has(cuts)) kept.add(id);
@@ -451,6 +1010,7 @@ export class AnimationRecorder {
 
   beginStep(text: string) {
     if (this.open) throw new ScriptError("A step cannot hold another step.");
+    if (!this.steps.length) this.finish(this.first);
     if (this.steps.length >= recordingLimits.steps)
       throw new ScriptError(`An animation has at most ${recordingLimits.steps} steps.`);
     this.open = newStep(text);
@@ -458,10 +1018,102 @@ export class AnimationRecorder {
   endStep() {
     const { open } = this;
     if (!open) throw new ScriptError("There is no step to end.");
+    this.finish(open);
     if (open.duration > 600) throw new ScriptError("A step takes at most 10 minutes.");
     this.open = undefined;
     this.steps.push(closed(open));
-    this.reachLines();
+  }
+
+  /** Ends `step`: its edges follow, and what lies on what on purpose is noted for its picture. */
+  private finish(step: OpenStep) {
+    this.followEdges();
+    const moves = new Map<string, { at: number; end: number; from: Vec }>();
+    for (const { id, at, end, from } of this.moves) {
+      const known = moves.get(id);
+      moves.set(id, {
+        at: Math.min(at, known?.at ?? at),
+        end: Math.max(end, known?.end ?? end),
+        from: known?.from ?? from,
+      });
+    }
+    this.moves = [];
+    for (const { id, from, to } of moves.size ? this.stage.edges : []) {
+      const ends = [moves.get(from), moves.get(to)].filter((move) => move !== undefined);
+      const [before, route] = [this.recorded.get(id), this.routes.get(id)];
+      if (!ends.length || !before || !route) continue;
+      this.recorded.set(id, route);
+      this.keepEdge(id);
+      if (step === this.first) {
+        this.change({ ids: [id], at: 0, for: 0, ...route, out: 0, in: 0 });
+        continue;
+      }
+      const at = Math.min(...ends.map((move) => move.at));
+      const end = Math.max(...ends.map((move) => move.end));
+      const isStraight = (way: Point[], a: Vec, b: Vec) =>
+        isBetween(way, this.straight(from, to, a, b));
+      const centers = [from, to].map((one) => (this.things.get(one) as Thing).center) as [Vec, Vec];
+      const starts = [from, to].map((one, i) => moves.get(one)?.from ?? centers[i]) as [Vec, Vec];
+      // A label is beside its line, and on it while the line is straight.
+      const isPlain = !route.labelAt;
+      // Both fades must fit into a short move.
+      const out =
+        isPlain && isStraight(before.route, ...starts) ? 0 : Math.min(EDGE_FADE, end - at);
+      const into = isPlain && isStraight(route.route, ...centers) ? 0 : EDGE_FADE;
+      step.duration = Math.max(step.duration, end + into);
+      this.change({ ids: [id], at, for: end + into - at, ...route, out, in: into });
+    }
+    const all = [...this.things.values()];
+    this.meant.push({
+      pairs: new Set(all.flatMap(({ id, on }) => (on ? [pairOf(id, on)] : []))),
+      unplaced: new Set(all.flatMap(({ id, unplaced }) => (unplaced ? [id] : []))),
+    });
+  }
+  /** The straight line of the edge `from->to` with its ends at `a` and `b`. */
+  private straight(from: string, to: string, a: Vec, b: Vec): Vec[] {
+    const at = new Map([
+      [from, a],
+      [to, b],
+    ]);
+    const geometry = new StageGeometry((id) => {
+      const thing = this.things.get(id) as Thing;
+      return { center: at.get(id) ?? thing.center, w: thing.w, h: thing.h };
+    });
+    return geometry.straightWay(from, to);
+  }
+  /** Records where an edge of the diagram was drawn, for what follows it. */
+  private keepEdge(id: string) {
+    const wire = this.stage.scene?.wires.find((one) => one.id === id);
+    if (!wire || this.edges[id]) return;
+    const { ends, head, tail } = wire;
+    this.edges[id] = {
+      ...(ends && { ends }),
+      ...this.routeOf(wire),
+      ...(head && { head }),
+      ...(tail && { tail }),
+    };
+  }
+
+  /** What the checks of the pictures need to know. */
+  toCheck(): CheckedRun {
+    const all = [...this.things.values()];
+    const { scene, offset, measure } = this.stage;
+    const of = (things: Thing[]) => new Set(things.map(({ id }) => id));
+    return {
+      start: closed(this.first),
+      steps: this.steps,
+      edges: this.edges,
+      parts: new Map(
+        all.flatMap(({ id, item, way, home, w, h }) =>
+          item || way ? [] : [[id, { ...home, w, h }]],
+        ),
+      ),
+      meant: this.meant,
+      messages: of(all.filter(({ isMessage }) => isMessage)),
+      containers: new Map(all.flatMap(({ id, within }) => (within ? [[id, within.id]] : []))),
+      ...(scene && { scene }),
+      offset,
+      measure,
+    };
   }
 
   /** What the run recorded, with its first picture and steps by their hashes. */
@@ -472,28 +1124,38 @@ export class AnimationRecorder {
       content[digest] = step;
       return digest;
     };
-    this.reachLines();
+    if (!this.steps.length) this.finish(this.first);
+    const drawn = this.drawn();
     return {
       start: add(closed(this.first)),
       steps: this.steps.map(add),
       content,
-      drawn: this.drawn(Object.values(content)),
-      extent: this.extent,
+      drawn,
+      edges: this.edges,
     };
   }
 
-  /** The places of the parts of the diagram that `steps` move or draw lines to. */
-  private drawn(steps: readonly RecordedStep[]): Record<string, Place> {
+  /** The places of the parts of the diagram that a step moves or that something holds on to. */
+  private drawn(): Record<string, Place> {
+    const steps = [this.first, ...this.steps];
+    const isId = (end: End): end is string => typeof end === "string";
     const named = steps.flatMap(({ items, changes }) => [
       ...items.flatMap((item) =>
-        item.kind === "line" ? [item.from, item.to] : item.kind === "cross" ? item.on : [],
+        item.kind === "line"
+          ? [item.from, item.to].filter(isId)
+          : item.kind === "cross"
+            ? [item.on].flat().filter(isId)
+            : [],
       ),
       ...changes.flatMap((change) => ("path" in change || "effect" in change ? change.ids : [])),
     ]);
+    // Something may hold on to an edge that never moves.
+    for (const id of named) if (this.things.get(id)?.way) this.keepEdge(id);
+    for (const { ends = [] } of Object.values(this.edges)) named.push(...ends);
     const places: Record<string, Place> = {};
     for (const id of new Set(named)) {
-      const thing = typeof id === "string" ? this.things.get(id) : undefined;
-      if (thing && !thing.item)
+      const thing = this.things.get(id);
+      if (thing && !thing.item && !this.edges[id])
         places[thing.id] = {
           ...coordinates(thing.home),
           w: coordinate(thing.w),
@@ -517,8 +1179,22 @@ export class AnimationRecorder {
   }
 }
 
+/** What a new thing is called: the name that a script uses, and an id that nothing else has. */
+export interface Naming {
+  name: string;
+  own: string;
+}
+
+/** What each call that adds something takes. */
+export interface AddOptions {
+  place?: Placement | undefined;
+  id?: string;
+  tone?: Tone;
+  start?: Start;
+}
+
 /** Text as a page shows it: without line breaks and repeated spaces. */
-const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+export const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
 type ItemWithoutId = Item extends infer Kind
   ? Kind extends Item
@@ -540,479 +1216,15 @@ const closed = ({ text, duration, items, changes }: OpenStep): RecordedStep => (
   changes,
 });
 
-// ---- What calls take
-
-/** A GSAP position: `by` seconds from the start or end of the call before, or the step's end or start. */
-export interface Start {
-  from: "<" | ">" | "+" | "";
-  by: number;
-}
-
-/** Reads the value of an option, or returns undefined when it is not `wants`. */
-interface Kind<T> {
-  wants: string;
-  read: (value: unknown) => T | undefined;
-}
-
-const kind = <T>(wants: string, read: (value: unknown) => T | undefined): Kind<T> => ({
-  wants,
-  read,
-});
-const isNumber = (value: unknown): value is number =>
-  typeof value === "number" && Math.abs(value) <= 10_000;
-const isPair = (value: unknown): value is [number, number] =>
-  Array.isArray(value) && value.length === 2 && value.every(isNumber);
-/** The id of a thing: a string, or what a call returned. */
-const idOf = (value: unknown): string | undefined =>
-  typeof value === "string" ? value : asText((value as { thing?: unknown } | null)?.thing);
-const asText = (value: unknown) => (typeof value === "string" ? value : undefined);
-
-const units = kind("a number", (value) => (isNumber(value) ? value : undefined));
-const seconds = kind("a time in seconds", (value) =>
-  isNumber(value) && value >= 0 && value <= 600 ? value : undefined,
-);
-const share = kind("a number from 0 to 1", (value) =>
-  isNumber(value) && value >= 0 && value <= 1 ? value : undefined,
-);
-const flag = kind("true or false", (value) => (typeof value === "boolean" ? value : undefined));
-const label = kind(`a text of up to ${recordingLimits.text} characters`, (value) => {
-  const written = typeof value === "number" ? String(value) : asText(value);
-  return written !== undefined && written.length <= recordingLimits.text ? written : undefined;
-});
-const id = kind("an id", (value) => (label.read(value) === "" ? undefined : label.read(value)));
-const size = kind("a number from 0", (value) =>
-  isNumber(value) && value >= 0 ? value : undefined,
-);
-const sides = kind("[width, height]", (value) =>
-  isPair(value) && value[0] >= 0 && value[1] >= 0 ? value : undefined,
-);
-const target = kind("an id, or what a call returned", idOf);
-const place = kind("an id, [x, y], or {x, y}", (value): string | Vec | undefined => {
-  if (isPair(value)) return { x: value[0], y: value[1] };
-  const { x, y } = Object(value) as Partial<Vec>;
-  return isNumber(x) && isNumber(y) ? { x, y } : idOf(value);
-});
-const targets = kind("ids", (value) => {
-  const all = [value]
-    .flat()
-    .map((one) => (typeof one === "string" ? one.split(/\s+/) : [idOf(one)]));
-  const ids = all.flat().filter((one) => one !== "");
-  return ids.every((one) => one !== undefined) ? (ids as string[]) : undefined;
-});
-const oneOf = <T extends string>(what: string, words: readonly T[]): Kind<T> =>
-  kind(`${what}: ${words.join(", ")}`, (value) => words.find((word) => word === value));
-const color = oneOf("a tone", tones);
-const colorOrPlain = oneOf("a tone", ["plain", ...tones]);
-const start = kind('a start such as "<", "<0.2", or "+=0.5"', (value): Start | undefined => {
-  if (isNumber(value)) return { from: "", by: value };
-  if (typeof value !== "string") return undefined;
-  const [, from, by] = /^([<>]|\+=|-=|)([+-]?[\d.]*)$/.exec(value.trim()) ?? [];
-  if (from === undefined || Number.isNaN(Number(by)) || !(from || by)) return undefined;
-  if (from === "+=" || from === "-=") return { from: "+", by: Number(`${from[0]}1`) * Number(by) };
-  return { from: from as Start["from"], by: Number(by) };
-});
-const ease = oneOf("an ease", eases);
-
-type Read<Kinds> = { [Key in keyof Kinds]?: Kinds[Key] extends Kind<infer T> ? T : never };
-
-/** The arguments of one call. */
-class Arguments {
-  private readonly name: string;
-  private readonly values: readonly unknown[];
-  private readonly warnings: Set<string>;
-
-  constructor(name: string, values: readonly unknown[], warnings: Set<string>) {
-    this.name = name;
-    this.values = values;
-    this.warnings = warnings;
-  }
-
-  /** The argument at `index`, which must be there. */
-  get<T>(index: number, what: string, { wants, read }: Kind<T>): T {
-    const value = this.at(index);
-    const found = this.has(index) ? read(value) : undefined;
-    if (found === undefined)
-      throw new ScriptError(`${this.name}() needs ${what}: ${wants}${this.not(value)}.`);
-    return found;
-  }
-
-  /** The argument at `index` as the script passed it. */
-  at = (index: number): unknown => this.values[index];
-  has = (index: number): boolean => this.values[index] !== undefined && this.values[index] !== null;
-
-  /** The object of options at `index`, each of its kind. Unknown ones give a warning. */
-  options<Kinds extends Record<string, Kind<unknown>>>(index: number, kinds: Kinds): Read<Kinds> {
-    const given = this.values[index] ?? {};
-    if (typeof given !== "object" || Array.isArray(given))
-      throw new ScriptError(`${this.name}() takes its options as { ... }${this.not(given)}.`);
-    const found: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(given)) {
-      const known = Object.hasOwn(kinds, key) ? kinds[key] : undefined;
-      if (!known) {
-        const names = Object.keys(kinds).join(", ");
-        this.warnings.add(
-          `${this.name}() has no option \`${key.slice(0, 40)}\`. It takes ${names}.`,
-        );
-        continue;
-      }
-      const read = known.read(value);
-      if (read === undefined)
-        throw new ScriptError(
-          `${this.name}() needs \`${key}\` to be ${known.wants}${this.not(value)}.`,
-        );
-      found[key] = read;
-    }
-    return found as Read<Kinds>;
-  }
-
-  private not(value: unknown): string {
-    if (value === undefined) return "";
-    const shown = JSON.stringify(value);
-    return `, not ${shown.length > 60 ? `${shown.slice(0, 60)}...` : shown}`;
-  }
-}
-
-const timing = { start, duration: seconds };
-const placing = { at: place, dx: units, dy: units, id, tone: color, start };
-type PlaceOptions = Read<typeof placing> & { size?: [number, number] };
-
-// ---- What each call does
-
-type Verb = (stage: AnimationRecorder, args: Arguments) => unknown;
-
-/** What a script gets for a thing on the stage. */
-const returned = ({ id }: Thing) => ({ thing: id });
-const plainPoint = ({ x, y }: Vec) => ({ x, y });
-const rounded = (points: readonly Vec[]): Point[] =>
+const vec = ([x, y]: Point): Vec => ({ x, y });
+export const coordinates = ({ x, y }: Vec) => ({ x: coordinate(x), y: coordinate(y) });
+export const rounded = (points: readonly Vec[]): Point[] =>
   straighten(points).map(({ x, y }) => [coordinate(x), coordinate(y)]);
 
-const labeled =
-  (what: "box" | "token" | "text"): Verb =>
-  (stage, args) =>
-    returned(
-      stage.labeled(
-        what,
-        args.get(0, "a label", label),
-        args.options(1, { ...placing, size: sides }),
-      ),
-    );
-
-const fade =
-  (opacity: 0 | 1): Verb =>
-  (stage, args) => {
-    const things = stage.findAll(args.get(0, "what to change", targets));
-    const { start, duration = 0.35 } = args.options(1, timing);
-    const at = stage.schedule(start, duration);
-    stage.change({ ids: things.map(({ id }) => id), at, for: duration, opacity });
-  };
-
-const effect =
-  (name: "pulse" | "shake", duration: number): Verb =>
-  (stage, args) => {
-    const things = stage.findAll(args.get(0, "what to change", targets));
-    const at = stage.schedule(args.options(1, { start }).start, duration);
-    // It leaves nothing behind, so there is nothing to see before the steps.
-    if (stage.step)
-      stage.change({ ids: things.map(({ id }) => id), at, for: duration, effect: name });
-  };
-
-/** Moves `thing` along a curve to `to`. */
-function travel(
-  stage: AnimationRecorder,
-  thing: Thing,
-  to: Vec,
-  { at, duration, bend, ease }: { at: number; duration: number; bend: number; ease: Ease },
-) {
-  const from = stage.center(thing);
-  const path = rounded(curve(from, control(from, to, bend), to));
-  if (stage.settles(thing, "path", at + duration)) thing.center = to;
-  stage.change({ ids: [thing.id], at, for: duration, ease, path });
-}
-
-const verbs: Record<string, Verb> = {
-  step: (stage, args) => stage.beginStep(args.get(0, "its text", label)),
-  endStep: (stage) => stage.endStep(),
-  option: (stage, args) => {
-    const name = args.get(0, "a name", label);
-    const list = kind(`an array of 1 to ${recordingLimits.values} values`, (value) => {
-      const values = Array.isArray(value) ? value.map(label.read) : [];
-      const isList = values.length > 0 && values.length <= recordingLimits.values;
-      return isList && values.every((one) => one !== undefined) ? (values as string[]) : undefined;
-    });
-    return stage.option(name, args.get(1, "its choices", list));
-  },
-
-  el: (stage, args) => returned(stage.one(args.get(0, "an id", target))),
-  center: (stage, args) => plainPoint(stage.place(args.get(0, "a thing", target))),
-  along: (stage, args) => {
-    const { points } = stage.way(args.get(0, "an edge", target));
-    const at = args.has(1) ? args.get(1, "how far along", share) : 0.5;
-    return plainPoint(sample(points, 24)[Math.round(24 * at)] as Vec);
-  },
-
-  box: labeled("box"),
-  token: labeled("token"),
-  text: labeled("text"),
-  icon: (stage, args) => {
-    const name = args.get(0, "a name", label);
-    if (!stage.stage.icons.has(name))
-      throw new ScriptError(`icon("${name}") needs a Lucide name, written as text in the call.`);
-    const { at, dx, dy, size = [28, 28], ...rest } = args.options(1, { ...placing, size: sides });
-    const center = stage.placed(at, dx, dy);
-    const [w, h] = size;
-    const item = { kind: "icon", icon: name, ...coordinates(center), w, h } as const;
-    return returned(stage.put(item, { center, w, h }, rest));
-  },
-  circle: (stage, args) => {
-    const { at, dx, dy, size: w = 34, ...rest } = args.options(0, { ...placing, size });
-    const center = stage.placed(at, dx, dy);
-    const item = { kind: "circle", ...coordinates(center), w, h: w } as const;
-    return returned(stage.put(item, { center, w, h: w }, rest));
-  },
-  draw: (stage, args) => {
-    const d = args.get(0, "an SVG path", kind("a text", asText));
-    const path = readPath(d.slice(0, 20_000));
-    if (!path)
-      throw new ScriptError(
-        `draw() needs an SVG path, such as "M100 80 L200 80", not "${d.slice(0, 60)}".`,
-      );
-    const kinds = { start, duration: seconds, id, tone: color, fill: flag, dashed: flag };
-    const { duration = 0.7, fill, dashed, ...rest } = args.options(1, kinds);
-    const own = rest.id ?? stage.lineId("shape");
-    if (stage.isTaken(own))
-      throw new ScriptError(
-        `There is already something with the id "${own}". Give this shape another.`,
-      );
-    const { x1, y1, x2, y2 } = boundsOf(path.points);
-    const center = { x: (x1 + x2) / 2, y: (y1 + y2) / 2 };
-    const item = {
-      kind: "path",
-      d: path.data,
-      ...(fill && { fill }),
-      ...(dashed && { dashed }),
-      ...coordinates(center),
-      w: coordinate(x2 - x1),
-      h: coordinate(y2 - y1),
-    } as const;
-    const thing = stage.put(
-      item,
-      { center, w: x2 - x1, h: y2 - y1 },
-      { ...rest, id: own },
-      !!dashed,
-    );
-    if (!dashed) drawItself(stage, thing, rest.start, duration, duration);
-    return returned(thing);
-  },
-
-  send: (stage, args) => {
-    if (!stage.step) throw new ScriptError("send() goes inside step(text, () => { ... }).");
-    const route = args.get(0, "an edge", target);
-    const text = args.has(1) ? args.get(1, "a label", label) : "";
-    const kinds = { ...timing, tone: color, id, dx: units, dy: units, stop: share };
-    const { start, tone, id: own, dx = 0, dy = 0, duration = 0.9, stop } = args.options(2, kinds);
-    const way = stage.way(route);
-    const points = sample(way.points, 96).map(({ x, y }) => ({ x: x + dx, y: y + dy }));
-    const thing = stage.labeled(
-      "token",
-      text,
-      { at: points[0], ...(tone && { tone }), ...(own && { id: own }) },
-      false,
-    );
-    const count =
-      stop === undefined ? stopBefore(stage, way.to, points, thing) : Math.round(96 * stop) + 1;
-    const shown = points.slice(0, Math.max(2, count));
-    const at = stage.schedule(start, Math.max(0.2, duration + 0.1));
-    const ids = [thing.id];
-    stage.change({ ids, at, for: 0.2, opacity: 1 });
-    thing.center = shown.at(-1) as Vec;
-    stage.settles(thing, "path", at + 0.1 + duration);
-    stage.change({ ids, at: at + 0.1, for: duration, ease: "power1.inOut", path: rounded(shown) });
-    return returned(thing);
-  },
-  move: (stage, args) => {
-    const things = stage.find(args.get(0, "what to move", target));
-    const to = stage.place(args.get(1, "where to", place));
-    const kinds = { ...timing, dx: units, dy: units, bend: units, ease };
-    const options = args.options(2, kinds);
-    const { dx = 0, dy = 0, bend = 0, duration = 0.7, ease: how = "power2.inOut" } = options;
-    const end = { x: to.x + dx, y: to.y + dy };
-    const at = stage.schedule(options.start, duration);
-    // Things that share an id keep their places around the first one.
-    const from = stage.center(things[0] as Thing);
-    for (const thing of things) {
-      const { x, y } = stage.center(thing);
-      const own = { x: end.x + x - from.x, y: end.y + y - from.y };
-      travel(stage, thing, own, { at, duration, bend, ease: how });
-    }
-  },
-  swap: (stage, args) => {
-    const [a, b] = [
-      stage.one(args.get(0, "a thing", target)),
-      stage.one(args.get(1, "another", target)),
-    ];
-    const [p, q] = [stage.center(a), stage.center(b)];
-    const { start, duration = 0.9, ...options } = args.options(2, { ...timing, bend: units, ease });
-    const how = {
-      at: stage.schedule(start, duration),
-      duration,
-      bend: options.bend ?? Math.hypot(q.x - p.x, q.y - p.y) / 4,
-      ease: options.ease ?? ("power2.inOut" as const),
-    };
-    travel(stage, a, q, how);
-    travel(stage, b, p, how);
-  },
-
-  connect: (stage, args) => {
-    const [from, to] = [args.get(0, "where from", place), args.get(1, "where to", place)];
-    const kinds = {
-      ...timing,
-      id,
-      tone: color,
-      label,
-      dashed: flag,
-      head: flag,
-      stop: share,
-      bend: units,
-    };
-    const options = args.options(2, kinds);
-    const { duration = 0.7, label: text, dashed, head = true, stop, bend = 0, ...rest } = options;
-    const isNamed = [args.at(0), args.at(1)].every((end) => typeof end === "string");
-    const own = rest.id ?? (isNamed ? `${from}->${to}` : stage.lineId("line"));
-    if (stage.isTaken(own))
-      throw new ScriptError(`There is already a line "${own}". Give this one another id.`);
-    const [first, last] = [from, to].map(
-      (end): End => (typeof end === "string" ? stage.one(end).id : [end.x, end.y]),
-    ) as [End, End];
-    const item = {
-      kind: "line",
-      from: first,
-      to: last,
-      head,
-      bend,
-      ...(text && { label: oneLine(text) }),
-      ...(dashed && { dashed }),
-      ...(stop !== undefined && { stop }),
-    } as const;
-    const font = { family: fonts.sans, ...fonts.edge };
-    const none = { center: { x: 0, y: 0 }, w: 0, h: 0, ...(text && { label: { font } }) };
-    const thing = stage.put(item, none, { ...rest, id: own }, false);
-    // Its label fades in from the middle of the time.
-    const length = text ? Math.max(duration, duration / 2 + 0.3) : duration;
-    drawItself(stage, thing, rest.start, duration, length);
-    return returned(thing);
-  },
-  cut: (stage, args) => {
-    const route = args.get(0, "a line", target);
-    const kinds = { start, at: share, id, tone: color };
-    const {
-      at = 0.5,
-      id: own = `cut-${route}`,
-      tone = "error",
-      start: when,
-    } = args.options(1, kinds);
-    const { points, on, isBack } = stage.way(route);
-    // An edge of the diagram stays where it is, so the cross does too.
-    const { x, y } = sample(points, 24)[Math.round(24 * at)] as Vec;
-    const here: Point = [coordinate(x), coordinate(y)];
-    const isFixed = typeof on === "string" && !stage.isItem(on);
-    const item = {
-      kind: "cross",
-      on: isFixed ? ([here, here] as [Point, Point]) : on,
-      at: isBack && !isFixed ? 1 - at : at,
-    } as const;
-    const cuts = typeof on === "string" ? { cuts: on } : {};
-    const none = { center: { x: 0, y: 0 }, w: 0, h: 0, ...cuts };
-    return returned(stage.put(item, none, { id: own, tone, ...(when && { start: when }) }));
-  },
-
-  show: fade(1),
-  hide: fade(0),
-  pulse: effect("pulse", 0.5),
-  shake: effect("shake", 0.42),
-  tone: (stage, args) => {
-    const things = stage.findAll(args.get(0, "what to color", targets));
-    const name = args.get(1, "a color", colorOrPlain);
-    const { start, duration = 0.35 } = args.options(2, timing);
-    const at = stage.schedule(start, duration);
-    const { step } = stage;
-    const ids = things.map(({ id }) => id);
-    const change = stage.change({ ids, at, for: duration, tone: name });
-    for (const thing of things) {
-      const { cleared } = thing;
-      // A thing that turns plain and is colored again in one step keeps its color in between.
-      if (name !== "plain" && cleared && cleared.step === step && cleared.change.at <= at)
-        cleared.change.ids = cleared.change.ids.filter((id) => id !== thing.id);
-      delete thing.cleared;
-      if (step && name === "plain" && thing.colored !== step) thing.cleared = { step, change };
-      if (step && name !== "plain") thing.colored = step;
-    }
-  },
-  set: (stage, args) => {
-    const thing = stage.one(args.get(0, "what to change", target));
-    const text = args.get(1, "a text", label);
-    const { start, duration = 0.35 } = args.options(2, timing);
-    if (!thing.label) throw new ScriptError(`"${thing.id}" has no label to change.`);
-    const { font, room, padding } = thing.label;
-    const line = oneLine(text);
-    const width = stage.stage.measure(line, font);
-    const { item } = thing;
-    if (padding !== undefined && item && "w" in item && width + padding > item.w) {
-      // It is as wide as its longest text from the start.
-      thing.w = Math.min(width + padding, stage.stage.width);
-      item.w = coordinate(thing.w);
-      if (thing.label.wrap !== undefined) thing.label.wrap = thing.w - padding;
-    }
-    const size = room !== undefined && width > room ? coordinate((font.size * room) / width) : 0;
-    const at = stage.schedule(start, duration);
-    stage.change({
-      ids: [thing.id],
-      at,
-      for: duration,
-      label: stage.wrapped(line, thing.label),
-      ...(size && { size }),
-    });
-  },
-  focus: (stage, args) => {
-    const lit = args.has(0) ? stage.findAll(args.get(0, "what to show", targets)) : undefined;
-    const { start, duration = 0.35 } = args.options(1, timing);
-    const { ids, dim } = stage.focused(lit);
-    stage.change({ ids, dim, at: stage.schedule(start, duration), for: duration });
-  },
-};
-
-const coordinates = ({ x, y }: Vec) => ({ x: coordinate(x), y: coordinate(y) });
-
-/** Shows a line or shape, which in a step draws itself. */
-function drawItself(
-  stage: AnimationRecorder,
-  { id }: Thing,
-  start: Start | undefined,
-  duration: number,
-  length: number,
-) {
-  if (!stage.step) return;
-  const at = stage.schedule(start, length);
-  stage.change({ ids: [id], at, for: 0, opacity: 1 });
-  stage.change({ ids: [id], at, for: duration, ease: "power1.inOut", draw: true });
-}
-
-/**
- * How many of `points` a token travels to stop just before the box `to`, so it covers neither the
- * box nor its label; all of them without a box.
- */
-function stopBefore(
-  stage: AnimationRecorder,
-  to: string | undefined,
-  points: readonly Vec[],
-  { w, h }: Thing,
-): number {
-  // A second edge between the same boxes has an id such as `a->b-2`.
-  const id = to && [to, to.replace(/-\d+$/, "")].find(stage.isTaken);
-  if (!id) return points.length;
-  const { x1, y1, x2, y2 } = stage.bounds(stage.one(id));
-  const [dx, dy] = [w / 2 + 6, h / 2 + 6];
-  const first = points.findIndex(
-    ({ x, y }, i) => i > 0 && x > x1 - dx && x < x2 + dx && y > y1 - dy && y < y2 + dy,
-  );
-  return first < 0 ? points.length : first;
-}
+/** Whether `way` is as good as the straight line between `a` and `b`. */
+const isBetween = (way: readonly Point[], [a, b]: Vec[]): boolean =>
+  way.length === 2 &&
+  a !== undefined &&
+  b !== undefined &&
+  distance(vec(way[0] as Point), a) < SAME_WAY &&
+  distance(vec(way[1] as Point), b) < SAME_WAY;

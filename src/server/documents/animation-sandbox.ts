@@ -12,7 +12,7 @@ import {
   newVariant,
   type QuickJSRuntime,
 } from "quickjs-emscripten-core";
-import { wrapScript } from "./animation-script.ts";
+import { CALLS, NOT_THERE, wrapScript } from "./animation-script.ts";
 
 /** WebAssembly pages of 64 KiB: 16 MiB to start, 64 MiB at most. */
 const MEMORY_PAGES = { initial: 256, maximum: 1024 };
@@ -51,7 +51,6 @@ function engineModule(): Promise<WebAssembly.Module> {
  */
 export async function runInSandbox(
   script: string,
-  size: { width: number; height: number },
   limit: number,
   call: CallHost,
 ): Promise<RunResult> {
@@ -65,7 +64,7 @@ export async function runInSandbox(
   const runtime = engine.newRuntime();
   runtime.setMaxStackSize(STACK_BYTES);
   try {
-    return runScript(runtime, script, size, limit, call);
+    return runScript(runtime, script, limit, call);
   } catch (err) {
     // How the engine ends without more memory, and without more stack for deeply nested data.
     if (err instanceof WebAssembly.RuntimeError) return { ok: false, message: OUT_OF_MEMORY };
@@ -85,7 +84,6 @@ const OUT_OF_MEMORY = `The script used over ${MEMORY_PAGES.maximum / 16} MB of m
 function runScript(
   runtime: QuickJSRuntime,
   script: string,
-  { width, height }: { width: number; height: number },
   limit: number,
   call: CallHost,
 ): RunResult {
@@ -121,8 +119,7 @@ function runScript(
 
   const deadline = Date.now() + limit;
   runtime.setInterruptHandler(() => Date.now() > deadline);
-  const code = wrapScript(script, `, ${width}, ${height}`);
-  const result = vm.evalCode(code, "animation.js");
+  const result = vm.evalCode(wrapScript(script), "animation.js");
   if (result.error) {
     // Reading what was thrown can run more of the script, so the time limit still holds.
     return explain(vm.dump(result.error) as Partial<Error> | undefined, script);
@@ -150,21 +147,21 @@ function explain(thrown: Partial<Error> | undefined, script: string): RunResult 
   // The parser of Node has passed the script, so this is newer than the sandbox.
   if (error.name === "SyntaxError")
     return { ok: false, message: `The script uses syntax that is too new: ${raw}.`, ...at };
+  const early = /^'?([^'\s]+)'? is not initialized$/.exec(raw)?.[1];
+  const advice = missing && Object.hasOwn(NOT_THERE, missing) ? NOT_THERE[missing] : undefined;
   const message = missing
-    ? `\`${missing}\` is not defined. A script has only the calls of the guide and plain JavaScript.`
-    : !raw
-      ? "The script fails without a message."
-      : raw === "not a function"
-        ? "Something that is called here is not a function."
-        : /[.!?]$/.test(raw)
-          ? raw
-          : `${raw}.`;
+    ? `\`${missing}\` is not defined. ${advice ?? "A script has only the calls of the guide and plain JavaScript."}`
+    : early
+      ? `\`${early}\` is used before it has a value. A variable cannot have the name of a call that it uses.`
+      : !raw
+        ? "The script fails without a message."
+        : raw === "not a function"
+          ? "Something that is called here is not a function."
+          : /[.!?]$/.test(raw)
+            ? raw
+            : `${raw}.`;
   return { ok: false, message, ...at };
 }
-
-/** The verbs that pass their arguments out as they are. */
-const CALLS =
-  "el center along icon box token text send move swap connect draw circle cut show hide tone set pulse shake focus";
 
 /**
  * Runs before each script, with `__call`, which it hides. It holds what must be a function inside
@@ -177,8 +174,12 @@ const STUBS = `(() => {
   const call = (name, ...args) => {
     const { value, error } = parse(out(name, stringify(args)));
     if (error !== undefined) throw new Error(error);
-    return value && value.thing !== undefined ? thing(value.thing) : value;
+    return given(value);
   };
+  const given = (value) =>
+    Array.isArray(value) ? value.map(given)
+    : value && value.thing !== undefined ? thing(value.thing)
+    : value;
   const refuse = (key) => {
     throw new Error("What a call returns has no \\"" + String(key) + "\\". Pass it to another call.");
   };
@@ -209,5 +210,5 @@ const STUBS = `(() => {
     option: (name, values) => values[call("option", name, values)],
   };
   for (const name of "${CALLS}".split(" ")) api[name] = (...args) => call(name, ...args);
-  globalThis.runAnimation = (script, width, height) => void script({ ...api, width, height });
+  globalThis.runAnimation = (script) => void script(api);
 })()`;

@@ -18,7 +18,7 @@
 ```
 
 ```js
-text("leader", { at: "a", dy: 50, id: "role", tone: "accent" });
+text("leader", { below: "a", id: "role", tone: "accent" });
 
 step("The client connects to the leader, and the leader to its two followers.", () => {
   connect("client", "a", { tone: "accent" });
@@ -27,15 +27,14 @@ step("The client connects to the leader, and the leader to its two followers.", 
 });
 step("A write goes to the leader, which copies it to both followers. All three now hold `x = 1`.", () => {
   send("client->a", "x = 1", { id: "write" });
-  send("a->b", "x = 1", { id: "copy-b" });
-  send("a->c", "x = 1", { id: "copy-c", start: "<" });
-  for (const node of ["a", "b", "c"]) set(node, `${node.toUpperCase()}: x = 1`, { start: "<0.1" });
+  send(["a->b", "a->c"], "x = 1", { id: "copy" });
+  set({ a: "A: x = 1", b: "B: x = 1", c: "C: x = 1" }, { start: "<0.1" });
 });
 step("The leader crashes. Nothing reaches the followers any more, and the client cannot write.", () => {
-  hide("write copy-b copy-c");
+  hide("write copy");
   tone("a", "error");
   shake("a", { start: "<" });
-  for (const line of ["client->a", "a->b", "a->c"]) cut(line, { start: "<0.1" });
+  cut(["client->a", "a->b", "a->c"], { id: "cuts", start: "<0.1" });
 });
 step("B stops waiting and asks C for its vote, and C says yes. Two of three nodes are a majority, so B may lead.", () => {
   connect("c", "b", { bend: 75, dashed: true, head: false, tone: "accent" });
@@ -46,7 +45,7 @@ step("B stops waiting and asks C for its vote, and C says yes. Two of three node
 });
 step("B takes the leader's place, and the client's connection moves with the role.", () => {
   focus();
-  hide(["client->a", "a->b", "a->c", "c->b", "ask", "yes", "cut-client->a", "cut-a->b", "cut-a->c"]);
+  hide(["client->a", "a->b", "a->c", "c->b", "ask", "yes", "cuts"]);
   tone("c", "plain", { start: "<" });
   swap("a", "b");
   connect("client", "b", { tone: "accent" });

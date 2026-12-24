@@ -40,8 +40,9 @@ Two smaller checks: an animation with a step for each round of a loop, and one t
 ```js
 const numbers = [3, 8, 12, 17, 21, 29, 34, 40, 47, 55, 61, 78];
 const wanted = Number(option("Find", ["34", "8", "50"]));
-const cells = numbers.map((n, i) => box(String(n), { at: [45 + i * 50, 110], size: [42, 42] }));
-const hand = text("▼", { at: [320, 66], tone: "accent" });
+const cells = numbers.map((n) => box(n, { size: [42, 42] }));
+row(cells);
+const hand = text("▼", { above: cells[6], tone: "accent" });
 
 let [low, high] = [0, numbers.length - 1];
 let found = false;
@@ -51,12 +52,12 @@ while (low <= high && !found) {
   found = n === wanted;
   const verdict = found ? "found" : n < wanted ? "too small: drop it and everything left of it" : "too big: drop it and everything right of it";
   step(`The middle is \`${n}\`, ${verdict}.`, () => {
-    move(hand, [45 + middle * 50, 66]);
+    move(hand, { above: cells[middle] });
     tone(cells[middle], found ? "success" : "accent");
     if (found) return pulse(cells[middle]);
     const dropped = n < wanted ? cells.slice(low, middle + 1) : cells.slice(middle, high + 1);
     tone(dropped, "muted");
-    dropped.forEach((c) => move(c, [center(c).x, 130], { start: "<", duration: 0.3 }));
+    move(dropped, { dy: 20, start: "<", duration: 0.3 });
   });
   if (n < wanted) low = middle + 1;
   else high = middle - 1;

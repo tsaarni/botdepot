@@ -26,6 +26,10 @@ export interface Moment extends Look {
   scale?: number;
   /** How far it is right of its place. */
   shift?: number;
+  /** An edge goes straight between its ends, instead of on its way. */
+  straight?: boolean;
+  /** The opacity of an edge that changes between the two. */
+  lineOpacity?: number;
 }
 
 const power = (exponent: number) => ({
@@ -88,6 +92,21 @@ function during(change: Change, look: Moment, item: Item | undefined, p: number)
       label: { text: change.label, ...(change.size && { size: change.size }) },
       labelOpacity: Math.max(0, (p - LABEL_OUT) / (1 - LABEL_OUT)),
     };
+  }
+  if ("route" in change) {
+    const passed = p * change.for;
+    const left = change.for - passed;
+    // One way fades out, and then the other fades in.
+    const fade = (share: number) => Math.abs(1 - 2 * share);
+    if (passed < change.out) {
+      const share = passed / change.out;
+      return { ...look, straight: share >= 0.5, lineOpacity: fade(share) };
+    }
+    if (left >= change.in) return { ...look, straight: true };
+    const share = 1 - left / change.in;
+    if (share < 0.5) return { ...look, straight: true, lineOpacity: fade(share) };
+    const { route, labelAt } = change;
+    return { ...look, way: { route, ...(labelAt && { labelAt }) }, lineOpacity: fade(share) };
   }
   if ("draw" in change) return { ...look, drawn: ease, labelOpacity: Math.max(0, (p - 0.5) * 2) };
   if ("effect" in change) {

@@ -3,6 +3,8 @@
  * adds. For the browser it holds the items of every step, and the player only changes their
  * attributes and texts; for a still picture, those of one moment. All markup is made here.
  */
+
+import type { EdgeSpec } from "../../diagram-next/context.ts";
 import { diagramCss, esc, unesc } from "../../diagram-next/render.ts";
 import { fonts, markStroke, type Paint } from "../../diagram-next/style.ts";
 import { colorProperty, themePaint } from "../../diagram-next/svg-diagram.ts";
@@ -10,6 +12,7 @@ import type { Scene, TextLine } from "../../diagram-next/types.ts";
 import type { FontSpec } from "../../figure/font.ts";
 import { GlyphWriter } from "../../figure/picture.ts";
 import {
+  type FrameItem,
   type Item,
   type RecordedRun,
   type Recording,
@@ -19,7 +22,7 @@ import {
 } from "../../figure/recording.ts";
 import { crossPath, GAP_RADIUS } from "../../figure/stage-geometry.ts";
 import { type GroupLook, lineShift, StagePicture } from "../../figure/stage-picture.ts";
-import { looks } from "./animation-recorder.ts";
+import { FRAME_PADDING, looks } from "./animation-looks.ts";
 import { fontMeasure, textGlyphs } from "./font-measure.ts";
 
 /** The diagram that an animation starts from. A stage takes it drawn in the same paint. */
@@ -30,6 +33,7 @@ export interface StartingDiagram {
   /** Where the picture's top left is in the scene. */
   origin: { x: number; y: number };
   scene: Scene;
+  edges: EdgeSpec[];
 }
 
 /** The colors that a tone gives: lines, and what they surround. */
@@ -79,7 +83,7 @@ const under = (parent: string, parts: readonly string[]) =>
  * knows only class and child selectors, so there is no `:not()` or `:is()` here. A class written
  * twice outweighs the role of an element.
  */
-function stageCss({ colors: c, stroke }: Paint, tone: Colors): string {
+function stageCss({ colors: c, stroke, dash }: Paint, tone: Colors): string {
   const toneRules = tones.map((name) => {
     const { line, fill, text = line } = tone[name];
     const own = `.tone-${name}`;
@@ -99,10 +103,11 @@ function stageCss({ colors: c, stroke }: Paint, tone: Colors): string {
     `.label-halo{fill:${c.surface};stroke:${c.surface};stroke-width:${markStroke.halo};stroke-linejoin:round}`,
     `.token>.body{fill:${c.accentSurface};stroke:${c.accent}}.icon-item{color:${c.text}}`,
     `.outline>.body{fill:none;stroke-linecap:round}.filled>.body{fill:${c.surfaceRaised}}.gap{fill:${c.surface}}`,
+    `.frame-item>.body{fill:none}.frame-item>.label{fill:${c.textMuted}}.slot{fill:none;stroke:${c.borderStrong};stroke-width:${stroke.hairline};stroke-dasharray:${dash.dashed}}`,
     ...toneRules,
     // What has no outline or no fill of its own gets none from a tone.
     ...["card", "bare", "member"].map((kind) => toned(kind, "stroke:none")),
-    ...["bare", "rim", "outline"].map((kind) => toned(kind, "fill:none")),
+    ...["bare", "rim", "outline", "frame-item"].map((kind) => toned(kind, "fill:none")),
     ...tones.map((name) => `.filled.tone-${name}.tone-${name}>.body{fill:${tone[name].fill}}`),
     `${under(".heavy", outlines)}{stroke-width:${stroke.line + 0.75}}`,
     `${under(".accent.heavy", outlines)}{stroke-width:${stroke.strong + 0.75}}`,
@@ -127,6 +132,15 @@ interface LabelLine {
   /** Its index in its label. */
   index: number;
 }
+
+/** Moves what is directly in `markup`, such as the label of an edge, with the transform `move`. */
+const moved = (markup: string, move: string) =>
+  move
+    ? markup.replace(
+        /<(a|g|text)( [\s\S]*?<\/\1>)/g,
+        (_, tag, rest) => `<${tag} transform="${move}"${rest}`,
+      )
+    : markup;
 
 const n = (value: number) => String(Math.round(value * 100) / 100);
 const attribute = (name: string, value: string) => (value ? ` ${name}="${esc(value)}"` : "");
@@ -234,7 +248,18 @@ class StageDrawing {
         "cut",
         `<circle class="gap" r="${GAP_RADIUS}"/><path class="open" d="${crossPath({ x: 0, y: 0 })}"/>`,
       ];
-    if (item.kind === "path")
+    if (item.kind === "frame") {
+      const outline = (x: number, y: number, w: number, h: number, className: string) =>
+        `<rect class="${className}" x="${n(x - w / 2)}" y="${n(y - h / 2)}" width="${n(w)}" height="${n(h)}" rx="5.25"/>`;
+      const { size, weight, family } = looks.title;
+      return [
+        "frame-item",
+        (item.outline ? outline(0, 0, item.w, item.h, "body") : "") +
+          (item.slots ?? []).map(({ x, y, w, h }) => outline(x, y, w, h, "slot")).join("") +
+          this.label(item, { size, weight, family }, ["label"], 0, titleMiddle(item)),
+      ];
+    }
+    if (item.kind === "shape")
       return [
         item.fill ? "outline filled" : "outline",
         // A length of 1 lets the player draw a share of it.
@@ -250,7 +275,7 @@ class StageDrawing {
     const [width, height] = [Math.max(0, w - 1.5), Math.max(0, h - 1.5)];
     const rect = (radius: number) =>
       `<rect class="body" x="${n(-width / 2)}" y="${n(-height / 2)}" width="${n(width)}" height="${n(height)}" rx="${n(radius)}"/>`;
-    if (item.kind === "circle") return ["round", rect(width / 2)];
+    if (item.kind === "dot") return ["round", rect(width / 2)];
     const { size, weight, family } = looks[item.kind];
     const text = this.label(item, { size, weight, family }, ["label"]);
     if (item.kind === "text") return ["words", text];
@@ -271,6 +296,19 @@ class StageDrawing {
       (_, id: string, own: string) =>
         ` data-id="${id}"${groupAttributes(own, this.picture.part(unesc(id)))}`,
     );
+    const placed = drawn.replace(
+      /(<g data-id="([^"]*)" class="wire[^>]*>)(<path class="line[^"]*") d="[^"]*"\/>((?:<poly[^>]*>)*)((?:<(a|g|text)\b[\s\S]*?<\/\6>)*)(?=<\/g>)/g,
+      (whole, start: string, id: string, line: string, heads: string, label: string) => {
+        const edge = this.picture.edge(unesc(id));
+        if (!edge) return whole;
+        let mark = 0;
+        const marks = heads.replace(
+          /points="[^"]*"/g,
+          () => `points="${edge.marks[mark++] ?? ""}"`,
+        );
+        return `${start}${line} d="${edge.d}"/>${marks}${moved(label, edge.labelMove)}`;
+      },
+    );
     const changed = new Set(
       Object.values(this.recording.steps).flatMap(({ changes }) =>
         changes.flatMap((change) => ("label" in change ? change.ids : [])),
@@ -282,10 +320,13 @@ class StageDrawing {
       if (!line) return [];
       const { lines = [""], size, opacity = 1 } = this.picture.label(id) ?? {};
       const label = { ...line, text: lines.join(" "), opacity, index: 0 };
-      const text = this.text({ ...label, ...(size && { size }) });
+      const text = moved(
+        this.text({ ...label, ...(size && { size }) }),
+        this.picture.edge(id)?.labelMove ?? "",
+      );
       return `<g data-id="${esc(id)}"${groupAttributes("relabel", this.picture.part(id))}>${text}</g>`;
     });
-    return drawn.replace(/<\/svg>$/, (end) => fresh.join("") + end);
+    return placed.replace(/<\/svg>$/, (end) => fresh.join("") + end);
   }
 }
 
@@ -320,9 +361,13 @@ function partLabels(scene: Scene): Map<string, Omit<LabelLine, "text" | "opacity
   return labels;
 }
 
+/** The middle of the title of a frame, from the center of the frame. */
+const titleMiddle = ({ h, outline }: Item & FrameItem) =>
+  (looks.title.height - h) / 2 + (outline ? FRAME_PADDING : 0);
+
 /** Icons are above lines, and what travels is above all. */
 const layerOf = ({ kind }: Item) =>
-  kind === "line" || kind === "cross" || kind === "path" ? 0 : kind === "token" ? 2 : 1;
+  ["line", "cross", "shape", "frame"].includes(kind) ? 0 : kind === "token" ? 2 : 1;
 
 function stageSvg(
   drawing: StageDrawing,
@@ -331,7 +376,7 @@ function stageSvg(
   diagram: StartingDiagram | undefined,
   css: { diagram: string; stage: string },
 ): string {
-  const { width, height, top, offset } = recording;
+  const { left, top, width, height, offset } = recording;
   const layers = [0, 1, 2].map(
     (layer) =>
       `<g>${items
@@ -347,7 +392,7 @@ function stageSvg(
           `<svg x="${n(offset[0] + diagram.origin.x)}" y="${n(offset[1] + diagram.origin.y)}" overflow="visible" `,
         )
     : `<style>${css.diagram}</style>`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 ${top} ${width} ${height}" width="${width}" height="${height}">${start}<style>${css.stage}</style>${layers.join("")}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${left} ${top} ${width} ${height}" width="${width}" height="${height}">${start}<style>${css.stage}</style>${layers.join("")}</svg>`;
 }
 
 /** The key of an item for the player: the step that adds it, and its id. */
@@ -397,7 +442,7 @@ export function stillPicture(
     stage: stageCss(paint, toneColors(paint.colors, mixHex)),
   };
   const svg = stageSvg(drawing, recording, items, diagram, css);
-  const { width, height, top } = recording;
-  const backdrop = `<rect class="backdrop" y="${top}" width="${width}" height="${height}"/>`;
+  const { left, top, width, height } = recording;
+  const backdrop = `<rect class="backdrop" x="${left}" y="${top}" width="${width}" height="${height}"/>`;
   return svg.replace(/^<svg [^>]*>/, (tag) => `${tag}${writer.defs()}${backdrop}`);
 }

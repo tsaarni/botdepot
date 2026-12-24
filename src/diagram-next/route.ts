@@ -29,7 +29,6 @@ const lineGap = 8;
  */
 export function routeEdges(scene: Scene, edges: EdgeSpec[], ctx: Context) {
   const byId = new Map(scene.shapes.map((s) => [s.id, s]));
-  const pairs = new Set(edges.map((e) => `${e.from}|${e.to}`));
   const ends = new Map<EdgeSpec, [Shape, Shape]>();
   for (const e of edges) {
     const a = byId.get(e.from);
@@ -46,28 +45,97 @@ export function routeEdges(scene: Scene, edges: EdgeSpec[], ctx: Context) {
         );
     if (a && b) ends.set(e, [a, b]);
   }
+  const routed = [...ends.keys()];
+  const kindWires = scene.wires.length;
+  const wires = placeEdges(scene, ends, routed, (e, { pts, curve }) => {
+    const spec: WireSpec = {
+      id: e.id,
+      points: pts,
+      ends: [e.from, e.to],
+      curve,
+      dashed: e.dashed,
+      head: e.head,
+      tail: e.tail,
+      label: e.label,
+      role: e.role,
+      category: e.category,
+      stepOnly: e.stepOnly,
+    };
+    // Only the label's size is known until every edge has its route.
+    return addWire(scene, ctx.ts, spec, (w, h) => ({ x: 0, y: 0, w, h }));
+  });
+  scene.wires.splice(kindWires, Number.POSITIVE_INFINITY, ...wires);
+  placeLabels(scene, wires);
+}
+
+/**
+ * The wires of those `edges` that join a shape in `moved`, which has how far each moved, routed
+ * around all others. The scene stays as it is.
+ */
+export function routeAgain(
+  scene: Scene,
+  edges: readonly EdgeSpec[],
+  moved: ReadonlyMap<string, Vec>,
+): Wire[] {
+  const shapes = scene.shapes.map((s) => {
+    const by = moved.get(s.id);
+    return by ? { ...s, rect: { ...s.rect, x: s.rect.x + by.x, y: s.rect.y + by.y } } : s;
+  });
+  const byId = new Map(shapes.map((s) => [s.id, s]));
+  const ends = new Map<EdgeSpec, [Shape, Shape]>();
+  for (const e of edges) {
+    const [a, b] = [byId.get(e.from), byId.get(e.to)];
+    if (a && b) ends.set(e, [a, b]);
+  }
+  const routed = [...ends.keys()].filter((e) => moved.has(e.from) || moved.has(e.to));
+  const ids = new Set(routed.map(({ id }) => id));
+  const old = new Map(scene.wires.map((w) => [w.id, w]));
+  const now = { ...scene, shapes, wires: scene.wires.filter(({ id }) => !ids.has(id)) };
+  const wires = placeEdges(now, ends, routed, (e, { pts, curve }) => {
+    const { curve: _, label, ...rest } = old.get(e.id) as Wire;
+    const wire = {
+      ...rest,
+      points: pts,
+      ...(curve && { curve }),
+      ...(label && { label: { ...label } }),
+    };
+    now.wires.push(wire);
+    return wire;
+  });
+  placeLabels(now, wires);
+  return wires;
+}
+
+/**
+ * Routes the edges `routed`, a subset of those in `ends`, and gives their wires in that order.
+ * `add` makes a wire from a route and adds it to the scene.
+ */
+function placeEdges(
+  scene: Scene,
+  ends: Map<EdgeSpec, [Shape, Shape]>,
+  routed: EdgeSpec[],
+  add: (e: EdgeSpec, route: Route) => Wire,
+): Wire[] {
+  const byId = new Map(scene.shapes.map((s) => [s.id, s]));
+  const edges = [...ends.keys()];
+  const pairs = new Set(edges.map((e) => `${e.from}|${e.to}`));
+  const fanned = fans(ends, pairs);
   const span = (e: EdgeSpec) => {
     const [a, b] = ends.get(e) as [Shape, Shape];
     const [p, q] = [center(a.rect), center(b.rect)];
     return Math.abs(p.x - q.x) + Math.abs(p.y - q.y);
   };
-  const routed = [...ends.keys()];
-  const fanned = fans(ends, pairs);
   const order = [...routed].sort((x, y) => span(x) - span(y));
-  const kindWires = scene.wires.length;
   const wires = new Map<EdgeSpec, Wire>();
   for (const pass of [0, 1])
     for (const e of order) {
       if (pass) scene.wires.splice(scene.wires.indexOf(wires.get(e) as Wire), 1);
       const [a, b] = ends.get(e) as [Shape, Shape];
-      wires.set(e, placeEdge(e, a, b, scene, edges, byId, pairs, fanned.has(e), ctx));
+      const isOpposed = pairs.has(`${e.to}|${e.from}`);
+      const way = route(e, a, b, scene, isOpposed, fanned.has(e), () => freeSide(a, edges, byId));
+      wires.set(e, add(e, way));
     }
-  scene.wires.splice(
-    kindWires,
-    Number.POSITIVE_INFINITY,
-    ...routed.map((e) => wires.get(e) as Wire),
-  );
-  placeLabels(scene, scene.wires.slice(kindWires));
+  return routed.map((e) => wires.get(e) as Wire);
 }
 
 /** Place the labels of the routed `wires`, clear of every wire and of the labels placed before. */
@@ -114,38 +182,6 @@ function sidesOf(a: Rect, b: Rect): Side[] {
   if (a.x + a.w <= b.x) sides.push("left");
   if (a.x >= b.x + b.w) sides.push("right");
   return sides;
-}
-
-/** Route one edge around what the scene holds now, and add its wire. */
-function placeEdge(
-  e: EdgeSpec,
-  a: Shape,
-  b: Shape,
-  scene: Scene,
-  edges: EdgeSpec[],
-  byId: Map<string, Shape>,
-  pairs: Set<string>,
-  fan: boolean,
-  ctx: Context,
-): Wire {
-  const points = route(e, a, b, scene, pairs.has(`${e.to}|${e.from}`), fan, () =>
-    freeSide(a, edges, byId),
-  );
-  const spec: WireSpec = {
-    id: e.id,
-    points: points.pts,
-    ends: [e.from, e.to],
-    curve: points.curve,
-    dashed: e.dashed,
-    head: e.head,
-    tail: e.tail,
-    label: e.label,
-    role: e.role,
-    category: e.category,
-    stepOnly: e.stepOnly,
-  };
-  // Only the label's size is known until every edge has its route.
-  return addWire(scene, ctx.ts, spec, (w, h) => ({ x: 0, y: 0, w, h }));
 }
 
 interface Route {

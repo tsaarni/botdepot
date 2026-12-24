@@ -7,14 +7,17 @@
 export type Point = [x: number, y: number];
 
 export interface Recording {
-  /** What the figure shows of the stage, for every run: all of its width, from `top` down. */
+  /** What the figure shows of the stage, for every run. */
+  left: number;
+  top: number;
   width: number;
   height: number;
-  top: number;
   /** Where the origin of the diagram's own coordinates is on the stage. */
   offset: Point;
   /** The parts of the diagram that move or that lines hold on to, where they were drawn. */
   drawn: Record<string, Place>;
+  /** The edges of the diagram that follow a box or that something holds on to, as they were drawn. */
+  edges: Record<string, Edge>;
   /** The choices above the stage, in the order the script asks for them. */
   options: { name: string; values: string[] }[];
   /** One for each combination of choices that the script tells apart; the first is the default. */
@@ -29,6 +32,21 @@ export interface Place {
   y: number;
   w: number;
   h: number;
+}
+
+/** An edge of the diagram. */
+export interface Edge extends Route {
+  /** What it joins; absent for one that never follows. */
+  ends?: [from: string, to: string];
+  head?: "filled" | "open";
+  tail?: "filled" | "open";
+}
+
+/** The way of an edge from outline to outline, with its corners and curves as points. */
+export interface Route {
+  route: Point[];
+  /** The middle of its label. */
+  labelAt?: Point;
 }
 
 export interface RecordedRun {
@@ -59,15 +77,26 @@ export type Item = {
   tone?: Tone;
 } /** A line break in a label starts a new line; nothing else does. */ & (
   | ({ kind: "box" | "token" | "text"; label: string } & Place)
-  | ({ kind: "circle" } & Place)
+  | ({ kind: "dot" } & Place)
   | ({ kind: "icon"; icon: string } & Place)
   | LineItem
   /** SVG path data, with the place of what is around it. */
-  | ({ kind: "path"; d: string; fill?: true; dashed?: true } & Place)
+  | ({ kind: "shape"; d: string; fill?: true; dashed?: true } & Place)
+  | FrameItem
   | CrossItem
 );
 
-/** A cross at the share `at` of the way along a `line` item, or straight from one end to another. */
+/** What is around the things of a row, column, or grid. They are items of their own. */
+export type FrameItem = {
+  kind: "frame";
+  /** The title, above the things. */
+  label?: string;
+  outline?: true;
+  /** The outlines of the places for things, counted from the center of the frame. */
+  slots?: Place[];
+} & Place;
+
+/** A cross at the share `at` of the way along a `line` item or an edge, or straight from one end to another. */
 export interface CrossItem {
   kind: "cross";
   at: number;
@@ -103,6 +132,11 @@ export type Change = { ids: string[]; at: number; for: number; ease?: Ease } & (
   /** A line or shape draws itself. */
   | { draw: true }
   | { effect: "pulse" | "shake" }
+  /**
+   * An edge follows its ends as a straight line, and then has a new way. Fading from the old way
+   * takes `out` seconds of the time, and fading to the new one `in`.
+   */
+  | (Route & { out: number; in: number })
   /** `ids` get a heavier outline and `dim` fade back; all others look as at first. */
   | { dim: string[] }
 );
@@ -163,6 +197,8 @@ export interface Look {
   tone?: Tone;
   label?: { text: string; size?: number };
   outline?: "heavy" | "dim";
+  /** The way of an edge, where it is not as drawn. */
+  way?: Route;
 }
 
 /** The stage between two steps: the things added so far, and the looks by id. */
@@ -216,6 +252,8 @@ export function applyChange(looks: Map<string, Look>, change: Change) {
     const look = { ...looks.get(id) };
     if ("opacity" in change) look.hidden = change.opacity === 0;
     else if ("path" in change) look.center = change.path.at(-1);
+    else if ("route" in change)
+      look.way = { route: change.route, ...(change.labelAt && { labelAt: change.labelAt }) };
     else if ("label" in change)
       look.label = { text: change.label, ...(change.size && { size: change.size }) };
     else if ("tone" in change) {

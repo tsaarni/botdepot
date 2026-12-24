@@ -31,16 +31,11 @@ A DNS resolver asks its questions over UDP, where anyone can fake the sender. It
 ```js
 const random = option("Source port", ["Always the same", "Random"]) === "Random";
 const port = random ? "41873" : "53";
-const fill = (record, id, to, question) => {
-  set(`${record}.id`, `ID: ${id}`);
-  set(`${record}.to-port`, `To port: ${to}`, { start: "<" });
-  set(`${record}.question`, question, { start: "<" });
-};
-const judge = (id, to, start) => {
-  tone(["got.question"], "success", { start });
-  tone(["got.id"], id ? "success" : "error", { start: "<" });
-  tone(["got.to-port"], to ? "success" : "error", { start: "<" });
-};
+const fill = (record, id, to, question) =>
+  set({ [`${record}.id`]: `ID: ${id}`, [`${record}.to-port`]: `To port: ${to}`, [`${record}.question`]: question });
+const verdict = (isRight) => (isRight ? "success" : "error");
+const judge = (id, to, start) =>
+  tone({ "got.question": "success", "got.id": verdict(id), "got.to-port": verdict(to) }, { start });
 set("cache.entry", "shop.example: nothing yet");
 fill("want", "-", "-", "Question: -");
 fill("got", "-", "-", "Question: -");
@@ -80,8 +75,7 @@ step(random
     hide("hit");
     return pulse("cache");
   }
-  set("cache.entry", "shop.example: ask 203.0.113.66");
-  tone("cache.entry", "error", { start: "<" });
+  set("cache.entry", "shop.example: ask 203.0.113.66", { tone: "error" });
   shake("resolver");
 });
 step(random

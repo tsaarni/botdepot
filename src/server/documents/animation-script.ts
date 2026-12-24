@@ -4,15 +4,25 @@ import type { ArtifactDiagnostic } from "../../protocol/ws-ui.ts";
 import { lucideIcons } from "./lucide-icons.ts";
 
 /** What a script finds defined. */
-const API =
-  "width, height, el, center, along, step, option, icon, box, token, text, send, move, swap, connect, draw, circle, cut, show, hide, tone, set, pulse, shake, focus";
+export const CALLS =
+  "center along icon box token text dot shape row column grid send move put take swap replace connect cut show hide tone spotlight set pulse shake focus";
+const API = ["step", "option", ...CALLS.split(" ")].join(", ");
+
+/** What a script may expect but does not find, and what to write instead. */
+export const NOT_THERE: Record<string, string> = {
+  circle: "Write `dot()`.",
+  draw: "Write `shape()`.",
+  el: "Every call takes the id itself.",
+  width: "The figure fits what is on the stage, so place things with `below` or `rightOf`.",
+  height: "The figure fits what is on the stage, so place things with `below` or `rightOf`.",
+};
 
 /**
- * The call that runs `script` as the body of a function that gets the API, with more arguments
- * from `rest`. The script starts on the second line.
+ * The call that runs `script` as the body of a function that gets the API. The script starts on the second line. It is in a function of its own, so that it can
+ * name a variable `row` or `text`.
  */
-export const wrapScript = (script: string, rest = ""): string =>
-  `runAnimation(function ({ ${API} }) {\n${script}\n}${rest})`;
+export const wrapScript = (script: string): string =>
+  `runAnimation(function ({ ${API} }) { (function () {\n${script}\n})(); })`;
 
 /** The script's syntax error, if it has one. The script is only parsed here. */
 export function checkAnimationScript(script: string): ArtifactDiagnostic[] {

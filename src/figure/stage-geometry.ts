@@ -12,6 +12,8 @@ export interface Placed {
   w: number;
   h: number;
   item?: Item;
+  /** The points of an edge of the diagram, from outline to outline. */
+  way?: readonly Vec[];
 }
 
 /** What the parts of a line's drawing get. Empty where a part does not show. */
@@ -48,7 +50,8 @@ export class StageGeometry {
     this.find = find;
   }
 
-  bounds({ item, center, w, h }: Placed): Bounds {
+  bounds({ item, center, w, h, way }: Placed): Bounds {
+    if (way) return boundsOf(way);
     if (item?.kind === "line") return boundsOf(this.lineWay(item));
     if (item?.kind === "cross") {
       const { x, y } = this.crossPlace(item);
@@ -69,11 +72,12 @@ export class StageGeometry {
   }
 
   crossPlace({ at, on }: CrossItem): Vec {
-    const line = typeof on === "string" ? this.find(on).item : undefined;
+    const line = typeof on === "string" ? this.find(on) : undefined;
     const way =
-      line?.kind === "line"
-        ? this.lineWay(line)
-        : (typeof on === "string" ? [on] : on).map((end) => this.endPlace(end));
+      line?.way ??
+      (line?.item?.kind === "line"
+        ? this.lineWay(line.item)
+        : (typeof on === "string" ? [on] : on).map((end) => this.endPlace(end)));
     return sample(way, 24)[Math.round(24 * at)] as Vec;
   }
 
@@ -93,6 +97,12 @@ export class StageGeometry {
     while (first < 1 && isInside(at(first), atA)) first += 0.005;
     while (last > first && isInside(at(last), atB)) last -= 0.005;
     return { a, k, b, at, first, last, end: first + (last - first) * (stop ?? 1) };
+  }
+
+  /** The straight way between the outlines of two things, for an edge while they move. */
+  straightWay(from: string, to: string): Vec[] {
+    const { at, first, last } = this.lineSpan({ kind: "line", from, to, head: true, bend: 0 });
+    return [at(first), at(last)];
   }
 
   /** The points of a `connect` line, from where it leaves its first box to where it ends. */

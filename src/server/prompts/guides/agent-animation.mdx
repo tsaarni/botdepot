@@ -23,8 +23,7 @@ An animation is a diagram with a `js` block. Guide `agent-diagram` describes the
 
 ```js
 step("Both workers read `5`.", () => {
-  send("count->a", "5");
-  send("count->b", "5", { start: "<" });
+  send(["count->a", "count->b"], "5");
 });
 step("A adds one and writes `6`.", () => {
   send("a->count", "6");
@@ -42,7 +41,7 @@ step("B does the same with its old value, so one update is lost.", () => {
 
 - `json` (optional): the figure it starts from, without `steps`, which the script has. Leave room for what travels: a `"gap"` of about 160 between parties, and at most three in a row.
 - `js`: what happens. It is the body of a plain function, so there is nothing to import, export, or start, and nothing to `await`.
-- The figure is as high as what its steps show, at most 2000 units, and as wide as its diagram, at least 640. What lies left or right of that is cut off.
+- The figure fits all that its steps show: at least 640 units wide, and at most 2000 high. Text gets small above about 900 units of width.
 
 ## Steps
 
@@ -55,28 +54,31 @@ Inside a step, movements play one after another, and so do things added in it. `
 A movement is over in a second, and most readers look at the picture after it. When a step ends, the still picture must show what happened in it: who sent what, what was lost, what each party now has.
 
 - A message stays where it arrived. Remove it when the story is done with it, usually first in a later step: `send("a->b", "hello", { id: "hello" })`, then `hide("hello")`. Old messages left behind crowd the stage and look current.
-- What a party keeps, such as a key or a stolen code, goes next to its box: `move("code", "thief", { dy: 44 })`.
+- What a party keeps, such as a key or a stolen code, goes next to its box: `move("code", { below: "thief" })`.
 - Never hide a message in the step that sends it, even when `set` writes its value into the receiver: nobody can read it while it moves.
 - When the order of many messages is the point, draw a sequence chart: a line down from each party, and for each message a `connect` between two points with a `token` on it, each lower than the last.
 
 ## Movements
 
-A target is a diagram id, an edge id such as `"a->count"`, a field of a record such as `"tcp.flags"`, an element you added, or an id you gave it. Where several are allowed, use `"a b"` or an array.
+A target is a diagram id, an edge id such as `"a->count"`, a field of a record such as `"tcp.flags"`, an element you added, or an id you gave it. Where a call takes `targets`, write one, `"a b"`, or an array.
 
 | Call | Does |
 |---|---|
-| `send("a->b", "label", { id, tone, dx, dy, duration, stop })` | A labeled token travels the edge, either way round, or straight if there is no edge. It stays beside the receiver until you hide it. `stop: 0.5` ends halfway, for a lost message; `dy: -30` travels above the edge, clear of a message already there. Returns the token |
+| `send("a->b", "label", { id, tone, dx, dy, duration, stop })` | A labeled token travels the edge, either way round, or straight if there is no edge. An array of edges sends one along each, together. It stays beside the receiver until you hide it. `stop: 0.5` ends halfway, for a lost message; `dy: -30` travels above the edge, clear of a message already there. Returns the token |
 | `set(target, "text")` | Changes the main label, to one line. A box of the diagram keeps its size and long text shrinks, so give the node a `width` that fits what it will say. A `box` you add without `size` is as wide as its longest text from the start; with `size`, the text wraps. In a record, write the values that change as fields (`"columns": 32`, `"Flags:8 | Window:16"`): a row with ` | ` columns turns into one text |
 | `tone(targets, "warning")` | Colors it: `accent`, `warning`, `error`, `success`, `muted`, `category1` to `category4`; `plain` gives back the first color |
-| `move(target, to, { dx, dy, bend })` | Moves it to a position, as below. Lines of `connect` follow; edges of the diagram do not. `bend` curves the way, in units, left of travel |
+| `set({ a: "1", b: "2" }, { tone })` | Several labels at once, each with its own text. `tone` colors them too, and works for one target as well. `tone({ a: "success", b: "error" })` does the same for colors |
+| `spotlight(targets, tone)` | Colors these, `accent` by default, and gives those of the last spotlight their own color back |
+| `move(targets, { below: "b", bend })` | Moves it to a place, as below. `{ dx: 0, dy: 20 }` alone nudges it from where it is. Edges and lines follow. `bend` curves the way, in units, left of travel |
 | `swap(a, b)` | The two trade places, passing each other in a curve. If your script keeps them in an array, swap them there too |
+| `replace(old, fresh)` | The new one takes the place of the old one, which fades out |
 | `connect(from, to, { label, tone, dashed, bend, head, stop, id })` | A line draws itself between two boxes and follows them when they move. An end can also be a point `[x, y]`. `stop: 0.7` ends it there with a cross, for what never arrives; `head: false` leaves out the arrowhead |
-| `cut("a->b", { at, tone, id })` | A cross on a line or edge, for a broken connection. It stays until `hide("cut-a->b")` |
+| `cut("a->b", { at, tone, id })` | A cross on a line or edge, for a broken connection. It stays until `hide("cut-a->b")`. An array cuts several |
 | `show(targets)`, `hide(targets)` | Fades in or out |
 | `pulse(targets)`, `shake(targets)` | Draws the eye; shake for a failure |
 | `focus(targets)`, `focus()` | Gives them a heavier outline and dims everything else; brings all back |
 
-Each takes `{ start }`, and most take `duration`. A line of `connect` has the id `from->to`, and `send`, `tone`, `hide`, and `focus` take it like an edge; give a line between points, or a second one between the same boxes, its own `id`. For boxes that will move, use `connect` and leave the edge out of the diagram.
+Each takes `{ start }`, and most take `duration`. A line of `connect` has the id `from->to`, and `send`, `tone`, `hide`, and `focus` take it like an edge; give a line between points, or a second one between the same boxes, its own `id`.
 
 Outside the steps, all but `send` apply at once: use them to set up the first picture, such as `hide("secret")`.
 
@@ -88,18 +90,47 @@ Outside the steps, all but `send` apply at once: use them to set up the first pi
 | `token("5")` | A pill, for a value or message, about 26 high |
 | `text("Label")` | Plain text |
 | `icon("lock", { size: [28, 28] })` | A [Lucide](https://lucide.dev/icons) icon. Write the name in the call, so that it can be checked |
-| `circle({ size: 34 })` | A circle, `size` across |
-| `draw("M265 80 L277 266 H367", { fill, dashed, tone, id })` | An SVG path in units of the stage, for any other outline: a container, a curve, a bracket. In a step it draws itself. `fill: true` fills it. It lies above the diagram and below what the other calls add |
+| `dot({ size: 34 })` | A circle, `size` across |
+| `row(things, { title, slots, frame, spacing })`, `column`, `grid` | A container that lays out what is in it, as below |
+| `shape("M265 80 L277 266 H367", { fill, dashed, tone, id })` | An SVG path in units of the stage, for any other outline, such as a curve. In a step it draws itself. `fill: true` fills it. It lies above the diagram and below what the other calls add |
 
 A plain line is `connect([x, 90], [x, 410], { head: false })`.
 
-All but `draw` take `at`, `dx`, `dy`, `id`, `tone`, and `start`, and return the element. Added outside the steps, they are there from the start; inside a step, they appear in it.
+All but `shape` take a place, `id`, `tone`, and `start`, and return the element. Added outside the steps, they are there from the start; inside a step, they appear in it.
 
-`at` is where the center goes: a target, `[x, y]`, or `{x, y}`, moved by `dx` and `dy`. `{ at: "server", dy: 50 }` is just below a box. The stage is 640 units wide, or as wide as its diagram, and `[0, 0]` is its top left.
+### Places
 
-- `along("a->b", 0.5)` is the point halfway along an edge, such as where someone listens in: `send("a->b", "key"); token("copy", { at: along("a->b", 0.5), start: "<" })`.
-- `center(target)` is where something is at that point of the story, as `{x, y}`.
-- `width` and `height` are the size of the stage: 640 by 320 without a diagram.
+Say where a thing goes by what is there. One of these keys goes into the options of each call that adds something, and into `move`:
+
+| Key | Where |
+|---|---|
+| `above`, `below`, `leftOf`, `rightOf: target` | Beside it, with a small gap. `gap: 30` sets the distance between the two |
+| `on: target` | Centered on it |
+| `in: container` | Its next free place, for a new thing. For one that is there already, use `put` |
+| `at: [x, y]` | Where the center goes, in units of the stage. The last resort: `[0, 0]` is the top left of a stage of 640 by 320 without a diagram |
+
+- With an edge, all but `in` count from its middle, or from `along: 0.3` of its way. For someone who listens in: `send("a->b", "key"); token("copy", { on: "a->b", start: "<" })`.
+- To stack things, place each `below` the one before.
+- A thing without a place goes to the middle of the stage.
+- `center(target)` is where something is at that point of the story, as `{x, y}`, and `along("a->b", 0.5)` is a point on an edge.
+
+### Rows, columns, and grids
+
+Use a container for a queue, an array, a stack, or a list, instead of computing places.
+
+```js
+const queue = column([token("job 1"), token("job 2")], { title: "Queue", leftOf: "worker" });
+step("The worker takes the first job.", () => {
+  move(take(queue, 0), { below: "worker" });
+});
+step("A new one arrives.", () => token("job 3", { in: queue }));
+```
+
+- `title` is a line above it, `frame: true` an outline around it, and `spacing` the room between its things. `slots: 4` outlines four places of the same size, also while they are empty. A grid needs `columns`.
+- `put(thing, container, index)` moves a thing in, and the others make room. Without `index` it goes to the end.
+- `take(container, index)` picks the thing at `index`, or the last one, and returns it, or nothing when the container is empty. The thing stays where it is until you `move`, `put`, or `hide` it, and then the others close up.
+- A container is as large from the start as it will ever need to be, so what you place beside it stays clear.
+- As a target, a container means all that is in it. `move` takes everything along, and `set` changes its title. No container goes into another.
 
 ## Loops and choices
 
@@ -109,5 +140,5 @@ All but `draw` take `at`, `dx`, `dy`, `id`, `tone`, and `start`, and return the 
 ## Checklist
 
 - One idea per animation, three to eight steps (100 at most, with 6 options of 12 values). Each step's text says why, not only what moves.
-- After each step, the still picture shows what its text says, and nothing overlaps.
-- Submitting it, or checking the document, runs the script and reports its errors by line: a wrong id, a wrong argument, a loop without end. It does not see what overlaps or is cut off.
+- After each step, the still picture shows what its text says.
+- Submitting it, or checking the document, runs the script and reports its errors by line: a wrong id, a wrong argument, a loop without end. It also looks at the picture after every step of every choice, and warns when things overlap or a text does not fit. Each warning says what to change. When one thing belongs on another, place it with `on`, and it does not warn.
