@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import * as fontkit from "fontkit";
 import {
+  documentRenderer,
   exportDocument,
   singleHtmlFile,
 } from "../../../../src/server/documents/document-export.ts";
@@ -68,19 +69,48 @@ it("exports a document as HTML that shows without scripts", async () => {
   assert.ok(sizes.total < 120_000, `The page takes ${sizes.total} bytes.`);
 });
 
-it("shows a block that cannot be rendered as its source, and says where it is", async () => {
-  const text = "---\ntitle: 'From the top'\n---\n\n# Heading\n\n<Excerpt />\n\nAfter\n";
+it("takes the title from the frontmatter, which does not show", async () => {
+  const text = "---\ntitle: 'From the top'\n---\n\n# Heading\n\nCall Vec<T> here\n";
   const { title, body, problems } = await exportDocument("a.mdx", text);
   assert.equal(title, "From the top");
   assert.doesNotMatch(body, /From the top/);
-  assert.match(body, /&lt;Excerpt \/&gt;.*After/s);
   assert.deepEqual(
-    problems.map(({ severity, code, line }) => ({ severity, code, line })),
-    [{ severity: "error", code: "BLOCK_NOT_SHOWN", line: 7 }],
+    problems.map(({ code, line }) => ({ code, line })),
+    [{ code: "TAG_NOT_CLOSED", line: 7 }],
   );
   assert.equal((await exportDocument("a.mdx", text, { title: "Given" })).title, "Given");
   // Without fields, `---` lines are thematic breaks.
   assert.match((await exportDocument("a.md", "---\n\nText\n\n---\n")).body, /Text/);
+});
+
+it("gives headings with the same text their own ids", async () => {
+  const text = "# Setup\n\n> ## Setup\n\n[one](#setup-1) [two](#setup-2)\n";
+  const { body } = await exportDocument("a.md", text);
+  assert.deepEqual(
+    [...body.matchAll(/ id="([^"]*)"/g)].map((match) => match[1]),
+    ["setup", "setup-1"],
+  );
+});
+
+it("shows a block that cannot be rendered as its source, and says which it is", async () => {
+  const { renderDocument } = await documentRenderer();
+  const block = (index: number, source: string, properties = {}) => ({
+    key: String(index),
+    index,
+    source,
+    tree: { type: "root", children: [{ type: "element", tagName: "p", properties, children: [] }] },
+  });
+  const { body, failed } = renderDocument("a.mdx", [
+    block(0, "fine"),
+    // React refuses this property's value.
+    block(1, "a <b", { dangerouslySetInnerHTML: "x" }),
+  ]);
+  assert.match(body, /a &lt;b/);
+  assert.doesNotMatch(body, /fine/);
+  assert.deepEqual(
+    failed.map((failure) => failure.block),
+    [1],
+  );
 });
 
 describe("page fonts", () => {

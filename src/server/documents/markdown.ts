@@ -15,6 +15,7 @@ import remarkRehype from "remark-rehype";
 import temml from "temml";
 import { type Processor, unified } from "unified";
 import type { ReadData } from "../../diagram-next/data.ts";
+import { headingAnchors } from "../../document/anchors.ts";
 import { markdownComponentNames } from "../../document/markdown-components.ts";
 import { alertKinds, type FileTreeEntry } from "../../document/page-module.ts";
 import type { CompiledBlock, DrawnFigure, MarkdownNode } from "../../protocol/ws-ui.ts";
@@ -562,6 +563,19 @@ export async function compileMarkdownBlocks(
   return compiled;
 }
 
+/** Gives each heading of a file its anchor as `data-anchor`, so every reader of it agrees. */
+function anchorHeadings(trees: readonly MarkdownNode[]): void {
+  const anchorOf = headingAnchors();
+  for (const tree of trees) {
+    visit(tree, (node) => {
+      if (!/^h[1-6]$/.test(node.tagName ?? "")) return;
+      const anchor = anchorOf(extractText(node));
+      if (anchor) node.properties = { ...node.properties, dataAnchor: anchor };
+      return false;
+    });
+  }
+}
+
 /** Something in a file's Markdown that does not show as written, on `line` of the file. */
 export interface MarkdownProblem {
   severity: "error" | "warning";
@@ -581,6 +595,7 @@ export interface CompiledFile {
 /**
  * Compile a `.md` or `.mdx` file for preview. `mdx` keeps BotDepot components and compiles
  * their diagrams, whose charts read their data through `readData`; `md` compiles as plain Markdown.
+ * Each heading carries its anchor in the file as `data-anchor`.
  * A block keeps its key when others move around it, so its view keeps its state.
  */
 export async function compileMarkdownFile(
@@ -621,6 +636,7 @@ export async function compileMarkdownFile(
   };
   const sources = markdownBlocks(markdown);
   const trees = await Promise.all(sources.map(compile));
+  anchorHeadings(trees);
   const seen = new Map<string, number>();
   const blocks = sources.map(({ source }, index) => {
     const repeat = seen.get(source) ?? 0;

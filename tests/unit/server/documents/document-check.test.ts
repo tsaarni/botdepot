@@ -170,6 +170,8 @@ describe("checkDocument", () => {
       '{"nodes": 1}',
       "",
       "</Diagram>",
+      "",
+      "<Excerpt /> <Excerpt path />", // 17
     ]);
     const { diagnostics } = await checkDocument(context(), "docs/odd.mdx");
     assert.deepEqual(
@@ -183,9 +185,11 @@ describe("checkDocument", () => {
         "7 error IMAGE",
         "9 error NO_DIAGRAM",
         "11 error NO_BLOCK",
+        "17 error EXCERPT",
+        "17 error EXCERPT",
       ],
     );
-    assert.match(diagnostics.at(-1)?.message ?? "", /```json block/);
+    assert.match(diagnostics.find((d) => d.code === "NO_BLOCK")?.message ?? "", /```json block/);
   });
 
   it("reports each problem on its line", async () => {
@@ -194,7 +198,7 @@ describe("checkDocument", () => {
       "",
       "[gone](gone.ts) and [short](../src/a.ts#L9)", // 3
       "",
-      "[x](#nowhere), [y](gone.md#nowhere), [z](#absent--c)", // 5
+      "[x](#nowhere), [y](gone.md#nowhere), [z](#absent--c), [first](#bad), [second](#bad-1)", // 5
       "",
       "![no](no.png) ![type](../src/a.ts) ![id](artifact:lost)", // 7
       "",
@@ -219,9 +223,10 @@ describe("checkDocument", () => {
     ]);
     const { diagnostics } = await checkDocument(context(), "docs/bad.mdx");
     const found = diagnostics.map((d) => `${d.line} ${d.severity} ${d.code}`);
-    assert.deepEqual(found.slice(0, 9), [
+    assert.deepEqual(found.slice(0, 10), [
       "3 error LINK",
       "3 error LINK",
+      "5 error LINK",
       "5 error LINK",
       "5 error LINK",
       "5 error LINK",
@@ -230,6 +235,9 @@ describe("checkDocument", () => {
       "7 error IMAGE",
       "9 error EXCERPT",
     ]);
+    // One heading "Bad" has no second.
+    assert.ok(diagnostics.some((d) => d.subject === 'link "#bad-1"'));
+    assert.ok(!diagnostics.some((d) => d.subject === 'link "#bad"'));
     assert.ok(diagnostics.some((d) => d.line === 11 && d.subject === 'diagram "bad"'));
     assert.deepEqual(found.slice(-4), [
       "17 error NO_DIAGRAM",

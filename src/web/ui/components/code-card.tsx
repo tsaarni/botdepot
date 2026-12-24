@@ -17,7 +17,7 @@ export function CodeCardPath({
   children,
 }: {
   path: string;
-  title: string;
+  title: string | undefined;
   onOpen?: () => void;
   children?: ReactNode;
 }) {

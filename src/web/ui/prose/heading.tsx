@@ -70,11 +70,18 @@ const styles = stylex.create({
   },
 });
 
-/** A component for the heading `Tag` in the look `style`. */
+/**
+ * A component for the heading `Tag` in the look `style`. The server gives a file's heading its
+ * anchor; a reply's is its slug, which other headings of the chat can share.
+ */
 function proseHeading(Tag: HeadingTag, style: stylex.StyleXStyles) {
-  return function ProseHeading({ children, ...props }: ComponentProps<HeadingTag>) {
+  return function ProseHeading({
+    children,
+    "data-anchor": fileAnchor,
+    ...props
+  }: ComponentProps<HeadingTag> & { "data-anchor"?: string }) {
     const quoteSection = useDocument()?.quoteSection;
-    const anchor = headingSlug(nodeText(children)) || undefined;
+    const anchor = fileAnchor ?? (headingSlug(nodeText(children)) || undefined);
     // The app scrolls to anchors itself, since a chat can hold the same heading many times.
     const isStatic = useContext(StaticPageContext);
     return (

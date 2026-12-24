@@ -3,7 +3,7 @@
  * compile, unclosed tags, and links, images, and excerpts whose target is missing.
  */
 import path from "node:path";
-import { headingSlug, parseAnchorTarget } from "../../document/anchors.ts";
+import { parseAnchorTarget } from "../../document/anchors.ts";
 import type { ArtifactDiagnostic, DrawnFigure, MarkdownNode } from "../../protocol/ws-ui.ts";
 import {
   type FileTarget,
@@ -65,22 +65,17 @@ function collectElements(node: MarkdownNode, line: number, into: DocumentElement
   for (const child of node.children ?? []) collectElements(child, own, into);
 }
 
-function textOf(node: MarkdownNode): string {
-  return node.value ?? (node.children ?? []).map(textOf).join("");
-}
-
-const isHeading = (el: DocumentElement) => /^h[1-6]$/.test(el.tag);
 const stringProp = (el: DocumentElement, name: string): string | undefined => {
   const value = el.props[name];
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 };
 
-/** The names a `#link` can use: heading slugs and figure ids. */
+/** The names a `#link` can use: heading anchors and figure ids. */
 function anchorNames(elements: readonly DocumentElement[]): Set<string> {
   return new Set(
     elements.flatMap((el) => {
-      if (isHeading(el)) return headingSlug(textOf(el.node));
-      return (el.tag === "Diagram" && stringProp(el, "id")?.toLowerCase()) || [];
+      const figure = el.tag === "Diagram" ? stringProp(el, "id")?.toLowerCase() : undefined;
+      return stringProp(el, "dataAnchor") ?? figure ?? [];
     }),
   );
 }

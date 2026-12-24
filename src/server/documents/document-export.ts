@@ -43,7 +43,7 @@ let renderer: Promise<Renderer> | undefined;
  * and tests), which takes a second and stays until the process ends. A failed load is retried on
  * the next call.
  */
-function rendererOnce(): Promise<Renderer> {
+export function documentRenderer(): Promise<Renderer> {
   renderer ??= loadRenderer().catch((err) => {
     renderer = undefined;
     throw err;
@@ -91,7 +91,7 @@ export async function exportDocument(
   const frontmatter = documentFrontmatter(text);
   const format = path.extname(file).toLowerCase() === ".mdx" ? "mdx" : "md";
   const [{ renderDocument, css }, { blocks, lines, problems }] = await Promise.all([
-    rendererOnce(),
+    documentRenderer(),
     compileMarkdownFile(frontmatter.rest, format, readData),
   ]);
   const { failed, rootAttributes, ...rendered } = renderDocument(file, blocks);

@@ -20,7 +20,8 @@ import { RevisionBadge } from "./revision-badge.tsx";
 import { SourceView } from "./source-view.tsx";
 
 export interface ExcerptProps {
-  path: string;
+  /** Required, but a document may lack it, or have it without a value: the card then says so. */
+  path?: string | true;
   lines?: string | number;
   highlight?: string | number;
   caption?: string;
@@ -31,13 +32,14 @@ export interface ExcerptProps {
 }
 
 export const Excerpt = memo(function Excerpt({
-  path,
+  path: givenPath,
   lines,
   highlight,
   caption,
   rev,
   diff,
 }: ExcerptProps) {
+  const path = typeof givenPath === "string" ? givenPath.trim() : "";
   const viewer = useFileViewer();
   const document = useDocument();
   // In a document, the path starts from the document's directory.
@@ -52,12 +54,13 @@ export const Excerpt = memo(function Excerpt({
     [hiStart, hiEnd],
   );
   const [view, setView] = useState<FileViewResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setError] = useState<string | null>(null);
+  const error = path ? loadError : "The excerpt needs a path.";
   const [wrap, toggleWrap] = useWrap(view?.kind === "code" ? view.language : undefined);
 
   const sessionId = viewer?.sessionId;
   useEffect(() => {
-    if (!sessionId) return;
+    if (!sessionId || !path) return;
     const ctrl = new AbortController();
     setError(null);
     fetchSessionFile(
@@ -75,7 +78,7 @@ export const Excerpt = memo(function Excerpt({
         }
       });
     return () => ctrl.abort();
-  }, [sessionId, file.path, file.rev, startLine, endLine, diff]);
+  }, [sessionId, path, file.path, file.rev, startLine, endLine, diff]);
 
   const displayPath = view?.displayPath ?? path;
   const lineBadge =
@@ -85,20 +88,25 @@ export const Excerpt = memo(function Excerpt({
         : `L${startLine}`
       : undefined;
 
-  const openFull = viewer
-    ? () =>
-        viewer.openFile({
-          path,
-          startLine: hi.startLine ?? startLine,
-          endLine: hi.endLine ?? endLine,
-          ...(diff ? { diff } : rev ? { rev } : {}),
-        })
-    : undefined;
+  const openFull =
+    viewer && path
+      ? () =>
+          viewer.openFile({
+            path,
+            startLine: hi.startLine ?? startLine,
+            endLine: hi.endLine ?? endLine,
+            ...(diff ? { diff } : rev ? { rev } : {}),
+          })
+      : undefined;
 
   return (
     <figure {...stylex.props(codeCard.frame, styles.card)}>
       <div {...stylex.props(codeCard.header)}>
-        <CodeCardPath path={displayPath} title={`Open full file: ${displayPath}`} onOpen={openFull}>
+        <CodeCardPath
+          path={displayPath || "Excerpt"}
+          title={displayPath ? `Open full file: ${displayPath}` : undefined}
+          onOpen={openFull}
+        >
           {lineBadge && <span {...stylex.props(styles.rangeBadge)}>{lineBadge}</span>}
           {view?.revision && <RevisionBadge revision={view.revision} />}
           {view?.diff && <DiffBadge diff={view.diff} />}

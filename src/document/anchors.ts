@@ -13,6 +13,28 @@ export function headingSlug(text: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
+/**
+ * Gives the headings of one file, in their order, an anchor each, numbered as GitHub does: `setup`,
+ * `setup-1`, and past one that another heading's own text takes. Empty for text without a slug.
+ */
+export function headingAnchors(): (text: string) => string {
+  /** Each anchor given so far, with the last number tried after it. */
+  const given = new Map<string, number>();
+  return (text) => {
+    const slug = headingSlug(text);
+    if (!slug) return "";
+    let anchor = slug;
+    let number = given.get(slug) ?? 0;
+    while (given.has(anchor)) {
+      number += 1;
+      anchor = `${slug}-${number}`;
+    }
+    if (number) given.set(slug, number);
+    given.set(anchor, 0);
+    return anchor;
+  };
+}
+
 /** The anchor of `element` inside the diagram `figure`, or of the whole diagram without one. */
 export function elementAnchor(figure: string, element?: string): string {
   return element ? `${figure}${elementSeparator}${element}` : figure;

@@ -340,7 +340,7 @@ function BreakoutColumns({
  */
 function ProseBlockquote(props: ComponentProps<typeof Blockquote>) {
   return (
-    <div {...stylex.props(styles.textBlock, props["data-alert"] && [styles.alert, alertTints])}>
+    <div {...stylex.props(styles.textBlock, props["data-alert"] && styles.alert)}>
       {props["data-alert"] ? (
         <Blockquote {...props} />
       ) : (
@@ -604,13 +604,6 @@ export const Markdown = memo(function Markdown({
   );
 });
 
-/** Lighter alert tints than the shared defaults; a tip's tint mixes from its title color and stays. */
-const alertTints = stylex.createTheme(theme, {
-  accentSurface: `color-mix(in srgb, ${theme.accent} 9%, transparent)`,
-  warningSurface: `color-mix(in srgb, ${theme.warning} 9%, transparent)`,
-  errorSurface: `color-mix(in srgb, ${theme.error} 9%, transparent)`,
-});
-
 const styles = stylex.create({
   patch: {
     display: "flex",
@@ -646,6 +639,11 @@ const styles = stylex.create({
   // extra pixel hides the rail's antialiased edge.
   alert: {
     clipPath: `inset(${space.xl} 0 ${space.xl} 4px round ${radius.md})`,
+    // Lighter tints than the shared defaults; a tip's tint mixes from its title color and stays. A
+    // `createTheme` would also reset every other color to the dark theme.
+    [theme.accentSurface]: `color-mix(in srgb, ${theme.accent} 9%, transparent)`,
+    [theme.warningSurface]: `color-mix(in srgb, ${theme.warning} 9%, transparent)`,
+    [theme.errorSurface]: `color-mix(in srgb, ${theme.error} 9%, transparent)`,
   },
   /** A wide equation scrolls inside the text column instead of widening the reply. */
   /** Math fonts have a smaller x-height than Inter, so math reads a size small at 1em. */

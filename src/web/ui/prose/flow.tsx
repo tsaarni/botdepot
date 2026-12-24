@@ -60,9 +60,13 @@ const s = stylex.create({
   flowLead: {
     paddingTop: space.md,
   },
-  /** A grid stretches its one child, such as a code block's frame, to the full height. */
+  /**
+   * A grid stretches its one child, such as a code block's frame, to the full height. The child
+   * places itself on the lines of the prose grid, which here are all one column.
+   */
   flowFill: {
     flexGrow: 1,
     display: "grid",
+    gridTemplateColumns: "[text-start] minmax(0, 1fr) [text-end wide-end]",
   },
 });
