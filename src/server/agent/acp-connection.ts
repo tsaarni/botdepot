@@ -28,8 +28,8 @@ import {
   record,
   type SteerRoute,
 } from "./agent-extension.ts";
-import { clientCapabilityMeta, resolveAgentExtension } from "./agent-extensions.ts";
 import type { AgentTransport } from "./agent-transport.ts";
+import { clientCapabilityMeta, resolveAgentExtension } from "./extension-registry.ts";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
