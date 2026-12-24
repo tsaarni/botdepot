@@ -13,7 +13,7 @@ import { IdPrefixContext, StaticPageContext } from "../base/static-page.tsx";
 import { page } from "../base/style/page.ts";
 import { lightTheme, sizes, space, systemTheme, when } from "../base/style/theme.stylex.ts";
 import { DocumentContext } from "../data/files/document-context.ts";
-import { SHOW_ALL, StepBar } from "../ui/diagram/step-controls.tsx";
+import { StepBar } from "../ui/diagram/step-controls.tsx";
 import { Markdown } from "../ui/prose/markdown-renderer.tsx";
 import { PageContents, withContents } from "./page-contents.tsx";
 import { Menu, Neighbors } from "./site-menu.tsx";
@@ -100,7 +100,7 @@ export const renderPage: DocumentPageRenderer["renderPage"] = (articles, menu) =
         main
       )}
       {needs('data-behavior="code"') && <CodeButtons />}
-      {needs('data-step-bar=""') && <StepButtons />}
+      {needs('data-step-bar="') && <StepButtons />}
     </>,
   );
 };
@@ -120,7 +120,7 @@ function CodeButtons() {
   );
 }
 
-/** The same for the buttons below a diagram with steps. */
+/** The same for the buttons below a figure with steps. */
 function StepButtons() {
   return (
     <template data-step-buttons="">
@@ -128,7 +128,8 @@ function StepButtons() {
         active={undefined}
         count={0}
         go={nothing}
-        resetLabel={SHOW_ALL}
+        // The script names it for each figure.
+        resetLabel=""
         // Every character a count can have, so that the page's fonts hold them.
         countText="0123456789 / steps"
       />

@@ -31,14 +31,17 @@ The agent submits Markdown code blocks. The server takes them apart and stores t
 | `source` | string | Text of the `json` block. Missing for an animation without one. Pictures are compiled from it again in the theme asked for. |
 | `compiled` | object | The drawing made from `source`: `SvgDiagram` in `src/diagram-next/svg-diagram.ts`, with `format: "svg"`, `svg`, `width`, `height`, `labels`, `steps`, and more. |
 | `animation` | object | Makes the figure an animation. |
-| `animation.script` | string | Text of the `js` block. The server runs it once to check it, and the browser runs it in a sandboxed frame. |
-| `animation.icons` | object | SVG body of each Lucide icon the script names, by name. The sandbox cannot fetch them. |
+| `animation.script` | string | Text of the `js` block. The server runs it in a sandbox, and no browser does. |
+| `animation.playable` | object | What the browser plays: `Playable` in `src/figure/recording.ts`. |
+| `animation.playable.recording` | object | What the script did, as words and numbers: the choices, a run for each combination of them, and the items and timed changes of each step. |
+| `animation.playable.stage` | string | The SVG the server drew: the diagram and every item of every step, hidden until a step shows it. |
+| `animation.playable.texts` | object | The text of each step as a Markdown tree, by the step's key in the recording. |
 
 At least one of `source` and `animation` is there once a revision compiled.
 
-`compiled` and `icons` are a snapshot, not a cache: compiling `source` again can give another result, since a chart's data can change and BotDepot's compiler and icons do. The stage size of an animation is not stored; the browser works it out from the drawing and the tag's `height`.
+`compiled` and `playable` are a snapshot, not a cache: compiling `source` again can give another result, since a chart's data can change and BotDepot's compiler and icons do. The one exception: when the server loads an animation whose `playable` is missing or fails its check, it makes it again from `script` and `source` and stores it. If the script no longer runs, the figure shows its diagram and a note.
 
-An animation, with `compiled` shortened:
+An animation, with its drawings, texts, and recording shortened:
 
 ```json
 {
@@ -49,7 +52,15 @@ An animation, with `compiled` shortened:
   "compiled": { "format": "svg", "svg": "<svg…>", "width": 420, "height": 64 },
   "animation": {
     "script": "step(\"Locked.\", () => icon(\"lock\", { at: \"cache\", dy: 50 }));",
-    "icons": { "lock": "<rect…/><path…/>" }
+    "playable": {
+      "recording": {
+        "width": 640, "height": 126, "top": 20, "offset": [110, 36], "drawn": {}, "options": [],
+        "runs": [{ "choices": [], "start": "1f0c…", "steps": ["9b3e…"] }],
+        "steps": { "9b3e…": { "text": "Locked.", "duration": 0.3, "items": [{ "kind": "icon", "id": "icon-1", "icon": "lock", "…": "…" }], "changes": [{ "ids": ["icon-1"], "at": 0, "for": 0.3, "opacity": 1 }] }, "1f0c…": {} }
+      },
+      "stage": "<svg…>",
+      "texts": { "9b3e…": { "type": "root", "children": [] } }
+    }
   },
   "diagnostics": [],
   "updatedAt": 1798000000000

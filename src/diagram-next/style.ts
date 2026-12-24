@@ -26,6 +26,8 @@ export const colorTokens = [
   "category4Surface",
   "diagramShade",
   "error",
+  "errorSurface",
+  "success",
   "surface",
   "surfaceHover",
   "surfaceRaised",
@@ -121,9 +123,6 @@ export const iconGrid = 24;
 
 /** Corner radii. */
 export const corner = { shape: 6, enclosure: 10, fragment: 4 };
-
-/** An arrowhead: its length and width, and how far its notch reaches back, as a share of its length. */
-export const head = { length: 10, width: 8, notch: 0.72 };
 
 /** The warning badge's radius; a pin is one unit larger. */
 export const badgeR = 7;

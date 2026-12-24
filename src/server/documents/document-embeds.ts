@@ -5,6 +5,7 @@
 import path from "node:path";
 import { imageSize } from "image-size";
 import { matchAnchor } from "../../document/anchors.ts";
+import type { Playable } from "../../figure/recording.ts";
 import type { FileViewResponse } from "../../protocol/rest-api.ts";
 import type { CompiledBlock, DrawnFigure, MarkdownNode } from "../../protocol/ws-ui.ts";
 import {
@@ -16,7 +17,7 @@ import {
 import type { SessionFileProvider } from "../base/host-rpc.ts";
 import { type DocumentDiagnostic, documentAnchors } from "./document-check.ts";
 import { IMAGE_MIME, loadSessionFileView, loadSessionRawFile } from "./files.ts";
-import { drawingOf } from "./markdown.ts";
+import { drawingOf, stepTextsOf } from "./markdown.ts";
 import { mapSvgLinks, svgLinks } from "./svg-links.ts";
 
 /** What an exported page holds beyond its document's own text. */
@@ -156,10 +157,13 @@ export async function embedContent(
       if (drawing) {
         const hrefs = new Map<string, string | undefined>();
         for (const href of svgLinks(drawing.svg)) hrefs.set(href, await linkHref(href, line));
-        drawing.svg = mapSvgLinks(drawing.svg, (href) => hrefs.get(href));
+        const place = (svg: string) => mapSvgLinks(svg, (href) => hrefs.get(href));
+        drawing.svg = place(drawing.svg);
+        // The stage of an animation holds the diagram once more.
+        const playable = drawn.animation?.playable as Playable | undefined;
+        if (playable) playable.stage = place(playable.stage);
       }
-      for (const step of drawing?.steps ?? [])
-        if (step.tree) await embed(step.tree as MarkdownNode, line);
+      for (const tree of stepTextsOf(node)) await embed(tree, line);
     }
     if (!node.children) return;
     // One at a time, so a document with many files never floods the host connection.

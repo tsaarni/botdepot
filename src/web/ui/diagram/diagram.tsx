@@ -4,7 +4,7 @@ import { type StepView, stepFocus } from "../../../diagram-next/step-view.ts";
 import type { SvgDiagram } from "../../../diagram-next/svg-diagram.ts";
 import type { ArtifactDiagnostic } from "../../../protocol/ws-ui.ts";
 import { usePromptReferences } from "../../data/prompt-references.ts";
-import { FailedFigure, FigureFrame, useFigureReference } from "./figure-frame.tsx";
+import { FailedFigure, FigureFrame, FigureNote, useFigureReference } from "./figure-frame.tsx";
 import { StepControls, type StepItem } from "./step-controls.tsx";
 import { eventElement, revealFocused, stepAbout, stepByDrawingKey } from "./stepping.ts";
 import { SvgDiagramView } from "./svg-diagram-view.tsx";
@@ -24,6 +24,8 @@ export interface DiagramFigureProps {
   steps: StepItem[];
   stale?: boolean;
   diagnostics?: ArtifactDiagnostic[];
+  /** What to say below the drawing, or in place of one. */
+  note?: string;
 }
 
 export function DiagramFigure({
@@ -36,6 +38,7 @@ export function DiagramFigure({
   steps: items,
   stale = false,
   diagnostics,
+  note,
 }: DiagramFigureProps) {
   const marker = useId();
   const promptRefs = usePromptReferences();
@@ -119,8 +122,9 @@ export function DiagramFigure({
           {...(steps.length ? { onKeyDown } : {})}
         />
       ) : (
-        <FailedFigure diagnostics={diagnostics ?? []} />
+        !note && <FailedFigure diagnostics={diagnostics ?? []} />
       )}
+      {note && <FigureNote>{note}</FigureNote>}
       {drawing && steps.length > 0 && <StepControls steps={steps} active={active} go={go} />}
     </FigureFrame>
   );

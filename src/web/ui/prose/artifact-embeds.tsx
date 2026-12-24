@@ -2,13 +2,13 @@
 import * as stylex from "@stylexjs/stylex";
 import { type ComponentProps, type MouseEvent, useContext, useState } from "react";
 import { isSvgDiagram, type SvgDiagram } from "../../../diagram-next/svg-diagram.ts";
+import type { Playable } from "../../../figure/recording.ts";
 import { sessionFileUrl } from "../../../protocol/rest-api.ts";
 import type { ArtifactEntry, DrawnFigure, MarkdownNode } from "../../../protocol/ws-ui.ts";
 import { type FileTarget, parseFileLinkHref } from "../../../shared/file-links.ts";
 import { AppIcon } from "../../base/controls/app-icon.tsx";
 import { looks } from "../../base/controls/looks.ts";
 import { formatBytes } from "../../base/format.ts";
-import { StaticPageContext } from "../../base/static-page.tsx";
 import { fontSize, radius, space, theme } from "../../base/style/theme.stylex.ts";
 import { targetInDocument, useDocument } from "../../data/files/document-context.ts";
 import {
@@ -27,8 +27,6 @@ import { WideBlock } from "./wide-block.tsx";
 interface DiagramSlotProps {
   id: string;
   caption?: string;
-  /** The height of an animation's stage. */
-  height?: string;
   /** What the server compiled from the tag's code blocks in an `.mdx` file; absent for an artifact. */
   drawn?: DrawnFigure;
   /** The tag's source lines in the file it is written in. */
@@ -64,13 +62,11 @@ function Figure({
   figure,
   id,
   caption,
-  height,
   ...source
 }: {
   figure: DrawnFigure;
   id: string;
   caption?: string;
-  height?: string;
   sourceLines?: string;
   /** Of an artifact: the revision shown, and a later one that failed. */
   revision?: number;
@@ -78,18 +74,22 @@ function Figure({
 }) {
   const drawing = isSvgDiagram(figure.compiled) ? figure.compiled : undefined;
   const steps = useSteps(drawing);
-  const isStatic = useContext(StaticPageContext);
-  const shared = { ...source, id, caption, drawing };
-  // Nothing runs a script on a static page: it shows the diagram the animation starts from.
-  if (isStatic && figure.animation && !drawing) return null;
+  const renderText = useContext(StepTextContext);
+  const shared = { ...source, id, caption };
+  const playable = figure.animation?.playable as Playable | undefined;
   return (
     <WideBlock>
-      {figure.animation && !isStatic ? (
-        <AnimationFigure {...shared} animation={figure.animation} height={height} />
+      {playable ? (
+        <AnimationFigure {...shared} playable={playable} renderText={renderText} />
       ) : (
         <DiagramFigure
           {...shared}
+          drawing={drawing}
           steps={steps}
+          // Only an animation from before recordings lacks one, when its script cannot be recorded.
+          {...(figure.animation && {
+            note: "This animation could not be played. Ask the agent to submit it again.",
+          })}
           stale={source.failedRevision !== undefined}
           diagnostics={figure.diagnostics}
         />
@@ -98,7 +98,7 @@ function Figure({
   );
 }
 
-function ArtifactDiagram({ id, caption, height }: DiagramSlotProps) {
+function ArtifactDiagram({ id, caption }: DiagramSlotProps) {
   const isStreaming = useContext(StreamingContext);
   const entry = useArtifact(id);
 
@@ -118,7 +118,6 @@ function ArtifactDiagram({ id, caption, height }: DiagramSlotProps) {
       figure={{ compiled, animation, diagnostics: (error ?? entry).diagnostics }}
       id={entry.id}
       caption={caption}
-      height={height}
       revision={entry.rev}
       failedRevision={error?.rev}
     />

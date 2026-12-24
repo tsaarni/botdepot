@@ -1,21 +1,16 @@
-/** The routes behind the web UI itself: settings, the launch dialog's directories, and the animation frame. */
+/** The routes behind the web UI itself: settings and the launch dialog's directories. */
 import os from "node:os";
 import path from "node:path";
-import {
-  ANIMATION_FRAME_URL,
-  type DirListResponse,
-  type SettingsResponse,
-} from "../../protocol/rest-api.ts";
+import type { DirListResponse, SettingsResponse } from "../../protocol/rest-api.ts";
 import { tildePath } from "../../shared/host-fs.ts";
 import { configDir } from "../../shared/paths.ts";
 import { builtinAgents } from "../agent/agent-commands.ts";
 import { type AppConfig, loadConfig } from "../base/config.ts";
 import { listSubdirectories, resolveHomePath } from "../base/home-path.ts";
 import { agentInstructions } from "../prompts/prompts.ts";
-import { animationFramePage } from "./animation-frame.ts";
 import type { Route } from "./request-checks.ts";
 import { readJsonBody } from "./requests.ts";
-import { rawFileHeaders, sendFile, sendJson } from "./responses.ts";
+import { sendJson } from "./responses.ts";
 import { readSettings, writeSettings } from "./settings-file.ts";
 
 /**
@@ -67,15 +62,6 @@ export function appRoutes(opts: {
           return;
         }
         sendJson(res, 200, { path: raw, names: listSubdirectories(dir) } satisfies DirListResponse);
-      },
-    },
-    {
-      method: "GET",
-      pattern: new RegExp(`^${ANIMATION_FRAME_URL}$`),
-      access: "raw",
-      handle: (_req, res) => {
-        const page = { mimeType: "text/html", inlineAllowed: true, fileName: "animation.html" };
-        sendFile(res, rawFileHeaders(page), animationFramePage());
       },
     },
   ];

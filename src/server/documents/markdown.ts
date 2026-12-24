@@ -19,6 +19,7 @@ import { isSvgDiagram, type SvgDiagram } from "../../diagram-next/svg-diagram.ts
 import { headingAnchors } from "../../document/anchors.ts";
 import { markdownComponentNames } from "../../document/markdown-components.ts";
 import { alertKinds, type FileTreeEntry } from "../../document/page-module.ts";
+import type { Playable } from "../../figure/recording.ts";
 import type { CompiledBlock, DrawnFigure, MarkdownNode } from "../../protocol/ws-ui.ts";
 import { type ScriptBudget, scriptBudget } from "./animation-recording.ts";
 import { compileFigure } from "./artifacts.ts";
@@ -382,10 +383,8 @@ function remarkDrawFigures() {
     for (const node of figures) {
       const content = readFigureContent(node.children ?? []);
       node.children = [];
-      const height = Number(literalAttribute(node, "height"));
       const { compiled, animation, diagnostics } = await compileFigure(content, stepTextTree, {
         ...(readData && { readData }),
-        ...(height > 0 && { height }),
         ...(budget && { budget }),
       });
       if (!literalAttribute(node, "id")) compute(node, "id", "diagram");
@@ -589,6 +588,14 @@ function anchorHeadings(trees: readonly MarkdownNode[]): void {
 export function drawingOf(node: MarkdownNode): SvgDiagram | undefined {
   const drawn = node.tagName === "Diagram" ? (node.properties?.drawn as DrawnFigure) : undefined;
   return drawn && isSvgDiagram(drawn.compiled) ? drawn.compiled : undefined;
+}
+
+/** The texts of the steps of a compiled `<Diagram>`; for an animation, those of every run. */
+export function stepTextsOf(node: MarkdownNode): MarkdownNode[] {
+  const drawn = node.tagName === "Diagram" ? (node.properties?.drawn as DrawnFigure) : undefined;
+  const playable = drawn?.animation?.playable as Playable | undefined;
+  if (playable) return Object.values(playable.texts) as MarkdownNode[];
+  return (drawingOf(node)?.steps ?? []).flatMap(({ tree }) => (tree as MarkdownNode) ?? []);
 }
 
 /** Something in a file's Markdown that does not show as written, on `line` of the file. */

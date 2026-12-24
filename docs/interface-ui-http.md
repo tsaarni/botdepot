@@ -28,14 +28,6 @@ The cookie, `botdepot-session-<port>`, holds an HMAC of `auth.token`: `HttpOnly`
 | `PUT /api/settings` | JSON | Write the settings to `config.yaml` and apply what applies without a restart. |
 | `GET /api/dirs?path=<dir>` | JSON | Subdirectories of a server-host directory, for launch completion. Needs `launch.enabled`. |
 
-## Animations
-
-| Route | Kind | Meaning |
-|---|---|---|
-| `GET /api/animation-frame` | raw | The fixed page an animation runs in, from `src/server/http/animation-frame/`. It has the headers of an HTML preview, so it cannot call BotDepot. |
-
-The app loads it in a frame with `sandbox="allow-scripts"` and talks to it by `postMessage`. The app sends the scene (script, icons, diagram, size, theme), the step to show, and the option picked. The frame sends the messages in `src/web/ui/diagram/animation-messages.ts`, which the app checks and shows only as text.
-
 ## Sessions
 
 Under `/api/sessions/<id>/`. File paths resolve on the session's host, through `/ws/host` for attached sessions (`docs/interface-host-ws.md`).
@@ -59,4 +51,4 @@ Under `/api/sessions/<id>/`. File paths resolve on the session's host, through `
 |---|---|---|
 | `GET https://registry.npmjs.org/botdepot` | browser | The About dialog's update check. |
 | Images in replies | browser | Load from any site. |
-| Scripts, styles, and fonts from jsDelivr, unpkg, and cdnjs | browser | An animation loads GSAP from jsDelivr when it comes into view; animations and HTML previews load the libraries they name. |
+| Scripts, styles, and fonts from jsDelivr, unpkg, and cdnjs | browser | HTML files in the file viewer load the libraries they name. |

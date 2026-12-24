@@ -62,13 +62,17 @@ export interface DocumentPageRenderer {
 
 /**
  * The scripts a page can have. An element names those it needs in `data-behavior`, separated by
- * spaces: `diagram` and `chart` on the host of a diagram, `code` where a code card's buttons go,
- * `pages` around documents of which one shows at a time, `contents` on the contents of a page,
- * `menu` on the menu of a page in a folder, and `theme` and `search` on those controls. `theme` runs in `<head>`, before the page shows, and the others at its end.
+ * spaces: `diagram` and `chart` on the host of a diagram, `animation` on the stage of an animation,
+ * `steps` on the controls of a figure with steps, `code` where a code card's buttons go, `pages`
+ * around documents of which one shows at a time, `contents` on the contents of a page, `menu` on
+ * the menu of a page in a folder, and `theme` and `search` on those controls. `theme` runs in
+ * `<head>`, before the page shows, and the others at its end, in any order.
  */
 export const PAGE_BEHAVIORS = [
   "theme",
   "diagram",
+  "animation",
+  "steps",
   "chart",
   "code",
   "pages",

@@ -17,7 +17,7 @@
 - Add a test only for behavior likely to break and costly to miss. Browser tests only for core end-to-end flows no unit test can cover: extend an existing flow, wait on fixed mock-agent reply text, keep the suite under 30 seconds.
 - Done means `pnpm verify`, `pnpm test`, and `pnpm build` pass.
 - Run browser tests only via `pnpm test:browser`; never start `scripts/test-server.ts` by hand. To test against `pnpm dev`, use `pnpm mock-agent <preset>`, then `pnpm mock-agent clean`.
-- To see a diagram compiler change, put a JSON diagram in a file and run `pnpm diagram <file> -o out.png`; it prints the diagnostics and saves the picture.
+- To see a diagram compiler change, put a JSON diagram in a file and run `pnpm diagram <file> -o out.png`; it prints the diagnostics and saves the picture. For a figure in a document, write `<file.mdx>#<id>`; `--step <n>` and `--choose "<option>=<value>"` pick a picture of an animation.
 - Only `src/server/agent/` knows ACP: its `acp-*.ts` files and the agent extensions. Other code uses the types in `agent/agent.ts` and gates on `AgentFeatures`, never on agent names or protocol versions.
 
 ## Code layout
@@ -42,7 +42,6 @@ Each directory targets one runtime. Keep imports, type-only ones included, withi
   5. `agent/`: the agent interface (`agent.ts`), the ACP code behind it, and the transports and commands that run agents.
   6. `prompts/`: the text agents read: `guides/`, `skills/`, and prompt `templates/`.
   7. `base/`: the configuration, stored files, and files on a session's host.
-- `src/server/http/animation-frame/` holds the page that runs animations in a sandboxed frame: plain browser files that import nothing, sent as they are by `animation-frame.ts`.
 - One concept per file, named after it, lowercase with dashes. Small related functions share one module (`format.ts`, `keys.ts`) instead of a file each. No `utils`, catch-all files, or barrels.
 - `src/web/` has five layers, and `document-page/` beside them. A layer uses only the layers below it:
   1. `app/`: the shell and entry point. Only `app/` imports features.

@@ -3,6 +3,7 @@
  * custom properties that the page sets from its theme, so one copy serves light and dark.
  */
 import { type CompileResult, compileNext } from "./compile.ts";
+import { unesc } from "./render.ts";
 import type { DiagramStep } from "./steps.ts";
 import { lightColors, lightPaint, type Paint } from "./style.ts";
 import type { ChartHover, Lookups, Scene } from "./types.ts";
@@ -42,7 +43,8 @@ export const colorProperty = (token: string) => `--diagram-${token}`;
 /** Every theme color a diagram paints with. */
 export const colorTokens = Object.keys(lightColors);
 
-const themePaint: Paint = {
+/** Paints with the page's theme. */
+export const themePaint: Paint = {
   ...lightPaint,
   colors: Object.fromEntries(colorTokens.map((t) => [t, `var(${colorProperty(t)})`])),
 };
@@ -50,6 +52,11 @@ const themePaint: Paint = {
 /** True when `compiled` came from `compileSvgDiagram`, not from the draw-function compiler. */
 export function isSvgDiagram(compiled: unknown): compiled is SvgDiagram {
   return (compiled as SvgDiagram | undefined)?.format === "svg";
+}
+
+/** The ids of the elements that `svg`, a drawn diagram, has. */
+export function svgIds(svg: string): string[] {
+  return [...svg.matchAll(/ data-id="([^"]*)"/g)].map(([, id = ""]) => unesc(id));
 }
 
 /**

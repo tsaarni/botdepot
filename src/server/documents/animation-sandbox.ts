@@ -12,7 +12,6 @@ import {
   newVariant,
   type QuickJSRuntime,
 } from "quickjs-emscripten-core";
-import { NotRecordable } from "./animation-recorder.ts";
 import { wrapScript } from "./animation-script.ts";
 
 /** WebAssembly pages of 64 KiB: 16 MiB to start, 64 MiB at most. */
@@ -25,9 +24,7 @@ const CALL_CHARACTERS = 100_000;
 export type RunResult =
   | { ok: true }
   /** `line` is one of the script's, from 1. `late` says that the time was up. */
-  | { ok: false; message: string; line?: number; late?: true }
-  /** The script uses `needs`, which only the browser has. */
-  | { ok: false; needs: string };
+  | { ok: false; message: string; line?: number; late?: true };
 
 /** What the stubs pass on: does the call and returns plain data, or throws an error for the author. */
 export type CallHost = (name: string, args: unknown) => unknown;
@@ -107,8 +104,6 @@ function runScript(
       StringNormalize: true,
     },
   });
-  // Kept out here, since a script can catch the error of a call.
-  let needs: string | undefined;
   const handle = vm.newFunction("call", (name, args) => {
     let answer: { value?: unknown; error?: string };
     try {
@@ -116,7 +111,6 @@ function runScript(
       if (json.length > CALL_CHARACTERS) throw new Error("A call passes too much text.");
       answer = { value: call(vm.getString(name), JSON.parse(json)) };
     } catch (err) {
-      if (err instanceof NotRecordable) needs ??= err.message;
       answer = { error: (err as Error).message };
     }
     return vm.newString(JSON.stringify(answer));
@@ -131,22 +125,13 @@ function runScript(
   const result = vm.evalCode(code, "animation.js");
   if (result.error) {
     // Reading what was thrown can run more of the script, so the time limit still holds.
-    const failure = vm.dump(result.error) as Partial<Error> | undefined;
-    if (needs === undefined) return explain(failure, script);
-  } else {
-    result.value.dispose();
-    if (needs === undefined && runtime.hasPendingJob()) needs = "promises";
+    return explain(vm.dump(result.error) as Partial<Error> | undefined, script);
   }
-  if (needs !== undefined) return { ok: false, needs: needs.slice(0, 100) };
+  // Nothing runs after the script, so what waits for a promise would silently be missing.
+  if (runtime.hasPendingJob())
+    return { ok: false, message: "The script cannot use promises or async functions." };
   return { ok: true };
 }
-
-/** What a browser has and the sandbox lacks. */
-const BROWSER = new Set(
-  "document window self navigator location console fetch setTimeout setInterval clearTimeout clearInterval requestAnimationFrame cancelAnimationFrame queueMicrotask performance crypto Date Intl DOMParser Image Audio URL TextEncoder TextDecoder structuredClone getComputedStyle matchMedia innerWidth innerHeight addEventListener Element HTMLElement SVGElement Node Event WebAssembly WeakRef atob btoa alert".split(
-    " ",
-  ),
-);
 
 /** The error that a script ended with, in the author's words. */
 function explain(thrown: Partial<Error> | undefined, script: string): RunResult {
@@ -162,11 +147,11 @@ function explain(thrown: Partial<Error> | undefined, script: string): RunResult 
       return { ok: false, message: "A function calls itself without end.", ...at };
   }
   const missing = /^'?([^'\s]+)'? is not defined$/.exec(raw)?.[1];
-  if (missing && BROWSER.has(missing)) return { ok: false, needs: missing };
   // The parser of Node has passed the script, so this is newer than the sandbox.
-  if (error.name === "SyntaxError") return { ok: false, needs: "syntax that is too new" };
+  if (error.name === "SyntaxError")
+    return { ok: false, message: `The script uses syntax that is too new: ${raw}.`, ...at };
   const message = missing
-    ? `\`${missing}\` is not defined.`
+    ? `\`${missing}\` is not defined. A script has only the calls of the guide and plain JavaScript.`
     : !raw
       ? "The script fails without a message."
       : raw === "not a function"
@@ -194,20 +179,17 @@ const STUBS = `(() => {
     if (error !== undefined) throw new Error(error);
     return value && value.thing !== undefined ? thing(value.thing) : value;
   };
-  const refuse = (what) => call("unsupported", String(what));
-  // What a call returns is an element in the browser, and only an id here.
+  const refuse = (key) => {
+    throw new Error("What a call returns has no \\"" + String(key) + "\\". Pass it to another call.");
+  };
+  // What a call returns stands for a thing on the stage, by its id.
   const thing = (id) => new Proxy({}, {
     get: (_, key) =>
       key === "toJSON" ? () => ({ thing: id })
       : key === "id" ? id
       : key === "toString" || key === Symbol.toPrimitive ? () => id
-      : refuse("the element's " + String(key)),
-    set: (_, key) => refuse("the element's " + String(key)),
-  });
-  const absent = (what) => new Proxy(function () {}, {
-    get: () => refuse(what),
-    set: () => refuse(what),
-    apply: () => refuse(what),
+      : refuse(key),
+    set: (_, key) => refuse(key),
   });
   let seed = 1;
   Math.random = () => {
@@ -217,10 +199,9 @@ const STUBS = `(() => {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
   const api = {
-    stage: absent("stage"), gsap: absent("gsap"), add: absent("add"), color: absent("color"),
     step: (text, build) => {
       call("step", text);
-      const result = build ? build(absent("the step's timeline")) : undefined;
+      const result = build ? build() : undefined;
       if (result && typeof result === "object" && result instanceof Promise)
         throw new Error("A step cannot be async.");
       call("endStep");

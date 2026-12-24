@@ -1,12 +1,13 @@
 /**
  * Records one run of an animation's script: a model of the stage, and a table with what each call
  * does to it. The script runs elsewhere (`animation-sandbox.ts`) and can pass anything, so every
- * argument is checked here. Places, sizes, and times follow `http/animation-frame/frame.js`.
+ * argument is checked here. Places are the centers of things.
  */
 import { createHash } from "node:crypto";
-import { lineEnd, linePoints } from "../../diagram-next/render.ts";
+import { linePoints } from "../../diagram-next/render.ts";
 import { fonts } from "../../diagram-next/style.ts";
-import type { Scene, TextLine, Vec } from "../../diagram-next/types.ts";
+import type { Scene, TextLine } from "../../diagram-next/types.ts";
+import { type Bounds, boundsOf, control, curve, sample, type Vec } from "../../figure/curve.ts";
 import type { FontSpec, Measure } from "../../figure/font.ts";
 import {
   type Change,
@@ -14,25 +15,15 @@ import {
   type End,
   eases,
   type Item,
-  type LineItem,
+  type Place,
   type Point,
   type RecordedStep,
   recordingLimits,
   type Tone,
   tones,
 } from "../../figure/recording.ts";
-import {
-  type Bounds,
-  boundsOf,
-  control,
-  coordinate,
-  curve,
-  curvePoint,
-  readPath,
-  roundCorners,
-  sample,
-  straighten,
-} from "./animation-path.ts";
+import { StageGeometry } from "../../figure/stage-geometry.ts";
+import { coordinate, readPath, roundCorners, straighten } from "./animation-path.ts";
 
 /** What a script starts from. */
 export interface AnimationStage {
@@ -49,9 +40,6 @@ export interface AnimationStage {
 /** The script passed something that a call cannot use. The message is for its author. */
 export class ScriptError extends Error {}
 
-/** The script uses something that only the frame in the browser has. The message names it. */
-export class NotRecordable extends Error {}
-
 /** Anything on the stage with an id. */
 interface Thing {
   id: string;
@@ -67,6 +55,8 @@ interface Thing {
   /** An edge of the diagram, where it was drawn. */
   points?: Vec[];
   label?: Label;
+  /** The line or edge that this cross lies on. */
+  cuts?: string;
   /** Whether it has had a tone, and in which step it got the last. */
   colored?: OpenStep;
   /** The change of this step that took its tone away. */
@@ -81,6 +71,8 @@ interface Label {
   room?: number;
   /** What the thing is wider than its label, for things that grow with it. */
   padding?: number;
+  /** The width at which it starts a new line. */
+  wrap?: number;
 }
 
 interface OpenStep extends RecordedStep {
@@ -90,13 +82,26 @@ interface OpenStep extends RecordedStep {
 
 /** The most calls that a run makes. */
 const CALLS = 10_000;
+/** Half the height of the label of a line. */
+const LABEL_ROOM = 10;
 
-/** How the frame sets the labels of things, and their size around them (`frame.css`). */
-const looks = {
+/** The labels of things, and the size of the things around them. */
+export const looks = {
   box: { size: 14, weight: 600, family: fonts.sans, padding: 31, height: 39.3 },
   token: { size: 12, weight: 600, family: fonts.mono, padding: 23, height: 27 },
   text: { size: 13, weight: 400, family: fonts.sans, padding: 0, height: 18.9 },
 };
+
+/** What a run recorded until it ended. */
+export interface RecordedStage {
+  /** The hashes of its first picture and its steps. */
+  start: string;
+  steps: string[];
+  content: Record<string, RecordedStep>;
+  drawn: Record<string, Place>;
+  /** The highest and lowest place that anything was at; infinite for an empty stage. */
+  extent: { top: number; bottom: number };
+}
 
 /** One run of a script. `choices` answers its options by name; others get their first value. */
 export class AnimationRecorder {
@@ -112,6 +117,9 @@ export class AnimationRecorder {
   /** By the id that a script uses, which several things can share. */
   private readonly named = new Map<string, Thing[]>();
   private readonly counts = new Map<string, number>();
+  private readonly geometry = new StageGeometry((id) => this.things.get(id) as Thing);
+  /** How far down and up the stage anything has been. */
+  private readonly extent = { top: Infinity, bottom: -Infinity };
   private open: OpenStep | undefined;
   private calls = 0;
   private characters = 0;
@@ -205,64 +213,12 @@ export class AnimationRecorder {
   findAll = (targets: readonly string[]) => targets.flatMap((target) => this.find(target));
   one = (target: string) => this.find(target)[0] as Thing;
 
-  bounds(thing: Thing): Bounds {
-    const { item, center, w, h } = thing;
-    if (item?.kind === "line") return boundsOf(this.lineWay(item));
-    if (item?.kind === "cross") {
-      const { x, y } = this.crossPlace(item);
-      return { x1: x - 11, y1: y - 11, x2: x + 11, y2: y + 11 };
-    }
-    return {
-      x1: center.x - w / 2,
-      y1: center.y - h / 2,
-      x2: center.x + w / 2,
-      y2: center.y + h / 2,
-    };
-  }
-  center(thing: Thing): Vec {
-    const { x1, y1, x2, y2 } = this.bounds(thing);
-    return { x: (x1 + x2) / 2, y: (y1 + y2) / 2 };
-  }
-
-  private crossPlace({ at, on }: Extract<Item, { kind: "cross" }>): Vec {
-    const way =
-      typeof on === "string"
-        ? this.wayOf(this.things.get(on) as Thing)
-        : on.map((end) => this.endPlace(end));
-    return sample(way, 24)[Math.round(24 * at)] as Vec;
-  }
-  private endPlace(end: End): Vec {
-    if (typeof end !== "string") return { x: end[0], y: end[1] };
-    return this.center(this.things.get(end) as Thing);
-  }
-
-  /** The way of a `connect` line, from where it leaves its first box to where it ends. */
-  private lineWay({ from, to, bend, stop, head }: LineItem): Vec[] {
-    const [a, b] = [this.endPlace(from), this.endPlace(to)];
-    const k = control(a, b, bend);
-    const [atA, atB] = [from, to].map((end) =>
-      typeof end === "string" ? this.bounds(this.things.get(end) as Thing) : undefined,
-    );
-    const inside = (bounds: Bounds | undefined, t: number) => {
-      const { x, y } = curvePoint(a, k, b, t);
-      return bounds && x > bounds.x1 && x < bounds.x2 && y > bounds.y1 && y < bounds.y2;
-    };
-    let [first, last] = [0, 1];
-    while (first < 1 && inside(atA, first)) first += 0.005;
-    while (last > first && inside(atB, last)) last -= 0.005;
-    const end = first + (last - first) * (stop ?? 1);
-    const parts = bend ? 24 : 1;
-    const points = Array.from({ length: parts + 1 }, (_, i) =>
-      curvePoint(a, k, b, first + ((end - first) * i) / parts),
-    );
-    if (head && stop === undefined && end > first)
-      points[parts] = lineEnd(points[parts] as Vec, points[0] as Vec, "filled");
-    return points;
-  }
+  bounds = (thing: Thing): Bounds => this.geometry.bounds(thing);
+  center = (thing: Thing): Vec => this.geometry.center(thing);
 
   /** The points of an edge or line, and none for anything else. */
   private wayOf(thing: Thing): Vec[] {
-    if (thing.item?.kind === "line") return this.lineWay(thing.item);
+    if (thing.item?.kind === "line") return this.geometry.lineWay(thing.item);
     const { center, home } = thing;
     return (thing.points ?? []).map(({ x, y }) => ({
       x: x + center.x - home.x,
@@ -334,6 +290,10 @@ export class AnimationRecorder {
     const at = open ? coordinate(change.at) : 0;
     const recorded = { ...change, at, for: open ? coordinate(change.for) : 0 };
     this.count(recorded);
+    if ("path" in recorded) {
+      const h = Math.max(...recorded.ids.map((id) => this.things.get(id)?.h ?? 0));
+      for (const [, y] of recorded.path) this.reach(y - h / 2, y + h / 2);
+    }
     (open ?? this.first).changes.push(recorded);
     return recorded;
   }
@@ -347,6 +307,20 @@ export class AnimationRecorder {
     return true;
   }
 
+  private reach(top: number, bottom: number) {
+    this.extent.top = Math.min(this.extent.top, top);
+    this.extent.bottom = Math.max(this.extent.bottom, bottom);
+  }
+  /** Lines and crosses go where the things they hold on to are after a step. */
+  private reachLines() {
+    for (const thing of this.things.values()) {
+      if (thing.item?.kind !== "line" && thing.item?.kind !== "cross") continue;
+      const { y1, y2 } = this.bounds(thing);
+      const label = "label" in thing.item ? LABEL_ROOM : 0;
+      this.reach(Math.min(y1, (y1 + y2) / 2 - label), Math.max(y2, (y1 + y2) / 2 + label));
+    }
+  }
+
   /** Counts what is recorded, so that a script cannot fill the server's memory. */
   private count(part: unknown) {
     this.characters += JSON.stringify(part).length;
@@ -357,7 +331,7 @@ export class AnimationRecorder {
   /** Adds an item, named `id` or by its kind and number, that fades in at `start` within a step. */
   put(
     item: ItemWithoutId,
-    thing: Pick<Thing, "center" | "w" | "h" | "label">,
+    thing: Pick<Thing, "center" | "w" | "h" | "label" | "cuts">,
     { id, tone, start }: { id?: string; tone?: Tone; start?: Start },
     appear = true,
   ): Thing {
@@ -378,8 +352,16 @@ export class AnimationRecorder {
     };
     this.add(added, name);
     (open ?? this.first).items.push(full);
+    const { y1, y2 } = this.bounds(added);
+    this.reach(y1, y2);
     if (open && appear)
-      this.change({ ids: [own], at: this.schedule(start, 0.3), for: 0.3, opacity: 1 });
+      this.change({
+        ids: [own],
+        at: this.schedule(start, 0.3),
+        for: 0.3,
+        ease: "power2.inOut",
+        opacity: 1,
+      });
     return added;
   }
   /** Each line looks up its ends, so a long chain of lines on lines would take forever. */
@@ -404,6 +386,8 @@ export class AnimationRecorder {
     return `${kind}-${lines.length + 1}`;
   };
   isTaken = (id: string) => this.named.has(id);
+  /** Whether the thing with the own id `id` was added by the script. */
+  isItem = (id: string) => this.things.get(id)?.item !== undefined;
 
   /** A box, token, or text around `label`. */
   labeled(
@@ -413,18 +397,33 @@ export class AnimationRecorder {
     appear = true,
   ): Thing {
     const { height, padding, ...font } = looks[kind];
+    const line = oneLine(label);
     const [w, h] = size ?? [
-      Math.min(this.stage.measure(label, font) + padding, this.stage.width),
+      Math.min(this.stage.measure(line, font) + padding, this.stage.width),
       height,
     ];
+    const wrap = kind === "box" ? w - padding : undefined;
     const center = this.placed(at, dx, dy);
     const place = { x: coordinate(center.x), y: coordinate(center.y), w: coordinate(w), h };
     return this.put(
-      { kind, label, ...place },
-      { center, w, h, label: { font, ...(!size && { padding }) } },
+      { kind, label: this.wrapped(line, { font, wrap }), ...place },
+      { center, w, h, label: { font, wrap, ...(!size && { padding }) } },
       rest,
       appear,
     );
+  }
+  /** `line` with a line break wherever the next word would go past the width of its label. */
+  wrapped(line: string, { font, wrap }: Label): string {
+    if (wrap === undefined) return line;
+    // Its own width must fit in spite of rounding.
+    const fits = (text: string) => this.stage.measure(text, font) <= wrap + 0.5;
+    const lines: string[] = [];
+    for (const word of line.split(" ")) {
+      const longer = `${lines.at(-1)} ${word}`;
+      if (lines.length && fits(longer)) lines[lines.length - 1] = longer;
+      else lines.push(word);
+    }
+    return lines.join("\n");
   }
   /** `at` moved by `dx` and `dy`; the middle of the stage without it. */
   placed(at: string | Vec | undefined, dx = 0, dy = 0): Vec {
@@ -446,8 +445,7 @@ export class AnimationRecorder {
       if ((points || item?.kind === "line") && from && to && kept.has(from) && kept.has(to))
         kept.add(id);
     }
-    for (const { id, item } of all)
-      if (item?.kind === "cross" && typeof item.on === "string" && kept.has(item.on)) kept.add(id);
+    for (const { id, cuts } of all) if (cuts !== undefined && kept.has(cuts)) kept.add(id);
     return { ids: [...kept], dim: all.flatMap(({ id }) => (kept.has(id) ? [] : [id])) };
   }
 
@@ -463,17 +461,46 @@ export class AnimationRecorder {
     if (open.duration > 600) throw new ScriptError("A step takes at most 10 minutes.");
     this.open = undefined;
     this.steps.push(closed(open));
+    this.reachLines();
   }
 
-  /** The first picture and the steps, by their hashes. */
-  result(): { start: string; steps: string[]; content: Record<string, RecordedStep> } {
+  /** What the run recorded, with its first picture and steps by their hashes. */
+  result(): RecordedStage {
     const content: Record<string, RecordedStep> = {};
     const add = (step: RecordedStep) => {
       const digest = createHash("sha256").update(JSON.stringify(step)).digest("hex").slice(0, 12);
       content[digest] = step;
       return digest;
     };
-    return { start: add(closed(this.first)), steps: this.steps.map(add), content };
+    this.reachLines();
+    return {
+      start: add(closed(this.first)),
+      steps: this.steps.map(add),
+      content,
+      drawn: this.drawn(Object.values(content)),
+      extent: this.extent,
+    };
+  }
+
+  /** The places of the parts of the diagram that `steps` move or draw lines to. */
+  private drawn(steps: readonly RecordedStep[]): Record<string, Place> {
+    const named = steps.flatMap(({ items, changes }) => [
+      ...items.flatMap((item) =>
+        item.kind === "line" ? [item.from, item.to] : item.kind === "cross" ? item.on : [],
+      ),
+      ...changes.flatMap((change) => ("path" in change || "effect" in change ? change.ids : [])),
+    ]);
+    const places: Record<string, Place> = {};
+    for (const id of new Set(named)) {
+      const thing = typeof id === "string" ? this.things.get(id) : undefined;
+      if (thing && !thing.item)
+        places[thing.id] = {
+          ...coordinates(thing.home),
+          w: coordinate(thing.w),
+          h: coordinate(thing.h),
+        };
+    }
+    return places;
   }
 
   /** The value of an option: the choice of this run, or the first. */
@@ -489,6 +516,9 @@ export class AnimationRecorder {
     return index;
   }
 }
+
+/** Text as a page shows it: without line breaks and repeated spaces. */
+const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
 type ItemWithoutId = Item extends infer Kind
   ? Kind extends Item
@@ -577,18 +607,11 @@ const start = kind('a start such as "<", "<0.2", or "+=0.5"', (value): Start | u
   if (isNumber(value)) return { from: "", by: value };
   if (typeof value !== "string") return undefined;
   const [, from, by] = /^([<>]|\+=|-=|)([+-]?[\d.]*)$/.exec(value.trim()) ?? [];
-  // GSAP knows more forms, such as labels and percentages.
-  if (from === undefined || Number.isNaN(Number(by)) || !(from || by))
-    throw new NotRecordable(`the start "${value.slice(0, 40)}"`);
+  if (from === undefined || Number.isNaN(Number(by)) || !(from || by)) return undefined;
   if (from === "+=" || from === "-=") return { from: "+", by: Number(`${from[0]}1`) * Number(by) };
   return { from: from as Start["from"], by: Number(by) };
 });
-const ease = kind("the name of an ease", (value): Ease | undefined => {
-  if (typeof value !== "string") return undefined;
-  const known = eases.find((word) => word === value);
-  if (!known) throw new NotRecordable(`the ease "${value.slice(0, 40)}"`);
-  return known;
-});
+const ease = oneOf("an ease", eases);
 
 type Read<Kinds> = { [Key in keyof Kinds]?: Kinds[Key] extends Kind<infer T> ? T : never };
 
@@ -707,9 +730,6 @@ function travel(
 }
 
 const verbs: Record<string, Verb> = {
-  unsupported: (_, args) => {
-    throw new NotRecordable(args.get(0, "a name", label));
-  },
   step: (stage, args) => stage.beginStep(args.get(0, "its text", label)),
   endStep: (stage) => stage.endStep(),
   option: (stage, args) => {
@@ -770,6 +790,9 @@ const verbs: Record<string, Verb> = {
       d: path.data,
       ...(fill && { fill }),
       ...(dashed && { dashed }),
+      ...coordinates(center),
+      w: coordinate(x2 - x1),
+      h: coordinate(y2 - y1),
     } as const;
     const thing = stage.put(
       item,
@@ -866,7 +889,7 @@ const verbs: Record<string, Verb> = {
       to: last,
       head,
       bend,
-      ...(text && { label: text }),
+      ...(text && { label: oneLine(text) }),
       ...(dashed && { dashed }),
       ...(stop !== undefined && { stop }),
     } as const;
@@ -887,9 +910,18 @@ const verbs: Record<string, Verb> = {
       tone = "error",
       start: when,
     } = args.options(1, kinds);
-    const { on, isBack } = stage.way(route);
-    const item = { kind: "cross", on, at: isBack ? 1 - at : at } as const;
-    const none = { center: { x: 0, y: 0 }, w: 0, h: 0 };
+    const { points, on, isBack } = stage.way(route);
+    // An edge of the diagram stays where it is, so the cross does too.
+    const { x, y } = sample(points, 24)[Math.round(24 * at)] as Vec;
+    const here: Point = [coordinate(x), coordinate(y)];
+    const isFixed = typeof on === "string" && !stage.isItem(on);
+    const item = {
+      kind: "cross",
+      on: isFixed ? ([here, here] as [Point, Point]) : on,
+      at: isBack && !isFixed ? 1 - at : at,
+    } as const;
+    const cuts = typeof on === "string" ? { cuts: on } : {};
+    const none = { center: { x: 0, y: 0 }, w: 0, h: 0, ...cuts };
     return returned(stage.put(item, none, { id: own, tone, ...(when && { start: when }) }));
   },
 
@@ -921,16 +953,24 @@ const verbs: Record<string, Verb> = {
     const { start, duration = 0.35 } = args.options(2, timing);
     if (!thing.label) throw new ScriptError(`"${thing.id}" has no label to change.`);
     const { font, room, padding } = thing.label;
-    const width = stage.stage.measure(text, font);
+    const line = oneLine(text);
+    const width = stage.stage.measure(line, font);
     const { item } = thing;
     if (padding !== undefined && item && "w" in item && width + padding > item.w) {
       // It is as wide as its longest text from the start.
       thing.w = Math.min(width + padding, stage.stage.width);
       item.w = coordinate(thing.w);
+      if (thing.label.wrap !== undefined) thing.label.wrap = thing.w - padding;
     }
     const size = room !== undefined && width > room ? coordinate((font.size * room) / width) : 0;
     const at = stage.schedule(start, duration);
-    stage.change({ ids: [thing.id], at, for: duration, label: text, ...(size && { size }) });
+    stage.change({
+      ids: [thing.id],
+      at,
+      for: duration,
+      label: stage.wrapped(line, thing.label),
+      ...(size && { size }),
+    });
   },
   focus: (stage, args) => {
     const lit = args.has(0) ? stage.findAll(args.get(0, "what to show", targets)) : undefined;

@@ -3,6 +3,7 @@
  * one `<style>` maps the classes to theme colors, so the same markup serves any theme. Text is
  * `<text>`, or glyph outlines when `glyphs` is given, so a rasterizer needs no fonts.
  */
+import { headCorners, lineEnd } from "../figure/arrowhead.ts";
 import { GlyphWriter, type TextGlyphs } from "../figure/picture.ts";
 import { chipRect } from "./geom.ts";
 import { shapeDefs } from "./shapes.ts";
@@ -10,7 +11,6 @@ import {
   badgeR,
   corner,
   fonts,
-  head,
   iconGrid,
   layout,
   lightPaint,
@@ -38,8 +38,15 @@ export interface RenderOptions {
 
 const n = (v: number) => String(Math.round(v * 100) / 100);
 /** Escapes text for element content and double-quoted attributes. */
-const esc = (s: string) =>
+export const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+/** An attribute's value as `esc` escaped it, plain again. */
+export const unesc = (s: string) =>
+  s
+    .replace(/&quot;/g, '"')
+    .replace(/&gt;/g, ">")
+    .replace(/&lt;/g, "<")
+    .replace(/&amp;/g, "&");
 const pts = (ps: Vec[]) => ps.map((p) => `${n(p.x)},${n(p.y)}`).join(" ");
 const rectEl = (r: Rect, rx: number, cls: string) =>
   `<rect class="${cls}" x="${n(r.x)}" y="${n(r.y)}" width="${n(r.w)}" height="${n(r.h)}"${rx ? ` rx="${n(rx)}"` : ""}/>`;
@@ -161,7 +168,7 @@ export function renderScene(
     .join("");
   const [left, top] = [bounds.x - page.margin, bounds.y - page.margin];
   const vb = `${n(left)} ${n(top)} ${n(width)} ${n(height)}`;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${n(width)}" height="${n(height)}"><style>${css(paint)}${opts.darkPaint ? `@media (prefers-color-scheme: dark){${css(opts.darkPaint)}}` : ""}</style><defs>${hatch}${clipDefs}</defs>${glyphWriter?.defs() ?? ""}<rect class="bg" x="${n(left)}" y="${n(top)}" width="${n(width)}" height="${n(height)}"/>${out.join("")}</svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${n(width)}" height="${n(height)}"><style>${diagramCss(paint)}${opts.darkPaint ? `@media (prefers-color-scheme: dark){${diagramCss(opts.darkPaint)}}` : ""}</style><defs>${hatch}${clipDefs}</defs>${glyphWriter?.defs() ?? ""}<rect class="bg" x="${n(left)}" y="${n(top)}" width="${n(width)}" height="${n(height)}"/>${out.join("")}</svg>`;
   return { svg, x: left, y: top, width, height };
 }
 
@@ -283,17 +290,6 @@ function shape(
   return `<g data-id="${esc(s.id)}" class="${cls(base, s)}${s.look ? ` ${s.look}` : ""}"${clip ? ` clip-path="url(#${clip})"` : ""}>${parts.join("")}</g>`;
 }
 
-/** How long the head of a line that comes to `tip` from `from` is; short lines get a smaller one. */
-const headLength = (tip: Vec, from: Vec): number =>
-  Math.min(head.length, (Math.hypot(tip.x - from.x, tip.y - from.y) || 1) * 0.6);
-
-/** Where a line to `tip` ends, so that it never shows past its head. */
-export function lineEnd(tip: Vec, from: Vec, kind: "filled" | "open"): Vec {
-  const len = Math.hypot(tip.x - from.x, tip.y - from.y) || 1;
-  const cut = (headLength(tip, from) * (kind === "filled" ? 0.55 : 0.08)) / len;
-  return { x: tip.x - (tip.x - from.x) * cut, y: tip.y - (tip.y - from.y) * cut };
-}
-
 /** The points of `w` as its line is drawn: to its arrowheads, where it has them. */
 export function linePoints(w: Wire): Vec[] {
   const points = [...w.points];
@@ -306,20 +302,12 @@ export function linePoints(w: Wire): Vec[] {
 function wire(w: Wire, cls: (b: string, s: Style) => string, text: TextFn): string {
   const points = linePoints(w);
   const parts: string[] = [];
-  // A barbed head: tip, two barbs, and a notch the line ends in.
   const headAt = (tip: Vec, from: Vec, kind: "filled" | "open") => {
-    const len = Math.hypot(tip.x - from.x, tip.y - from.y) || 1;
-    const u = { x: (tip.x - from.x) / len, y: (tip.y - from.y) / len };
-    const hl = headLength(tip, from);
-    const base = { x: tip.x - u.x * hl, y: tip.y - u.y * hl };
-    const hw = head.width / 2;
-    const l = { x: base.x - u.y * hw, y: base.y + u.x * hw };
-    const r = { x: base.x + u.y * hw, y: base.y - u.x * hw };
-    const notch = { x: tip.x - u.x * hl * head.notch, y: tip.y - u.y * hl * head.notch };
+    const corners = headCorners(tip, from);
     parts.push(
       kind === "filled"
-        ? `<polygon class="head" points="${pts([tip, l, notch, r])}"/>`
-        : `<polyline class="open" points="${pts([l, tip, r])}"/>`,
+        ? `<polygon class="head" points="${pts(corners)}"/>`
+        : `<polyline class="open" points="${pts([corners[1], tip, corners[3]])}"/>`,
     );
   };
   if (w.head) headAt(w.points.at(-1) as Vec, w.points.at(-2) as Vec, w.head);
@@ -402,8 +390,9 @@ export function extent(scene: Scene, area: Rect, width: (l: TextLine) => number)
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
-/** Role and category colors: each sets an ink (strokes, heads, pins) and a fill (surfaces). */
-function css({ colors: c, stroke, dash }: Paint): string {
+/** The rules for every class of a diagram, in the colors and weights of a paint. */
+export function diagramCss({ colors: c, stroke, dash }: Paint): string {
+  // Role and category colors: each sets an ink (strokes, heads, pins) and a fill (surfaces).
   const looks: Array<[string, string, string, number?]> = [
     ["accent", c.accent as string, c.accentSurface as string, stroke.strong],
     ["warning", c.warning as string, c.warningSurface as string],

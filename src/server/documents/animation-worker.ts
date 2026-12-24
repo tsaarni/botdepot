@@ -3,8 +3,11 @@
  * `RunRequest` with a `RunAnswer`.
  */
 import { parentPort } from "node:worker_threads";
-import type { RecordedStep } from "../../figure/recording.ts";
-import { AnimationRecorder, type AnimationStage } from "./animation-recorder.ts";
+import {
+  AnimationRecorder,
+  type AnimationStage,
+  type RecordedStage,
+} from "./animation-recorder.ts";
 import { type RunResult, runInSandbox } from "./animation-sandbox.ts";
 import { fontMeasure } from "./font-measure.ts";
 
@@ -20,8 +23,7 @@ export interface RunRequest {
 export interface RunAnswer {
   result: RunResult;
   spentMs: number;
-  /** What the run recorded until it ended: the hashes of its first picture and steps, and all of them. */
-  recorded: { start: string; steps: string[]; content: Record<string, RecordedStep> };
+  recorded: RecordedStage;
   options: AnimationRecorder["options"];
   warnings: string[];
 }

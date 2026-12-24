@@ -38,7 +38,7 @@ export function sendFsError(res: ServerResponse, err: unknown): void {
 }
 
 const MEDIA_ARTIFACT_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
-/** The CDNs an HTML file in the file viewer, or an animation, may load scripts, styles, and fonts from. */
+/** The CDNs an HTML file in the file viewer may load scripts, styles, and fonts from. */
 const HTML_FILE_CDNS = [
   "https://cdn.jsdelivr.net",
   "https://unpkg.com",

@@ -9,12 +9,14 @@ import {
   type RecordedStep,
   type Recording,
   recordingLimits,
-  recordingProblem,
 } from "../../figure/recording.ts";
-import { stageSize } from "../../figure/stage.ts";
+import { recordingProblem } from "../../figure/recording-check.ts";
+import { maxStageHeight, shownPart, stageSize } from "../../figure/stage.ts";
 import type { ArtifactDiagnostic } from "../../protocol/ws-ui.ts";
+import { coordinate } from "./animation-path.ts";
 import { runAnimation } from "./animation-runner.ts";
 import { scriptError } from "./animation-script.ts";
+import type { StartingDiagram } from "./animation-stage.ts";
 import type { RunRequest } from "./animation-worker.ts";
 
 /** The time of one run, and of all runs for one document, so that a file is never long in the check. */
@@ -25,21 +27,35 @@ const OUT_OF_TIME = "the scripts of this document take too long";
 /** What the scripts of one document have used of their time. */
 export interface ScriptBudget {
   spentMs: number;
+  /** Nobody waits for the result, so its runs let those of all others go first. */
+  inBackground?: true;
 }
 export const scriptBudget = (): ScriptBudget => ({ spentMs: 0 });
 
-/** The diagram that a script starts from, as compiled. */
-export interface StartingDiagram {
-  svg: string;
-  width: number;
-  height: number;
-  /** Where the picture's top left is in the scene. */
-  origin: { x: number; y: number };
-  scene: Scene;
+/** How many recordings somebody waits for, and what to call when there are none. */
+let awaited = 0;
+let whenQuiet: (() => void)[] = [];
+
+async function untilQuiet(): Promise<void> {
+  while (awaited) await new Promise<void>((resolve) => whenQuiet.push(resolve));
+}
+
+/** Runs `record`, before the runs of any recording in the background that have not started. */
+async function ahead<T>(record: () => Promise<T>): Promise<T> {
+  awaited += 1;
+  try {
+    return await record();
+  } finally {
+    awaited -= 1;
+    if (!awaited) {
+      for (const go of whenQuiet) go();
+      whenQuiet = [];
+    }
+  }
 }
 
 export interface RecordingResult {
-  /** Absent when the script fails, or uses what only a browser has. */
+  /** Absent when the script fails. */
   recording?: Recording;
   diagnostics: ArtifactDiagnostic[];
 }
@@ -51,36 +67,36 @@ const KNOWN_CHARACTERS = 20_000_000;
 let knownCharacters = 0;
 
 /**
- * Records `script` on a stage around `diagram`, `height` units high when given. `icons` are the
- * ones it may add. A failure is kept as well, but not when the time of the document ran out.
+ * Records `script` on a stage around `diagram`. `icons` are the ones it may add. A failure is kept
+ * as well, but not when the time of the document ran out.
  */
 export async function recordAnimation(
   script: string,
   icons: readonly string[],
   diagram: StartingDiagram | undefined,
-  height: number | undefined,
   budget: ScriptBudget,
 ): Promise<RecordingResult> {
-  const { width, height: stageHeight } = stageSize(diagram, height);
-  const source = JSON.stringify([script, diagram?.svg, stageHeight, icons]);
+  const { width, height } = stageSize(diagram);
+  const source = JSON.stringify([script, diagram?.svg, icons]);
   const key = createHash("sha256").update(source).digest("hex");
   const kept = known.get(key);
   if (kept) return kept;
   const stage: Stage = {
     width,
-    height: stageHeight,
+    height,
     offset: { x: 0, y: 0 },
     ...(diagram && {
       scene: diagram.scene,
       offset: {
         x: (width - diagram.width) / 2 - diagram.origin.x,
-        y: (stageHeight - diagram.height) / 2 - diagram.origin.y,
+        y: (height - diagram.height) / 2 - diagram.origin.y,
       },
     }),
     icons: new Set(icons),
   };
-  const result = await recordRuns(script, stage, budget);
-  if (typeof result === "string") return { diagnostics: [notChecked(result)] };
+  const record = () => recordRuns(script, stage, diagram, budget);
+  const result = await (budget.inBackground ? record() : ahead(record));
+  if (typeof result === "string") return { diagnostics: [notRecorded(result)] };
   const size = JSON.stringify(result).length;
   if (!known.has(key)) knownCharacters += size;
   known.set(key, result);
@@ -98,9 +114,12 @@ type Stage = RunRequest["stage"];
 async function recordRuns(
   script: string,
   stage: Stage,
+  diagram: StartingDiagram | undefined,
   budget: ScriptBudget,
 ): Promise<RecordingResult | string> {
-  const { width, height } = stage;
+  const { width, offset } = stage;
+  const extent = { top: Infinity, bottom: -Infinity };
+  const drawn: Recording["drawn"] = {};
   const options = new Map<string, string[]>();
   const runs: RecordedRun[] = [];
   const steps: Record<string, RecordedStep> = {};
@@ -114,19 +133,22 @@ async function recordRuns(
   for (let choices = waiting.shift(); choices; choices = waiting.shift()) {
     const limit = Math.min(RUN_MS, DOCUMENT_MS - budget.spentMs);
     if (limit <= 0) return OUT_OF_TIME;
+    if (budget.inBackground) await untilQuiet();
     const run = await runAnimation({ script, stage, choices: new Map(choices), limit });
     if ("failed" in run) return `the check failed (${run.failed})`;
     const { result, spentMs, options: met, recorded } = run;
     budget.spentMs += spentMs;
     for (const warning of run.warnings) warnings.add(warning);
     if (!result.ok) {
-      if ("needs" in result) return failed(notChecked(`the check cannot run ${result.needs}`));
       if (result.late && limit < RUN_MS) return OUT_OF_TIME;
       const chosen = choices.map(([name, value]) => `"${name}" set to "${value}"`).join(" and ");
       const when = chosen && ` This happens with ${chosen}.`;
       return failed(scriptError(result.message + when, result.line));
     }
     Object.assign(steps, recorded.content);
+    Object.assign(drawn, recorded.drawn);
+    extent.top = Math.min(extent.top, recorded.extent.top);
+    extent.bottom = Math.max(extent.bottom, recorded.extent.bottom);
     const answers = met.map(({ name, value }): [string, string] => [name, value]);
     runs.push({ choices: answers, start: recorded.start, steps: recorded.steps });
     for (const [i, { name, values }] of met.entries()) {
@@ -137,27 +159,30 @@ async function recordRuns(
     }
     if (runs.length + waiting.length > recordingLimits.runs)
       return failed(
-        notChecked(
-          `its options have over ${recordingLimits.runs} combinations. Split the animation, or offer fewer choices`,
+        scriptError(
+          `The options have over ${recordingLimits.runs} combinations. Split the animation, or offer fewer choices.`,
         ),
       );
   }
+  const { top, height } = shownPart(diagram, extent);
+  if (height > maxStageHeight)
+    return failed(
+      scriptError(`The animation is ${height} units high, and at most ${maxStageHeight} show.`),
+    );
   const recording: Recording = {
     width,
     height,
-    options: [...options].map(([name, values]) => ({ name, values })),
+    top,
+    offset: [coordinate(offset.x), coordinate(offset.y)],
+    drawn,
+    options: [...options].map(([name, values]) => ({ name, values: [...new Set(values)] })),
     runs,
     steps,
   };
   if (JSON.stringify(recording).length > recordingLimits.characters)
-    return failed(notChecked("its recording is too long. Split the animation"));
-  const { scene } = stage;
-  const drawn = [scene?.shapes, scene?.wires, scene?.frames, scene?.decos].flatMap(
-    (all) => all?.flatMap(({ id }) => id ?? []) ?? [],
-  );
-  const problem = recordingProblem(recording, new Set(drawn));
-  if (problem)
-    return failed(notChecked(`its recording is not valid. ${problem.replace(/\.$/, "")}`));
+    return failed(scriptError("The animation is too long to record. Split it."));
+  const problem = recordingProblem(recording, drawnIds(stage.scene));
+  if (problem) return `its recording is not valid. ${problem.replace(/\.$/, "")}`;
   return { recording, diagnostics: [...warnings].map(optionWarning) };
 }
 
@@ -167,9 +192,17 @@ const optionWarning = (message: string): ArtifactDiagnostic => ({
   message,
 });
 
-/** The browser may still play what cannot be recorded, so this is no error. */
-export const notChecked = (why: string): ArtifactDiagnostic => ({
-  severity: "warning",
-  code: "ANIMATION_NOT_CHECKED",
-  message: `The script was not checked to its end: ${why}.`,
+/** The ids of everything in a diagram. */
+export const drawnIds = (scene: Scene | undefined): Set<string> =>
+  new Set(
+    [scene?.shapes, scene?.wires, scene?.frames, scene?.decos].flatMap(
+      (all) => all?.flatMap(({ id }) => id ?? []) ?? [],
+    ),
+  );
+
+/** The script may be right, but something else kept it from being recorded now. */
+const notRecorded = (why: string): ArtifactDiagnostic => ({
+  severity: "error",
+  code: "ANIMATION_NOT_RECORDED",
+  message: `The animation could not be recorded: ${why}.`,
 });

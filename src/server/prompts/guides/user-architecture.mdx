@@ -15,7 +15,7 @@ BotDepot is for one user. Anyone who gets in can do what you can do on every con
 {
   "nodes": {
     "ui": {"box": "Web UI", "sub": "your session view"},
-    "frame": {"box": "Sandboxed frame", "sub": "animations, HTML"},
+    "frame": {"box": "Sandboxed frame", "sub": "HTML files"},
     "server": {"box": "Server", "sub": "token, sessions"},
     "agent1": {"box": "Agent", "sub": "launched"},
     "wrapper": {"box": "Wrapper", "sub": "botdepot attach"},
@@ -26,7 +26,7 @@ BotDepot is for one user. Anyone who gets in can do what you can do on every con
   },
   "grid": ["browser host remote"],
   "gap": [130, 60],
-  "edges": ["ui -> server: login cookie", "wrapper -> server: token", "ui -> frame: script", "server -> agent1: starts", "wrapper -> agent2: starts"],
+  "edges": ["ui -> server: login cookie", "wrapper -> server: token", "ui -> frame: page", "server -> agent1: starts", "wrapper -> agent2: starts"],
   "set": {"server": {"role": "accent"}, "frame": {"role": "warning"}}
 }
 ```
@@ -40,8 +40,8 @@ Everything outside the browser runs as the user who started it.
 | Part | Runs on | Does |
 |---|---|---|
 | Web UI | Your browser | Shows sessions; sends your prompts and answers |
-| Sandboxed frame | Your browser, cut off from the web UI | Runs the scripts of animations and HTML previews |
-| Script check | The server, in an engine of its own | Runs the scripts of animations once, to find errors |
+| Sandboxed frame | Your browser, cut off from the web UI | Shows HTML files and runs their scripts |
+| Script sandbox | The server, in an engine of its own | Runs the scripts of animations, and records what they do |
 | Server (`botdepot serve`) | One machine | Holds the token, settings, and sessions; formats replies; starts the agents you launch; reads and writes files there |
 | Wrapper (`botdepot attach`) | Any machine you start it on | Starts one agent and passes its messages on; reads, writes, and deletes files there for the server |
 | Agent | The machine of the server or wrapper that started it | Runs commands and edits files |
@@ -58,7 +58,6 @@ Only the server accepts connections, all on one listener. The wrapper and the ag
 | Server → files through the wrapper (`/ws/host`) | Token, sent by the wrapper | Reading and writing files, and reading git history, on the wrapper's machine |
 | Agent tools → server (`/api/mcp`, `/api/tools`) | Token | Showing content, team chat, exports |
 | Server or wrapper ↔ agent | Nothing: it is their child process | The agent's messages, over its input and output |
-| Web UI ↔ sandboxed frame | Nothing: the web UI checks each message | The script and diagram in; step texts and errors out, shown only as text |
 
 The token opens every server interface, the web UI's too.
 
@@ -95,7 +94,8 @@ The attach command holds the server's address, the token, and, for HTTPS, the fi
 |---|---|
 | The network and the server | The token or login cookie, and HTTPS when it is on |
 | Other websites and the web UI | Checks of where a request comes from. A site you visit cannot use your login, embed BotDepot, or reach a loopback server through a host name of its own |
-| What agents write and the web UI | Replies run no code; scripts run only in the sandboxed frame or a sandboxed tab |
+| What agents write and the web UI | Replies and documents run no code; the scripts of HTML files run only in the sandboxed frame or a sandboxed tab |
+| The script of an animation and the server | A JavaScript engine of its own, limits, and a check of every word and number that comes out |
 
 There is no boundary between:
 
@@ -134,15 +134,16 @@ What agents read can mislead them, so BotDepot treats what they write as untrust
 
 | Content | Runs scripts | Loads from the network |
 |---|---|---|
-| Replies and Markdown documents | No, except animations | Images from any site, without a click |
-| Animations | Yes, without a click | Scripts, styles, and fonts from jsDelivr, unpkg, and cdnjs |
-| HTML files in the file viewer | Yes, when opened | The same |
+| Replies and Markdown documents | No | Images from any site, without a click |
+| Animations | On the server, not in the browser | Nothing |
+| HTML files in the file viewer | Yes, when opened | Scripts, styles, and fonts from jsDelivr, unpkg, and cdnjs |
 | Submitted HTML pages, in their own tab | Yes, when opened | Anything over `https:` |
 
 - **Scripts are kept apart:** they cannot use your login, call BotDepot, or read your files or its pages.
-- **Data can still leave:** a remote image tells its site your IP address, and its address can carry data the agent has read. A submitted HTML page can send what it holds to any site. Animations and HTML previews cannot in Chrome and other Chromium browsers from version 152; other browsers leave WebRTC open.
-- **Animations also run on the server:** to find errors, BotDepot runs the script of an animation once when it is submitted, and when a document that holds it is opened, checked, or exported. That includes a document from elsewhere, such as in a repository you cloned. The script runs in a separate JavaScript engine without files, network, or clock, which passes out only words and numbers, and BotDepot checks each of them. A script gets 1 second and 64 MB of memory, and all scripts of a document 3 seconds. A flaw in that engine could still let a script out, with the rights of your account.
-- **Looks can deceive:** a page or animation can imitate a login form. Type no secrets into one. A faulty script can also freeze the tab.
+- **Data can still leave:** a remote image tells its site your IP address, and its address can carry data the agent has read. A submitted HTML page can send what it holds to any site. HTML files in the file viewer cannot in Chrome and other Chromium browsers from version 152; other browsers leave WebRTC open.
+- **Animations run on the server:** BotDepot runs the script of an animation when it is submitted, when a document that holds it is opened, checked, or exported, and when the server starts and finds one from an earlier version that has no recording. That includes a document from elsewhere, such as in a repository you cloned. The script runs in a separate JavaScript engine without files, network, or clock, which passes out only words and numbers, and BotDepot checks each of them. A script gets 1 second and 64 MB of memory, and all scripts of a document 3 seconds. A flaw in that engine could still let a script out, with the rights of your account.
+- **The browser plays only a recording:** the server draws everything that an animation shows, and BotDepot's own player changes nothing but attributes and text in that drawing. No script of a document or an agent runs in the browser for it, also not in an exported page.
+- **Looks can deceive:** an HTML page can imitate a login form. Type no secrets into one. A faulty script can also freeze its tab.
 - **File links:** they open any file the agent's account can read, also outside the session's directory. Opening one shows it to you only.
 
 - **Exports delete files:** an export into a folder with an earlier one deletes the files that the folder's `.botdepot-export.json` lists and the new export does not write. Anyone who can change that file chooses what is deleted, but only inside the folder: paths that lead out of it, also through a symbolic link, are refused. Look at the list before you export into a folder you got from someone else.
@@ -154,12 +155,11 @@ The server makes none to the internet and sends no usage data. Agents make their
 | Site | When |
 |---|---|
 | `registry.npmjs.org` | You open About, to check for a new version |
-| `cdn.jsdelivr.net` | An animation comes into view, to load the animation library |
-| jsDelivr, unpkg, cdnjs | An animation or HTML file asks for a library |
+| jsDelivr, unpkg, cdnjs | An HTML file in the file viewer asks for a library |
 | Any site | A reply shows an image from it, or you open a link or a submitted HTML page |
 
 ### Stored data
 
 - Settings, the token, the generated TLS key, and all sessions with their files are stored unencrypted, readable only by your account. A `config.yaml` or key file you create yourself keeps the permissions you gave it.
-- Sessions stay until you delete them. They can hold secrets the agent saw, and so can an exported session or document: read it before you share it. An exported document holds the lines and images of the files it names, also from outside the project. With `repository` in `site.yaml`, its links name that repository, the commit, and paths in it. It runs only BotDepot's own small scripts, for diagrams, code, the menu, and the search. The policy of a single file has the browser refuse any other script; that of a page in a folder allows the scripts beside it, so publish the folder where only you can add files. An exported document sends nothing, but it loads images from the sites it names. The search runs in the browser, and a chosen theme is kept in the browser's storage for that web site.
+- Sessions stay until you delete them. They can hold secrets the agent saw, and so can an exported session or document: read it before you share it. An exported document holds the lines and images of the files it names, also from outside the project. With `repository` in `site.yaml`, its links name that repository, the commit, and paths in it. It runs only BotDepot's own small scripts, for diagrams, animations, code, the menu, and the search. The policy of a single file has the browser refuse any other script; that of a page in a folder allows the scripts beside it, so publish the folder where only you can add files. An exported document sends nothing, but it loads images from the sites it names. The search runs in the browser, and a chosen theme is kept in the browser's storage for that web site.
 - The browser keeps drafts and view settings, but not the token.

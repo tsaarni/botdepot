@@ -4,14 +4,15 @@
  */
 import * as stylex from "@stylexjs/stylex";
 import { type KeyboardEvent, type MouseEvent, useContext, useLayoutEffect, useRef } from "react";
+import { unesc } from "../../../diagram-next/render.ts";
 import { elementState, type StepView } from "../../../diagram-next/step-view.ts";
 import type { SvgDiagram } from "../../../diagram-next/svg-diagram.ts";
 import type { ChartHover } from "../../../diagram-next/types.ts";
 import type { PageBehavior } from "../../../shared/document-page.ts";
 import { StaticPageContext } from "../../base/static-page.tsx";
 import { focus } from "../../base/style/focus.ts";
-import { theme } from "../../base/style/theme.stylex.ts";
 import { attachChartHover, chartHoverCss, chartHoverSample } from "./chart-hover.ts";
+import { diagramColors } from "./diagram-colors.ts";
 import { attachLegendHover, legendHoverCss } from "./legend-hover.ts";
 import { showStates } from "./stepping.ts";
 
@@ -57,14 +58,6 @@ export function diagramElements(scope: ParentNode, figures: string, id: string):
 /** What the shadow root of a diagram holds. */
 const shadowHtml = (svg: string) => `<style>${stateCss}</style>${svg}`;
 
-/** An attribute's value as the diagram's renderer escaped it, plain again. */
-const unescapeAttribute = (value: string) =>
-  value
-    .replaceAll("&quot;", '"')
-    .replaceAll("&gt;", ">")
-    .replaceAll("&lt;", "<")
-    .replaceAll("&amp;", "&");
-
 /** What the script of an exported page needs to know about a diagram, as JSON in its shadow root. */
 export interface PageDiagram extends Pick<SvgDiagram, "build" | "stepOnly" | "ends" | "legend"> {
   /** The elements each step focuses; empty for one that shows the whole figure. */
@@ -78,7 +71,7 @@ export interface PageDiagram extends Pick<SvgDiagram, "build" | "stepOnly" | "en
  */
 function staticShadowHtml(diagram: SvgDiagram, view: StepView, behaviors: PageBehavior[]): string {
   const svg = diagram.svg.replace(/ data-id="([^"]*)"/g, (attribute, id: string) => {
-    const state = elementState(unescapeAttribute(id), view);
+    const state = elementState(unesc(id), view);
     return state ? `${attribute} data-state="${state}"` : attribute;
   });
   if (!behaviors.length) return shadowHtml(svg);
@@ -161,7 +154,7 @@ export function SvgDiagramView({
       onClick={onClick}
       onKeyDown={onKeyDown}
       {...stylex.props(
-        styles.host,
+        diagramColors,
         styles.minWidth(Math.round(diagram.width * minScale)),
         stale && styles.stale,
         hasKeys && focus.ring,
@@ -179,32 +172,6 @@ export function SvgDiagramView({
 }
 
 const styles = stylex.create({
-  /** The theme colors the SVG's `<style>` reads, so a theme switch needs no new drawing. */
-  host: {
-    "--diagram-text": theme.text,
-    "--diagram-textBody": theme.textBody,
-    "--diagram-textMuted": theme.textMuted,
-    "--diagram-canvas": theme.canvas,
-    "--diagram-surface": theme.surface,
-    "--diagram-surfaceRaised": theme.surfaceRaised,
-    "--diagram-surfaceHover": theme.surfaceHover,
-    "--diagram-diagramShade": theme.diagramShade,
-    "--diagram-borderControl": theme.borderControl,
-    "--diagram-borderStrong": theme.borderStrong,
-    "--diagram-border": theme.border,
-    "--diagram-accent": theme.accent,
-    "--diagram-accentSurface": theme.accentSurface,
-    "--diagram-warning": theme.warning,
-    "--diagram-warningSurface": theme.warningSurface,
-    "--diagram-category1": theme.category1,
-    "--diagram-category1Surface": theme.category1Surface,
-    "--diagram-category2": theme.category2,
-    "--diagram-category2Surface": theme.category2Surface,
-    "--diagram-category3": theme.category3,
-    "--diagram-category3Surface": theme.category3Surface,
-    "--diagram-category4": theme.category4,
-    "--diagram-category4Surface": theme.category4Surface,
-  },
   minWidth: (width: number) => ({ minWidth: `${width}px` }),
   stale: { opacity: 0.35, filter: "grayscale(1)" },
 });

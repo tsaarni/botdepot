@@ -6,6 +6,7 @@ import { createElement, type ReactNode } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { FileTreeEntry } from "../../../../src/document/page-module.ts";
+import type { Playable } from "../../../../src/figure/recording.ts";
 import type { CompiledBlock, DrawnFigure, MarkdownNode } from "../../../../src/protocol/ws-ui.ts";
 import { splitMarkdownBlocks } from "../../../../src/server/documents/blocks.ts";
 import {
@@ -334,7 +335,11 @@ test("A js block makes a figure an animation in an .mdx file, with or without a 
     diagramPropsOf((await compileMarkdownFile(text, "mdx")).blocks[0])?.drawn as DrawnFigure;
   const { animation, compiled, diagnostics } = await drawnIn(source);
   assert.match(animation?.script ?? "", /^step\("Go"/);
-  assert.deepEqual(Object.keys(animation?.icons ?? {}), ["lock"]);
+  assert.ok(animation);
+  const { stage, texts } = animation.playable as Playable;
+  // The server draws the diagram and what the step adds, so that a browser makes no markup.
+  assert.match(stage, /data-id="x".*data-item="[^"]*\/icon-1".*<rect/s);
+  assert.match(JSON.stringify(Object.values(texts)), /"value":"Go"/);
   assert.match((compiled as { svg: string }).svg, /data-id="x"/);
   assert.deepEqual(diagnostics, []);
 

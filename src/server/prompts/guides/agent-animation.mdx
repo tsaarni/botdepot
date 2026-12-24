@@ -42,11 +42,11 @@ step("B does the same with its old value, so one update is lost.", () => {
 
 - `json` (optional): the figure it starts from, without `steps`, which the script has. Leave room for what travels: a `"gap"` of about 160 between parties, and at most three in a row.
 - `js`: what happens. It is the body of a plain function, so there is nothing to import, export, or start, and nothing to `await`.
-- `height` on the tag makes the stage higher. Without it, a diagram gets 36 units of room above and below, and a stage without a diagram is 320 high. The most is 900. The diagram is centered; what lies outside the stage is cut off.
+- The figure is as high as what its steps show, at most 2000 units, and as wide as its diagram, at least 640. What lies left or right of that is cut off.
 
 ## Steps
 
-`step(text, () => { ... })` adds one step. The reader presses Next to play it and Back to undo it. `text` is one or two sentences; only `code` in backticks is formatted. Before the first step the stage shows as you built it, so start with the whole cast in place.
+`step(text, () => { ... })` adds one step. The reader presses Next to play it and Back to undo it. `text` is one or two sentences of inline Markdown. Before the first step the stage shows as you built it, so start with the whole cast in place.
 
 Inside a step, movements play one after another, and so do things added in it. `start` changes when one starts: `"<"` with the one before, `"<0.2"` 0.2 s after that one started, `"+=0.5"` after a pause. Steps build on each other: what a step changed or added stays, and later steps can use its id.
 
@@ -99,37 +99,12 @@ All but `draw` take `at`, `dx`, `dy`, `id`, `tone`, and `start`, and return the 
 
 - `along("a->b", 0.5)` is the point halfway along an edge, such as where someone listens in: `send("a->b", "key"); token("copy", { at: along("a->b", 0.5), start: "<" })`.
 - `center(target)` is where something is at that point of the story, as `{x, y}`.
-- `width` and `height` are the size of the stage.
+- `width` and `height` are the size of the stage: 640 by 320 without a diagram.
 
 ## Loops and choices
 
 - A loop can run the real algorithm and call `step` for each round.
 - `const mode = option("Defense", ["Off", "On"])` offers the reader a choice above the stage and returns it, at first the first one. Choosing runs the script again from the start, so branch on it. All options together have at most 16 combinations.
-
-## Custom motion and HTML, unchecked
-
-Avoid these: they are going away. A script that uses one gets the warning `ANIMATION_NOT_CHECKED`, and from that call on nothing finds its errors before the reader does.
-
-- `add(html, { size, class })` adds any HTML or SVG. `tone` does not color what is inside.
-- `el(id)` is an element, and `stage` the whole stage. Passing `el(id)` to a call above is fine; reading or changing the element is unchecked.
-
-The helpers add to a normal [GSAP](https://gsap.com/docs/v3/) timeline, which each step receives:
-
-```js
-step("The gate opens.", (tl) => {
-  tl.to(el("gate"), { rotation: 90, transformOrigin: "0% 50%", duration: 0.6 });
-  send("client->server", "GET /");
-});
-```
-
-- Use `tl.to` and `tl.set`, not `from`, and change the stage in a step only through them, never directly or in a callback, so that Back can undo it.
-- Change colors and labels with `tone` and `set`, which avoid flicker. In your own tweens, fade `opacity` instead of a color from or to transparent, which passes through gray, and fade the old text out before the new one in.
-- For something that never stops, use `gsap.to(..., { repeat: -1 })` outside the steps. A script without steps simply runs.
-- In your own HTML, use the theme: `style="color: var(--accent)"`, with `text`, `textMuted`, `surface`, `surfaceRaised`, `border`, `borderControl`, and the tones except `muted`. All of those but `success` have a fill, such as `accentSurface`. `color("accent")` gives the value to a GSAP tween.
-- Buttons and other controls in your HTML work, with listeners on your own elements.
-- Another library: `const d3 = await import("https://cdn.jsdelivr.net/npm/d3@7/+esm")` before the first step.
-
-The script runs in a sandbox: no `fetch`, no remote images, no storage, and libraries only from `cdn.jsdelivr.net`, `unpkg.com`, and `cdnjs.cloudflare.com`.
 
 ## Checklist
 

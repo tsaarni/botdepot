@@ -108,7 +108,7 @@ The [timeline](#ui:timeline) shows the turns in order. Text keeps to a 600px col
 
 - **Values and categories:** pointing at a chart shows its values there; pointing at a category in a legend highlights its elements.
 - **Steps:** the arrows under the figure, or `←` and `→` after a click in it, move through its steps. The line above the text has a segment for each step: point at one to read it, click it to go there. **Show all** leaves the steps.
-- **Animations:** the arrows play the next step or undo the last one, and **Start over** begins again. Choices above the figure run it again. When the system asks for reduced motion, steps change without moving. Animations need access to `cdn.jsdelivr.net`.
+- **Animations:** the arrows play the next step or undo the last one, and **Start over** begins again. Choices above the figure run it again. When the system asks for reduced motion, steps change without moving. A click on the segment of the step that shows plays it again.
 
 ### Work steps and notices
 
@@ -222,7 +222,7 @@ A numbered list in a reply with line links in two or more items is a walkthrough
 
 ### Documents
 
-`.mdx` files show the same components as replies: diagrams, animations, excerpts, file trees, columns, alerts, and math. Only animations run code. A diagram with an error shows the error in its place. Links open in the viewer, and `#heading` goes to that heading or diagram.
+`.mdx` files show the same components as replies: diagrams, animations, excerpts, file trees, columns, alerts, and math. Documents run no code: BotDepot runs the script of an animation on the server and plays what it recorded. A diagram with an error shows the error in its place. Links open in the viewer, and `#heading` goes to that heading or diagram.
 
 ### Export documents
 
@@ -238,7 +238,7 @@ Several documents get a menu, links to the previous and next page, and links to 
 
 On a wide window, a page with three or more headings of the second and third level lists them beside the text. The menu, that list, and the search are not printed.
 
-A diagram's steps, legend, and chart values work as they do here, and code blocks have wrap and copy buttons. In print, and where scripts are off, the steps are listed below the diagram. An animation shows the diagram it starts from. Excerpts and images of the workspace are part of the export, and images from the web still load from there. The report lists the sizes and what does not show as written.
+A diagram's steps, legend, and chart values and an animation work as they do here, and code blocks have wrap and copy buttons. In print, and where scripts are off, the steps are listed below the diagram, and an animation shows its first picture and the steps of its first choices. Excerpts and images of the workspace are part of the export, and images from the web still load from there. The report lists the sizes and what does not show as written.
 
 You can also export without an agent or a running server:
 

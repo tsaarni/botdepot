@@ -1,89 +1,60 @@
-/** The figure that runs an animation in a sandboxed frame, with its steps and options. */
+/** The figure that plays an animation: its stage, its options, and its steps. */
 import * as stylex from "@stylexjs/stylex";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { SvgDiagram } from "../../../diagram-next/svg-diagram.ts";
-import { stageSize } from "../../../figure/stage.ts";
-import { ANIMATION_FRAME_URL } from "../../../protocol/rest-api.ts";
-import type { FigureAnimation } from "../../../protocol/ws-ui.ts";
-import { ErrorBox } from "../../base/controls/error-box.tsx";
-import { Segmented } from "../../base/controls/segmented.tsx";
-import { fontSize, space, theme } from "../../base/style/theme.stylex.ts";
-import { useAppearance } from "../../data/state/appearance.ts";
 import {
-  type AnimationOption,
-  type FrameMessage,
-  parseFrameMessage,
-} from "./animation-messages.ts";
+  type KeyboardEvent,
+  type ReactNode,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  type Change,
+  type Playable,
+  type RecordedRun,
+  type RecordedStep,
+  type Recording,
+  runWith,
+} from "../../../figure/recording.ts";
+import type { MarkdownNode } from "../../../protocol/ws-ui.ts";
+import type { PageBehavior } from "../../../shared/document-page.ts";
+import { Segmented } from "../../base/controls/segmented.tsx";
+import { ScriptOnly, StaticPageContext } from "../../base/static-page.tsx";
+import { focus } from "../../base/style/focus.ts";
+import { fontSize, space, theme } from "../../base/style/theme.stylex.ts";
+import { diagramColors } from "./diagram-colors.ts";
 import { FigureFrame } from "./figure-frame.tsx";
+import { createPlayer, type Player } from "./player.ts";
 import { StepControls } from "./step-controls.tsx";
+import { stepByDrawingKey } from "./stepping.ts";
 
 /**
  * Least scale before the figure scrolls sideways. Lower than a diagram's, since what moves out of
  * sight is worse than small text.
  */
 const minScale = 0.6;
-/** How far outside the view an animation starts, so that its steps are there when it scrolls in. */
-const startMargin = "300px";
 /** The widest a small stage is drawn, in pixels: a diagram's full width. */
 const fullWidth = 860;
+/** What the button that leaves the steps is called. */
+const START_OVER = "Start over";
 
-/** The theme roles a script may paint with, by the names it uses. */
-const roles = {
-  text: theme.text,
-  textBody: theme.textBody,
-  textMuted: theme.textMuted,
-  canvas: theme.canvas,
-  surface: theme.surface,
-  surfaceRaised: theme.surfaceRaised,
-  surfaceHover: theme.surfaceHover,
-  diagramShade: theme.diagramShade,
-  border: theme.border,
-  borderStrong: theme.borderStrong,
-  borderControl: theme.borderControl,
-  accent: theme.accent,
-  accentSurface: theme.accentSurface,
-  warning: theme.warning,
-  warningSurface: theme.warningSurface,
-  error: theme.error,
-  errorSurface: theme.errorSurface,
-  success: theme.success,
-  category1: theme.category1,
-  category1Surface: theme.category1Surface,
-  category2: theme.category2,
-  category2Surface: theme.category2Surface,
-  category3: theme.category3,
-  category3Surface: theme.category3Surface,
-  category4: theme.category4,
-  category4Surface: theme.category4Surface,
-  sans: theme.sans,
-  mono: theme.mono,
-};
+/** Tones, outlines, and the labels of a diagram change at once in the drawing, and fade here. */
+const stageCss = [
+  ":host{display:block}",
+  // The diagram is an SVG inside that of the stage.
+  ":host>svg{display:block;width:100%;height:auto}",
+  ":is([data-item],[data-id])>:not([data-line]){transition:stroke .35s,fill .35s,stroke-width .35s,opacity .35s}",
+  ".relabeled>*{transition-duration:.15s}",
+  "@media (prefers-reduced-motion:reduce){:is([data-item],[data-id])>:not([data-line]){transition:none}}",
+].join("");
 
-/** The roles' current values: the frame has its own document, so it cannot read them. */
-function themeValues(): Record<string, string> {
-  const root = getComputedStyle(document.documentElement);
-  return Object.fromEntries(
-    Object.entries(roles).map(([name, variable]) => {
-      const property = /var\((--[^),]+)/.exec(String(variable))?.[1] ?? "";
-      return [name, root.getPropertyValue(property).trim()];
-    }),
-  );
-}
-
-/** A step's text, which comes from the frame: plain text with `code`. */
-function StepText({ text }: { text: string }) {
-  return text.split(/`([^`]+)`/).map((part, i) =>
-    // biome-ignore lint/suspicious/noArrayIndexKey: The parts are positional.
-    i % 2 ? <code key={i}>{part}</code> : part,
-  );
-}
+const shadowHtml = (stage: string) => `<style>${stageCss}</style>${stage}`;
 
 export interface AnimationFigureProps {
-  animation: FigureAnimation;
-  /** The diagram the script starts from. */
-  drawing?: SvgDiagram;
-  /** The stage's height as the tag sets it, in units; by default it fits the diagram. */
-  height?: string;
+  playable: Playable;
+  /** Renders the text of a step, or gives it back as written. */
+  renderText: (tree: MarkdownNode, text: string) => ReactNode;
   id?: string;
   caption?: string;
   /** Its source lines in the document, such as `12-30`. */
@@ -93,174 +64,218 @@ export interface AnimationFigureProps {
   failedRevision?: number;
 }
 
-export function AnimationFigure({
-  animation,
-  drawing,
-  height,
-  id,
-  caption,
-  sourceLines,
-  revision,
-  failedRevision,
-}: AnimationFigureProps) {
+export function AnimationFigure({ playable, renderText, ...figure }: AnimationFigureProps) {
+  const isStatic = useContext(StaticPageContext);
+  // As text, so that an equal one from a reconnect or a failed revision does not start it again.
+  const source = useMemo(() => JSON.stringify(playable), [playable]);
+  const same = useMemo(() => JSON.parse(source) as Playable, [source]);
+  const stage = { playable: same, renderText, title: figure.caption ?? figure.id ?? "Animation" };
   return (
-    <FigureFrame
-      id={id}
-      caption={caption}
-      sourceLines={sourceLines}
-      revision={revision}
-      failedRevision={failedRevision}
-    >
-      <AnimationStage
-        animation={animation}
-        svg={drawing?.svg}
-        size={stageSize(drawing, Number(height))}
-        title={caption ?? id ?? "Animation"}
-      />
+    <FigureFrame {...figure}>
+      {isStatic ? <StaticAnimation {...stage} /> : <PlayedAnimation key={source} {...stage} />}
     </FigureFrame>
   );
 }
 
-function AnimationStage({
-  animation,
-  svg,
-  size,
-  title,
-}: {
-  animation: FigureAnimation;
-  svg?: string;
-  size: { width: number; height: number };
+interface StageProps {
+  playable: Playable;
+  renderText: AnimationFigureProps["renderText"];
   title: string;
-}) {
-  const frame = useRef<HTMLIFrameElement>(null);
-  const appearance = useAppearance();
-  const [near, setNear] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  const [steps, setSteps] = useState<string[]>([]);
-  const [options, setOptions] = useState<AnimationOption[]>([]);
-  const [at, setAt] = useState(0);
-  const [error, setError] = useState<{ message: string; line?: number }>();
-  const { script, icons } = animation;
-  const { width, height } = size;
-  // As text, so that equal icons from a reconnect or a failed revision do not start it again.
-  const iconsText = JSON.stringify(icons);
+}
 
-  // The frame's origin is opaque, so there is no origin to name as the target.
-  const post = useCallback(
-    (message: object) => frame.current?.contentWindow?.postMessage(message, "*"),
-    [],
-  );
+/** The steps of `run`, with their texts rendered. */
+function stepItems({ playable, renderText }: StageProps, run: RecordedRun) {
+  const { recording, texts } = playable;
+  return run.steps.map((key) => ({
+    focus: [],
+    content: renderText(texts[key] as MarkdownNode, recording.steps[key]?.text ?? ""),
+  }));
+}
 
-  // A long chat can hold many animations, and each loads GSAP. `loading="lazy"` starts them
-  // thousands of pixels away.
-  useEffect(() => {
-    if (!frame.current) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) return;
-        setNear(true);
-        observer.disconnect();
-      },
-      // Newer than the DOM types; a browser without it starts the animation once it is in view.
-      { scrollMargin: startMargin } as IntersectionObserverInit,
-    );
-    observer.observe(frame.current);
-    return () => observer.disconnect();
-  }, []);
+function PlayedAnimation(props: StageProps) {
+  const { playable, title } = props;
+  const { recording, stage } = playable;
+  const host = useRef<HTMLDivElement>(null);
+  const player = useRef<Player>(undefined);
+  const [chosen, setChosen] = useState<ReadonlyMap<string, string>>(new Map());
+  /** The number of steps that have played. */
+  const [count, setCount] = useState(0);
+  const run = runWith(recording, chosen) ?? (recording.runs[0] as RecordedRun);
 
-  useEffect(() => {
-    const receive = (message: FrameMessage) => {
-      if (message.type === "hello") setLoaded(true);
-      else if (message.type === "at") setAt(message.step);
-      else if (message.type === "error") setError(message);
-      else {
-        setError(undefined);
-        setSteps(message.steps);
-        setOptions(message.options);
-      }
-    };
-    const onMessage = (event: MessageEvent) => {
-      if (!frame.current || event.source !== frame.current.contentWindow) return;
-      const message = parseFrameMessage(event.data);
-      if (message) receive(message);
-    };
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
-  }, []);
+  useLayoutEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    const root = el.shadowRoot ?? el.attachShadow({ mode: "open" });
+    root.innerHTML = shadowHtml(stage);
+    const own = createPlayer(el, root, recording);
+    player.current = own;
+    return own.stop;
+  }, [stage, recording]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: The theme's values change with the appearance, and `iconsText` stands for `icons`.
-  useEffect(() => {
-    if (!loaded) return;
-    post({ type: "scene", script, icons, svg, size: { width, height }, theme: themeValues() });
-  }, [loaded, script, iconsText, svg, width, height, appearance, post]);
-
-  const items = useMemo(
-    () => steps.map((text) => ({ focus: [], content: <StepText text={text} /> })),
-    [steps],
-  );
-
+  const go = (step: number | undefined) => {
+    const next = step === undefined ? 0 : step + 1;
+    setCount(next);
+    player.current?.go(run, next);
+  };
+  const choose = (name: string, value: string) => {
+    const next = new Map(chosen).set(name, value);
+    setChosen(next);
+    setCount(0);
+    const nextRun = runWith(recording, next);
+    if (nextRun) player.current?.go(nextRun, 0);
+  };
+  const active = count === 0 ? undefined : count - 1;
+  const walk = { active, count: run.steps.length, go };
   return (
     <>
-      {options.length > 0 && (
-        <div {...stylex.props(styles.options)}>
-          {options.map((option) => (
-            <div key={option.name} {...stylex.props(styles.option)}>
-              <span aria-hidden="true">{option.name}</span>
-              <Segmented
-                label={option.name}
-                value={option.value}
-                choices={option.values.map((value) => ({ value, name: value }))}
-                onPick={(value) => post({ type: "option", name: option.name, value })}
-              />
-            </div>
-          ))}
-        </div>
-      )}
-      <iframe
-        ref={frame}
-        title={title}
-        src={near ? ANIMATION_FRAME_URL : undefined}
-        // Never add `allow-same-origin`: with `allow-scripts` the script could act as the user.
-        sandbox="allow-scripts"
-        {...stylex.props(
-          styles.stage,
-          styles.size(
-            Math.max(width, fullWidth),
-            `${width} / ${height}`,
-            Math.round(width * minScale),
-          ),
-        )}
+      <Options recording={recording} run={run} choose={choose} />
+      {/* biome-ignore lint/a11y/useSemanticElements: A fieldset groups form fields. */}
+      <div
+        ref={host}
+        role="group"
+        aria-label={title}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: The arrow keys step here, as in a diagram.
+        tabIndex={0}
+        onKeyDown={(event: KeyboardEvent) => stepByDrawingKey(event, walk)}
+        {...stageStyle(recording)}
       />
-      {error && (
-        <ErrorBox>
-          The animation stopped{error.line ? ` on line ${error.line} of its script` : ""}:{" "}
-          {error.message}
-        </ErrorBox>
-      )}
-      {items.length > 0 && (
+      {run.steps.length > 0 && (
         <StepControls
-          steps={items}
-          active={at === 0 ? undefined : at - 1}
-          go={(step) => post({ type: "go", step: step === undefined ? 0 : step + 1 })}
-          resetLabel="Start over"
+          key={recording.runs.indexOf(run)}
+          steps={stepItems(props, run)}
+          active={active}
+          go={go}
+          resetLabel={START_OVER}
         />
       )}
     </>
   );
 }
 
+const nothing = () => {};
+
+/**
+ * The first picture and every step's text, as a page without scripts shows them, and what its
+ * script, `document-page/behaviors/animation.ts`, needs. The steps of runs other than the first are
+ * hidden until the script shows them.
+ */
+function StaticAnimation(props: StageProps) {
+  const { playable, title } = props;
+  const { recording, stage } = playable;
+  const json = JSON.stringify(recording).replaceAll("<", "\\u003c");
+  const drawing = stage.replace(/<\/svg>$/, (end) => stageSample(recording) + end);
+  return (
+    <>
+      <ScriptOnly>
+        <Options recording={recording} run={recording.runs[0] as RecordedRun} choose={nothing} />
+      </ScriptOnly>
+      {/* biome-ignore lint/a11y/useSemanticElements: A fieldset groups form fields. */}
+      <div
+        role="group"
+        aria-label={title}
+        data-behavior={"animation" satisfies PageBehavior}
+        {...stageStyle(recording)}
+      >
+        <template
+          shadowrootmode="open"
+          // biome-ignore lint/security/noDangerouslySetInnerHtml: The SVG our server drew.
+          dangerouslySetInnerHTML={{
+            __html: `${shadowHtml(drawing)}<script type="application/json">${json}</script>`,
+          }}
+        />
+      </div>
+      {recording.runs.map((run, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: Runs are positional.
+        <div key={i} data-run={i} hidden={i > 0}>
+          {run.steps.length > 0 && (
+            <StepControls
+              steps={stepItems(props, run)}
+              active={undefined}
+              go={nothing}
+              resetLabel={START_OVER}
+            />
+          )}
+        </div>
+      ))}
+    </>
+  );
+}
+
+/**
+ * Every class and label character that only a step brings, inside `<defs>`, so that an exported
+ * page keeps the styles and font characters it needs.
+ */
+function stageSample({ steps }: Recording): string {
+  const classes = new Set<string>();
+  const characters = new Set<string>();
+  const read = (change: Change) => {
+    if ("tone" in change) classes.add(`tone-${change.tone}`);
+    if ("dim" in change) classes.add("heavy").add("dim");
+    if (!("label" in change)) return;
+    classes.add("relabeled");
+    for (const character of change.label) characters.add(character);
+  };
+  for (const { changes } of Object.values(steps) as RecordedStep[]) changes.forEach(read);
+  const text = [...characters]
+    .join("")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+  const labels = [
+    ["sans", 400],
+    ["sans", 600],
+    ["mono", 600],
+  ].map(([family, weight]) => `<text class="${family}" font-weight="${weight}">${text}</text>`);
+  return `<defs><g class="${[...classes].join(" ")}">${text ? labels.join("") : ""}</g></defs>`;
+}
+
+/** The choices that `run` meets; those of other runs are hidden. */
+function Options({
+  recording,
+  run,
+  choose,
+}: {
+  recording: Recording;
+  run: RecordedRun;
+  choose: (name: string, value: string) => void;
+}) {
+  if (!recording.options.length) return null;
+  const values = new Map(run.choices);
+  return (
+    <div data-options="" {...stylex.props(styles.options)}>
+      {recording.options.map(({ name, values: all }) => (
+        <div
+          key={name}
+          data-option={name}
+          hidden={!values.has(name)}
+          {...stylex.props(styles.option)}
+        >
+          <span aria-hidden="true">{name}</span>
+          <Segmented
+            label={name}
+            value={values.get(name) ?? (all[0] as string)}
+            choices={all.map((value) => ({ value, name: value }))}
+            onPick={(value) => choose(name, value)}
+          />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const stageStyle = ({ width }: Recording) =>
+  stylex.props(
+    diagramColors,
+    styles.stage,
+    styles.size(Math.max(width, fullWidth), Math.round(width * minScale)),
+    focus.ring,
+  );
+
 const styles = stylex.create({
-  stage: {
-    display: "block",
-    width: "100%",
-    marginInline: "auto",
-    borderWidth: 0,
-    colorScheme: "normal",
-  },
-  size: (maxWidth: number, aspectRatio: string, minWidth: number) => ({
+  stage: { marginInline: "auto" },
+  size: (maxWidth: number, minWidth: number) => ({
     maxWidth: `${maxWidth}px`,
     minWidth: `${minWidth}px`,
-    aspectRatio,
   }),
   options: {
     display: "flex",
@@ -270,7 +285,7 @@ const styles = stylex.create({
     marginBottom: space.md,
   },
   option: {
-    display: "flex",
+    display: { default: "flex", ":is([hidden])": "none" },
     alignItems: "center",
     gap: space.sm,
     fontSize: fontSize.sm,

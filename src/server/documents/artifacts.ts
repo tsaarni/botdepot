@@ -1,6 +1,7 @@
 /** Artifact references and the compiler for figures: diagrams, which are JSON documents, and animations. */
 import { loadData, type ReadData } from "../../diagram-next/data.ts";
 import { compileSvgDiagram, type SvgDiagram } from "../../diagram-next/svg-diagram.ts";
+import type { Playable } from "../../figure/recording.ts";
 import type {
   ArtifactDiagnostic,
   ArtifactEntry,
@@ -8,14 +9,9 @@ import type {
   FigureAnimation,
   MarkdownNode,
 } from "../../protocol/ws-ui.ts";
-import {
-  notChecked,
-  recordAnimation,
-  type ScriptBudget,
-  type StartingDiagram,
-  scriptBudget,
-} from "./animation-recording.ts";
+import { recordAnimation, type ScriptBudget, scriptBudget } from "./animation-recording.ts";
 import { animationIcons, checkAnimationScript } from "./animation-script.ts";
+import { type StartingDiagram, webStage } from "./animation-stage.ts";
 import type { FigureContent } from "./figure-source.ts";
 import { fontMeasure } from "./font-measure.ts";
 import { lucideIcons } from "./lucide-icons.ts";
@@ -35,8 +31,6 @@ export interface CompileFigureResult extends CompileDiagramResult {
 export interface CompileContext {
   /** Reads the data of charts; without it, they have none. */
   readData?: ReadData;
-  /** The height of an animation's stage, when its tag sets one. */
-  height?: number;
   /** The time that the scripts of a document share; without it, the figure has its own. */
   budget?: ScriptBudget;
 }
@@ -111,13 +105,13 @@ async function drawDiagram(
 
 /**
  * Compile a figure's code blocks: `json` is its diagram, as for `compileDiagram`, and `js` makes it
- * an animation. The script runs here once for its errors (`animation-recording.ts`); the reader sees
- * it run in the browser, in a sandboxed frame. An animation with any error does not compile.
+ * an animation. The script runs here, in a sandbox (`animation-recording.ts`), and the browser plays
+ * what it recorded. An animation with any error does not compile.
  */
 export async function compileFigure(
   { source, diagnostics: problems }: FigureContent,
   renderText: RenderStepText,
-  { readData, height, budget = scriptBudget() }: CompileContext = {},
+  { readData, budget = scriptBudget() }: CompileContext = {},
 ): Promise<CompileFigureResult> {
   if (problems.length) return { ok: false, diagnostics: problems };
   const { json, js: script } = source;
@@ -125,8 +119,11 @@ export async function compileFigure(
   const drawn = json === undefined ? undefined : await drawDiagram(json, renderText, readData);
   const drawing = drawn?.compiled;
   const { icons, diagnostics: unknownIcons } = animationIcons(script);
-  const { diagnostics: syntaxErrors, isAsync } = checkAnimationScript(script);
-  const diagnostics = [...(drawn?.diagnostics ?? []), ...syntaxErrors, ...unknownIcons];
+  const diagnostics = [
+    ...(drawn?.diagnostics ?? []),
+    ...checkAnimationScript(script),
+    ...unknownIcons,
+  ];
   if (drawing?.steps.length) {
     diagnostics.push({
       severity: "error",
@@ -135,19 +132,24 @@ export async function compileFigure(
         "The JSON has `steps`, but the script has the steps of an animation. Remove `steps` from the JSON.",
     });
   }
-  const isOk = () => !diagnostics.some((d) => d.severity === "error");
-  if (isOk()) {
-    const names = Object.keys(icons);
-    const recorded = isAsync
-      ? { diagnostics: [notChecked("the check cannot run `await`")] }
-      : await recordAnimation(script, names, drawn?.start, height, budget);
-    diagnostics.push(...recorded.diagnostics);
-  }
-  if (!isOk()) return { ok: false, diagnostics };
+  if (diagnostics.some((d) => d.severity === "error")) return { ok: false, diagnostics };
+  const start = drawn?.start;
+  const recorded = await recordAnimation(script, Object.keys(icons), start, budget);
+  diagnostics.push(...recorded.diagnostics);
+  const { recording } = recorded;
+  if (!recording) return { ok: false, diagnostics };
+  const texts = Object.entries(recording.steps).map(
+    async ([key, { text }]) => [key, await renderText(text)] as const,
+  );
+  const playable: Playable = {
+    recording,
+    stage: webStage(recording, start, (name) => icons[name]),
+    texts: Object.fromEntries(await Promise.all(texts)),
+  };
   return {
     ok: true,
     ...(drawing ? { compiled: drawing } : {}),
-    animation: { script, icons },
+    animation: { script, playable },
     diagnostics,
   };
 }

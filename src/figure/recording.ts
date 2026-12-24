@@ -7,14 +7,28 @@
 export type Point = [x: number, y: number];
 
 export interface Recording {
+  /** What the figure shows of the stage, for every run: all of its width, from `top` down. */
   width: number;
   height: number;
+  top: number;
+  /** Where the origin of the diagram's own coordinates is on the stage. */
+  offset: Point;
+  /** The parts of the diagram that move or that lines hold on to, where they were drawn. */
+  drawn: Record<string, Place>;
   /** The choices above the stage, in the order the script asks for them. */
   options: { name: string; values: string[] }[];
   /** One for each combination of choices that the script tells apart; the first is the default. */
   runs: RecordedRun[];
   /** Every run's steps by a hash of their content, so that runs share equal ones. */
   steps: Record<string, RecordedStep>;
+}
+
+/** The center and size of a thing. */
+export interface Place {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 export interface RecordedRun {
@@ -26,7 +40,7 @@ export interface RecordedRun {
 }
 
 export interface RecordedStep {
-  /** Plain text with `code` in backticks. */
+  /** Inline Markdown. */
   text: string;
   duration: number;
   /** What the step adds to the stage. */
@@ -43,16 +57,22 @@ export type Item = {
   hidden?: true;
   /** The color it has from the start, and again after the tone `plain`. */
   tone?: Tone;
-} & (
-  | { kind: "box" | "token" | "text"; label: string; x: number; y: number; w: number; h: number }
-  | { kind: "circle"; x: number; y: number; w: number; h: number }
-  | { kind: "icon"; icon: string; x: number; y: number; w: number; h: number }
+} /** A line break in a label starts a new line; nothing else does. */ & (
+  | ({ kind: "box" | "token" | "text"; label: string } & Place)
+  | ({ kind: "circle" } & Place)
+  | ({ kind: "icon"; icon: string } & Place)
   | LineItem
-  /** SVG path data. */
-  | { kind: "path"; d: string; fill?: true; dashed?: true }
-  /** A cross at the share `at` of the way along a line, or from one end to another. */
-  | { kind: "cross"; at: number; on: string | [End, End] }
+  /** SVG path data, with the place of what is around it. */
+  | ({ kind: "path"; d: string; fill?: true; dashed?: true } & Place)
+  | CrossItem
 );
+
+/** A cross at the share `at` of the way along a `line` item, or straight from one end to another. */
+export interface CrossItem {
+  kind: "cross";
+  at: number;
+  on: string | [End, End];
+}
 
 /** A line that follows its ends when they move. */
 export interface LineItem {
@@ -78,7 +98,7 @@ export type Change = { ids: string[]; at: number; for: number; ease?: Ease } & (
   /** The way of the thing's center, at an even speed before `ease`. */
   | { path: Point[] }
   | { tone: Tone | "plain" }
-  /** The new text of a label, and its font size when it needs a smaller one to fit. */
+  /** The new text of a label, with line breaks as in an item, and its font size when it needs a smaller one. */
   | { label: string; size?: number }
   /** A line or shape draws itself. */
   | { draw: true }
@@ -115,6 +135,15 @@ export const eases = [
 ] as const;
 export type Ease = (typeof eases)[number];
 
+/** What the browser gets to play an animation. */
+export interface Playable {
+  recording: Recording;
+  /** The SVG of the stage with everything that any run adds, as the first run starts. */
+  stage: string;
+  /** The text of each step as a Markdown tree (`MarkdownNode` in the protocol), by the step's hash. */
+  texts: Record<string, unknown>;
+}
+
 /** The most of each thing that a recording holds. */
 export const recordingLimits = {
   options: 6,
@@ -136,12 +165,14 @@ export interface Look {
   outline?: "heavy" | "dim";
 }
 
-/** The things a run has added by the end of its step `count`, 0 for the first picture, and the looks by id. */
-export function stateAfter(
-  recording: Recording,
-  run: RecordedRun,
-  count: number,
-): { items: Item[]; looks: Map<string, Look> } {
+/** The stage between two steps: the things added so far, and the looks by id. */
+export interface StageState {
+  items: Item[];
+  looks: Map<string, Look>;
+}
+
+/** The stage by the end of step `count` of a run, 0 for the first picture. */
+export function stateAfter(recording: Recording, run: RecordedRun, count: number): StageState {
   const items: Item[] = [];
   const looks = new Map<string, Look>();
   for (const key of [run.start, ...run.steps.slice(0, count)]) {
@@ -156,9 +187,27 @@ export function stateAfter(
   return { items, looks };
 }
 
-function applyChange(looks: Map<string, Look>, change: Change) {
+/**
+ * The run in which every option that it meets has its value in `chosen`, or its first value when it
+ * has none there. Undefined only when `chosen` has a value that its option does not.
+ */
+export function runWith(
+  { options, runs }: Recording,
+  chosen: ReadonlyMap<string, string>,
+): RecordedRun | undefined {
+  return runs.find((run) =>
+    run.choices.every(([name, value]) => {
+      const first = options.find((option) => option.name === name)?.values[0];
+      return value === (chosen.get(name) ?? first);
+    }),
+  );
+}
+
+/** Gives `looks` what they are when `change` has ended. */
+export function applyChange(looks: Map<string, Look>, change: Change) {
   if ("dim" in change) {
-    for (const look of looks.values()) delete look.outline;
+    // As copies, since the caller may still have the looks from before.
+    for (const [id, { outline, ...look }] of looks) if (outline) looks.set(id, look);
     for (const id of change.ids) looks.set(id, { ...looks.get(id), outline: "heavy" });
     for (const id of change.dim) looks.set(id, { ...looks.get(id), outline: "dim" });
     return;
@@ -176,177 +225,3 @@ function applyChange(looks: Map<string, Look>, change: Change) {
     looks.set(id, look);
   }
 }
-
-/** What is wrong with a value at the place `at` in the recording, or undefined. */
-type Check = (value: unknown, at: string) => string | undefined;
-
-/**
- * What keeps `value` from being a recording on a stage whose diagram has the ids `drawn`, or
- * undefined when it is one. Unknown keys and ids count, so a player can use all it reads.
- */
-export function recordingProblem(
-  value: unknown,
-  drawn: ReadonlySet<string> = new Set(),
-): string | undefined {
-  const problem = isRecording(value, "recording");
-  if (problem) return problem;
-  const recording = value as Recording;
-  for (const { start, steps } of recording.runs) {
-    const known = new Set(drawn);
-    for (const key of [start, ...steps]) {
-      if (!Object.hasOwn(recording.steps, key)) return `There is no step "${key}".`;
-      const step = recording.steps[key] as RecordedStep;
-      for (const item of step.items) {
-        if (known.has(item.id)) return `Step ${key} adds "${item.id}" again.`;
-        known.add(item.id);
-      }
-      const named = [...step.items.flatMap(endsOf), ...step.changes.flatMap(idsOf)];
-      const unknown = named.find((id) => !known.has(id));
-      if (unknown !== undefined) return `Step ${key} names "${unknown}", which is not there.`;
-    }
-  }
-  return undefined;
-}
-
-const isId = (end: End): end is string => typeof end === "string";
-const idsOf = (change: Change) => [...change.ids, ...("dim" in change ? change.dim : [])];
-
-function endsOf(item: Item): string[] {
-  if (item.kind === "line") return [item.from, item.to].filter(isId);
-  if (item.kind !== "cross") return [];
-  const ends: End[] = typeof item.on === "string" ? [item.on] : item.on;
-  return ends.filter(isId);
-}
-
-const text: Check = (value, at) =>
-  typeof value === "string" && value.length <= recordingLimits.text
-    ? undefined
-    : `${at} is not a text of at most ${recordingLimits.text} characters.`;
-const number =
-  (least = -100_000, most = 100_000): Check =>
-  (value, at) =>
-    typeof value === "number" && value >= least && value <= most
-      ? undefined
-      : `${at} is not a number from ${least} to ${most}.`;
-const oneOf =
-  (...values: readonly unknown[]): Check =>
-  (value, at) =>
-    values.includes(value) ? undefined : `${at} is not one of ${values.join(", ")}.`;
-const list =
-  (check: Check, most = 20_000, least = 0): Check =>
-  (value, at) => {
-    if (!Array.isArray(value) || value.length > most || value.length < least)
-      return `${at} is not a list of ${least} to ${most}.`;
-    for (const [i, one] of value.entries()) {
-      const problem = check(one, `${at}[${i}]`);
-      if (problem) return problem;
-    }
-    return undefined;
-  };
-const pair = (check: Check) => list(check, 2, 2);
-const either =
-  (a: Check, b: Check): Check =>
-  (value, at) =>
-    a(value, at) && b(value, at);
-/** An object with the keys of `fields`, and any of `others`. */
-const object =
-  (fields: Record<string, Check>, others: Record<string, Check> = {}): Check =>
-  (value, at) => {
-    if (typeof value !== "object" || value === null || Array.isArray(value))
-      return `${at} is not an object.`;
-    const missing = Object.keys(fields).find((key) => !Object.hasOwn(value, key));
-    if (missing) return `${at} has no ${missing}.`;
-    for (const [key, one] of Object.entries(value)) {
-      const from = [fields, others].find((checks) => Object.hasOwn(checks, key));
-      const problem = from ? from[key]?.(one, `${at}.${key}`) : `${at} has an unknown key ${key}.`;
-      if (problem) return problem;
-    }
-    return undefined;
-  };
-
-const point = pair(number());
-const end = either(text, point);
-const share = number(0, 1);
-const seconds = number(0, 600);
-const place = { x: number(), y: number(), w: number(0), h: number(0) };
-/** Numbers and the commands of SVG paths. */
-const pathData: Check = (value, at) =>
-  typeof value === "string" && /^[MLHVCSQTAZ\d\s.-]*$/.test(value) && value.length <= 20_000
-    ? undefined
-    : `${at} is not path data.`;
-const yes = oneOf(true);
-
-const itemFields: Record<string, [Record<string, Check>, Record<string, Check>?]> = {
-  box: [{ label: text, ...place }],
-  token: [{ label: text, ...place }],
-  text: [{ label: text, ...place }],
-  circle: [place],
-  icon: [{ icon: text, ...place }],
-  line: [
-    { from: end, to: end, head: oneOf(true, false), bend: number() },
-    { label: text, dashed: yes, stop: share },
-  ],
-  path: [{ d: pathData }, { fill: yes, dashed: yes }],
-  cross: [{ at: share, on: either(text, pair(end)) }],
-};
-const isItem: Check = (value, at) => {
-  const kind = String((value as Item | undefined)?.kind);
-  const [fields, others] = (Object.hasOwn(itemFields, kind) && itemFields[kind]) || [];
-  if (!fields) return `${at} has an unknown kind.`;
-  return object(
-    { id: text, kind: text, ...fields },
-    { hidden: yes, tone: oneOf(...tones), ...others },
-  )(value, at);
-};
-
-const changeFields: Record<string, Check> = {
-  opacity: oneOf(0, 1),
-  path: list(point, 1000, 1),
-  tone: oneOf("plain", ...tones),
-  label: text,
-  draw: yes,
-  effect: oneOf("pulse", "shake"),
-  dim: list(text),
-};
-const isChange: Check = (value, at) => {
-  const kinds = Object.keys(changeFields).filter((key) => Object.hasOwn(Object(value), key));
-  const [kind] = kinds;
-  if (!kind || kinds.length > 1) return `${at} is not one change.`;
-  return object(
-    { ids: list(text), at: seconds, for: seconds, [kind]: changeFields[kind] as Check },
-    { ease: oneOf(...eases), ...(kind === "label" && { size: number(0) }) },
-  )(value, at);
-};
-
-const isStep = object({
-  text,
-  duration: seconds,
-  items: list(isItem),
-  changes: list(isChange),
-});
-const isRecording = object({
-  width: number(1),
-  height: number(1),
-  options: list(
-    object({ name: text, values: list(text, recordingLimits.values, 1) }),
-    recordingLimits.options,
-  ),
-  runs: list(
-    object({
-      choices: list(pair(text), recordingLimits.options),
-      start: text,
-      steps: list(text, recordingLimits.steps),
-    }),
-    recordingLimits.runs,
-    1,
-  ),
-  steps: (value, at) => {
-    if (typeof value !== "object" || value === null || Array.isArray(value))
-      return `${at} is not an object.`;
-    for (const [key, step] of Object.entries(value)) {
-      const wrong = isStep(step, `${at}.${key}`);
-      if (wrong) return wrong;
-    }
-    return undefined;
-  },
-});

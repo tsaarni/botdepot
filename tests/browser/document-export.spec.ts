@@ -1,4 +1,4 @@
-/** Browser test of exported documents, from files without a server: the menu leads to a page, whose script walks through a diagram. */
+/** Browser test of exported documents, from files without a server: the menu leads to a page, whose scripts walk through a diagram and play an animation. */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -17,6 +17,22 @@ const source = `# Flow
   "edges": ["client -> server"],
   "steps": [{"focus": "client", "text": "It asks."}, {"focus": "server", "text": "It answers."}]
 }
+\`\`\`
+
+</Diagram>
+
+<Diagram id="motion">
+
+\`\`\`json
+{"nodes": {"a": "Alice", "b": {"box": "Bob: 0", "width": 90}}, "grid": ["a b"], "gap": 160, "edges": ["a -> b"]}
+\`\`\`
+
+\`\`\`js
+const lost = option("Network", ["Good", "Bad"]) === "Bad";
+step("Alice sends *five*.", () => send("a->b", "5", { id: "m", stop: lost ? 0.5 : undefined }));
+if (lost) step("Nothing arrives.", () => tone("m", "error"));
+else step("Bob has it.", () => { hide("m"); set("b", "Bob: 5"); });
+step("The end.", () => pulse("b"));
 \`\`\`
 
 </Diagram>
@@ -62,14 +78,33 @@ test("exported documents lead to each other and step through a diagram", async (
     await expect(heading("Flow")).toBeVisible();
     await expect(heading("Home")).toBeHidden();
 
-    await expect(page.getByText("2 steps")).toBeVisible();
-    await page.getByRole("button", { name: "Start steps" }).click();
+    const flow = page.locator("[data-figure-id=flow]");
+    await expect(flow.getByText("2 steps")).toBeVisible();
+    await flow.getByRole("button", { name: "Start steps" }).click();
     await expect(page.locator("[data-id=client]")).toHaveAttribute("data-state", "focus");
-    await page.getByRole("button", { name: "Next step" }).click();
+    await flow.getByRole("button", { name: "Next step" }).click();
     await expect(page.getByText("It answers.")).toBeVisible();
     await expect(page.getByText("It asks.")).toBeHidden();
     await expect(page.locator("[data-id=server]")).toHaveAttribute("data-state", "focus");
     await expect(page.locator("[data-id=client]")).toHaveAttribute("data-state", "dim");
+
+    // The animation plays, and another choice starts another run from the first picture.
+    const motion = page.locator("[data-figure-id=motion]");
+    const bob = motion.locator("[data-id=b].relabel text");
+    const message = motion.locator("[data-item$='/m']:visible");
+    await motion.getByRole("button", { name: "Start steps" }).click();
+    await expect(motion.locator("em:visible")).toHaveText("five");
+    await expect(message).toHaveText("5");
+    await motion.getByRole("button", { name: "Next step" }).click();
+    await expect(bob).toHaveText("Bob: 5");
+    await expect(message).toHaveCount(0);
+    await motion.getByRole("radio", { name: "Bad" }).click();
+    await expect(bob).toHaveText("");
+    await expect(motion.getByText("3 steps").locator("visible=true")).toBeVisible();
+    await motion.getByRole("button", { name: "Start steps" }).click();
+    await motion.getByRole("button", { name: "Next step" }).click();
+    await expect(motion.getByText("Nothing arrives.")).toBeVisible();
+    await expect(message).toHaveClass(/tone-error/);
 
     // The start of a word in the text of the other page leads to its heading.
     await page.goBack();

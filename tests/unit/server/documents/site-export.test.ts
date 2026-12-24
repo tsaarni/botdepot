@@ -225,7 +225,7 @@ describe("scripts", () => {
     const scripts = [...html.matchAll(/<script>(.*?)<\/script>/gs)].map(([, code = ""]) => code);
     assert.deepEqual(
       sizes.scripts,
-      ["diagram", "chart", "code"].map((name, i) => ({
+      ["diagram", "steps", "chart", "code"].map((name, i) => ({
         name,
         bytes: Buffer.byteLength(scripts[i] ?? ""),
       })),
@@ -255,6 +255,19 @@ describe("scripts", () => {
     const file = fontkit.create(latin?.data ?? Buffer.of()) as ReturnType<typeof fontFile>;
     // As in "+2 more".
     assert.ok(file.hasGlyphForCodePoint("+".codePointAt(0) ?? 0));
+  });
+
+  it("keeps the styles and characters that only a step of an animation shows", async () => {
+    const script =
+      'box("A", { id: "a" });\nstep("Go", () => { tone("a", "error"); set("a", "9"); });';
+    const text = `<Diagram id="d">\n\n\`\`\`js\n${script}\n\`\`\`\n\n</Diagram>\n`;
+    const { body, fonts, scripts } = await exportDocument("a.mdx", text);
+    assert.deepEqual(scripts, ["animation", "steps"]);
+    assert.match(body, /\.tone-error/);
+    assert.doesNotMatch(body, /\.tone-warning/);
+    const latin = fonts.find(({ family }) => family === "Inter Variable");
+    const file = fontkit.create(latin?.data ?? Buffer.of()) as ReturnType<typeof fontFile>;
+    assert.ok(file.hasGlyphForCodePoint("9".codePointAt(0) ?? 0));
   });
 });
 

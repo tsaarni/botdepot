@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { ArtifactEntry } from "../../../../src/protocol/ws-ui.ts";
 import { LocalFileProvider } from "../../../../src/server/base/local-file-provider.ts";
 import {
@@ -184,6 +185,32 @@ describe("file artifacts", () => {
 
     await session.artifacts.submitDiagram("move", DRAW);
     assert.equal(session.artifacts.get("move")?.animation, undefined);
+  });
+
+  it("records an animation again when its stored recording cannot be played", async () => {
+    const session = makeSession("files-old-animation");
+    const js = '```js\nstep("Go", () => pulse("a"));\n```';
+    await session.artifacts.submitDiagram("move", `${DRAW}\n\n${js}`);
+    const [stored] = loadSessionArtifacts("files-old-animation");
+    assert.ok(stored?.animation?.playable);
+    const { script } = stored.animation;
+    const { recording } = stored.animation.playable as { recording: object };
+    const changed = { ...stored.animation.playable, recording: { ...recording, runs: [] } };
+    session.artifacts.restore([
+      { ...stored, id: "good" },
+      { ...stored, id: "older", animation: { script } },
+      { ...stored, id: "changed", animation: { script, playable: changed } },
+      { ...stored, id: "broken", animation: { script: "gsap.to('a', {})" } },
+    ]);
+    // The browser must never get a recording that is not valid.
+    assert.equal(session.artifacts.get("changed")?.animation?.playable, undefined);
+    const playable = (id: string) => session.artifacts.get(id)?.animation?.playable;
+    for (let i = 0; i < 100 && !playable("changed"); i += 1) await sleep(50);
+    for (const id of ["good", "older", "changed"])
+      assert.deepEqual(playable(id), stored.animation.playable, id);
+    assert.equal(playable("broken"), undefined);
+    const saved = loadSessionArtifacts("files-old-animation").find(({ id }) => id === "changed");
+    assert.deepEqual(saved?.animation?.playable, stored.animation.playable);
   });
 
   it("saves a diagram as an SVG or PNG picture and refuses what has no picture", async () => {

@@ -147,6 +147,11 @@ export function FailedFigure({ diagnostics }: { diagnostics: ArtifactDiagnostic[
   );
 }
 
+/** A short remark about the figure above it, inside the card. */
+export function FigureNote({ children }: { children: ReactNode }) {
+  return <div {...stylex.props(styles.failedBody)}>{children}</div>;
+}
+
 const styles = stylex.create({
   /** The title above the card and the caption below it sit on the page, so the card holds only the drawing. */
   figure: {

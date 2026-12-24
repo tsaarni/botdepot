@@ -1,6 +1,7 @@
 /** The steps of a diagram or animation: their progress, the text of each, and the buttons that walk through them. */
 import * as stylex from "@stylexjs/stylex";
 import { type ReactNode, useContext, useLayoutEffect, useRef } from "react";
+import type { PageBehavior } from "../../../shared/document-page.ts";
 import { AppIcon } from "../../base/controls/app-icon.tsx";
 import { Button } from "../../base/controls/button.tsx";
 import { ScriptOnly, StaticPageContext } from "../../base/static-page.tsx";
@@ -17,7 +18,7 @@ import {
 import { buttonBetween, lightButton, stepBar, stepByKey } from "./stepping.ts";
 
 /** What the button that leaves the steps of a diagram is called. */
-export const SHOW_ALL = "Show all";
+const SHOW_ALL = "Show all";
 
 /** One step: the ids it focuses, as written, and its rendered text. */
 export interface StepItem {
@@ -47,7 +48,7 @@ function useLitButtons(active: number | undefined) {
  * A line across the figure with a segment for each step, the text of the shown step, and the
  * buttons, which stay in place while stepping. Before the first step its text shows muted, as what
  * comes next. After a click in here, `←` and `→` step too. Print shows every text and nothing to
- * press, and so does a static page until its script, `document-page/behaviors/diagram.ts`, takes
+ * press, and so does a static page until its script, `document-page/behaviors/steps.ts`, takes
  * `data-all` away. The script then sets the same attributes as the app.
  */
 export function StepControls({
@@ -79,6 +80,7 @@ export function StepControls({
         if (stepByKey(event, { active, count: steps.length, go })) takeFocus();
       }}
       data-all={isStatic ? "" : undefined}
+      data-behavior={isStatic ? ("steps" satisfies PageBehavior) : undefined}
       data-ahead={active === undefined && !isStatic ? "" : undefined}
       {...styled("diagram-steps", styles.steps)}
     >
@@ -120,7 +122,7 @@ export function StepControls({
         ))}
       </ol>
       {isStatic ? (
-        <template data-step-bar="" />
+        <template data-step-bar={resetLabel} />
       ) : (
         <StepBar
           active={active}

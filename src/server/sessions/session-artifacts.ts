@@ -1,5 +1,7 @@
 /** A session's artifacts: agent-submitted diagrams, documents, and files, and pictures saved from diagrams. */
 import path from "node:path";
+import { isSvgDiagram, svgIds } from "../../diagram-next/svg-diagram.ts";
+import { isPlayable } from "../../figure/recording-check.ts";
 import type { ArtifactDiagnostic, ArtifactEntry, ServerToUiMessage } from "../../protocol/ws-ui.ts";
 import type { SessionFileProvider } from "../base/host-rpc.ts";
 import { writeHostFiles } from "../base/host-write.ts";
@@ -59,6 +61,19 @@ function nextArtifactRev(prev: ArtifactEntry | undefined): number {
   return Math.max(prev?.rev ?? 0, prev?.error?.rev ?? 0) + 1;
 }
 
+/** Whether the browser can play the animation of `entry` as it is stored. */
+function hasPlayable({ compiled, animation }: ArtifactEntry): boolean {
+  const drawn = isSvgDiagram(compiled) ? svgIds(compiled.svg) : [];
+  return isPlayable(animation?.playable, new Set(drawn));
+}
+
+let last: Promise<unknown> = Promise.resolve();
+
+/** Runs `work` after all that was given here before, for every session. A failure ends only itself. */
+function inBackground(work: () => Promise<void>): void {
+  last = last.then(work).catch((err) => console.error("Recording an animation failed:", err));
+}
+
 /** What `SessionArtifacts` needs from the session that owns it. */
 export interface ArtifactSessionHooks {
   readonly sessionId: string;
@@ -90,9 +105,40 @@ export class SessionArtifacts {
     return this.byId;
   }
 
-  /** Add archived artifacts without persisting or broadcasting them. */
+  /**
+   * Add archived artifacts without persisting or broadcasting them. An animation without a
+   * recording that the browser can play gets one in the background, as an update of its entry.
+   */
   restore(entries: Iterable<ArtifactEntry>): void {
-    for (const entry of entries) this.byId.set(entry.id, entry);
+    for (const entry of entries) {
+      const isOld = entry.animation && !hasPlayable(entry);
+      const shown = isOld
+        ? { ...entry, animation: { script: entry.animation?.script ?? "" } }
+        : entry;
+      this.byId.set(entry.id, shown);
+      if (isOld) inBackground(() => this.record(shown));
+    }
+  }
+
+  /** Records the animation `entry` again. One whose script no longer works stays as it is. */
+  private async record(entry: ArtifactEntry): Promise<void> {
+    const isCurrent = () => this.byId.get(entry.id) === entry;
+    if (!entry.animation || !isCurrent()) return;
+    const { source: json, animation } = entry;
+    const { compiled, animation: recorded } = await compileFigure(
+      {
+        source: { js: animation.script, ...(json !== undefined && { json }) },
+        diagnostics: [],
+      },
+      stepTextTree,
+      {
+        readData: dataReader({ sessionId: this.hooks.sessionId }),
+        budget: { spentMs: 0, inBackground: true },
+      },
+    );
+    // Another submit may have replaced it meanwhile.
+    if (!recorded || !isCurrent()) return;
+    this.keep({ ...entry, ...(compiled ? { compiled } : {}), animation: recorded });
   }
 
   /** Drop artifacts whose files were deleted, without broadcasting. */
@@ -273,10 +319,8 @@ export class SessionArtifacts {
 
   /** Keep, persist, and broadcast a revision, failed or not. */
   private store(entry: ArtifactEntry): SubmitArtifactResult {
-    this.byId.set(entry.id, entry);
     this.hooks.touch(entry.updatedAt);
-    this.hooks.persist(() => writeArtifact(this.hooks.sessionId, entry));
-    this.hooks.emit({ type: "artifact.upsert", sessionId: this.hooks.sessionId, artifact: entry });
+    this.keep(entry);
     if (entry.error)
       return { ok: false, rev: entry.error.rev, diagnostics: entry.error.diagnostics };
     return {
@@ -286,5 +330,11 @@ export class SessionArtifacts {
       diagnostics: entry.diagnostics,
       reference: artifactReference(entry),
     };
+  }
+
+  private keep(entry: ArtifactEntry): void {
+    this.byId.set(entry.id, entry);
+    this.hooks.persist(() => writeArtifact(this.hooks.sessionId, entry));
+    this.hooks.emit({ type: "artifact.upsert", sessionId: this.hooks.sessionId, artifact: entry });
   }
 }

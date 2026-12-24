@@ -15,7 +15,7 @@ import { HostFsError, MAX_HOST_FILE_BYTES } from "../../shared/host-fs.ts";
 import type { SessionFileProvider } from "../base/host-rpc.ts";
 import { dataReader } from "./chart-data.ts";
 import { IMAGE_MIME, MARKDOWN_EXTS, parseDiffSpec } from "./files.ts";
-import { type CompiledFile, compileMarkdownFile, drawingOf } from "./markdown.ts";
+import { type CompiledFile, compileMarkdownFile, drawingOf, stepTextsOf } from "./markdown.ts";
 import { svgLinks } from "./svg-links.ts";
 
 /** One problem of a document, on `line` of the file, from 1. */
@@ -65,8 +65,7 @@ function collectElements(node: MarkdownNode, line: number, into: DocumentElement
   if (node.tagName) into.push({ tag: node.tagName, props, node, line: own });
   for (const child of node.children ?? []) collectElements(child, own, into);
   const drawing = drawingOf(node);
-  for (const step of drawing?.steps ?? [])
-    if (step.tree) collectElements(step.tree as MarkdownNode, own, into);
+  for (const tree of stepTextsOf(node)) collectElements(tree, own, into);
   for (const href of drawing ? svgLinks(drawing.svg) : [])
     into.push({ tag: "a", props: { href }, node, line: own });
 }
@@ -288,6 +287,14 @@ export async function checkCompiled(
           report(el, "error", "DUPLICATE_ID", subject, "Another figure has this id. Rename one.");
         figureIds.add(id.toLowerCase());
         for (const d of drawn.diagnostics) report(el, d.severity, d.code, subject, d.message);
+        if (el.props.height !== undefined)
+          report(
+            el,
+            "warning",
+            "HEIGHT",
+            subject,
+            "The tag has a `height`, which does nothing: a figure fits what it shows. Remove it.",
+          );
       } else {
         report(
           el,

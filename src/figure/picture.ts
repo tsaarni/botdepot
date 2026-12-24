@@ -29,13 +29,19 @@ const coordinate = (value: number) => String(Math.round(value * 100) / 100);
 export class GlyphWriter {
   private readonly ids = new Map<string, string>();
   private readonly paths: string[] = [];
+  private readonly prefix: string;
+
+  /** `prefix` starts the ids of the outlines, for a picture inside another. */
+  constructor(prefix = "g") {
+    this.prefix = prefix;
+  }
 
   /** The uses that draw glyphs, each with the id of its outline, which is defined on first use. */
   place(glyphs: readonly PlacedGlyph[]): Array<{ href: string; x: string; y: string }> {
     return glyphs.map((glyph) => {
       let id = this.ids.get(glyph.key);
       if (!id) {
-        id = `g${this.ids.size}`;
+        id = `${this.prefix}${this.ids.size}`;
         this.ids.set(glyph.key, id);
         this.paths.push(`<path id="${id}" d="${glyph.d}"/>`);
       }

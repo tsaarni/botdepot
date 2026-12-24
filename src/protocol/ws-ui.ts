@@ -357,10 +357,13 @@ export interface MarkdownNode {
 
 /** What makes a figure an animation, besides the diagram it may start from. */
 export interface FigureAnimation {
-  /** The JavaScript of its `js` block. */
+  /** The JavaScript of its `js` block, which no browser runs. */
   script: string;
-  /** The SVG bodies of the Lucide icons the script names. */
-  icons: Record<string, string>;
+  /**
+   * What the server recorded of the script, for the browser to play: a `Playable` of
+   * `src/figure/recording.ts`. Absent for an animation from before recordings, until it is made.
+   */
+  playable?: unknown;
 }
 
 /** A figure written in a document, as its `<Diagram>` tag gets it. */

@@ -59,21 +59,19 @@ export async function diagramPictureFile(
 }
 
 /**
- * Compile a JSON diagram source (`src/diagram-next/`) with text as glyph outlines in `theme`, and
- * encode it when it compiled. `auto` paints light, with the dark theme for viewers in dark mode;
- * that works in an SVG only, so an `auto` PNG is light. Charts read their data through `readData`.
+ * Compile a JSON diagram source (`src/diagram-next/`) with text as glyph outlines in `theme`.
+ * `auto` paints light, with the dark theme for viewers in dark mode. Charts read their data
+ * through `readData`.
  */
-export async function compileNextPicture(
+export async function compileInTheme(
   source: string,
-  theme: PictureTheme | "auto" = "light",
-  format: PictureFormat = "png",
-  width?: number,
+  theme: PictureTheme | "auto",
   readData?: ReadData,
-): Promise<{ result: CompileResult; file?: PictureFile }> {
+): Promise<CompileResult> {
   const { measure } = fontMeasure();
   const ts = new Typesetter(measure);
   const paints = await picturePaintsOnce();
-  const result = compileNext(
+  return compileNext(
     source,
     {
       measure,
@@ -86,6 +84,20 @@ export async function compileNextPicture(
       glyphs: { place: textGlyphs, width: (line) => ts.width(line.text, line) },
     },
   );
+}
+
+/**
+ * `compileInTheme`, with the picture encoded when it compiled. A PNG has one theme, so for `auto` it
+ * is light.
+ */
+export async function compileNextPicture(
+  source: string,
+  theme: PictureTheme | "auto" = "light",
+  format: PictureFormat = "png",
+  width?: number,
+  readData?: ReadData,
+): Promise<{ result: CompileResult; file?: PictureFile }> {
+  const result = await compileInTheme(source, theme, readData);
   if (!result.svg) return { result };
   const file = encodePicture(
     { svg: result.svg, width: result.width, height: result.height },
