@@ -16,7 +16,7 @@ import { fetchSessionDiff } from "../../data/files/file-fetch.ts";
 import { useFileViewer } from "../../data/files/file-viewer-context.tsx";
 import { useWrap } from "../../data/state/wrap-preference.ts";
 import { CodeCardPath, CopyAction, codeCard, WrapAction } from "./code-card.tsx";
-import { renderTokens } from "./source-view.tsx";
+import { lineTint, renderTokens } from "./code-line.tsx";
 
 export interface DiffViewProps {
   path: string;
@@ -133,41 +133,40 @@ function HunkRows({ hunk, wrap }: { hunk: DiffHunk; wrap: boolean }) {
           @@ -{range.oldStart},{range.oldLines} +{range.newStart},{range.newLines} @@
         </div>
       )}
-      {hunk.lines.map((line, index) => (
-        <div
-          // biome-ignore lint/suspicious/noArrayIndexKey: the lines of a hunk do not move
-          key={index}
-          {...stylex.props(
-            styles.line,
-            line.type === "add" && styles.lineAdd,
-            line.type === "remove" && styles.lineRemove,
-          )}
-        >
-          {range && (
-            <>
-              <span aria-hidden="true" {...stylex.props(styles.lineNum)}>
-                {line.oldLine ?? ""}
-              </span>
-              <span aria-hidden="true" {...stylex.props(styles.lineNum)}>
-                {line.newLine ?? ""}
-              </span>
-            </>
-          )}
-          <span
-            aria-hidden="true"
-            {...stylex.props(
-              styles.sign,
-              line.type === "add" && styles.signAdd,
-              line.type === "remove" && styles.signRemove,
-            )}
+      {hunk.lines.map((line, index) => {
+        const change = line.type === "context" ? undefined : line.type;
+        return (
+          <div
+            // biome-ignore lint/suspicious/noArrayIndexKey: the lines of a hunk do not move
+            key={index}
+            {...stylex.props(styles.line, lineTint(line.tokens, change))}
           >
-            {line.type === "add" ? "+" : line.type === "remove" ? "−" : ""}
-          </span>
-          <span {...stylex.props(styles.code, wrap && styles.codeWrapped)}>
-            {renderTokens(line.tokens)}
-          </span>
-        </div>
-      ))}
+            {range && (
+              <>
+                <span aria-hidden="true" {...stylex.props(styles.lineNum)}>
+                  {line.oldLine ?? ""}
+                </span>
+                <span aria-hidden="true" {...stylex.props(styles.lineNum)}>
+                  {line.newLine ?? ""}
+                </span>
+              </>
+            )}
+            <span
+              aria-hidden="true"
+              {...stylex.props(
+                styles.sign,
+                change === "add" && styles.signAdd,
+                change === "remove" && styles.signRemove,
+              )}
+            >
+              {change === "add" ? "+" : change === "remove" ? "−" : ""}
+            </span>
+            <span {...stylex.props(styles.code, wrap && styles.codeWrapped)}>
+              {renderTokens(line.tokens, change)}
+            </span>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -220,12 +219,6 @@ const styles = stylex.create({
   line: {
     display: "flex",
     paddingInlineEnd: space.md,
-  },
-  lineAdd: {
-    backgroundColor: `color-mix(in srgb, ${theme.success} 10%, transparent)`,
-  },
-  lineRemove: {
-    backgroundColor: `color-mix(in srgb, ${theme.error} 10%, transparent)`,
   },
   lineNum: {
     width: 38,

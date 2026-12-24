@@ -1,28 +1,24 @@
-/** Unit tests for marking changed words inside changed diff lines. */
+/** Unit tests for marking the text that stays the same in changed diff lines. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { HighlightToken } from "../../../../src/protocol/rest-api.ts";
-import { markInlineChanges } from "../../../../src/server/documents/inline-diff.ts";
+import { markKeptText } from "../../../../src/server/documents/inline-diff.ts";
 
-/** Marks a patch and shows each line with changed words as `[+…]` or `[-…]`. */
+/** Marks a patch and shows the changed text of each paired line as `[+…]` or `[-…]`. */
 function marked(patch: string): string[] {
   const lines = patch.split("\n").map((text) => ({
     sign: text[0] ?? "",
     tokens: [{ content: text.slice(1) }] as HighlightToken[],
   }));
-  markInlineChanges(lines, ({ sign }) =>
-    sign === "+" ? "add" : sign === "-" ? "remove" : undefined,
-  );
-  return lines.map(
-    (line) =>
-      line.sign +
-      line.tokens
-        .map((t) => (t.change ? `[${t.change === "add" ? "+" : "-"}${t.content}]` : t.content))
-        .join(""),
-  );
+  markKeptText(lines, ({ sign }) => (sign === "+" ? "add" : sign === "-" ? "remove" : undefined));
+  return lines.map(({ sign, tokens }) => {
+    const paired = tokens.some((t) => t.kept);
+    const show = (t: HighlightToken) => (paired && !t.kept ? `[${sign}${t.content}]` : t.content);
+    return sign + tokens.map(show).join("");
+  });
 }
 
-describe("markInlineChanges", () => {
+describe("markKeptText", () => {
   it("pairs removed and added lines in order and marks the changed phrase", () => {
     assert.deepEqual(
       marked(
@@ -57,6 +53,20 @@ describe("markInlineChanges", () => {
     assert.deepEqual(marked(patch), patch.split("\n"));
   });
 
+  it("pairs a line with a much longer one that contains it", () => {
+    const more = '"! Welcome back, it is good to see you here again after such a long time."';
+    assert.deepEqual(marked(`-  return "Hello " + name;\n+  return "Hello " + name + ${more};`), [
+      '-  return "Hello " + name;',
+      `+  return "Hello " + name [++ ${more}];`,
+    ]);
+  });
+
+  it("does not pair lines that share only indentation or a common word", () => {
+    const patch =
+      "-          private info?: Info;\n+          private readonly sockets = new Server({ port: 0 });";
+    assert.deepEqual(marked(patch), patch.split("\n"));
+  });
+
   it("keeps syntax tokens and splits them at the marks", () => {
     const lines = [
       {
@@ -65,12 +75,12 @@ describe("markInlineChanges", () => {
       },
       { change: "add" as const, tokens: [{ content: "let ", dark: "k" }, { content: "a = 2;" }] },
     ];
-    markInlineChanges(lines, (line) => line.change);
+    markKeptText(lines, (line) => line.change);
     assert.deepEqual(lines[1].tokens, [
-      { content: "let ", dark: "k" },
-      { content: "a = " },
-      { content: "2", change: "add" },
-      { content: ";" },
+      { content: "let ", dark: "k", kept: true },
+      { content: "a = ", kept: true },
+      { content: "2" },
+      { content: ";", kept: true },
     ]);
   });
 });

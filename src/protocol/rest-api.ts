@@ -19,8 +19,11 @@ export interface HighlightToken {
   dark?: string;
   light?: string;
   fontStyle?: number;
-  /** In a changed line of a diff: the token is a word that changed within the line. */
-  change?: "add" | "remove";
+  /**
+   * In an added or removed line of a diff: the text is also in the line this one replaced, or was
+   * replaced by. A line without such tokens is new, removed, or rewritten as a whole.
+   */
+  kept?: true;
 }
 
 export interface HighlightedLine {

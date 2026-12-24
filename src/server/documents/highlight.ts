@@ -15,7 +15,7 @@ import type {
   HighlightedLine,
   HighlightToken,
 } from "../../protocol/rest-api.ts";
-import { markInlineChanges } from "./inline-diff.ts";
+import { markKeptText } from "./inline-diff.ts";
 import type { PatchFile, PatchHunk } from "./patch-text.ts";
 
 const DARK_THEME = "github-dark-default";
@@ -408,7 +408,7 @@ function buildDiffHunks(
         newLine += 1;
       }
     }
-    markInlineChanges(lines, (line) => (line.type === "context" ? undefined : line.type));
+    markKeptText(lines, (line) => (line.type === "context" ? undefined : line.type));
     return {
       range: {
         oldStart: h.oldStart,

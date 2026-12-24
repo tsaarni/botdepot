@@ -5,7 +5,6 @@
  */
 import * as stylex from "@stylexjs/stylex";
 import {
-  type CSSProperties,
   memo,
   type PointerEvent as ReactPointerEvent,
   type Ref,
@@ -16,42 +15,15 @@ import {
   useRef,
   useState,
 } from "react";
-import type { HighlightedLine, HighlightToken } from "../../../protocol/rest-api.ts";
+import type { HighlightedLine } from "../../../protocol/rest-api.ts";
 import { type CodeRange, type FileMark, sameCodeRange } from "../../../shared/file-links.ts";
-import { fontSize, fontWeight, lineHeight, space, theme } from "../../base/style/theme.stylex.ts";
+import { fontSize, lineHeight, space, theme } from "../../base/style/theme.stylex.ts";
 import { paintCodeHighlights } from "./code-highlights.ts";
+import { lineTint, renderTokens } from "./code-line.tsx";
 import { markColorVars } from "./mark-kinds.ts";
 import { QuietMark } from "./quiet-mark.tsx";
 
 const CHUNK_SIZE = 50;
-
-export function renderTokens(tokens: HighlightToken[]) {
-  if (tokens.length === 0) return "\u00A0";
-  let offset = 0;
-  return tokens.map((tok) => {
-    const start = offset;
-    offset += tok.content.length;
-    const cssVars: Record<string, string> = {};
-    if (tok.dark) cssVars["--sd"] = tok.dark;
-    if (tok.light) cssVars["--sl"] = tok.light;
-    // A changed word takes its line's color over the syntax color, so even one character shows.
-    if (tok.change) {
-      cssVars["--sd"] = cssVars["--sl"] = tok.change === "add" ? theme.success : theme.error;
-    }
-    const style: CSSProperties = cssVars;
-    if (tok.fontStyle && tok.fontStyle & 1) style.fontStyle = "italic";
-    if (tok.fontStyle && tok.fontStyle & 2) style.fontWeight = 600;
-    const changed = stylex.props(
-      tok.change === "add" && styles.wordAdded,
-      tok.change === "remove" && styles.wordRemoved,
-    );
-    return (
-      <span key={start} data-shiki-token="" className={changed.className} style={style}>
-        {tok.content}
-      </span>
-    );
-  });
-}
 
 /** An inclusive, 1-based range of lines; `startLine <= endLine`. */
 export interface LineRange {
@@ -318,8 +290,7 @@ const SourceRow = memo(function SourceRow({
         styles.row,
         wrap && styles.rowWrapped,
         !showLineNumbers && styles.rowNoGutter,
-        line.change === "add" && styles.rowAdded,
-        line.change === "remove" && styles.rowRemoved,
+        lineTint(line.tokens, line.change),
         highlighted && styles.rowHighlighted,
         hovered && styles.rowHovered,
         rowSelected && styles.rowSelected,
@@ -375,7 +346,7 @@ const SourceRow = memo(function SourceRow({
         </span>
       )}
       <span data-line-code="" {...stylex.props(styles.code, wrap && styles.codeWrapped)}>
-        {renderTokens(line.tokens)}
+        {renderTokens(line.tokens, line.change)}
       </span>
     </div>
   );
@@ -470,23 +441,6 @@ const styles = stylex.create({
     "::before": {
       backgroundColor: "var(--mark)",
     },
-  },
-  rowAdded: {
-    backgroundColor: `color-mix(in srgb, ${theme.success} 10%, transparent)`,
-  },
-  rowRemoved: {
-    backgroundColor: `color-mix(in srgb, ${theme.error} 10%, transparent)`,
-  },
-  /** A word that changed within a changed line: stronger than the row's tint. */
-  wordAdded: {
-    backgroundColor: `color-mix(in srgb, ${theme.success} 16%, transparent)`,
-    borderRadius: 2,
-    fontWeight: fontWeight.semibold,
-  },
-  wordRemoved: {
-    backgroundColor: `color-mix(in srgb, ${theme.error} 16%, transparent)`,
-    borderRadius: 2,
-    fontWeight: fontWeight.semibold,
   },
   sign: {
     width: 16,

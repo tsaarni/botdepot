@@ -1,6 +1,6 @@
 /**
- * Word-level changes inside changed lines: pairs each removed line with the added line it most
- * likely became and marks the words that differ, as `change` on the highlighted tokens.
+ * Words that stay the same in a changed line: pairs each removed line with the added line it most
+ * likely became, and marks the text both have as `kept` on the highlighted tokens.
  */
 import { diffWordsWithSpace } from "diff";
 import type { HighlightToken } from "../../protocol/rest-api.ts";
@@ -12,9 +12,13 @@ interface TokenLine {
   tokens: HighlightToken[];
 }
 
-/** Pairs whose changed share of characters is above this get no marks: they are rewrites. */
+/** Lines pair when at most this share of their characters changed. */
 const MAX_CHANGED_SHARE = 0.6;
-/** A run of removed and added lines with more pairs to try than this is left unmarked. */
+/** They also pair when this share of the shorter line is kept, however much the other one adds. */
+const MIN_KEPT_SHARE = 0.6;
+/** Characters the shorter line must keep for that, so `}` or `import {` does not pair with any line. */
+const MIN_KEPT_CHARS = 8;
+/** A run of removed and added lines with more pairs to try than this is not paired. */
 const MAX_PAIR_TRIES = 400;
 /** Longer lines, such as minified code, are not compared: the word diff would block the server. */
 const MAX_LINE_CHARS = 2000;
@@ -24,16 +28,21 @@ const MAX_GAP = 2;
 type Span = [start: number, end: number];
 
 interface WordDiff {
+  /** The changed spans of each line. */
   removed: Span[];
   added: Span[];
+  /** The changed share of both lines' characters, 0 to 1. */
   share: number;
+  /** Whether the lines have enough in common for one to have become the other. */
+  related: boolean;
 }
 
 /**
- * Marks changed words in `lines`, in place: within each run of removed lines followed by added
+ * Marks the kept text in `lines`, in place: within each run of removed lines followed by added
  * lines, as `changeOf` tells them, each removed line pairs in order with the closest added line.
+ * Lines without a pair get no marks.
  */
-export function markInlineChanges<T extends TokenLine>(
+export function markKeptText<T extends TokenLine>(
   lines: T[],
   changeOf: (line: T) => Change | undefined,
 ): void {
@@ -60,10 +69,10 @@ export function markInlineChanges<T extends TokenLine>(
         const diff = wordDiff(oldText, newText);
         if (!best || diff.share < best.diff.share) best = { at, diff };
       }
-      if (!best || best.diff.share > MAX_CHANGED_SHARE) continue;
-      old.tokens = markTokens(old.tokens, best.diff.removed, "remove");
+      if (!best?.diff.related) continue;
+      old.tokens = markKept(old.tokens, best.diff.removed);
       const pair = added[best.at];
-      pair.tokens = markTokens(pair.tokens, best.diff.added, "add");
+      pair.tokens = markKept(pair.tokens, best.diff.added);
       next = best.at + 1;
     }
   }
@@ -81,12 +90,13 @@ function textOf(line: TokenLine): string {
   return line.tokens.map((t) => t.content).join("");
 }
 
-/** The changed spans on each side and the changed share of all characters, 0 to 1. */
+/** Compares two lines word by word. Whitespace does not count towards how much they have in common. */
 function wordDiff(oldText: string, newText: string): WordDiff {
   const removed: Span[] = [];
   const added: Span[] = [];
   let oldAt = 0;
   let newAt = 0;
+  let kept = 0;
   for (const part of diffWordsWithSpace(oldText, newText)) {
     const length = part.value.length;
     if (part.removed) {
@@ -96,17 +106,26 @@ function wordDiff(oldText: string, newText: string): WordDiff {
       addSpan(added, newAt, newAt + length);
       newAt += length;
     } else {
+      kept += visibleLength(part.value);
       oldAt += length;
       newAt += length;
     }
   }
-  const total = oldText.length + newText.length;
-  const changed = [...removed, ...added].reduce((sum, [start, end]) => sum + end - start, 0);
+  const oldLength = visibleLength(oldText);
+  const newLength = visibleLength(newText);
+  const share = 1 - (2 * kept) / (oldLength + newLength);
+  const keepsShorter =
+    kept >= MIN_KEPT_CHARS && kept >= MIN_KEPT_SHARE * Math.min(oldLength, newLength);
   return {
     removed: trimSpans(removed, oldText),
     added: trimSpans(added, newText),
-    share: total === 0 ? 0 : changed / total,
+    share,
+    related: share <= MAX_CHANGED_SHARE || keepsShorter,
   };
+}
+
+function visibleLength(text: string): number {
+  return text.replace(/\s/g, "").length;
 }
 
 /** Spans without whitespace at their edges; a span of only whitespace stays as it is. */
@@ -127,18 +146,17 @@ function addSpan(spans: Span[], start: number, end: number): void {
   else spans.push([start, end]);
 }
 
-/** `tokens` split at the edges of `spans`, with the pieces inside them marked as `change`. */
-function markTokens(tokens: HighlightToken[], spans: Span[], change: Change): HighlightToken[] {
-  if (spans.length === 0) return tokens;
+/** `tokens` split at the edges of the `changed` spans, with the pieces outside them marked as kept. */
+function markKept(tokens: HighlightToken[], changed: Span[]): HighlightToken[] {
   const out: HighlightToken[] = [];
   let at = 0;
   for (const token of tokens) {
     const end = at + token.content.length;
-    const cuts = [at, ...spans.flat().filter((c) => c > at && c < end), end];
+    const cuts = [at, ...changed.flat().filter((c) => c > at && c < end), end];
     for (let k = 0; k + 1 < cuts.length; k++) {
-      const piece = token.content.slice(cuts[k] - at, cuts[k + 1] - at);
-      const inside = spans.some(([s, e]) => cuts[k] >= s && cuts[k] < e);
-      out.push(inside ? { ...token, content: piece, change } : { ...token, content: piece });
+      const content = token.content.slice(cuts[k] - at, cuts[k + 1] - at);
+      const isChanged = changed.some(([s, e]) => cuts[k] >= s && cuts[k] < e);
+      out.push(isChanged ? { ...token, content } : { ...token, content, kept: true });
     }
     at = end;
   }

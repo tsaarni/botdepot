@@ -80,7 +80,7 @@ describe("highlightPatch", () => {
     assert.equal(hunk.lines[0].oldLine, undefined);
     assert.ok(hunk.lines[0].tokens.some((t) => t.dark));
     assert.deepEqual(
-      hunk.lines.map((l) => l.tokens.find((t) => t.change)?.content),
+      hunk.lines.map((l) => l.tokens.find((t) => !t.kept)?.content),
       ["1", "2"],
     );
   });
