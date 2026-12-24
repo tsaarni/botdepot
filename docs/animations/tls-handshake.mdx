@@ -33,70 +33,62 @@ text("observer", { below: observer, gap: 2 });
 text("Round trips: 0", { above: "client->server", gap: 34, id: "trips" });
 
 const reads = (name, value) => {
-  pulse(observer);
-  set(`seen.${name}`, value, { tone: "warning", start: "<" });
+  together(() => {
+    pulse(observer);
+    set(`seen.${name}`, value, { tone: "warning" });
+  });
 };
 const hidden = (name, value) => set(`seen.${name}`, value, { tone: "success" });
 const trips = (n) => set("trips", `Round trips: ${n}`);
-const getKey = (side, start) => token("session key", { below: side, id: `${side}-key`, tone: "success", start });
+const getKeys = () => stagger(["client", "server"], (side) => token("session key", { below: side, tone: "success" }));
 
 step(modern
   ? "The browser names the site it wants and guesses which key exchange the server supports, so it sends its public key share right away."
   : "The browser names the site it wants and lists the key exchanges it supports. It sends no key share yet.", () => {
-  send("client->server", modern ? "ClientHello + key share" : "ClientHello", { id: "hello" });
+  send("client->server", modern ? "ClientHello + key share" : "ClientHello");
   reads("sni", "shop.example");
   if (modern) reads("shares", "browser's public share");
 });
 if (modern) {
   step("The server answers with its own share. Each side combines its private half with the other's share and gets the same key. An observer has both shares, and still cannot compute it.", () => {
-    hide("hello");
-    send("server->client", "ServerHello + key share", { id: "answer" });
+    send("server->client", "ServerHello + key share");
     reads("shares", "both public shares: not enough for the key");
-    getKey("server");
-    getKey("client", "<");
+    getKeys();
   });
   step("In the same flight, already encrypted, come the certificate and a signature over the whole conversation. The signature proves that the server owns the certificate and that nobody changed a message.", () => {
-    hide("answer");
-    send("server->client", "certificate, signature", { id: "cert", tone: "success" });
+    send("server->client", "certificate, signature", { tone: "success" });
     hidden("cert", "encrypted");
     trips(1);
   });
   step("After one round trip the browser has checked the certificate, and sends its request.", () => {
-    hide("cert");
-    send("client->server", "finished, GET /cart", { id: "get", tone: "success" });
+    send("client->server", "finished, GET /cart", { tone: "success" });
     hidden("data", "encrypted");
   });
 } else {
   step("The server sends its certificate and its signed key share in the open. An observer can read which sites the server is for and who issued the certificate.", () => {
-    hide("hello");
-    send("server->client", "certificate, key share", { id: "answer" });
+    send("server->client", "certificate, key share");
     reads("cert", "shop.example, issued by Example CA");
     reads("shares", "server's public share");
     trips(1);
   });
   step("Only now can the browser send its own share. Both sides compute the key.", () => {
-    hide("answer");
-    send("client->server", "key share, finished", { id: "share" });
+    send("client->server", "key share, finished");
     reads("shares", "both public shares: not enough for the key");
-    getKey("client");
-    getKey("server", "<");
+    getKeys();
   });
   step("The server confirms. That is the second round trip, and the browser has not asked for anything yet.", () => {
-    hide("share");
-    send("server->client", "finished", { id: "done", tone: "success" });
+    send("server->client", "finished", { tone: "success" });
     trips(2);
   });
   step("Now the browser sends its request.", () => {
-    hide("done");
-    send("client->server", "GET /cart", { id: "get", tone: "success" });
+    send("client->server", "GET /cart", { tone: "success" });
     hidden("data", "encrypted");
   });
 }
 step(modern
   ? "The page arrives after two round trips. The observer knows which site you visited, when, and how much you loaded, but not what."
   : "The page arrives after three round trips. With 100 ms for a round trip, as on a slow phone connection, that is 100 ms more than TLS 1.3 for every new connection.", () => {
-  hide("get");
-  send("server->client", "200 OK", { id: "page", tone: "success" });
+  send("server->client", "200 OK", { tone: "success" });
   trips(modern ? 2 : 3);
 });
 ```

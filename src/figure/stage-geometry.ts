@@ -86,7 +86,7 @@ export class StageGeometry {
   }
 
   /** The curve from the center of one end to the other, and the shares between which it shows. */
-  private lineSpan({ from, to, bend, stop }: LineItem) {
+  private lineSpan({ from, to, bend, lost }: LineItem) {
     const [a, b] = [this.endPlace(from), this.endPlace(to)];
     const k = control(a, b, bend);
     const [atA, atB] = [from, to].map((end) =>
@@ -96,7 +96,7 @@ export class StageGeometry {
     let [first, last] = [0, 1];
     while (first < 1 && isInside(at(first), atA)) first += 0.005;
     while (last > first && isInside(at(last), atB)) last -= 0.005;
-    return { a, k, b, at, first, last, end: first + (last - first) * (stop ?? 1) };
+    return { a, k, b, at, first, last, end: first + (last - first) * (lost ?? 1) };
   }
 
   /** The straight way between the outlines of two things, for an edge while they move. */
@@ -112,7 +112,7 @@ export class StageGeometry {
     const points = Array.from({ length: parts + 1 }, (_, i) =>
       at(first + ((end - first) * i) / parts),
     );
-    if (item.head && item.stop === undefined && end > first)
+    if (item.head && item.lost === undefined && end > first)
       points[parts] = lineEnd(points[parts] as Vec, points[0] as Vec);
     return points;
   }
@@ -126,7 +126,7 @@ export class StageGeometry {
     const before = at(Math.max(first, end - 0.01));
     const length = Math.hypot(tip.x - start.x, tip.y - start.y);
     if (!length) return { d: "", head: "", cross: "", label };
-    const hasHead = item.head && item.stop === undefined;
+    const hasHead = item.head && item.lost === undefined;
     const shown = hasHead ? lineEnd(tip, before, "filled", length) : tip;
     // The control point of the piece of the curve between the two shares.
     const middle = {
@@ -142,7 +142,7 @@ export class StageGeometry {
     return {
       d: `M${pair(start)}Q${pair(middle)} ${pair(shown)}`,
       head: hasHead ? headCorners(tip, before, length).map(pair).join(" ") : "",
-      cross: item.stop !== undefined && share > 0.98 ? crossPath(tip) : "",
+      cross: item.lost !== undefined && share > 0.98 ? crossPath(tip) : "",
       label,
     };
   }

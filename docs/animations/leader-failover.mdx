@@ -22,34 +22,40 @@ text("leader", { below: "a", id: "role", tone: "accent" });
 
 step("The client connects to the leader, and the leader to its two followers.", () => {
   connect("client", "a", { tone: "accent" });
-  connect("a", "b", { start: "<0.3" });
-  connect("a", "c", { start: "<" });
+  together(() => {
+    connect("a", "b");
+    connect("a", "c");
+  });
 });
 step("A write goes to the leader, which copies it to both followers. All three now hold `x = 1`.", () => {
-  send("client->a", "x = 1", { id: "write" });
-  send(["a->b", "a->c"], "x = 1", { id: "copy" });
-  set({ a: "A: x = 1", b: "B: x = 1", c: "C: x = 1" }, { start: "<0.1" });
+  send("client->a", "x = 1");
+  set("a", "A: x = 1");
+  send(["a->b", "a->c"], "x = 1");
+  set({ b: "B: x = 1", c: "C: x = 1" });
 });
 step("The leader crashes. Nothing reaches the followers any more, and the client cannot write.", () => {
-  hide("write copy");
-  tone("a", "error");
-  shake("a", { start: "<" });
-  cut(["client->a", "a->b", "a->c"], { id: "cuts", start: "<0.1" });
+  together(() => {
+    tone("a", "error");
+    shake("a");
+    cut(["client->a", "a->b", "a->c"], { id: "cuts" });
+  });
 });
 step("B stops waiting and asks C for its vote, and C says yes. Two of three nodes are a majority, so B may lead.", () => {
   connect("c", "b", { bend: 75, dashed: true, head: false, tone: "accent" });
-  send("b->c", "vote?", { id: "ask" });
-  send("c->b", "yes", { id: "yes", tone: "success" });
+  const ask = send("b->c", "vote?");
+  const yes = send("c->b", "yes", { tone: "success" });
   tone("b c", "success");
-  focus("b c c->b ask yes");
+  focus(["b", "c", "c->b", ask, yes]);
 });
 step("B takes the leader's place, and the client's connection moves with the role.", () => {
-  focus();
-  hide(["client->a", "a->b", "a->c", "c->b", "ask", "yes", "cuts"]);
-  tone("c", "plain", { start: "<" });
+  together(() => {
+    focus();
+    hide(["client->a", "a->b", "a->c", "c->b", "cuts"]);
+    tone("c", "plain");
+  });
   swap("a", "b");
   connect("client", "b", { tone: "accent" });
-  connect("b", "c", { start: "<0.3" });
+  connect("b", "c");
 });
 step("Writes work again with one node down. When A returns, it follows B and copies what it missed.", () => {
   send("client->b", "x = 2");

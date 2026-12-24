@@ -118,6 +118,13 @@ describe("a hostile or broken script", () => {
       ["error: Line 1 of the script: `circle` is not defined. Write `dot()`."],
     ],
     [
+      "uses a time of before",
+      'box("A", { id: "a" }); step("One.", () => pulse("a", { start: "<" }));',
+      [
+        "error: Line 1 of the script: pulse() takes no `start`. Calls play in order. Put those that start at the same time in `together(() => { ... })`.",
+      ],
+    ],
+    [
       "moves into a container",
       'const r = row(); box("A", { id: "a", below: r }); move("a", { in: r });',
       [
@@ -184,27 +191,116 @@ describe("the time of a document", () => {
 });
 
 describe("a recording", () => {
-  it("has the times that `start` asks for", async () => {
+  it("plays calls in order, and blocks as one call", async () => {
     const { steps, runs } = await recorded(
       `step("One.", () => {
-         hide("a", { duration: 1 });
-         hide("b", { duration: 1, start: "<+0.25" });
-         show("a", { duration: 1 });
-         show("b", { duration: 1, start: "+=0.5" });
+         pulse("a", { duration: 1 });
+         together(() => {
+           pulse("a", { duration: 1 });
+           inOrder(() => { wait(0.5); pulse("b", { duration: 1 }); shake("b", { duration: 1 }); });
+           stagger("a b", (one) => { shake(one, { duration: 1 }); pulse(one, { duration: 1 }); }, { every: 0.25 });
+         });
+         set("a", "A");
+         together(() => {});
+         pulse("a", { duration: 1 });
+         try { together(() => { pulse("a", { duration: 1 }); throw new Error("x"); }); } catch {}
+         wait(1);
        });`,
     );
     const step = steps[runs[0]?.steps[0] ?? ""];
     assert.deepEqual(
       step?.changes.map(({ at }) => at),
-      [0, 0.25, 1.25, 2.75],
+      [0, 1, 1.5, 2.5, 1, 2, 1.25, 2.25, 3.5, 4.5],
     );
-    assert.equal(step?.duration, 3.75);
+    assert.equal(step?.duration, 6.5);
+  });
+
+  it("ends as the script's last call says, also when calls play together", async () => {
+    const recording = await recorded(
+      `const list = row([box("1", { id: "1" })], { id: "list", below: "a" });
+       step("One.", () => together(() => {
+         inOrder(() => { wait(1); set("a", "first"); tone("a", "error"); hide("b"); });
+         set("a", "last");
+         tone("a", "success");
+         show("b");
+         move("1", { at: [300, 200] });
+         put("1", list);
+       }));`,
+    );
+    const [run] = recording.runs;
+    assert.ok(run);
+    const { looks } = stateAfter(recording, run, 1);
+    assert.equal(looks.get("a")?.label?.text, "last");
+    assert.equal(looks.get("a")?.tone, "success");
+    assert.equal(looks.get("b")?.hidden, false);
+    assert.deepEqual(centersAfter(recording, 1)("1"), centersAfter(recording, 0)("1"));
+  });
+
+  it("lets messages leave as the next step starts, and back again with it", async () => {
+    const recording = await recorded(
+      `step("One.", () => {
+         send("a->b", "goes");
+         send("a->b", "kept", { keep: true, dy: 40, id: "kept" });
+         move(send("b->a", "placed", { id: "placed" }), { below: "a" });
+         send("a->b", "lost", { lost: 0.5, dy: -40, id: "m" });
+         send("a->b", "taken", { into: true, id: "taken" });
+       });
+       step("Two.", () => { pulse("kept"); send("a->b", "same name", { id: "m" }); });`,
+    );
+    const [run] = recording.runs;
+    assert.ok(run);
+    const shown = (time: number) => {
+      const { items, looks } = stageAt(recording, run, time);
+      return items.map(({ id }) => id).filter((id) => !looks.get(id)?.hidden);
+    };
+    const one = ["a", "b", "token-1", "kept", "placed", "m", "lost-1"];
+    const [end, last] = [endOf(recording, run, 1), endOf(recording, run, 2)];
+    assert.deepEqual(shown(end), one);
+    assert.deepEqual(shown(last), ["a", "b", "kept", "placed", "m-2"]);
+    // They fade along with the first call, and going back plays the same the other way.
+    const { looks } = stageAt(recording, run, end + 0.1);
+    const opacity = looks.get("m")?.opacity ?? 1;
+    assert.ok(opacity > 0 && opacity < 1);
+    assert.equal(recording.steps[run.steps[1] ?? ""]?.changes[1]?.at, 0);
+    // The name then stands for the new message.
+    const again = await recorded(
+      `step("1", () => send("a->b", "x", { id: "m" }));
+       step("2", () => { send("a->b", "y", { id: "m" }); hide("m"); });`,
+    );
+    const [only] = again.runs;
+    assert.ok(only);
+    assert.equal(stateAfter(again, only, 2).looks.get("m-2")?.hidden, true);
+    assert.match(
+      (
+        await messages(
+          `${PARTIES}step("1", () => send("a->b", "x", { id: "m" })); step("2", () => pulse("m"));`,
+        )
+      ).join(),
+      /The message "m" left when step 1 was over\. Send it with `keep: true`/,
+    );
+  });
+
+  it("counts from one number to another, and passes a function what a label says", async () => {
+    const { steps, runs } = await recorded(
+      `const n = text("1,000 ms", { below: "a" }); const m = text(7, { below: "b" });
+       step("One.", () => { set(n, "2,500 ms"); set(m, (now) => now + 1); set(m, (now) => now * 2); set("a", (now) => now + "!"); });`,
+    );
+    const changes = steps[runs[0]?.steps[0] ?? ""]?.changes ?? [];
+    const labels = changes.flatMap((change) => ("label" in change ? [change] : []));
+    assert.deepEqual(
+      labels.map(({ label }) => label),
+      ["2,500 ms", "8", "16", "A!"],
+    );
+    assert.equal(labels[0]?.counts?.length, 24);
+    assert.deepEqual(labels[0]?.counts?.slice(0, 3), ["1,000 ms", "1,063 ms", "1,125 ms"]);
+    assert.equal(labels[1]?.counts, undefined);
+    assert.deepEqual(labels[2]?.counts, ["8", "9", "10", "11", "12", "13", "14", "15"]);
   });
 
   it("gives the state after each step", async () => {
     const recording = await recorded(
       `step("One.", () => { send("a->b", "5", { id: "m" }); });
-       step("Two.", () => { hide("m"); move("a", { at: [200, 300] }); set("b", "New"); tone("b", "error"); });`,
+       step("Two.", () => { move("a", { at: [200, 300] }); set("b", "New"); tone("b", "error"); });`,
     );
     const run = recording.runs[0];
     assert.ok(run);
@@ -221,17 +317,18 @@ describe("a recording", () => {
 
   it("plays without a jump into the state after each step", async () => {
     const recording = await recorded(
-      `const m = connect("a", "b", { label: "x" });
+      `const m = connect("a", "b", { label: "x" }); const n = text("10", { below: "b" });
        step("One.", () => {
          send("a->b", "5", { id: "m" });
          set("b", "New");
-         tone("b", "error");
-         set("b", "Newer", { start: "<" });
-         move("a", { at: [200, 300], bend: 40 });
-         pulse("a", { start: "<" });
+         together(() => { tone("b", "error"); set("b", "Newer"); });
+         together(() => { move("a", { at: [200, 300], bend: 40 }); pulse("a"); });
+         send("b->a", "lost", { lost: 0.5, dy: -40 });
+         send("b->a", "in", { into: true, speed: "fast" });
+         connect("a", "b", { id: "part", lost: 0.5 });
          focus("a");
        });
-       step("Two.", () => { hide("m"); shake("b"); shape("M10 10 L90 90", { id: "d" }); focus(); });`,
+       step("Two.", () => { hide(m); show(m); shake("b"); shape("M10 10 L90 90", { id: "d" }); set(n, "99"); focus(); });`,
     );
     const run = recording.runs[0];
     assert.ok(run);
@@ -400,7 +497,7 @@ describe("the edges of a box that moves", () => {
   it("go straight on the way and get a new route, which later messages take", async () => {
     const { recording, found } = await onDiagram(
       `step("One.", () => { swap("b", "c"); send("a->b", "x", { id: "m" }); });
-       step("Two.", () => hide("m"));`,
+       step("Two.", () => pulse("a"));`,
     );
     assert.deepEqual(found, []);
     const run = recording?.runs[0];
@@ -425,9 +522,9 @@ describe("the edges of a box that moves", () => {
 describe("the pictures", () => {
   const cases: [what: string, script: string, expected: RegExp | undefined][] = [
     [
-      "two things without a place",
-      'box("One"); box("Two");',
-      /"box-2" \("Two"\) overlaps "box-1" \("One"\) at the start\. Neither was given a place.*`below: "box-1"`/,
+      "things without a place",
+      'box("One"); box("Two"); box("Three");',
+      /"box-1" \("One"\), "box-2" \("Two"\) and "box-3" \("Three"\) lie on each other at the start\. None of them was given a place.*`below: "box-1"` for "box-2"/,
     ],
     ["a thing on another", 'token("x", { on: "a" });', undefined],
     [
@@ -442,9 +539,9 @@ describe("the pictures", () => {
     ],
     [
       "an old message",
-      `step("1", () => send("a->b", "one")); step("2", () => send("a->b", "two"));
-       step("3", () => pulse("a")); step("4", () => hide("token-1"));`,
-      /"token-2" \("two"\) overlaps "token-1" \("one"\) after steps 2 and 3\. Call `hide\("token-1"\)`/,
+      `step("1", () => send("a->b", "one", { keep: true })); step("2", () => send("a->b", "two"));
+       step("3", () => pulse("a"));`,
+      /"token-2" \("two"\) overlaps "token-1" \("one"\) after step 2\. Call `hide\("token-1"\)`/,
     ],
     [
       "a text that is too long",

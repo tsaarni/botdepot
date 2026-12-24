@@ -140,7 +140,7 @@ const itemFields: Record<string, [Record<string, Check>, Record<string, Check>?]
   icon: [{ icon: text, ...place }],
   line: [
     { from: end, to: end, head: oneOf(true, false), bend: number() },
-    { label: text, dashed: yes, stop: share },
+    { label: text, dashed: yes, lost: share },
   ],
   shape: [
     { d: pathData, ...place },
@@ -149,6 +149,7 @@ const itemFields: Record<string, [Record<string, Check>, Record<string, Check>?]
   frame: [place, { label: text, outline: yes, slots: list(object(place), 1000) }],
   cross: [{ at: share, on: either(text, pair(end)) }],
 };
+export const itemKinds = Object.keys(itemFields);
 const isItem: Check = (value, at) => {
   const kind = String((value as Item | undefined)?.kind);
   const [fields, others] = (Object.hasOwn(itemFields, kind) && itemFields[kind]) || [];
@@ -164,11 +165,12 @@ const changeFields: Record<string, Check> = {
   path: list(point, 1000, 1),
   tone: oneOf("plain", ...tones),
   label: text,
-  draw: yes,
+  draw: share,
   effect: oneOf("pulse", "shake"),
   route: list(point, 1000, 2),
   dim: list(text),
 };
+export const changeKinds = Object.keys(changeFields);
 const isChange: Check = (value, at) => {
   const kinds = Object.keys(changeFields).filter((key) => Object.hasOwn(Object(value), key));
   const [kind] = kinds;
@@ -183,7 +185,7 @@ const isChange: Check = (value, at) => {
     },
     {
       ease: oneOf(...eases),
-      ...(kind === "label" && { size: number(0) }),
+      ...(kind === "label" && { size: number(0), counts: list(text, recordingLimits.counts, 1) }),
       ...(kind === "route" && { labelAt: point }),
     },
   )(value, at);

@@ -99,6 +99,8 @@ class RunCheck {
   private readonly content: Bounds = { x1: Infinity, y1: Infinity, x2: -Infinity, y2: -Infinity };
   /** What reaches furthest left and right. */
   private readonly outmost = { left: "", right: "" };
+  /** The names of things that nobody gave a place and that cover each other, by id, and where. */
+  private readonly inMiddle = { names: new Map<string, string>(), stills: new Set<number>() };
   private readonly labels: DrawnLabel[] = [];
   private readonly solids: { id: string; bounds: Bounds }[] = [];
 
@@ -176,6 +178,7 @@ class RunCheck {
         if (!pairs?.has(pairOf(a.id, b.id))) this.reportOverlap(a, b, still);
       before = now;
     }
+    this.reportMiddle();
     this.checkWidth(run.steps.length);
     return { findings: [...this.findings.values()], content: this.content };
   }
@@ -315,17 +318,33 @@ class RunCheck {
 
   private reportOverlap(a: Seen, b: Seen, still: number) {
     const { unplaced } = this.run.meant[still] ?? { unplaced: new Set() };
+    if (unplaced.has(a.id) && unplaced.has(b.id)) {
+      for (const { id, name } of [a, b]) this.inMiddle.names.set(id, name);
+      this.inMiddle.stills.add(still);
+      return;
+    }
     // What was added or moved last is what the author can change.
     const [over, under] = b.isDrawn ? [a, b] : [b, a];
     const problem = `${upper(over.name)} overlaps ${under.name}`;
     this.report(
       `overlap ${pairOf(a.id, b.id)}`,
       problem,
-      unplaced.has(a.id) && unplaced.has(b.id)
-        ? `Neither was given a place, so both are in the middle. Give each a place with \`above\`, \`below\`, \`leftOf\`, \`rightOf\`, \`on\`, or \`in\`, such as \`below: "${under.id}"\` for "${over.id}".`
-        : this.apart(over, under, unplaced.has(over.id)),
+      this.apart(over, under, unplaced.has(over.id)),
       still,
     );
+  }
+  /** One finding for all that lies in the middle of the stage. */
+  private reportMiddle() {
+    const { names, stills } = this.inMiddle;
+    const [first, second] = [...names.keys()];
+    if (!first || !second) return;
+    const all = [...names.values()];
+    this.findings.set("middle", {
+      key: "middle",
+      problem: `${upper(all.slice(0, -1).join(", "))} and ${all.at(-1)} lie on each other`,
+      advice: `None of them was given a place, so they are in the middle. Give each a place with \`above\`, \`below\`, \`leftOf\`, \`rightOf\`, \`on\`, or \`in\`, such as \`below: "${first}"\` for "${second}".`,
+      stills: [...stills],
+    });
   }
   /** How to keep two things apart. */
   private apart(over: Seen, under: Seen, isUnplaced: boolean): string {

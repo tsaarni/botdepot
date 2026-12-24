@@ -183,10 +183,27 @@ const STUBS = `(() => {
   const refuse = (key) => {
     throw new Error("What a call returns has no \\"" + String(key) + "\\". Pass it to another call.");
   };
+  const isThing = Symbol();
+  const needsFunction = (name, build) => {
+    if (typeof build !== "function") throw new Error(name + "() needs a function: () => { ... }.");
+  };
+  const block = (kind, build, delay) => {
+    needsFunction(kind, build);
+    const depth = call("beginBlock", kind, delay);
+    try {
+      const result = build();
+      if (result instanceof Promise) throw new Error("A block cannot be async.");
+      return result;
+    } finally {
+      // Also when the script catches an error, so that what follows is not in the block.
+      call("endBlock", depth);
+    }
+  };
   // What a call returns stands for a thing on the stage, by its id.
   const thing = (id) => new Proxy({}, {
     get: (_, key) =>
       key === "toJSON" ? () => ({ thing: id })
+      : key === isThing ? true
       : key === "id" ? id
       : key === "toString" || key === Symbol.toPrimitive ? () => id
       : refuse(key),
@@ -202,12 +219,43 @@ const STUBS = `(() => {
   const api = {
     step: (text, build) => {
       call("step", text);
-      const result = build ? build() : undefined;
-      if (result && typeof result === "object" && result instanceof Promise)
-        throw new Error("A step cannot be async.");
-      call("endStep");
+      try {
+        const result = build ? build() : undefined;
+        if (result instanceof Promise) throw new Error("A step cannot be async.");
+      } finally {
+        call("endStep");
+      }
     },
     option: (name, values) => values[call("option", name, values)],
+    together: (build) => block("together", build),
+    inOrder: (build) => block("inOrder", build),
+    stagger: (targets, build, options) => {
+      needsFunction("stagger", build);
+      const every = call("stagger", options);
+      const all = Array.isArray(targets) ? targets : call("each", targets);
+      block("together", () => {
+        for (let i = 0; i < all.length; i += 1) block("inOrder", () => build(all[i], i), i * every);
+      });
+    },
+    // A function gets what a label says now, as a number when it is one.
+    set: (targets, value, options) => {
+      const isMap = typeof value !== "function" && targets && typeof targets === "object"
+        && !Array.isArray(targets) && !targets[isThing];
+      const entries = isMap ? Object.entries(targets) : [[targets, value]];
+      if (!entries.some(([, one]) => typeof one === "function")) {
+        call("set", targets, value, options);
+        return;
+      }
+      block("together", () => {
+        for (const [target, one] of entries)
+          if (typeof one !== "function") call("set", target, one, isMap ? value : options);
+          else
+            for (const [own, text] of call("labels", target)) {
+              const number = text.trim() ? Number(text) : NaN;
+              call("set", own, one(isFinite(number) ? number : text), isMap ? value : options);
+            }
+      });
+    },
   };
   for (const name of "${CALLS}".split(" ")) api[name] = (...args) => call(name, ...args);
   globalThis.runAnimation = (script) => void script(api);

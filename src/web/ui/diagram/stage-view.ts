@@ -97,7 +97,8 @@ export class StageView {
         if (label) this.showLabel(group, label, drawing.label.y);
       } else if (item) {
         if (group.shape) this.showShare(group.shape, picture.share(id));
-        if (label) this.showLabel(group, label, 0);
+        // Only the lines of a box move, when their number changes.
+        if (label) this.showLabel(group, label, item.kind === "box" ? 0 : undefined);
       } else {
         const edge = picture.edge(id);
         if (edge) {

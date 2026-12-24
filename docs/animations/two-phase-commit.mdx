@@ -20,39 +20,40 @@ A trip is booked only if both the flight and the hotel can be reserved. Two-phas
 
 ```js
 step("Phase 1. The coordinator asks both services to prepare. Nothing is booked yet, because either one may still refuse.", () => {
-  send(["coord->flight", "coord->hotel"], "prepare", { id: "ask" });
+  send(["coord->flight", "coord->hotel"], "prepare");
 });
 step("Each service locks what it needs and votes yes. A yes is a promise: from now on it may not back out by itself.", () => {
-  hide("ask");
   token("seat 12A locked", { below: "flight", id: "seat", tone: "accent" });
   token("room 7 locked", { below: "hotel", id: "room", tone: "accent" });
-  send(["flight->coord", "hotel->coord"], "yes", { id: "yes", tone: "success" });
+  send(["flight->coord", "hotel->coord"], "yes", { keep: true, id: "yes", tone: "success" });
 });
 step("With two yes votes the coordinator decides to commit, and writes that to its log before telling anyone.", () => {
-  send("coord->log", "commit", { id: "write" });
+  send("coord->log", "commit");
   set("log", "log: commit");
 });
 step("It crashes at the worst moment: the decision is made, but no participant has heard it.", () => {
-  set("coord", "Crashed", { tone: "error" });
-  shake("coord", { start: "<" });
-  hide("yes write", { start: "<" });
+  together(() => {
+    set("coord", "Crashed", { tone: "error" });
+    shake("coord");
+    hide("yes");
+  });
 });
 step("The services are stuck. Committing is wrong if the decision was abort, and releasing is wrong if it was commit, so they hold their locks and other customers wait.", () => {
-  send(["flight->coord", "hotel->coord"], "decision?", { id: "retry", stop: 0.6, tone: "warning" });
+  send(["flight->coord", "hotel->coord"], "decision?", { lost: 0.6, tone: "warning" });
   tone("seat room", "warning");
   text("next customer waits", { below: "seat", id: "wait-seat", tone: "warning" });
   text("next customer waits", { below: "room", id: "wait-room", tone: "warning" });
 });
 step("The coordinator restarts and reads its log. The decision survived the crash, so it does not need to ask again.", () => {
-  hide("retry");
   set("coord", "Coordinator", { tone: "plain" });
-  send("log->coord", "commit", { id: "read" });
+  send("log->coord", "commit");
 });
 step("Phase 2. It finally sends the commit. Both services book and release their locks; the trip is consistent, but everyone waited for one machine.", () => {
-  hide("read");
   send(["coord->flight", "coord->hotel"], "commit", { tone: "success" });
-  set({ flight: "12A booked", hotel: "Room 7 booked" }, { tone: "success" });
-  hide("seat room wait-seat wait-room", { start: "<" });
+  together(() => {
+    set({ flight: "12A booked", hotel: "Room 7 booked" }, { tone: "success" });
+    hide("seat room wait-seat wait-room");
+  });
 });
 ```
 

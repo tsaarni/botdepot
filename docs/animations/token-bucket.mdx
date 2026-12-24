@@ -22,8 +22,10 @@ const request = () => {
     return;
   }
   move(paid, { rightOf: r, duration: 0.4 });
-  hide(paid, { duration: 0.15 });
-  tone(r, "success", { start: "<" });
+  together(() => {
+    hide(paid, { speed: "fast" });
+    tone(r, "success");
+  });
   put(r, allowed, { duration: 0.5 });
 };
 
@@ -31,10 +33,7 @@ step("Nimbus has been quiet, so the bucket is full. Four requests arrive at once
   for (let i = 0; i < 4; i++) request();
 });
 step("The bucket is empty. The fifth request is refused.", request);
-step("Two seconds pass, and two tokens drop in.", () => {
-  coin();
-  coin();
-});
+step("Two seconds pass, and two tokens drop in.", () => stagger([1, 2], coin));
 step("Now two more requests pass. The bucket's size sets the burst, and the refill rate sets the average.", () => {
   request();
   request();

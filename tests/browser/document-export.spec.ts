@@ -29,9 +29,9 @@ const source = `# Flow
 
 \`\`\`js
 const lost = option("Network", ["Good", "Bad"]) === "Bad";
-step("Alice sends *five*.", () => send("a->b", "5", { id: "m", stop: lost ? 0.5 : undefined }));
+step("Alice sends *five*.", () => send("a->b", "5", { id: "m", lost: lost ? 0.5 : undefined, keep: lost }));
 if (lost) step("Nothing arrives.", () => tone("m", "error"));
-else step("Bob has it.", () => { hide("m"); set("b", "Bob: 5"); });
+else step("Bob has it.", () => set("b", "Bob: 5"));
 step("The end.", () => pulse("b"));
 \`\`\`
 

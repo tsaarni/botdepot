@@ -3,10 +3,12 @@ import vm from "node:vm";
 import type { ArtifactDiagnostic } from "../../protocol/ws-ui.ts";
 import { lucideIcons } from "./lucide-icons.ts";
 
-/** What a script finds defined. */
+/** What a script finds defined, besides the calls that take a function. */
 export const CALLS =
-  "center along icon box token text dot shape row column grid send move put take swap replace connect cut show hide tone spotlight set pulse shake focus";
-const API = ["step", "option", ...CALLS.split(" ")].join(", ");
+  "center along icon box token text dot shape row column grid send move put take swap replace connect cut show hide tone spotlight pulse shake focus wait";
+const API = ["step", "option", "together", "inOrder", "stagger", "set", ...CALLS.split(" ")].join(
+  ", ",
+);
 
 /** What a script may expect but does not find, and what to write instead. */
 export const NOT_THERE: Record<string, string> = {

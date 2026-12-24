@@ -20,8 +20,6 @@ export interface Moment extends Look {
   opacity?: number;
   /** The opacity of its label, which fades out before the next one fades in. */
   labelOpacity?: number;
-  /** How much of a line or shape is drawn, from 0 to 1. */
-  drawn?: number;
   /** Its size as a share of its own, around its center. */
   scale?: number;
   /** How far it is right of its place. */
@@ -54,19 +52,19 @@ export function eased(ease: Ease, p: number): number {
   return power(Number(name.at(-1)) + 1)[kind](p);
 }
 
-/** The point at the share `share` of the length of `path`. */
-export function pointAlong(path: readonly Point[], share: number): Point {
+/** `path` up to the share `share` of its length. */
+export function firstPart(path: readonly Point[], share: number): Point[] {
   const points = path.map(([x, y]): Vec => ({ x, y }));
   const lengths = points.slice(1).map((p, i) => distance(points[i] as Vec, p));
   let left = lengths.reduce((sum, length) => sum + length, 0) * share;
   for (const [i, length] of lengths.entries()) {
     if (left <= length || i === lengths.length - 1) {
       const [a, b, part] = [points[i] as Vec, points[i + 1] as Vec, length ? left / length : 1];
-      return [a.x + (b.x - a.x) * part, a.y + (b.y - a.y) * part];
+      return [...path.slice(0, i + 1), [a.x + (b.x - a.x) * part, a.y + (b.y - a.y) * part]];
     }
     left -= length;
   }
-  return path[0] as Point;
+  return [...path];
 }
 
 /** Where a shake is after each seventh of its time. */
@@ -82,8 +80,13 @@ function during(change: Change, look: Moment, item: Item | undefined, p: number)
     const { hidden: _, ...shown } = look;
     return { ...shown, opacity: from + (change.opacity - from) * ease };
   }
-  if ("path" in change) return { ...look, center: pointAlong(change.path, ease) };
+  if ("path" in change) return { ...look, center: firstPart(change.path, ease).at(-1) as Point };
   if ("label" in change) {
+    const { counts } = change;
+    if (counts) {
+      const text = counts[Math.floor(p * counts.length)] as string;
+      return { ...look, label: { text, ...(change.size && { size: change.size }) } };
+    }
     const isOld = p < LABEL_OUT;
     const hasOld = look.label !== undefined || (item !== undefined && "label" in item);
     if (isOld && hasOld) return { ...look, labelOpacity: 1 - p / LABEL_OUT };
@@ -108,7 +111,13 @@ function during(change: Change, look: Moment, item: Item | undefined, p: number)
     const { route, labelAt } = change;
     return { ...look, way: { route, ...(labelAt && { labelAt }) }, lineOpacity: fade(share) };
   }
-  if ("draw" in change) return { ...look, drawn: ease, labelOpacity: Math.max(0, (p - 0.5) * 2) };
+  if ("draw" in change)
+    return {
+      ...look,
+      drawn: ease * change.draw,
+      // The label of an edge fades in with the edge.
+      ...(item && { labelOpacity: Math.max(0, (p - 0.5) * 2) }),
+    };
   if ("effect" in change) {
     if (change.effect === "pulse") return { ...look, scale: 1 + Math.sin(Math.PI * p) / 10 };
     const place = p * (SHAKE.length - 1);
@@ -140,7 +149,8 @@ export function momentsAt(
     }
     const p = (time - change.at) / change.for;
     for (const id of change.ids) {
-      const item = "label" in change ? items.find((one) => one.id === id) : undefined;
+      const item =
+        "label" in change || "draw" in change ? items.find((one) => one.id === id) : undefined;
       looks.set(id, during(change, looks.get(id) ?? {}, item, p));
     }
   }

@@ -4,7 +4,7 @@
  */
 import { headCorners, lineEnd } from "./arrowhead.ts";
 import { between, distance, type Vec } from "./curve.ts";
-import type { Moment } from "./motion.ts";
+import { firstPart, type Moment } from "./motion.ts";
 import type { Item, LineItem, Point, Recording } from "./recording.ts";
 import { type LineDrawing, type Placed, StageGeometry } from "./stage-geometry.ts";
 
@@ -110,7 +110,8 @@ export class StagePicture {
     const look = this.looks.get(id);
     const [ox, oy] = this.recording.offset;
     const way = this.edgeWay(id).map(({ x, y }) => ({ x: x - ox, y: y - oy }));
-    const points = [...way];
+    const drawn = look?.drawn ?? 1;
+    const points = drawn < 1 ? firstPart(way.map(point), drawn).map(vec) : [...way];
     const marks: string[] = [];
     const mark = (kind: "filled" | "open") => {
       const [tip, before] = [points[0] as Vec, points[1] as Vec];
@@ -166,6 +167,7 @@ export class StagePicture {
 
 const sum = (a: Vec, b: Vec): Vec => ({ x: a.x + b.x, y: a.y + b.y });
 const vec = ([x, y]: Point): Vec => ({ x, y });
+const point = ({ x, y }: Vec): Point => [x, y];
 /** Points as an SVG attribute. */
 const written = (points: readonly Vec[]) =>
   points.map(({ x, y }) => `${round(x)},${round(y)}`).join(" ");

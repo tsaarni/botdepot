@@ -185,6 +185,11 @@ export interface Scene {
   groups: Record<string, string[]>;
   /** Hover data of each chart. */
   charts: ChartHover[];
+  /**
+   * What an animation's script shows later, by id: with which message it appears, which is itself
+   * for a message or note.
+   */
+  hidden: Record<string, string>;
 }
 
 /**
@@ -225,4 +230,5 @@ export const emptyScene = (): Scene => ({
   channels: { x: [], y: [] },
   groups: {},
   charts: [],
+  hidden: {},
 });

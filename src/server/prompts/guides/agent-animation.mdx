@@ -26,13 +26,15 @@ step("Both workers read `5`.", () => {
   send(["count->a", "count->b"], "5");
 });
 step("A adds one and writes `6`.", () => {
-  send("a->count", "6");
+  send("a->count", "6", { into: true });
   set("count", "count = 6");
 });
 step("B does the same with its old value, so one update is lost.", () => {
   send("b->count", "6", { tone: "warning" });
-  tone("count", "warning");
-  shake("count", { start: "<" });
+  together(() => {
+    tone("count", "warning");
+    shake("count");
+  });
 });
 ```
 
@@ -47,16 +49,29 @@ step("B does the same with its old value, so one update is lost.", () => {
 
 `step(text, () => { ... })` adds one step. The reader presses Next to play it and Back to undo it. `text` is one or two sentences of inline Markdown. Before the first step the stage shows as you built it, so start with the whole cast in place.
 
-Inside a step, movements play one after another, and so do things added in it. `start` changes when one starts: `"<"` with the one before, `"<0.2"` 0.2 s after that one started, `"+=0.5"` after a pause. Steps build on each other: what a step changed or added stays, and later steps can use its id.
+Steps build on each other: what a step changed or added stays, and later steps can use its id. Only messages leave by themselves.
+
+### Time
+
+Inside a step, calls play one after another. A block changes that, and counts as one call for what is around it, so blocks can hold blocks:
+
+| Call | Does |
+|---|---|
+| `together(() => { ... })` | The calls inside start at the same time |
+| `inOrder(() => { ... })` | The calls inside play one after another, for a sequence inside `together` |
+| `stagger(things, (thing, i) => { ... })` | Does the same for each, every one a little after the one before. `{ every: 0.3 }` as a third argument sets the seconds between them |
+| `wait(0.5)` | A pause, in seconds |
+
+A call that changes something takes `speed: "slow"` or `"fast"`, or a `duration` in seconds. The usual times fit most steps.
 
 ## Still pictures between steps
 
 A movement is over in a second, and most readers look at the picture after it. When a step ends, the still picture must show what happened in it: who sent what, what was lost, what each party now has.
 
-- A message stays where it arrived. Remove it when the story is done with it, usually first in a later step: `send("a->b", "hello", { id: "hello" })`, then `hide("hello")`. Old messages left behind crowd the stage and look current.
-- What a party keeps, such as a key or a stolen code, goes next to its box: `move("code", { below: "thief" })`.
-- Never hide a message in the step that sends it, even when `set` writes its value into the receiver: nobody can read it while it moves.
-- When the order of many messages is the point, draw a sequence chart: a line down from each party, and for each message a `connect` between two points with a `token` on it, each lower than the last.
+- A message waits where it arrived until the step is over, and is gone when the next one starts. `keep: true` leaves it until `hide`; a message that its own step moves or puts somewhere stays as well.
+- What a party keeps, such as a key or a stolen code, goes next to its box: `move(send("a->thief", "code"), { below: "thief" })`.
+- `into: true` lets the receiver take the message in, so the still picture does not show it. Use it only when something else tells what arrived, such as a `set` on the receiver.
+- When the order of many messages is the point, use a `sequence` of guide `agent-diagram` with `"hidden": true`, and show one message at a time: `show("get-item")`. The bars and fragments around a message appear with it. `tone` colors one.
 
 ## Movements
 
@@ -64,21 +79,21 @@ A target is a diagram id, an edge id such as `"a->count"`, a field of a record s
 
 | Call | Does |
 |---|---|
-| `send("a->b", "label", { id, tone, dx, dy, duration, stop })` | A labeled token travels the edge, either way round, or straight if there is no edge. An array of edges sends one along each, together. It stays beside the receiver until you hide it. `stop: 0.5` ends halfway, for a lost message; `dy: -30` travels above the edge, clear of a message already there. Returns the token |
-| `set(target, "text")` | Changes the main label, to one line. A box of the diagram keeps its size and long text shrinks, so give the node a `width` that fits what it will say. A `box` you add without `size` is as wide as its longest text from the start; with `size`, the text wraps. In a record, write the values that change as fields (`"columns": 32`, `"Flags:8 | Window:16"`): a row with ` | ` columns turns into one text |
+| `send("a->b", "label", { tone, lost, into, keep, dx, dy, id })` | A labeled token travels the edge, either way round, or straight if there is no edge. `"a->b->c"` goes on through `b`. An array of edges sends one along each, together. `lost: 0.5` ends halfway with a cross; `dy: -30` travels above the edge, clear of a message already there. Returns the token |
+| `set(target, "text")` | Changes the main label, to one line. `set("n", (n) => n + 1)` makes the new text from the old one, which is a number when the label is one. A label that starts with a number, such as `0 ms`, counts to its new value. A box of the diagram keeps its size and long text shrinks, so give the node a `width` that fits what it will say. A `box` you add without `size` is as wide as its longest text from the start; with `size`, the text wraps. In a record, write the values that change as fields (`"columns": 32`, `"Flags:8 | Window:16"`): a row with ` | ` columns turns into one text |
 | `tone(targets, "warning")` | Colors it: `accent`, `warning`, `error`, `success`, `muted`, `category1` to `category4`; `plain` gives back the first color |
 | `set({ a: "1", b: "2" }, { tone })` | Several labels at once, each with its own text. `tone` colors them too, and works for one target as well. `tone({ a: "success", b: "error" })` does the same for colors |
 | `spotlight(targets, tone)` | Colors these, `accent` by default, and gives those of the last spotlight their own color back |
 | `move(targets, { below: "b", bend })` | Moves it to a place, as below. `{ dx: 0, dy: 20 }` alone nudges it from where it is. Edges and lines follow. `bend` curves the way, in units, left of travel |
 | `swap(a, b)` | The two trade places, passing each other in a curve. If your script keeps them in an array, swap them there too |
 | `replace(old, fresh)` | The new one takes the place of the old one, which fades out |
-| `connect(from, to, { label, tone, dashed, bend, head, stop, id })` | A line draws itself between two boxes and follows them when they move. An end can also be a point `[x, y]`. `stop: 0.7` ends it there with a cross, for what never arrives; `head: false` leaves out the arrowhead |
+| `connect(from, to, { label, tone, dashed, bend, head, lost, id })` | A line draws itself between two boxes and follows them when they move. An end can also be a point `[x, y]`. `lost: 0.7` ends it there with a cross, for what never arrives; `head: false` leaves out the arrowhead |
 | `cut("a->b", { at, tone, id })` | A cross on a line or edge, for a broken connection. It stays until `hide("cut-a->b")`. An array cuts several |
-| `show(targets)`, `hide(targets)` | Fades in or out |
+| `show(targets)`, `hide(targets)` | Fades in or out. Edges, lines, and shapes draw themselves, and `show("a->b", { lost: 0.7 })` ends one there with a cross |
 | `pulse(targets)`, `shake(targets)` | Draws the eye; shake for a failure |
 | `focus(targets)`, `focus()` | Gives them a heavier outline and dims everything else; brings all back |
 
-Each takes `{ start }`, and most take `duration`. A line of `connect` has the id `from->to`, and `send`, `tone`, `hide`, and `focus` take it like an edge; give a line between points, or a second one between the same boxes, its own `id`.
+A line of `connect` has the id `from->to`, and `send`, `tone`, `hide`, and `focus` take it like an edge; give a line between points, or a second one between the same boxes, its own `id`.
 
 Outside the steps, all but `send` apply at once: use them to set up the first picture, such as `hide("secret")`.
 
@@ -96,7 +111,7 @@ Outside the steps, all but `send` apply at once: use them to set up the first pi
 
 A plain line is `connect([x, 90], [x, 410], { head: false })`.
 
-All but `shape` take a place, `id`, `tone`, and `start`, and return the element. Added outside the steps, they are there from the start; inside a step, they appear in it.
+All but `shape` take a place, `id`, and `tone`, and return the element. Added outside the steps, they are there from the start; inside a step, they appear in it.
 
 ### Places
 
@@ -109,7 +124,7 @@ Say where a thing goes by what is there. One of these keys goes into the options
 | `in: container` | Its next free place, for a new thing. For one that is there already, use `put` |
 | `at: [x, y]` | Where the center goes, in units of the stage. The last resort: `[0, 0]` is the top left of a stage of 640 by 320 without a diagram |
 
-- With an edge, all but `in` count from its middle, or from `along: 0.3` of its way. For someone who listens in: `send("a->b", "key"); token("copy", { on: "a->b", start: "<" })`.
+- With an edge, all but `in` count from its middle, or from `along: 0.3` of its way. For someone who listens in: `together(() => { send("a->b", "key"); token("copy", { on: "a->b" }); })`.
 - To stack things, place each `below` the one before.
 - A thing without a place goes to the middle of the stage.
 - `center(target)` is where something is at that point of the story, as `{x, y}`, and `along("a->b", 0.5)` is a point on an edge.

@@ -130,7 +130,7 @@ A node `{"group": [rows]}` is a nested grid, placed as one cell. With a `title`,
 - `->` is a call and opens an activation bar on the receiver; `..>>` replies and closes it; `->>` sends without waiting. `a -> a: label` is a self call. Each line has one sender and one receiver: no fans or chains.
 - Fragments: `{"alt": {"title": [...], "title 2": [...]}}`, `{"loop": {"until empty": [...]}}`, `{"opt": [...]}` without a title. Any operator works, one per object.
 - `"note api: text"`, or `"note api, db: text"` over two.
-- Options: `numbered`, `gap` (between participants, 40), `rowHeight` (44).
+- Options: `numbered`, `gap` (between participants, 40), `rowHeight` (44), and in an animation `hidden`: `true` hides the messages, notes, and fragments until the script shows each.
 - Ids: a message's id is its label slug (`get-item`, then `get-item-2`); a fragment `alt-found` (its first branch's title; it focuses the whole fragment), each later branch `alt-missing`, or `opt` without a title; a note `note-logged-for-audit`; lifelines `<participant>-lifeline`.
 - To focus a message in a step, name it or its fragment. Focusing its two participants does not.
 

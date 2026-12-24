@@ -34,57 +34,55 @@ const port = random ? "41873" : "53";
 const fill = (record, id, to, question) =>
   set({ [`${record}.id`]: `ID: ${id}`, [`${record}.to-port`]: `To port: ${to}`, [`${record}.question`]: question });
 const verdict = (isRight) => (isRight ? "success" : "error");
-const judge = (id, to, start) =>
-  tone({ "got.question": "success", "got.id": verdict(id), "got.to-port": verdict(to) }, { start });
+const judge = (id, to) =>
+  tone({ "got.question": "success", "got.id": verdict(id), "got.to-port": verdict(to) });
 set("cache.entry", "shop.example: nothing yet");
 fill("want", "-", "-", "Question: -");
 fill("got", "-", "-", "Question: -");
 
 step("The attacker asks for a name that cannot be in the cache, such as `x1.shop.example`. Now the resolver has to ask the name server.", () => {
-  send("attacker->resolver", "x1.shop.example?", { id: "ask", tone: "warning" });
+  send("attacker->resolver", "x1.shop.example?", { tone: "warning" });
 });
 step(random
   ? "The resolver notes what a valid answer must repeat: the question, a random ID, and the random port it asked from."
   : "The resolver notes what a valid answer must repeat: the question and a random ID. Its port is always `53`, so it is no secret.", () => {
-  hide("ask");
   fill("want", "23582", port, "Question: x1.shop.example");
-  send("resolver->ns", "ID 23582", { id: "query" });
+  send("resolver->ns", "ID 23582", { keep: true, id: "query" });
 });
 step("The attacker knows the question, having asked it, and sends many forged answers with guessed IDs. This one is wrong, so the resolver drops it.", () => {
   fill("got", "07114", "53", "Question: x1.shop.example");
-  send("attacker->resolver", "forged × 100", { id: "forged", tone: "error", stop: 0.6 });
+  send("attacker->resolver", "forged × 100", { tone: "error", lost: 0.6 });
   judge(false, !random);
 });
 step("The real answer arrives: no such name. The attacker lost this race, but a new name can be tried at once. Before 2008 people believed that one had to wait for the cache to expire.", () => {
-  hide("query forged");
-  send("ns->resolver", "no such name", { id: "real", tone: "success" });
+  hide("query");
+  send("ns->resolver", "no such name", { tone: "success" });
 });
 step(random
   ? "Many races later, a guess has the right ID. It still goes to the wrong port, where nobody is listening."
   : "Some hundred races later, a guess is right before the real answer comes. The resolver cannot tell it from a real one.", () => {
-  hide("real");
   fill("want", "40961", random ? "60207" : "53", "Question: x482.shop.example");
-  fill("got", "40961", "53", "Question: x482.shop.example");
-  judge(true, !random, "<");
-  send("attacker->resolver", "forged", { id: "hit", tone: "error", stop: random ? 0.6 : undefined });
+  together(() => {
+    fill("got", "40961", "53", "Question: x482.shop.example");
+    judge(true, !random);
+  });
+  send("attacker->resolver", "forged", { tone: "error", lost: random ? 0.6 : undefined });
 });
 step(random
   ? "Nothing was stored. The attacker now has to guess about 32 bits instead of 16, which takes tens of millions of races."
   : "The forged answer says more than was asked: “for all of shop.example, ask this server”. The resolver stores it. One hit takes over the whole domain.", () => {
-  if (random) {
-    hide("hit");
-    return pulse("cache");
-  }
+  if (random) return pulse("cache");
   set("cache.entry", "shop.example: ask 203.0.113.66", { tone: "error" });
   shake("resolver");
 });
 step(random
   ? "A user asks for the shop and gets its real address."
   : "From now on every user of this resolver is sent to the attacker, and nothing on their own computer looks wrong.", () => {
-  if (!random) hide("hit");
   send("user->resolver", "www?", { dy: -30 });
-  send("resolver->user", random ? "198.51.100.7" : "203.0.113.66", { tone: random ? "success" : "error" });
-  if (random) set("cache.entry", "www.shop.example: 198.51.100.7", { start: "<" });
+  together(() => {
+    send("resolver->user", random ? "198.51.100.7" : "203.0.113.66", { tone: random ? "success" : "error" });
+    if (random) set("cache.entry", "www.shop.example: 198.51.100.7");
+  });
   tone("user", random ? "success" : "error");
 });
 ```

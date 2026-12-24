@@ -36,10 +36,12 @@ const field = (key) => `tcp.${fields[key]}`;
 const segment = (from, values, look, label, options = {}) => {
   const to = from === "client" ? "server" : "client";
   const all = { from: port[from], to: port[to], window: "64240", ...values };
-  spotlight(look.map(field), options.tone);
   const written = Object.entries(all).map(([key, value]) => [field(key), names[key] ? `${names[key]}: ${value}` : value]);
-  set(Object.fromEntries(written), { start: "<" });
-  return send(`${from}->${to}`, label, options);
+  together(() => {
+    spotlight(look.map(field), options.tone);
+    set(Object.fromEntries(written));
+  });
+  send(`${from}->${to}`, label, options);
 };
 const state = (side, name, color = "muted") => set(`${side}-state`, name, { tone: color });
 
@@ -47,49 +49,40 @@ box("CLOSED", { below: "client", id: "client-state", size: [160, 26] });
 box("LISTEN", { below: "server", id: "server-state", size: [160, 26] });
 
 step("The client picks a random starting number, here `1000`, and asks to synchronize. There is nothing to acknowledge yet.", () => {
-  segment("client", { seq: "1000", ack: "0", flags: "SYN" }, ["seq", "flags"], "SYN", { id: "syn" });
+  segment("client", { seq: "1000", ack: "0", flags: "SYN" }, ["seq", "flags"], "SYN");
   state("client", "SYN-SENT", "warning");
 });
 step("The server picks its own number, `5000`, and acknowledges `1001`: the next byte it expects. A SYN counts as one byte.", () => {
-  hide("syn");
-  segment("server", { seq: "5000", ack: "1001", flags: "SYN, ACK" }, ["seq", "ack", "flags"], "SYN, ACK", { id: "synack" });
+  segment("server", { seq: "5000", ack: "1001", flags: "SYN, ACK" }, ["seq", "ack", "flags"], "SYN, ACK");
   state("server", "SYN-RECEIVED", "warning");
 });
 step("The client acknowledges the server's number in the same way. Both sides now know where the other starts, and the connection is open.", () => {
-  hide("synack");
-  segment("client", { seq: "1001", ack: "5001", flags: "ACK" }, ["ack", "flags"], "ACK", { id: "ack" });
+  segment("client", { seq: "1001", ack: "5001", flags: "ACK" }, ["ack", "flags"], "ACK");
   state("client", "ESTABLISHED", "success");
   state("server", "ESTABLISHED", "success");
 });
 step("The client sends a request of 200 bytes, numbered `1001` to `1200`. The header has no length field: the length follows from the IP packet.", () => {
-  hide("ack");
-  segment("client", { seq: "1001", ack: "5001", flags: "PSH, ACK" }, ["seq"], "200 bytes", { id: "request" });
+  segment("client", { seq: "1001", ack: "5001", flags: "PSH, ACK" }, ["seq"], "200 bytes");
 });
 step("The answer acknowledges the request on the way: `1201` means that everything before it arrived. No separate ACK is needed.", () => {
-  hide("request");
-  segment("server", { seq: "5001", ack: "1201", flags: "PSH, ACK" }, ["seq", "ack"], "1400 bytes", { id: "answer" });
+  segment("server", { seq: "5001", ack: "1201", flags: "PSH, ACK" }, ["seq", "ack"], "1400 bytes");
 });
 step("Many more segments follow, faster than the client's program reads them, until its buffer of 64,240 bytes is full. The window says how much more it can take: `0` stops the server, although the network is fine.", () => {
-  hide("answer");
-  segment("client", { seq: "1201", ack: "70641", flags: "ACK", window: "0 (full)" }, ["ack", "window"], "window 0", { id: "full", tone: "warning" });
+  segment("client", { seq: "1201", ack: "70641", flags: "ACK", window: "0 (full)" }, ["ack", "window"], "window 0", { tone: "warning" });
 });
 step("The program has caught up, so the client opens the window again. A connection that hangs here has a slow reader, not a bad network.", () => {
-  hide("full");
-  segment("client", { seq: "1201", ack: "70641", flags: "ACK", window: "64240" }, ["window"], "window 64240", { id: "open", tone: "success" });
+  segment("client", { seq: "1201", ack: "70641", flags: "ACK", window: "64240" }, ["window"], "window 64240", { tone: "success" });
 });
 step("The client has nothing more to send. A FIN also counts as one byte.", () => {
-  hide("open");
-  segment("client", { seq: "1201", ack: "70641", flags: "FIN, ACK" }, ["seq", "flags"], "FIN, ACK", { id: "fin" });
+  segment("client", { seq: "1201", ack: "70641", flags: "FIN, ACK" }, ["seq", "flags"], "FIN, ACK");
   state("client", "FIN-WAIT-1", "warning");
 });
 step("The server is done too, so it acknowledges the FIN and sends its own in one segment. If a server stays in `CLOSE-WAIT` instead, its program forgot to close the socket.", () => {
-  hide("fin");
-  segment("server", { seq: "70641", ack: "1202", flags: "FIN, ACK" }, ["ack", "flags"], "FIN, ACK", { id: "fin2" });
+  segment("server", { seq: "70641", ack: "1202", flags: "FIN, ACK" }, ["ack", "flags"], "FIN, ACK");
   state("server", "LAST-ACK", "warning");
 });
 step("The last ACK closes the server's side. The client waits in `TIME-WAIT` for a while, in case this ACK is lost and the server repeats its FIN.", () => {
-  hide("fin2");
-  segment("client", { seq: "1202", ack: "70642", flags: "ACK" }, ["ack", "flags"], "ACK", { id: "last" });
+  segment("client", { seq: "1202", ack: "70642", flags: "ACK" }, ["ack", "flags"], "ACK");
   state("client", "TIME-WAIT", "warning");
   state("server", "CLOSED", "muted");
 });

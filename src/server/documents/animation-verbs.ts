@@ -5,6 +5,7 @@
 import { fonts } from "../../diagram-next/style.ts";
 import { boundsOf, sample, type Vec } from "../../figure/curve.ts";
 import { type End, recordingLimits, type Tone } from "../../figure/recording.ts";
+import { GAP_RADIUS } from "../../figure/stage-geometry.ts";
 import {
   type Arguments,
   asText,
@@ -18,20 +19,21 @@ import {
   type Kind,
   kind,
   label,
+  lasting,
   lineEnd,
+  oneOf,
   type Placement,
   placementOf,
   placing,
   type Read,
   ScriptError,
-  type Start,
   seconds,
   share,
   sides,
   size,
-  start,
   target,
   targets,
+  timing,
   units,
 } from "./animation-arguments.ts";
 import { coordinate, readPath } from "./animation-path.ts";
@@ -56,10 +58,9 @@ export function callVerb(stage: AnimationRecorder, args: Arguments): unknown {
   return verb(stage, args);
 }
 
-const timing = { start, duration: seconds };
 const motion = { ...timing, bend: units, ease };
 /** What a call that adds something takes. */
-const adding = { ...placing, in: target, id, tone: color, start };
+const adding = { ...placing, in: target, id, tone: color };
 const NO_NUDGE =
   "A new thing goes `above`, `below`, `leftOf`, or `rightOf` another, with a `gap`, or `on` it.";
 const notAdding = { dx: NO_NUDGE, dy: NO_NUDGE };
@@ -80,20 +81,21 @@ function addOptions<Kinds extends Record<string, Kind<unknown>>>(
   return { ...options, place: placementOf(args.name, options) };
 }
 
-/** When something moves: asked for once, as soon as the first thing does. */
+/**
+ * When something moves, which usually takes `usual` seconds. It is asked for once, as soon as the
+ * first thing moves, so a call that changes nothing takes no time.
+ */
 function moving(
   stage: AnimationRecorder,
-  { start, duration = 0.7, bend = 0, ease = "power2.inOut" }: Read<typeof motion>,
+  { bend = 0, ease = "power2.inOut", ...time }: Read<typeof motion>,
+  usual = 0.7,
 ): () => Motion {
+  const duration = lasting(time, usual);
   let how: Motion | undefined;
   return () => {
-    how ??= { at: stage.schedule(start, duration), duration, bend, ease };
+    how ??= { at: stage.schedule(duration), duration, bend, ease };
     return how;
   };
-}
-/** The same for a change that may turn out to change nothing. */
-function changing(stage: AnimationRecorder, { start, duration = 0.35 }: Read<typeof timing>) {
-  return moving(stage, { ...(start && { start }), duration });
 }
 
 const labeled =
@@ -147,22 +149,66 @@ const container =
 const fade =
   (opacity: 0 | 1): Verb =>
   (stage, args) => {
-    const things = stage.findAll(args.get(0, "what to change", targets));
-    const { start, duration = 0.35 } = args.options(1, timing);
-    const at = stage.schedule(start, duration);
-    stage.change({ ids: idsOf(things), at, for: duration, opacity });
+    const named = args.get(0, "what to change", targets).filter((target) => {
+      if (opacity || !stage.isGone(target)) return true;
+      args.warn(
+        `hide("${target}") does nothing: a message leaves by itself when its step is over. Remove the call.`,
+      );
+      return false;
+    });
+    const { lost, ...time } = args.options(1, {
+      ...timing,
+      ...(opacity && { lost: share }),
+    } as typeof timing & { lost: typeof share });
+    const things = stage.withParts(stage.findAll(named));
+    const changing = things.filter(({ isHidden }) => !isHidden !== Boolean(opacity));
+    if (!changing.length) return;
+    const drawn = opacity ? changing.filter(drawsItself) : [];
+    const usual = drawn.length ? 0.7 : 0.35;
+    const duration = lasting(time, usual);
+    const at = stage.schedule(duration);
+    stage.fade(changing, opacity, at, drawn.length ? Math.min(0.3, duration) : duration);
+    if (lost !== undefined && !(named.length === 1 && drawn.length === 1))
+      throw new ScriptError("show() takes `lost` for one edge, line, or message of a sequence.");
+    // Marks are at one of 24 places along a line.
+    const end = lost === undefined ? 1 : Math.round(lost * 24) / 24;
+    if (drawn.length) {
+      for (const thing of drawn) if (thing.way) stage.keepEdge(thing.id);
+      const ids = idsOf(drawn);
+      stage.change({ ids, at, for: duration, ease: "power1.inOut", draw: end });
+    }
+    const [line] = drawn;
+    if (lost !== undefined && line) markLost(stage, line, { on: line.id, at: end }, at + duration);
     if (opacity) return;
     const how = { at, duration, bend: 0, ease: "power2.inOut" as const };
-    for (const thing of things) if (thing.isTaken) stage.leave(thing, () => how);
+    for (const thing of changing) if (thing.isTaken) stage.leave(thing, () => how);
   };
+/** Whether `show` draws it from one end to the other. */
+const drawsItself = ({ item, way }: Thing) =>
+  way !== undefined || item?.kind === "line" || (item?.kind === "shape" && !item.dashed);
+
+/** Puts a cross where `thing` is lost, once it got there. The two leave together. */
+function markLost(
+  stage: AnimationRecorder,
+  thing: Thing,
+  place: { on: string | [End, End]; at: number },
+  at: number,
+) {
+  const none = { center: { x: 0, y: 0 }, w: 0, h: 0, cuts: thing.id };
+  const naming = stage.naming("lost", undefined);
+  const mark = stage.addItem({ kind: "cross", ...place }, none, naming, { tone: "error" }, false);
+  stage.fade([mark], 1, at, 0.2);
+  thing.mark = mark;
+}
 
 const effect =
   (name: "pulse" | "shake", duration: number): Verb =>
   (stage, args) => {
     const things = stage.findAll(args.get(0, "what to change", targets));
-    const at = stage.schedule(args.options(1, { start }).start, duration);
+    const time = lasting(args.options(1, timing), duration);
+    const at = stage.schedule(time);
     // It leaves nothing behind, so there is nothing to see before the steps.
-    if (stage.step) stage.change({ ids: idsOf(things), at, for: duration, effect: name });
+    if (stage.step) stage.change({ ids: idsOf(things), at, for: time, effect: name });
   };
 
 /** Whether the first argument gives each target a value of its own, as `{ a: "1", b: "2" }`. */
@@ -194,6 +240,28 @@ function values<T, Kinds extends Record<string, Kind<unknown>>>(
 const verbs: Record<string, Verb> = {
   step: (stage, args) => stage.beginStep(args.get(0, "its text", label)),
   endStep: (stage) => stage.endStep(),
+  beginBlock: (stage, args) =>
+    stage.beginBlock(
+      args.get(0, "its kind", oneOf("a block", ["inOrder", "together"])),
+      args.has(1) ? args.get(1, "a delay", seconds) : 0,
+    ),
+  endBlock: (stage, args) => stage.endBlock(args.get(0, "its depth", index)),
+  // The rest of `stagger` and of `set` with a function is in the sandbox, which can call them.
+  stagger: (_, args) => args.options(0, { every: seconds }).every ?? 0.15,
+  each: (stage, args) =>
+    args
+      .get(0, "ids", targets)
+      .flatMap((name) => stage.find(name))
+      .flatMap((thing) => (thing.holds?.things ?? [thing]).map(returned)),
+  labels: (stage, args) =>
+    args
+      .get(0, "what to change", targets)
+      .flatMap((name) => stage.find(name))
+      .map((thing) => [returned(thing), stage.labelOf(thing)]),
+  wait: (stage, args) => {
+    if (!stage.step) throw new ScriptError("wait() goes inside step(text, () => { ... }).");
+    stage.schedule(args.get(0, "a time", seconds));
+  },
   option: (stage, args) => {
     const name = args.get(0, "a name", label);
     const list = kind(`an array of 1 to ${recordingLimits.values} values`, (value) => {
@@ -240,8 +308,9 @@ const verbs: Record<string, Verb> = {
       throw new ScriptError(
         `shape() needs an SVG path, such as "M100 80 L200 80", not "${d.slice(0, 60)}".`,
       );
-    const kinds = { start, duration: seconds, id, tone: color, fill: flag, dashed: flag };
-    const { duration = 0.7, fill, dashed, ...rest } = args.options(1, kinds);
+    const kinds = { ...timing, id, tone: color, fill: flag, dashed: flag };
+    const { fill, dashed, ...rest } = args.options(1, kinds);
+    const duration = lasting(rest, 0.7);
     const own = rest.id ?? stage.lineId("shape");
     if (stage.isKnown(own))
       throw new ScriptError(
@@ -260,7 +329,7 @@ const verbs: Record<string, Verb> = {
     } as const;
     const place = { center, w: x2 - x1, h: y2 - y1 };
     const thing = stage.addItem(item, place, { name: own, own }, rest, !!dashed);
-    if (!dashed) drawItself(stage, thing, rest.start, duration, duration);
+    if (!dashed) drawItself(stage, thing, duration, duration);
     return returned(thing);
   },
 
@@ -269,11 +338,25 @@ const verbs: Record<string, Verb> = {
     const isList = Array.isArray(args.at(0));
     const routes = isList ? args.get(0, "edges", targets) : [args.get(0, "an edge", target)];
     const text = args.has(1) ? args.get(1, "a label", label) : "";
-    const kinds = { ...timing, tone: color, id, dx: units, dy: units, stop: share };
-    const { start, duration = 0.9, ...options } = args.options(2, kinds);
-    const at = stage.schedule(start, Math.max(0.2, duration + 0.1));
-    const sent = routes.map((route) =>
-      returned(message(stage, route, text, at, duration, options)),
+    const kinds = {
+      ...timing,
+      tone: color,
+      id,
+      dx: units,
+      dy: units,
+      lost: share,
+      into: flag,
+      keep: flag,
+    };
+    const options = args.options(2, kinds);
+    if (options.into && (options.lost !== undefined || options.keep))
+      throw new ScriptError("send() takes one of `into`, `lost`, and `keep`: `into` ends it.");
+    const ways = routes.map((route) => stage.waysOf(route));
+    const times = ways.map(({ hops }) => lasting(options, 0.9 * hops));
+    const after = options.into || options.lost !== undefined ? 0.2 : 0;
+    const at = stage.schedule(Math.max(0.2, 0.1 + Math.max(...times)) + after);
+    const sent = ways.map((way, i) =>
+      returned(message(stage, way, text, at, times[i] as number, options)),
     );
     return isList ? sent : sent[0];
   },
@@ -312,7 +395,7 @@ const verbs: Record<string, Verb> = {
     const options = args.options(hasIndex ? 3 : 2, motion);
     const [first] = things;
     const isNew = first?.unplaced && first.unplaced.step === stage.step && stage.step;
-    const how = isNew && !options.start ? () => stage.showing(first) : moving(stage, options);
+    const how = isNew ? () => stage.showing(first) : moving(stage, options);
     stage.put(things, into, place, how);
   },
   take: (stage, args) => {
@@ -330,7 +413,7 @@ const verbs: Record<string, Verb> = {
     ];
     const [p, q] = [stage.center(a), stage.center(b)];
     const { bend = Math.hypot(q.x - p.x, q.y - p.y) / 4, ...options } = args.options(2, motion);
-    if (a !== b) stage.swap(a, b, moving(stage, { duration: 0.9, bend, ...options }));
+    if (a !== b) stage.swap(a, b, moving(stage, { bend, ...options }, 0.9));
   },
   replace: (stage, args) => {
     const [old, fresh] = [
@@ -343,7 +426,7 @@ const verbs: Record<string, Verb> = {
     const how = isNew ? () => stage.showing(fresh) : moving(stage, options);
     stage.replace(old, fresh, how);
     const { at, duration } = how();
-    stage.change({ ids: idsOf(stage.findAll([old.id])), at, for: duration, opacity: 0 });
+    stage.fade(stage.findAll([old.id]), 0, at, duration);
   },
 
   connect: (stage, args) => {
@@ -355,18 +438,22 @@ const verbs: Record<string, Verb> = {
       label,
       dashed: flag,
       head: flag,
-      stop: share,
+      lost: share,
       bend: units,
     };
     const options = args.options(2, kinds);
-    const { duration = 0.7, label: text, dashed, head = true, stop, bend = 0, ...rest } = options;
+    const { label: text, dashed, head = true, lost, bend = 0, ...rest } = options;
+    const duration = lasting(options, 0.7);
     const isNamed = [args.at(0), args.at(1)].every((end) => typeof end === "string");
     const own = rest.id ?? (isNamed ? `${from}->${to}` : stage.lineId("line"));
     if (stage.isKnown(own))
       throw new ScriptError(`There is already a line "${own}". Give this one another id.`);
-    const [first, last] = [from, to].map(
-      (end): End => (typeof end === "string" ? stage.one(end).id : [end.x, end.y]),
-    ) as [End, End];
+    const [first, last] = [from, to].map((end): End => {
+      if (typeof end !== "string") return [end.x, end.y];
+      const thing = stage.one(end);
+      thing.stays = true;
+      return thing.id;
+    }) as [End, End];
     const item = {
       kind: "line",
       from: first,
@@ -375,7 +462,7 @@ const verbs: Record<string, Verb> = {
       bend,
       ...(text && { label: oneLine(text) }),
       ...(dashed && { dashed }),
-      ...(stop !== undefined && { stop }),
+      ...(lost !== undefined && { lost }),
     } as const;
     const font = { family: fonts.sans, ...fonts.edge };
     const none = {
@@ -387,23 +474,23 @@ const verbs: Record<string, Verb> = {
     const thing = stage.addItem(item, none, { name: own, own }, rest, false);
     // Its label fades in from the middle of the time.
     const length = text ? Math.max(duration, duration / 2 + 0.3) : duration;
-    drawItself(stage, thing, rest.start, duration, length);
+    drawItself(stage, thing, duration, length);
     return returned(thing);
   },
   cut: (stage, args) => {
     const isList = Array.isArray(args.at(0));
     const routes = isList ? args.get(0, "lines", targets) : [args.get(0, "a line", target)];
-    const kinds = { start, at: share, id, tone: color };
-    const { at = 0.5, id: name, tone = "error", start: when } = args.options(1, kinds);
-    const crosses = routes.map((route, i) => {
+    const { at = 0.5, id: name, tone = "error" } = args.options(1, { at: share, id, tone: color });
+    const block = stage.beginBlock("together");
+    const crosses = routes.map((route) => {
       const { on, isBack } = stage.way(route);
       const item = { kind: "cross", on, at: isBack ? 1 - at : at } as const;
       const cuts = typeof on === "string" ? { cuts: on } : {};
       const none = { center: { x: 0, y: 0 }, w: 0, h: 0, ...cuts };
-      const from: Start | undefined = i ? { from: "<", by: 0 } : when;
       const naming = stage.naming("cut", name ?? `cut-${route}`);
-      return returned(stage.addItem(item, none, naming, { tone, ...(from && { start: from }) }));
+      return returned(stage.addItem(item, none, naming, { tone }));
     });
+    stage.endBlock(block);
     return isList ? crosses : crosses[0];
   },
 
@@ -413,40 +500,47 @@ const verbs: Record<string, Verb> = {
   shake: effect("shake", 0.42),
   tone: (stage, args) => {
     const { pairs, options } = values(stage, args, "a color", colorOrPlain, timing);
-    const { start, duration = 0.35 } = options;
-    const at = stage.schedule(start, duration);
+    const duration = lasting(options, 0.35);
+    const at = stage.schedule(duration);
     for (const [things, name] of pairs) stage.tone(things, name, at, duration);
   },
   spotlight: (stage, args) => {
     const things = args.has(0) ? stage.findAll(args.get(0, "what to light up", targets)) : [];
     const name: Tone = args.has(1) ? args.get(1, "a color", color) : "accent";
-    const { start, duration = 0.35 } = args.options(2, timing);
-    stage.spotlight(things, name, stage.schedule(start, duration), duration);
+    const duration = lasting(args.options(2, timing), 0.35);
+    stage.spotlight(things, name, stage.schedule(duration), duration);
   },
   set: (stage, args) => {
     const kinds = { ...timing, tone: colorOrPlain };
     // What a container holds keeps its text when the container gets another title.
     const { pairs, options } = values(stage, args, "a text", label, kinds);
-    const how = changing(stage, options);
+    const { tone, ...time } = options;
+    const isCounting = pairs.some(([things, text]) =>
+      things.some((thing) => stage.countsTo(thing, text).length),
+    );
+    const how = moving(stage, time, isCounting ? 0.8 : 0.35);
     for (const [things, text] of pairs) {
       const inside = new Set(things.flatMap(({ holds }) => holds?.things ?? []));
       const own = things.filter((thing) => !inside.has(thing));
       for (const thing of own) stage.relabel(thing, text, how);
-      if (options.tone) stage.tone(own, options.tone, how().at, how().duration);
+      if (tone) stage.tone(own, tone, how().at, how().duration);
     }
   },
   focus: (stage, args) => {
     const lit = args.has(0) ? stage.findAll(args.get(0, "what to show", targets)) : undefined;
-    const { start, duration = 0.35 } = args.options(1, timing);
+    const duration = lasting(args.options(1, timing), 0.35);
     const { ids, dim } = stage.focused(lit);
-    stage.change({ ids, dim, at: stage.schedule(start, duration), for: duration });
+    stage.change({ ids, dim, at: stage.schedule(duration), for: duration });
   },
 };
 
-/** Sends one token along `route`, from `at` within the step. */
+/** How wide the cross of a lost message is. */
+const CROSS = 2 * GAP_RADIUS;
+
+/** Sends one token along `way`, from `at` within the step. */
 function message(
   stage: AnimationRecorder,
-  route: string,
+  way: { points: Vec[]; to?: string },
   text: string,
   at: number,
   duration: number,
@@ -455,37 +549,63 @@ function message(
     id,
     dx = 0,
     dy = 0,
-    stop,
-  }: { tone?: Tone; id?: string; dx?: number; dy?: number; stop?: number },
+    lost,
+    into,
+    keep,
+  }: {
+    tone?: Tone;
+    id?: string;
+    dx?: number;
+    dy?: number;
+    lost?: number;
+    into?: boolean;
+    keep?: boolean;
+  },
 ): Thing {
-  const way = stage.way(route);
   const points = sample(way.points, 96).map(({ x, y }) => ({ x: x + dx, y: y + dy }));
   const look = { place: { at: points[0] as Vec }, ...(tone && { tone }), ...(id && { id }) };
   const thing = stage.labeled("token", text, look, false);
   thing.isMessage = true;
-  const count =
-    stop === undefined ? stopBefore(stage, way.to, points, thing) : Math.round(96 * stop) + 1;
+  if (keep) thing.stays = true;
+  let count = into ? points.length : stopBefore(stage, way.to, points, thing);
+  let cross = points[0] as Vec;
+  if (lost !== undefined) {
+    // The cross is where the way goes on from the token, and both stay clear of the receiver.
+    const last = stopBefore(stage, way.to, points, { w: CROSS, h: CROSS }) - 1;
+    const [dx, dy] = [(thing.w + CROSS) / 2 + 3, (thing.h + CROSS) / 2 + 3];
+    const after = (from: number) => {
+      const { x, y } = points[from] as Vec;
+      const found = points.findIndex(
+        (one, i) => i > from && (Math.abs(one.x - x) > dx || Math.abs(one.y - y) > dy),
+      );
+      return found < 0 ? points.length : found;
+    };
+    let stop = Math.round(96 * lost);
+    while (stop > 0 && after(stop) > last) stop -= 1;
+    count = stop + 1;
+    cross = points[Math.min(after(stop), points.length - 1)] as Vec;
+  }
   const shown = points.slice(0, Math.max(2, count));
   const ids = [thing.id];
-  stage.change({ ids, at, for: 0.2, opacity: 1 });
+  const arrives = at + 0.1 + duration;
+  stage.fade([thing], 1, at, Math.min(0.2, arrives - at));
   thing.center = shown.at(-1) as Vec;
-  stage.settles(thing, "path", at + 0.1 + duration);
   stage.change({ ids, at: at + 0.1, for: duration, ease: "power1.inOut", path: rounded(shown) });
+  if (into) stage.fade([thing], 0, arrives, 0.2);
+  if (lost !== undefined) {
+    const place: End = [coordinate(cross.x), coordinate(cross.y)];
+    markLost(stage, thing, { on: [place, place], at: 0 }, arrives);
+    if (thing.mark) Object.assign(thing.mark, { isMessage: true, stays: keep === true });
+  }
   return thing;
 }
 
 /** Shows a line or shape, which in a step draws itself. */
-function drawItself(
-  stage: AnimationRecorder,
-  { id }: Thing,
-  start: Start | undefined,
-  duration: number,
-  length: number,
-) {
+function drawItself(stage: AnimationRecorder, thing: Thing, duration: number, length: number) {
   if (!stage.step) return;
-  const at = stage.schedule(start, length);
-  stage.change({ ids: [id], at, for: 0, opacity: 1 });
-  stage.change({ ids: [id], at, for: duration, ease: "power1.inOut", draw: true });
+  const at = stage.schedule(length);
+  stage.fade([thing], 1, at, 0);
+  stage.change({ ids: [thing.id], at, for: duration, ease: "power1.inOut", draw: 1 });
 }
 
 /**
@@ -496,7 +616,7 @@ function stopBefore(
   stage: AnimationRecorder,
   to: string | undefined,
   points: readonly Vec[],
-  { w, h }: Thing,
+  { w, h }: { w: number; h: number },
 ): number {
   // A second edge between the same boxes has an id such as `a->b-2`.
   const id = to && [to, to.replace(/-\d+$/, "")].find(stage.isKnown);

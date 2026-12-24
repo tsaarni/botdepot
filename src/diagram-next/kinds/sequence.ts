@@ -39,7 +39,7 @@ interface Fragment {
 type Entry = Message | Note | Fragment;
 
 export const sequenceKind: Kind = {
-  options: ["do", "numbered", "gap", "rowHeight"],
+  options: ["do", "numbered", "gap", "rowHeight", "hidden"],
   build(id, spec, ctx) {
     const names = Array.isArray(spec.sequence) ? spec.sequence.map(String) : [];
     const parts = names.map((n) => ctx.named(n, `sequence ${id}`, "box"));
@@ -142,7 +142,12 @@ export const sequenceKind: Kind = {
     const run = (scene: Scene | undefined, ox: number, oy: number) => {
       const lx = (i: number) => ox + (xs[i] as number);
       let y = oy + headH + 28;
-      const open: number[][] = names.map(() => []);
+      // Where each open call starts, and its message.
+      const open: { y: number; by: string }[][] = names.map(() => []);
+      const isHidden = spec.hidden === true;
+      const hide = (id: string, by: string | undefined) => {
+        if (scene && isHidden && by) scene.hidden[id] = by;
+      };
       // Who made each open call, so a reply is recognized by where it goes.
       const callers: number[][] = names.map(() => []);
       // The x extent of what each enclosing fragment holds, innermost last.
@@ -154,7 +159,7 @@ export const sequenceKind: Kind = {
       const grow = (x0: number, x1: number) => {
         for (const e of extents) [e.x0, e.x1] = [Math.min(e.x0, x0), Math.max(e.x1, x1)];
       };
-      const bars: Array<{ p: number; y0: number; y1: number; depth: number }> = [];
+      const bars: Array<{ p: number; y0: number; y1: number; depth: number; by: string }> = [];
       const memberIds: string[] = [];
       const offset = (p: number) => Math.max(0, (open[p]?.length ?? 0) - 1) * 4;
       const emit = (list: Entry[]): number[] => {
@@ -163,6 +168,7 @@ export const sequenceKind: Kind = {
           if (e.kind === "msg") {
             touched.push(e.from, e.to);
             memberIds.push(e.id);
+            hide(e.id, e.id);
             const callerOpen = open[e.from]?.length ?? 0;
             const caller = callers[e.from]?.[(callers[e.from]?.length ?? 0) - 1];
             const reply =
@@ -180,7 +186,7 @@ export const sequenceKind: Kind = {
                 { x: out, y: y + 18 },
                 { x: back, y: y + 18 },
               ];
-              bars.push({ p: e.from, y0: y + 12, y1: y + 26, depth });
+              bars.push({ p: e.from, y0: y + 12, y1: y + 26, depth, by: e.id });
               // The label sits right of the loop, its middle at the loop's upper half.
               const at = (w: number, h: number) => ({ x: out + 8, y: y + 9 - h / 2, w, h });
               if (scene) addWire(scene, ctx.ts, wireSpec(e, pts), at);
@@ -191,14 +197,20 @@ export const sequenceKind: Kind = {
             const dir = e.to > e.from ? 1 : -1;
             const fromX = lx(e.from) + (callerOpen ? (dir * barW) / 2 + offset(e.from) : 0);
             if (!reply && !async) {
-              open[e.to]?.push(y);
+              open[e.to]?.push({ y, by: e.id });
               callers[e.to]?.push(e.from);
             }
             if (reply) {
               callers[e.from]?.pop();
               const start = open[e.from]?.pop();
               if (start !== undefined)
-                bars.push({ p: e.from, y0: start, y1: y, depth: open[e.from]?.length ?? 0 });
+                bars.push({
+                  p: e.from,
+                  y0: start.y,
+                  y1: y,
+                  depth: open[e.from]?.length ?? 0,
+                  by: start.by,
+                });
             }
             const toOpen = (open[e.to]?.length ?? 0) > 0;
             const toX = lx(e.to) - (toOpen ? (dir * barW) / 2 - offset(e.to) * 0 : 0);
@@ -225,6 +237,7 @@ export const sequenceKind: Kind = {
             const nh = fonts.small.size * fonts.lineHeight + 18;
             const cx = (Math.min(...xsOver) + Math.max(...xsOver)) / 2;
             memberIds.push(e.id);
+            hide(e.id, e.id);
             scene?.shapes.push({
               id: e.id,
               kind: "note",
@@ -261,6 +274,11 @@ export const sequenceKind: Kind = {
               if (scene && i > 0) scene.groups[b.id] = memberIds.slice(first);
             });
             if (scene) scene.groups[e.id] = memberIds.slice(start);
+            // It appears with the first message in it.
+            hide(
+              e.id,
+              memberIds.slice(start).find((id) => scene?.hidden[id] === id),
+            );
             const span = inside.length ? inside : names.map((_, i) => i);
             extents.pop();
             // Wide enough for its lifelines and for all it holds, nested frames included.
@@ -284,7 +302,7 @@ export const sequenceKind: Kind = {
       };
       emit(entries);
       for (const [p, stack] of open.entries())
-        for (const y0 of stack) bars.push({ p, y0, y1: y0 + 16, depth: 0 });
+        for (const { y: y0, by } of stack) bars.push({ p, y0, y1: y0 + 16, depth: 0, by });
       const end = y;
       if (scene) {
         boxes.forEach((b, i) => {
@@ -306,8 +324,10 @@ export const sequenceKind: Kind = {
           const k = (count.get(b.p) ?? 0) + 1;
           count.set(b.p, k);
           const x = lx(b.p) - barW / 2 + b.depth * 4;
+          const barId = ctx.register(`${pids[b.p]}-active-${k}`, "bar");
+          hide(barId, b.by);
           scene.decos.push({
-            id: ctx.register(`${pids[b.p]}-active-${k}`, "bar"),
+            id: barId,
             cls: "bar",
             d: `M${x + 2} ${b.y0}h${barW - 4}q2 0 2 2V${b.y1 - 2}q0 2 -2 2h${4 - barW}q-2 0 -2 -2V${b.y0 + 2}q0 -2 2 -2Z`,
           });

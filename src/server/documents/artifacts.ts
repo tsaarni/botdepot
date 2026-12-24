@@ -72,7 +72,14 @@ export async function compileDiagram(
   renderText: RenderStepText,
   readData?: ReadData,
 ): Promise<CompileDiagramResult> {
-  const { ok, compiled, diagnostics } = await drawDiagram(source, renderText, readData);
+  const { ok, compiled, diagnostics, start } = await drawDiagram(source, renderText, readData);
+  if (Object.keys(start?.scene.hidden ?? {}).length)
+    diagnostics.push({
+      severity: "warning",
+      code: "hidden",
+      message:
+        "`hidden` only works in an animation, whose script shows the messages, so all of them show. Remove it, or use `build` with `steps`.",
+    });
   return { ok, ...(compiled ? { compiled } : {}), diagnostics };
 }
 

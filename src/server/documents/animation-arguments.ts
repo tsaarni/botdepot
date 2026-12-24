@@ -8,12 +8,6 @@ import { eases, recordingLimits, tones } from "../../figure/recording.ts";
 /** The script passed something that a call cannot use. The message is for its author. */
 export class ScriptError extends Error {}
 
-/** A GSAP position: `by` seconds from the start or end of the call before, or the step's end or start. */
-export interface Start {
-  from: "<" | ">" | "+" | "";
-  by: number;
-}
-
 /** Reads the value of an option, or returns undefined when it is not `wants`. */
 export interface Kind<T> {
   wants: string;
@@ -88,17 +82,24 @@ export const oneOf = <T extends string>(what: string, words: readonly T[]): Kind
   kind(`${what}: ${words.join(", ")}`, (value) => words.find((word) => word === value));
 export const color = oneOf("a tone", tones);
 export const colorOrPlain = oneOf("a tone", ["plain", ...tones]);
-export const start = kind('a start such as "<", "<0.2", or "+=0.5"', (value): Start | undefined => {
-  if (isNumber(value)) return { from: "", by: value };
-  if (typeof value !== "string") return undefined;
-  const [, from, by] = /^([<>]|\+=|-=|)([+-]?[\d.]*)$/.exec(value.trim()) ?? [];
-  if (from === undefined || Number.isNaN(Number(by)) || !(from || by)) return undefined;
-  if (from === "+=" || from === "-=") return { from: "+", by: Number(`${from[0]}1`) * Number(by) };
-  return { from: from as Start["from"], by: Number(by) };
-});
+/** How long a change takes: one of the two. */
+export const timing = { duration: seconds, speed: oneOf("a speed", ["slow", "fast"]) };
+const SPEEDS = { slow: 2, fast: 0.5 };
+/** The seconds that a call takes which usually takes `usual`. */
+export function lasting({ duration, speed }: Read<typeof timing>, usual: number): number {
+  if (duration !== undefined && speed)
+    throw new ScriptError("A call takes `speed` or `duration`, not both.");
+  return duration ?? usual * (speed ? SPEEDS[speed] : 1);
+}
 export const ease = oneOf("an ease", eases);
 
 export type Read<Kinds> = { [Key in keyof Kinds]?: Kinds[Key] extends Kind<infer T> ? T : never };
+
+/** Options that no call takes, and what to write instead. */
+const GONE: Record<string, string> = {
+  start: "Calls play in order. Put those that start at the same time in `together(() => { ... })`.",
+  stop: "Write `lost`.",
+};
 
 /** The arguments of one call. */
 export class Arguments {
@@ -128,7 +129,7 @@ export class Arguments {
 
   /**
    * The object of options at `index`, each of its kind. Unknown ones give a warning, and those in
-   * `refused` an error with the advice there.
+   * `refused` or `GONE` an error with the advice there.
    */
   options<Kinds extends Record<string, Kind<unknown>>>(
     index: number,
@@ -141,8 +142,8 @@ export class Arguments {
     const found: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(given)) {
       const known = Object.hasOwn(kinds, key) ? kinds[key] : undefined;
-      if (!known && Object.hasOwn(refused, key))
-        throw new ScriptError(`${this.name}() takes no \`${key}\`. ${refused[key]}`);
+      const advice = [refused, GONE].find((all) => Object.hasOwn(all, key))?.[key];
+      if (!known && advice) throw new ScriptError(`${this.name}() takes no \`${key}\`. ${advice}`);
       if (!known) {
         const names = Object.keys(kinds).join(", ");
         this.warnings.add(
@@ -158,6 +159,10 @@ export class Arguments {
       found[key] = read;
     }
     return found as Read<Kinds>;
+  }
+
+  warn(message: string) {
+    this.warnings.add(message);
   }
 
   private not(value: unknown): string {

@@ -24,16 +24,15 @@ const message = nonce ? "unlock 71 + sig" : "unlock + sig";
 
 if (nonce) {
   step("The phone asks to unlock. The lock answers with a random number, `71`, that it will accept only once.", () => {
-    send("phone->lock", "hello", { id: "hello" });
+    send("phone->lock", "hello");
     set("memo", "Needs: signature, 71");
-    send("lock->phone", "challenge 71", { id: "challenge" });
+    send("lock->phone", "challenge 71");
   });
 }
 step(nonce
   ? "The phone signs `unlock` together with `71`. The attacker cannot forge this, but can record it from the air."
   : "The phone sends a signed `unlock`. The attacker cannot forge the signature, but can record the message from the air.", () => {
-  if (nonce) hide("hello challenge");
-  send("phone->lock", message, { id: "sent" });
+  send("phone->lock", message);
   token(message, { on: "phone->lock", id: "copy", tone: "warning" });
   move("copy", { below: "attacker" });
 });
@@ -44,18 +43,16 @@ step(nonce
   if (nonce) set("memo", "Needs: signature");
 });
 step("The owner goes in and the door locks again. The attacker still has the recording.", () => {
-  hide("sent");
   set("lock", "Door: locked", { tone: "plain" });
   pulse("copy");
 });
 if (nonce) {
   step("At night the attacker says hello too, and gets a new number, `94`. Only the owner's key could sign it.", () => {
-    send("attacker->lock", "hello", { id: "hello2", tone: "warning" });
+    send("attacker->lock", "hello", { tone: "warning" });
     set("memo", "Needs: signature, 94");
-    send("lock->attacker", "challenge 94", { id: "challenge2" });
+    send("lock->attacker", "challenge 94");
   });
   step("All the attacker can send is the recording. Its signature is real, but it covers `71` and the lock wants `94`, so the door stays shut.", () => {
-    hide("hello2 challenge2");
     send("attacker->lock", message, { tone: "warning" });
     shake("memo");
     tone("memo", "success");

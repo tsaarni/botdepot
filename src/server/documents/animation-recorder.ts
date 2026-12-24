@@ -31,7 +31,7 @@ import {
   type Tone,
 } from "../../figure/recording.ts";
 import { StageGeometry } from "../../figure/stage-geometry.ts";
-import { type Placement, ScriptError, type Start } from "./animation-arguments.ts";
+import { type Placement, ScriptError } from "./animation-arguments.ts";
 import {
   ContainerLayout,
   type ContainerSize,
@@ -89,6 +89,14 @@ export interface Thing {
   on?: string;
   /** A message that `send` added. */
   isMessage?: boolean;
+  /** A message that stays after its step: the script keeps it, or gave it a place. */
+  stays?: boolean;
+  /** A message whose step is over, so that no call can name it any more. */
+  isGone?: boolean;
+  /** The cross of a message or line that is lost on the way. */
+  mark?: Thing;
+  /** It does not show, by the last call that changed that. */
+  isHidden?: boolean;
   /** The tone a script gave it, and whether `spotlight` lights it up over that. */
   tone?: Tone | "plain";
   /** The line or edge that this cross lies on. */
@@ -97,8 +105,8 @@ export interface Thing {
   colored?: OpenStep;
   /** The change of this step that took its tone away. */
   cleared?: { step: OpenStep; change: Change };
-  /** When the last change to each property ends in the step being recorded. */
-  settled: { step?: OpenStep; at: Record<string, number> };
+  /** Its last move in the step being recorded. */
+  moved?: { step: OpenStep; change: Change; from: Vec; at: number };
 }
 
 interface Holding {
@@ -127,9 +135,23 @@ interface Label {
 }
 
 interface OpenStep extends RecordedStep {
-  /** When the call before started and ended. */
-  before: { start: number; end: number };
+  /** The blocks that are open, the step itself first. */
+  blocks: Block[];
+  /** The last change to each property of each thing: when it starts and ends. */
+  busy: Map<string, { at: number; end: number }>;
 }
+
+/** Calls that play in order or together. For the block around it, it is one call. */
+interface Block {
+  kind: "inOrder" | "together";
+  start: number;
+  /** When its last call so far ends. */
+  end: number;
+}
+/** The most blocks in one another. */
+const DEPTH = 50;
+/** How long a message takes to leave as the next step starts. */
+const LEAVE = 0.2;
 
 /** The most calls that a run makes. */
 const CALLS = 10_000;
@@ -172,7 +194,7 @@ export interface CheckedRun {
   /** Every part of the diagram but its edges, where it was drawn. */
   parts: ReadonlyMap<string, Place>;
   meant: readonly Meant[];
-  /** The tokens that `send` added. */
+  /** The tokens that `send` added, and their crosses. */
   messages: ReadonlySet<string>;
   /** The container of each thing that is in one after the last step. */
   containers: ReadonlyMap<string, string>;
@@ -197,6 +219,8 @@ export class AnimationRecorder {
   private readonly things = new Map<string, Thing>();
   /** By the id that a script uses, which several things can share. */
   private readonly named = new Map<string, Thing[]>();
+  /** The names of messages that left, and the step that they were in. */
+  private readonly gone = new Map<string, number>();
   private readonly counts = new Map<string, number>();
   private readonly geometry = new StageGeometry((id) => {
     this.followEdges();
@@ -254,7 +278,7 @@ export class AnimationRecorder {
       const { x1, y1, x2, y2 } = bounds;
       const center = { x: (x1 + x2) / 2 + dx, y: (y1 + y2) / 2 + dy };
       const size = { w: x2 - x1, h: y2 - y1 };
-      this.add({ id, center, home: center, ...size, depth: 0, settled: { at: {} }, ...more }, id);
+      this.add({ id, center, home: center, ...size, depth: 0, ...more }, id);
     };
     const corners = ({ x, y, w, h }: { x: number; y: number; w: number; h: number }) => ({
       x1: x,
@@ -294,6 +318,9 @@ export class AnimationRecorder {
       const more = labelOf(lines, isBare ? undefined : rect.w - 16);
       add(id, corners(rect), { ...more, ...(parent && { parent }) });
     }
+    const later = Object.keys(scene.hidden).flatMap((id) => this.things.get(id) ?? []);
+    for (const thing of later) thing.isHidden = true;
+    if (later.length) this.change({ ids: later.map(({ id }) => id), at: 0, for: 0, opacity: 0 });
   }
 
   private add(thing: Thing, name: string) {
@@ -334,6 +361,11 @@ export class AnimationRecorder {
   find(target: string): Thing[] {
     const found = this.named.get(target) ?? this.handle(target);
     if (found) return found;
+    const step = this.gone.get(target);
+    if (step !== undefined)
+      throw new ScriptError(
+        `The message "${target}" left when step ${step} was over. Send it with \`keep: true\` to use it later.`,
+      );
     const ids = [...this.named.keys()];
     const shown = ids.slice(0, 40).join(", ") + (ids.length > 40 ? ", ..." : "");
     throw new ScriptError(`Nothing on the stage has the id "${target}". Ids: ${shown || "none"}.`);
@@ -341,16 +373,24 @@ export class AnimationRecorder {
   /** A thing by the id of its own that a call returned. */
   private handle(id: string): Thing[] | undefined {
     const thing = this.things.get(id);
-    return thing && [thing];
+    return thing && !thing.isGone ? [thing] : undefined;
   }
-  /** All of `targets`; a row, column, or grid stands for what it holds as well. */
+  /** All of `targets`, with what a row, column, or grid holds, and the cross of what is lost. */
   findAll = (targets: readonly string[]): Thing[] => [
     ...new Set(
       targets
         .flatMap((target) => this.find(target))
-        .flatMap((thing) => [thing, ...(thing.holds?.things ?? [])]),
+        .flatMap((thing) => [
+          thing,
+          ...(thing.holds?.things ?? []),
+          ...(thing.mark && !thing.mark.isGone ? [thing.mark] : []),
+        ]),
     ),
   ];
+  /** Whether `target` is a message that left when its step was over. */
+  isGone = (target: string): boolean =>
+    // A new message may have the name of one that left.
+    !this.named.has(target) && (this.gone.has(target) || this.things.get(target)?.isGone === true);
   one = (target: string) => this.find(target)[0] as Thing;
 
   bounds = (thing: Thing): Bounds => {
@@ -406,6 +446,18 @@ export class AnimationRecorder {
     };
   }
 
+  /** The way along all edges of `a->b->c`, and how many those are. */
+  waysOf(route: string): { points: Vec[]; to?: string; hops: number } {
+    const stops = route.split("->").map((one) => one.trim());
+    if (stops.length < 3 || this.isKnown(route)) return { ...this.way(route), hops: 1 };
+    const ways = stops.slice(1).map((to, i) => this.way(`${stops[i]}->${to}`));
+    return {
+      points: ways.flatMap(({ points }) => points),
+      to: stops.at(-1) as string,
+      hops: ways.length,
+    };
+  }
+
   /** Where the center of something `w` by `h` goes; `spec` is that of a row, column, or grid. */
   private placeAt(
     place: Exclude<Placement, { in: string }>,
@@ -445,35 +497,89 @@ export class AnimationRecorder {
     return this.open;
   }
 
-  /** When a call that takes `length` starts, and what the next `"<"` counts from. */
-  schedule(start: Start | undefined, length: number): number {
-    const { open } = this;
-    if (!open) return 0;
-    const { before, duration } = open;
-    const from = { "<": before.start, ">": before.end, "+": duration, "": 0 }[start?.from ?? "+"];
-    const at = Math.max(0, from + (start?.by ?? 0));
-    open.before = { start: at, end: at + length };
-    open.duration = Math.max(duration, at + length);
+  /** When a call that takes `length` starts: after the one before, or with its block. */
+  schedule(length: number): number {
+    const block = this.open?.blocks.at(-1);
+    if (!block) return 0;
+    const at = block.kind === "together" ? block.start : block.end;
+    this.lastUntil(at + length);
     return at;
   }
+  /** Makes the open block, and so the step, last until `end` at least. */
+  private lastUntil(end: number) {
+    const { open } = this;
+    const block = open?.blocks.at(-1);
+    if (!open || !block) return;
+    block.end = Math.max(block.end, end);
+    open.duration = Math.max(open.duration, end);
+  }
 
-  /** Records a change, and returns it as recorded; outside a step it applies at once. */
+  /** Opens a block that starts `delay` seconds later than a call would, and returns its depth. */
+  beginBlock(kind: Block["kind"], delay = 0): number {
+    const { open } = this;
+    if (!open) return 0;
+    if (open.blocks.length > DEPTH) throw new ScriptError("Too many blocks are in one another.");
+    const start = this.schedule(0) + delay;
+    return open.blocks.push({ kind, start, end: start }) - 1;
+  }
+  /** Ends the block at `depth`, with any in it that an error left open. */
+  endBlock(depth: number) {
+    const { blocks } = this.open ?? { blocks: [] };
+    // The step itself ends with `endStep`.
+    while (blocks.length > Math.max(1, depth)) {
+      const { start, end } = blocks.pop() as Block;
+      if (end > start) this.lastUntil(end);
+    }
+  }
+
+  /**
+   * Records a change, and returns it as recorded; outside a step it applies at once. A thing has
+   * one change of a kind at a time, so the later call waits for the end of the one before.
+   */
   change(change: Change): Change {
     const { open } = this;
-    const at = open ? coordinate(change.at) : 0;
-    const recorded = { ...change, at, for: open ? coordinate(change.for) : 0 };
+    let [at, end] = open ? [change.at, change.at + change.for] : [0, 0];
+    const kind = ["tone", "dim", "opacity", "path", "label", "draw"].find((key) => key in change);
+    if (open && kind) {
+      const keys = kind === "dim" ? [kind] : change.ids.map((id) => `${kind} ${id}`);
+      const before = keys.flatMap((key) => open.busy.get(key) ?? []);
+      if (kind === "tone" || kind === "dim") {
+        // These apply as they start, and what ends last stays.
+        at = Math.max(at, ...before.map((one) => one.at));
+        end = Math.max(at + change.for, ...before.map((one) => one.end));
+      } else {
+        at = Math.max(at, ...before.map((one) => one.end));
+        end = at + change.for;
+      }
+      for (const key of keys) open.busy.set(key, { at, end });
+      this.lastUntil(end);
+    }
+    const recorded = { ...change, at: coordinate(at), for: coordinate(end - at) };
     this.count(recorded);
     (open ?? this.first).changes.push(recorded);
     return recorded;
   }
-  /** Whether a change of `property` that ends at `end` is the last one of its step so far. */
-  settles(thing: Thing, property: string, end: number): boolean {
-    if (!this.open) return true;
-    if (thing.settled.step !== this.open) thing.settled = { step: this.open, at: {} };
-    const { at } = thing.settled;
-    if (end < (at[property] ?? 0)) return false;
-    at[property] = end;
-    return true;
+
+  /** Fades `things` in or out, and remembers which of the two. */
+  fade(things: Thing[], opacity: 0 | 1, at: number, duration: number) {
+    this.change({ ids: things.map(({ id }) => id), at, for: duration, opacity });
+    for (const thing of things) thing.isHidden = opacity === 0;
+  }
+  /**
+   * `things` with what shows and hides along with them: what is in a fragment of a sequence, and
+   * the bars and fragments that a hidden message brings.
+   */
+  withParts(things: Thing[]): Thing[] {
+    const { groups = {}, hidden = {} } = this.stage.scene ?? {};
+    const all = things.flatMap((thing) => [
+      thing,
+      ...(Object.hasOwn(hidden, thing.id) && Object.hasOwn(groups, thing.id)
+        ? (groups[thing.id] as string[]).flatMap((id) => this.things.get(id) ?? [])
+        : []),
+    ]);
+    const ids = new Set(all.map(({ id }) => id));
+    const along = Object.keys(hidden).filter((id) => ids.has(hidden[id] as string));
+    return [...new Set([...all, ...along.flatMap((id) => this.things.get(id) ?? [])])];
   }
 
   /** Counts what is recorded, so that a script cannot fill the server's memory. */
@@ -491,12 +597,12 @@ export class AnimationRecorder {
     return { name, own };
   }
 
-  /** Adds an item that fades in at `start` within a step. */
+  /** Adds an item that fades in within a step. */
   addItem(
     item: ItemWithoutId,
     thing: Pick<Thing, "center" | "w" | "h" | "label" | "cuts">,
     { name, own }: Naming,
-    { tone, start }: { tone?: Tone; start?: Start },
+    { tone }: { tone?: Tone },
     appear = true,
   ): Thing {
     const { open } = this;
@@ -508,13 +614,14 @@ export class AnimationRecorder {
       item: full,
       home: thing.center,
       depth,
-      settled: { at: {} },
+      ...(open && !appear && { isHidden: true }),
       ...thing,
     };
+    this.gone.delete(name);
     this.add(added, name);
     (open ?? this.first).items.push(full);
     if (open && appear) {
-      const at = this.schedule(start, 0.3);
+      const at = this.schedule(0.3);
       added.shownAt = at;
       this.change({ ids: [own], at, for: 0.3, ease: "power2.inOut", opacity: 1 });
     }
@@ -575,7 +682,7 @@ export class AnimationRecorder {
     place: Placement | undefined,
     item: (at: Vec) => ItemWithoutId,
     naming: Naming,
-    look: { tone?: Tone; start?: Start },
+    look: { tone?: Tone },
     appear = true,
     spec?: ContainerSpec,
   ): Thing {
@@ -602,8 +709,6 @@ export class AnimationRecorder {
   }
   /** The motion that goes along with a new thing that fades in. */
   showing = ({ shownAt = 0 }: Thing): Motion => {
-    const { open } = this;
-    if (open) open.duration = Math.max(open.duration, shownAt + 0.3);
     return { at: shownAt, duration: 0.3, bend: 0, ease: "power2.inOut" };
   };
   /** The own id of what lies at `target`; an edge is no such thing. */
@@ -704,6 +809,7 @@ export class AnimationRecorder {
     this.checkRoom(container, fresh);
     for (const thing of things) {
       this.leave(thing, how, container);
+      thing.stays = true;
       delete thing.on;
       thing.within = container;
     }
@@ -770,7 +876,10 @@ export class AnimationRecorder {
   move(things: Thing[], to: Placement | { nudge: Vec }, how: () => Motion) {
     const [first] = things;
     if (!first || "in" in to) return;
-    for (const thing of things) this.checkMovable(thing);
+    for (const thing of things) {
+      this.checkMovable(thing);
+      thing.stays = true;
+    }
     const from = this.center(first);
     const isNudge = "nudge" in to;
     const end = isNudge
@@ -822,21 +931,29 @@ export class AnimationRecorder {
       return;
     }
     const { at, duration, bend, ease } = how();
-    const path = rounded(curve(from, control(from, to, bend), to));
-    if (!this.settles(thing, "path", at + duration)) {
-      this.change({ ids: [thing.id], at, for: duration, ease, path });
-      return;
-    }
+    const pathFrom = (start: Vec) => rounded(curve(start, control(start, to, bend), to));
     thing.center = to;
-    this.change({ ids: [thing.id], at, for: duration, ease, path });
+    const { open } = this;
+    const { moved } = thing;
+    let change = moved?.step === open && moved?.at === at ? moved.change : undefined;
+    if (change && moved && "path" in change)
+      // Two calls that start together, such as two that put something into one row: it goes
+      // straight to its last place.
+      change.path = pathFrom(moved.from);
+    else {
+      change = this.change({ ids: [thing.id], at, for: duration, ease, path: pathFrom(from) });
+      if (open) thing.moved = { step: open, change, from, at };
+    }
     if (item) return;
-    this.moves.push({ id: thing.id, at, end: at + duration, from });
+    this.moves.push({ id: thing.id, at: change.at, end: change.at + change.for, from });
     this.shifted.set(thing.id, { x: to.x - thing.home.x, y: to.y - thing.home.y });
     this.isEdgeLate = true;
   }
 
   /** `a` and `b` get each other's place, in a container as well. */
   swap(a: Thing, b: Thing, how: () => Motion) {
+    a.stays = true;
+    b.stays = true;
     for (const [thing, other] of [
       [a, b],
       [b, a],
@@ -874,6 +991,7 @@ export class AnimationRecorder {
     const center = this.center(old);
     const { within, on } = old;
     this.checkLoose(fresh);
+    fresh.stays = true;
     if (within?.holds) {
       // It may be in the same container, before the old one.
       this.leave(fresh, how, within);
@@ -935,6 +1053,7 @@ export class AnimationRecorder {
 
   /** Gives the label of `thing` the text `line`, unless it says that already. */
   relabel(thing: Thing, written: string, how: () => { at: number; duration: number }) {
+    const counts = this.countsTo(thing, written);
     const { label, item } = thing;
     if (!label || (item?.kind === "frame" && !label.text))
       throw new ScriptError(`"${thing.id}" has no label to change.`);
@@ -942,7 +1061,7 @@ export class AnimationRecorder {
     if (label.text === line) return;
     label.text = line;
     const { font, room, padding } = label;
-    const width = this.stage.measure(line, font);
+    const width = Math.max(...[line, ...counts].map((text) => this.stage.measure(text, font)));
     if (padding !== undefined && item && "w" in item && width + padding > thing.w + 0.01) {
       const wide = Math.min(width + padding, this.stage.width);
       if (wide > thing.w) this.widen(thing, item, wide);
@@ -966,8 +1085,16 @@ export class AnimationRecorder {
       for: duration,
       label: this.wrapped(line, label),
       ...(size && { size }),
+      ...(counts.length && this.open && { counts }),
     });
   }
+  labelOf({ id, label }: Thing): string {
+    if (label) return label.text;
+    throw new ScriptError(`"${id}" has no label to change.`);
+  }
+  /** What the label of `thing` shows on the way to `written`; nothing when it does not count. */
+  countsTo = ({ label }: Thing, written: string): string[] =>
+    label ? countingTexts(label.text, oneLine(written)) : [];
   /** Makes an item as wide as its longest text, from when it was added. */
   private widen(thing: Thing, item: Item & Place, w: number) {
     thing.w = w;
@@ -997,7 +1124,7 @@ export class AnimationRecorder {
    */
   focused(lit: readonly Thing[] | undefined): { ids: string[]; dim: string[] } {
     if (!lit) return { ids: [], dim: [] };
-    const all = [...this.things.values()];
+    const all = [...this.things.values()].filter(({ isGone }) => !isGone);
     const kept = new Set(lit.map(({ id }) => id));
     for (const { id, way, item } of all) {
       const [, from, to] = /^(.+?)->(.+?)(-\d+)?$/.exec(id) ?? [];
@@ -1014,13 +1141,38 @@ export class AnimationRecorder {
     if (this.steps.length >= recordingLimits.steps)
       throw new ScriptError(`An animation has at most ${recordingLimits.steps} steps.`);
     this.open = newStep(text);
+    this.dropMessages();
+  }
+  /** The messages of the step before leave as this one starts. */
+  private dropMessages() {
+    const old = [...this.things.values()].filter(
+      ({ isMessage, stays, isGone }) => isMessage && !stays && !isGone,
+    );
+    const shown = old.filter(({ isHidden }) => !isHidden).map(({ id }) => id);
+    // The first call of the step plays at the same time.
+    const { open } = this;
+    if (shown.length && open) {
+      this.change({ ids: shown, at: 0, for: LEAVE, opacity: 0 });
+      for (const block of open.blocks) block.end = block.start;
+    }
+    for (const thing of old) thing.isGone = true;
+    if (!old.length) return;
+    for (const [name, things] of this.named) {
+      const left = things.filter(({ isGone }) => !isGone);
+      if (left.length === things.length) continue;
+      if (left.length) this.named.set(name, left);
+      else {
+        this.named.delete(name);
+        this.gone.set(name, this.steps.length);
+      }
+    }
   }
   endStep() {
     const { open } = this;
     if (!open) throw new ScriptError("There is no step to end.");
     this.finish(open);
-    if (open.duration > 600) throw new ScriptError("A step takes at most 10 minutes.");
     this.open = undefined;
+    if (open.duration > 600) throw new ScriptError("A step takes at most 10 minutes.");
     this.steps.push(closed(open));
   }
 
@@ -1080,8 +1232,8 @@ export class AnimationRecorder {
     });
     return geometry.straightWay(from, to);
   }
-  /** Records where an edge of the diagram was drawn, for what follows it. */
-  private keepEdge(id: string) {
+  /** Records where an edge of the diagram was drawn, for what follows it or draws it. */
+  keepEdge(id: string) {
     const wire = this.stage.scene?.wires.find((one) => one.id === id);
     if (!wire || this.edges[id]) return;
     const { ends, head, tail } = wire;
@@ -1190,11 +1342,32 @@ export interface AddOptions {
   place?: Placement | undefined;
   id?: string;
   tone?: Tone;
-  start?: Start;
 }
 
 /** Text as a page shows it: without line breaks and repeated spaces. */
 export const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/** A label that starts with a number, such as "1,200", "0.5 s", or "40%". */
+const NUMBER = /^(-?)(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?=$|\s|%)(.*)$/s;
+
+/** The texts between `from` and `to` when they differ only in the number that they start with. */
+function countingTexts(from: string, to: string): string[] {
+  const [a, b] = [NUMBER.exec(from), NUMBER.exec(to)];
+  if (!a || !b || a[4] !== b[4]) return [];
+  const [start, end] = [a, b].map(([, sign, whole = "", part = ""]) =>
+    Number(`${sign}${whole.replaceAll(",", "")}${part}`),
+  ) as [number, number];
+  const digits = Math.max(...[a, b].map(([, , , part]) => Math.max(0, (part?.length ?? 0) - 1)));
+  const units = Math.round(Math.abs(end - start) * 10 ** digits);
+  const count = Math.min(recordingLimits.counts, units);
+  if (count < 2 || digits > 10 || !Number.isSafeInteger(units)) return [];
+  const hasCommas = [from, to].some((text) => text.includes(","));
+  return Array.from({ length: count }, (_, i) => {
+    const [whole = "", part] = (start + ((end - start) * i) / count).toFixed(digits).split(".");
+    const written = hasCommas ? whole.replace(/\B(?=(\d{3})+$)/g, ",") : whole;
+    return written + (part ? `.${part}` : "") + b[4];
+  });
+}
 
 type ItemWithoutId = Item extends infer Kind
   ? Kind extends Item
@@ -1207,7 +1380,8 @@ const newStep = (text: string): OpenStep => ({
   duration: 0,
   items: [],
   changes: [],
-  before: { start: 0, end: 0 },
+  blocks: [{ kind: "inOrder", start: 0, end: 0 }],
+  busy: new Map(),
 });
 const closed = ({ text, duration, items, changes }: OpenStep): RecordedStep => ({
   text,

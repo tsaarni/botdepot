@@ -115,7 +115,7 @@ export interface LineItem {
   /** How far its middle is left of the straight way. */
   bend: number;
   /** The share of the way where it ends with a cross. */
-  stop?: number;
+  lost?: number;
 }
 
 /** The id of a thing, or a place. */
@@ -127,10 +127,13 @@ export type Change = { ids: string[]; at: number; for: number; ease?: Ease } & (
   /** The way of the thing's center, at an even speed before `ease`. */
   | { path: Point[] }
   | { tone: Tone | "plain" }
-  /** The new text of a label, with line breaks as in an item, and its font size when it needs a smaller one. */
-  | { label: string; size?: number }
-  /** A line or shape draws itself. */
-  | { draw: true }
+  /**
+   * The new text of a label, with line breaks as in an item, and its font size when it needs a
+   * smaller one. A number that counts to its new value shows `counts` on the way.
+   */
+  | { label: string; size?: number; counts?: string[] }
+  /** A line, shape, or edge draws itself up to this share of its way. */
+  | { draw: number }
   | { effect: "pulse" | "shake" }
   /**
    * An edge follows its ends as a straight line, and then has a new way. Fading from the old way
@@ -185,6 +188,8 @@ export const recordingLimits = {
   runs: 16,
   steps: 100,
   text: 2000,
+  /** The texts that a number shows while it counts. */
+  counts: 24,
   /** Of its JSON. */
   characters: 1_000_000,
 };
@@ -199,6 +204,8 @@ export interface Look {
   outline?: "heavy" | "dim";
   /** The way of an edge, where it is not as drawn. */
   way?: Route;
+  /** How much of a line, shape, or edge is drawn, where that is less than 1. */
+  drawn?: number;
 }
 
 /** The stage between two steps: the things added so far, and the looks by id. */
@@ -256,7 +263,10 @@ export function applyChange(looks: Map<string, Look>, change: Change) {
       look.way = { route: change.route, ...(change.labelAt && { labelAt: change.labelAt }) };
     else if ("label" in change)
       look.label = { text: change.label, ...(change.size && { size: change.size }) };
-    else if ("tone" in change) {
+    else if ("draw" in change) {
+      delete look.drawn;
+      if (change.draw < 1) look.drawn = change.draw;
+    } else if ("tone" in change) {
       if (change.tone === "plain") delete look.tone;
       else look.tone = change.tone;
     }

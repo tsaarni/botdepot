@@ -236,7 +236,7 @@ class StageDrawing {
         ? this.label(item, font, ["label-halo", "label edge-label"], label.x, label.y)
         : "";
       const end =
-        item.stop !== undefined
+        item.lost !== undefined
           ? `<path class="open" d="${cross}"/>`
           : item.head
             ? `<polygon class="head" points="${head}"/>`
@@ -399,15 +399,15 @@ function stageSvg(
 export const itemKey = (step: string, id: string) => `${step}/${id}`;
 
 /**
- * The stage for the browser, painted with the page's theme, as the first run starts. It has every
- * item of every step.
+ * The stage for the browser, painted with the page's theme, as the first run starts, or as in
+ * `state`. It has every item of every step.
  */
 export function webStage(
   recording: Recording,
   diagram: StartingDiagram | undefined,
   icons: (name: string) => string | undefined,
+  state = stateAfter(recording, recording.runs[0] as RecordedRun, 0),
 ): string {
-  const state = stateAfter(recording, recording.runs[0] as RecordedRun, 0);
   const drawing = new StageDrawing(recording, new StagePicture(recording, state), icons, webText);
   const items = Object.entries(recording.steps).flatMap(([step, { items: added }]) =>
     added.map((item) => ({ item, key: itemKey(step, item.id) })),

@@ -24,8 +24,7 @@ Two smaller checks: an animation with a step for each round of a loop, and one t
   const name = `Server ${server.at(-1)}`;
   const text = i < 3 ? `Request ${i + 1} goes to ${name}.` : `Request 4 starts over at ${name}.`;
   step(text, () => {
-    if (i > 0) hide(`request-${i}`);
-    send(`in->${server}`, `request ${i + 1}`, { id: `request-${i + 1}` });
+    send(`in->${server}`, `request ${i + 1}`);
     pulse(server);
   });
 });
@@ -56,8 +55,10 @@ while (low <= high && !found) {
     tone(cells[middle], found ? "success" : "accent");
     if (found) return pulse(cells[middle]);
     const dropped = n < wanted ? cells.slice(low, middle + 1) : cells.slice(middle, high + 1);
-    tone(dropped, "muted");
-    move(dropped, { dy: 20, start: "<", duration: 0.3 });
+    together(() => {
+      tone(dropped, "muted");
+      move(dropped, { dy: 20, speed: "fast" });
+    });
   });
   if (n < wanted) low = middle + 1;
   else high = middle - 1;
