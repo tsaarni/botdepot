@@ -129,7 +129,8 @@ export function wordLists(texts: readonly string[], letters = Infinity): Map<str
 /**
  * The places that match all words of `query`, each word from its start, best first. A place under
  * a heading may take words from the heading and the page's title. Common words match everywhere,
- * so they find nothing alone; `common` says that the query has one.
+ * so they find nothing alone; `common` says that the query has one. Among equals, the page
+ * with the best place comes first, then the one with the most, and its places stay together.
  */
 export function search(index: SearchIndex, query: string): { hits: SearchHit[]; common: boolean } {
   const words = [...new Map(wordsOf(query).map((one) => [one.word, one])).values()];
@@ -184,8 +185,18 @@ export function search(index: SearchIndex, query: string): { hits: SearchHit[]; 
     }
     first += headings.length + 1;
   }
+  const pages = new Map<number, { best: number; count: number }>();
+  for (const { page, rank } of hits) {
+    const { best, count } = pages.get(page) ?? { best: 0, count: 0 };
+    pages.set(page, { best: Math.max(best, rank), count: count + 1 });
+  }
+  const compare = (a: SearchHit, b: SearchHit) => {
+    const [one, two] = [pages.get(a.page), pages.get(b.page)];
+    if (a.rank !== b.rank || !one || !two) return b.rank - a.rank;
+    return two.best - one.best || two.count - one.count || a.page - b.page;
+  };
   return {
-    hits: hits.sort((a, b) => b.rank - a.rank),
+    hits: hits.sort(compare),
     common: inText.some(({ common }) => common),
   };
 }

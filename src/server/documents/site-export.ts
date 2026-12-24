@@ -11,6 +11,7 @@ import { dataReader } from "./chart-data.ts";
 import { checkCompiled, type DocumentDiagnostic, documentAnchors } from "./document-check.ts";
 import { embedContent, type FileLink, type PageContext } from "./document-embeds.ts";
 import { type CompiledFile, compileMarkdownFile } from "./markdown.ts";
+import { mergeClasses } from "./page-classes.ts";
 import { colorCode } from "./page-code.ts";
 import { formatCss, parseCss, usedCss } from "./page-css.ts";
 import { fontUse, markupNames, type PageFont, subsetFonts } from "./page-fonts.ts";
@@ -289,12 +290,18 @@ export async function exportSite(
     : `${rootClass} ${renderer.themeAttributes["data-light-theme"]}`;
   const names = markupNames(`<html class="${classes}"><body>${html}`);
   const css = usedCss([...renderer.css, ...parseCss(code.css)], names, users);
+  // The theme script swaps the classes of the root by name.
+  const merged = mergeClasses(
+    pages.map(({ body }) => body),
+    css,
+    new Set(classes.split(" ")),
+  );
   return {
     title: alone ? first.title : siteTitle || first.title,
     lang: plan.lang,
-    pages,
+    pages: pages.map((page, i) => ({ ...page, body: merged.bodies[i] ?? "" })),
     rootAttributes,
-    css: formatCss(css),
+    css: formatCss(merged.css),
     fonts: await subsetFonts(fontUse(html, rootClass, css)),
     scripts,
     problems,

@@ -102,6 +102,23 @@ describe("site search", () => {
     assert.equal(words.size, lists.size + 1);
   });
 
+  it("puts the page with the best match, then the most, first among equals", () => {
+    const many = page("Many", [
+      ["A", "Retry."],
+      ["B", "Other."],
+      ["C", "Retry."],
+    ]);
+    const pages = [page("One", [["A", "Retry."]]), many, page("Two", [["A", "Retry."]])];
+    const about = page("About", [
+      ["Retry", ""],
+      ["B", "Retry."],
+    ]);
+    const places = hitsOf("retry", pages).hits.map(({ href }) => href.replace(/:~:.*/, ""));
+    assert.deepEqual(places, ["many.html#a", "many.html#c", "one.html#a", "two.html#a"]);
+    const titles = hitsOf("retry", [...pages, about]).hits.map(({ title }) => title);
+    assert.deepEqual(titles, ["About", "About", "Many", "Many", "One", "Two"]);
+  });
+
   it("leaves room for other pages", () => {
     const sections = (count: number) =>
       Array.from({ length: count }, (_, i): [string, string] => [`H${i}`, "Retry."]);
