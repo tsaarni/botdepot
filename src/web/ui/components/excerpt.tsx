@@ -9,13 +9,12 @@ import { memo, useEffect, useMemo, useState } from "react";
 import type { FileViewResponse } from "../../../protocol/rest-api.ts";
 import { parseLineRange } from "../../../shared/file-links.ts";
 import { IconAction } from "../../base/controls/icon-action.tsx";
-import { canCopy, copyLabel, useCopy } from "../../base/controls/use-copy.ts";
 import { fontSize, fontWeight, sizes, space, theme } from "../../base/style/theme.stylex.ts";
 import { targetInDocument, useDocument } from "../../data/files/document-context.ts";
 import { fetchSessionFile } from "../../data/files/file-fetch.ts";
 import { useFileViewer } from "../../data/files/file-viewer-context.tsx";
 import { useWrap } from "../../data/state/wrap-preference.ts";
-import { CodeCardPath, codeCard } from "./code-card.tsx";
+import { CodeCardPath, CopyAction, codeCard, WrapAction } from "./code-card.tsx";
 import { DiffBadge } from "./diff-badge.tsx";
 import { RevisionBadge } from "./revision-badge.tsx";
 import { SourceView } from "./source-view.tsx";
@@ -54,7 +53,6 @@ export const Excerpt = memo(function Excerpt({
   );
   const [view, setView] = useState<FileViewResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [copied, copy] = useCopy();
   const [wrap, toggleWrap] = useWrap(view?.kind === "code" ? view.language : undefined);
 
   const sessionId = viewer?.sessionId;
@@ -97,11 +95,6 @@ export const Excerpt = memo(function Excerpt({
         })
     : undefined;
 
-  function handleCopy() {
-    if (view?.kind !== "code" || !view.raw) return;
-    copy(view.raw);
-  }
-
   return (
     <figure {...stylex.props(codeCard.frame, styles.card)}>
       <div {...stylex.props(codeCard.header)}>
@@ -115,22 +108,8 @@ export const Excerpt = memo(function Excerpt({
           {view?.kind === "code" && view.language !== "text" && (
             <span {...stylex.props(codeCard.lang)}>{view.language}</span>
           )}
-          {view?.kind === "code" && (
-            <IconAction
-              icon="wrap"
-              label={wrap ? "Unwrap lines" : "Wrap lines"}
-              pressed={wrap}
-              onClick={toggleWrap}
-            />
-          )}
-          {view?.kind === "code" && view.raw && (
-            <IconAction
-              icon={copied ? "check" : "copy"}
-              label={copyLabel(copied, "Copy excerpt")}
-              disabled={!canCopy}
-              onClick={handleCopy}
-            />
-          )}
+          {view?.kind === "code" && <WrapAction wrap={wrap} onToggle={toggleWrap} />}
+          {view?.kind === "code" && view.raw && <CopyAction text={view.raw} label="Copy excerpt" />}
           {openFull && <IconAction icon="external" label="Open full file" onClick={openFull} />}
         </div>
       </div>

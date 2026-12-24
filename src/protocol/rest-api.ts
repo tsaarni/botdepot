@@ -53,20 +53,20 @@ export interface FileDiff {
 
 export interface DiffLine {
   type: "context" | "add" | "remove";
+  /** The line's number on each side that has it; both are missing in a hunk without `range`. */
   oldLine?: number;
   newLine?: number;
   tokens: HighlightToken[];
 }
 
 export interface DiffHunk {
-  oldStart: number;
-  oldLines: number;
-  newStart: number;
-  newLines: number;
+  /** Where the lines are in the file; missing when a diff does not say. */
+  range?: { oldStart: number; oldLines: number; newStart: number; newLines: number };
   lines: DiffLine[];
 }
 
 export interface HighlightedDiffResponse {
+  /** Empty when a diff does not name the file. */
   path: string;
   language: string;
   additions: number;

@@ -322,6 +322,20 @@ export function planTurn(text: string, turn: number, speed: MockSpeed): MockStep
             "-Update the scan to add the new branch.\n" +
             "+Mark this version as supported and the previous release as unsupported.\n" +
             "+Update the scan to replace the previous branch.\n" +
+            "```\n\n" +
+            "```diff\n" +
+            "--- a/src/greeting.ts\n" +
+            "+++ b/src/greeting.ts\n" +
+            "-function greet(name) {\n" +
+            '-  return "Hello " + name;\n' +
+            "+function greet(name: string) {\n" +
+            '+  return "Hello, " + name + "! It is good to see you here again after such a long time away.";\n' +
+            "```\n\n" +
+            "```diff\n" +
+            "-timeout: 30\n" +
+            "-retries: 1\n" +
+            "+timeout: 60\n" +
+            "+retries: 3\n" +
             "```\n",
         },
       ];

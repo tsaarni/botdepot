@@ -32,12 +32,10 @@ interface WordDiff {
 /**
  * Marks changed words in `lines`, in place: within each run of removed lines followed by added
  * lines, as `changeOf` tells them, each removed line pairs in order with the closest added line.
- * `skip` characters at each line's start, such as a `+` or `-` sign, are left out.
  */
 export function markInlineChanges<T extends TokenLine>(
   lines: T[],
   changeOf: (line: T) => Change | undefined,
-  skip = 0,
 ): void {
   const takeRun = (from: number, change: Change) => {
     let to = from;
@@ -53,19 +51,19 @@ export function markInlineChanges<T extends TokenLine>(
     if (removed.length * added.length > MAX_PAIR_TRIES) continue;
     let next = 0;
     for (const old of removed) {
-      const oldText = textOf(old).slice(skip);
+      const oldText = textOf(old);
       if (!comparable(oldText)) continue;
       let best: { at: number; diff: WordDiff } | undefined;
       for (let at = next; at < added.length; at++) {
-        const newText = textOf(added[at]).slice(skip);
+        const newText = textOf(added[at]);
         if (!comparable(newText)) continue;
         const diff = wordDiff(oldText, newText);
         if (!best || diff.share < best.diff.share) best = { at, diff };
       }
       if (!best || best.diff.share > MAX_CHANGED_SHARE) continue;
-      old.tokens = markTokens(old.tokens, shift(best.diff.removed, skip), "remove");
+      old.tokens = markTokens(old.tokens, best.diff.removed, "remove");
       const pair = added[best.at];
-      pair.tokens = markTokens(pair.tokens, shift(best.diff.added, skip), "add");
+      pair.tokens = markTokens(pair.tokens, best.diff.added, "add");
       next = best.at + 1;
     }
   }
@@ -81,10 +79,6 @@ function comparable(text: string): boolean {
 
 function textOf(line: TokenLine): string {
   return line.tokens.map((t) => t.content).join("");
-}
-
-function shift(spans: Span[], by: number): Span[] {
-  return spans.map(([start, end]) => [start + by, end + by]);
 }
 
 /** The changed spans on each side and the changed share of all characters, 0 to 1. */

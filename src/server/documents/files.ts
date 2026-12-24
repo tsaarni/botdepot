@@ -20,6 +20,7 @@ import {
   highlightPatch,
 } from "./highlight.ts";
 import { compileMarkdownFile } from "./markdown.ts";
+import { parsePatchFiles } from "./patch-text.ts";
 
 const MAX_TEXT_READ_BYTES = 1024 * 1024;
 
@@ -328,7 +329,7 @@ async function textFileView(
   if (!isExcerpt && PATCH_EXTS.has(ext)) {
     const [highlighted, files] = await Promise.all([
       highlightCodeLines(text, detectLanguage(filePath)),
-      highlightPatch(text),
+      highlightPatch(parsePatchFiles(text)),
     ]);
     if (files.length > 0) {
       return {

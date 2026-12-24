@@ -20,9 +20,7 @@ import type { CompiledBlock, MarkdownNode } from "../../../protocol/ws-ui.ts";
 import { parseFileLinkHref, targetRange } from "../../../shared/file-links.ts";
 import { parseUiSpotHref } from "../../../shared/ui-spots.ts";
 import { AppIcon } from "../../base/controls/app-icon.tsx";
-import { IconAction } from "../../base/controls/icon-action.tsx";
 import { looks } from "../../base/controls/looks.ts";
-import { canCopy, copyLabel, useCopy } from "../../base/controls/use-copy.ts";
 import { styled } from "../../base/style/styled.ts";
 import {
   fontSize,
@@ -39,7 +37,7 @@ import { hoveredCodeLink } from "../../data/files/hovered-code-link.ts";
 import { useArtifact } from "../../data/state/artifact-store.ts";
 import { useWrap } from "../../data/state/wrap-preference.ts";
 import { Badge } from "../components/badge.tsx";
-import { codeCard } from "../components/code-card.tsx";
+import { CopyAction, codeCard, WrapAction } from "../components/code-card.tsx";
 import { DiffCard } from "../components/diff-view.tsx";
 import { Excerpt } from "../components/excerpt.tsx";
 import { SourceView } from "../components/source-view.tsx";
@@ -214,8 +212,14 @@ function FencedCodeBlock(props: FencedPreProps) {
       <WideBlock lines={props["data-lines"]}>
         <div {...stylex.props(styles.patch)}>
           {patch.map((diff, index) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: a patch may change one path twice
-            <DiffCard key={`${diff.path}:${index}`} path={diff.path} diff={diff} />
+            <DiffCard
+              // biome-ignore lint/suspicious/noArrayIndexKey: a patch may change one path twice
+              key={`${diff.path}:${index}`}
+              path={diff.path}
+              diff={diff}
+              // The text holds every file of the block, so only the first card copies it.
+              copyText={index === 0 ? props["data-raw-code"] : undefined}
+            />
           ))}
         </div>
       </WideBlock>
@@ -233,7 +237,6 @@ function SourceCodeBlock({
   children,
   ...rest
 }: FencedPreProps) {
-  const [copied, copy] = useCopy();
   const [wrap, toggleWrap] = useWrap(language);
 
   const lines = useMemo<HighlightedLine[] | null>(() => {
@@ -255,11 +258,6 @@ function SourceCodeBlock({
     );
   }
 
-  function handleCopy() {
-    if (!rawCode) return;
-    copy(rawCode);
-  }
-
   return (
     <WideBlock lines={sourceLines}>
       <div {...styled("code-block", codeCard.frame, styles.codeCard)}>
@@ -268,20 +266,8 @@ function SourceCodeBlock({
             {language && language !== "text" ? language : "text"}
           </span>
           <div {...stylex.props(codeCard.actions)}>
-            <IconAction
-              icon="wrap"
-              label={wrap ? "Unwrap lines" : "Wrap lines"}
-              pressed={wrap}
-              onClick={toggleWrap}
-            />
-            {rawCode && (
-              <IconAction
-                icon={copied ? "check" : "copy"}
-                label={copyLabel(copied, "Copy code")}
-                disabled={!canCopy}
-                onClick={handleCopy}
-              />
-            )}
+            <WrapAction wrap={wrap} onToggle={toggleWrap} />
+            {rawCode && <CopyAction text={rawCode} label="Copy code" />}
           </div>
         </div>
         <div {...stylex.props(styles.codeCardBody)}>

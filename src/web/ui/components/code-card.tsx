@@ -2,7 +2,9 @@
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 import { AppIcon } from "../../base/controls/app-icon.tsx";
+import { IconAction } from "../../base/controls/icon-action.tsx";
 import { looks } from "../../base/controls/looks.ts";
+import { canCopy, copyLabel, useCopy } from "../../base/controls/use-copy.ts";
 import { focus } from "../../base/style/focus.ts";
 import { fontSize, radius, space, theme } from "../../base/style/theme.stylex.ts";
 
@@ -30,6 +32,31 @@ export function CodeCardPath({
       <span {...stylex.props(looks.truncate)}>{path}</span>
       {children}
     </button>
+  );
+}
+
+/** Turns wrapping of long lines on and off; `wrap` and `onToggle` come from `useWrap`. */
+export function WrapAction({ wrap, onToggle }: { wrap: boolean; onToggle: () => void }) {
+  return (
+    <IconAction
+      icon="wrap"
+      label={wrap ? "Unwrap lines" : "Wrap lines"}
+      pressed={wrap}
+      onClick={onToggle}
+    />
+  );
+}
+
+/** Copies `text`; `label` says what it is, such as "Copy code". */
+export function CopyAction({ text, label }: { text: string; label: string }) {
+  const [copied, copy] = useCopy();
+  return (
+    <IconAction
+      icon={copied ? "check" : "copy"}
+      label={copyLabel(copied, label)}
+      disabled={!canCopy}
+      onClick={() => copy(text)}
+    />
   );
 }
 

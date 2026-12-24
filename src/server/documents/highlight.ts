@@ -1,6 +1,6 @@
 /** Shared server-side Shiki highlighter (dual-theme structured tokens) and unified diff builder. */
 import path from "node:path";
-import { parsePatch, structuredPatch } from "diff";
+import { structuredPatch } from "diff";
 import {
   type BundledLanguage,
   bundledLanguages,
@@ -16,6 +16,7 @@ import type {
   HighlightToken,
 } from "../../protocol/rest-api.ts";
 import { markInlineChanges } from "./inline-diff.ts";
+import type { PatchFile, PatchHunk } from "./patch-text.ts";
 
 const DARK_THEME = "github-dark-default";
 const LIGHT_THEME = "github-light-default";
@@ -372,14 +373,6 @@ export async function highlightFileDiff(
   return { lines, language: lang, additions, deletions };
 }
 
-interface PatchHunk {
-  oldStart: number;
-  oldLines: number;
-  newStart: number;
-  newLines: number;
-  lines: string[];
-}
-
 /** Turn unified-diff hunks into `DiffHunk`s, taking each line's tokens by its old or new line number. */
 function buildDiffHunks(
   patchHunks: PatchHunk[],
@@ -417,41 +410,27 @@ function buildDiffHunks(
     }
     markInlineChanges(lines, (line) => (line.type === "context" ? undefined : line.type));
     return {
-      oldStart: h.oldStart,
-      oldLines: h.oldLines,
-      newStart: h.newStart,
-      newLines: h.newLines,
+      range: {
+        oldStart: h.oldStart,
+        oldLines: h.oldLines,
+        newStart: h.newStart,
+        newLines: h.newLines,
+      },
       lines,
     };
   });
   return { hunks, additions, deletions };
 }
 
-/** A patch file name without git's `a/` or `b/` prefix; `undefined` for `/dev/null`. */
-function patchFileName(name: string | undefined): string | undefined {
-  if (!name || name === "/dev/null") return undefined;
-  return name.replace(/^[ab]\//, "");
-}
-
-/**
- * Parse a unified diff or git patch into one highlighted diff per changed file. Each side's lines
- * are highlighted hunk by hunk, since the rest of the file is unknown. Returns an empty list
- * when the text holds no hunks.
- */
-export async function highlightPatch(text: string): Promise<HighlightedDiffResponse[]> {
-  let parsed: ReturnType<typeof parsePatch>;
-  try {
-    parsed = parsePatch(text.replace(/\r\n/g, "\n"));
-  } catch {
-    return [];
-  }
-  const canHighlight = text.length <= MAX_HIGHLIGHT_BYTES;
-  const highlighter = canHighlight ? await getHighlighter() : null;
+/** One highlighted diff per file. Each hunk is highlighted alone, since the rest of the file is unknown. */
+export async function highlightPatch(patch: PatchFile[]): Promise<HighlightedDiffResponse[]> {
+  const size = patch
+    .flatMap((file) => file.hunks.flatMap((hunk) => hunk.lines))
+    .reduce((sum, line) => sum + line.length + 1, 0);
+  const highlighter = size <= MAX_HIGHLIGHT_BYTES ? await getHighlighter() : null;
   const files: HighlightedDiffResponse[] = [];
-  for (const file of parsed) {
-    if (file.hunks.length === 0) continue;
-    const filePath = patchFileName(file.newFileName) ?? patchFileName(file.oldFileName) ?? "patch";
-    const lang = await ensureLanguage(detectLanguage(filePath));
+  for (const file of patch) {
+    const lang = await ensureLanguage(detectLanguage(file.path));
     const oldTokens = new Map<number, HighlightToken[]>();
     const newTokens = new Map<number, HighlightToken[]>();
     if (highlighter && lang !== "text") {
@@ -476,13 +455,17 @@ export async function highlightPatch(text: string): Promise<HighlightedDiffRespo
       (line) => newTokens.get(line),
     );
     files.push({
-      path: filePath,
+      path: file.path,
       language: lang,
       additions,
       deletions,
-      hunks,
-      isNewFile: file.oldFileName === "/dev/null",
+      hunks: file.numbered ? hunks : hunks.map(withoutNumbers),
+      isNewFile: file.isNewFile,
     });
   }
   return files;
+}
+
+function withoutNumbers(hunk: DiffHunk): DiffHunk {
+  return { lines: hunk.lines.map(({ type, tokens }) => ({ type, tokens })) };
 }

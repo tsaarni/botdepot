@@ -6,21 +6,19 @@ import { markInlineChanges } from "../../../../src/server/documents/inline-diff.
 
 /** Marks a patch and shows each line with changed words as `[+…]` or `[-…]`. */
 function marked(patch: string): string[] {
-  const lines = patch
-    .split("\n")
-    .map((text) => ({ tokens: [{ content: text }] as HighlightToken[] }));
-  markInlineChanges(
-    lines,
-    (line) => {
-      const sign = line.tokens[0].content[0];
-      return sign === "+" ? "add" : sign === "-" ? "remove" : undefined;
-    },
-    1,
+  const lines = patch.split("\n").map((text) => ({
+    sign: text[0] ?? "",
+    tokens: [{ content: text.slice(1) }] as HighlightToken[],
+  }));
+  markInlineChanges(lines, ({ sign }) =>
+    sign === "+" ? "add" : sign === "-" ? "remove" : undefined,
   );
-  return lines.map((line) =>
-    line.tokens
-      .map((t) => (t.change ? `[${t.change === "add" ? "+" : "-"}${t.content}]` : t.content))
-      .join(""),
+  return lines.map(
+    (line) =>
+      line.sign +
+      line.tokens
+        .map((t) => (t.change ? `[${t.change === "add" ? "+" : "-"}${t.content}]` : t.content))
+        .join(""),
   );
 }
 

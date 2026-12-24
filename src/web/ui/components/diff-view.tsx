@@ -2,7 +2,7 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { memo, useEffect, useState } from "react";
-import type { HighlightedDiffResponse } from "../../../protocol/rest-api.ts";
+import type { DiffHunk, HighlightedDiffResponse } from "../../../protocol/rest-api.ts";
 import {
   fontSize,
   fontWeight,
@@ -14,7 +14,8 @@ import {
 } from "../../base/style/theme.stylex.ts";
 import { fetchSessionDiff } from "../../data/files/file-fetch.ts";
 import { useFileViewer } from "../../data/files/file-viewer-context.tsx";
-import { CodeCardPath, codeCard } from "./code-card.tsx";
+import { useWrap } from "../../data/state/wrap-preference.ts";
+import { CodeCardPath, CopyAction, codeCard, WrapAction } from "./code-card.tsx";
 import { renderTokens } from "./source-view.tsx";
 
 export interface DiffViewProps {
@@ -45,7 +46,7 @@ export const DiffView = memo(function DiffView({ path, oldText, newText }: DiffV
     return () => ctrl.abort();
   }, [sessionId, path, oldText, newText]);
 
-  const firstChangedLine = diff?.hunks[0]?.newStart;
+  const firstChangedLine = diff?.hunks[0]?.range?.newStart;
   return (
     <DiffCard
       path={path}
@@ -57,6 +58,7 @@ export const DiffView = memo(function DiffView({ path, oldText, newText }: DiffV
 });
 
 export interface DiffCardProps {
+  /** The changed file; empty when it is unknown. */
   path: string;
   /** The highlighted diff; `null` or absent while it loads or when `status` reports an error. */
   diff?: HighlightedDiffResponse | null;
@@ -64,20 +66,39 @@ export interface DiffCardProps {
   status?: string;
   /** Opens `path`; without it the path is plain text. */
   onOpen?: () => void;
+  /** What the copy button copies; without it there is no copy button. */
+  copyText?: string;
 }
 
 /** A bordered diff of one file: path and change stats, then highlighted hunks. */
-export const DiffCard = memo(function DiffCard({ path, diff, status, onOpen }: DiffCardProps) {
+export const DiffCard = memo(function DiffCard({
+  path,
+  diff,
+  status,
+  onOpen,
+  copyText,
+}: DiffCardProps) {
+  const [wrap, toggleWrap] = useWrap(diff?.language);
   return (
     <div {...stylex.props(codeCard.frame, styles.wrap)}>
       <div {...stylex.props(codeCard.header)}>
-        <CodeCardPath path={path} title={`Open ${path}`} onOpen={onOpen} />
+        {path ? (
+          <CodeCardPath path={path} title={`Open ${path}`} onOpen={onOpen} />
+        ) : (
+          <span {...stylex.props(codeCard.lang)}>diff</span>
+        )}
 
         {diff && (
-          <div {...stylex.props(styles.stats)}>
-            {diff.isNewFile && <span {...stylex.props(styles.newBadge)}>new</span>}
-            {diff.additions > 0 && <span {...stylex.props(styles.statAdd)}>+{diff.additions}</span>}
-            {diff.deletions > 0 && <span {...stylex.props(styles.statDel)}>-{diff.deletions}</span>}
+          <div {...stylex.props(codeCard.actions)}>
+            {diff.isNewFile && <span {...stylex.props(styles.stat, styles.newBadge)}>new</span>}
+            {diff.additions > 0 && (
+              <span {...stylex.props(styles.stat, styles.statAdd)}>+{diff.additions}</span>
+            )}
+            {diff.deletions > 0 && (
+              <span {...stylex.props(styles.stat, styles.statDel)}>−{diff.deletions}</span>
+            )}
+            <WrapAction wrap={wrap} onToggle={toggleWrap} />
+            {copyText && <CopyAction text={copyText} label="Copy diff" />}
           </div>
         )}
       </div>
@@ -90,59 +111,75 @@ export const DiffCard = memo(function DiffCard({ path, diff, status, onOpen }: D
 
       {!status && diff && diff.hunks.length > 0 && (
         <div {...stylex.props(styles.body)}>
-          {diff.hunks.map((hunk) => (
-            <div key={`${hunk.oldStart}:${hunk.newStart}`}>
-              <div {...stylex.props(styles.hunkHeader)}>
-                @@ -{hunk.oldStart},{hunk.oldLines} +{hunk.newStart},{hunk.newLines} @@
-              </div>
-              {hunk.lines.map((line) => (
-                <div
-                  key={`${line.type}:${line.oldLine ?? ""}:${line.newLine ?? ""}`}
-                  {...stylex.props(
-                    styles.line,
-                    line.type === "add" && styles.lineAdd,
-                    line.type === "remove" && styles.lineRemove,
-                  )}
-                >
-                  <span aria-hidden="true" {...stylex.props(styles.lineNum)}>
-                    {line.oldLine ?? ""}
-                  </span>
-                  <span aria-hidden="true" {...stylex.props(styles.lineNum)}>
-                    {line.newLine ?? ""}
-                  </span>
-                  <span
-                    aria-hidden="true"
-                    {...stylex.props(
-                      styles.sign,
-                      line.type === "add" && styles.signAdd,
-                      line.type === "remove" && styles.signRemove,
-                    )}
-                  >
-                    {line.type === "add" ? "+" : line.type === "remove" ? "-" : " "}
-                  </span>
-                  <span {...stylex.props(styles.code)}>{renderTokens(line.tokens)}</span>
-                </div>
-              ))}
-            </div>
-          ))}
+          <div {...stylex.props(!wrap && styles.rowsUnwrapped)}>
+            {diff.hunks.map((hunk, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: the hunks of a diff do not move
+              <HunkRows key={index} hunk={hunk} wrap={wrap} />
+            ))}
+          </div>
         </div>
       )}
     </div>
   );
 });
 
+/** One hunk; without a `range` it has no `@@` row and no line numbers. */
+function HunkRows({ hunk, wrap }: { hunk: DiffHunk; wrap: boolean }) {
+  const { range } = hunk;
+  return (
+    <div>
+      {range && (
+        <div {...stylex.props(styles.hunkHeader)}>
+          @@ -{range.oldStart},{range.oldLines} +{range.newStart},{range.newLines} @@
+        </div>
+      )}
+      {hunk.lines.map((line, index) => (
+        <div
+          // biome-ignore lint/suspicious/noArrayIndexKey: the lines of a hunk do not move
+          key={index}
+          {...stylex.props(
+            styles.line,
+            line.type === "add" && styles.lineAdd,
+            line.type === "remove" && styles.lineRemove,
+          )}
+        >
+          {range && (
+            <>
+              <span aria-hidden="true" {...stylex.props(styles.lineNum)}>
+                {line.oldLine ?? ""}
+              </span>
+              <span aria-hidden="true" {...stylex.props(styles.lineNum)}>
+                {line.newLine ?? ""}
+              </span>
+            </>
+          )}
+          <span
+            aria-hidden="true"
+            {...stylex.props(
+              styles.sign,
+              line.type === "add" && styles.signAdd,
+              line.type === "remove" && styles.signRemove,
+            )}
+          >
+            {line.type === "add" ? "+" : line.type === "remove" ? "−" : ""}
+          </span>
+          <span {...stylex.props(styles.code, wrap && styles.codeWrapped)}>
+            {renderTokens(line.tokens)}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 const styles = stylex.create({
   wrap: {
     backgroundColor: theme.canvas,
   },
-  stats: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: space.xs,
+  stat: {
     fontFamily: theme.mono,
     fontSize: fontSize.xs,
     fontWeight: fontWeight.semibold,
-    flexShrink: 0,
   },
   newBadge: {
     color: theme.accentStrong,
@@ -175,9 +212,13 @@ const styles = stylex.create({
     borderBlockStyle: "solid",
     borderBlockColor: theme.border,
   },
+  // Every row as wide as the longest, so row tints reach the end of a scrolled line.
+  rowsUnwrapped: {
+    width: "max-content",
+    minWidth: "100%",
+  },
   line: {
     display: "flex",
-    minWidth: "fit-content",
     paddingInlineEnd: space.md,
   },
   lineAdd: {
@@ -213,5 +254,11 @@ const styles = stylex.create({
   code: {
     whiteSpace: "pre",
     color: theme.textBody,
+  },
+  codeWrapped: {
+    flexGrow: 1,
+    minWidth: 0,
+    whiteSpace: "pre-wrap",
+    overflowWrap: "anywhere",
   },
 });

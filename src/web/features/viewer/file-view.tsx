@@ -60,8 +60,8 @@ export const FileView = memo(function FileView({
               path={diff.path}
               diff={diff}
               onOpen={
-                onOpenFile
-                  ? () => onOpenFile({ path: diff.path, startLine: diff.hunks[0]?.newStart })
+                onOpenFile && diff.path
+                  ? () => onOpenFile({ path: diff.path, startLine: diff.hunks[0]?.range?.newStart })
                   : undefined
               }
             />

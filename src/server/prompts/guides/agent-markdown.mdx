@@ -70,7 +70,7 @@ const user = await cache.get(id) ?? (await db.get(id));
 </Columns>
 ~~~
 
-For a small change to one file, use a `diff` code block. With `@@` hunks it shows line numbers and marks the changed words. Start it with `--- a/<path>` and `+++ b/<path>` to name the file and highlight its language.
+For a small change, use a `diff` code block; it marks the changed words. When the change is to a file, start with the lines `--- a/<path>` and `+++ b/<path>`, which name the file and highlight its language. Add `@@` lines only when you know the line numbers.
 
 ## Badges
 

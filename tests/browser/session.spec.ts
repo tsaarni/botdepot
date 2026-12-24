@@ -82,7 +82,7 @@ test("streams mock replies, folds work trace, handles permissions, attachments, 
       .click();
     await page.getByRole("button", { name: /Update package version.*completed/i }).click();
     await expect(page.getByText("+1", { exact: true })).toBeVisible();
-    await expect(page.getByText("-1", { exact: true })).toBeVisible();
+    await expect(page.getByText("−1", { exact: true })).toBeVisible();
 
     // Click the prose link to AGENTS.md to open the right-side FileDrawer.
     await page.getByRole("link", { name: "AGENTS.md" }).click();
