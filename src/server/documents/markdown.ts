@@ -573,6 +573,8 @@ export interface MarkdownProblem {
 /** A file's compiled blocks and what does not show as written. */
 export interface CompiledFile {
   blocks: CompiledBlock[];
+  /** The line of the file each block starts on. */
+  lines: number[];
   problems: MarkdownProblem[];
 }
 
@@ -625,5 +627,9 @@ export async function compileMarkdownFile(
     seen.set(source, repeat + 1);
     return { key: blockCacheKey(repeat, source), index, source, tree: trees[index] };
   });
-  return { blocks, problems: problems.sort((a, b) => a.line - b.line) };
+  return {
+    blocks,
+    lines: sources.map(({ line }) => line),
+    problems: problems.sort((a, b) => a.line - b.line),
+  };
 }

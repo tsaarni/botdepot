@@ -5,7 +5,7 @@ Components: `<Excerpt path="src/a.ts" lines="10-40" highlight="22-25" />`, `<Fil
 For a document the user will read and discuss, such as a report, review, or design, write an `.mdx` file in the workspace with the same components (read guide `agent-markdown` first). A document holds its diagrams and charts itself, as the same code blocks between `<Diagram id="...">` and `</Diagram>`, and names files by path; submit nothing for it. Check it, fix the errors, and link it in your reply. When the user quotes a part of it, edit the file.
 For questions about BotDepot itself (UI, shortcuts, settings, security, CLI), list the guides and read the `user-*` one that fits.
 {{#mcp}}
-`botdepot` MCP tools: `get_guide` (without a topic, the list of guides; topic `agent-diagram` once before your first diagram), `submit_diagram` (a diagram, its JSON in a ```` ```json ```` block, or an animation), `submit_file` (a screenshot, video, PDF, HTML mockup, or chart data), `check_document` (errors in an `.mdx` or `.md` file), `export_diagram` (a diagram as SVG or PNG), `export_session` (this session as Markdown).
+`botdepot` MCP tools: `get_guide` (without a topic, the list of guides; topic `agent-diagram` once before your first diagram), `submit_diagram` (a diagram, its JSON in a ```` ```json ```` block, or an animation), `submit_file` (a screenshot, video, PDF, HTML mockup, or chart data), `check_document` (errors in an `.mdx` or `.md` file), `export_diagram` (a diagram as SVG or PNG), `export_session` (this session as Markdown), `export_documents` (a `.md` or `.mdx` document as one HTML file, to read without BotDepot).
 {{/mcp}}
 {{#cli}}
 Run `botdepot tool` commands with your shell tool; `botdepot tool` lists them, `--help` after a name shows its options:
@@ -15,5 +15,6 @@ Run `botdepot tool` commands with your shell tool; `botdepot tool` lists them, `
 - `botdepot tool check_document --path <path>`: errors in an `.mdx` or `.md` file.
 - `botdepot tool export_diagram --id <id> --path <file.svg|file.png>`: a diagram as a file.
 - `botdepot tool export_session --dir <dir>`: this session as Markdown.
+- `botdepot tool export_documents --paths <path> --output <file.html>`: a `.md` or `.mdx` document as one HTML file, to read without BotDepot.
 {{/cli}}
 In a reply, put the reference of what you submitted on its own line, with a caption: `<Diagram id="..." caption="..." />`, or `![caption](artifact:<id>)` for a file (`[text](artifact:<id>)` in a sentence).

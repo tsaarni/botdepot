@@ -28,6 +28,8 @@ export interface ToolContext {
   }) => Promise<ToolResult> | ToolResult;
   /** Export the caller's session into a directory on its host. */
   exportSession?: (input: { dir: string }) => Promise<ToolResult>;
+  /** Export a document on the caller's host as one HTML file there. */
+  exportDocument?: (input: { path: string; output: string; title?: string }) => Promise<ToolResult>;
 }
 
 export interface ToolResult {
@@ -245,6 +247,46 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
     async execute(ctx, input) {
       if (!ctx.session || !ctx.exportSession) return NO_SESSION_RESULT;
       return ctx.exportSession(input);
+    },
+  }),
+
+  defineTool({
+    name: "export_documents",
+    title: "Export Documents",
+    description:
+      "Export a Markdown or MDX document as one HTML file that opens in any browser without BotDepot or a network: styles, fonts, code, math, and diagrams are inside, and it follows the reader's light or dark theme. It is static: a diagram's steps are listed below it, and an animation shows the diagram it starts from. Excerpts are not filled in yet, and images and links to files stay as written. Asks the user before writing. Returns the file's path, its size by part, and what does not show as written.",
+    autoApprove: false,
+    inputSchema: {
+      paths: z
+        .union([z.array(z.string().min(1)).min(1), z.string().min(1)])
+        .describe(
+          "The .md or .mdx file, relative to the session's directory or absolute. One document per call for now.",
+        ),
+      output: z
+        .string()
+        .min(1)
+        .describe(
+          "Output file ending in .html, relative to the session's directory or absolute. Parent directories are created and an existing file is replaced.",
+        ),
+      title: z
+        .string()
+        .optional()
+        .describe("Page title. Default: the frontmatter's title, else the first heading."),
+    },
+    async execute(ctx, { paths, output, title }) {
+      if (!ctx.session || !ctx.exportDocument) return NO_SESSION_RESULT;
+      const [path = "", ...more] = [paths].flat().map((p) => p.trim());
+      if (more.length > 0) {
+        return {
+          isError: true,
+          text: `One document per call for now, but \`paths\` names ${more.length + 1}. Call the tool once for each, with its own \`output\`.`,
+        };
+      }
+      const file = output.trim();
+      if (!/\.html?$/i.test(file)) {
+        return { isError: true, text: `\`output\` must be a file ending in .html, not ${file}.` };
+      }
+      return ctx.exportDocument({ path, output: file, ...(title ? { title } : {}) });
     },
   }),
 

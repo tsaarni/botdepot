@@ -248,6 +248,34 @@ describe("server tool registry", () => {
     assert.deepEqual(failed, { text: "nope", isError: true });
   });
 
+  it("export_documents asks before writing, and takes one document and an .html file", async () => {
+    assert.equal(BOTDEPOT_TOOLS.find((t) => t.name === "export_documents")?.autoApprove, false);
+    const calls: unknown[] = [];
+    const run = (input: unknown) =>
+      executeTool(
+        "export_documents",
+        {
+          session: makeStubSession(),
+          exportDocument: async (given) => {
+            calls.push(given);
+            return { text: "Exported" };
+          },
+        },
+        input,
+      );
+    assert.deepEqual(await run({ paths: ["a.mdx"], output: " out/a.html " }), { text: "Exported" });
+    // The CLI sends every parameter as text.
+    await run({ paths: "a.mdx", output: "a.html", title: "A" });
+    assert.deepEqual(calls, [
+      { path: "a.mdx", output: "out/a.html" },
+      { path: "a.mdx", output: "a.html", title: "A" },
+    ]);
+    const two = await run({ paths: ["a.mdx", "b.mdx"], output: "a.html" });
+    assert.match(two?.text ?? "", /One document per call for now, but `paths` names 2\./);
+    assert.equal((await run({ paths: ["a.mdx"], output: "a.mdx" }))?.isError, true);
+    assert.equal(calls.length, 2);
+  });
+
   it("registers send_message with autoApprove=true and delegates to ctx.sendMessage", async () => {
     const tool = BOTDEPOT_TOOLS.find((t) => t.name === "send_message");
     assert.ok(tool);

@@ -9,10 +9,11 @@ import * as fontkit from "fontkit";
 import type { FontSpec, Measure } from "../../figure/font.ts";
 import type { PlacedGlyph } from "../../figure/picture.ts";
 
-/** The stylesheets `src/web/app/main.tsx` imports. A test checks that the two lists agree. */
+/** The stylesheets with web fonts that `src/web/base/style/page.ts` imports. */
 export const fontStylesheets = [
   "@fontsource-variable/inter/standard.css",
   "@fontsource-variable/jetbrains-mono/wght.css",
+  "temml/dist/Temml-Local.css",
 ];
 
 /**
@@ -24,8 +25,8 @@ export interface FontMeasure {
   uncovered: Set<string>;
 }
 
-/** One `@font-face`: a subset file of a family and the code points it serves. */
-interface Face {
+/** One `@font-face` of the web fonts: a file of a family and the code points it serves. */
+export interface Face {
   family: string;
   /** Inclusive [first, last] code point ranges. */
   ranges: Array<[number, number]>;
@@ -219,7 +220,7 @@ const outlineNumber = (value: number) => String(Math.round(value * 10) / 10 || 0
  * The face that draws a character. A browser checks the faces whose range has the character,
  * the last defined first, and takes the first whose file has a glyph for it.
  */
-function faceFor(family: Face[], char: string): Face | undefined {
+export function faceFor(family: Face[], char: string): Face | undefined {
   const code = char.codePointAt(0) ?? 0;
   for (let i = family.length - 1; i >= 0; i--) {
     const face = family[i] as Face;
@@ -277,7 +278,7 @@ function instance(face: Face, weight: number, size: number): fontkit.Font {
 }
 
 /** The font file at a path, opened once. */
-function fontFile(file: string): fontkit.Font {
+export function fontFile(file: string): fontkit.Font {
   let font = fonts.get(file);
   if (!font) {
     font = fontkit.openSync(file) as fontkit.Font;
@@ -286,14 +287,19 @@ function fontFile(file: string): fontkit.Font {
   return font;
 }
 
-/** The faces of the first family in a CSS font family list, in the order they are defined. */
-function familyFaces(family: string): Face[] {
+/** The faces of a web font family, in the order they are defined; undefined for any other family. */
+export function webFontFaces(family: string): Face[] | undefined {
   faces ??= readFaces();
+  return faces.get(family);
+}
+
+/** The faces of the first family in a CSS font family list. */
+function familyFaces(family: string): Face[] {
   const name = family
     .split(",")[0]
     ?.trim()
     .replace(/^["']|["']$/g, "");
-  const found = name === undefined ? undefined : faces.get(name);
+  const found = name === undefined ? undefined : webFontFaces(name);
   if (!found) throw new Error(`No font files for the font family ${family}`);
   return found;
 }
@@ -322,7 +328,9 @@ function parseFaces(css: string, dir: string): Face[] {
     const family = get("font-family")?.replace(/^["']|["']$/g, "");
     const url = /url\(\s*["']?([^"')]+)["']?\s*\)/.exec(get("src") ?? "")?.[1];
     if (!family || !url) continue;
-    const [low = 400, high = low] = (get("font-weight") ?? "400").split(/\s+/).map(Number);
+    const [low = 400, high = low] = (get("font-weight") ?? "400")
+      .split(/\s+/)
+      .map((weight) => (weight === "normal" ? 400 : Number(weight)));
     found.push({
       family,
       ranges: parseUnicodeRange(get("unicode-range") ?? "U+0-10FFFF"),

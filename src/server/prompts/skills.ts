@@ -5,7 +5,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { splitFrontmatter } from "./frontmatter.ts";
+import { splitFrontmatter } from "../base/frontmatter.ts";
 
 /** A skill the user can run as `/<name> <arguments>`. */
 export interface Skill {

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { splitFrontmatter } from "../../../../src/server/prompts/frontmatter.ts";
+import { splitFrontmatter } from "../../../../src/server/base/frontmatter.ts";
 import { expandSkill, parseSkill, SHIPPED_SKILLS } from "../../../../src/server/prompts/skills.ts";
 
 test("each shipped skill names its own folder, as agents require when users copy it", () => {

@@ -1,7 +1,7 @@
 /**
  * Vite build of the renderer for exported documents, in `dist/document-page/`: a Node module with
- * React bundled in, its stylesheet, and the fonts the stylesheet names. `document-export.ts` loads
- * them, and runs this build itself in dev and tests.
+ * React bundled in, and its stylesheet. `document-export.ts` loads them, and runs this build itself in
+ * dev and tests.
  */
 import { builtinModules } from "node:module";
 import stylex from "@stylexjs/unplugin";
@@ -16,22 +16,27 @@ import {
 
 const nodeBuiltins = new Set([...builtinModules, ...builtinModules.map((m) => `node:${m}`)]);
 
-/** Gives the stylesheet a fixed name, since StyleX adds a hash to it. */
-function stylesheetName(): Plugin {
+/**
+ * Gives the stylesheet a fixed name, since StyleX adds a hash to it, and takes the web fonts out:
+ * the export makes its own from their packages, with only the characters a document shows.
+ */
+function pageStylesheet(): Plugin {
   return {
-    name: "botdepot-stylesheet-name",
+    name: "botdepot-page-stylesheet",
     generateBundle: {
       order: "post",
       handler(_options, bundle) {
-        const sheets = Object.values(bundle).filter((file) => file.fileName.endsWith(".css"));
+        const files = Object.values(bundle);
+        const sheets = files.filter((file) => file.fileName.endsWith(".css"));
         const [sheet] = sheets;
         if (sheets.length !== 1 || sheet?.type !== "asset")
           this.error(`Expected one stylesheet, got ${sheets.length}.`);
-        delete bundle[sheet.fileName];
+        for (const { fileName } of [sheet, ...files.filter((f) => f.fileName.endsWith(".woff2"))])
+          delete bundle[fileName];
         this.emitFile({
           type: "asset",
           fileName: `${DOCUMENT_PAGE_DIR}/${DOCUMENT_PAGE_CSS}`,
-          source: sheet.source,
+          source: String(sheet.source).replace(/@font-face\s*\{[^}]*\}/g, ""),
         });
       },
     },
@@ -48,10 +53,8 @@ export default defineConfig({
     }),
     react(),
     Icons({ compiler: "jsx", jsx: "react", autoInstall: false, scale: 1 }),
-    stylesheetName(),
+    pageStylesheet(),
   ],
-  // The stylesheet names its fonts relative to itself.
-  base: "./",
   resolve: { conditions: ["node", "import", "module", "default"] },
   build: {
     outDir: "dist",

@@ -22,4 +22,5 @@ BotDepot's agent tools, on two entry points that run the same tool definitions (
 | `check_document` | Check a Markdown or MDX file on the session's host for what would show wrong: diagrams that do not compile, unclosed tags, missing link, image, and excerpt targets (`src/server/documents/document-check.ts`). An error sets `isError`. |
 | `export_diagram` | Write a submitted diagram, or the one an animation starts from, as SVG or PNG into the workspace, after asking the user. |
 | `export_session` | Write the caller's session export (`src/server/sessions/session-export.ts`) into a workspace directory, after asking the user: SVG diagrams in a light and a dark copy, shown by the reader's color scheme. |
+| `export_documents` | Write a Markdown or MDX document from the session's host as one static HTML file there (`src/server/documents/document-export.ts`), after asking the user. `paths` takes one document for now, `output` ends in `.html`. Answers the path, the size of the body, the styles, and each font family, and what does not show as written. |
 | `send_message` | Post to another agent or to a user in a team chat (`docs/team-chat-protocol.md`). |

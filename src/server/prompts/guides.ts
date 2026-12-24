@@ -5,7 +5,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { splitFrontmatter } from "./frontmatter.ts";
+import { splitFrontmatter } from "../base/frontmatter.ts";
 import { answerAboutBotdepot } from "./prompts.ts";
 
 interface GuideSummary {

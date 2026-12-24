@@ -7,13 +7,12 @@ export interface RenderedDocument {
   body: string;
   /** Attributes the stylesheet needs on `<html>`: the theme and the root typography. */
   rootAttributes: Record<string, string>;
+  /** The blocks that could not be rendered, by index, and why. The body shows their source. */
+  failed: { block: number; message: string }[];
 }
 
 /** What the built renderer module exports. */
 export interface DocumentPageRenderer {
-  /**
-   * Renders the document at `path`, which its relative links start from. Throws when a block
-   * cannot be rendered.
-   */
+  /** Renders the document at `path`, which its relative links start from. */
   renderDocument: (path: string, blocks: CompiledBlock[]) => RenderedDocument;
 }

@@ -6,36 +6,33 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type { ReadData } from "../../diagram-next/data.ts";
 import type { MarkdownNode } from "../../protocol/ws-ui.ts";
 import type { DocumentPageRenderer, RenderedDocument } from "../../shared/document-page.ts";
+import { splitFrontmatter } from "../base/frontmatter.ts";
 import { compileMarkdownFile, type MarkdownProblem } from "./markdown.ts";
+import { type CssItem, formatCss, parseCss, usedCss } from "./page-css.ts";
+import { fontUse, markupNames, type PageFont, subsetFonts } from "./page-fonts.ts";
 
 /** Where the build puts the renderer, beside `dist/server.js`, and its files there. */
 export const DOCUMENT_PAGE_DIR = "document-page";
 export const DOCUMENT_PAGE_MODULE = "page.js";
 export const DOCUMENT_PAGE_CSS = "page.css";
 
-/** A font file of the page, for one range of characters. */
-export interface PageFont {
-  family: string;
-  /** The file's name, which is how `face` refers to it. */
-  file: string;
-  data: Buffer;
-  /** Its `@font-face` rule. */
-  face: string;
+/** Something in a document that does not show as written, on `line` of the file. */
+export interface ExportProblem extends Omit<MarkdownProblem, "code"> {
+  code: MarkdownProblem["code"] | "BLOCK_NOT_SHOWN";
 }
 
-/** A document as the parts of a page. */
-export interface ExportedDocument extends RenderedDocument {
-  /** The text of the first heading, or else the file name. */
+/** A document as the parts of a page, which hold only what the document uses. */
+export interface ExportedDocument extends Omit<RenderedDocument, "failed"> {
   title: string;
-  /** The stylesheet, without its `@font-face` rules. The same for every document. */
+  /** The stylesheet, without `@font-face` rules. */
   css: string;
-  /** Every font the stylesheet may use, whether or not this document does. */
   fonts: PageFont[];
-  /** What does not show as written, with its line in the file. */
-  problems: MarkdownProblem[];
+  problems: ExportProblem[];
 }
 
-type Renderer = DocumentPageRenderer & Pick<ExportedDocument, "css" | "fonts">;
+interface Renderer extends DocumentPageRenderer {
+  css: CssItem[];
+}
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -56,7 +53,7 @@ function rendererOnce(): Promise<Renderer> {
 
 async function loadRenderer(): Promise<Renderer> {
   const built = path.join(here, DOCUMENT_PAGE_DIR);
-  if (existsSync(built)) return readRenderer(built);
+  if (existsSync(path.join(built, DOCUMENT_PAGE_MODULE))) return readRenderer(built);
   const outDir = mkdtempSync(path.join(os.tmpdir(), "botdepot-document-page-"));
   try {
     const { build } = await import("vite");
@@ -73,46 +70,98 @@ async function loadRenderer(): Promise<Renderer> {
 
 /** Loads all of the renderer into memory, so `dir` may go away after. */
 async function readRenderer(dir: string): Promise<Renderer> {
-  const fonts: PageFont[] = [];
-  const css = readFileSync(path.join(dir, DOCUMENT_PAGE_CSS), "utf8").replace(
-    /@font-face\s*\{[^}]*\}/g,
-    (face) => {
-      const family = /font-family:\s*["']?([^;"'}]+)/.exec(face)?.[1];
-      const url = /url\(["']?([^"')]+)["']?\)/.exec(face)?.[1];
-      if (!family || !url) throw new Error(`Unexpected font in the page's stylesheet: ${face}`);
-      const file = path.basename(url);
-      const data = readFileSync(path.join(dir, file));
-      fonts.push({ family, file, data, face: face.replace(url, file) });
-      return "";
-    },
-  );
+  const css = parseCss(readFileSync(path.join(dir, DOCUMENT_PAGE_CSS), "utf8"));
   const module: DocumentPageRenderer = await import(
     /* @vite-ignore */ pathToFileURL(path.join(dir, DOCUMENT_PAGE_MODULE)).href
   );
-  return { renderDocument: module.renderDocument, css, fonts };
+  return { renderDocument: module.renderDocument, css };
 }
 
 /**
  * The document `text` of the file at `file` as the parts of a page. An `.mdx` file keeps its
- * components, whose charts read their data through `readData`; any other is plain Markdown.
- * Throws when a block cannot be rendered.
+ * components, whose charts read their data through `readData`; any other is plain Markdown. A block
+ * that cannot be rendered shows its source and is reported in `problems`. The title is `title`, else
+ * the frontmatter's, the first heading, or the file name. Frontmatter itself does not show.
  */
 export async function exportDocument(
   file: string,
   text: string,
-  readData?: ReadData,
+  { title, readData }: { title?: string; readData?: ReadData } = {},
 ): Promise<ExportedDocument> {
+  const frontmatter = documentFrontmatter(text);
   const format = path.extname(file).toLowerCase() === ".mdx" ? "mdx" : "md";
-  const [{ renderDocument, css, fonts }, { blocks, problems }] = await Promise.all([
+  const [{ renderDocument, css }, { blocks, lines, problems }] = await Promise.all([
     rendererOnce(),
-    compileMarkdownFile(text, format, readData),
+    compileMarkdownFile(frontmatter.rest, format, readData),
   ]);
-  const title = documentTitle(blocks.map((block) => block.tree)) ?? path.basename(file);
-  return { ...renderDocument(file, blocks), title, css, fonts, problems };
+  const { failed, rootAttributes, ...rendered } = renderDocument(file, blocks);
+  const body = trimShadowStyles(rendered.body);
+  const names = markupNames(`<html class="${rootAttributes.class ?? ""}"><body>${body}`);
+  const used = usedCss(css, names, body);
+  return {
+    body,
+    rootAttributes,
+    title:
+      title?.trim() ||
+      frontmatter.title ||
+      documentTitle(blocks.map((block) => block.tree)) ||
+      path.basename(file),
+    css: formatCss(used),
+    fonts: await subsetFonts(fontUse(body, rootAttributes.class ?? "", used)),
+    problems: [
+      ...problems,
+      ...failed.map(
+        ({ block, message }): ExportProblem => ({
+          severity: "error",
+          code: "BLOCK_NOT_SHOWN",
+          message: `This block shows as its source, since it could not be rendered: ${message}`,
+          line: lines[block] ?? 1,
+        }),
+      ),
+    ].sort((a, b) => a.line - b.line),
+  };
 }
 
-/** One HTML file that needs no other: the styles and fonts are inside. */
-export function singleHtmlFile(document: ExportedDocument): string {
+/** The title in a document's frontmatter, and its text with blank lines instead, so lines keep their numbers. */
+function documentFrontmatter(text: string): { title?: string; rest: string } {
+  const frontmatter = splitFrontmatter(text);
+  // Without fields it is text between two thematic breaks.
+  if (!frontmatter?.fields.size) return { rest: text };
+  const { fields, length } = frontmatter;
+  return {
+    title: fields.get("title"),
+    rest: text.slice(0, length).replace(/[^\n]/g, "") + text.slice(length),
+  };
+}
+
+/** Each diagram's shadow root with only the style rules it uses: styles outside do not reach in. */
+function trimShadowStyles(body: string): string {
+  return body.replace(
+    /(<template shadowrootmode="open">)(.*?)(<\/template>)/gs,
+    (_, open: string, shadow: string, close: string) => {
+      const markup = shadow.replace(/<style>.*?<\/style>/gs, "");
+      const names = markupNames(markup);
+      const trimmed = shadow.replace(
+        /(<style>)(.*?)(<\/style>)/gs,
+        (_style, start: string, css: string, end: string) =>
+          `${start}${formatCss(usedCss(parseCss(css), names, markup))}${end}`,
+      );
+      return open + trimmed + close;
+    },
+  );
+}
+
+/** How many bytes each part takes in a file, fonts in base64. `total` counts the rest too. */
+export interface PageSizes {
+  body: number;
+  styles: number;
+  /** By file, in the order of the page's fonts. */
+  fonts: { family: string; bytes: number }[];
+  total: number;
+}
+
+/** One HTML file that needs no other, with the styles and fonts inside, and its size. */
+export function singleHtmlFile(document: ExportedDocument): { html: string; sizes: PageSizes } {
   const { title, body, rootAttributes, css, fonts } = document;
   const faces = fonts.map(({ face, file, data }) =>
     face.replace(file, `data:font/woff2;base64,${data.toString("base64")}`),
@@ -120,7 +169,7 @@ export function singleHtmlFile(document: ExportedDocument): string {
   const attributes = Object.entries({ lang: "en", ...rootAttributes })
     .map(([name, value]) => ` ${name}="${escapeHtml(value)}"`)
     .join("");
-  return `<!doctype html>
+  const html = `<!doctype html>
 <html${attributes}>
 <head>
 <meta charset="utf-8">
@@ -132,6 +181,15 @@ export function singleHtmlFile(document: ExportedDocument): string {
 <body>${body}</body>
 </html>
 `;
+  return {
+    html,
+    sizes: {
+      body: Buffer.byteLength(body),
+      styles: Buffer.byteLength(css),
+      fonts: fonts.map(({ family }, i) => ({ family, bytes: Buffer.byteLength(faces[i] ?? "") })),
+      total: Buffer.byteLength(html),
+    },
+  };
 }
 
 function escapeHtml(text: string): string {
