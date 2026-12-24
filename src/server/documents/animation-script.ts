@@ -6,7 +6,8 @@ import { lucideIcons } from "./lucide-icons.ts";
 /** What a script finds defined, besides the calls that take a function. */
 export const CALLS =
   "center bounds along icon box token text dot shape row column grid code pointer note brace send move put take swap replace connect cut show hide tone spotlight pulse shake flow spin blink rest focus zoom wait";
-const API = [
+/** All that a script can call. */
+export const API = [
   "step",
   "option",
   "together",
@@ -15,7 +16,7 @@ const API = [
   "set",
   "animate",
   ...CALLS.split(" "),
-].join(", ");
+];
 
 /** What a script may expect but does not find, and what to write instead. */
 export const NOT_THERE: Record<string, string> = {
@@ -31,7 +32,7 @@ export const NOT_THERE: Record<string, string> = {
  * name a variable `row` or `text`.
  */
 export const wrapScript = (script: string): string =>
-  `runAnimation(function ({ ${API} }) { (function () {\n${script}\n})(); })`;
+  `runAnimation(function ({ ${API.join(", ")} }) { (function () {\n${script}\n})(); })`;
 
 /** The script's syntax error, if it has one. The script is only parsed here. */
 export function checkAnimationScript(script: string): ArtifactDiagnostic[] {

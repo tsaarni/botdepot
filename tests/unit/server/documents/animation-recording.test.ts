@@ -14,9 +14,11 @@ import {
   type ScriptBudget,
   scriptBudget,
 } from "../../../../src/server/documents/animation-recording.ts";
+import { API } from "../../../../src/server/documents/animation-script.ts";
 import { compileFigure } from "../../../../src/server/documents/artifacts.ts";
 import { checkDocument } from "../../../../src/server/documents/document-check.ts";
 import { stepTextTree } from "../../../../src/server/documents/markdown.ts";
+import { getGuide } from "../../../../src/server/prompts/guides.ts";
 
 const EXAMPLES = "docs/animations";
 const dir = mkdtempSync(path.join(os.tmpdir(), "botdepot-animation-"));
@@ -73,6 +75,29 @@ describe("the examples", () => {
         [],
       );
     });
+});
+
+describe("the guide", () => {
+  const { content } = getGuide("agent-animation") ?? assert.fail();
+  const examples = [...content.matchAll(/^~~~mdx\n(.*?)^~~~$/gms)].map(([, example]) => example);
+
+  it("has only scripts that record without a finding", async () => {
+    // A script outside an example would not be recorded here.
+    assert.ok(examples.length);
+    assert.equal(content.match(/^```js$/gm)?.length, examples.length);
+    const file = path.join(dir, "guide.mdx");
+    writeFileSync(file, examples.join("\n"));
+    const { diagnostics } = await checkDocument(
+      { sessionId: "s1", provider: new LocalFileProvider(dir) },
+      file,
+    );
+    assert.deepEqual(diagnostics, []);
+  });
+
+  it("describes every call", () => {
+    const missing = API.filter((name) => !new RegExp(`\\b${name}[(\`]`).test(content));
+    assert.deepEqual(missing, []);
+  });
 });
 
 describe("a hostile or broken script", () => {

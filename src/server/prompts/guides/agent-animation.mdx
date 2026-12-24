@@ -5,9 +5,7 @@ summary: The JavaScript steps that move or change a diagram, in the `js` block o
 
 # Animations
 
-Write only what happens; BotDepot supplies the page, colors, fonts, step buttons, and captions.
-
-An animation is a diagram with a `js` block. Guide `agent-diagram` describes the tag, the `json` block, and how a figure gets into a reply or a document; this guide describes the script. Leave the script out when a still figure or its `steps` are enough: the parts of a still figure can be quoted.
+An animation is a diagram with a `js` block that says what happens, step by step. The reader presses Next to play a step and Back to undo it. BotDepot supplies the colors, fonts, buttons, and captions.
 
 ~~~mdx
 <Diagram id="lost-update" caption="Two workers overwrite each other.">
@@ -41,153 +39,218 @@ step("B does the same with its old value, so one update is lost.", () => {
 </Diagram>
 ~~~
 
-- `json` (optional): the figure it starts from, without `steps`, which the script has. Leave room for what travels: a `"gap"` of about 160 between parties, and at most three in a row.
-- `js`: what happens. It is the body of a plain function, so there is nothing to import, export, or start, and nothing to `await`.
-- The figure fits all that its steps show: at least 640 units wide, and at most 2000 high. Text gets small above about 900 units of width.
+The defaults keep scripts this short:
 
-## Steps
+- **No coordinates.** The diagram places its boxes. What you add goes beside something, such as `{ below: "a" }`, or into a row, column, or grid.
+- **Calls play one after another**, each for a time that fits it.
+- **Messages leave by themselves** when the next step starts. All else stays, and later steps can use it.
+- **Calls take lists.** Where this guide says `targets`, write one, `"a b"`, or an array.
 
-`step(text, () => { ... })` adds one step. The reader presses Next to play it and Back to undo it. `text` is one or two sentences of inline Markdown. Before the first step the stage shows as you built it, so start with the whole cast in place.
+The script is the body of a plain function, with nothing to import, start, or `await`. Loops, functions, and variables work as usual.
 
-Steps build on each other: what a step changed or added stays, and later steps can use its id. Only messages leave by themselves.
+## The story
 
-### Time
+- Explain one idea, in three to eight steps. Leave the script out when a still figure or its `steps` are enough.
+- A step is one event that the reader should think about. Its text is one or two sentences of inline Markdown, and says why it matters.
+- **The still picture after a step must show what the text says**: who sent what, what was lost, what each party now has. A movement is over in a second, and most readers look at the picture after it.
 
-Inside a step, calls play one after another. A block changes that, and counts as one call for what is around it, so blocks can hold blocks:
+## The picture
+
+Start with the whole cast in place. It shows before the first step.
+
+1. **Parties and their connections** go into the `json` block, without `steps`. Leave room for what travels: a `"gap"` of about 160, and at most three parties in a row. Leave the block out when containers and code are the whole figure.
+2. **Queues, arrays, stacks, and lists** are a `row`, `column`, or `grid` in the script, which places what is in it and makes room.
+3. **Everything else** goes beside one of these, with a place such as `rightOf: "db"`.
+
+What you add outside the steps is there from the start. Other calls there apply at once, such as `hide("secret")`; `send` and `wait` work only in steps.
+
+For the order of many messages, use a `sequence` of guide `agent-diagram` with `"hidden": true`, and show one message at a time: `show("get-item")`. Its bars and fragments appear with it.
+
+## The steps
+
+Pick the call by what happens:
+
+| What happens | Call |
+|---|---|
+| A message goes from one to another | `send`; with `lost: 0.5` when it never arrives |
+| A value or a state changes | `set`, `tone`, or both: `set("a", "ready", { tone: "success" })` |
+| Something waits its turn, or is taken | `put` and `take` on a container |
+| Someone keeps what arrived | `move(send("a->b", "key"), { below: "b" })` |
+| A connection opens or breaks | `connect`, `cut` |
+| The reader should look here | `spotlight`, `focus`, `pointer`, or `note`; `shake` for a failure |
+| Something goes on for a while | `flow`, `spin`, `blink`, until `rest` |
+
+A message waits where it arrived until the step is over. `keep: true` leaves it until `hide`. With `into: true` the receiver takes it in, so the still picture does not show it: use that when something else tells what arrived, such as a `set` on the receiver.
+
+When steps follow a rule, let a function or the real algorithm make them. Here one function plays each request:
+
+~~~mdx
+<Diagram id="token-bucket" caption="A request takes a token, and one drops in each second.">
+
+```js
+const waiting = column([], { title: "Requests" });
+const bucket = column([], { title: "Bucket", slots: 4, frame: true, rightOf: waiting, gap: 130 });
+const allowed = column([], { title: "Allowed", rightOf: bucket, gap: 130 });
+const coin = () => dot({ in: bucket, tone: "accent" });
+for (let i = 0; i < 4; i++) coin();
+
+let n = 0;
+const request = () => {
+  const r = token(`GET #${++n}`, { in: waiting });
+  const paid = take(bucket);
+  if (!paid) {
+    set(r, `GET #${n}: 429`, { tone: "error" });
+    shake(r);
+    return;
+  }
+  move(paid, { rightOf: r });
+  together(() => {
+    hide(paid);
+    tone(r, "success");
+  });
+  put(r, allowed);
+};
+
+step("The bucket is full. Four requests arrive at once, and all pass.", () => {
+  for (let i = 0; i < 4; i++) request();
+});
+step("The bucket is empty. The fifth request is refused.", request);
+step("Two seconds pass, and two tokens drop in.", () => stagger([1, 2], coin));
+```
+
+</Diagram>
+~~~
+
+An algorithm reads best with its code beside its data:
+
+~~~mdx
+<Diagram id="binary-search" caption="Each comparison halves what is left.">
+
+```js
+const cells = [2, 5, 8, 12, 16, 23, 38].map((v) => box(v));
+const list = row(cells, { title: "sorted" });
+code(`
+  const mid = (lo + hi) >> 1;
+  if (a[mid] < x) lo = mid + 1;
+  else hi = mid;
+`, { id: "walk", lang: "ts", below: list, gap: 56 });
+const lo = pointer("lo", cells[0]);
+pointer("hi", cells[6]);
+
+step("Looking for `23`. The middle is `12`.", () => {
+  focus("walk:1");
+  tone(cells[3], "accent");
+});
+step("`12` is too small, so the left half is ruled out.", () => {
+  focus("walk:2");
+  together(() => {
+    tone(cells.slice(0, 4), "muted");
+    move(lo, cells[4]);
+  });
+});
+```
+
+</Diagram>
+~~~
+
+## Time
+
+Change it only when the order above is wrong. A block counts as one call for what is around it, and blocks can hold blocks:
 
 | Call | Does |
 |---|---|
 | `together(() => { ... })` | The calls inside start at the same time |
-| `inOrder(() => { ... })` | The calls inside play one after another, for a sequence inside `together` |
-| `stagger(things, (thing, i) => { ... })` | Does the same for each, every one a little after the one before. `{ every: 0.3 }` as a third argument sets the seconds between them |
+| `inOrder(() => { ... })` | They play one after another, for a sequence inside `together` |
+| `stagger(things, (thing, i) => { ... }, { every: 0.3 })` | Does the same for each, every one a little after the one before |
 | `wait(0.5)` | A pause, in seconds |
 
-A call that changes something takes `speed: "slow"` or `"fast"`, or a `duration` in seconds. The usual times fit most steps.
+A call that changes something takes `speed: "slow"` or `"fast"`, or a `duration` in seconds.
 
-## Still pictures between steps
+## Choices
 
-A movement is over in a second, and most readers look at the picture after it. When a step ends, the still picture must show what happened in it: who sent what, what was lost, what each party now has.
+`const defense = option("Defense", ["Off", "On"])` offers a choice above the stage and returns what is chosen, at first the first value. A new choice runs the script again, so branch on it: `if (defense === "On") ...`. Use it to compare two ways that share a picture. All options together have at most 16 combinations.
 
-- A message waits where it arrived until the step is over, and is gone when the next one starts. `keep: true` leaves it until `hide`; a message that its own step moves or puts somewhere stays as well.
-- What a party keeps, such as a key or a stolen code, goes next to its box: `move(send("a->thief", "code"), { below: "thief" })`.
-- `into: true` lets the receiver take the message in, so the still picture does not show it. Use it only when something else tells what arrived, such as a `set` on the receiver.
-- When the order of many messages is the point, use a `sequence` of guide `agent-diagram` with `"hidden": true`, and show one message at a time: `show("get-item")`. The bars and fragments around a message appear with it. `tone` colors one.
+## The check
 
-## Movements
+Submitting the figure, or checking the document, runs the script with every choice and looks at the picture after every step. Fix what it reports and check again until nothing is left:
 
-A target is a diagram id, an edge id such as `"a->count"`, a field of a record such as `"tcp.flags"`, an element you added, or an id you gave it. Where a call takes `targets`, write one, `"a b"`, or an array.
-
-| Call | Does |
+| Finding | Fix |
 |---|---|
-| `send("a->b", "label", { tone, lost, into, keep, dx, dy, id })` | A labeled token travels the edge, either way round, or straight if there is no edge. `"a->b->c"` goes on through `b`. An array of edges sends one along each, together. `lost: 0.5` ends halfway with a cross; `dy: -30` travels above the edge, clear of a message already there. Returns the token |
-| `set(target, "text")` | Changes the main label, to one line. `set("n", (n) => n + 1)` makes the new text from the old one, which is a number when the label is one. A label counts to its new value only when it starts with the number, such as `0 ms`; `Round trips: 2` changes at once. A box of the diagram keeps its size and long text shrinks, so give the node a `width` that fits what it will say. A `box` you add without `size` is as wide as its longest text from the start; with `size`, the text wraps. In a record, write the values that change as fields (`"columns": 32`, `"Flags:8 | Window:16"`): a row with ` | ` columns turns into one text |
-| `tone(targets, "warning")` | Colors it: `accent`, `warning`, `error`, `success`, `muted`, `category1` to `category4`; `plain` gives back the first color |
-| `set({ a: "1", b: "2" }, { tone })` | Several labels at once, each with its own text. `tone` colors them too, and works for one target as well. `tone({ a: "success", b: "error" })` does the same for colors |
-| `spotlight(targets, tone)` | Colors these, `accent` by default, and gives those of the last spotlight their own color back |
-| `move(targets, { below: "b", bend })` | Moves it to a place, as below. `{ dx: 0, dy: 20 }` alone nudges it from where it is. Edges and lines follow. `bend` curves the way, in units, left of travel |
-| `swap(a, b)` | The two trade places, passing each other in a curve. If your script keeps them in an array, swap them there too |
-| `replace(old, fresh)` | The new one takes the place of the old one, which fades out |
-| `connect(from, to, { label, tone, dashed, bend, head, lost, id })` | A line draws itself between two boxes and follows them when they move. An end can also be a point `[x, y]`. `lost: 0.7` ends it there with a cross, for what never arrives; `head: false` leaves out the arrowhead |
-| `cut("a->b", { at, tone, id })` | A cross on a line or edge, for a broken connection. It stays until `hide("cut-a->b")`. An array cuts several |
-| `show(targets)`, `hide(targets)` | Fades in or out. Edges, lines, and shapes draw themselves, and `show("a->b", { lost: 0.7 })` ends one there with a cross |
-| `pulse(targets)`, `shake(targets)` | Draws the eye; shake for a failure |
-| `focus(targets)`, `focus()` | Gives them a heavier outline and dims everything else; brings all back. Lines of code dim only the other lines of their block |
-| `zoom(targets)`, `zoom()` | Brings a part of a large figure close, up to 2.5 times; shows all again. What later steps change must be in view |
-| `animate(targets, { scale, rotate, opacity }, { duration, ease, repeat })` | Changes plain properties, `rotate` in degrees. A value can be a function of the old one: `{ rotate: (r) => r + 90 }`. `repeat: 3` does it three times, each from the start. To move something, use `move` |
+| Error with a line of the script | Nothing plays until it is fixed. It names the ids on the stage, or what the call takes |
+| "has no option" | The option was ignored. Use one that it lists |
+| "overlaps" | Place it on the side that the message names. If one belongs on the other, place it with `on`, and it may cover it |
+| "lie on each other" | Things without a place are all in the middle. Give each one a place |
+| "does not fit", "too small to read" | Shorten the text, or give the `size` or the node `width` that the message names |
+| "units wide" | Put the last thing `below` instead of beside, or a list into a `grid`. Text gets small above about 900 units. |
+| "the zoom does not show it" | Name it in `zoom` too, or call `zoom()` first |
+| "does nothing" | Remove the call |
 
-A line of `connect` has the id `from->to`, and `send`, `tone`, `hide`, and `focus` take it like an edge; give a line between points, or a second one between the same boxes, its own `id`.
+It cannot tell whether the picture says what the text says, so compare the two for each step.
 
-### Motion that goes on
+## Reference
 
-These start at once and go on while the reader looks at the picture, until `rest` ends them. Use them for a state that lasts, and a movement above for what happens once.
+### Targets
 
-| Call | Shows |
-|---|---|
-| `flow(edges, { stagger })` | Dots that travel along edges or lines, for a stream. `"b->a"` flows back along the edge `a->b`. `stagger: 0.4` has the edges take turns, that many seconds apart |
-| `spin(targets)` | A box, token, or dot whose outline runs around it, or an icon that turns, for something at work |
-| `blink(targets)` | An alarm, or something that waits for an answer |
-| `rest(targets)`, `rest()` | Ends the motion of these, or of all |
-
-In a still picture, a flow shows its dots, what spins a dashed outline, and what blinks a heavier one.
-
-Outside the steps, all but `send` apply at once: use them to set up the first picture, such as `hide("secret")`.
-
-## Adding things
-
-| Call | Adds |
-|---|---|
-| `box("Label", { size: [w, h] })` | A box; without `size` it fits its label, about 40 high |
-| `token("5")` | A pill, for a value or message, about 26 high |
-| `text("Label")` | Plain text |
-| `icon("lock", { size: [28, 28] })` | A [Lucide](https://lucide.dev/icons) icon. Write the name in the call, so that it can be checked |
-| `dot({ size: 34 })` | A circle, `size` across |
-| `row(things, { title, slots, frame, spacing })`, `column`, `grid` | A container that lays out what is in it, as below |
-| `code(source, { lang, title })` | A block of code, as below |
-| `pointer("lo", target, { side })` | An arrow at a thing with a label, which can be empty, such as an index into an array. It is `"below"` unless `side` says `"above"`, `"left"`, or `"right"`. `move(lo, other)` points it at something else; two at one thing stand side by side. When things trade places with `swap` or `replace`, it stays at the place |
-| `note(target, "text", { side, size })` | A few words in a box with a line to what they are about. It finds the nearest place where it covers nothing, also in later steps. `side` picks the side |
-| `brace(targets, "label", { side })` | A brace along several things |
-| `shape("M265 80 L277 266 H367", { fill, dashed, tone, id })` | An SVG path in units of the stage, for any other outline, such as a curve. In a step it draws itself. `fill: true` fills it. It lies above the diagram and below what the other calls add |
-
-A plain line is `connect([x, 90], [x, 410], { head: false })`.
-
-All take `id` and `tone`, and return the element. All but `shape`, `pointer`, `note`, and `brace` take a place. When something moves, its pointers, notes, and braces go along. Added outside the steps, they are there from the start; inside a step, they appear in it.
+An id of the diagram, an edge such as `"a->b"`, a field of a record such as `"tcp.flags"`, a line of code such as `"walk:2"`, the `id` you gave something, or what a call returned. Ids stay the same in all steps.
 
 ### Places
 
-Say where a thing goes by what is there. One of these keys goes into the options of each call that adds something, and into `move`:
+One of these goes into the options of what you add, and into `move`:
 
 | Key | Where |
 |---|---|
-| `above`, `below`, `leftOf`, `rightOf: target` | Beside it, with a small gap. `gap: 30` sets the distance between the two |
+| `above`, `below`, `leftOf`, `rightOf: target` | Beside it. `gap: 30` sets the distance |
 | `on: target` | Centered on it |
-| `in: container` | Its next free place, for a new thing. For one that is there already, use `put` |
-| `at: [x, y]` | Where the center goes, in units of the stage. The last resort: `[0, 0]` is the top left of a stage of 640 by 320 without a diagram |
+| `in: container` | Its next free place, for a new thing; `put` moves one that is there already |
+| `at: [x, y]` | The center, in units of the stage. The last resort: `[0, 0]` is the top left of a stage of 640 by 320 without a diagram |
 
-- With an edge, all but `in` count from its middle, or from `along: 0.3` of its way. For someone who listens in: `together(() => { send("a->b", "key"); token("copy", { on: "a->b" }); })`.
-- To stack things, place each `below` the one before.
-- A thing without a place goes to the middle of the stage.
-- `center(target)` is where something is at that point of the story, as `{x, y}`, and `along("a->b", 0.5)` is a point on an edge.
+With an edge, a place counts from its middle, or from `along: 0.3` of its way. To stack things, place each `below` the one before.
 
-### Rows, columns, and grids
+### Things to add
 
-Use a container for a queue, an array, a stack, or a list, instead of computing places.
+All take `id` and `tone`, and return the thing. All take a place but `pointer`, `note`, `brace`, `connect`, `cut`, and `shape`, which say themselves where they go.
 
-```js
-const queue = column([token("job 1"), token("job 2")], { title: "Queue", leftOf: "worker" });
-step("The worker takes the first job.", () => {
-  move(take(queue, 0), { below: "worker" });
-});
-step("A new one arrives.", () => token("job 3", { in: queue }));
-```
+| Call | Adds |
+|---|---|
+| `box("Label", { size: [w, h] })` | A box. Without `size` it fits the longest text that it gets; with it, the text wraps |
+| `token("5")`, `text("Label")` | A pill for a value or message; plain text |
+| `icon("lock", { size: [28, 28] })` | A [Lucide](https://lucide.dev/icons) icon, its name written in the call |
+| `dot({ size: 34 })` | A circle |
+| `row(things, { title, slots, frame, spacing })`, `column`, `grid` | A container. `slots: 4` outlines four places, also empty ones; `frame: true` outlines all; `spacing` is the room between things. A `grid` needs `columns`. None goes into another |
+| `code(source, { lang, title })` | At most 60 lines, colored by `lang`. `"walk:2"` is a line and `"walk:2-3"` are several. Lines keep their text and place |
+| `pointer("lo", target, { side })` | An arrow with a label, which can be empty; `"below"` unless `side` says `"above"`, `"left"`, or `"right"`. `move(lo, other)` points it elsewhere. On `swap` it stays at the place, as an index does |
+| `note(target, "text", { side })` | A few words with a line to the target, where they cover nothing |
+| `brace(targets, "label", { side })` | A brace along several things |
+| `connect(from, to, { label, tone, dashed, bend, head, lost })` | A line that follows its ends, with the id `from->to`; use it like an edge. An end can be a point `[x, y]`. `head: false` leaves out the arrowhead, `lost: 0.7` ends it there with a cross |
+| `cut("a->b", { at })` | A cross on a line, until `hide("cut-a->b")` |
+| `shape("M265 80 L277 266", { fill, dashed })` | An SVG path in units of the stage, for any other outline |
 
-- `title` is a line above it, `frame: true` an outline around it, and `spacing` the room between its things. `slots: 4` outlines four places of the same size, also while they are empty. A grid needs `columns`.
-- `put(thing, container, index)` moves a thing in, and the others make room. Without `index` it goes to the end.
-- `take(container, index)` picks the thing at `index`, or the last one, and returns it, or nothing when the container is empty. The thing stays where it is until you `move`, `put`, or `hide` it, and then the others close up.
-- A container is as large from the start as it will ever need to be, so what you place beside it stays clear.
-- As a target, a container means all that is in it. `move` takes everything along, and `set` changes its title. No container goes into another.
+Pointers, notes, and braces go along when their thing moves.
 
-### Code
+### Changes
 
-```js
-const walk = code(`
-  const mid = (lo + hi) >> 1;
-  if (a[mid] < x) lo = mid + 1;
-  else hi = mid - 1;
-`, { id: "walk", lang: "ts", below: "list" });
-step("The middle is too small.", () => focus("walk:2"));
-```
+| Call | Does |
+|---|---|
+| `send("a->b", "label", { tone, lost, into, keep, dy })` | A token travels the edge, either way round, or straight without one. `"a->b->c"` goes on through `b`; an array sends one along each, together. `dy: -30` travels above the edge, clear of another message |
+| `set(target, "text", { tone })` | Changes the label. `set("n", (n) => n + 1)` reads the old one. A label that starts with a number, such as `0 ms`, counts to the new one; `Round trips: 2` changes at once |
+| `tone(targets, "warning")` | `accent`, `warning`, `error`, `success`, `muted`, `category1` to `category4`; `plain` gives back the first color |
+| `set({ a: "1", b: "2" })`, `tone({ a: "success", b: "error" })` | Several at once, each with its own |
+| `spotlight(targets, tone)`, `spotlight()` | Colors these, `accent` by default, and gives those of the last spotlight their own color back |
+| `focus(targets)`, `focus()` | Dims everything else; brings all back. Lines of code dim only the rest of their block |
+| `zoom(targets)`, `zoom()` | Brings a part of a large figure close; shows all again |
+| `move(targets, { below: "b", bend })` | Moves to a place; edges follow. `{ dy: 20 }` alone nudges it from where it is. `bend` curves the way |
+| `put(thing, container, index)` | Moves it in, and the others make room; at the end without `index` |
+| `take(container, index)` | Returns the thing at `index`, or the last one, or nothing when it is empty. It stays in view until you `move`, `put`, or `hide` it, and then the others close up |
+| `swap(a, b)` | The two trade places. If your script keeps them in an array, swap them there too |
+| `replace(old, fresh)` | The new one takes the place of the old one, which fades out |
+| `show(targets)`, `hide(targets)` | Fades in or out; lines draw themselves. `show` takes `lost` for a line |
+| `pulse(targets)`, `shake(targets)` | Draws the eye once |
+| `animate(targets, { scale, rotate, opacity }, { repeat })` | Other changes, `rotate` in degrees. A value can be a function of the old one |
+| `flow(edges, { stagger })` | Dots travel along edges until `rest`; `"b->a"` flows back. `stagger: 0.4` has the edges take turns |
+| `spin(targets)`, `blink(targets)` | Something at work; an alarm. Both go on until `rest` |
+| `rest(targets)`, `rest()` | Ends the motion of these, or of all |
 
-- `"walk:2"` is a line and `"walk:2-3"` are several, wherever a call takes targets: `focus`, `tone`, `note`, `pointer`, `brace`, `zoom`, `hide`.
-- `lang` colors the code, and `title` is a line above it, such as the name of the file. The indent of the script does not count.
-- Show the few lines that matter, at most 60. The lines keep their text and their order.
-
-## Loops and choices
-
-- A loop can run the real algorithm and call `step` for each round.
-- `const mode = option("Defense", ["Off", "On"])` offers the reader a choice above the stage and returns it, at first the first one. Choosing runs the script again from the start, so branch on it. All options together have at most 16 combinations.
-
-## Checklist
-
-- One idea per animation, three to eight steps (100 at most, with 6 options of 12 values). Each step's text says why, not only what moves.
-- After each step, the still picture shows what its text says.
-- Submitting it, or checking the document, runs the script and reports its errors by line: a wrong id, a wrong argument, a loop without end. It also looks at the picture after every step of every choice, and warns when things overlap, a text does not fit, or a zoom hides what a step changes. Each warning says what to change. When one thing belongs on another, place it with `on`, and it does not warn.
+- A box of the diagram keeps its size, so give the node a `width` that fits what it will say.
+- In a record, write values that change as fields, such as `"columns": 32` and `"Flags:8 | Window:16"`.
+- As a target, a container is all that is in it: `move` takes everything along, and `set` changes its title.
+- `center(target)` returns `{x, y}`, `bounds(target)` its `left`, `top`, `right`, and `bottom`, and `along("a->b", 0.5)` a point on an edge, all as they are at that point of the story.
