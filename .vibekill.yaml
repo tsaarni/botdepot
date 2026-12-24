@@ -2,7 +2,7 @@
 # A folder may import only what its line lists, and [] is nothing.
 # ... means "and what the line of the folder around it lists".
 settings:
-  dependency-rule:
+  dependency/rule:
     imports:
       src:
         cli: [shared, protocol]
