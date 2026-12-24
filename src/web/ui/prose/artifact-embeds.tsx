@@ -4,10 +4,11 @@ import { type ComponentProps, type MouseEvent, useContext, useState } from "reac
 import { isSvgDiagram, type SvgDiagram } from "../../../diagram-next/svg-diagram.ts";
 import { sessionFileUrl } from "../../../protocol/rest-api.ts";
 import type { ArtifactEntry, DrawnFigure, MarkdownNode } from "../../../protocol/ws-ui.ts";
+import { type FileTarget, parseFileLinkHref } from "../../../shared/file-links.ts";
 import { AppIcon } from "../../base/controls/app-icon.tsx";
 import { looks } from "../../base/controls/looks.ts";
 import { formatBytes } from "../../base/format.ts";
-import { StaticPageContext } from "../../base/static-page.ts";
+import { StaticPageContext } from "../../base/static-page.tsx";
 import { fontSize, radius, space, theme } from "../../base/style/theme.stylex.ts";
 import { targetInDocument, useDocument } from "../../data/files/document-context.ts";
 import {
@@ -143,25 +144,24 @@ export function ProseImage({
   const id = parseArtifactHref(href);
   if (missing) return <MissingImage path={href ?? ""} />;
   if (id) return <ArtifactImage id={id} caption={alt || undefined} />;
-  if (href && viewer && !/^([a-z][a-z0-9+.-]*:|\/\/)/i.test(href)) {
-    return <WorkspaceImage sessionId={viewer.sessionId} path={href} alt={alt} />;
-  }
+  const file = href?.startsWith("//") ? null : parseFileLinkHref(href);
+  if (file && viewer) return <WorkspaceImage sessionId={viewer.sessionId} file={file} alt={alt} />;
   return <img {...rest} src={src} alt={alt} {...stylex.props(styles.image)} />;
 }
 
 /** A workspace image, or a note naming the path when it cannot load. */
 function WorkspaceImage({
   sessionId,
-  path: written,
+  file,
   alt,
 }: {
   sessionId: string;
-  path: string;
+  file: FileTarget;
   alt?: string;
 }) {
-  const { path, rev } = targetInDocument(useDocument(), { path: written });
+  const { path, rev } = targetInDocument(useDocument(), file);
   const [failed, setFailed] = useState(false);
-  if (failed) return <MissingImage path={written} />;
+  if (failed) return <MissingImage path={file.path} />;
   return (
     <img
       src={sessionFileUrl(sessionId, path, rev)}

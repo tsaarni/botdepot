@@ -44,13 +44,7 @@ export function IconAction({
       aria-pressed={pressed}
       disabled={disabled}
       onClick={onClick}
-      {...styled(
-        className,
-        styles.button,
-        !disabled && (tone === "danger" ? styles.hoverDanger : styles.hover),
-        focus.ring,
-        pressed && styles.pressed,
-      )}
+      {...styled(className, styles.button, tone === "danger" && styles.danger, focus.ring)}
     >
       <AppIcon name={icon} />
     </button>
@@ -69,20 +63,17 @@ const styles = stylex.create({
     borderWidth: 0,
     borderRadius: radius.sm,
     backgroundColor: "transparent",
-    color: theme.textMuted,
+    color: {
+      default: theme.textMuted,
+      ":is(:enabled:hover)": theme.text,
+      ":is([aria-pressed=true])": theme.text,
+    },
     opacity: { default: 1, ":disabled": 0.45 },
     cursor: { default: "pointer", ":disabled": "default" },
     transitionProperty: "color",
     transitionDuration: duration.fast,
   },
-  pressed: {
-    color: theme.text,
-  },
-  /** Hover only while enabled: StyleX puts `:hover` after `:disabled`, so it would win. */
-  hover: {
-    color: { default: theme.textMuted, ":hover": theme.text },
-  },
-  hoverDanger: {
-    color: { default: theme.textMuted, ":hover": theme.error },
+  danger: {
+    color: { default: theme.textMuted, ":is(:enabled:hover)": theme.error },
   },
 });

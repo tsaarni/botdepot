@@ -16,3 +16,10 @@ export interface DocumentPageRenderer {
   /** Renders the document at `path`, which its relative links start from. */
   renderDocument: (path: string, blocks: CompiledBlock[]) => RenderedDocument;
 }
+
+/**
+ * The scripts a page can have. An element names those it needs in `data-behavior`, separated by
+ * spaces: `diagram` and `chart` on the host of a diagram, `code` where a code card's buttons go.
+ */
+export const PAGE_BEHAVIORS = ["diagram", "chart", "code"] as const;
+export type PageBehavior = (typeof PAGE_BEHAVIORS)[number];

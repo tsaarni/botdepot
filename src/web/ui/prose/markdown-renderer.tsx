@@ -37,7 +37,7 @@ import { hoveredCodeLink } from "../../data/files/hovered-code-link.ts";
 import { useArtifact } from "../../data/state/artifact-store.ts";
 import { useWrap } from "../../data/state/wrap-preference.ts";
 import { Badge } from "../components/badge.tsx";
-import { CopyAction, codeCard, WrapAction } from "../components/code-card.tsx";
+import { CodeActions, codeCard } from "../components/code-card.tsx";
 import { DiffCard } from "../components/diff-view.tsx";
 import { Excerpt } from "../components/excerpt.tsx";
 import { SourceView } from "../components/source-view.tsx";
@@ -260,14 +260,19 @@ function SourceCodeBlock({
 
   return (
     <WideBlock lines={sourceLines}>
-      <div {...styled("code-block", codeCard.frame, styles.codeCard)}>
+      <div data-code-card="" {...styled("code-block", codeCard.frame, styles.codeCard)}>
         <div {...stylex.props(codeCard.header)}>
           <span {...stylex.props(codeCard.lang)}>
             {language && language !== "text" ? language : "text"}
           </span>
           <div {...stylex.props(codeCard.actions)}>
-            <WrapAction wrap={wrap} onToggle={toggleWrap} />
-            {rawCode && <CopyAction text={rawCode} label="Copy code" />}
+            <CodeActions
+              wrap={wrap}
+              onToggleWrap={toggleWrap}
+              text={rawCode}
+              label="Copy code"
+              linesShowText
+            />
           </div>
         </div>
         <div {...stylex.props(styles.codeCardBody)}>

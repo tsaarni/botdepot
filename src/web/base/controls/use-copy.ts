@@ -1,7 +1,8 @@
 /** `useCopy`, copy to the clipboard with a short-lived "copied" flag for the control that did it. */
 import { useCallback, useEffect, useRef, useState } from "react";
 
-const COPIED_MS = 1500;
+/** How long a copy control says so, in ms. */
+export const COPIED_MS = 1500;
 
 /**
  * Whether the page may write the clipboard. Browsers allow it only over HTTPS or on localhost, so

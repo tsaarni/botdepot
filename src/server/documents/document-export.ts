@@ -1,10 +1,16 @@
-/** Markdown documents as static HTML that shows without scripts: the parts of a page, and one file made of them. */
+/** Markdown documents as HTML that shows its text without scripts: the parts of a page, and one file made of them. */
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { MarkdownNode } from "../../protocol/ws-ui.ts";
-import type { DocumentPageRenderer, RenderedDocument } from "../../shared/document-page.ts";
+import {
+  type DocumentPageRenderer,
+  PAGE_BEHAVIORS,
+  type PageBehavior,
+  type RenderedDocument,
+} from "../../shared/document-page.ts";
 import { splitFrontmatter } from "../base/frontmatter.ts";
 import type { SessionFileProvider } from "../base/host-rpc.ts";
 import { dataReader } from "./chart-data.ts";
@@ -19,6 +25,7 @@ import { fontUse, markupNames, type PageFont, subsetFonts } from "./page-fonts.t
 export const DOCUMENT_PAGE_DIR = "document-page";
 export const DOCUMENT_PAGE_MODULE = "page.js";
 export const DOCUMENT_PAGE_CSS = "page.css";
+export const behaviorFile = (name: PageBehavior) => `${name}.js`;
 
 /** A document as the parts of a page, which hold only what the document uses. */
 export interface ExportedDocument extends Omit<RenderedDocument, "failed"> {
@@ -26,14 +33,23 @@ export interface ExportedDocument extends Omit<RenderedDocument, "failed"> {
   /** The stylesheet, without `@font-face` rules. */
   css: string;
   fonts: PageFont[];
+  /** The scripts for the parts it has that move; empty when it has none. */
+  scripts: PageScript[];
   /** What the document check finds, and what else does not show as written, by line. */
   problems: DocumentDiagnostic[];
   /** The addresses of web images, which the page loads when it opens. */
   remote: string[];
 }
 
+/** A classic script that goes at the end of `<body>`. */
+export interface PageScript {
+  name: PageBehavior;
+  code: string;
+}
+
 interface Renderer extends DocumentPageRenderer {
   css: CssItem[];
+  scripts: PageScript[];
 }
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -76,7 +92,11 @@ async function readRenderer(dir: string): Promise<Renderer> {
   const module: DocumentPageRenderer = await import(
     /* @vite-ignore */ pathToFileURL(path.join(dir, DOCUMENT_PAGE_MODULE)).href
   );
-  return { renderDocument: module.renderDocument, css };
+  const scripts = PAGE_BEHAVIORS.map((name) => ({
+    name,
+    code: readFileSync(path.join(dir, behaviorFile(name)), "utf8"),
+  }));
+  return { renderDocument: module.renderDocument, css, scripts };
 }
 
 /**
@@ -103,7 +123,7 @@ export async function exportDocument(
   const frontmatter = documentFrontmatter(text);
   const format = path.extname(file).toLowerCase() === ".mdx" ? "mdx" : "md";
   const readData = dataReader({ sessionId, files: { provider, dir: path.dirname(file) } });
-  const [{ renderDocument, css }, compiled] = await Promise.all([
+  const [{ renderDocument, css, scripts: allScripts }, compiled] = await Promise.all([
     documentRenderer(),
     compileMarkdownFile(frontmatter.rest, format, readData),
   ]);
@@ -115,7 +135,13 @@ export async function exportDocument(
   const code = colorCode(trimShadowStyles(rendered.body));
   const { body } = code;
   const names = markupNames(`<html class="${rootAttributes.class ?? ""}"><body>${body}`);
-  const used = usedCss([...css, ...parseCss(code.css)], names, body);
+  const behaviors = new Set(
+    [...body.matchAll(/ data-behavior="([^"]*)"/g)].flatMap(([, name = ""]) => name.split(" ")),
+  );
+  const scripts = allScripts.filter(({ name }) => behaviors.has(name));
+  // A script can use a variable that no rule does.
+  const users = [body, ...scripts.map((script) => script.code)].join("");
+  const used = usedCss([...css, ...parseCss(code.css)], names, users);
   return {
     body,
     rootAttributes,
@@ -126,6 +152,7 @@ export async function exportDocument(
       path.basename(file),
     css: formatCss(used),
     fonts: await subsetFonts(fontUse(body, rootAttributes.class ?? "", used)),
+    scripts,
     problems: [
       ...checked,
       ...embedded.problems,
@@ -173,18 +200,25 @@ function trimShadowStyles(body: string): string {
 
 /** How many bytes each part takes in a file, fonts in base64. `total` counts the rest too. */
 export interface PageSizes {
-  /** Without its images. */
+  /** Without its images and data. */
   body: number;
+  /** What its scripts know of the diagrams, such as the values of a chart. */
+  data: number;
   images: number;
   styles: number;
   /** By file, in the order of the page's fonts. */
   fonts: { family: string; bytes: number }[];
+  scripts: { name: string; bytes: number }[];
   total: number;
 }
 
-/** One HTML file that needs no other, with the styles and fonts inside, and its size. */
+/**
+ * One HTML file that needs no other, with the styles, fonts, and scripts inside, and its size. Its
+ * policy lets the browser run only these scripts, and load images from the web only when `remote`
+ * names some.
+ */
 export function singleHtmlFile(document: ExportedDocument): { html: string; sizes: PageSizes } {
-  const { title, body, rootAttributes, css, fonts } = document;
+  const { title, body, rootAttributes, css, fonts, scripts, remote } = document;
   const faces = fonts.map(({ face, file, data }) =>
     face.replace(file, `data:font/woff2;base64,${data.toString("base64")}`),
   );
@@ -195,28 +229,53 @@ export function singleHtmlFile(document: ExportedDocument): { html: string; size
 <html${attributes}>
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${escapeHtml(contentPolicy(scripts, remote))}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
 <title>${escapeHtml(title)}</title>
 <style>${faces.join("")}${css}</style>
 </head>
-<body>${body}</body>
+<body>${body}${scripts.map(({ code }) => `<script>${code}</script>`).join("")}</body>
 </html>
 `;
   const images = [...body.matchAll(/ src="(data:[^"]*)"/g)].reduce(
     (sum, [, data = ""]) => sum + data.length,
     0,
   );
+  const data = [...body.matchAll(/<script type="application\/json">.*?<\/script>/gs)].reduce(
+    (sum, [block]) => sum + Buffer.byteLength(block),
+    0,
+  );
   return {
     html,
     sizes: {
-      body: Buffer.byteLength(body) - images,
+      body: Buffer.byteLength(body) - images - data,
+      data,
       images,
       styles: Buffer.byteLength(css),
       fonts: fonts.map(({ family }, i) => ({ family, bytes: Buffer.byteLength(faces[i] ?? "") })),
+      scripts: scripts.map(({ name, code }) => ({ name, bytes: Buffer.byteLength(code) })),
       total: Buffer.byteLength(html),
     },
   };
+}
+
+function contentPolicy(scripts: readonly PageScript[], remote: readonly string[]): string {
+  // Not by host, since an image may redirect to another one. `http:` allows HTTPS too, and `//host`
+  // takes the scheme of the page.
+  const web = remote.every((url) => /^https:/i.test(url)) ? "https:" : "http:";
+  const hashes = scripts.map(
+    ({ code }) => `'sha256-${createHash("sha256").update(code).digest("base64")}'`,
+  );
+  return [
+    "default-src 'none'",
+    "style-src 'unsafe-inline'",
+    "font-src data:",
+    `img-src data:${remote.length ? ` ${web}` : ""}`,
+    ...(hashes.length ? [`script-src ${hashes.join(" ")}`] : []),
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join("; ");
 }
 
 function escapeHtml(text: string): string {

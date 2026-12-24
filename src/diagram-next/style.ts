@@ -269,9 +269,6 @@ export const layout = {
     mutedFillOpacity: 0.3,
     /** How strongly a range shades the plot behind the data. */
     rangeOpacity: 0.55,
-    /** The hover tooltip: its padding and row height; its text is `fonts.tick`. */
-    tipPad: 8,
-    tipRowH: 17,
   },
   record: {
     pad: { x: 10, y: 6 },

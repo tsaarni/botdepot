@@ -124,6 +124,11 @@ export function fontUse(
       if (node.type === "text" && node.value.trim()) add(node.value, style);
       if (node.type !== "element" || node.tagName === "style" || node.tagName === "script")
         continue;
+      // Any other template holds what a script puts beside it.
+      if (node.tagName === "template" && !node.properties.shadowRootMode) {
+        walk(node.content?.children ?? [], style, rules);
+        continue;
+      }
       if (node.tagName === "template") {
         const shadow = node.content?.children ?? [];
         walk(shadow, style, textRules(shadow.flatMap(styleSheets), css));

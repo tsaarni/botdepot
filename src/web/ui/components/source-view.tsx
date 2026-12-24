@@ -173,7 +173,7 @@ export const SourceView = memo(function SourceView({
   }, [marks]);
 
   return (
-    <div ref={rootRef} {...stylex.props(styles.root, !wrap && styles.rootUnwrapped)}>
+    <div ref={rootRef} data-wrap={wrap ? "on" : "off"} {...stylex.props(styles.root)}>
       {chunks.map((chunk, chunkIndex) => {
         // Removed lines in a diff all have line number 0, so chunks go by position.
         const chunkKey = chunkIndex;
@@ -202,7 +202,6 @@ export const SourceView = memo(function SourceView({
                   selected={selected}
                   // Characters are tinted by a highlight; only whole selected lines tint the row.
                   rowSelected={selected && selection?.startColumn === undefined}
-                  wrap={wrap}
                   showLineNumbers={showLineNumbers}
                   selectable={!!onSelectLines}
                   markColumn={!!marks}
@@ -241,7 +240,6 @@ interface SourceRowProps {
   hovered: boolean;
   selected: boolean;
   rowSelected: boolean;
-  wrap: boolean;
   showLineNumbers: boolean;
   selectable: boolean;
   markColumn: boolean;
@@ -264,7 +262,6 @@ const SourceRow = memo(function SourceRow({
   hovered,
   selected,
   rowSelected,
-  wrap,
   showLineNumbers,
   selectable,
   markColumn,
@@ -288,7 +285,6 @@ const SourceRow = memo(function SourceRow({
       data-highlighted={highlighted ? "" : undefined}
       {...stylex.props(
         styles.row,
-        wrap && styles.rowWrapped,
         !showLineNumbers && styles.rowNoGutter,
         lineTint(line.tokens, line.change),
         highlighted && styles.rowHighlighted,
@@ -345,7 +341,7 @@ const SourceRow = memo(function SourceRow({
           {line.change === "add" ? "+" : line.change === "remove" ? "−" : ""}
         </span>
       )}
-      <span data-line-code="" {...stylex.props(styles.code, wrap && styles.codeWrapped)}>
+      <span data-line-code="" {...stylex.props(styles.code)}>
         {renderTokens(line.tokens, line.change)}
       </span>
     </div>
@@ -359,11 +355,12 @@ const styles = stylex.create({
     fontSize: fontSize.xs,
     lineHeight: lineHeight.normal,
     paddingBlock: space.xs,
-  },
-  // Every row as wide as the longest, so row tints reach the end of a scrolled line.
-  rootUnwrapped: {
-    width: "max-content",
+    // Unwrapped, every row is as wide as the longest, so row tints reach the end of a scrolled line.
+    width: { default: "max-content", ":is([data-wrap=on])": "auto" },
     minWidth: "100%",
+    // Every line inherits these, so wrapping changes one attribute.
+    whiteSpace: { default: "pre", ":is([data-wrap=on])": "pre-wrap" },
+    overflowWrap: { default: "normal", ":is([data-wrap=on])": "anywhere" },
   },
   chunk: {
     display: "flex",
@@ -380,9 +377,6 @@ const styles = stylex.create({
     minWidth: "fit-content",
     paddingInlineEnd: space.md,
   },
-  rowWrapped: {
-    minWidth: 0,
-  },
   rowNoGutter: {
     paddingInlineStart: space.md,
   },
@@ -397,6 +391,7 @@ const styles = stylex.create({
   // A slim rounded bar down a multi-line mark's lines, starting under its badge, so the
   // number and its range read as one bracket.
   markCell: {
+    whiteSpace: "normal",
     position: "relative",
     display: "flex",
     alignItems: "center",
@@ -480,13 +475,8 @@ const styles = stylex.create({
     opacity: 1,
   },
   code: {
-    whiteSpace: "pre",
-    color: theme.textBody,
-  },
-  codeWrapped: {
     flexGrow: 1,
     minWidth: 0,
-    whiteSpace: "pre-wrap",
-    overflowWrap: "anywhere",
+    color: theme.textBody,
   },
 });

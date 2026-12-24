@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -105,9 +106,9 @@ it("exports a document as HTML that shows without scripts", async () => {
   // Like its shape, the edge to a step-only shape waits for a step.
   assert.match(shadow, /data-id="cache" data-state="absent"/);
   assert.match(shadow, /data-id="server-&gt;cache" data-state="absent"/);
-  // The steps show at once, and nothing is left that only a script can work.
+  // The steps show at once, and what only a script can work waits in a template.
   assert.match(body, /It asks\..*It answers\./s);
-  assert.doesNotMatch(body, /<script|<button/);
+  assert.doesNotMatch(body.replace(/<template(?! shadow).*?<\/template>/gs, ""), /<button/);
 
   const { html, sizes } = singleHtmlFile(page);
   assert.match(html, /<title>Static &amp; plain<\/title>/);
@@ -165,6 +166,84 @@ it("shows a block that cannot be rendered as its source, and says where it is", 
   const page = await exportDocument("a.md", "Fine\n\na <b\n");
   assert.match(page.body, /Fine.*a &lt;b/s);
   assert.deepEqual(problemsOf(page), ["3 BLOCK_NOT_SHOWN"]);
+});
+
+describe("scripts", () => {
+  const plain = `# Text
+
+<Diagram id="still">
+
+\`\`\`json
+{"nodes": {"a": {"box": "A"}, "b": {"box": "B"}}, "grid": ["a b"], "edges": ["a -> b"]}
+\`\`\`
+
+</Diagram>
+`;
+  const chart = `<Diagram id="run">
+
+\`\`\`json
+{"nodes": {"run": {"chart": {"unit": "ms", "series": {"p50": [1, 2]}}, "x": [10, 20]}}, "grid": ["run"]}
+\`\`\`
+
+</Diagram>
+`;
+  const policyOf = (html: string) =>
+    html
+      .match(/Content-Security-Policy" content="([^"]*)"/)?.[1]
+      ?.replaceAll("&#39;", "'")
+      .split("; ") ?? [];
+
+  it("leaves scripts out of a page without parts that move", async () => {
+    const page = await exportDocument("plain.mdx", plain);
+    const { html, sizes } = singleHtmlFile(page);
+    assert.doesNotMatch(html, /<script|data-behavior/);
+    assert.deepEqual(sizes.scripts, []);
+    assert.ok(!policyOf(html).some((rule) => rule.startsWith("script-src")));
+  });
+
+  it("adds the scripts a page uses, which its policy allows by hash", async () => {
+    const names = async (text: string) =>
+      (await exportDocument("a.mdx", text)).scripts.map(({ name }) => name);
+    assert.deepEqual(await names("```ts\nlet a;\n```\n"), ["code"]);
+    assert.deepEqual(await names(chart), ["chart"]);
+
+    const { html, sizes } = singleHtmlFile(await exportDocument("a.mdx", source + chart));
+    const scripts = [...html.matchAll(/<script>(.*?)<\/script>/gs)].map(([, code = ""]) => code);
+    assert.deepEqual(
+      sizes.scripts,
+      ["diagram", "chart", "code"].map((name, i) => ({
+        name,
+        bytes: Buffer.byteLength(scripts[i] ?? ""),
+      })),
+    );
+    const hashes = scripts.map(
+      (code) => `'sha256-${createHash("sha256").update(code).digest("base64")}'`,
+    );
+    assert.ok(policyOf(html).includes(`script-src ${hashes.join(" ")}`));
+  });
+
+  it("allows web images only on a page that has some", async () => {
+    const rule = async (text: string) =>
+      policyOf(singleHtmlFile(await exportDocument("a.md", text)).html).find((r) =>
+        r.startsWith("img-src"),
+      );
+    assert.equal(await rule("Text\n"), "img-src data:");
+    assert.equal(await rule("![](https://a.test/x.png)\n"), "img-src data: https:");
+    assert.equal(
+      await rule("![](https://a.test/x.png) ![](http://b.test/x.png)\n"),
+      "img-src data: http:",
+    );
+  });
+
+  it("keeps the styles and characters that only a chart's hover shows", async () => {
+    const { body, fonts } = await exportDocument("a.mdx", chart);
+    for (const name of ["xh", "dot", "tip", "v", "chip", "chip-t"])
+      assert.match(body, new RegExp(`\\.hover \\.${name}\\{`));
+    const latin = fonts.find(({ family }) => family === "Inter Variable");
+    const file = fontkit.create(latin?.data ?? Buffer.of()) as ReturnType<typeof fontFile>;
+    // As in "+2 more".
+    assert.ok(file.hasGlyphForCodePoint("+".codePointAt(0) ?? 0));
+  });
 });
 
 describe("embedded content", () => {
@@ -301,7 +380,7 @@ describe("page fonts", () => {
       `# Přehled **Ω**\n\n1. Жук\n\n<Columns>\n<Panel label="żółć">\n\nx\n\n</Panel>\n</Columns>\n\n\`code ř\`\n\n${source}`,
     );
     const shown = page.body
-      .replace(/<style>.*?<\/style>/gs, "")
+      .replace(/<(style|script)\b.*?<\/\1>/gs, "")
       .replace(/<math.*?<\/math>/gs, "")
       .replace(/<[^>]*>|&[^;]*;/g, "");
     const has = (family: string, char: string) =>

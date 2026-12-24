@@ -3,7 +3,7 @@ import * as stylex from "@stylexjs/stylex";
 import { type ComponentProps, type ReactNode, useContext } from "react";
 import { headingSlug } from "../../../document/anchors.ts";
 import { IconAction } from "../../base/controls/icon-action.tsx";
-import { StaticPageContext } from "../../base/static-page.ts";
+import { StaticPageContext } from "../../base/static-page.tsx";
 import {
   fontSize,
   fontWeight,

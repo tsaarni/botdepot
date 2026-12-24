@@ -9,13 +9,13 @@ import { memo, useContext, useEffect, useMemo, useState } from "react";
 import type { FileViewResponse } from "../../../protocol/rest-api.ts";
 import { parseLineRange } from "../../../shared/file-links.ts";
 import { IconAction } from "../../base/controls/icon-action.tsx";
-import { StaticPageContext } from "../../base/static-page.ts";
+import { StaticPageContext } from "../../base/static-page.tsx";
 import { fontSize, fontWeight, sizes, space, theme } from "../../base/style/theme.stylex.ts";
 import { targetInDocument, useDocument } from "../../data/files/document-context.ts";
 import { fetchSessionFile } from "../../data/files/file-fetch.ts";
 import { useFileViewer } from "../../data/files/file-viewer-context.tsx";
 import { useWrap } from "../../data/state/wrap-preference.ts";
-import { CodeCardPath, CopyAction, codeCard, WrapAction } from "./code-card.tsx";
+import { CodeActions, CodeCardPath, codeCard } from "./code-card.tsx";
 import { DiffBadge } from "./diff-badge.tsx";
 import { RevisionBadge } from "./revision-badge.tsx";
 import { SourceView } from "./source-view.tsx";
@@ -107,7 +107,7 @@ export const Excerpt = memo(function Excerpt({
       : undefined;
 
   return (
-    <figure {...stylex.props(codeCard.frame, styles.card)}>
+    <figure data-code-card="" {...stylex.props(codeCard.frame, styles.card)}>
       <div {...stylex.props(codeCard.header)}>
         <CodeCardPath
           path={displayPath || "Excerpt"}
@@ -123,8 +123,15 @@ export const Excerpt = memo(function Excerpt({
           {view?.kind === "code" && view.language !== "text" && (
             <span {...stylex.props(codeCard.lang)}>{view.language}</span>
           )}
-          {view?.kind === "code" && <WrapAction wrap={wrap} onToggle={toggleWrap} />}
-          {view?.kind === "code" && view.raw && <CopyAction text={view.raw} label="Copy excerpt" />}
+          {view?.kind === "code" && (
+            <CodeActions
+              wrap={wrap}
+              onToggleWrap={toggleWrap}
+              text={view.raw}
+              label="Copy excerpt"
+              linesShowText
+            />
+          )}
           {openFull && <IconAction icon="external" label="Open full file" onClick={openFull} />}
         </div>
       </div>

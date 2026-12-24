@@ -26,7 +26,7 @@ import { ErrorBox } from "../../base/controls/error-box.tsx";
 import { looks } from "../../base/controls/looks.ts";
 import { Segmented } from "../../base/controls/segmented.tsx";
 import { canCopy, copyLabel, useCopy } from "../../base/controls/use-copy.ts";
-import { formatBytes } from "../../base/format.ts";
+import { formatBytes, wrapLabel } from "../../base/format.ts";
 import { styled } from "../../base/style/styled.ts";
 import {
   fontSize,
@@ -338,8 +338,8 @@ export const FileDrawer = memo(function FileDrawer({
               variant="icon"
               size="small"
               onClick={toggleWrap}
-              title={wrap ? "Unwrap lines" : "Wrap lines"}
-              aria-label={wrap ? "Unwrap lines" : "Wrap lines"}
+              title={wrapLabel(wrap)}
+              aria-label={wrapLabel(wrap)}
               aria-pressed={wrap}
             >
               <span {...stylex.props(styles.toggleIcon, wrap && styles.toggleIconOn)}>

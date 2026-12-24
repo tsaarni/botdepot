@@ -1,11 +1,13 @@
 /** The frame code excerpts, diffs, and fenced code blocks share: a bordered card under a header row. */
 import * as stylex from "@stylexjs/stylex";
 import { type ReactNode, useContext } from "react";
+import type { PageBehavior } from "../../../shared/document-page.ts";
 import { AppIcon } from "../../base/controls/app-icon.tsx";
 import { IconAction } from "../../base/controls/icon-action.tsx";
 import { looks } from "../../base/controls/looks.ts";
 import { canCopy, copyLabel, useCopy } from "../../base/controls/use-copy.ts";
-import { StaticPageContext } from "../../base/static-page.ts";
+import { wrapLabel } from "../../base/format.ts";
+import { StaticPageContext } from "../../base/static-page.tsx";
 import { focus } from "../../base/style/focus.ts";
 import { fontSize, radius, space, theme } from "../../base/style/theme.stylex.ts";
 
@@ -43,30 +45,47 @@ export function CodeCardPath({
   );
 }
 
-/** Turns wrapping of long lines on and off; `wrap` and `onToggle` come from `useWrap`. A static page has none. */
-export function WrapAction({ wrap, onToggle }: { wrap: boolean; onToggle: () => void }) {
-  if (useContext(StaticPageContext)) return null;
-  return (
-    <IconAction
-      icon="wrap"
-      label={wrap ? "Unwrap lines" : "Wrap lines"}
-      pressed={wrap}
-      onClick={onToggle}
-    />
-  );
-}
-
-/** Copies `text`; `label` says what it is, such as "Copy code". A static page has none. */
-export function CopyAction({ text, label }: { text: string; label: string }) {
+/**
+ * The wrap and copy buttons of a card; `wrap` and `onToggleWrap` come from `useWrap`. On a static
+ * page they are a mark that its script, `document-page/behaviors/code.ts`, puts buttons in place of.
+ */
+export function CodeActions({
+  wrap,
+  onToggleWrap,
+  text,
+  label,
+  linesShowText = false,
+}: {
+  wrap: boolean;
+  onToggleWrap: () => void;
+  /** What the copy button copies; empty for no copy button. */
+  text?: string;
+  /** Says what is copied, such as "Copy code". */
+  label: string;
+  /** The card's lines have all of `text`, so a static page takes it from there. */
+  linesShowText?: boolean;
+}) {
   const [copied, copy] = useCopy();
-  if (useContext(StaticPageContext)) return null;
+  if (useContext(StaticPageContext))
+    return (
+      <template
+        data-behavior={"code" satisfies PageBehavior}
+        data-label={text ? label : undefined}
+        data-text={linesShowText ? undefined : text}
+      />
+    );
   return (
-    <IconAction
-      icon={copied ? "check" : "copy"}
-      label={copyLabel(copied, label)}
-      disabled={!canCopy}
-      onClick={() => copy(text)}
-    />
+    <>
+      <IconAction icon="wrap" label={wrapLabel(wrap)} pressed={wrap} onClick={onToggleWrap} />
+      {text && (
+        <IconAction
+          icon={copied ? "check" : "copy"}
+          label={copyLabel(copied, label)}
+          disabled={!canCopy}
+          onClick={() => copy(text)}
+        />
+      )}
+    </>
   );
 }
 

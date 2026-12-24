@@ -1,17 +1,13 @@
 /** The figure that shows a compiled JSON diagram in chat, with its walkthrough steps. */
 import { type KeyboardEvent, type MouseEvent, useEffect, useId, useState } from "react";
-import {
-  type ElementState,
-  elementState,
-  type StepView,
-  stepFocus,
-} from "../../../diagram-next/step-view.ts";
+import { type StepView, stepFocus } from "../../../diagram-next/step-view.ts";
 import type { SvgDiagram } from "../../../diagram-next/svg-diagram.ts";
 import type { ArtifactDiagnostic } from "../../../protocol/ws-ui.ts";
 import { usePromptReferences } from "../../data/prompt-references.ts";
 import { FailedFigure, FigureFrame, useFigureReference } from "./figure-frame.tsx";
-import { StepControls, type StepItem, stepByKey } from "./step-controls.tsx";
-import { eventElement, SvgDiagramView } from "./svg-diagram-view.tsx";
+import { StepControls, type StepItem } from "./step-controls.tsx";
+import { eventElement, revealFocused, stepAbout, stepByDrawingKey } from "./stepping.ts";
+import { SvgDiagramView } from "./svg-diagram-view.tsx";
 
 export interface DiagramFigureProps {
   /** The drawing; undefined when it failed to compile, which shows its diagnostics. */
@@ -48,8 +44,6 @@ export function DiagramFigure({
     ? items.map((step) => ({ ...step, ...stepFocus(step.focus, drawing.groups, drawing.ends) }))
     : [];
   const canSelectElements = reference !== undefined;
-  const stepsOf = (element: string) =>
-    steps.flatMap((step, i) => (step.elements.has(element) ? [i] : []));
   const [active, setActive] = useState<number | undefined>(undefined);
   /** The legend entry the reader points at. */
   const [entry, setEntry] = useState<number | undefined>(undefined);
@@ -63,18 +57,13 @@ export function DiagramFigure({
     ends: new Map(Object.entries(drawing?.ends ?? {})),
     ...(preview && { preview }),
   };
-  const stateOf = (element: string): ElementState => elementState(element, view);
 
   useEffect(() => {
-    if (active !== undefined) revealFocused(marker);
+    if (active !== undefined)
+      revealFocused(document.querySelector(`[data-figure="${CSS.escape(marker)}"]`));
   }, [active, marker]);
 
   const label = caption ?? id ?? "Diagram";
-  const openElement = (element: string | undefined) => {
-    const about = element === undefined ? [] : stepsOf(element);
-    const next = about.find((i) => active === undefined || i > active) ?? about[0];
-    if (next !== undefined) setActive(next);
-  };
   /** Offer the Quote pill for the element `el`. */
   const offer = (
     el: Element,
@@ -101,16 +90,13 @@ export function DiagramFigure({
   const go = (step: number | undefined) =>
     setActive(step === undefined ? undefined : Math.max(0, Math.min(steps.length - 1, step)));
   const handleClick = (event: MouseEvent) => {
-    const el = eventElement(event);
-    if (steps.length) openElement(el?.dataset.id);
+    const el = eventElement(event.nativeEvent);
+    const step = stepAbout(el?.dataset.id, steps, active);
+    if (step !== undefined) go(step);
     if (canSelectElements) offerElement(el, { left: event.clientX, top: event.clientY });
   };
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (stepByKey(event, { active, count: steps.length, go })) return;
-    if (event.key !== "Escape" || active === undefined) return;
-    go(undefined);
-    event.preventDefault();
-  };
+  const onKeyDown = (event: KeyboardEvent) =>
+    stepByDrawingKey(event, { active, count: steps.length, go });
 
   return (
     <FigureFrame
@@ -127,7 +113,7 @@ export function DiagramFigure({
           marker={marker}
           stale={stale}
           interactive={steps.length > 0 || canSelectElements}
-          stateOf={stateOf}
+          view={view}
           onLegend={setEntry}
           {...(steps.length || canSelectElements ? { onClick: handleClick } : {})}
           {...(steps.length ? { onKeyDown } : {})}
@@ -138,19 +124,4 @@ export function DiagramFigure({
       {drawing && steps.length > 0 && <StepControls steps={steps} active={active} go={go} />}
     </FigureFrame>
   );
-}
-
-function revealFocused(marker: string) {
-  const svg = document.querySelector(`[data-figure="${CSS.escape(marker)}"]`);
-  const scroller = svg?.closest<HTMLElement>(".figure-scroll");
-  if (!svg || !scroller || scroller.scrollWidth <= scroller.clientWidth) return;
-  const boxes = [...(svg.shadowRoot?.querySelectorAll("[data-state=focus]") ?? [])].map((e) =>
-    e.getBoundingClientRect(),
-  );
-  if (!boxes.length) return;
-  const left = Math.min(...boxes.map((b) => b.left));
-  const right = Math.max(...boxes.map((b) => b.right));
-  const view = scroller.getBoundingClientRect();
-  if (left >= view.left && right <= view.right) return;
-  scroller.scrollBy({ left: (left + right) / 2 - (view.left + view.right) / 2 });
 }

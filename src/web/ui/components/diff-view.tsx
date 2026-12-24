@@ -15,7 +15,7 @@ import {
 import { fetchSessionDiff } from "../../data/files/file-fetch.ts";
 import { useFileViewer } from "../../data/files/file-viewer-context.tsx";
 import { useWrap } from "../../data/state/wrap-preference.ts";
-import { CodeCardPath, CopyAction, codeCard, WrapAction } from "./code-card.tsx";
+import { CodeActions, CodeCardPath, codeCard } from "./code-card.tsx";
 import { lineTint, renderTokens } from "./code-line.tsx";
 
 export interface DiffViewProps {
@@ -80,7 +80,7 @@ export const DiffCard = memo(function DiffCard({
 }: DiffCardProps) {
   const [wrap, toggleWrap] = useWrap(diff?.language);
   return (
-    <div {...stylex.props(codeCard.frame, styles.wrap)}>
+    <div data-code-card="" {...stylex.props(codeCard.frame, styles.wrap)}>
       <div {...stylex.props(codeCard.header)}>
         {path ? (
           <CodeCardPath path={path} title={`Open ${path}`} onOpen={onOpen} />
@@ -97,8 +97,7 @@ export const DiffCard = memo(function DiffCard({
             {diff.deletions > 0 && (
               <span {...stylex.props(styles.stat, styles.statDel)}>−{diff.deletions}</span>
             )}
-            <WrapAction wrap={wrap} onToggle={toggleWrap} />
-            {copyText && <CopyAction text={copyText} label="Copy diff" />}
+            <CodeActions wrap={wrap} onToggleWrap={toggleWrap} text={copyText} label="Copy diff" />
           </div>
         )}
       </div>
@@ -111,10 +110,10 @@ export const DiffCard = memo(function DiffCard({
 
       {!status && diff && diff.hunks.length > 0 && (
         <div {...stylex.props(styles.body)}>
-          <div {...stylex.props(!wrap && styles.rowsUnwrapped)}>
+          <div data-wrap={wrap ? "on" : "off"} {...stylex.props(styles.rows)}>
             {diff.hunks.map((hunk, index) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: the hunks of a diff do not move
-              <HunkRows key={index} hunk={hunk} wrap={wrap} />
+              <HunkRows key={index} hunk={hunk} />
             ))}
           </div>
         </div>
@@ -124,7 +123,7 @@ export const DiffCard = memo(function DiffCard({
 });
 
 /** One hunk; without a `range` it has no `@@` row and no line numbers. */
-function HunkRows({ hunk, wrap }: { hunk: DiffHunk; wrap: boolean }) {
+function HunkRows({ hunk }: { hunk: DiffHunk }) {
   const { range } = hunk;
   return (
     <div>
@@ -161,9 +160,7 @@ function HunkRows({ hunk, wrap }: { hunk: DiffHunk; wrap: boolean }) {
             >
               {change === "add" ? "+" : change === "remove" ? "−" : ""}
             </span>
-            <span {...stylex.props(styles.code, wrap && styles.codeWrapped)}>
-              {renderTokens(line.tokens, change)}
-            </span>
+            <span {...stylex.props(styles.code)}>{renderTokens(line.tokens, change)}</span>
           </div>
         );
       })}
@@ -211,10 +208,13 @@ const styles = stylex.create({
     borderBlockStyle: "solid",
     borderBlockColor: theme.border,
   },
-  // Every row as wide as the longest, so row tints reach the end of a scrolled line.
-  rowsUnwrapped: {
-    width: "max-content",
+  // Unwrapped, every row is as wide as the longest, so row tints reach the end of a scrolled line.
+  rows: {
+    width: { default: "max-content", ":is([data-wrap=on])": "auto" },
     minWidth: "100%",
+    // Every line inherits these, so wrapping changes one attribute.
+    whiteSpace: { default: "pre", ":is([data-wrap=on])": "pre-wrap" },
+    overflowWrap: { default: "normal", ":is([data-wrap=on])": "anywhere" },
   },
   line: {
     display: "flex",
@@ -245,13 +245,8 @@ const styles = stylex.create({
     fontWeight: fontWeight.semibold,
   },
   code: {
-    whiteSpace: "pre",
-    color: theme.textBody,
-  },
-  codeWrapped: {
     flexGrow: 1,
     minWidth: 0,
-    whiteSpace: "pre-wrap",
-    overflowWrap: "anywhere",
+    color: theme.textBody,
   },
 });

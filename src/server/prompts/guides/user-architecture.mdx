@@ -157,5 +157,5 @@ The server makes none to the internet and sends no usage data. Agents make their
 ### Stored data
 
 - Settings, the token, the generated TLS key, and all sessions with their files are stored unencrypted, readable only by your account. A `config.yaml` or key file you create yourself keeps the permissions you gave it.
-- Sessions stay until you delete them. They can hold secrets the agent saw, and so can an exported session or document: read it before you share it. An exported document holds the lines and images of the files it names, also from outside the project. It runs no script, but it loads images from the sites it names.
+- Sessions stay until you delete them. They can hold secrets the agent saw, and so can an exported session or document: read it before you share it. An exported document holds the lines and images of the files it names, also from outside the project. It runs only BotDepot's own small scripts, for diagrams and code, and its policy has the browser refuse any other. It sends nothing, but it loads images from the sites it names.
 - The browser keeps drafts and view settings, but not the token.

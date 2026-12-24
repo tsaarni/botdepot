@@ -1,6 +1,6 @@
 /** The legend entries of a diagram's SVG as controls: pointing at or focusing one reports it. */
 
-export const legendHoverCss = [
+export const legendHoverCss = /* @__PURE__ */ [
   "[data-legend]{cursor:default;outline:none}",
   "[data-legend]:focus-visible>rect:first-child{stroke:var(--diagram-accent);stroke-width:2}",
 ].join("");

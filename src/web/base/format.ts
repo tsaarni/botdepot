@@ -1,4 +1,4 @@
-/** How numbers, times, and ids read in the UI: sizes, token counts, costs, start times, figure titles. */
+/** How numbers, times, and states read in the UI: sizes, token counts, costs, start times, the wrap button. */
 import type { UsageInfo } from "../../protocol/ws-ui.ts";
 
 /** A size in bytes as `512 B`, `3.4 KB`, or `12.0 MB`. */
@@ -32,3 +32,6 @@ export function formatStart(ts: number, now = Date.now()): string {
   if (new Date(now).toDateString() === d.toDateString()) return time;
   return `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}, ${time}`;
 }
+
+/** What the wrap button does next. */
+export const wrapLabel = (wrap: boolean) => (wrap ? "Unwrap lines" : "Wrap lines");

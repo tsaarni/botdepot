@@ -3,13 +3,13 @@
  * a tooltip per panel listing every series there, and the x value on the axis. It draws into a
  * layer at the end of the diagram's SVG, which ignores the pointer.
  */
-import { corner, fonts, layout } from "../../../diagram-next/style.ts";
+import { corner, fonts } from "../../../diagram-next/style.ts";
 import type { ChartHover } from "../../../diagram-next/types.ts";
 
 const NS = "http://www.w3.org/2000/svg";
 
 /** How the hover layer looks, from the theme colors the diagram host sets. */
-export const chartHoverCss = [
+export const chartHoverCss = /* @__PURE__ */ [
   ".hover{pointer-events:none}",
   ".hover .xh{stroke:var(--diagram-borderControl);stroke-width:1}",
   ".hover .dot{stroke:var(--diagram-surface);stroke-width:1.5}",
@@ -19,7 +19,38 @@ export const chartHoverCss = [
   ".hover .chip{fill:var(--diagram-text)}.hover .chip-t{fill:var(--diagram-canvas);font-weight:600}",
 ].join("");
 
-const { tipPad: pad, tipRowH: rowH } = layout.chart;
+/**
+ * One of each element the layer draws and every character it can show, inside `<defs>`, so that an
+ * exported page keeps the styles and font characters its script needs.
+ */
+export function chartHoverSample(charts: readonly ChartHover[]): string {
+  if (!charts.length) return "";
+  const characters = (texts: string[]) =>
+    [...new Set(texts.join(""))]
+      .join("")
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;");
+  const series = charts.flatMap((chart) => chart.panels.flatMap((panel) => panel.series));
+  const text = (name: string, shown: string[]) =>
+    `<text class="${name}">${characters(shown)}</text>`;
+  return [
+    '<defs><g class="hover"><line class="xh"/><circle class="dot"/><rect class="tip"/><rect class="chip"/>',
+    text("sans", [...series.map(({ name }) => name), "+0123456789 more"]),
+    text(
+      "sans v",
+      series.flatMap(({ values }) => values),
+    ),
+    text(
+      "sans chip-t",
+      charts.flatMap(({ xLabels }) => xLabels),
+    ),
+    "</g></defs>",
+  ].join("");
+}
+
+// Not in `layout`, all of which would then be in the script of an exported page.
+const [pad, rowH] = [8, 17];
 
 /**
  * Show the crosshair while the pointer is over a chart's plot in the SVG under `root`. Returns

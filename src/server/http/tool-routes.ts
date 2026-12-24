@@ -151,16 +151,18 @@ async function exportDocumentTo(
 }
 
 /** A page's sizes in one line, such as `62.1 KB: body 29.2 KB, styles 6.1 KB, Inter Variable 22.3 KB`. */
-function formatSizes({ body, images, styles, fonts, total }: PageSizes): string {
+function formatSizes({ body, data, images, styles, fonts, scripts, total }: PageSizes): string {
   const size = (bytes: number) => `${(bytes / 1000).toFixed(1)} KB`;
   // A family can have a file for each script.
   const families = new Map<string, number>();
   for (const { family, bytes } of fonts) families.set(family, (families.get(family) ?? 0) + bytes);
   const parts = [
     ["body", body],
+    ...(data ? [["data", data]] : []),
     ...(images ? [["images", images]] : []),
     ["styles", styles],
     ...families,
+    ...scripts.map(({ name, bytes }) => [`${name} script`, bytes]),
   ] as [string, number][];
   return `Size ${size(total)}: ${parts.map(([name, bytes]) => `${name} ${size(bytes)}`).join(", ")}`;
 }
