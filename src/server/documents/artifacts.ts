@@ -8,6 +8,13 @@ import type {
   FigureAnimation,
   MarkdownNode,
 } from "../../protocol/ws-ui.ts";
+import {
+  notChecked,
+  recordAnimation,
+  type ScriptBudget,
+  type StartingDiagram,
+  scriptBudget,
+} from "./animation-recording.ts";
 import { animationIcons, checkAnimationScript } from "./animation-script.ts";
 import type { FigureContent } from "./figure-source.ts";
 import { fontMeasure } from "./font-measure.ts";
@@ -22,6 +29,16 @@ export interface CompileDiagramResult {
 /** A compiled figure: a diagram, or with `animation` one that moves, whose diagram is optional. */
 export interface CompileFigureResult extends CompileDiagramResult {
   animation?: FigureAnimation;
+}
+
+/** What a compile takes besides the source. */
+export interface CompileContext {
+  /** Reads the data of charts; without it, they have none. */
+  readData?: ReadData;
+  /** The height of an animation's stage, when its tag sets one. */
+  height?: number;
+  /** The time that the scripts of a document share; without it, the figure has its own. */
+  budget?: ScriptBudget;
 }
 
 /** Turns a diagram step's Markdown text into the tree the browser renders. */
@@ -61,6 +78,16 @@ export async function compileDiagram(
   renderText: RenderStepText,
   readData?: ReadData,
 ): Promise<CompileDiagramResult> {
+  const { ok, compiled, diagnostics } = await drawDiagram(source, renderText, readData);
+  return { ok, ...(compiled ? { compiled } : {}), diagnostics };
+}
+
+/** `compileDiagram`, with what an animation starts from. */
+async function drawDiagram(
+  source: string,
+  renderText: RenderStepText,
+  readData?: ReadData,
+): Promise<CompileDiagramResult & { compiled?: SvgDiagram; start?: StartingDiagram }> {
   const { result, diagram } = compileSvgDiagram(source, {
     measure: fontMeasure().measure,
     icons: lucideIcons(),
@@ -73,6 +100,7 @@ export async function compileDiagram(
   return {
     ok: Boolean(diagram),
     ...(diagram ? { compiled: diagram } : {}),
+    ...(diagram && result.scene ? { start: { ...result, scene: result.scene } } : {}),
     diagnostics: result.diagnostics.map(({ severity, code, message }) => ({
       severity,
       code,
@@ -83,25 +111,22 @@ export async function compileDiagram(
 
 /**
  * Compile a figure's code blocks: `json` is its diagram, as for `compileDiagram`, and `js` makes it
- * an animation. The script is only parsed for errors here; it runs in the browser, in a sandboxed
- * frame. An animation with any error does not compile.
+ * an animation. The script runs here once for its errors (`animation-recording.ts`); the reader sees
+ * it run in the browser, in a sandboxed frame. An animation with any error does not compile.
  */
 export async function compileFigure(
   { source, diagnostics: problems }: FigureContent,
   renderText: RenderStepText,
-  readData?: ReadData,
+  { readData, height, budget = scriptBudget() }: CompileContext = {},
 ): Promise<CompileFigureResult> {
   if (problems.length) return { ok: false, diagnostics: problems };
   const { json, js: script } = source;
   if (script === undefined) return compileDiagram(json ?? "", renderText, readData);
-  const drawn = json === undefined ? undefined : await compileDiagram(json, renderText, readData);
-  const drawing = drawn?.compiled as SvgDiagram | undefined;
+  const drawn = json === undefined ? undefined : await drawDiagram(json, renderText, readData);
+  const drawing = drawn?.compiled;
   const { icons, diagnostics: unknownIcons } = animationIcons(script);
-  const diagnostics = [
-    ...(drawn?.diagnostics ?? []),
-    ...checkAnimationScript(script),
-    ...unknownIcons,
-  ];
+  const { diagnostics: syntaxErrors, isAsync } = checkAnimationScript(script);
+  const diagnostics = [...(drawn?.diagnostics ?? []), ...syntaxErrors, ...unknownIcons];
   if (drawing?.steps.length) {
     diagnostics.push({
       severity: "error",
@@ -110,7 +135,15 @@ export async function compileFigure(
         "The JSON has `steps`, but the script has the steps of an animation. Remove `steps` from the JSON.",
     });
   }
-  if (diagnostics.some((d) => d.severity === "error")) return { ok: false, diagnostics };
+  const isOk = () => !diagnostics.some((d) => d.severity === "error");
+  if (isOk()) {
+    const names = Object.keys(icons);
+    const recorded = isAsync
+      ? { diagnostics: [notChecked("the check cannot run `await`")] }
+      : await recordAnimation(script, names, drawn?.start, height, budget);
+    diagnostics.push(...recorded.diagnostics);
+  }
+  if (!isOk()) return { ok: false, diagnostics };
   return {
     ok: true,
     ...(drawing ? { compiled: drawing } : {}),

@@ -31,7 +31,7 @@ The agent submits Markdown code blocks. The server takes them apart and stores t
 | `source` | string | Text of the `json` block. Missing for an animation without one. Pictures are compiled from it again in the theme asked for. |
 | `compiled` | object | The drawing made from `source`: `SvgDiagram` in `src/diagram-next/svg-diagram.ts`, with `format: "svg"`, `svg`, `width`, `height`, `labels`, `steps`, and more. |
 | `animation` | object | Makes the figure an animation. |
-| `animation.script` | string | Text of the `js` block. Only the browser runs it, in a sandboxed frame. |
+| `animation.script` | string | Text of the `js` block. The server runs it once to check it, and the browser runs it in a sandboxed frame. |
 | `animation.icons` | object | SVG body of each Lucide icon the script names, by name. The sandbox cannot fetch them. |
 
 At least one of `source` and `animation` is there once a revision compiled.

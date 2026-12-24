@@ -178,7 +178,7 @@ describe("file artifacts", () => {
     assert.equal(stored?.source, '{"nodes": {"a": "A"}}');
     assert.equal((await session.artifacts.exportDiagram("move", "move.svg", "light")).ok, true);
 
-    await session.artifacts.submitDiagram("move", js);
+    await session.artifacts.submitDiagram("move", js.replace('pulse("a")', 'box("A")'));
     const bare = await session.artifacts.exportDiagram("move", "move.svg", "light");
     assert.match(bare.text, /has no diagram to save/);
 

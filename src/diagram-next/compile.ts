@@ -47,6 +47,8 @@ export interface CompileOptions {
 export interface CompileResult {
   ok: boolean;
   svg: string;
+  /** Where the picture's top left is in the scene. */
+  origin: { x: number; y: number };
   width: number;
   height: number;
   diagnostics: Diagnostic[];
@@ -75,6 +77,7 @@ export function compileNext(
     return {
       ok: false,
       svg: "",
+      origin: { x: 0, y: 0 },
       width: 0,
       height: 0,
       diagnostics: [{ severity: "error", code: "json", message: parsed, ids: [] }],
@@ -86,7 +89,7 @@ export function compileNext(
     };
   const { scene, ctx, area } = layout(parsed, lookups);
   checkScene(scene, ctx, area, parsed);
-  const { svg, width, height } = renderScene(scene, area, {
+  const { svg, x, y, width, height } = renderScene(scene, area, {
     icons: lookups.icons.body,
     categories: ctx.categories,
     width: (l) => ctx.ts.width(l.text, l),
@@ -109,6 +112,7 @@ export function compileNext(
   return {
     ok: !ctx.diagnostics.some((d) => d.severity === "error"),
     svg,
+    origin: { x, y },
     width,
     height,
     diagnostics: ctx.diagnostics,

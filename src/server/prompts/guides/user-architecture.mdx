@@ -41,6 +41,7 @@ Everything outside the browser runs as the user who started it.
 |---|---|---|
 | Web UI | Your browser | Shows sessions; sends your prompts and answers |
 | Sandboxed frame | Your browser, cut off from the web UI | Runs the scripts of animations and HTML previews |
+| Script check | The server, in an engine of its own | Runs the scripts of animations once, to find errors |
 | Server (`botdepot serve`) | One machine | Holds the token, settings, and sessions; formats replies; starts the agents you launch; reads and writes files there |
 | Wrapper (`botdepot attach`) | Any machine you start it on | Starts one agent and passes its messages on; reads, writes, and deletes files there for the server |
 | Agent | The machine of the server or wrapper that started it | Runs commands and edits files |
@@ -140,6 +141,7 @@ What agents read can mislead them, so BotDepot treats what they write as untrust
 
 - **Scripts are kept apart:** they cannot use your login, call BotDepot, or read your files or its pages.
 - **Data can still leave:** a remote image tells its site your IP address, and its address can carry data the agent has read. A submitted HTML page can send what it holds to any site. Animations and HTML previews cannot in Chrome and other Chromium browsers from version 152; other browsers leave WebRTC open.
+- **Animations also run on the server:** to find errors, BotDepot runs the script of an animation once when it is submitted, and when a document that holds it is opened, checked, or exported. That includes a document from elsewhere, such as in a repository you cloned. The script runs in a separate JavaScript engine without files, network, or clock, which passes out only words and numbers, and BotDepot checks each of them. A script gets 1 second and 64 MB of memory, and all scripts of a document 3 seconds. A flaw in that engine could still let a script out, with the rights of your account.
 - **Looks can deceive:** a page or animation can imitate a login form. Type no secrets into one. A faulty script can also freeze the tab.
 - **File links:** they open any file the agent's account can read, also outside the session's directory. Opening one shows it to you only.
 

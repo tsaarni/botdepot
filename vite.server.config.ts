@@ -1,4 +1,4 @@
-/** Vite library build for the standalone production server (`dist/server.js`) with its `dist/guides/`, `dist/skills/`, `dist/templates/`, `dist/animation-frame/`, and diagram paints. */
+/** Vite library build for the standalone production server (`dist/server.js`) and its animation thread, with its `dist/guides/`, `dist/skills/`, `dist/templates/`, `dist/animation-frame/`, and diagram paints. */
 import { readdirSync, readFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { defineConfig, type Plugin } from "vite";
@@ -70,11 +70,17 @@ export default defineConfig({
     emptyOutDir: false,
     target: "node22",
     lib: {
-      entry: "src/server/commands.ts",
+      entry: {
+        server: "src/server/commands.ts",
+        // `animation-runner.ts` starts it as a thread.
+        "animation-worker": "src/server/documents/animation-worker.ts",
+      },
       formats: ["es"],
-      fileName: () => "server.js",
+      fileName: (_format, name) => `${name}.js`,
     },
     rolldownOptions: {
+      // Beside the entries too, since shared modules find their files from where they are.
+      output: { chunkFileNames: "[name].js" },
       external: (id) =>
         nodeBuiltins.has(id) ||
         (!id.startsWith(".") && !id.startsWith("/") && !id.startsWith("\0")),

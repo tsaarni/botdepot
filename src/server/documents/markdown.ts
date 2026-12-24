@@ -20,6 +20,7 @@ import { headingAnchors } from "../../document/anchors.ts";
 import { markdownComponentNames } from "../../document/markdown-components.ts";
 import { alertKinds, type FileTreeEntry } from "../../document/page-module.ts";
 import type { CompiledBlock, DrawnFigure, MarkdownNode } from "../../protocol/ws-ui.ts";
+import { type ScriptBudget, scriptBudget } from "./animation-recording.ts";
 import { compileFigure } from "./artifacts.ts";
 import { type MarkdownBlock, markdownBlocks, splitMarkdownBlocks } from "./blocks.ts";
 import { readFigureContent } from "./figure-source.ts";
@@ -369,11 +370,11 @@ const MARKDOWN_COMPONENTS = new Set<string>(markdownComponentNames);
 /**
  * Remark plugin for `.mdx` files: compiles what each `<Diagram>` holds and gives the tag `drawn`,
  * the result, and the `id` "diagram" when it has none. An empty tag gets no `drawn`. Charts read
- * their data through the file's `data.readData`.
+ * their data through the file's `data.readData`, and scripts share its `data.budget`.
  */
 function remarkDrawFigures() {
   return async (tree: HastNode, file: { data: object }) => {
-    const { readData } = file.data as { readData?: ReadData };
+    const { readData, budget } = file.data as Pick<FileBlockContext, "readData" | "budget">;
     const figures: JsxNode[] = [];
     visit(tree, (node) => {
       if (isJsx(node) && node.name === "Diagram" && node.children?.length) figures.push(node);
@@ -381,11 +382,12 @@ function remarkDrawFigures() {
     for (const node of figures) {
       const content = readFigureContent(node.children ?? []);
       node.children = [];
-      const { compiled, animation, diagnostics } = await compileFigure(
-        content,
-        stepTextTree,
-        readData,
-      );
+      const height = Number(literalAttribute(node, "height"));
+      const { compiled, animation, diagnostics } = await compileFigure(content, stepTextTree, {
+        ...(readData && { readData }),
+        ...(height > 0 && { height }),
+        ...(budget && { budget }),
+      });
       if (!literalAttribute(node, "id")) compute(node, "id", "diagram");
       const drawn: DrawnFigure = {
         compiled: compiled ?? null,
@@ -504,6 +506,8 @@ interface FileBlockContext {
   line: number;
   /** Reads the data of the block's charts. */
   readData?: ReadData;
+  /** The time that the scripts of the file share. */
+  budget?: ScriptBudget;
   /** Called for each tag that names no component; only its content shows. */
   onUnknownTag?: (name: string, line: number) => void;
 }
@@ -525,7 +529,10 @@ async function blockTree(
       file.onUnknownTag?.(node.name, file.line + (node.position?.start.line ?? 1) - 1);
     });
   }
-  const tree = await p.run(parsed, { value: source, data: { readData: file?.readData } });
+  const tree = await p.run(parsed, {
+    value: source,
+    data: { readData: file?.readData, budget: file?.budget },
+  });
   const [root] = plainTree(tree as HastNode, file?.line);
   return root ?? { type: "root", children: [] };
 }
@@ -612,12 +619,14 @@ export async function compileMarkdownFile(
   readData?: ReadData,
 ): Promise<CompiledFile> {
   const problems: MarkdownProblem[] = [];
+  const budget = scriptBudget();
   const compile = async ({ source, line }: MarkdownBlock): Promise<MarkdownNode> => {
     if (format === "md") return blockTree(source, false, { line });
     const unknown: MarkdownProblem[] = [];
     try {
       const tree = await blockTree(source, true, {
         line,
+        budget,
         ...(readData ? { readData } : {}),
         onUnknownTag: (name, tagLine) =>
           unknown.push({

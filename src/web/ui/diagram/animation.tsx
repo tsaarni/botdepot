@@ -2,6 +2,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SvgDiagram } from "../../../diagram-next/svg-diagram.ts";
+import { stageSize } from "../../../figure/stage.ts";
 import { ANIMATION_FRAME_URL } from "../../../protocol/rest-api.ts";
 import type { FigureAnimation } from "../../../protocol/ws-ui.ts";
 import { ErrorBox } from "../../base/controls/error-box.tsx";
@@ -23,11 +24,6 @@ import { StepControls } from "./step-controls.tsx";
 const minScale = 0.6;
 /** How far outside the view an animation starts, so that its steps are there when it scrolls in. */
 const startMargin = "300px";
-/**
- * The stage, in units: its least width, its height without a diagram, the room it leaves above and
- * below one, and the bounds of its height.
- */
-const stage = { width: 640, height: 320, room: 36, minHeight: 80, maxHeight: 900 };
 /** The widest a small stage is drawn, in pixels: a diagram's full width. */
 const fullWidth = 860;
 
@@ -72,16 +68,6 @@ function themeValues(): Record<string, string> {
       return [name, root.getPropertyValue(property).trim()];
     }),
   );
-}
-
-/** The stage's size around `drawing`, with the height the tag asks for unless it would cut the drawing. */
-function stageSize(drawing: SvgDiagram | undefined, asked: number) {
-  const own = drawing ? drawing.height + 2 * stage.room : stage.height;
-  const height = Math.max(asked > 0 ? asked : own, drawing?.height ?? 0, stage.minHeight);
-  return {
-    width: Math.ceil(Math.max(stage.width, drawing?.width ?? 0)),
-    height: Math.ceil(Math.min(stage.maxHeight, height)),
-  };
 }
 
 /** A step's text, which comes from the frame: plain text with `code`. */

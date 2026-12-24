@@ -117,7 +117,7 @@ export class SessionArtifacts {
     if (invalid) return invalid;
     const readData = dataReader({ sessionId: this.hooks.sessionId });
     const figure = parseFigureContent(content);
-    const compiled = await compileFigure(figure, stepTextTree, readData);
+    const compiled = await compileFigure(figure, stepTextTree, { readData });
     // Read the revision after compiling, since another submit of `id` may have finished meanwhile.
     const prev = this.byId.get(id);
     const taken = takenArtifactId(prev, false);

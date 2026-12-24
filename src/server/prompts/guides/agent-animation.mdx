@@ -41,7 +41,7 @@ step("B does the same with its old value, so one update is lost.", () => {
 ~~~
 
 - `json` (optional): the figure it starts from, without `steps`, which the script has. Leave room for what travels: a `"gap"` of about 160 between parties, and at most three in a row.
-- `js`: what happens. It is the body of an async function, so there is nothing to import, export, or start.
+- `js`: what happens. It is the body of a plain function, so there is nothing to import, export, or start, and nothing to `await`.
 - `height` on the tag makes the stage higher. Without it, a diagram gets 36 units of room above and below, and a stage without a diagram is 320 high. The most is 900. The diagram is centered; what lies outside the stage is cut off.
 
 ## Steps
@@ -90,9 +90,8 @@ Outside the steps, all but `send` apply at once: use them to set up the first pi
 | `icon("lock", { size: [28, 28] })` | A [Lucide](https://lucide.dev/icons) icon. Write the name in the call, so that it can be checked |
 | `circle({ size: 34 })` | A circle, `size` across |
 | `draw("M265 80 L277 266 H367", { fill, dashed, tone, id })` | An SVG path in units of the stage, for any other outline: a container, a curve, a bracket. In a step it draws itself. `fill: true` fills it. It lies above the diagram and below what the other calls add |
-| `add(html, { size, class })` | Any HTML or SVG, for an illustration the others cannot draw. `tone` does not color what is inside |
 
-Draw with these rather than with your own HTML, since they have the theme's look and work with every movement above. A plain line is `connect([x, 90], [x, 410], { head: false })`.
+A plain line is `connect([x, 90], [x, 410], { head: false })`.
 
 All but `draw` take `at`, `dx`, `dy`, `id`, `tone`, and `start`, and return the element. Added outside the steps, they are there from the start; inside a step, they appear in it.
 
@@ -100,9 +99,19 @@ All but `draw` take `at`, `dx`, `dy`, `id`, `tone`, and `start`, and return the 
 
 - `along("a->b", 0.5)` is the point halfway along an edge, such as where someone listens in: `send("a->b", "key"); token("copy", { at: along("a->b", 0.5), start: "<" })`.
 - `center(target)` is where something is at that point of the story, as `{x, y}`.
-- `el(id)` is an element, `stage` the whole stage, and `width` and `height` its size.
+- `width` and `height` are the size of the stage.
 
-## Custom motion with GSAP
+## Loops and choices
+
+- A loop can run the real algorithm and call `step` for each round.
+- `const mode = option("Defense", ["Off", "On"])` offers the reader a choice above the stage and returns it, at first the first one. Choosing runs the script again from the start, so branch on it. All options together have at most 16 combinations.
+
+## Custom motion and HTML, unchecked
+
+Avoid these: they are going away. A script that uses one gets the warning `ANIMATION_NOT_CHECKED`, and from that call on nothing finds its errors before the reader does.
+
+- `add(html, { size, class })` adds any HTML or SVG. `tone` does not color what is inside.
+- `el(id)` is an element, and `stage` the whole stage. Passing `el(id)` to a call above is fine; reading or changing the element is unchecked.
 
 The helpers add to a normal [GSAP](https://gsap.com/docs/v3/) timeline, which each step receives:
 
@@ -113,12 +122,10 @@ step("The gate opens.", (tl) => {
 });
 ```
 
-- A loop can run the real algorithm and call `step` for each round.
 - Use `tl.to` and `tl.set`, not `from`, and change the stage in a step only through them, never directly or in a callback, so that Back can undo it.
 - Change colors and labels with `tone` and `set`, which avoid flicker. In your own tweens, fade `opacity` instead of a color from or to transparent, which passes through gray, and fade the old text out before the new one in.
 - For something that never stops, use `gsap.to(..., { repeat: -1 })` outside the steps. A script without steps simply runs.
 - In your own HTML, use the theme: `style="color: var(--accent)"`, with `text`, `textMuted`, `surface`, `surfaceRaised`, `border`, `borderControl`, and the tones except `muted`. All of those but `success` have a fill, such as `accentSurface`. `color("accent")` gives the value to a GSAP tween.
-- `const mode = option("Defense", ["Off", "On"])` offers the reader a choice above the stage and returns it, at first the first one. Choosing runs the script again from the start, so branch on it.
 - Buttons and other controls in your HTML work, with listeners on your own elements.
 - Another library: `const d3 = await import("https://cdn.jsdelivr.net/npm/d3@7/+esm")` before the first step.
 
@@ -128,4 +135,4 @@ The script runs in a sandbox: no `fetch`, no remote images, no storage, and libr
 
 - One idea per animation, three to eight steps (100 at most, with 6 options of 12 values). Each step's text says why, not only what moves.
 - After each step, the still picture shows what its text says, and nothing overlaps.
-- Submitting it, or checking the document, reports diagram and syntax errors. That does not run the script: a wrong id shows only in the figure, with its line. Compare each id with the diagram before you reply.
+- Submitting it, or checking the document, runs the script and reports its errors by line: a wrong id, a wrong argument, a loop without end. It does not see what overlaps or is cut off.

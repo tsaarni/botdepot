@@ -47,12 +47,12 @@ const rectEl = (r: Rect, rx: number, cls: string) =>
 /** Writes text, with an optional halo in the background color behind it. */
 type TextFn = (l: TextLine, cls?: string, halo?: boolean) => string;
 
-/** The SVG document and its size. */
+/** The SVG document, its size, and `x` and `y`, where its top left is in the scene. */
 export function renderScene(
   scene: Scene,
   area: Rect,
   opts: RenderOptions,
-): { svg: string; width: number; height: number } {
+): { svg: string; x: number; y: number; width: number; height: number } {
   const paint = opts.paint ?? lightPaint;
   const glyphWriter = opts.glyphs ? new GlyphWriter() : undefined;
   const bounds = extent(scene, area, opts.width);
@@ -159,9 +159,10 @@ export function renderScene(
       return `<clipPath id="${clip}"><path d="${shapeDefs.record.outline(s.rect)}"/></clipPath>`;
     })
     .join("");
-  const vb = `${n(bounds.x - page.margin)} ${n(bounds.y - page.margin)} ${n(width)} ${n(height)}`;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${n(width)}" height="${n(height)}"><style>${css(paint)}${opts.darkPaint ? `@media (prefers-color-scheme: dark){${css(opts.darkPaint)}}` : ""}</style><defs>${hatch}${clipDefs}</defs>${glyphWriter?.defs() ?? ""}<rect class="bg" x="${n(bounds.x - page.margin)}" y="${n(bounds.y - page.margin)}" width="${n(width)}" height="${n(height)}"/>${out.join("")}</svg>`;
-  return { svg, width, height };
+  const [left, top] = [bounds.x - page.margin, bounds.y - page.margin];
+  const vb = `${n(left)} ${n(top)} ${n(width)} ${n(height)}`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${n(width)}" height="${n(height)}"><style>${css(paint)}${opts.darkPaint ? `@media (prefers-color-scheme: dark){${css(opts.darkPaint)}}` : ""}</style><defs>${hatch}${clipDefs}</defs>${glyphWriter?.defs() ?? ""}<rect class="bg" x="${n(left)}" y="${n(top)}" width="${n(width)}" height="${n(height)}"/>${out.join("")}</svg>`;
+  return { svg, x: left, y: top, width, height };
 }
 
 /** A warning badge on a rectangle's top-right corner: a circle with an exclamation mark. */
@@ -282,14 +283,34 @@ function shape(
   return `<g data-id="${esc(s.id)}" class="${cls(base, s)}${s.look ? ` ${s.look}` : ""}"${clip ? ` clip-path="url(#${clip})"` : ""}>${parts.join("")}</g>`;
 }
 
-function wire(w: Wire, cls: (b: string, s: Style) => string, text: TextFn): string {
+/** How long the head of a line that comes to `tip` from `from` is; short lines get a smaller one. */
+const headLength = (tip: Vec, from: Vec): number =>
+  Math.min(head.length, (Math.hypot(tip.x - from.x, tip.y - from.y) || 1) * 0.6);
+
+/** Where a line to `tip` ends, so that it never shows past its head. */
+export function lineEnd(tip: Vec, from: Vec, kind: "filled" | "open"): Vec {
+  const len = Math.hypot(tip.x - from.x, tip.y - from.y) || 1;
+  const cut = (headLength(tip, from) * (kind === "filled" ? 0.55 : 0.08)) / len;
+  return { x: tip.x - (tip.x - from.x) * cut, y: tip.y - (tip.y - from.y) * cut };
+}
+
+/** The points of `w` as its line is drawn: to its arrowheads, where it has them. */
+export function linePoints(w: Wire): Vec[] {
   const points = [...w.points];
+  const last = points.length - 1;
+  if (w.head) points[last] = lineEnd(points[last] as Vec, points[last - 1] as Vec, w.head);
+  if (w.tail) points[0] = lineEnd(points[0] as Vec, points[1] as Vec, w.tail);
+  return points;
+}
+
+function wire(w: Wire, cls: (b: string, s: Style) => string, text: TextFn): string {
+  const points = linePoints(w);
   const parts: string[] = [];
-  // A barbed head: tip, two barbs, and a notch the line ends in, so the line never shows past it.
+  // A barbed head: tip, two barbs, and a notch the line ends in.
   const headAt = (tip: Vec, from: Vec, kind: "filled" | "open") => {
     const len = Math.hypot(tip.x - from.x, tip.y - from.y) || 1;
     const u = { x: (tip.x - from.x) / len, y: (tip.y - from.y) / len };
-    const hl = Math.min(head.length, len * 0.6);
+    const hl = headLength(tip, from);
     const base = { x: tip.x - u.x * hl, y: tip.y - u.y * hl };
     const hw = head.width / 2;
     const l = { x: base.x - u.y * hw, y: base.y + u.x * hw };
@@ -300,12 +321,9 @@ function wire(w: Wire, cls: (b: string, s: Style) => string, text: TextFn): stri
         ? `<polygon class="head" points="${pts([tip, l, notch, r])}"/>`
         : `<polyline class="open" points="${pts([l, tip, r])}"/>`,
     );
-    const cut = hl * (kind === "filled" ? 0.55 : 0.08);
-    return { x: tip.x - u.x * cut, y: tip.y - u.y * cut };
   };
-  const last = points.length - 1;
-  if (w.head) points[last] = headAt(points[last] as Vec, points[last - 1] as Vec, w.head);
-  if (w.tail) points[0] = headAt(points[0] as Vec, points[1] as Vec, w.tail);
+  if (w.head) headAt(w.points.at(-1) as Vec, w.points.at(-2) as Vec, w.head);
+  if (w.tail) headAt(w.points[0] as Vec, w.points[1] as Vec, w.tail);
   const d = w.curve
     ? `M${n((points[0] as Vec).x)} ${n((points[0] as Vec).y)}Q${n((points[1] as Vec).x)} ${n((points[1] as Vec).y)} ${n((points[2] as Vec).x)} ${n((points[2] as Vec).y)}`
     : rounded(points, 6);

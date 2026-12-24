@@ -55,7 +55,7 @@ while (low <= high && !found) {
     if (found) return pulse(cells[middle]);
     const dropped = n < wanted ? cells.slice(low, middle + 1) : cells.slice(middle, high + 1);
     tone(dropped, "muted");
-    gsap.utils.toArray(dropped).forEach((c) => move(c, [center(c).x, 130], { start: "<", duration: 0.3 }));
+    dropped.forEach((c) => move(c, [center(c).x, 130], { start: "<", duration: 0.3 }));
   });
   if (n < wanted) low = middle + 1;
   else high = middle - 1;
