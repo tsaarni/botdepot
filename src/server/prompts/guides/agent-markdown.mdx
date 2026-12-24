@@ -143,6 +143,8 @@ Several documents can be exported together as HTML pages with a menu and links t
 
 ```yaml
 title: Orders service
+lang: en
+url: https://docs.example.com/orders/
 repository: https://github.com/acme/orders
 nav:
   - README.md
@@ -151,4 +153,4 @@ nav:
       - guide/upgrade.md
 ```
 
-`nav` takes paths from that directory, and sections one level deep. Without a `title`, the site has the name of the directory. A page's name is the `title` in its frontmatter, or else its first heading. With `repository`, a link to a file outside the export, such as `[check](../src/a.ts#L10-L20)`, goes to that site at the commit that is checked out; without it, only the text stays.
+`nav` takes paths from that directory, and sections one level deep. Without a `title`, the site has the name of the directory. A page's name is the `title` in its frontmatter, or else its first heading; its description for search engines is the `summary` there, or else its first paragraph. `url` is where the site will be on the web: it adds a sitemap and link previews. With `repository`, a link to a file outside the export, such as `[check](../src/a.ts#L10-L20)`, goes to that site at the commit that is checked out; without it, only the text stays.

@@ -1,9 +1,11 @@
 /** The two forms of an exported site: one HTML file with everything inside, and a folder of pages that share their assets. */
 import { createHash } from "node:crypto";
 import path from "node:path";
+import { headingSlug } from "../../document/anchors.ts";
 import type { ArtifactDiagnostic } from "../../protocol/ws-ui.ts";
+import { INDEX_LETTERS, type IndexedPage, packWords, wordLists } from "../../shared/site-search.ts";
 import type { PageScript } from "./page-renderer.ts";
-import type { ExportedSite, SiteLayout, SitePage } from "./site-export.ts";
+import { type ExportedSite, NOT_FOUND, type SiteLayout, type SitePage } from "./site-export.ts";
 import { indexRank } from "./site-plan.ts";
 
 /** How many bytes each part takes, in one file with fonts and images in base64. */
@@ -17,6 +19,8 @@ export interface SiteSizes {
   /** By file, in the order of the site's fonts. */
   fonts: { family: string; bytes: number }[];
   scripts: { name: string; bytes: number }[];
+  /** The index of the search, which loads when the reader searches. */
+  search: number;
   total: number;
 }
 
@@ -50,6 +54,7 @@ export function oneFile(documents: readonly string[]): SiteWriter {
       `#${encodeURIComponent(anchor === undefined ? idOf(to) : idPrefix(to) + anchor)}`,
     imageSrc: (_from, { type, data }) =>
       `data:${type};base64,${Buffer.from(data).toString("base64")}`,
+    search: () => () => ({}),
     problems: [],
     write: (site) => {
       const page = site.pages[0] as SitePage;
@@ -68,7 +73,7 @@ export function oneFile(documents: readonly string[]): SiteWriter {
           ...(hashes.length ? [`script-src ${hashes.join(" ")}`] : []),
         ],
         styles: `<style>${faces.join("")}${css}</style>`,
-        scripts: scripts.map(({ code }) => `<script>${code}</script>`).join(""),
+        script: (name) => `<script>${scripts.find((one) => one.name === name)?.code}</script>`,
       });
       const images = [...page.body.matchAll(/ src="(data:[^"]*)"/g)].reduce(
         (sum, [, src = ""]) => sum + src.length,
@@ -87,6 +92,7 @@ export function oneFile(documents: readonly string[]): SiteWriter {
             bytes: Buffer.byteLength(faces[i] ?? ""),
           })),
           scripts: scripts.map(scriptSize),
+          search: 0,
           total: Buffer.byteLength(html),
         },
       };
@@ -102,18 +108,20 @@ const ASSETS = "assets";
  * `README`, and assets that the pages share. All addresses are relative, so it works from a disk
  * and below any path of a server. The policy of a page allows the files beside it, which browsers
  * apply to `file:` addresses too; hashes of script files are of no use there, since Chromium and
- * Safari's engine check them only over HTTP.
+ * Safari's engine check them only over HTTP. `url` is where the folder will be on the web: the
+ * page for missing addresses, which a server shows at any depth, then links from there, and the
+ * folder gets a `sitemap.xml`.
  */
-export function siteFolder(documents: readonly string[]): SiteWriter {
+export function siteFolder(documents: readonly string[], url?: string): SiteWriter {
   const { outputs, problems } = pageOutputs(documents);
   const outputOf = (document: string) => outputs.get(document) ?? "";
   const images = new Map<string, Buffer>();
+  let searchIndex: { path: string; data: Buffer } | undefined;
+  const base = url && new URL(url).pathname;
   const address = (from: string, to: string) =>
-    path.posix
-      .relative(path.posix.dirname(outputOf(from)), to)
-      .split("/")
-      .map(encodeURIComponent)
-      .join("/");
+    from === NOT_FOUND && base
+      ? base + encodePath(to)
+      : encodePath(path.posix.relative(path.posix.dirname(outputOf(from)), to));
   return {
     together: false,
     idPrefix: () => "",
@@ -127,9 +135,43 @@ export function siteFolder(documents: readonly string[]): SiteWriter {
       images.set(file, bytes);
       return address(from, file);
     },
+    search: (pages) => {
+      // Pages without any text cannot be found.
+      const found = pages.filter(({ sections }) =>
+        sections.some(({ heading, text }) => heading || text),
+      );
+      const indexed = found.map(
+        ({ document, title, sections }): IndexedPage => [
+          title,
+          encodePath(outputOf(document)),
+          sections
+            .slice(1)
+            .map(({ id, heading }) => (id === headingSlug(heading) ? [heading] : [heading, id])),
+        ],
+      );
+      const texts = found.flatMap(({ sections }) => sections.map(({ text }) => text));
+      const words = packWords(wordLists(texts, INDEX_LETTERS), texts.length);
+      const data = Buffer.from(
+        `botdepotSearch(${JSON.stringify(indexed)},${JSON.stringify(words)})`,
+        "utf8",
+      );
+      const file = assetPath("search-index.js", data);
+      searchIndex = { path: file, data };
+      return (from) => {
+        const index = address(from, file);
+        return { index, base: index.slice(0, index.length - file.length) };
+      };
+    },
     problems,
     write: (site) => {
-      const css = Buffer.from(site.fonts.map(({ face }) => face).join("") + site.css, "utf8");
+      // One of the pages is the one for missing addresses.
+      const hasTransitions = site.pages.length > 2;
+      const css = Buffer.from(
+        site.fonts.map(({ face }) => face).join("") +
+          site.css +
+          (hasTransitions ? PAGE_TRANSITIONS : ""),
+        "utf8",
+      );
       const stylesheet = assetPath("site.css", css);
       const scripts = new Map(
         site.scripts.map(({ name, code }) => {
@@ -137,8 +179,13 @@ export function siteFolder(documents: readonly string[]): SiteWriter {
           return [name, { path: assetPath(`${name}.js`, data), data }];
         }),
       );
-      const pages = site.pages.map((page) => {
+      const webAddress = (document: string) =>
+        // Servers show an index for the address of its directory.
+        url && url + encodePath(outputOf(document).replace(/(^|\/)index\.html$/, "$1"));
+      const pages = site.pages.flatMap((page) => {
         const { document } = page;
+        // A document can take the name of the page for missing addresses.
+        if (!outputs.has(document)) return [];
         const html = pageHtml(site, page, {
           policy: [
             "style-src 'self' 'unsafe-inline'",
@@ -147,21 +194,25 @@ export function siteFolder(documents: readonly string[]): SiteWriter {
             ...(page.scripts.length ? ["script-src 'self'"] : []),
           ],
           styles: `<link rel="stylesheet" href="${address(document, stylesheet)}">`,
-          scripts: page.scripts
-            .map((name) => {
-              const src = address(document, scripts.get(name)?.path ?? "");
-              return `<script src="${src}"></script>`;
-            })
-            .join(""),
+          script: (name) =>
+            `<script src="${address(document, scripts.get(name)?.path ?? "")}"></script>`,
+          address: document === NOT_FOUND ? undefined : webAddress(document),
+          showsWhole: hasTransitions,
         });
-        return { path: outputOf(document), data: Buffer.from(html, "utf8") };
+        return [{ path: outputOf(document), data: Buffer.from(html, "utf8") }];
       });
+      const search = searchIndex ? [searchIndex] : [];
+      const sitemap = documents.map(
+        (document) => `<url><loc>${escapeHtml(webAddress(document) ?? "")}</loc></url>`,
+      );
       const files = [
         ...pages,
         { path: stylesheet, data: css },
         ...site.fonts.map(({ file, data }) => ({ path: `${ASSETS}/${file}`, data })),
         ...scripts.values(),
         ...[...images].map(([file, data]) => ({ path: file, data })),
+        ...search,
+        ...(url ? [{ path: "sitemap.xml", data: Buffer.from(sitemapXml(sitemap)) }] : []),
       ];
       const sum = (parts: readonly { data: Buffer }[]) =>
         parts.reduce((bytes, { data }) => bytes + data.byteLength, 0);
@@ -175,12 +226,29 @@ export function siteFolder(documents: readonly string[]): SiteWriter {
           styles: css.byteLength,
           fonts: site.fonts.map(({ family, data }) => ({ family, bytes: data.byteLength })),
           scripts: site.scripts.map(scriptSize),
+          search: sum(search),
           total: sum(files),
         },
       };
     },
   };
 }
+
+/** A soft change from page to page, in browsers that have it and for readers who want motion. */
+const PAGE_TRANSITIONS =
+  "@media (prefers-reduced-motion:no-preference){@view-transition{navigation:auto}}";
+
+/** The id of the last element of a page, which no heading can have. */
+const END = "/end";
+
+const encodePath = (file: string) => file.split("/").map(encodeURIComponent).join("/");
+
+const sitemapXml = (urls: readonly string[]) =>
+  `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls.join("\n")}
+</urlset>
+`;
 
 const scriptSize = ({ name, code }: PageScript) => ({ name, bytes: Buffer.byteLength(code) });
 
@@ -206,14 +274,50 @@ function webImages({ remote }: SitePage): string {
 }
 
 function pageHtml(
-  { rootAttributes }: ExportedSite,
-  { title, body }: SitePage,
-  { policy, styles, scripts }: { policy: string[]; styles: string; scripts: string },
+  { title: siteTitle, lang, rootAttributes }: ExportedSite,
+  { title, heading, description, body, scripts }: SitePage,
+  {
+    policy,
+    styles,
+    script,
+    address,
+    showsWhole = false,
+  }: {
+    policy: string[];
+    styles: string;
+    /** The element that runs a script. */
+    script: (name: PageScript["name"]) => string;
+    /** Where the page will be on the web, for search engines and previews of links to it. */
+    address?: string;
+    /**
+     * Whether the page shows only once it is all there and its scripts have run. Chromium drops
+     * the transition to a page that shows earlier, and the menu would jump to its place.
+     */
+    showsWhole?: boolean;
+  },
 ): string {
-  const attributes = Object.entries({ lang: "en", ...rootAttributes })
+  const attributes = Object.entries({ lang, ...rootAttributes })
     .map(([name, value]) => ` ${name}="${escapeHtml(value)}"`)
     .join("");
   const rules = ["default-src 'none'", ...policy, "base-uri 'none'", "form-action 'none'"];
+  const preview = Object.entries({
+    type: "article",
+    site_name: siteTitle,
+    title: heading,
+    description,
+    url: address,
+  }).flatMap(([name, value]) =>
+    value ? [`<meta property="og:${name}" content="${escapeHtml(value)}">`] : [],
+  );
+  const head = [
+    ...(description ? [`<meta name="description" content="${escapeHtml(description)}">`] : []),
+    ...(address ? [`<link rel="canonical" href="${escapeHtml(address)}">`, ...preview] : []),
+    // Before the styles, so that nothing shows in the wrong theme.
+    ...scripts.filter((name) => name === "theme").map(script),
+    styles,
+    ...(showsWhole ? [`<link rel="expect" href="#${END}" blocking="render">`] : []),
+  ];
+  const last = scripts.filter((name) => name !== "theme").map(script);
   return `<!doctype html>
 <html${attributes}>
 <head>
@@ -222,9 +326,9 @@ function pageHtml(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
 <title>${escapeHtml(title)}</title>
-${styles}
+${head.join("\n")}
 </head>
-<body>${body}${scripts}</body>
+<body>${body}${last.join("")}${showsWhole ? `<i id="${END}"></i>` : ""}</body>
 </html>
 `;
 }
@@ -284,6 +388,7 @@ function pageOutputs(documents: readonly string[]): {
     if (name !== wanted)
       report(`${document} becomes ${name}.html, since another document has ${wanted}.html.`);
   }
+  if (!taken.has("404")) outputs.set(NOT_FOUND, "404.html");
   if (!taken.has("index"))
     report("The site has no index.html at its top. Add an index.md or a README.md.");
   return { outputs, problems };

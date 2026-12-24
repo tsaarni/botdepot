@@ -22,6 +22,8 @@ export interface PageArticle {
   id?: string;
   /** The title the window takes while the script shows this document; needs `id`. */
   windowTitle?: string;
+  /** The headings that the contents beside the text list; none for a page without contents. */
+  contents?: (PageLink & { nested: boolean })[];
   previous?: PageLink;
   next?: PageLink;
 }
@@ -31,6 +33,11 @@ export interface SiteMenu {
   title?: string;
   /** Where the title leads: the first page. */
   home: string;
+  /**
+   * In a folder, the address of the search index, and what leads from the page to the top of the
+   * folder. Empty in one file, where the script reads the text of the page.
+   */
+  search: { index?: string; base?: string };
   sections: {
     /** Absent for pages outside a section. */
     title?: string;
@@ -49,12 +56,24 @@ export interface DocumentPageRenderer {
   renderPage: (articles: PageArticle[], menu?: SiteMenu) => string;
   /** Attributes the stylesheet needs on `<html>`: the theme and the root typography. */
   rootAttributes: Record<string, string>;
+  /** More of them for pages with a theme switch: the classes of each theme, for its script. */
+  themeAttributes: Record<"data-system-theme" | "data-light-theme", string>;
 }
 
 /**
  * The scripts a page can have. An element names those it needs in `data-behavior`, separated by
  * spaces: `diagram` and `chart` on the host of a diagram, `code` where a code card's buttons go,
- * and `pages` around documents of which one shows at a time.
+ * `pages` around documents of which one shows at a time, `contents` on the contents of a page,
+ * `menu` on the menu of a page in a folder, and `theme` and `search` on those controls. `theme` runs in `<head>`, before the page shows, and the others at its end.
  */
-export const PAGE_BEHAVIORS = ["diagram", "chart", "code", "pages"] as const;
+export const PAGE_BEHAVIORS = [
+  "theme",
+  "diagram",
+  "chart",
+  "code",
+  "pages",
+  "contents",
+  "menu",
+  "search",
+] as const;
 export type PageBehavior = (typeof PAGE_BEHAVIORS)[number];

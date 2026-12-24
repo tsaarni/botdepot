@@ -368,10 +368,10 @@ it("colors code with a class for each look, in both themes", () => {
     '<b class="k1 x">(<span class="k2">let </span>a<span class="k2">b</span>c' +
       '<span class="kept">d</span><span class="k2">e</span>f</b><b>t</b>',
   );
+  // The theme of the page picks one, which is light in print.
   assert.equal(
     css,
-    ".k1{color:#eee}.k2{color:#f00;font-style:italic}" +
-      "@media (prefers-color-scheme: light), print{.k1{color:#111}.k2{color:#a00}}",
+    ".k1{color:light-dark(#111,#eee)}.k2{color:light-dark(#a00,#f00);font-style:italic}",
   );
 });
 
@@ -477,7 +477,10 @@ describe("sites", () => {
   async function exportDirectory(files: Record<string, string | Buffer>, layout = siteFolder) {
     const { root, provider } = project(files);
     const plan = await planDirectory(provider, root);
-    const writer = layout(plan.sections.flatMap(({ documents }) => documents));
+    const writer = layout(
+      plan.sections.flatMap(({ documents }) => documents),
+      plan.url,
+    );
     const site = await exportSite(plan, writer, { provider });
     const written = writer.write(site);
     return {
@@ -546,6 +549,52 @@ describe("sites", () => {
       "# Install\n\n## The first: step\n\n[up](../README.md) [here](#install)\n\n![](../shot.png)\n\n```ts\nlet a;\n```\n",
     "shot.png": png,
   };
+  const headOf = (html: string) =>
+    Object.fromEntries(
+      [
+        ...html.matchAll(
+          /<(?:meta|link) (?:name|property|rel)="([^"]*)" (?:content|href)="([^"]*)"/g,
+        ),
+      ].map(([, name, value]) => [name, value]),
+    );
+
+  it("tells the web where its pages are and what they are about", async () => {
+    const files = {
+      "index.md": "---\ntitle: Start\nsummary: What it is.\n---\n\nText\n",
+      "a b/README.md": `# Part\n\n> [!NOTE]\n\n- item\n\n${"Longer than a line. ".repeat(12)}\n`,
+      "none.md": "# Nothing\n",
+    };
+    const { paths, read } = await exportDirectory({
+      ...files,
+      "site.yaml": "title: Docs\nurl: https://x.test/docs?a\nlang: pt-BR\n",
+    });
+    assert.deepEqual(
+      [...read("sitemap.xml").matchAll(/<loc>(.*?)<\/loc>/g)].map(([, address]) => address),
+      ["https://x.test/docs/", "https://x.test/docs/none.html", "https://x.test/docs/a%20b/"],
+    );
+    const start = headOf(read("index.html"));
+    assert.equal(start.description, "What it is.");
+    assert.equal(start.canonical, "https://x.test/docs/");
+    assert.equal(start["og:title"], "Start");
+    assert.match(read("index.html"), /<html lang="pt-BR"/);
+    const { description = "" } = headOf(read("a b/index.html"));
+    assert.match(description, /^Longer than a line\. .*…$/);
+    assert.ok(description.length <= 161);
+    assert.equal(headOf(read("none.html")).description, undefined);
+
+    // A server shows it for an address at any depth, so its addresses do not start from the page.
+    const missing = read("404.html");
+    assert.equal(headOf(missing).canonical, undefined);
+    for (const [, to = ""] of missing.matchAll(/ (?:href|src)="([^"#]+)"/g)) {
+      assert.ok(to.startsWith("/docs/"), to);
+      assert.ok(paths.includes(decodeURIComponent(to.slice(6))), to);
+    }
+
+    const local = await exportDirectory(files);
+    assert.ok(!local.paths.includes("sitemap.xml"));
+    assert.equal(headOf(local.read("index.html")).canonical, undefined);
+  });
+
   const linksOf = (html: string) =>
     Object.fromEntries(
       [...html.matchAll(/<a [^>]*href="([^"]*)"[^>]*>([a-z]+)<\/a>/g)].map(([, to, name]) => [
@@ -582,11 +631,16 @@ describe("sites", () => {
     assert.match(read("index.html"), new RegExp(`<aside[^>]*><a [^>]*>${name}</a>`));
 
     // One stylesheet, one image, and one script, though two pages have the image.
-    const assets = paths.slice(3).map((file) => file.replace(/-[0-9a-f]{8}\./, "."));
+    assert.equal(paths[3], "404.html");
+    const assets = paths.slice(4).map((file) => file.replace(/-[0-9a-f]{8}\./, "."));
     assert.deepEqual(assets.filter((file) => !file.endsWith(".woff2")).sort(), [
       "assets/code.js",
+      "assets/menu.js",
+      "assets/search-index.js",
+      "assets/search.js",
       "assets/shot.png",
       "assets/site.css",
+      "assets/theme.js",
     ]);
     // Every address on a page leads to a file of the export, from where the page is.
     for (const page of pages) {

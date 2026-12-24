@@ -70,7 +70,7 @@ export function Segmented({
             aria-checked={selected}
             tabIndex={tabbable ? 0 : -1}
             onClick={() => onPick(choice.value)}
-            {...stylex.props(styles.segment, focus.ring, selected && styles.selected)}
+            {...stylex.props(styles.segment, focus.ring)}
           >
             {choice.name}
           </button>
@@ -103,8 +103,17 @@ const styles = stylex.create({
     paddingInline: space.sm,
     borderWidth: 0,
     borderRadius: radius.sm,
-    backgroundColor: { default: "transparent", ":hover": theme.surfaceHover },
-    color: { default: theme.textMuted, ":hover": theme.text },
+    // By attribute, which the script of an exported page sets too.
+    backgroundColor: {
+      default: "transparent",
+      ":hover": theme.surfaceHover,
+      ":is([aria-checked=true])": theme.surfaceHover,
+    },
+    color: {
+      default: theme.textMuted,
+      ":hover": theme.text,
+      ":is([aria-checked=true])": theme.text,
+    },
     fontFamily: theme.sans,
     fontSize: fontSize.xs,
     fontWeight: fontWeight.medium,
@@ -113,9 +122,5 @@ const styles = stylex.create({
     cursor: "pointer",
     transitionProperty: "background-color, color",
     transitionDuration: duration.fast,
-  },
-  selected: {
-    backgroundColor: { default: theme.surfaceHover, ":hover": theme.surfaceHover },
-    color: { default: theme.text, ":hover": theme.text },
   },
 });

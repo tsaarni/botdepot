@@ -72,17 +72,15 @@ function withClass(attributes: string, name: string): string {
 }
 
 function lookRules(names: ReadonlyMap<string, string>): string {
-  // The same queries as for `[data-shiki-token]` in `styles.css`.
-  const light: string[] = [];
-  const rules = [...names].map(([look, name]) => {
-    const kept = look.split(";").flatMap((declaration) => {
-      const color = /^--(sd|sl):(.*)$/.exec(declaration);
-      if (!color) return [declaration];
-      if (color[1] === "sd") return [`color:${color[2]}`];
-      light.push(`.${name}{color:${color[2]}}`);
-      return [];
-    });
-    return `.${name}{${kept.join(";")}}`;
-  });
-  return `${rules.join("")}${light.length ? `@media (prefers-color-scheme: light), print{${light.join("")}}` : ""}`;
+  return [...names]
+    .map(([look, name]) => {
+      const { sd, sl } = Object.fromEntries(
+        [...look.matchAll(/--(sd|sl):([^;]*)/g)].map(([, theme, color]) => [theme, color]),
+      );
+      const others = look.split(";").filter((declaration) => !/^--s[dl]:/.test(declaration));
+      // By the `color-scheme` of the page, which its theme sets and which is light in print.
+      const color = sd && sl && sd !== sl ? `light-dark(${sl},${sd})` : (sd ?? sl);
+      return `.${name}{${[...(color ? [`color:${color}`] : []), ...others].join(";")}}`;
+    })
+    .join("");
 }

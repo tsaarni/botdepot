@@ -16,7 +16,7 @@ export const DOCUMENT_PAGE_MODULE = "page.js";
 export const DOCUMENT_PAGE_CSS = "page.css";
 export const behaviorFile = (name: PageBehavior) => `${name}.js`;
 
-/** A classic script that goes at the end of `<body>`. */
+/** A classic script, for the end of `<body>`, or for `<head>` when its name is `theme`. */
 export interface PageScript {
   name: PageBehavior;
   code: string;
@@ -71,6 +71,6 @@ async function readRenderer(dir: string): Promise<Renderer> {
     name,
     code: readFileSync(path.join(dir, behaviorFile(name)), "utf8"),
   }));
-  const { renderDocument, renderPage, rootAttributes } = module;
-  return { renderDocument, renderPage, rootAttributes, css, scripts };
+  const { renderDocument, renderPage, rootAttributes, themeAttributes } = module;
+  return { renderDocument, renderPage, rootAttributes, themeAttributes, css, scripts };
 }

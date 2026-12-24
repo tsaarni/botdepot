@@ -1,6 +1,7 @@
 /** The menu of an exported site, and the links to the pages before and after one. */
 import * as stylex from "@stylexjs/stylex";
-import type { PageLink, SiteMenu } from "../../shared/document-page.ts";
+import type { PageBehavior, PageLink, SiteMenu } from "../../shared/document-page.ts";
+import { Segmented } from "../base/controls/segmented.tsx";
 import { focus } from "../base/style/focus.ts";
 import {
   fontSize,
@@ -11,13 +12,14 @@ import {
   theme,
   when,
 } from "../base/style/theme.stylex.ts";
+import { SiteSearch, scripted } from "./site-search.tsx";
 
 /**
  * The titles of all pages by section, beside the page. Where the page is narrow they fold under
  * "Pages" above it, without a script. A browser too old to unfold them on a wide page
- * (`::details-content`, 2025) keeps them folded there.
+ * (`::details-content`, 2025) keeps them folded there. `folder` is false for the menu of one file.
  */
-export function Menu({ menu }: { menu: SiteMenu }) {
+export function Menu({ menu, folder }: { menu: SiteMenu; folder: boolean }) {
   return (
     <aside {...stylex.props(styles.menu)}>
       {menu.title && (
@@ -25,9 +27,15 @@ export function Menu({ menu }: { menu: SiteMenu }) {
           {menu.title}
         </a>
       )}
+      <SiteSearch {...menu.search} />
+      <ThemeSwitch />
       <details {...stylex.props(styles.fold)}>
         <summary {...stylex.props(styles.summary, focus.ring)}>Pages</summary>
-        <nav aria-label="Pages" data-menu="">
+        <nav
+          aria-label="Pages"
+          data-menu=""
+          data-behavior={folder ? ("menu" satisfies PageBehavior) : undefined}
+        >
           {menu.sections.map((section, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: Sections are positional.
             <section key={i} {...stylex.props(styles.section)}>
@@ -50,6 +58,24 @@ export function Menu({ menu }: { menu: SiteMenu }) {
         </nav>
       </details>
     </aside>
+  );
+}
+
+/** The choices are in the order that the script expects. */
+function ThemeSwitch() {
+  return (
+    <div data-behavior={"theme" satisfies PageBehavior} {...stylex.props(scripted.control)}>
+      <Segmented
+        label="Theme"
+        value="system"
+        choices={[
+          { value: "system", name: "System" },
+          { value: "light", name: "Light" },
+          { value: "dark", name: "Dark" },
+        ]}
+        onPick={() => {}}
+      />
+    </div>
   );
 }
 

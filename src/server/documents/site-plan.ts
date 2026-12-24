@@ -22,12 +22,25 @@ export interface SitePlan {
   root: string;
   /** From `site.yaml`, else the name of the root; empty for `/`. */
   title: string;
+  /** The language of the pages, such as `en` or `pt-BR`. */
+  lang: string;
+  /** Where the site will be on the web, with a `/` at its end. */
+  url?: string;
   /** Web address of the repository, without a `/` at its end, for links to source files. */
   repository?: string;
   /** Every document once, in the order of the pages. */
   sections: SiteSection[];
   /** What is wrong with `site.yaml`. The export goes on without what it is about. */
   problems: ArtifactDiagnostic[];
+}
+
+const DEFAULT_LANG = "en";
+
+/** `written` without a query and with a `/` at its end, or undefined when it is no web address. */
+function siteUrl(written: string): string | undefined {
+  if (!/^https?:\/\//i.test(written) || !URL.canParse(written)) return undefined;
+  const { origin, pathname } = new URL(written);
+  return origin + pathname.replace(/\/*$/, "/");
 }
 
 const text = (value: unknown) =>
@@ -49,7 +62,7 @@ export async function planDirectory(
   const found = await findDocuments(provider, root, except);
   const config = await readSiteFile(provider, root);
   for (const key of Object.keys(config))
-    if (!["title", "url", "repository", "nav"].includes(key))
+    if (!["title", "lang", "url", "repository", "nav"].includes(key))
       report("warning", `${SITE_FILE} has \`${key}\`, which is no setting.`);
 
   const repository = text(config.repository);
@@ -59,6 +72,17 @@ export async function planDirectory(
       "error",
       `\`repository\` in ${SITE_FILE} must be a web address such as https://github.com/owner/repo.`,
     );
+
+  const url = siteUrl(text(config.url));
+  if (text(config.url) && !url)
+    report(
+      "error",
+      `\`url\` in ${SITE_FILE} must be a web address such as https://docs.example.com/.`,
+    );
+  const lang = text(config.lang) || DEFAULT_LANG;
+  const isLang = /^[a-z]{2,8}(-[a-z\d]{1,8})*$/i.test(lang);
+  if (!isLang)
+    report("error", `\`lang\` in ${SITE_FILE} must be a language code such as en or pt-BR.`);
 
   const sections =
     config.nav === undefined || config.nav === null
@@ -73,6 +97,8 @@ export async function planDirectory(
   return {
     root,
     title: text(config.title) || path.posix.basename(root),
+    lang: isLang ? lang : DEFAULT_LANG,
+    ...(url && { url }),
     ...(isAddress && { repository: repository.replace(/\/+$|\.git\/*$/g, "") }),
     sections,
     problems,
@@ -88,6 +114,7 @@ export function planFiles(files: readonly string[]): SitePlan {
   return {
     root,
     title: path.posix.basename(root),
+    lang: DEFAULT_LANG,
     sections: [{ documents: unique.map((file) => path.posix.relative(root, file)) }],
     problems: [],
   };

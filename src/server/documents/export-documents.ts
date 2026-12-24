@@ -46,7 +46,7 @@ export async function exportDocuments(
 
   const plan = await planSite(provider, paths, target.path);
   const documents = plan.sections.flatMap((section) => section.documents);
-  const writer = isFile ? oneFile(documents) : siteFolder(documents);
+  const writer = isFile ? oneFile(documents) : siteFolder(documents, plan.url);
   const site = await exportSite(plan, writer, { title, sessionId, provider });
   const { files, sizes } = writer.write(site);
 
@@ -227,7 +227,16 @@ function formatProblems(problems: readonly ArtifactDiagnostic[], site: ExportedS
 }
 
 /** Sizes in one line, such as `Size 62.1 KB: pages 29.2 KB, styles 6.1 KB, Inter Variable 22.3 KB`. */
-function formatSizes({ pages, data, images, styles, fonts, scripts, total }: SiteSizes): string {
+function formatSizes({
+  pages,
+  data,
+  images,
+  styles,
+  fonts,
+  scripts,
+  search,
+  total,
+}: SiteSizes): string {
   const size = (bytes: number) => `${(bytes / 1000).toFixed(1)} KB`;
   // A family can have a file for each script.
   const families = new Map<string, number>();
@@ -239,6 +248,7 @@ function formatSizes({ pages, data, images, styles, fonts, scripts, total }: Sit
     ["styles", styles],
     ...families,
     ...scripts.map(({ name, bytes }): [string, number] => [`${name} script`, bytes]),
+    ["search index", search],
   ];
   const shown = parts.filter(([, bytes]) => bytes > 0);
   return `Size ${size(total)}: ${shown.map(([name, bytes]) => `${name} ${size(bytes)}`).join(", ")}`;

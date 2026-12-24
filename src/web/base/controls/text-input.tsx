@@ -14,6 +14,10 @@ export interface TextInputProps {
   /** Shows a number keypad on touch screens. */
   numeric?: boolean;
   describedBy?: string;
+  /** The field's name, when no `<label>` gives it. */
+  label?: string;
+  /** Makes it a search field: the id of the `listbox` with its results. */
+  resultsId?: string;
   onChange: (value: string) => void;
 }
 
@@ -25,6 +29,8 @@ export function TextInput({
   multiline,
   numeric,
   describedBy,
+  label,
+  resultsId,
   onChange,
 }: TextInputProps) {
   const props = {
@@ -33,6 +39,13 @@ export function TextInput({
     placeholder,
     spellCheck: false,
     "aria-describedby": describedBy,
+    "aria-label": label,
+    ...(resultsId && {
+      role: "combobox",
+      "aria-controls": resultsId,
+      "aria-expanded": false,
+      "aria-autocomplete": "list" as const,
+    }),
     ...styled(
       "text-input",
       styles.input,

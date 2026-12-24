@@ -231,7 +231,12 @@ Ask the agent to export `.md` and `.mdx` documents as HTML, to send or publish: 
 - **A file** ending in `.html` holds everything. Several documents show one at a time in it, and print as the one that shows. Where scripts are off, they follow each other. The file replaces an existing one of that name.
 - **A folder** gets a page for each document, and one copy of the styles, fonts, and images they share. It works from a disk and on any web server. `index` or `README` becomes the `index.html` of its directory. The folder must be new, empty, or hold an earlier export. Files that only the earlier export wrote are deleted, and the report names them; other files stay.
 
-Several documents get a menu, links to the previous and next page, and links to each other.
+Several documents get a menu, links to the previous and next page, and links to each other. With scripts on, the menu also has:
+
+- **Search:** `/` goes to the field, `↑` and `↓` choose a result, `Enter` opens it, and `Esc` closes the search. It finds the headings that have all the words in the text under them, in the heading, or in the title of the page, each from its start: `port` finds "ports", but not "export". Titles come first, then headings, then text. A folder keeps only the first five letters of each word in the text to stay small, so there `permit` finds "permission" too. A result leads to the heading, and to the word itself, marked, where the browser can find it. Text inside diagrams and formulas is not searched.
+- **Theme:** System, Light, or Dark. The browser remembers the choice for the pages of the same web site, and for files where it allows that.
+
+On a wide window, a page with three or more headings of the second and third level lists them beside the text. The menu, that list, and the search are not printed.
 
 A diagram's steps, legend, and chart values work as they do here, and code blocks have wrap and copy buttons. In print, and where scripts are off, the steps are listed below the diagram. An animation shows the diagram it starts from. Excerpts and images of the workspace are part of the export, and images from the web still load from there. The report lists the sizes and what does not show as written.
 
@@ -248,6 +253,8 @@ To describe a site, put a `site.yaml` in the directory. Everything in it is opti
 
 ```yaml
 title: Orders service
+lang: en
+url: https://docs.example.com/orders/
 repository: https://github.com/acme/orders
 nav:
   - README.md
@@ -257,6 +264,10 @@ nav:
 ```
 
 - **`nav`** orders the pages, and groups them in sections. The report names documents it leaves out, which get no page. Without it, the menu has all documents by name, with a section for each directory; names that start with a dot and `node_modules` are left out.
+- **`url`** is where the folder will be on the web. The folder then gets a `sitemap.xml`, and each page its address and a preview for links to it. One file ignores it.
+- **`lang`** is the language of the pages, `en` without it. The words of the menu stay in English.
 - **`repository`** turns links to files outside the export into links to that site, at the commit that is checked out. Lines you have not committed can be off, and the links work only once the commit is pushed. Without it, such links become plain text.
 
-A page's name is the `title` in its frontmatter, or else its first heading. Without a `title`, the site has the name of the directory.
+A page's name is the `title` in its frontmatter, or else its first heading. Without a `title`, the site has the name of the directory. Search engines show the `summary` in a page's frontmatter, or else its first paragraph.
+
+A folder also has a `404.html`, which many web servers show for a missing address. Set `url` for it: without, its links and styles work only for missing addresses at the top of the folder.

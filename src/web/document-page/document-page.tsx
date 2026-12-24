@@ -11,10 +11,11 @@ import { AppIcon } from "../base/controls/app-icon.tsx";
 import { IconAction } from "../base/controls/icon-action.tsx";
 import { IdPrefixContext, StaticPageContext } from "../base/static-page.tsx";
 import { page } from "../base/style/page.ts";
-import { sizes, space, systemTheme, when } from "../base/style/theme.stylex.ts";
+import { lightTheme, sizes, space, systemTheme, when } from "../base/style/theme.stylex.ts";
 import { DocumentContext } from "../data/files/document-context.ts";
 import { SHOW_ALL, StepBar } from "../ui/diagram/step-controls.tsx";
 import { Markdown } from "../ui/prose/markdown-renderer.tsx";
+import { PageContents, withContents } from "./page-contents.tsx";
 import { Menu, Neighbors } from "./site-menu.tsx";
 
 export const renderDocument: DocumentPageRenderer["renderDocument"] = (
@@ -57,14 +58,20 @@ export const rootAttributes: DocumentPageRenderer["rootAttributes"] = {
   class: stylex.props(page.root, systemTheme).className ?? "",
 };
 
+export const themeAttributes: DocumentPageRenderer["themeAttributes"] = {
+  "data-system-theme": stylex.props(systemTheme).className ?? "",
+  "data-light-theme": stylex.props(lightTheme).className ?? "",
+};
+
 export const renderPage: DocumentPageRenderer["renderPage"] = (articles, menu) => {
   const needs = (mark: string) => articles.some(({ html }) => html.includes(mark));
+  const contents = articles.some((article) => article.contents);
   const main = (
     <main
       data-behavior={articles.length > 1 ? ("pages" satisfies PageBehavior) : undefined}
-      {...stylex.props(styles.main, menu && styles.beside)}
+      {...stylex.props(styles.main, menu && styles.beside, contents && styles.wide)}
     >
-      {articles.map(({ html, id, windowTitle, previous, next }, i) => (
+      {articles.map(({ html, id, windowTitle, contents, previous, next }, i) => (
         <article
           // biome-ignore lint/suspicious/noArrayIndexKey: Articles are positional.
           key={i}
@@ -72,8 +79,11 @@ export const renderPage: DocumentPageRenderer["renderPage"] = (articles, menu) =
           data-window-title={windowTitle}
           {...stylex.props(styles.article)}
         >
-          {/* biome-ignore lint/security/noDangerouslySetInnerHtml: What `renderDocument` made. */}
-          <div dangerouslySetInnerHTML={{ __html: html }} />
+          <div {...stylex.props(contents && withContents.columns)}>
+            {/* biome-ignore lint/security/noDangerouslySetInnerHtml: What `renderDocument` made. */}
+            <div data-document="" dangerouslySetInnerHTML={{ __html: html }} />
+            {contents && <PageContents contents={contents} />}
+          </div>
           <Neighbors previous={previous} next={next} />
         </article>
       ))}
@@ -83,7 +93,7 @@ export const renderPage: DocumentPageRenderer["renderPage"] = (articles, menu) =
     <>
       {menu ? (
         <div {...stylex.props(styles.site)}>
-          <Menu menu={menu} />
+          <Menu menu={menu} folder={articles.length === 1} />
           {main}
         </div>
       ) : (
@@ -153,6 +163,7 @@ const styles = stylex.create({
     alignItems: "flex-start",
   },
   article: { marginBottom: { default: 0, ":not(:last-child)": space.xl2 } },
+  wide: { maxWidth: `calc(${sizes.frameWidth} + 232px)` },
   beside: { flexGrow: 1, minWidth: 0 },
   codeButtons: {
     display: { default: "inline-flex", [when.print]: "none" },
