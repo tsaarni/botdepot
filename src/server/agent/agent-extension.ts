@@ -1,7 +1,7 @@
 /**
- * The seams where agent-specific behavior plugs into the ACP adapter. An `AgentExtension` turns an
- * agent's vendor extensions (`_meta.<vendor>`, `_<vendor>/*` methods) into BotDepot's own events and
- * types, so `Session` and the browser never see vendor names. Facts cite
+ * The types for an agent extension: the code that handles what one agent does differently from
+ * standard ACP, so the rest of BotDepot does not need to know. Also small helpers for reading the
+ * agent's data. A `§` in an extension's comments is a section of
  * `docs/acp-capabilities-<agent>.md`.
  */
 
@@ -85,10 +85,9 @@ export type ToolCallUpdateFields = Pick<acp.ToolCallUpdate, "kind" | "rawInput" 
  */
 export interface AgentHooks {
   /**
-   * The `_meta` that carries the instructions on a session lifecycle `request`, for an agent that
-   * takes them outside the conversation without the standard `systemPrompt`. Undefined for a
-   * request whose session already holds them. Without this hook, and without `systemPrompt`, the
-   * instructions go before the conversation's first prompt.
+   * The `_meta` that gives the agent its instructions on a session `request`, for an agent that
+   * does not support the standard `systemPrompt`. Undefined when that request does not need them.
+   * An agent with neither gets the instructions in front of the first prompt.
    */
   instructionsMeta?(
     instructions: string,
@@ -112,8 +111,8 @@ export interface AgentHooks {
    */
   forkParams?(point: ForkPoint): Partial<acp.ForkSessionRequest>;
   /**
-   * The fork point to attach to a prompt about to be sent, for agents that do not emit a cursor
-   * or user-message-id update as each prompt is taken in (Pi).
+   * The point to rewind to for the prompt about to be sent, for an agent that does not report one
+   * itself (Pi). Undefined when there is none.
    */
   rewindPoint?(acpSessionId: string): RewindPoint | undefined;
   /**
@@ -158,7 +157,10 @@ export interface AgentHooks {
   configOptions?(options: ConfigOption[]): ConfigOption[];
 }
 
-/** The fields of `value`, or of the object at `path` under it, when that is a plain object, else undefined. */
+/**
+ * `value` as an object, or the object found by following the keys in `path` from it. Undefined when
+ * that is not a plain object.
+ */
 export function record(value: unknown, ...path: string[]): Record<string, unknown> | undefined {
   for (const key of path) value = record(value)?.[key];
   return typeof value === "object" && value !== null && !Array.isArray(value)

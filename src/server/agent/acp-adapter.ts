@@ -27,7 +27,7 @@ export interface TurnTracker {
   background: boolean;
 }
 
-/** An ACP session the agent has opened, new, forked, or reopened, and the config options it offers. */
+/** An open ACP session (new, forked, or reopened) and the config options it offers. */
 export interface OpenedSession {
   sessionId: string;
   configOptions: ConfigOption[];
@@ -44,7 +44,10 @@ interface AcpV1AdapterInit {
   initialConfigOptions: ConfigOption[];
   /** Prepended to the first non-slash prompt of each new conversation, on the `first-prompt` route. */
   instructions: string | undefined;
-  /** False when the first session was reopened and already has the instructions. */
+  /**
+   * False when the first session was reopened or forked, so its history already has the
+   * instructions.
+   */
   instructionsPending: boolean;
   restore?: RestoreOutcome;
   openSession: () => Promise<OpenedSession>;
@@ -114,7 +117,8 @@ export class AcpV1Adapter implements AgentAdapter {
   }
 
   async reopen(acpSessionId: string): Promise<ConfigOption[]> {
-    // `/clear` retired it, which would drop all of its updates; a failed reopen retires it again.
+    // `/clear` may have retired this session, and updates of retired sessions are dropped. If the
+    // reopen fails, the session is retired again.
     const wasRetired = this.init.retiredSessionIds.delete(acpSessionId);
     let options: ConfigOption[];
     try {
@@ -160,7 +164,7 @@ export class AcpV1Adapter implements AgentAdapter {
     this.cancelling = false;
     const point = this.init.hooks.rewindPoint?.(sessionId);
     if (point) this.init.callbacks.onEvent({ type: "rewind_point", point });
-    // The caller closed any work the agent did on its own; the prompt takes it over.
+    // The caller has already ended any work the agent was doing without a prompt.
     this.init.turns.background = false;
     this.init.turns.inFlightPrompts++;
     this.init.callbacks.onTurnState("running");
@@ -217,9 +221,8 @@ export class AcpV1Adapter implements AgentAdapter {
         return res.queued === false ? "not_running" : accepted;
       }
       case "concurrent-prompt":
-        // The agent may supersede and resolve the earlier `session/prompt` while this steering
-        // request owns the rest of the turn, so count all in-flight prompts and end the turn only
-        // once the last one settles.
+        // The agent may end the earlier `session/prompt` early and continue the turn under this
+        // one. So count every open prompt, and end the turn when the last one finishes.
         this.init.turns.inFlightPrompts++;
         this.init.conn.agent.request(acp.methods.agent.session.prompt, { sessionId, prompt }).then(
           (res) => this.finishPrompt(sessionId, turnStopReason(res.stopReason)),

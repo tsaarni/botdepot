@@ -11,9 +11,9 @@ import type { AgentEvent, RewindPoint } from "./agent.ts";
 import { type AgentHooks, commandField } from "./agent-extension.ts";
 
 /**
- * Follows `cursor_update`s and reports a cursor once it is open to `session/fork`. Updates patch a
- * cursor: the anchor comes first, the capability may follow. A cursor anchored before anything but
- * a user message is not a prompt boundary and is left out.
+ * Finds the cursors the user can rewind to: those just before a prompt that the agent can fork at.
+ * The position and the fork support of a cursor may arrive in separate updates, so it is reported
+ * once both are known.
  */
 export class CursorTracker {
   private readonly cursors = new Map<string, { atPrompt: boolean; reported: boolean }>();
@@ -34,12 +34,12 @@ export class CursorTracker {
 }
 
 /**
- * Follows compactions and reports each one's end once as a notice, with the summary the agent kept
- * as its details. The summary streams as chunks; a `summary` on the update replaces them. Claude
- * Code may repeat an end to add metadata.
+ * Turns the end of a compaction into a notice, with the agent's summary as its details. A cancelled
+ * compaction gives no notice. Updates after the end are ignored, because Claude Code may send the
+ * end twice.
  */
 export class CompactionTracker {
-  /** The summary so far per open compaction; a missing entry once the compaction ended. */
+  /** The summary text received so far, for each compaction still running. */
   private readonly summaries = new Map<string, string>();
   private readonly ended = new Set<string>();
 

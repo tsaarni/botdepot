@@ -1,6 +1,6 @@
 /**
- * The Antigravity (`agy`) extension: instructions as an appended system prompt, prompt-folding
- * steering, and agy's own tool input names.
+ * The Antigravity (`agy`) extension: adds the instructions to the system prompt, steers by sending
+ * a second prompt during the turn, and reads agy's own tool input names.
  */
 
 import type { AgentPermissionPrompt } from "./agent.ts";

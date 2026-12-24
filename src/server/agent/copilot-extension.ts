@@ -1,9 +1,6 @@
 /**
- * The GitHub Copilot CLI (`copilot --acp`) extension: marks BotDepot as a person-driven client,
- * turns Copilot's `Info:` status chunks into notices, hides autopilot's `Task completion`
- * loop-control tool call (and its redundant summary echo), hides sub-agent text, and names the MCP
- * server a permission request is for. See
- * `docs/acp-capabilities-copilot.md`.
+ * The GitHub Copilot CLI (`copilot --acp`) extension: shows Copilot's status messages as notices,
+ * and hides its internal tool calls and sub-agent text. See `docs/acp-capabilities-copilot.md`.
  */
 import type * as acp from "@agentclientprotocol/sdk/unstable";
 import type { AgentEvent } from "./agent.ts";
@@ -26,8 +23,9 @@ interface CopilotTurnState {
 }
 
 /**
- * The notice events for a Copilot status chunk: an `agent_message_chunk` text without `messageId`
- * that starts with `Info: `. Undefined for anything else, including slash command output.
+ * The notice for a Copilot status message: an `agent_message_chunk` without `messageId` whose text
+ * starts with `Info:`. Empty for a status not worth showing (no text, or the cancel message).
+ * Undefined when the chunk is not a status message.
  */
 function copilotNotice(update: {
   messageId?: unknown;

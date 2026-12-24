@@ -1,8 +1,6 @@
 /**
- * The Kiro CLI (V3 engine) extension: Approve for me, rewind by message id, context and credit
- * usage, account limits, remembered permission scopes, `/compact`, `/recap` and `/context`,
- * notices for Kiro's own errors and warnings, steer notes, and hiding sub-agent text. See
- * `docs/acp-capabilities-kiro.md`.
+ * The Kiro CLI (V3 engine) extension: Kiro's own slash commands, questions, permission choices,
+ * usage, notices, steering, and rewind. See `docs/acp-capabilities-kiro.md`.
  */
 import type {
   NoticeSeverity,
@@ -298,10 +296,10 @@ function kiroCommands(
 const SCOPES: readonly PermissionScope[] = ["session", "workspace", "user"];
 
 /**
- * What Kiro's built-in search tools work on, which ACP leaves in `rawInput` (seen in session logs):
- * Grep Search `{ query, includePattern?, excludePattern?, caseSensitive? }`, File Search
- * `{ query }`, and List Directory `{ path, depth? }`. A listed directory becomes a standard
- * location, so it shows and opens like a read file.
+ * What Kiro's built-in search tools work on, read from `rawInput`: the `query` of Grep Search and
+ * File Search, with Grep's `includePattern` as the scope, or the `path` of List Directory, which is
+ * recognized by its `depth` key. A listed directory becomes a location, so it opens like a read
+ * file.
  */
 function searchInput(update: ToolCallUpdateFields): Partial<ToolCallState> {
   if (update.kind && update.kind !== "search") return {};
@@ -357,7 +355,7 @@ export class SteerNoteFilter {
     this.isKnown = isKnown;
   }
 
-  /** Add reply text. */
+  /** Add the next piece of streamed reply text; returns what can be shown so far. */
   push(text: string): SteerNoteOutput {
     return this.run(this.held + text, false);
   }
@@ -471,9 +469,10 @@ export const kiroExtension: AgentExtension = {
       notification: (method, params) => notices.events(method, params),
       question: (method, params) =>
         method === "_kiro/userInput" ? kiroQuestion(params) : undefined,
-      // §3 session/new: client steering documents join the system prompt, so the instructions
-      // stay out of the conversation and the title Kiro derives from the first prompt. They are
-      // not stored with the session, so `session/load` takes them again; a fork is loaded next.
+      // §3 session/new: Kiro adds these steering documents to its system prompt. In the first
+      // prompt, the instructions would show up in the session title, which Kiro takes from it. Kiro
+      // does not save the documents, so `session/load` sends them again. A fork gets them from the
+      // `session/load` that follows it.
       instructionsMeta(instructions, request) {
         if (request !== "new" && request !== "load") return undefined;
         return {
@@ -482,7 +481,7 @@ export const kiroExtension: AgentExtension = {
           },
         };
       },
-      // §3 session/fork only writes the copy; Kiro's own client loads it next.
+      // §3: `session/fork` only saves the copy; it must be opened with `session/load`.
       loadAfterFork: true,
       // §8: `_session/steer` is handled but not in `extensionMethods`, and Kiro reports delivery
       // through `steering_queued` / `steering_injected` / `steering_cleared`.
@@ -550,7 +549,8 @@ export const kiroExtension: AgentExtension = {
         return { kiro: { consent: { scope: decision.scope } } };
       },
       configOptions(options) {
-        // §3 configOption ids: `thinking` is not an ACP category; it configures the model.
+        // §3 configOption ids: Kiro puts its thinking option in a category of its own, `thinking`.
+        // Move it to ACP's category for model settings.
         return options.map((o) =>
           o.category === "thinking" ? { ...o, category: "model_config" } : o,
         );

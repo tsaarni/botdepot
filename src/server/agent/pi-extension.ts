@@ -1,7 +1,6 @@
 /**
- * The Pi (`@openma/pi-acp`) extension: mid-turn steering delivery via queue snapshots, per-message
- * cost accumulation, and inclusive message-id fork/rewind (`_meta.jetbrains.air.fork`).
- * See `docs/acp-capabilities-pi.md`.
+ * The Pi (`@openma/pi-acp`) extension: tracks when steered messages are delivered, adds up the cost
+ * of each message, and rewinds by message id. See `docs/acp-capabilities-pi.md`.
  */
 import { type AgentExtension, type AgentHooks, record } from "./agent-extension.ts";
 
@@ -17,7 +16,8 @@ export const piExtension: AgentExtension = {
     return record(init.agentCapabilities?._meta, "pi") !== undefined;
   },
   open(init) {
-    // §1 & §3: inclusive fork by assistant message id (`_meta.jetbrains.air.fork`, version 1).
+    // §1 & §3: Pi forks at an assistant message and keeps that message (`_meta.jetbrains.air.fork`,
+    // version 1).
     const airFork = record(init.agentCapabilities?._meta, "jetbrains", "air", "fork");
     const forkByMessage = airFork?.version === 1;
     /** Latest streaming chunk `messageId` per ACP session, before `assistant_message` closes it. */

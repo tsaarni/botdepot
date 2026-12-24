@@ -55,8 +55,8 @@ interface ConnectAcpOptions {
    */
   restoreSessionId?: string;
   /**
-   * When there is no session to reopen, start from a `session/fork` of this point instead of an
-   * empty session: a copied BotDepot session's first agent. Falls back to `session/new`.
+   * Used when there is no session to reopen, for the first agent of a copied BotDepot session:
+   * start from a `session/fork` of the original at this point. Falls back to `session/new`.
    */
   forkFrom?: ForkPoint;
 }
@@ -104,7 +104,7 @@ export async function connectAcpAgent(
   callbacks: AgentAdapterCallbacks,
 ): Promise<AgentAdapter> {
   const stream = transportToAcpStream(transport);
-  /** Sessions replaced by `newSession()`; their late updates are dropped. */
+  /** Sessions replaced by a new, forked, or reopened one; their late updates are dropped. */
   const retiredSessionIds = new Set<string>();
   /** Per ACP session, the prompt text sent with the instructions prepended; see `isPromptEchoTitle`. */
   const instructedPrompts = new Map<string, string>();
@@ -301,9 +301,9 @@ export async function connectAcpAgent(
   const route = instructionsRoute(opts.instructions, initRes, hooks);
   const withMeta = (meta: Record<string, unknown> | undefined) => (meta ? { _meta: meta } : {});
   /**
-   * The params that carry the instructions on a lifecycle `request`, merged with the request's own
-   * `meta`. Every route outside the conversation is sent again on each request that needs it, so
-   * reopening a session never adds a second copy to its history.
+   * The params of a session `request`, with the instructions added when they go in `systemPrompt`
+   * or `_meta`. Those are not part of the conversation, so sending them again when a session is
+   * reopened does not repeat them in its history.
    */
   const lifecycleParams = (
     request: LifecycleRequest,
@@ -466,7 +466,10 @@ function instructionsRoute(
   return hooks.instructionsMeta ? "meta" : "first-prompt";
 }
 
-/** `a` and `b` merged, the objects under each agent's key merged one level deep. */
+/**
+ * Merge two `_meta` objects. When both have an object under the same key, its fields are merged
+ * too; otherwise the value from `b` wins.
+ */
 function mergeMeta(
   a: Record<string, unknown> | undefined,
   b: Record<string, unknown> | undefined,

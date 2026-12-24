@@ -13,8 +13,8 @@ export const claudeCodeExtension: AgentExtension = {
   open() {
     return {
       endsBackgroundTurn(update) {
-        // Claude Code tags the `usage_update` that closes each model cycle with `_claude/origin`,
-        // also a cycle it starts after a background task finished.
+        // Claude Code marks the last `usage_update` of each round of work with `_claude/origin`,
+        // including work it starts itself when a background task finishes.
         return (
           update.sessionUpdate === "usage_update" &&
           record(update._meta)?.["_claude/origin"] !== undefined

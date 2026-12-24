@@ -33,9 +33,8 @@ export type AgentEvent =
   /** The agent pushed the account's usage limits (ACP `quota/status_update`). */
   | { type: "quota"; pools: QuotaPool[] }
   /**
-   * A point `session/fork` accepts, announced as a prompt is taken in, just before that prompt: an
-   * ACP cursor anchored `before` it or, since ACP v1 does not echo the client's prompt, `after`
-   * the entity before it; or the agent's last message before it.
+   * A place the conversation can be rewound to. Sent just before each user prompt; rewinding there
+   * removes that prompt and everything after it.
    */
   | { type: "rewind_point"; point: RewindPoint }
   /** The agent replaced its history with a summary; earlier rewind points no longer fork. */
@@ -56,10 +55,10 @@ export type AgentEvent =
     };
 
 /**
- * Where `session/fork` cuts an ACP session: at `cursorId`, or the whole session without one.
- * `cursorId` is opaque outside the adapter: an ACP cursor id, or for agents that fork by message
- * (`AgentHooks.forkParams`) the id of the last message to keep. It stays valid on its own session
- * after BotDepot moves on.
+ * Where to fork an ACP session: at `cursorId`, or at its end without one. Only the adapter knows
+ * what a `cursorId` is: an ACP cursor, or the last message to keep for agents that fork by message
+ * (`AgentHooks.forkParams`). The point belongs to `acpSessionId` and can still be used after
+ * BotDepot switches to another session.
  */
 export interface ForkPoint {
   acpSessionId: string;
@@ -113,9 +112,10 @@ export interface AgentAdapterCallbacks {
    */
   onTurnState(state: "running" | "idle", stopReason?: TurnStopReason): void;
   /**
-   * The agent started (`true`) or stopped work it took up on its own while no prompt was in flight.
-   * Reported only for agents whose extension marks the end (`AgentHooks.endsBackgroundTurn`). A
-   * prompt ends such work without a report: the caller closes it before sending one.
+   * The agent started (`true`) or finished (`false`) work without a prompt, such as after a
+   * background command ended. Only for agents that report when such work ends
+   * (`AgentHooks.endsBackgroundTurn`). Sending a prompt also ends it, without this callback, so the
+   * caller must mark it ended first.
    */
   onBackgroundTurn(active: boolean, stopReason?: TurnStopReason): void;
   onPermissionRequest(req: AgentPermissionPrompt): Promise<PermissionDecision>;
@@ -162,7 +162,7 @@ export interface AgentAdapter {
   readonly agentId: string;
   readonly features: AgentFeatures;
   readonly initialConfigOptions: ConfigOption[];
-  /** The ACP session id; it changes on `newSession()`. */
+  /** The current ACP session id; `newSession()`, `forkAt()`, and `reopen()` change it. */
   readonly acpSessionId: string;
   /** Set when the connection was asked to reopen or fork an earlier session. */
   readonly restore?: RestoreOutcome;

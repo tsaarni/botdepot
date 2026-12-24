@@ -104,7 +104,10 @@ function normalizeElicitationSchema(raw: acp.ElicitationSchema): ElicitationSche
   };
 }
 
-/** Convert an ACP `elicitation/create` request into BotDepot's pure prompt shape, or `undefined` for unsupported modes. */
+/**
+ * An ACP `elicitation/create` request as BotDepot's question prompt. Undefined when the mode is not
+ * supported or a required field is missing.
+ */
 export function normalizeElicitationRequest(
   params: acp.CreateElicitationRequest,
 ): AgentElicitationPrompt | undefined {

@@ -11,7 +11,9 @@ export interface AgentCommand {
   name: string;
   command: string;
   args: string[];
-  /** Set over the server's environment when the agent starts. */
+  /**
+   * Added to the server's environment when the agent starts; these values win over the server's.
+   */
   env: Record<string, string>;
 }
 
