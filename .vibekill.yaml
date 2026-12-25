@@ -1,7 +1,7 @@
 # Which folders may import which, from AGENTS.md ("Code layout"). Keep the two in step.
 # A folder may import only what its line lists, and [] is nothing.
 # ... means "and what the line of the folder around it lists".
-settings:
+checks:
   dependency/rule:
     imports:
       src:
