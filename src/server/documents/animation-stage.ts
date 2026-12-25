@@ -6,9 +6,10 @@
 
 import type { EdgeSpec } from "../../diagram-next/context.ts";
 import { diagramCss, esc, unesc } from "../../diagram-next/render.ts";
+import { labelSpace } from "../../diagram-next/shapes.ts";
 import { fonts, markStroke, type Paint } from "../../diagram-next/style.ts";
 import { colorProperty, themePaint } from "../../diagram-next/svg-diagram.ts";
-import type { Scene, TextLine } from "../../diagram-next/types.ts";
+import type { Scene, Shape, TextLine } from "../../diagram-next/types.ts";
 import type { FontSpec } from "../../figure/font.ts";
 import { GlyphWriter } from "../../figure/picture.ts";
 import {
@@ -421,14 +422,20 @@ class StageDrawing {
 /** Where a new label goes in each part of a diagram that has one: in the middle of its lines. */
 function partLabels(scene: Scene): Map<string, Omit<LabelLine, "text" | "opacity" | "index">> {
   const labels = new Map<string, Omit<LabelLine, "text" | "opacity" | "index">>();
-  const add = (id: string | undefined, lines: readonly TextLine[], classes = ["label"]) => {
+  const add = (
+    id: string | undefined,
+    lines: readonly TextLine[],
+    classes = ["label"],
+    shape?: Shape,
+  ) => {
     const main = lines.filter(({ muted }) => !muted);
     const [first] = main;
     if (!id || !first || labels.has(id)) return;
     const ys = main.map(({ y }) => y);
-    const { size, weight, mono, start } = first;
+    const { size, weight, mono } = first;
+    const { x, start } = shape ? labelSpace(shape, first) : first;
     labels.set(id, {
-      x: first.x,
+      x,
       ...(start && { start }),
       y: (Math.min(...ys) + Math.max(...ys)) / 2,
       font: { family: mono ? fonts.mono : fonts.sans, size, weight },
@@ -445,7 +452,7 @@ function partLabels(scene: Scene): Map<string, Omit<LabelLine, "text" | "opacity
         ["label-halo", "label edge-label"],
       );
   }
-  for (const { id, lines } of scene.shapes) add(id, lines);
+  for (const shape of scene.shapes) add(shape.id, shape.lines, undefined, shape);
   return labels;
 }
 

@@ -5,8 +5,9 @@
 import { createHash } from "node:crypto";
 import type { EdgeSpec } from "../../diagram-next/context.ts";
 import { routeAgain } from "../../diagram-next/route.ts";
+import { labelSpace } from "../../diagram-next/shapes.ts";
 import { fonts } from "../../diagram-next/style.ts";
-import type { Scene, TextLine, Wire } from "../../diagram-next/types.ts";
+import type { Scene, Shape, TextLine, Wire } from "../../diagram-next/types.ts";
 import { headCorners } from "../../figure/arrowhead.ts";
 import {
   type Bounds,
@@ -167,9 +168,15 @@ interface Label {
   font: FontSpec;
   /** The width it must fit, for shapes that keep their size. */
   room?: number;
-  /** What the thing is wider than its label, for things that grow with it. */
-  padding?: number;
+  /** The size that a thing needs for these texts, for one that grows with its label. */
+  fit?: (texts: readonly string[]) => Fit;
   /** The width at which it starts a new line. */
+  wrap?: number;
+}
+
+interface Fit {
+  w: number;
+  h: number;
   wrap?: number;
 }
 
@@ -206,9 +213,10 @@ const EDGE_FADE = 0.3;
 /** A way this close to the straight line needs no fade. */
 const SAME_WAY = 2;
 
-/** The sizes that things turned out to need, by id, for a second run. */
+/** What decides the sizes and places of things, by id, for a second run. */
 export interface LearnedSizes {
-  widths: Map<string, number>;
+  /** All that each label says. */
+  texts: Map<string, Set<string>>;
   containers: Map<string, ContainerSize>;
   /** What covers its place around each note, while the note shows. */
   taken: Map<string, Map<string, Bounds>>;
@@ -302,7 +310,7 @@ export class AnimationRecorder {
   constructor(
     stage: AnimationStage,
     choices: ReadonlyMap<string, string>,
-    sizes: LearnedSizes = { widths: new Map(), containers: new Map(), taken: new Map() },
+    sizes: LearnedSizes = { texts: new Map(), containers: new Map(), taken: new Map() },
   ) {
     this.taken = sizes.taken;
     this.sizes = { ...sizes, taken: new Map() };
@@ -340,10 +348,11 @@ export class AnimationRecorder {
       x2: x + w,
       y2: y + h,
     });
-    const labelOf = (lines: readonly TextLine[], room?: number): Partial<Thing> => {
+    const labelOf = (lines: readonly TextLine[], shape?: Shape): Partial<Thing> => {
       const line = lines.find(({ muted }) => !muted);
       if (!line) return {};
       const { size, weight, mono } = line;
+      const room = shape && labelSpace(shape, line).room;
       const font = { family: mono ? fonts.mono : fonts.sans, size, weight };
       const text = lines.flatMap((one) => (one.muted ? [] : [one.text])).join(" ");
       return { label: { text, font, ...(room !== undefined && { room }) } };
@@ -367,9 +376,9 @@ export class AnimationRecorder {
         ...(label && { label: { text: label.text, font } }),
       });
     }
-    for (const { id, rect, lines, kind, parent } of scene.shapes) {
-      const isBare = kind === "text" || kind === "actor";
-      const more = labelOf(lines, isBare ? undefined : rect.w - 16);
+    for (const shape of scene.shapes) {
+      const { id, rect, lines, parent } = shape;
+      const more = labelOf(lines, shape);
       add(id, corners(rect), { ...more, ...(parent && { parent }) });
     }
     const later = Object.keys(scene.hidden).flatMap((id) => this.things.get(id) ?? []);
@@ -823,11 +832,15 @@ export class AnimationRecorder {
     const { height, padding, ...font } = looks[kind];
     const line = oneLine(label);
     const naming = this.naming(kind, id);
-    const needed = Math.min(this.stage.measure(line, font) + padding, this.stage.width);
-    const [w, h] = size ?? [Math.max(needed, this.sizes.widths.get(naming.own) ?? 0), height];
-    const wrap = kind === "box" ? w - padding : undefined;
+    const fit = (texts: readonly string[]) => {
+      const w = Math.min(this.widest(texts, font) + padding, this.stage.width);
+      return { w, h: height, ...(kind === "box" && { wrap: w - padding }) };
+    };
+    const { w, h, wrap } = size
+      ? { w: size[0], h: size[1], ...(kind === "box" && { wrap: size[0] - padding }) }
+      : { wrap: undefined, ...fit(this.textsOf(naming.own, line)) };
     return this.addPlaced(
-      { w, h, label: { text: line, font, wrap, ...(!size && { padding }) } },
+      { w, h, label: { text: line, font, wrap, ...(!size && { fit }) } },
       place,
       (at) => ({ kind, label: this.wrapped(line, { font, wrap }), ...at, w: coordinate(w), h }),
       naming,
@@ -1104,11 +1117,10 @@ export class AnimationRecorder {
     const { height: _, padding: __, ...font } = looks.pointer;
     const text = oneLine(label);
     const naming = this.naming("pointer", id);
-    const width = this.stage.measure(text, font);
-    const { w: needed, h } = pointerSize(side, width);
-    const w = Math.max(needed, this.sizes.widths.get(naming.own) ?? 0);
+    const fit = (texts: readonly string[]) => pointerSize(side, this.widest(texts, font));
+    const { w, h } = fit(this.textsOf(naming.own, text));
     const added = this.addPlaced(
-      { w, h, label: { text, font, padding: pointerSize(side, 100).w - 100 } },
+      { w, h, label: { text, font, fit } },
       undefined,
       (at) => ({ kind: "pointer", label: text, side, ...at, w: coordinate(w), h }),
       naming,
@@ -1226,16 +1238,18 @@ export class AnimationRecorder {
     const isAcross = side === "above" || side === "below";
     const span = Math.max(LEAST_SPAN, isAcross ? all.x2 - all.x1 : all.y2 - all.y1);
     const box = isCodeLine(first) && !isAcross ? this.bounds(first.within as Thing) : all;
-    const { height: _, padding, ...font } = looks.pointer;
+    const { height: _, padding: __, ...font } = looks.pointer;
     const text = oneLine(label);
-    const { w, h } = pointerSize(side, this.stage.measure(text, font), span);
+    const { id, tone } = look;
+    const naming = this.naming("brace", id);
+    const fit = (texts: readonly string[]) => pointerSize(side, this.widest(texts, font), span);
+    const { w, h } = fit(this.textsOf(naming.own, text));
     const center = {
       above: { x: (all.x1 + all.x2) / 2, y: all.y1 - 4 - h / 2 },
       below: { x: (all.x1 + all.x2) / 2, y: all.y2 + 4 + h / 2 },
       left: { x: box.x1 - 4 - w / 2, y: (all.y1 + all.y2) / 2 },
       right: { x: box.x2 + 4 + w / 2, y: (all.y1 + all.y2) / 2 },
     }[side];
-    const { id, tone } = look;
     const added = this.addItem(
       {
         kind: "pointer",
@@ -1246,8 +1260,8 @@ export class AnimationRecorder {
         w: coordinate(w),
         h: coordinate(h),
       },
-      { center, w, h, label: { text, font, padding } },
-      this.naming("brace", id),
+      { center, w, h, label: { text, font, fit } },
+      naming,
       { ...(tone && { tone }) },
     );
     added.about = things;
@@ -1263,12 +1277,18 @@ export class AnimationRecorder {
     const text = oneLine(label);
     const { height, padding, ...font } = looks.note;
     const naming = this.naming("note", id);
-    const width = Math.min(NOTE_WIDTH, this.stage.measure(text, font));
-    const wrap = size ? size[0] - padding : width;
-    const wrapped = this.wrapped(text, { font, wrap });
-    const widest = Math.max(...wrapped.split("\n").map((line) => this.stage.measure(line, font)));
-    const h = height + (wrapped.split("\n").length - 1) * LINE_HEIGHT;
-    const box = size ? { w: size[0], h: size[1] } : { w: widest + padding, h };
+    const fit = (texts: readonly string[]) => {
+      const most = Math.min(NOTE_WIDTH, this.widest(texts, font));
+      const lines = (wrap: number) =>
+        texts.map((one) => this.wrapped(one, { font, wrap }).split("\n"));
+      // A long word can need more, and then the others have that room as well.
+      const wrap = this.widest(lines(most).flat(), font);
+      const count = Math.max(...lines(wrap).map(({ length }) => length));
+      return { w: wrap + padding, h: height + (count - 1) * LINE_HEIGHT, wrap };
+    };
+    const { wrap, ...box } = size
+      ? { w: size[0], h: size[1], wrap: size[0] - padding }
+      : fit(this.textsOf(naming.own, text));
     const about = this.subject(target);
     const spot = this.spot(target);
     const holder = this.holderOf(about);
@@ -1280,12 +1300,12 @@ export class AnimationRecorder {
     const added = this.addItem(
       {
         kind: "note",
-        label: wrapped,
+        label: this.wrapped(text, { font, wrap }),
         ...coordinates(center),
         w: coordinate(box.w),
         h: coordinate(box.h),
       },
-      { center, ...box, label: { text, font, wrap: Math.max(wrap, widest) } },
+      { center, ...box, label: { text, font, wrap, ...(!size && { fit }) } },
       naming,
       look,
     );
@@ -1633,12 +1653,10 @@ export class AnimationRecorder {
     const line = oneLine(written);
     if (label.text === line) return;
     label.text = line;
-    const { font, room, padding } = label;
-    const width = Math.max(...[line, ...counts].map((text) => this.stage.measure(text, font)));
-    if (padding !== undefined && item && "w" in item && width + padding > thing.w + 0.01) {
-      const wide = Math.min(width + padding, this.stage.width);
-      if (wide > thing.w) this.widen(thing, item, wide);
-    }
+    const { font, room, fit } = label;
+    const width = this.widest([line, ...counts], font);
+    if (fit && item && "w" in item)
+      this.grow(thing, item, fit(this.textsOf(thing.id, line, ...counts)));
     if (thing.holds) {
       const size = this.sizes.containers.get(thing.id) as ContainerSize;
       const title = Math.max(size.title, width);
@@ -1650,7 +1668,9 @@ export class AnimationRecorder {
       )
         this.outgrown.add(thing.id);
     }
-    const size = room !== undefined && width > room ? coordinate((font.size * room) / width) : 0;
+    // An outline can leave no room at all, and a size of 0 would mean the usual one.
+    const size =
+      room !== undefined && width > room ? Math.max(1, coordinate((font.size * room) / width)) : 0;
     const { at, duration } = how();
     this.change({
       ids: [thing.id],
@@ -1668,12 +1688,21 @@ export class AnimationRecorder {
   /** What the label of `thing` shows on the way to `written`; nothing when it does not count. */
   countsTo = ({ label }: Thing, written: string): string[] =>
     label ? countingTexts(label.text, oneLine(written)) : [];
-  /** Makes an item as wide as its longest text, from when it was added. */
-  private widen(thing: Thing, item: Item & Place, w: number) {
-    thing.w = w;
-    item.w = coordinate(w);
-    if (thing.label?.wrap !== undefined) thing.label.wrap = w - (thing.label.padding ?? 0);
-    this.sizes.widths.set(thing.id, w);
+  private widest = (texts: readonly string[], font: FontSpec): number =>
+    Math.max(...texts.map((text) => this.stage.measure(text, font)));
+  /** All that the label of `id` says, as far as known, with `texts`. */
+  private textsOf(id: string, ...texts: string[]): string[] {
+    const known = this.sizes.texts.get(id) ?? new Set();
+    this.sizes.texts.set(id, known);
+    for (const text of texts) known.add(text);
+    return [...known];
+  }
+  /** Makes an item as large as its label needs, from when it was added. */
+  private grow(thing: Thing, item: Item & Place, { w, h, wrap }: Fit) {
+    if (w <= thing.w + 0.01 && h <= thing.h + 0.01) return;
+    Object.assign(thing, { w, h });
+    Object.assign(item, { w: coordinate(w), h: coordinate(h) });
+    if (thing.label && wrap !== undefined) thing.label.wrap = wrap;
     this.outgrown.add(thing.id);
     if (thing.within) this.resize(thing.within);
   }

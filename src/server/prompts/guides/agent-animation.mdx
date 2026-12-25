@@ -46,13 +46,13 @@ The defaults keep scripts this short:
 - **Messages leave by themselves** when the next step starts. All else stays, and later steps can use it.
 - **Calls take lists.** Where this guide says `targets`, write one, `"a b"`, or an array.
 
-The script is the body of a plain function, with nothing to import, start, or `await`. Loops, functions, and variables work as usual.
+The script is plain JavaScript, with nothing to import, start, or `await`.
 
 ## The story
 
 - Explain one idea, in three to eight steps. Leave the script out when a still figure or its `steps` are enough.
 - A step is one event that the reader should think about. Its text is one or two sentences of inline Markdown, and says why it matters.
-- **The still picture after a step must show what the text says**: who sent what, what was lost, what each party now has. A movement is over in a second, and most readers look at the picture after it.
+- **The still picture after a step must show what the text says**: who sent what, what was lost, what each party now has. Most readers look at it, as a movement is over in a second.
 
 Common faults:
 
@@ -60,7 +60,9 @@ Common faults:
 - **A forgotten value.** Change every counter, total, pointer, and state that the text says has changed.
 - **A reply sent the wrong way.** On an edge `a -> b`, it travels `"b->a"`.
 - **A color with two meanings.** A tone means one thing in all steps.
-- **An outdated arrow.** When roles change, as in a failover, `hide`, `cut`, or redraw what no longer holds.
+- **An outdated arrow.** When a party changes role, `hide` or `cut` arrows that no longer hold.
+- **A label left behind.** To point at another thing, `move(pointer, other)`. A `note` or `brace` cannot change its thing: `hide` it and add another.
+- **A stack upside down.** The newest belongs on top of a `column`: `put(box("new"), stack, 0)` and `take(stack, 0)`.
 
 ## The picture
 
@@ -176,11 +178,11 @@ A call that changes something takes `speed: "slow"` or `"fast"`, or a `duration`
 
 ## Choices
 
-`const defense = option("Defense", ["Off", "On"])` offers a choice above the stage and returns what is chosen, at first the first value. A new choice runs the script again, so branch on it: `if (defense === "On") ...`. Use it to compare two ways that share a picture. All options together have at most 16 combinations.
+`const defense = option("Defense", ["Off", "On"])` offers a choice above the stage and returns what is chosen, at first the first value. A new choice runs the script again, so branch on it: `if (defense === "On") ...`. Use it to compare two ways that share a picture. At most 16 combinations in all.
 
 ## The check
 
-Submitting the figure, or checking the document, runs the script with every choice and looks at the picture after every step. Fix what it reports and check again until nothing is left:
+Submitting the figure or checking the document runs the script with every choice and looks at the picture after every step. Fix and check again until it reports nothing:
 
 | Finding | Fix |
 |---|---|
@@ -190,17 +192,17 @@ Submitting the figure, or checking the document, runs the script with every choi
 | "runs through" | Move the text to another `side`, or the line |
 | "lie on each other" | Give each one a place |
 | "does not fit", "too small to read" | Shorten the text, or give the `size` or the node `width` that the message names |
-| "units wide" | Put the last thing `below` instead of beside, or a list into a `grid`. |
+| "units wide" | Put the last thing `below` instead of beside, or a list into a `grid` |
 | "the zoom does not show it" | Name it in `zoom` too, or call `zoom()` first |
 | "does nothing" | Remove the call |
 
-It cannot tell whether the picture says what the text says. Read each step's text against its picture, for exactly the faults in "The story".
+It cannot tell whether picture and text agree. Read each step's text against its picture, for the faults in "The story".
 
 ## Reference
 
 ### Targets
 
-An id of the diagram, an edge such as `"a->b"`, a field of a record such as `"tcp.flags"`, a line of code by a piece of its text, such as `"walk:lo = mid"`, the `id` you gave something, or what a call returned. Ids stay the same in all steps.
+An id of the diagram, an edge such as `"a->b"`, a field of a record such as `"tcp.flags"`, a line of code by a piece of its text, such as `"walk:lo = mid"`, the `id` you gave something, or what a call returned.
 
 ### Places
 
@@ -213,7 +215,7 @@ One of these goes into the options of what you add, and into `move`:
 | `in: container` | Its next free place, for a new thing; `put` moves one that is there already |
 | `at: [x, y]` | The center, in units of the stage. The last resort: `[0, 0]` is the top left of a stage of 640 by 320 without a diagram |
 
-With an edge, a place counts from its middle, or from `along: 0.3` of its way. To stack things, place each `below` the one before.
+With an edge, a place counts from its middle, or from `along: 0.3` of its way.
 
 ### Things to add
 
@@ -227,7 +229,7 @@ All take `id` and `tone`, and return the thing. All take a place but `pointer`, 
 | `dot({ size: 34 })` | A circle |
 | `row(things, { title, slots, frame, spacing })`, `column`, `grid` | A container. `slots: 4` outlines four places, also empty ones; `frame: true` outlines all; `spacing` is the room between things, or between slots. A `grid` needs `columns`. None goes into another |
 | `code(source, { lang, title })` | At most 60 lines, colored by `lang`. `"walk:lo = mid"` is the line with that text. For a range, or when several have it, use numbers: `"walk:3"`, `"walk:2-3"`. Lines keep their text and place |
-| `pointer("lo", target, { side })` | An arrow with a label, which can be empty; `"below"` unless `side` says `"above"`, `"left"`, or `"right"`. `move(lo, other)` points it elsewhere. On `swap` it stays at the place, as an index does |
+| `pointer("lo", target, { side })` | An arrow with a label, which can be empty; `"below"` unless `side` says `"above"`, `"left"`, or `"right"`. On `swap` it stays at the place, as an index does |
 | `note(target, "text", { side })` | A few words with a line to the target, where they cover nothing |
 | `brace(targets, "label", { side })` | A brace along several things |
 | `connect(from, to, { label, tone, dashed, bend, head, lost })` | A line that follows its ends, with the id `from->to`; use it like an edge. An end can be a point `[x, y]`. `head: false` leaves out the arrowhead, `lost: 0.7` ends it there with a cross |

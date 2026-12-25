@@ -5,7 +5,7 @@
 import { center, intersect } from "./geom.ts";
 import { corner, fonts, layout } from "./style.ts";
 import { placeBlock, type Typesetter } from "./text.ts";
-import type { Box, Rect, Scene, Shape, ShapeKind, Style, Vec } from "./types.ts";
+import type { Box, Rect, Scene, Shape, ShapeKind, Style, TextLine, Vec } from "./types.ts";
 
 /** A node as the document gives it, after `set` is merged in. */
 export interface NodeSpec extends Style {
@@ -312,11 +312,62 @@ export function shapeBox(id: string, spec: NodeSpec, ts: Typesetter): Box {
   return b;
 }
 
+/** Where an animation draws another label of a shape, and how much fits. */
+export interface LabelSpace {
+  x: number;
+  /** Whether the label starts at `x`, instead of having its middle there. */
+  start?: boolean;
+  /** The width it must fit; none for a shape without an outline around its label. */
+  room?: number;
+  /** How much wider the shape must be for each unit of room. */
+  stretch: number;
+}
+
+/** The least room between a label and the outline on each side. */
+const LABEL_MARGIN = 8;
+/** Between a dot and its label. */
+const DOT_GAP = 8;
+
+/** The space for another label in one line instead of `line`, the first of the label of `shape`. */
+export function labelSpace({ kind, rect, icon }: Shape, line: TextLine): LabelSpace {
+  const right = rect.x + rect.w;
+  const isDot = kind === "start" || kind === "end" || kind === "event";
+  if (isDot)
+    return line.x > right
+      ? { x: right + DOT_GAP, start: true, stretch: 1 }
+      : { ...line, stretch: 1 };
+  const isBare = kind === "text" || kind === "actor";
+  const { x, start } = line;
+  // The icon stays where it is, in front of the label.
+  if (icon && icon.rect.x + icon.rect.w <= x) {
+    const from = icon.rect.x + icon.rect.w + iconSize.gap;
+    return {
+      x: from,
+      start: true,
+      stretch: 2,
+      ...(!isBare && { room: right - LABEL_MARGIN - from }),
+    };
+  }
+  if (isBare) return { x, ...(start && { start }), stretch: 1 };
+  // What the outline takes on each side at the top or bottom of the line.
+  const share = Math.min(0.9, line.size / rect.h);
+  const inset =
+    { queue: 2 * cap, io: (slant * (1 + share)) / 2, decision: (rect.w * share) / 2 }[
+      kind as string
+    ] ?? 0;
+  return {
+    x,
+    ...(start && { start }),
+    room: rect.w - 2 * (LABEL_MARGIN + inset),
+    stretch: kind === "decision" ? 1 / (1 - share) : 1,
+  };
+}
+
 /** A dot's label beside it, 8 units away: semibold for a start or end, medium for an event. */
 function dotLabel(spec: NodeSpec, r: Rect, ts: Typesetter) {
   const side = spec.labelSide ?? "right";
   const lb = ts.block([[spec.label, spec.kind === "event" ? fonts.edge : fonts.label]], 320);
-  const gap = 8;
+  const gap = DOT_GAP;
   const cy = r.y + r.h / 2;
   const at =
     side === "right"

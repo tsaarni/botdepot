@@ -3,8 +3,9 @@
  * text, which text does not fit, which names are gone, and how much of the stage they need. Each
  * finding says what to do about it.
  */
+import { labelSpace } from "../../diagram-next/shapes.ts";
 import { fonts, readingWidth } from "../../diagram-next/style.ts";
-import type { Scene, TextLine } from "../../diagram-next/types.ts";
+import type { Scene, Shape, TextLine } from "../../diagram-next/types.ts";
 import type { Bounds, Vec } from "../../figure/curve.ts";
 import type { FontSpec } from "../../figure/font.ts";
 import {
@@ -88,6 +89,8 @@ interface DrawnLabel {
   text: string;
   bounds: Bounds;
   font: FontSpec;
+  /** Where another label starts; without it, it has the same middle. */
+  start?: number;
 }
 
 /** Checks all pictures of `run`, and finds what they and their motions cover of the stage. */
@@ -129,16 +132,20 @@ class RunCheck {
 
   private readScene(scene: Scene) {
     const { x: dx, y: dy } = this.run.offset;
-    const add = (id: string | undefined, lines: readonly TextLine[]) => {
+    const add = (id: string | undefined, lines: readonly TextLine[], shape?: Shape) => {
+      const main = lines.find(({ muted }) => !muted);
+      const space = shape && main ? labelSpace(shape, main) : main;
+      const from = space?.start && { start: space.x + dx };
       for (const { text, x, y, size, weight, mono, start } of lines) {
         const font = { family: mono ? fonts.mono : fonts.sans, size, weight };
         const w = this.run.measure(text, font);
         const center = { x: x + dx + (start ? w / 2 : 0), y: y + dy };
-        this.labels.push({ id: id ?? "", text, font, bounds: around(center, w, size) });
+        this.labels.push({ id: id ?? "", text, font, bounds: around(center, w, size), ...from });
       }
     };
-    for (const { id, rect, lines, kind, passive, parent } of scene.shapes) {
-      add(id, lines);
+    for (const shape of scene.shapes) {
+      const { id, rect, lines, kind, passive, parent } = shape;
+      add(id, lines, shape);
       const name = lines.flatMap(({ text, muted }) => (muted ? [] : [text])).join(" ");
       if (name && !parent) this.names.set(id, name);
       if (passive || parent || kind === "text" || kind === "actor") continue;
@@ -220,22 +227,25 @@ class RunCheck {
     for (const id of Object.keys(this.run.edges))
       this.reach(id, picture.geometry.bounds(picture.placed(id)));
     const isShown = ({ id }: { id: string }) => !all.get(id)?.hidden;
-    const labels = this.labels.filter(isShown).map(({ id, text, bounds, font }, line): Seen => {
-      const by = shift(id);
-      const { text: now = text, size = font.size } = all.get(id)?.label ?? {};
-      const { x, y } = middle(bounds);
-      const w = this.run.measure(now, { ...font, size });
-      return {
-        id: id || text,
-        name: id ? `the label of "${id}"` : `the text "${text}"`,
-        bounds: moved(around({ x, y }, Math.max(w, 1), size), by),
-        isLabel: true,
-        isPart: true,
-        ...(!id && { isNameless: true }),
-        line,
-        ...(!by.x && !by.y && { isDrawn: true }),
-      };
-    });
+    const labels = this.labels
+      .filter(isShown)
+      .map(({ id, text, bounds, font, start }, line): Seen => {
+        const by = shift(id);
+        const { text: now = text, size = font.size } = all.get(id)?.label ?? {};
+        const { x: home, y } = middle(bounds);
+        const w = this.run.measure(now, { ...font, size });
+        const x = start === undefined || now === text ? home : start + w / 2;
+        return {
+          id: id || text,
+          name: id ? `the label of "${id}"` : `the text "${text}"`,
+          bounds: moved(around({ x, y }, Math.max(w, 1), size), by),
+          isLabel: true,
+          isPart: true,
+          ...(!id && { isNameless: true }),
+          line,
+          ...(!by.x && !by.y && { isDrawn: true }),
+        };
+      });
     const solids = this.solids.filter(isShown).map(({ id, bounds }): Seen => {
       const by = shift(id);
       const own = moved(bounds, by);
@@ -309,7 +319,8 @@ class RunCheck {
       const h = (lines.length - 1) * LINE_HEIGHT + font.size;
       const words = around(placed.center, w * scale, h * scale);
       if (kind === "text") return text ? [{ id, name, bounds: words, isLabel: true }] : [];
-      if (w > item.w - 4 || h > item.h) this.reportOverflow(item, kind, text ?? "", [w, h], still);
+      if (w > item.w - 4 || h > item.h - 4)
+        this.reportOverflow(item, kind, text ?? "", [w, h], still);
       const hasSide = kind === "note" && { hasSide: true };
       return [{ id, name, bounds, text: words, isOpaque: true, ...hasSide }];
     });
@@ -533,13 +544,16 @@ class RunCheck {
   private reportSmall(id: string, label: string, still: number) {
     const drawn = this.labels.find((one) => one.id === id);
     if (!drawn) return;
-    const needed = Math.ceil(this.run.measure(label, drawn.font) + 16);
-    const place = this.run.parts.get(id);
-    const isField = this.run.scene?.shapes.some((shape) => shape.id === id && shape.parent);
+    const shape = this.run.scene?.shapes.find((one) => one.id === id);
+    const line = shape?.lines.find(({ muted }) => !muted);
+    if (!shape || !line) return;
+    const { room = 0, stretch } = labelSpace(shape, line);
+    const width = this.run.measure(label, drawn.font);
+    const needed = Math.ceil(shape.rect.w + (width - room) * stretch);
     this.report(
       `small ${id}`,
-      `The text "${label}" is too long for "${id}", which is ${Math.round(place?.w ?? 0)} units wide, so it is too small to read`,
-      isField
+      `The text "${label}" is too long for "${id}", which is ${Math.round(shape.rect.w)} units wide, so it is too small to read`,
+      shape.parent
         ? `Shorten it, or make its record wider: the field needs ${needed} units.`
         : `Give the node "${id}" \`"width": ${needed}\` in the JSON, or shorten the text.`,
       still,

@@ -41,9 +41,9 @@ const DIAGRAM = JSON.stringify({
   edges: ["a -> b: says", "b -> c", "a -> c"],
 });
 /** The recording and the messages of a script on `DIAGRAM`. */
-async function onDiagram(js: string) {
+async function onDiagram(js: string, json = DIAGRAM) {
   const { animation, diagnostics } = await compileFigure(
-    { source: { json: DIAGRAM, js }, diagnostics: [] },
+    { source: { json, js }, diagnostics: [] },
     stepTextTree,
   );
   const found = diagnostics.map(({ severity, message }) => `${severity}: ${message}`);
@@ -768,6 +768,11 @@ describe("the pictures", () => {
       /does not fit in its 60 by 30 units at the start\. Give it `size: \[\d+, 40\]`/,
     ],
     [
+      "a later text that wraps in a given size",
+      'box("fixed", { id: "f", below: "c", size: [70, 38] }); step("1", () => set("f", "two words"));',
+      /The text of "f" does not fit in its 70 by 38 units after step 1\./,
+    ],
+    [
       "a label that gets too small",
       'step("1", () => set("a", "A very long text that will not fit in here"));',
       /too small to read after step 1\. Give the node "a" `"width": \d+` in the JSON/,
@@ -818,6 +823,50 @@ describe("the pictures", () => {
       assert.match(found[0] as string, /^warning: /);
       assert.match(found[0] as string, expected);
     });
+});
+
+it("makes room for every text that a label gets", async () => {
+  // The later text is wider by less than a unit or two, which once made it wrap in a note of one line.
+  const [first, later] = ["Window: 1–3", "Window: 3–5"];
+  for (const add of [
+    `note("a", "${first}", { id: "x", side: "above" })`,
+    `box("${first}", { id: "x", below: "a" })`,
+    `brace("a", "${first}", { id: "x", side: "below" })`,
+    `pointer("${first}", "a", { id: "x" })`,
+  ]) {
+    const recording = await recorded(`${add}; step("1", () => set("x", "${later}"));`);
+    const changes = Object.values(recording.steps).flatMap(({ changes }) => changes);
+    const labels = changes.flatMap((change) => ("label" in change ? [change.label] : []));
+    assert.deepEqual(labels, [later], add);
+  }
+});
+
+it("a new label of a node leaves room for the icon and the outline", async () => {
+  // Each text would fit a plain box of this width.
+  const nodes = {
+    i: { box: "Icon", icon: "monitor" },
+    q: { queue: "Queue" },
+    d: { decision: "OK?" },
+  };
+  const { found } = await onDiagram(
+    'step("1", () => set({ i: "Icon: waiting now", q: "Queue: waiting now", d: "Valid? waiting now" }));',
+    JSON.stringify({ nodes, grid: ["i q d"] }),
+  );
+  assert.deepEqual(
+    found.map(
+      (message) => /too small to read after step 1\. Give the node "(.)"/.exec(message)?.[1],
+    ),
+    ["i", "q", "d"],
+  );
+});
+
+it("a node without room for a new label gives the warning", async () => {
+  const { recording, found } = await onDiagram(
+    'step("1", () => set("q", "waiting now"));',
+    JSON.stringify({ nodes: { q: { queue: "Q", width: 30 } }, grid: ["q"] }),
+  );
+  assert.ok(recording);
+  assert.match(found.join("\n"), /too small to read after step 1\. Give the node "q"/);
 });
 
 it("the validator refuses what a player could not trust", async () => {
