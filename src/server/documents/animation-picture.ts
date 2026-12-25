@@ -15,6 +15,8 @@ export interface StillOptions {
   choices: ReadonlyMap<string, string>;
   theme: PictureTheme;
   format: PictureFormat;
+  /** Of the file, in pixels; without it, a PNG is twice the size of the stage. */
+  width?: number;
 }
 
 /**
@@ -24,7 +26,7 @@ export interface StillOptions {
 export async function animationStill(
   recording: Recording,
   source: string | undefined,
-  { step, choices, theme, format }: StillOptions,
+  { step, choices, theme, format, width }: StillOptions,
 ): Promise<PictureFile> {
   for (const [name, value] of choices)
     if (!recording.options.some((o) => o.name === name && o.values.includes(value)))
@@ -40,5 +42,5 @@ export async function animationStill(
   const start = result?.scene && { ...result, scene: result.scene };
   const { colors } = await colorCode(recording, highlightCodeLines);
   const svg = stillPicture(recording, run, step, start, body, colors, paint, theme);
-  return encodePicture({ svg, width: recording.width, height: recording.height }, format);
+  return encodePicture({ svg, width: recording.width, height: recording.height }, format, width);
 }

@@ -14,6 +14,11 @@
  *
  * `--replay <run dir>` asks no model: it checks the saved sources of an earlier run again and draws
  * their pictures. Use it to measure a change to the recorder or the check.
+ *
+ * `--replay <run dir> --judge sonnet` also asks that model, once for each figure, whether the
+ * pictures show what the text of the steps says, and writes each "no" to `judge.md`. It sends the
+ * pictures at half their size, or whole with `--full-size`; `--only`, `--effort`, and
+ * `--concurrency` apply. With `--dry-run` it prints what it would send, and how much, instead.
  */
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -28,6 +33,18 @@ import { compileFigure } from "../src/server/documents/artifacts.ts";
 import { type FigureSource, parseFigureContent } from "../src/server/documents/figure-source.ts";
 import { stepTextTree } from "../src/server/documents/markdown.ts";
 import { getGuide } from "../src/server/prompts/guides.ts";
+import {
+  askJudge,
+  type JudgedStep,
+  type JudgeStep,
+  judgeParts,
+  pictureTokens,
+  QUESTIONS,
+  type Question,
+  questions,
+  readJudgement,
+} from "./animation-judge.ts";
+import { chosenIn, partsOf, type StepFacts, tellSteps, travelText } from "./animation-steps.ts";
 import { askModel } from "./ask-model.ts";
 
 interface Brief {
@@ -111,8 +128,12 @@ const { values: opts } = parseArgs({
     concurrency: { type: "string", default: "1" },
     "dry-run": { type: "boolean", default: false },
     replay: { type: "string" },
+    judge: { type: "string" },
+    "full-size": { type: "boolean", default: false },
   },
 });
+if (opts.judge !== undefined && !opts.replay)
+  throw new Error("--judge needs --replay with the directory of a run.");
 
 const wholeNumber = (name: "runs" | "max-feedback-rounds" | "concurrency", from: number) => {
   const value = Number(opts[name]);
@@ -319,6 +340,24 @@ interface CaseResult {
   costUsd: number;
   /** What ended the case early: the model gave no answer, or its figure broke this script. */
   failure?: string;
+  /** Of the last answer; absent when nothing was recorded. */
+  steps?: StepReport[];
+  judged?: Judged;
+}
+
+/** A step of the last answer, as its recording and its picture tell. */
+interface StepReport extends StepFacts {
+  /** Its picture equals the one before. */
+  isSame: boolean;
+}
+
+interface Judged {
+  model: string;
+  outputTokens: number;
+  costUsd: number;
+  steps: JudgedStep[];
+  /** Why there are no steps. */
+  failure?: string;
 }
 
 const root = process.cwd();
@@ -332,15 +371,22 @@ const fileName = (text: string) => text.replace(/[^a-zA-Z0-9._-]+/g, "_");
 const nameOf = ({ brief, run }: { brief: string; run: number }) =>
   run > 1 ? `${brief}-r${run}` : brief;
 
-/** Saves the picture after every step of every choice, and returns the document section with them. */
-async function saveStills(folder: string, { source, playable }: Checked): Promise<string> {
-  if (!playable) return "Nothing was recorded.\n";
+/**
+ * Saves the picture after every step of every choice, and returns the document section with them
+ * and what the recording tells about each step.
+ */
+async function saveStills(folder: string, { source, playable }: Checked) {
+  if (!playable) return { section: "Nothing was recorded.\n" };
   const { recording } = playable;
   const lines: string[] = [];
+  const steps: StepReport[] = [];
+  const parts = await partsOf(source.json);
   mkdirSync(folder, { recursive: true });
   for (const run of recording.runs) {
-    const chosen = run.choices.map(([name, value]) => `${name}: ${value}`).join(", ");
+    const chosen = chosenIn(run);
     if (chosen) lines.push(`**${chosen}**`);
+    const facts = tellSteps(recording, run, parts);
+    let before: Uint8Array | undefined;
     for (let step = 0; step <= run.steps.length; step++) {
       const { data } = await animationStill(recording, source.json, {
         step,
@@ -350,11 +396,23 @@ async function saveStills(folder: string, { source, playable }: Checked): Promis
       });
       const file = path.join(folder, fileName(`${chosen && `${chosen}-`}step-${step}.png`));
       writeFileSync(file, data);
-      const text = step ? recording.steps[String(run.steps[step - 1])]?.text : "Before the steps.";
-      lines.push(`${step}. ${text}`, `![Step ${step}](${path.relative(outDir, file)})`);
+      const told = facts[step - 1];
+      const isSame = before !== undefined && Buffer.from(before).equals(data);
+      before = data;
+      lines.push(`${step}. ${told?.text ?? "Before the steps."}`);
+      if (told) {
+        steps.push({ ...told, isSame });
+        const notes = [
+          ...told.travelled.map((one) => `Travelled: ${travelText(one)}.`),
+          ...(isSame ? ["**The picture equals the one before.**"] : []),
+          ...(told.vanished ? ["**The picture shows nothing of this step.**"] : []),
+        ];
+        if (notes.length) lines.push(notes.map((note) => `- ${note}`).join("\n"));
+      }
+      lines.push(`![Step ${step}](${path.relative(outDir, file)})`);
     }
   }
-  return `${lines.join("\n\n")}\n`;
+  return { section: `${lines.join("\n\n")}\n`, steps };
 }
 
 /** The part of `stills.mdx` for each case. */
@@ -405,7 +463,11 @@ async function save(result: CaseResult, last: Checked | undefined, more: object 
   if (last) writeFileSync(`${base}.md`, `${last.attempt.figure}\n`);
   let pictures = "";
   try {
-    if (last) pictures = await saveStills(base, last);
+    if (last) {
+      const { section, steps } = await saveStills(base, last);
+      pictures = section;
+      if (steps) result.steps = steps;
+    }
   } catch (err) {
     result.failure ??= `The pictures could not be drawn: ${reasonOf(err)}`;
   }
@@ -414,9 +476,8 @@ async function save(result: CaseResult, last: Checked | undefined, more: object 
   sections.set(result, `## ${result.model}: ${nameOf(result)}\n\n${failure ?? ""}${pictures}`);
 }
 
-/** Checks the saved figures of an earlier run again. */
-async function replay(dir: string): Promise<CaseResult[]> {
-  const results: CaseResult[] = [];
+/** The figures that a run saved, for the briefs that were asked for. */
+function* savedFigures(dir: string) {
   for (const { name: model } of readdirSync(dir, { withFileTypes: true }).filter((one) =>
     one.isDirectory(),
   ))
@@ -424,25 +485,168 @@ async function replay(dir: string): Promise<CaseResult[]> {
       const [, id, run = "1"] = /^(.+?)(?:-r(\d+))?\.md$/.exec(file) ?? [];
       const brief = briefs.find((one) => one.id === id);
       if (!brief) continue;
-      const none = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
-      const result: CaseResult = {
-        model,
-        brief: brief.id,
-        run: Number(run),
-        attempts: [],
-        ...none,
-      };
-      let last: Checked | undefined;
-      try {
-        last = await check(readFileSync(path.join(dir, model, file), "utf8"), brief);
-        result.attempts.push(last.attempt);
-      } catch (err) {
-        result.failure = reasonOf(err);
-      }
-      await save(result, last);
-      results.push(result);
+      const figure = readFileSync(path.join(dir, model, file), "utf8");
+      yield { model, brief, run: Number(run), figure };
     }
+}
+
+/** Checks the saved figures of an earlier run again, and has them judged when that was asked for. */
+async function replay(dir: string): Promise<CaseResult[]> {
+  const cases = [...savedFigures(dir)];
+  return inParallel(cases, async ({ model, brief, run, figure }) => {
+    const none = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
+    const result: CaseResult = { model, brief: brief.id, run, attempts: [], ...none };
+    let last: Checked | undefined;
+    try {
+      last = await check(figure, brief);
+      result.attempts.push(last.attempt);
+    } catch (err) {
+      result.failure = reasonOf(err);
+    }
+    if (opts.judge && last?.playable) result.judged = await judge(opts.judge, last, result);
+    await save(result, last);
+    return result;
+  });
+}
+
+/** Does `work` for each of `jobs`, as many at a time as asked for, and keeps their order. */
+async function inParallel<T, R>(jobs: readonly T[], work: (job: T, i: number) => Promise<R>) {
+  const results = new Array<R>(jobs.length);
+  const waiting = jobs.entries();
+  const run = async () => {
+    for (const [i, job] of waiting) results[i] = await work(job, i);
+  };
+  await Promise.all(Array.from({ length: concurrency }, run));
   return results;
+}
+
+/** Runs `use` with an empty directory outside the repository, so that an agent finds no instructions of this project. */
+async function withEmptyDir<T>(use: (cwd: string) => Promise<T>): Promise<T> {
+  const cwd = mkdtempSync(path.join(os.tmpdir(), "botdepot-animation-eval-"));
+  try {
+    return await use(cwd);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
+// ---- The judge
+
+/** The steps of a figure as the judge gets them. What several choices share is there once. */
+async function judgeSteps({ source, playable }: Checked): Promise<JudgeStep[]> {
+  if (!playable) return [];
+  const { recording } = playable;
+  const parts = await partsOf(source.json);
+  const seen = new Set<string>();
+  const steps: JudgeStep[] = [];
+  for (const [i, run] of recording.runs.entries()) {
+    const facts = tellSteps(recording, run, parts);
+    for (let step = 0; step <= run.steps.length; step++) {
+      const soFar = [run.start, ...run.steps.slice(0, step)].join();
+      if (seen.has(soFar)) continue;
+      seen.add(soFar);
+      const { data, width, height } = await animationStill(recording, source.json, {
+        step,
+        choices: new Map(run.choices),
+        theme: "light",
+        format: "png",
+        ...(!opts["full-size"] && { width: Math.round(recording.width) }),
+      });
+      const told = facts[step - 1];
+      const key = `${recording.runs.length > 1 ? `${i + 1}.` : ""}${step}`;
+      steps.push({
+        key,
+        chosen: chosenIn(run),
+        png: data,
+        width,
+        height,
+        ...(told && { facts: told }),
+      });
+    }
+  }
+  return steps;
+}
+
+/** Asks about one figure, and saves the answer as it came. */
+async function judge(model: string, last: Checked, result: CaseResult): Promise<Judged> {
+  const judged: Judged = { model, outputTokens: 0, costUsd: 0, steps: [] };
+  let text = "";
+  try {
+    const steps = await judgeSteps(last);
+    if (!steps.some(({ facts }) => facts)) throw new Error("The animation has no steps.");
+    const reply = await withEmptyDir((cwd) => askJudge(model, steps, { cwd, effort: opts.effort }));
+    text = reply.text;
+    judged.outputTokens = reply.outputTokens;
+    judged.costUsd = reply.costUsd;
+    judged.steps = readJudgement(
+      text,
+      steps.flatMap(({ key, facts }) => (facts ? [key] : [])),
+    );
+  } catch (err) {
+    judged.failure = reasonOf(err);
+  }
+  const base = path.join(outDir, fileName(result.model), nameOf(result));
+  mkdirSync(path.dirname(base), { recursive: true });
+  writeFileSync(`${base}.judge.txt`, `${text}\n`);
+  console.log(
+    `${result.model}, ${nameOf(result)}: ${judged.failure ?? `judged ${judged.steps.length} steps`}`,
+  );
+  return judged;
+}
+
+/** Prints what the judge would get, and sends nothing. */
+async function showRequests(dir: string) {
+  const sum = { characters: 0, pictures: 0, tokens: 0 };
+  for (const { model, brief, run, figure } of savedFigures(dir)) {
+    const steps = await judgeSteps(await check(figure, brief));
+    const title = `${model}, ${nameOf({ brief: brief.id, run })}`;
+    if (!steps.some(({ facts }) => facts)) {
+      console.log(`===== ${title}: there are no steps, so nothing is sent\n`);
+      continue;
+    }
+    const pictures = steps.map(({ width, height }) => `[picture, ${width} × ${height} pixels]`);
+    let shown = 0;
+    const parts = judgeParts(steps).map((part) => ("text" in part ? part.text : pictures[shown++]));
+    const characters = judgeParts(steps).reduce(
+      (all, part) => all + ("text" in part ? part.text.length : 0),
+      0,
+    );
+    const tokens = steps.reduce((all, step) => all + pictureTokens(step), 0);
+    console.log(
+      `===== ${title}: ${characters} characters and ${steps.length} pictures of about ${tokens} tokens\n\n${parts.join("\n\n")}\n`,
+    );
+    sum.characters += characters;
+    sum.pictures += steps.length;
+    sum.tokens += tokens;
+  }
+  console.log(
+    `===== In all ${sum.characters} characters and ${sum.pictures} pictures of about ${sum.tokens} tokens. Nothing was sent.`,
+  );
+}
+
+/** Every "no" of the judge with its reason, and the figures it did not judge. */
+function judgeReport(results: readonly CaseResult[]): string {
+  const judged = results.flatMap(({ judged, ...one }) => (judged ? [{ ...one, judged }] : []));
+  const failed = judged.filter(({ judged }) => judged.failure);
+  const faults = judged.flatMap(({ judged, ...one }) => {
+    const found = judged.steps.flatMap((step) =>
+      questions.flatMap((id) =>
+        step[id].answer === "no" ? [`- **Step ${step.key}, ${id}:** ${step[id].reason}`] : [],
+      ),
+    );
+    return found.length ? [`## ${one.model}: ${nameOf(one)}\n\n${found.join("\n")}`] : [];
+  });
+  return [
+    `# What ${opts.judge} found`,
+    `Each point is a question that it answered with "no":\n\n${questions.map((id) => `- **${id}:** ${QUESTIONS[id]}`).join("\n")}`,
+    ...(faults.length ? faults : ['There is no "no".']),
+    ...(failed.length
+      ? [
+          `## Not judged\n\n${failed.map((one) => `- ${one.model}, ${nameOf(one)}: ${one.judged.failure}`).join("\n")}`,
+        ]
+      : []),
+    "",
+  ].join("\n\n");
 }
 
 // ---- The tables
@@ -461,6 +665,14 @@ function row(results: readonly CaseResult[]): string {
   };
   const total = (of: (result: CaseResult) => number) =>
     results.reduce((all, result) => all + of(result), 0);
+  const count = (of: (step: StepReport) => number) =>
+    results.flatMap(({ steps }) => steps ?? []).reduce((all, step) => all + of(step), 0);
+  /** How many steps got a "no", of those that the question applies to. */
+  const judgedNo = (id: Question) => {
+    const answers = results.flatMap(({ judged }) => judged?.steps.map((step) => step[id].answer));
+    const no = answers.filter((answer) => answer === "no").length;
+    return `${no}/${no + answers.filter((answer) => answer === "yes").length}`;
+  };
   const missing = new Set(answered.flatMap(([, last]) => last.missing));
   const { overlap, overflow, unplaced } = {
     overlap: change(({ defects }) => defects.overlap),
@@ -479,22 +691,38 @@ function row(results: readonly CaseResult[]): string {
     sum(({ steps }) => steps, 1),
     sum(({ lines }) => lines, 1),
     sum(({ coordinates }) => coordinates, 1),
+    count(({ isSame }) => (isSame ? 1 : 0)),
+    count(({ vanished }) => vanished),
     [...missing].join(", ").replaceAll("|", " or ") || "-",
     total(({ outputTokens }) => outputTokens),
     `$${total(({ costUsd }) => costUsd).toFixed(3)}`,
+    ...(opts.judge
+      ? [
+          ...questions.map(judgedNo),
+          results.filter(({ judged }) => !judged || judged.failure).length,
+          `$${total(({ judged }) => judged?.costUsd ?? 0).toFixed(3)}`,
+        ]
+      : []),
   ].join(" | ");
 }
 const COLUMNS =
-  "Clean | Answers | Errors | Overlap | Overflow | Unplaced | Other | Pictures | Steps | Lines | Coordinates | Without | Output tokens | Cost";
-const RULE = `---:|${"---:|".repeat(10)}---|---:|---:|`;
+  "Clean | Answers | Errors | Overlap | Overflow | Unplaced | Other | Pictures | Steps | Lines | Coordinates | Same | Vanished | Without | Output tokens | Cost" +
+  (opts.judge ? " | Direction no | State no | Agrees no | Not judged | Judge cost" : "");
+const RULE = `---:|${"---:|".repeat(12)}---|---:|---:|${opts.judge ? "---:|".repeat(5) : ""}`;
 
 function summary(results: readonly CaseResult[]): string {
   const failed = results.filter(({ failure }) => failure);
   return [
     "# Animation eval",
     "",
-    "Overlap, Overflow, Unplaced, and most of Other count each finding once for every picture that has it, so compare them with Pictures. `3 → 0` is the first answer and the last. Clean is without any finding at the end, and Without are calls that fit the brief and are not in the last script. The check reports at most 10 findings in pictures at a time, and one that several choices share only for the first of them.",
+    "Overlap, Overflow, Unplaced, and most of Other count each finding once for every picture that has it, so compare them with Pictures. `3 → 0` is the first answer and the last. Clean is without any finding at the end, and Without are calls that fit the brief and are not in the last script. Same are pictures that equal the one before, and Vanished are messages taken in by `into` in a step that changes nothing else in the picture; neither makes a figure less clean. The check reports at most 10 findings in pictures at a time, and one that several choices share only for the first of them.",
     "",
+    ...(opts.judge
+      ? [
+          `The last columns are from ${opts.judge}, which \`judge.md\` explains: \`1/6\` is one step with the answer "no" of six that the question applies to. They do not make a figure less clean.`,
+          "",
+        ]
+      : []),
     `| Model | Brief | ${COLUMNS} |`,
     `|---|---|${RULE}`,
     ...results.map((one) => `| ${one.model} | ${nameOf(one)} | ${row([one])} |`),
@@ -513,8 +741,10 @@ function summary(results: readonly CaseResult[]): string {
 }
 
 if (opts["dry-run"]) {
-  for (const brief of briefs)
-    console.log(`${brief.id.padEnd(14)} ${firstPrompt(brief).length} characters`);
+  if (opts.judge && opts.replay) await showRequests(opts.replay);
+  else
+    for (const brief of briefs)
+      console.log(`${brief.id.padEnd(14)} ${firstPrompt(brief).length} characters`);
   process.exit(0);
 }
 
@@ -523,35 +753,26 @@ console.log(`Output: ${outDir}`);
 let results: CaseResult[];
 if (opts.replay) results = await replay(opts.replay);
 else {
-  // Outside the repository, so that the agent finds no instructions of this project.
-  const cwd = mkdtempSync(path.join(os.tmpdir(), "botdepot-animation-eval-"));
   const jobs = listOf(opts.models).flatMap((model) =>
     Array.from({ length: runs }, (_, i) => briefs.map((brief) => ({ model, brief, run: i + 1 }))),
   );
-  const queue = jobs.flat().map((job, index) => ({ ...job, index }));
-  const count = queue.length;
-  const found = new Array<CaseResult>(count);
-  const work = async () => {
-    for (let job = queue.shift(); job; job = queue.shift()) {
-      const result = await runCase(job.model, job.brief, job.run, cwd);
-      found[job.index] = result;
-      const last = result.attempts.at(-1);
+  const all = jobs.flat();
+  results = await withEmptyDir((cwd) =>
+    inParallel(all, async ({ model, brief, run }, i) => {
+      const result = await runCase(model, brief, run, cwd);
+      const left = result.attempts.at(-1)?.diagnostics.length;
       console.log(
-        `[${job.index + 1}/${count}] ${job.model}, ${nameOf(result)}: ${result.failure ?? `${result.attempts.length} answers, ${last?.diagnostics.length} findings left`}`,
+        `[${i + 1}/${all.length}] ${model}, ${nameOf(result)}: ${result.failure ?? `${result.attempts.length} answers, ${left} findings left`}`,
       );
-    }
-  };
-  try {
-    await Promise.all(Array.from({ length: concurrency }, work));
-  } finally {
-    rmSync(cwd, { recursive: true, force: true });
-  }
-  results = found;
+      return result;
+    }),
+  );
 }
 
 const text = summary(results);
 writeFileSync(path.join(outDir, "summary.md"), text);
 writeFileSync(path.join(outDir, "summary.json"), JSON.stringify(results, null, 2));
+if (opts.judge) writeFileSync(path.join(outDir, "judge.md"), judgeReport(results));
 writeFileSync(
   path.join(outDir, "stills.mdx"),
   `# Pictures after each step\n\n${results.map((one) => sections.get(one)).join("\n")}`,

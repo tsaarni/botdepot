@@ -76,7 +76,8 @@ export type Item = {
   /** The color it has from the start, and again after the tone `plain`. */
   tone?: Tone;
 } /** A line break in a label starts a new line; nothing else does. */ & (
-  | ({ kind: "box" | "token" | "text"; label: string } & Place)
+  | ({ kind: "box" | "text"; label: string } & Place)
+  | ({ kind: "token"; label: string; sent?: Sent } & Place)
   /** A box whose words are about something else, with a line to it. */
   | ({ kind: "note"; label: string } & Place)
   /** One line of code, in the language `lang`. Lines that follow each other belong together. */
@@ -90,6 +91,16 @@ export type Item = {
   | FrameItem
   | CrossItem
 );
+
+/** How a token travels as a message in the step that adds it. */
+export interface Sent {
+  /** The way as the script names it: `a->b`, `a->b->c`, or the id of a line. */
+  route: string;
+  /** It stops on the way, with a cross. */
+  lost?: true;
+  /** What gets it takes it in, so it is not in the picture after the step. */
+  into?: true;
+}
 
 export const sides = ["above", "below", "left", "right"] as const;
 /** Where something is, seen from what it is about. */

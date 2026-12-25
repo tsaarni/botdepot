@@ -289,6 +289,14 @@ describe("a recording", () => {
       return items.map(({ id }) => id).filter((id) => !looks.get(id)?.hidden);
     };
     const one = ["a", "b", "token-1", "kept", "placed", "m", "lost-1"];
+    const sent = recording.steps[run.steps[0] ?? ""]?.items.flatMap((item) =>
+      item.kind === "token" && item.sent ? [item.sent] : [],
+    );
+    assert.deepEqual(sent?.slice(2), [
+      { route: "b->a" },
+      { route: "a->b", lost: true },
+      { route: "a->b", into: true },
+    ]);
     const [end, last] = [endOf(recording, run, 1), endOf(recording, run, 2)];
     assert.deepEqual(shown(end), one);
     assert.deepEqual(shown(last), ["a", "b", "kept", "placed", "m-2"]);

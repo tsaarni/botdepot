@@ -137,6 +137,8 @@ export interface Thing {
 
 /** Where a message goes. */
 export interface Way {
+  /** As the script names it. */
+  route: string;
   points: Vec[];
   /** The thing at its end. */
   to?: string;
@@ -497,6 +499,7 @@ export class AnimationRecorder {
       const points = isBack ? this.wayOf(thing).reverse() : this.wayOf(thing);
       const head = this.headOf(thing, points, isBack);
       return {
+        route,
         points,
         ...(to && { to }),
         ...(head && { head }),
@@ -510,6 +513,7 @@ export class AnimationRecorder {
     }
     const ends = [this.one(from), this.one(to)] as const;
     return {
+      route,
       points: ends.map((end) => this.center(end)),
       to,
       on: [ends[0].id, ends[1].id],
@@ -550,6 +554,7 @@ export class AnimationRecorder {
     const ways = stops.slice(1).map((to, i) => this.way(`${stops[i]}->${to}`));
     const { head } = ways.at(-1) as Way;
     return {
+      route,
       points: ways.flatMap(({ points }) => points),
       to: stops.at(-1) as string,
       ...(head && { head }),

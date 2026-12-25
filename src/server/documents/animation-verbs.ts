@@ -705,6 +705,12 @@ function message(
   const look = { place: { at: points[0] as Vec }, ...(tone && { tone }), ...(id && { id }) };
   const thing = stage.labeled("token", text, look, false);
   thing.isMessage = true;
+  if (thing.item?.kind === "token")
+    thing.item.sent = {
+      route: way.route,
+      ...(lost !== undefined && { lost: true }),
+      ...(into && { into: true }),
+    };
   if (keep) thing.stays = true;
   let count = into ? points.length : stopBefore(stage, way, points, thing);
   let cross = points[0] as Vec;

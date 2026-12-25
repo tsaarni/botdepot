@@ -140,7 +140,7 @@ const yes = oneOf(true);
 
 const itemFields: Record<string, [Record<string, Check>, Record<string, Check>?]> = {
   box: [{ label: text, ...place }],
-  token: [{ label: text, ...place }],
+  token: [{ label: text, ...place }, { sent: object({ route: text }, { lost: yes, into: yes }) }],
   text: [{ label: text, ...place }],
   note: [{ label: text, ...place }],
   code: [{ label: text, ...place }, { lang: text }],

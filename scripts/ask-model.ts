@@ -10,6 +10,7 @@ interface ClaudeUsage {
 
 /** What `claude -p --output-format json` prints. */
 export interface ClaudeJsonOutput {
+  type?: string;
   result?: string;
   usage?: ClaudeUsage;
   total_cost_usd?: number;
@@ -97,20 +98,52 @@ export interface AskOptions {
   effort: string;
 }
 
+/** A piece of a prompt that has pictures. */
+export type PromptPart = { text: string } | { png: Uint8Array };
+
 /**
  * Ask a model once, without tools: through `agy` for `agy:*` and `gemini-*` models, else through
- * `claude`. Both use the login of the user who runs the eval. Fails when the command does.
+ * `claude`. Both use the login of the user who runs the eval. Fails when the command does, and for
+ * pictures through `agy`.
  */
-export function askModel(model: string, prompt: string, options: AskOptions): Promise<ModelReply> {
-  if (model.startsWith("agy:") || model.startsWith("gemini-"))
+export function askModel(
+  model: string,
+  prompt: string | readonly PromptPart[],
+  options: AskOptions,
+): Promise<ModelReply> {
+  if (model.startsWith("agy:") || model.startsWith("gemini-")) {
+    if (typeof prompt !== "string")
+      return Promise.reject(new Error(`"${model}" cannot get pictures. Use a Claude model.`));
     return runAgy(model, prompt, options.cwd);
+  }
   return runClaude(model, prompt, options);
 }
 
-/** Run `claude -p --output-format json` with the prompt on stdin. */
+/** A prompt with pictures as `claude --input-format stream-json` reads it: one message on a line. */
+const messageLine = (parts: readonly PromptPart[]) =>
+  `${JSON.stringify({
+    type: "user",
+    message: {
+      role: "user",
+      content: parts.map((part) =>
+        "text" in part
+          ? { type: "text", text: part.text }
+          : {
+              type: "image",
+              source: {
+                type: "base64",
+                media_type: "image/png",
+                data: Buffer.from(part.png).toString("base64"),
+              },
+            },
+      ),
+    },
+  })}\n`;
+
+/** Run `claude -p` with the prompt on stdin. Only its stream format takes pictures. */
 async function runClaude(
   model: string,
-  prompt: string,
+  prompt: string | readonly PromptPart[],
   { cwd, system, effort }: AskOptions,
 ): Promise<ModelReply> {
   return new Promise((resolve, reject) => {
@@ -118,8 +151,9 @@ async function runClaude(
       "claude",
       [
         "-p",
-        "--output-format",
-        "json",
+        ...(typeof prompt === "string"
+          ? ["--output-format", "json"]
+          : ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]),
         "--model",
         model,
         "--effort",
@@ -153,7 +187,13 @@ async function runClaude(
       }
       let parsed: ClaudeJsonOutput;
       try {
-        parsed = JSON.parse(stdout) as ClaudeJsonOutput;
+        // A stream has the result as one of its lines.
+        const lines =
+          typeof prompt === "string" ? [stdout] : stdout.split("\n").filter((line) => line.trim());
+        const all = lines.map((line) => JSON.parse(line) as ClaudeJsonOutput);
+        const result = all.find(({ type }) => type === "result");
+        if (!result) throw new Error("there is no result in it");
+        parsed = result;
       } catch (err) {
         reject(
           new Error(
@@ -178,7 +218,7 @@ async function runClaude(
         durationMs: parsed.duration_ms ?? 0,
       });
     });
-    child.stdin.write(prompt);
+    child.stdin.write(typeof prompt === "string" ? prompt : messageLine(prompt));
     child.stdin.end();
   });
 }
