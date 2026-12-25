@@ -237,6 +237,8 @@ export interface CheckedRun {
   start: RecordedStep;
   steps: readonly RecordedStep[];
   edges: Record<string, Edge>;
+  /** The way of every edge of the diagram, where it was drawn. */
+  ways: ReadonlyMap<string, readonly Vec[]>;
   /** Every part of the diagram but its edges, where it was drawn. */
   parts: ReadonlyMap<string, Place>;
   meant: readonly Meant[];
@@ -427,8 +429,45 @@ export class AnimationRecorder {
     const thing = this.things.get(id);
     return thing && !thing.isGone ? [thing] : undefined;
   }
-  /** The lines of code that `walk:3` or `walk:3-5` names; fails for lines that `walk` does not have. */
+  /** Whether `target`, which can have spaces, is an id or names a line of code by its text. */
+  isOne = (target: string): boolean =>
+    this.named.has(target) || this.codeText(target) !== undefined;
+  /** The block of code and the piece of text of a target such as `walk:lo = mid`; none for numbers. */
+  private codeText(target: string): { id: string; lines: Thing[]; text: string } | undefined {
+    for (let at = target.indexOf(":"); at > 0; at = target.indexOf(":", at + 1)) {
+      const id = target.slice(0, at);
+      const { isCode, things } = this.named.get(id)?.[0]?.holds ?? {};
+      if (!isCode || !things) continue;
+      const text = oneLine(target.slice(at + 1));
+      // Several targets in one text can start with a number of a line.
+      return text && !/^\d+(-\d+)?( |$)/.test(text) ? { id, lines: things, text } : undefined;
+    }
+    return undefined;
+  }
+  /** The only line of code with the text that `target` names; fails for none and for several. */
+  private lineWith(target: string): Thing[] | undefined {
+    const { id, lines, text } = this.codeText(target) ?? {};
+    if (!id || !lines || !text) return undefined;
+    const textOf = ({ item }: Thing) => (item?.kind === "code" ? oneLine(item.label) : "");
+    const found = lines.filter((line) => textOf(line).includes(text));
+    if (found.length === 1) return found;
+    const list = (found.length ? found : lines)
+      .filter(textOf)
+      .map((line) => `${lines.indexOf(line) + 1} "${textOf(line).slice(0, 60)}"`)
+      .join(", ");
+    throw new ScriptError(
+      found.length
+        ? `${found.length} lines of "${id}" have the text "${text}": ${list}. Write more of the line, or its number, such as "${id}:${lines.indexOf(found[0] as Thing) + 1}".`
+        : `No line of "${id}" has the text "${text}". Its lines: ${list}. For several lines, pass an array.`,
+    );
+  }
+  /**
+   * The lines of code that `walk:3`, `walk:3-5`, or `walk:lo = mid` names; fails for lines that
+   * `walk` does not have.
+   */
   private linesOf(target: string): Thing[] | undefined {
+    const named = this.lineWith(target);
+    if (named) return named;
     const [, id = "", first, last = first] = /^(.+):(\d+)(?:-(\d+))?$/.exec(target) ?? [];
     const block = this.named.get(id)?.[0];
     if (!block?.holds?.isCode) return undefined;
@@ -605,7 +644,7 @@ export class AnimationRecorder {
   /** The thing or the lines of code that `target` names; none for an edge. */
   private subject(target: string): Thing[] {
     const thing = this.named.get(target)?.[0] ?? this.things.get(target);
-    if (this.isLine(thing) || (!thing && target.includes("->"))) return [];
+    if (this.isLine(thing) || (!thing && !this.isOne(target) && target.includes("->"))) return [];
     const found = this.find(target);
     return isCodeLine(found[0]) ? found : found.slice(0, 1);
   }
@@ -1798,6 +1837,7 @@ export class AnimationRecorder {
       start: closed(this.first),
       steps: this.steps,
       edges: this.edges,
+      ways: new Map(scene?.wires.map((wire) => [wire.id, this.routeOf(wire).route.map(vec)])),
       parts: new Map(
         all.flatMap(({ id, item, way, home, w, h }) =>
           item || way ? [] : [[id, { ...home, w, h }]],

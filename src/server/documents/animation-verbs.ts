@@ -70,9 +70,7 @@ const HAS_SIDE = Object.fromEntries(
 );
 const PROPERTIES = { scale, rotate: degrees, opacity: share };
 const isPointer = ({ item }: Thing) => item?.kind === "pointer" && item.span === undefined;
-const pointed = kind("an id, or what a call returned; it stays on its side", (value) =>
-  target.read(value),
-);
+const pointed = kind("an id, or what a call returned; it stays on its side", target.read);
 
 /** Does the call that `args` belong to. */
 export function callVerb(stage: AnimationRecorder, args: Arguments): unknown {
@@ -267,10 +265,10 @@ function values<T, Kinds extends Record<string, Kind<unknown>>>(
     return { pairs: [[things, args.get(1, what, value)]], options: args.options(2, kinds) };
   }
   const pairs = Object.entries(first).map(([key, one]): [Thing[], T] => {
-    const read = value.read(one);
+    const read = args.read(value, one);
     if (read === undefined)
       throw new ScriptError(`${args.name}() needs ${what} for "${key}": ${value.wants}.`);
-    return [stage.findAll(targets.read(key) ?? []), read];
+    return [stage.findAll(args.read(targets, key) ?? []), read];
   });
   return { pairs, options: args.options(1, kinds) };
 }
@@ -303,7 +301,7 @@ const verbs: Record<string, Verb> = {
   option: (stage, args) => {
     const name = args.get(0, "a name", label);
     const list = kind(`an array of 1 to ${recordingLimits.values} values`, (value) => {
-      const values = Array.isArray(value) ? value.map(label.read) : [];
+      const values = Array.isArray(value) ? value.map((one) => args.read(label, one)) : [];
       const isList = values.length > 0 && values.length <= recordingLimits.values;
       return isList && values.every((one) => one !== undefined) ? (values as string[]) : undefined;
     });

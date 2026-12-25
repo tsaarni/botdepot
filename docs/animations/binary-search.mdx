@@ -19,11 +19,11 @@ const lo = pointer("lo", cells[0]);
 const hi = pointer("hi", cells[6]);
 
 step("Everything from `lo` to `hi` can still hold `23`. The middle is `12`.", () => {
-  focus("walk:2");
+  focus("walk:const mid");
   tone(cells[3], "accent");
 });
 step("`12` is too small, and so is all that is left of it.", () => {
-  focus("walk:4");
+  focus("walk:lo = mid + 1");
   together(() => {
     tone(cells.slice(0, 4), "muted");
     move(lo, cells[4]);

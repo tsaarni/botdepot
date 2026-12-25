@@ -1,6 +1,7 @@
 /**
- * Checks the still pictures of one run of an animation: what covers what, which text does not fit,
- * and how much of the stage they need. Each finding says what to do about it.
+ * Checks the still pictures of one run of an animation: what covers what, which lines run through a
+ * text, which text does not fit, which names are gone, and how much of the stage they need. Each
+ * finding says what to do about it.
  */
 import { fonts, readingWidth } from "../../diagram-next/style.ts";
 import type { Scene, TextLine } from "../../diagram-next/types.ts";
@@ -15,7 +16,9 @@ import {
 } from "../../figure/recording.ts";
 import { StagePicture } from "../../figure/stage-picture.ts";
 import { around, NOTE_WIDTH, pointerDrawing, union } from "./animation-callouts.ts";
+import { type CheckedLine, crossings } from "./animation-crossings.ts";
 import { LINE_HEIGHT, looks } from "./animation-looks.ts";
+import { lostNames } from "./animation-names.ts";
 import { type CheckedRun, pairOf } from "./animation-recorder.ts";
 
 /** Something wrong with the pictures of a run. */
@@ -53,8 +56,11 @@ interface Seen {
   hasSide?: boolean;
   /** Whether it is only a text, such as the label of an edge. */
   isLabel?: boolean;
-  /** Whether it is a part of the diagram where the diagram put it. */
+  /** Whether it is a part of the diagram, and whether that is where the diagram put it. */
+  isPart?: boolean;
   isDrawn?: boolean;
+  /** Whether its fill hides the lines behind it. */
+  isOpaque?: boolean;
 }
 
 const shares = (a: Bounds, b: Bounds) =>
@@ -100,6 +106,8 @@ class RunCheck {
   private readonly inMiddle = { names: new Map<string, string>(), stills: new Set<number>() };
   private readonly labels: DrawnLabel[] = [];
   private readonly solids: { id: string; bounds: Bounds }[] = [];
+  /** What the nodes of the diagram say in it, without the fields of records, which hold values. */
+  private readonly names = new Map<string, string>();
 
   constructor(run: CheckedRun) {
     this.run = run;
@@ -131,6 +139,8 @@ class RunCheck {
     };
     for (const { id, rect, lines, kind, passive, parent } of scene.shapes) {
       add(id, lines);
+      const name = lines.flatMap(({ text, muted }) => (muted ? [] : [text])).join(" ");
+      if (name && !parent) this.names.set(id, name);
       if (passive || parent || kind === "text" || kind === "actor") continue;
       const center = { x: rect.x + rect.w / 2 + dx, y: rect.y + rect.h / 2 + dy };
       this.solids.push({ id, bounds: around(center, rect.w, rect.h) });
@@ -177,8 +187,13 @@ class RunCheck {
           if (a.id !== b.id && !(a.isDrawn && b.isDrawn) && covers(a, b))
             covering.push(place(a) < place(b) ? [a, b] : [b, a]);
       const pairs = this.run.meant[still]?.pairs;
-      for (const [a, b] of covering)
-        if (!pairs?.has(pairOf(a.id, b.id))) this.reportOverlap(a, b, still);
+      const wrong = covering.filter(([a, b]) => !pairs?.has(pairOf(a.id, b.id)));
+      for (const [a, b] of wrong) this.reportOverlap(a, b, still);
+      // What overlaps something has to move anyway.
+      const moving = new Set(wrong.flat().map(({ id }) => id));
+      const staying = seen.filter(({ id }) => !moving.has(id));
+      this.checkLines(items, all, picture, staying, still);
+      this.checkNames(items, all, still);
       before = now;
     }
     this.reportMiddle();
@@ -215,6 +230,7 @@ class RunCheck {
         name: id ? `the label of "${id}"` : `the text "${text}"`,
         bounds: moved(around({ x, y }, Math.max(w, 1), size), by),
         isLabel: true,
+        isPart: true,
         ...(!id && { isNameless: true }),
         line,
         ...(!by.x && !by.y && { isDrawn: true }),
@@ -282,7 +298,8 @@ class RunCheck {
       if (kind === "dot" || kind === "icon") {
         const [dx, dy] = kind === "dot" ? [placed.w * ROUND, placed.h * ROUND] : [0, 0];
         const { x1, y1, x2, y2 } = bounds;
-        return [{ id, name, bounds: { x1: x1 + dx, y1: y1 + dy, x2: x2 - dx, y2: y2 - dy } }];
+        const own = { x1: x1 + dx, y1: y1 + dy, x2: x2 - dx, y2: y2 - dy };
+        return [{ id, name, bounds: own, isOpaque: kind === "dot" }];
       }
       const lines = (text ?? "").split("\n");
       const { padding: _, height: __, ...font } = looks[kind];
@@ -293,9 +310,71 @@ class RunCheck {
       const words = around(placed.center, w * scale, h * scale);
       if (kind === "text") return text ? [{ id, name, bounds: words, isLabel: true }] : [];
       if (w > item.w - 4 || h > item.h) this.reportOverflow(item, kind, text ?? "", [w, h], still);
-      return [{ id, name, bounds, text: words, ...(kind === "note" && { hasSide: true }) }];
+      const hasSide = kind === "note" && { hasSide: true };
+      return [{ id, name, bounds, text: words, isOpaque: true, ...hasSide }];
     });
     return [...seen, ...code.values()];
+  }
+
+  /**
+   * Reports the edges and lines that run through a text. What pointers and braces draw is within
+   * their bounds, so the overlaps cover that.
+   */
+  private checkLines(
+    items: readonly Item[],
+    all: ReadonlyMap<string, Look>,
+    picture: StagePicture,
+    seen: readonly Seen[],
+    still: number,
+  ) {
+    const isShown = (id: string) => !all.get(id)?.hidden;
+    const drawn = (id: string) => all.get(id)?.drawn ?? 1;
+    const edges = (this.run.scene?.wires ?? []).map(({ id, ends = [] }): CheckedLine => {
+      const way = picture.placed(id).way ?? this.run.ways.get(id) ?? [];
+      return { id, ends, stops: [], way, drawn: drawn(id), isPart: true };
+    });
+    const added = items.flatMap((item): CheckedLine[] => {
+      if (item.kind !== "line") return [];
+      const { id, from, to } = item;
+      const ends = [from, to].filter((end) => typeof end === "string");
+      const stops = [from, to].flatMap((end) =>
+        typeof end === "string" ? [] : [{ x: end[0], y: end[1] }],
+      );
+      const note = items.find((one) => one.id === from && one.kind === "note")?.id;
+      const way = picture.geometry.lineWay(item);
+      return [{ id, ends, stops, way, drawn: drawn(id), ...(note && { note }) }];
+    });
+    const opaque = seen.filter(({ isOpaque }) => isOpaque);
+    const texts = seen.flatMap((one) => {
+      const bounds = one.isLabel ? one.bounds : one.text;
+      return bounds && !opaque.some((cover) => isWithin(bounds, cover.bounds))
+        ? [{ ...one, bounds }]
+        : [];
+    });
+    const lines = [...edges, ...added].filter(({ id }) => isShown(id));
+    for (const { line, text } of crossings(lines, texts)) this.reportCrossing(line, text, still);
+  }
+
+  /** Reports the nodes that no longer show their name while the text of the step uses it. */
+  private checkNames(items: readonly Item[], all: ReadonlyMap<string, Look>, still: number) {
+    const { text } = this.recording.steps[String(still)] as RecordedStep;
+    const nodes = [...this.names].flatMap(([id, name]) => {
+      const { hidden, label } = all.get(id) ?? {};
+      return hidden ? [] : [{ id, name, now: label?.text ?? name }];
+    });
+    const others = items.flatMap((item) => {
+      const { hidden, label } = all.get(item.id) ?? {};
+      // What travels, or is written at a line or in code, does not name a thing.
+      if (hidden || !("label" in item) || item.kind === "line" || item.kind === "code") return [];
+      return this.run.messages.has(item.id) ? [] : (label?.text ?? item.label ?? []);
+    });
+    for (const { id, name, now, word } of lostNames(nodes, others, text))
+      this.report(
+        `name ${id}`,
+        `The text says "${word}", but "${id}" shows "${now}" in place of its name "${name}"`,
+        "Keep the name in the label, or leave the label and show the state with `tone`, a `note`, or a value beside it.",
+        still,
+      );
   }
 
   private reach(id: string, { x1, y1, x2, y2 }: Bounds) {
@@ -351,6 +430,22 @@ class RunCheck {
       `overlap ${pairOf(a.id, b.id)}`,
       problem,
       this.apart(over, under, unplaced.has(over.id)),
+      still,
+    );
+  }
+  private reportCrossing({ id, note, isPart }: CheckedLine, text: Seen, still: number) {
+    const advice = [
+      text.hasSide && `give "${text.id}" another \`side\``,
+      note
+        ? `give "${note}" another \`side\``
+        : isPart
+          ? !text.hasSide && `place "${text.id}" somewhere else`
+          : "let the line start or end at something else, or give it a `bend`",
+    ];
+    this.report(
+      `crossing ${id} ${text.id}`,
+      `The line ${note ? `of the note "${note}"` : `"${id}"`} runs through ${text.isLabel ? text.name : `the text of ${text.name}`}`,
+      `${upper(advice.filter(Boolean).join(", or "))}.`,
       still,
     );
   }

@@ -8,16 +8,19 @@ import { eases, recordingLimits, sides as sideWords, tones } from "../../figure/
 /** The script passed something that a call cannot use. The message is for its author. */
 export class ScriptError extends Error {}
 
+/** Whether a text with spaces is one target, such as a line of code named by its text. */
+type IsOne = (target: string) => boolean;
+
 /** Reads the value of an option, or returns undefined when it is not `wants`. */
 export interface Kind<T> {
   wants: string;
-  read: (value: unknown) => T | undefined;
+  read: (value: unknown, isOne: IsOne) => T | undefined;
 }
 
-export const kind = <T>(wants: string, read: (value: unknown) => T | undefined): Kind<T> => ({
-  wants,
-  read,
-});
+export const kind = <T>(
+  wants: string,
+  read: (value: unknown, isOne: IsOne) => T | undefined,
+): Kind<T> => ({ wants, read });
 export const isNumber = (value: unknown): value is number =>
   typeof value === "number" && Math.abs(value) <= 10_000;
 const isPair = (value: unknown): value is [number, number] =>
@@ -41,9 +44,7 @@ export const label = kind(`a text of up to ${recordingLimits.text} characters`, 
   const written = typeof value === "number" ? String(value) : asText(value);
   return written !== undefined && written.length <= recordingLimits.text ? written : undefined;
 });
-export const id = kind("an id", (value) =>
-  label.read(value) === "" ? undefined : label.read(value),
-);
+export const id = kind("an id", (value, isOne) => label.read(value, isOne) || undefined);
 export const size = kind("a number from 0", (value) =>
   isNumber(value) && value >= 0 ? value : undefined,
 );
@@ -71,10 +72,12 @@ export const count = kind("a whole number from 1 to 100", (value) =>
 export const index = kind("a whole number from 0", (value) =>
   Number.isInteger(value) && isNumber(value) && value >= 0 ? value : undefined,
 );
-export const targets = kind("ids", (value) => {
-  const all = [value]
-    .flat()
-    .map((one) => (typeof one === "string" ? one.split(/\s+/) : [idOf(one)]));
+export const targets = kind("ids", (value, isOne) => {
+  const all = [value].flat().map((one) => {
+    if (typeof one !== "string") return [idOf(one)];
+    const whole = one.trim();
+    return isOne(whole) ? [whole] : whole.split(/\s+/);
+  });
   const ids = all.flat().filter((one) => one !== "");
   return ids.every((one) => one !== undefined) ? (ids as string[]) : undefined;
 });
@@ -114,19 +117,24 @@ export class Arguments {
   readonly name: string;
   private readonly values: readonly unknown[];
   private readonly warnings: Set<string>;
+  private readonly isOne: IsOne;
 
-  constructor(name: string, values: readonly unknown[], warnings: Set<string>) {
+  constructor(name: string, values: readonly unknown[], warnings: Set<string>, isOne: IsOne) {
     this.name = name;
     this.values = values;
     this.warnings = warnings;
+    this.isOne = isOne;
   }
 
+  /** `value` read as a `kind`, or undefined when it is not one. */
+  read = <T>(kind: Kind<T>, value: unknown): T | undefined => kind.read(value, this.isOne);
+
   /** The argument at `index`, which must be there. */
-  get<T>(index: number, what: string, { wants, read }: Kind<T>): T {
+  get<T>(index: number, what: string, kind: Kind<T>): T {
     const value = this.at(index);
-    const found = this.has(index) ? read(value) : undefined;
+    const found = this.has(index) ? this.read(kind, value) : undefined;
     if (found === undefined)
-      throw new ScriptError(`${this.name}() needs ${what}: ${wants}${this.not(value)}.`);
+      throw new ScriptError(`${this.name}() needs ${what}: ${kind.wants}${this.not(value)}.`);
     return found;
   }
 
@@ -158,7 +166,7 @@ export class Arguments {
         );
         continue;
       }
-      const read = known.read(value);
+      const read = this.read(known, value);
       if (read === undefined)
         throw new ScriptError(
           `${this.name}() needs \`${key}\` to be ${known.wants}${this.not(value)}.`,

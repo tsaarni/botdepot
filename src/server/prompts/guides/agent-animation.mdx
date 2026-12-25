@@ -56,7 +56,7 @@ The script is the body of a plain function, with nothing to import, start, or `a
 
 Common faults:
 
-- **A lost name.** `set("orders", "paid")` removes a name that the text still uses. Keep it, or show the state with `tone`, a `note`, or a value beside it.
+- **A lost name.** `set("orders", "paid")` removes a name that the text still uses. Write `"Orders: paid"`, or show it with `tone` or a `note`.
 - **A forgotten value.** Change every counter, total, pointer, and state that the text says has changed.
 - **A reply sent the wrong way.** On an edge `a -> b`, it travels `"b->a"`.
 - **A color with two meanings.** A tone means one thing in all steps.
@@ -146,11 +146,11 @@ const lo = pointer("lo", cells[0]);
 pointer("hi", cells[6]);
 
 step("Looking for `23`. The middle is `12`.", () => {
-  focus("walk:1");
+  focus("walk:const mid");
   tone(cells[3], "accent");
 });
 step("`12` is too small, so the left half is ruled out.", () => {
-  focus("walk:2");
+  focus("walk:lo = mid + 1");
   together(() => {
     tone(cells.slice(0, 4), "muted");
     move(lo, cells[4]);
@@ -163,7 +163,7 @@ step("`12` is too small, so the left half is ruled out.", () => {
 
 ## Time
 
-Change it only when the order above is wrong. A block counts as one call for what is around it, and blocks can hold blocks:
+Change it only when the order above is wrong. A block counts as one call, and can hold others:
 
 | Call | Does |
 |---|---|
@@ -185,11 +185,12 @@ Submitting the figure, or checking the document, runs the script with every choi
 | Finding | Fix |
 |---|---|
 | Error with a line of the script | Nothing plays until it is fixed. It names the ids on the stage, or what the call takes |
-| "has no option" | The option was ignored. Use one that it lists |
-| "overlaps" | Place it on the side that the message names. If one belongs on the other, place it with `on`, and it may cover it |
-| "lie on each other" | Things without a place are all in the middle. Give each one a place |
+| "has no option" | Use one that it lists |
+| "overlaps" | Place it on the side that the message names, or with `on` if it belongs there |
+| "runs through" | Move the text to another `side`, or the line |
+| "lie on each other" | Give each one a place |
 | "does not fit", "too small to read" | Shorten the text, or give the `size` or the node `width` that the message names |
-| "units wide" | Put the last thing `below` instead of beside, or a list into a `grid`. Text gets small above about 900 units. |
+| "units wide" | Put the last thing `below` instead of beside, or a list into a `grid`. |
 | "the zoom does not show it" | Name it in `zoom` too, or call `zoom()` first |
 | "does nothing" | Remove the call |
 
@@ -199,7 +200,7 @@ It cannot tell whether the picture says what the text says. Read each step's tex
 
 ### Targets
 
-An id of the diagram, an edge such as `"a->b"`, a field of a record such as `"tcp.flags"`, a line of code such as `"walk:2"`, the `id` you gave something, or what a call returned. Ids stay the same in all steps.
+An id of the diagram, an edge such as `"a->b"`, a field of a record such as `"tcp.flags"`, a line of code by a piece of its text, such as `"walk:lo = mid"`, the `id` you gave something, or what a call returned. Ids stay the same in all steps.
 
 ### Places
 
@@ -225,7 +226,7 @@ All take `id` and `tone`, and return the thing. All take a place but `pointer`, 
 | `icon("lock", { size: [28, 28] })` | A [Lucide](https://lucide.dev/icons) icon, its name written in the call |
 | `dot({ size: 34 })` | A circle |
 | `row(things, { title, slots, frame, spacing })`, `column`, `grid` | A container. `slots: 4` outlines four places, also empty ones; `frame: true` outlines all; `spacing` is the room between things, or between slots. A `grid` needs `columns`. None goes into another |
-| `code(source, { lang, title })` | At most 60 lines, colored by `lang`. `"walk:2"` is a line and `"walk:2-3"` are several. Lines keep their text and place |
+| `code(source, { lang, title })` | At most 60 lines, colored by `lang`. `"walk:lo = mid"` is the line with that text. For a range, or when several have it, use numbers: `"walk:3"`, `"walk:2-3"`. Lines keep their text and place |
 | `pointer("lo", target, { side })` | An arrow with a label, which can be empty; `"below"` unless `side` says `"above"`, `"left"`, or `"right"`. `move(lo, other)` points it elsewhere. On `swap` it stays at the place, as an index does |
 | `note(target, "text", { side })` | A few words with a line to the target, where they cover nothing |
 | `brace(targets, "label", { side })` | A brace along several things |

@@ -398,7 +398,7 @@ describe("a recording", () => {
          together(() => { move("a", { at: [200, 300], bend: 40 }); pulse("a"); });
          send("b->a", "lost", { lost: 0.5, dy: -40 });
          send("b->a", "in", { into: true, speed: "fast" });
-         connect("a", "b", { id: "part", lost: 0.5 });
+         connect("a", "b", { id: "part", lost: 0.5, bend: 40 });
          focus("a");
        });
        step("Two.", () => { hide(m); show(m); shake("b"); shape("M10 10 L90 90", { id: "d" }); set(n, "99"); focus(); });`,
@@ -706,6 +706,33 @@ describe("code, notes, and pointers", () => {
   });
 });
 
+describe("a line of code by its text", () => {
+  const CODE = `code("if (x) return 1;\\np->n = a  + 1;\\nreturn 2;", { id: "walk" });`;
+  const focused = async (targets: string) => {
+    const recording = await recorded(`${CODE} step("1", () => focus(${targets}));`);
+    const [change] = recording.steps[recording.runs[0]?.steps[0] ?? ""]?.changes ?? [];
+    return change?.ids;
+  };
+
+  it("is one target, spaces and arrows included, beside ids and numbers", async () => {
+    assert.deepEqual(await focused('"walk:return 1"'), ["walk:1"]);
+    assert.deepEqual(await focused('"walk:p->n = a + 1"'), ["walk:2"]);
+    assert.deepEqual(await focused('["walk:return 2", "walk:1"]'), ["walk:3", "walk:1"]);
+    assert.deepEqual(await focused('"walk:1 walk:2-3"'), ["walk:1", "walk:2", "walk:3"]);
+  });
+
+  it("fails for no line and for several, and lists them", async () => {
+    assert.match(
+      (await messages(`${CODE} focus("walk:nope");`))[0] ?? "",
+      /No line of "walk" has the text "nope"\. Its lines: 1 "if \(x\) return 1;", 2 .*, 3 "return 2;"/,
+    );
+    assert.match(
+      (await messages(`${CODE} focus("walk:return");`))[0] ?? "",
+      /2 lines of "walk" have the text "return": 1 "if \(x\) return 1;", 3 "return 2;"\./,
+    );
+  });
+});
+
 describe("the pictures", () => {
   const cases: [what: string, script: string, expected: RegExp | undefined][] = [
     [
@@ -754,6 +781,26 @@ describe("the pictures", () => {
       "a pointer over something",
       'pointer("a label that is much too long", "a", { side: "right" });',
       /"pointer-1" \("a label that is much too long"\) overlaps "b" at the start\. Give "pointer-1" another `side`/,
+    ],
+    [
+      "a line through the label of a brace",
+      'brace("a", "a label", { side: "below" }); connect("a", [100, 400], { id: "l" });',
+      /The line "l" runs through the text of "brace-1" \("a label"\) at the start\. Give "brace-1" another `side`/,
+    ],
+    [
+      "a line behind a box, and a label on its own line",
+      `connect("a", "c", { id: "l", label: "own", bend: 60 }); box("Mid", { on: "l", along: 0.25, size: [50, 24] });`,
+      undefined,
+    ],
+    [
+      "a name that the text still uses",
+      'step("One.", () => set("a", "paid")); step("Now alpha is done.", () => pulse("a"));',
+      /The text says "alpha", but "a" shows "paid" in place of its name "Alpha" after step 2\. Keep the name/,
+    ],
+    [
+      "a name that is still there",
+      `step("Alpha and Beta.", () => { set("a", "Alpha: paid"); set("b", "paid"); note("b", "Beta"); });`,
+      undefined,
     ],
     [
       "a choice",

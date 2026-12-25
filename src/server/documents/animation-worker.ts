@@ -56,7 +56,7 @@ async function record({ script, stage, choices, limit }: RunRequest): Promise<Ru
     );
     const result = await runInSandbox(script, Math.max(1, limit - spent()), (name, args) => {
       if (!Array.isArray(args)) throw new ScriptError(`${name}() got no arguments.`);
-      return callVerb(recorder, new Arguments(name, args, recorder.warnings));
+      return callVerb(recorder, new Arguments(name, args, recorder.warnings, recorder.isOne));
     });
     return { recorder, result };
   };
