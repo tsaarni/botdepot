@@ -17,9 +17,15 @@ export const fontStylesheets = [
 ];
 
 /**
- * A measure and the characters it met that no font file has. A browser draws those with a
- * system font, so their width is an estimate.
+ * Stylesheets with fonts for symbols that the web fonts leave out, such as "✓" and "→", the one
+ * to prefer last. Only the server reads them: a browser draws these characters with a system font.
  */
+const symbolStylesheets = [
+  "@fontsource/noto-sans-math/400.css",
+  "@fontsource/noto-sans-symbols-2/400.css",
+];
+
+/** A measure and the characters it met that no font file has, whose width is an estimate. */
 export interface FontMeasure {
   measure: Measure;
   uncovered: Set<string>;
@@ -43,6 +49,7 @@ interface Width {
 const uncoveredAdvance = 1;
 
 let faces: Map<string, Face[]> | undefined;
+let symbolFaces: Face[] | undefined;
 const fonts = new Map<string, fontkit.Font>();
 const instances = new Map<string, fontkit.Font>();
 const widths = new Map<string, Width>();
@@ -72,12 +79,26 @@ interface Run {
   text: string;
 }
 
-/** Split text into runs, each drawn by one face, as a browser picks the face for each character. */
+/** Characters that take no room and draw nothing, such as a soft hyphen or a variation selector. */
+const invisible = /\p{Default_Ignorable_Code_Point}/gu;
+
+/** Characters no font file draws well, and the one that is drawn and measured in their place. */
+const equivalents: Record<string, string> = {
+  "\u2011": "-", // Non-breaking hyphen.
+  "\u202f": "\u2009", // Narrow no-break space, as a thin space.
+  "\u3000": "\u2003", // Ideographic space, as an em space.
+};
+
+/**
+ * Split text into runs, each drawn by one face. The web font's face is picked as a browser does,
+ * and a character it lacks is looked up in the symbol fonts.
+ */
 function runsOf(text: string, spec: FontSpec): Run[] {
   const family = familyFaces(spec.family);
   const runs: Run[] = [];
-  for (const char of text.replace(/[\t\n\f\r]/g, " ")) {
-    const face = faceFor(family, char);
+  for (const written of text.replace(/[\t\n\f\r]/g, " ").replace(invisible, "")) {
+    const char = equivalents[written] ?? written;
+    const face = faceFor(family, char) ?? symbolFace(char);
     const last = runs.at(-1);
     if (last && last.face === face) last.text += char;
     else runs.push({ face, text: char });
@@ -101,8 +122,7 @@ function measureText(text: string, spec: FontSpec): Width {
 
 /**
  * Text as glyphs starting at `x` with its central baseline at `y`, shaped as `fontMeasure`
- * measures it so it is exactly as wide. A character no font file has is drawn from `standIns`,
- * else as a filled box.
+ * measures it so it is exactly as wide. A character no font file has is drawn as a filled box.
  */
 export function textGlyphs(text: string, spec: FontSpec, x: number, y: number): PlacedGlyph[] {
   const primary = faceFor(familyFaces(spec.family), " ");
@@ -116,9 +136,8 @@ export function textGlyphs(text: string, spec: FontSpec, x: number, y: number): 
   for (const run of runsOf(text, spec)) {
     if (!run.face) {
       const d = `M${outlineNumber(size * 0.1)} ${outlineNumber(-size * 0.7)}h${outlineNumber(size * 0.8)}v${outlineNumber(size * 0.8)}h${outlineNumber(-size * 0.8)}Z`;
-      for (const char of run.text) {
-        const parts = standInGlyphs(char, spec, pen, baseline);
-        placed.push(...(parts ?? [{ key: `box|${size}`, d, x: pen, y: baseline }]));
+      for (const _ of run.text) {
+        placed.push({ key: `box|${size}`, d, x: pen, y: baseline });
         pen += uncoveredAdvance * size;
       }
       continue;
@@ -141,62 +160,6 @@ export function textGlyphs(text: string, spec: FontSpec, x: number, y: number): 
     });
   }
   return placed;
-}
-
-/** A glyph of a stand-in: a character the fonts have, turned clockwise, and moved right and up in em. */
-interface Part {
-  char: string;
-  turn?: boolean;
-  shift?: number;
-  raise?: number;
-}
-
-/**
- * Characters common in labels that the web fonts leave out, drawn from glyphs they have, on top of
- * each other. A browser draws them with a system font.
- */
-const standIns: Record<string, Part[]> = {
-  "→": [{ char: "↑", turn: true }],
-  "←": [{ char: "↓", turn: true }],
-  "↔": [
-    { char: "↑", turn: true, shift: 0.13 },
-    { char: "↓", turn: true, shift: -0.13 },
-  ],
-  "≥": [
-    { char: ">", raise: 0.06 },
-    { char: "−", raise: -0.34 },
-  ],
-  "≤": [
-    { char: "<", raise: 0.06 },
-    { char: "−", raise: -0.34 },
-  ],
-  "≠": [{ char: "=" }, { char: "/" }],
-};
-
-/** The glyphs that stand in for `char`, centered in its estimated width; undefined without any. */
-function standInGlyphs(
-  char: string,
-  spec: FontSpec,
-  x: number,
-  baseline: number,
-): PlacedGlyph[] | undefined {
-  const { size, weight } = spec;
-  return standIns[char]?.flatMap(({ char: part, turn, shift = 0, raise = 0 }) => {
-    const face = faceFor(familyFaces(spec.family), part);
-    if (!face) return [];
-    const font = instance(face, weight, size);
-    const glyph = font.glyphForCodePoint(part.codePointAt(0) ?? 0);
-    const { minX, maxX, minY, maxY } = glyph.path.bbox;
-    const [cx, cy] = [(minX + maxX) / 2, (minY + maxY) / 2];
-    const centered = glyph.path.translate(-cx, -cy);
-    const scale = size / font.unitsPerEm;
-    return {
-      key: `${face.file}|${weight}|${size}|${glyph.id}|${turn ? "turned" : "centered"}`,
-      d: pathData((turn ? centered.rotate(-Math.PI / 2) : centered).scale(scale, -scale)),
-      x: x + (uncoveredAdvance / 2 + shift) * size,
-      y: baseline - cy * scale - raise * size,
-    };
-  });
 }
 
 const commandLetters = {
@@ -228,6 +191,15 @@ export function faceFor(family: Face[], char: string): Face | undefined {
       if (fontFile(face.file).hasGlyphForCodePoint(code)) return face;
   }
   return undefined;
+}
+
+/** The face of the symbol fonts that has a character. */
+function symbolFace(char: string): Face | undefined {
+  // Their `unicode-range` leaves out characters that the files have.
+  symbolFaces ??= [...readFaces(symbolStylesheets).values()]
+    .flat()
+    .map((face) => ({ ...face, ranges: [[0, 0x10ffff]] }));
+  return faceFor(symbolFaces, char);
 }
 
 /** Characters that belong to a script, unlike digits, punctuation, and combining marks. */
@@ -289,7 +261,7 @@ export function fontFile(file: string): fontkit.Font {
 
 /** The faces of a web font family, in the order they are defined; undefined for any other family. */
 export function webFontFaces(family: string): Face[] | undefined {
-  faces ??= readFaces();
+  faces ??= readFaces(fontStylesheets);
   return faces.get(family);
 }
 
@@ -304,11 +276,11 @@ function familyFaces(family: string): Face[] {
   return found;
 }
 
-/** The faces of every family in `fontStylesheets`, by family name. */
-function readFaces(): Map<string, Face[]> {
+/** The faces of every family in the stylesheets, by family name. */
+function readFaces(stylesheets: readonly string[]): Map<string, Face[]> {
   const require = createRequire(import.meta.url);
   const byFamily = new Map<string, Face[]>();
-  for (const stylesheet of fontStylesheets) {
+  for (const stylesheet of stylesheets) {
     const file = require.resolve(stylesheet);
     for (const face of parseFaces(readFileSync(file, "utf8"), path.dirname(file))) {
       const family = byFamily.get(face.family) ?? [];
