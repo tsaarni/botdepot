@@ -1,0 +1,278 @@
+# Document sites and small exports
+
+**Status:** proposed. It reviews [HTML export of documents](design-html-export.mdx) and replaces its page design.
+
+The goal is larger than one export: BotDepot as a document authoring system that publishes a complete documentation website, with diagrams, charts, and animations, in the smallest files that still look the same.
+
+## Verdict
+
+The first design ships a copy of the viewer app and gives it the documents as data. That is the quickest way to the same look, and it is the wrong base for a website and for small files. This proposal renders each page to **static HTML at export time** and adds small scripts only for the parts that move. One export model then feeds two writers: one HTML file, or a folder like `dist/`.
+
+Three things carry over unchanged: documents compile once to plain data, everything a page shows is embedded, and animations stay in a sandboxed frame.
+
+## Measurements
+
+Measured on this repository, with a trial build in `tmp/export-lab/` (ignored by git). The first design document is the sample: 8 KB of source, one diagram, no code blocks.
+
+| What | Size | Note |
+|---|---|---|
+| Viewer script with only the Markdown renderer | 379 KB (115 KB gzip) | React, the renderer, and what it imports |
+| App stylesheet | 67 KB | 47 KB of it atomic rules |
+| Sample as compiled data (JSON) | 60 KB | 7 times its source |
+| Sample as static HTML | 23 KB | Without its diagram |
+| Atomic rules the sample's HTML uses | 4.3 KB | 97 classes |
+| One diagram as SVG | 13 KB | 8.7 KB of it a stylesheet that every diagram repeats |
+| Inter, Latin, as the app loads it | 73 KB | Both axes, all features |
+| Inter with only the 106 characters the docs use | 38 KB | Both axes kept |
+| The same with weight 400 to 700 and optical size fixed | 17 KB | |
+| JetBrains Mono, Latin | 40 KB | |
+| JetBrains Mono with the used characters, weight 400 to 700 | 23 KB | |
+| GSAP 3.15.1 | 73 KB (29 KB gzip) | |
+
+<Diagram id="single-file-size" caption="One-file export of the sample. Fonts count at their base64 size. The static page's script and a third of its styles are estimates; the rest is measured.">
+
+```json
+{
+  "nodes": {
+    "size": {
+      "chart": {"title": "One-file export", "unit": "KB", "stack": true, "series": {
+        "script": [379, 8],
+        "styles": [67, 10],
+        "content": [60, 36],
+        "fonts": [151, 80]
+      }},
+      "x": ["Viewer and data", "Static page"]
+    }
+  },
+  "grid": ["size"]
+}
+```
+
+</Diagram>
+
+The static page is about a fifth of the size, and its text is in the HTML.
+
+## Review of the first design
+
+| Finding | Severity |
+|---|---|
+| **The viewer is the largest part of every export.** 379 KB of script before any content, and a file opened from disk is never compressed | <Badge tone="error">High</Badge> |
+| **No content without script.** Search engines, readers with scripts off, and browsers ten years from now get an empty page | <Badge tone="error">High</Badge> |
+| **Addresses are `#/document/anchor`.** A website needs one URL per page, real anchors, a sitemap, and links that other sites can use | <Badge tone="error">High</Badge> |
+| **Fonts are a fixed 150 KB**, and the animation frame holds a second copy, since its origin cannot load the page's fonts | <Badge tone="error">High</Badge> |
+| **Animations need a network.** The CDN also conflicts with the policy's `connect-src 'none'` intent | <Badge tone="error">High</Badge> |
+| **The 10 MB host write limit shapes the output.** A site is many files, so the limit should apply to each file | <Badge tone="warning">Medium</Badge> |
+| **Only an agent tool exports.** A website is built in CI, with no session and no agent | <Badge tone="warning">Medium</Badge> |
+| **Every diagram repeats 8.7 KB of styles**, two thirds of a small diagram | <Badge tone="warning">Medium</Badge> |
+| **Excerpts name line numbers**, which drift when the code changes, and no check can tell | <Badge tone="warning">Medium</Badge> |
+| **Links to source files become plain text**, which removes the most useful links in a design document | <Badge tone="muted">Low</Badge> |
+| **The theme follows the system only.** A site needs a switch | <Badge tone="muted">Low</Badge> |
+
+The alternatives table rejects "HTML without scripts" because steps, chart hover, and animations would be lost. That compares two extremes. Static HTML with small scripts keeps all three.
+
+## Proposed design
+
+<Diagram id="pipeline" caption="One pipeline, two writers. Everything after the compiler is new.">
+
+```json
+{
+  "nodes": {
+    "docs": {"doc": "Documents", "sub": ".md, .mdx, site.yaml"},
+    "compile": {"box": "Compile", "sub": "exists"},
+    "render": {"box": "Render", "sub": "static HTML"},
+    "usage": {"box": "Collect usage", "sub": "classes, characters, features"},
+    "trim": {"box": "Trim assets", "sub": "styles, fonts, scripts"},
+    "single": {"doc": "report.html"},
+    "site": {"doc": "site/", "sub": "pages and assets"},
+    "out": {"group": ["single", "site"]}
+  },
+  "grid": ["docs compile render", "out trim usage"],
+  "edges": ["docs -> compile", "compile -> render", "render -> usage", "usage -> trim", "trim -> single, site"],
+  "set": {"render": {"role": "accent"}},
+  "gap": [96, 64]
+}
+```
+
+</Diagram>
+
+### Static pages
+
+`pnpm build` makes a renderer for Node from the same React components the file viewer uses (236 KB in the trial). The exporter calls it for each page and gets HTML. React runs at export time and is never sent to the reader. The look is the same because the components are the same.
+
+The trial found what this needs:
+
+- **No browser globals at import.** [`appearance.ts`](../src/web/data/state/appearance.ts#L19) reads `window.matchMedia` when it loads, so the renderer fails in Node without a shim.
+- **Server snapshots in the stores.** Code blocks fail to render because a `useSyncExternalStore` call has no server snapshot.
+- **Diagrams in the HTML.** [`SvgDiagramView`](../src/web/ui/diagram/svg-diagram-view.tsx#L84-L92) fills a shadow root in an effect, which never runs on a server. A declarative shadow root (`<template shadowrootmode="open">`) puts the SVG in the HTML and works without script. It is Baseline widely available since August 2026.
+- **Shared diagram styles.** The 8.7 KB stylesheet goes once per page, and each diagram keeps only its own rules.
+
+A second renderer that writes HTML straight from the compiled tree would need no React at all. It would also be a second look to keep in step, so it is rejected.
+
+### Behaviors
+
+Each interactive part is a small classic script that finds its elements by a `data-` attribute. A page gets a behavior only when it uses it.
+
+| Behavior | On pages with | Exists as |
+|---|---|---|
+| Diagram steps | A diagram with `steps` | [`step-view.ts`](../src/diagram-next/step-view.ts) plus controls to rewrite without React |
+| Chart and legend hover | A chart, a legend | [`chart-hover.ts`](../src/web/ui/diagram/chart-hover.ts), [`legend-hover.ts`](../src/web/ui/diagram/legend-hover.ts): plain DOM already |
+| Copy and wrap | A code block | New, small |
+| Columns as tabs | Narrow `<Columns>` | New, small |
+| Animation host | An animation | The message protocol of [`animation.tsx`](../src/web/ui/diagram/animation.tsx) |
+| Sidebar, search, theme switch | Sites | New |
+
+Without script, a page shows all its text, every diagram in its full state, and each animation's first picture.
+
+### Two writers
+
+The exporter builds one model: pages, and assets named by a hash of their content. A writer turns it into files.
+
+<Columns>
+<Panel label="One file">
+
+<FileTree>
+
+- report.html everything inlined
+
+</FileTree>
+
+- For mail, attachments, and archives.
+- Several documents are sections of one page. A small script shows one at a time; without script they follow each other.
+- Fonts and images are `data:` URLs.
+
+</Panel>
+<Panel label="Site folder">
+
+<FileTree>
+
+- site/
+  - index.html
+  - guide/
+    - install.html
+  - assets/
+    - site-3f9a.css
+    - site-81c2.js
+    - inter-5d07.woff2
+    - frame-a44e.html
+    - search-77b0.js
+  - sitemap.xml
+  - 404.html
+
+</FileTree>
+
+- One URL per page, with real `#heading` anchors.
+- Assets are shared and can be cached forever.
+
+</Panel>
+</Columns>
+
+Both must open from `file://`, so both follow the same rules: classic scripts, no `fetch`, no modules, relative links that end in `.html`. Data a script needs, such as the search index, is itself a script that the page adds on first use.
+
+### Only what is used
+
+| Asset | How it is trimmed |
+|---|---|
+| Styles | StyleX rules are atomic, one class each. Keep the rules whose class occurs in the HTML, plus a fixed list for classes that behaviors add |
+| Fonts | Subset each family to the characters and weights the export uses, with HarfBuzz as WebAssembly (`subset-font`). Leave out a family nothing uses, such as the mono font on a page without code, and the math font on a page without math |
+| Icons | Already inlined one by one by the compiler. Repeat an icon with `<use>` |
+| Scripts | One file per behavior, joined for the pages that need them |
+| GSAP and the frame | Only in exports with an animation |
+| Code colors | The two themes use a few dozen colors. Give each a short class in place of two custom properties per token, and merge neighbors of one color |
+| Images | Copied as they are, named by hash, with `width`, `height`, and `loading="lazy"`. A warning above a set size. No re-encoding at first: it needs an image library |
+
+Fonts need one decision. The server measures diagram text with Inter's optical size set to the text size ([`font-measure.ts`](../src/server/documents/font-measure.ts#L258-L272)). Fixing the optical size halves the font (38 KB to 17 KB), and diagram text then has slightly different widths than measured. The safe start keeps both axes.
+
+### Animations offline
+
+- **GSAP becomes a dependency** and is copied unedited, with its license header, into exports that have an animation. The app serves the same copy, so `pnpm dev` and `botdepot serve` work offline too and the CDN leaves both policies.
+- **License.** GSAP is free since 2025 under its own license, which is not an open source license. GreenSock states that it covers distributing unedited GSAP files as part of a work, also in open source projects. It forbids use in visual animation builders that compete with Webflow. BotDepot's animations are written as code, which looks clear of that. Read the current text before shipping.
+- **One-file export.** The page stores the fonts, GSAP, and the frame script once. The host behavior builds each frame's `srcdoc` from them, so nothing is stored twice.
+- **Site folder.** `frame-<hash>.html` holds everything the frame needs and is loaded with `src`, cached once for all pages.
+- **To test first:** a sandboxed frame loaded from `file://` in Chrome, Firefox, and Safari, and what a `srcdoc` frame inherits from the page's policy.
+
+[Animation API for explanations](design-animation-api.mdx) proposes to go further: the script runs once on the server, and the page plays the recorded steps with a small player. GSAP, the frame, and the license question then go away, and the points above apply only until that is built.
+
+### Site features
+
+A `site.yaml` beside the documents holds the title, the navigation, the repository URL, and the public base URL. Front matter (`title`, `summary`) is already in the guides and gives each page its title and description.
+
+- **Navigation:** sidebar, contents of the page, previous and next, breadcrumbs. All plain links.
+- **Search:** in one file, the script searches the text that is already in the page. In a site, the index is a script loaded when the reader first opens search. Pagefind and similar tools load their index with `fetch`, which fails on `file://`.
+- **Theme:** follows the system, with a switch that is remembered.
+- **Source links:** with a repository URL, a link to `src/a.ts#L10-L20` goes to that file at the exported commit. Without one, it stays plain text.
+- **For the web:** `sitemap.xml`, `404.html`, a canonical URL and preview tags when the base URL is set, and a print stylesheet that shows every step.
+- **Page changes:** `@view-transition { navigation: auto }` gives a crossfade between pages in Chrome and Safari with one CSS rule; Firefox ignores it for now.
+
+### Authoring
+
+What would make documents better to write, in rough order of value:
+
+1. **Site preview.** The file viewer shows a document with the site's navigation, from the same compiler.
+2. **Site check.** The document check for a whole site: links and anchors between pages, pages no navigation reaches, excerpts and chart data that are missing. It fails a CI run.
+3. **Excerpts that follow the code.** `<Excerpt path="a.ts" symbol="compileBlock" />`, or a named region marked in the source. The check fails when the name is gone, so a published page never shows the wrong lines.
+4. **Missing basics:** footnotes and reference links (they do not work today), tabs that share a choice across the page, numbered procedures, link cards, and `<Include>` for shared text.
+5. **Build without a session.** `botdepot export docs/ -o site/`, which loads the server bundle as [`serve` does](../src/cli/index.ts#L45-L47), for CI and GitHub Pages.
+
+Versioned sites and translations can wait.
+
+## Interface
+
+| Way | For |
+|---|---|
+| Agent tool `export_documents` | `paths` or a site directory, `output` as a file or folder, `title`. Asks the user first, returns sizes and problems |
+| `botdepot export` | CI and scripts, no session |
+| **Export** in the file viewer | The open document as one file |
+
+The result reports the size of each part (content, styles, fonts, scripts, images), so a regression shows. Unit tests hold budgets: a text page in one file under about 120 KB, and no script on a page without behaviors.
+
+## Security
+
+The first design's points hold. Changes:
+
+- **Scripts in the page** are known at export time, so the policy can list their hashes in place of allowing every inline script. The frame still needs inline script, since it adds each animation as one.
+- **No network** once GSAP is local: `default-src 'none'` with `data:` for fonts and images, plus remote images only when a document has them. The result lists every remote address a page will contact.
+- **Source links** reveal the repository URL and commit. They are off until `site.yaml` sets the URL.
+
+## Alternatives
+
+| Option | Why not |
+|---|---|
+| Viewer app with data (first design) | Five times the size, no content without script, no page URLs |
+| Compress the content and unpack it with `DecompressionStream` | About 60% smaller for text after base64, and the page is empty without script. Possible later as an option for mail |
+| An existing site generator such as Astro | It would render MDX with its own components, so pages would differ from the file viewer, and users would need a build toolchain |
+| Text as outlines in diagrams, no fonts | Larger than the subset font after a few diagrams, and the text cannot be selected or searched |
+
+## Order of work
+
+1. **Renderer for Node** and one static page with code, math, and diagrams in the HTML. Done in `5c0e394`.
+2. **Trimmed styles and fonts**, the one-file writer, the size report, and the agent tool. Done: the sample is 62 KB as one file, from 660 KB untrimmed.
+3. **Embedded content:** excerpts, workspace images, links to files and to the web, and code colors as classes. After this, a single document exports whole.
+4. **Behaviors:** steps, chart hover, copy.
+5. **Animations**, as [Animation API for explanations](design-animation-api.mdx) describes.
+6. **Site writer:** several documents, `site.yaml`, navigation, search, theme switch, `botdepot export`.
+7. **Authoring:** site preview, site check, excerpts by name, the missing components.
+
+### Results of step 2
+
+| Document | Untrimmed | Trimmed | Body | Styles | Inter | JetBrains Mono |
+|---|---|---|---|---|---|---|
+| `docs/design-html-export.mdx` | 660 KB | 62 KB | 29 KB | 6 KB | 22 KB | 4 KB |
+| `src/server/prompts/guides/agent-diagram.mdx` | 756 KB | 165 KB | 132 KB | 5 KB | 22 KB | 6 KB |
+
+Fonts count at their base64 size. Inter keeps both axes, with weight 400 to 700. The diagram stylesheet still repeats in each shadow root, since nothing shares styles between shadow roots without script; each copy is trimmed from 8.7 KB to under 2 KB. In a page with much code, the body is 80% of the file, which is what code colors as classes address.
+
+## Open questions
+
+- **GSAP license:** is its own license acceptable in an Apache-2.0 project's exports?
+- **Optical size:** keep both font axes, or fix the size and measure diagrams the same way?
+- **The first design:** update it in place with this one, or keep both files?
+
+## Sources
+
+- [Islands architecture, patterns.dev](https://patterns.dev/vanilla/islands-architecture)
+- [Declarative Shadow DOM, web.dev](https://web.dev/articles/declarative-shadow-dom) and the [August 2026 Baseline digest](https://web.dev/blog/baseline-digest-aug-2026)
+- [subset-font on npm](https://npmjs.com/package/subset-font)
+- [GSAP standard license](https://gsap.com/community/standard-license/) and [Webflow makes GSAP free](https://webflow.com/blog/gsap-becomes-free)
+- [Material for MkDocs offline plugin](https://sources.debian.org/src/mkdocs-material/9.6.4-1/docs/plugins/offline.md) and [Pagefind offline issue](https://github.com/cloudcannon/pagefind/issues/59)
+- [Compression Streams API, MDN](https://developer.mozilla.org/en-US/docs/Web/API/Compression_Streams_API)
+- [Cross-document view transitions, Chrome](https://developer.chrome.com/docs/web-platform/view-transitions/cross-document) and [caniuse](https://caniuse.com/cross-document-view-transitions)

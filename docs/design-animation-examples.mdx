@@ -1,0 +1,131 @@
+# Example animations in the new API
+
+**Status:** analysis for [Animation API for explanations](design-animation-api.mdx).
+
+The ten documents in `docs/animations/` hold eleven animations. I rewrote each on paper in the proposed API to answer one question: how much scripting survives, and so whether animations need a script and a sandbox, or could be data like diagrams.
+
+## Result
+
+| Animation | Script constructs today | What survives |
+|---|---|---|
+| [two-phase-commit](animations/two-phase-commit.mdx) | None | Nothing |
+| [leader-failover](animations/leader-failover.mdx) | Loops over ids | Nothing |
+| [moving-parts](animations/moving-parts.mdx), round robin | A loop with endless GSAP timelines | Nothing: one `flow` call |
+| [lost-packet](animations/lost-packet.mdx) | Loops and a helper that build a sequence chart by hand | Nothing, if the diagram's `sequence` kind can be revealed step by step |
+| [authorization-code-theft](animations/authorization-code-theft.mdx) | An option, branched on in every step | The branches |
+| [replay-attack](animations/replay-attack.mdx) | An option that adds and removes whole steps | The branches |
+| [dns-cache-poisoning](animations/dns-cache-poisoning.mdx) | An option, two helpers | The branches. The helpers become one call each |
+| [tls-handshake](animations/tls-handshake.mdx) | An option with two different step lists, four helpers | The branches, two small helpers |
+| [tcp-connection](animations/tcp-connection.mdx) | A helper called ten times that tracks what the header shows | The helper, without its own state |
+| [token-bucket](animations/token-bucket.mdx) | Two helpers with state, called nine times | Both helpers and a branch on an empty bucket |
+| [moving-parts](animations/moving-parts.mdx), binary search | The real algorithm in a `while` loop, an option | All of it |
+
+- **Four of eleven** need no scripting construct: they are a plain list of calls.
+- **Five** branch on an option. Two of those have different steps for each choice.
+- **Three** reuse a sequence through a helper where writing it out would repeat five to ten lines many times.
+- **Two** compute their steps from state.
+
+## Conclusion
+
+A script is still the right form, by a smaller margin than today's examples suggest.
+
+As data, the seven that keep a construct would need conditions on steps and on single calls, named macros with parameters, and the two computed ones written out by hand for every choice of the option. That is a language, with fewer guarantees than JavaScript and no training behind it. Writing the binary search out by hand also means the agent does the arithmetic, where a script cannot get it wrong.
+
+The four plain ones cost nothing as scripts: they are the same list of calls either way. So one form covers all eleven, and the design keeps one way to write an animation.
+
+## What the rewrite changed in the API
+
+Each of these came up in more than one example, and is now in the API document.
+
+| Change | Why |
+|---|---|
+| `set` and `tone` take a map of target to value | Several helpers existed only to change several fields at once |
+| `set` takes `tone` | Label and color change together in most examples |
+| `set` skips a value that is already shown | The TCP helper tracked this itself |
+| `spotlight(targets, tone)` colors these and clears the last spotlight | The TCP and DNS examples each kept a list of what was lit |
+| `move` takes `dx` and `dy` alone, as a nudge from where the thing is | The binary search lowers the cells it rules out |
+| Only `send` cleans up. What `token`, `box`, and the others add stays | The examples have 36 `hide` calls, most of them for old messages |
+| `flow` takes several edges and `stagger` | The round robin |
+| A message of a `sequence` node can start hidden and be shown | Lost-packet draws its chart from lines and tokens, about a third of its script |
+
+## Three rewrites
+
+A plain one. Two steps of [two-phase-commit](animations/two-phase-commit.mdx): no position strings, no `dy`, and the votes are kept by name because a later step removes them.
+
+```js
+step("Phase 1. The coordinator asks both services to prepare.", () => {
+  together(() => {
+    send("coord->flight", "prepare");
+    send("coord->hotel", "prepare");
+  });
+});
+step("Each service locks what it needs and votes yes.", () => {
+  token("seat 12A locked", { below: "flight", id: "seat", tone: "accent" });
+  token("room 7 locked", { below: "hotel", id: "room", tone: "accent" });
+  together(() => {
+    send("flight->coord", "yes", { id: "yes-flight", tone: "success", keep: true });
+    send("hotel->coord", "yes", { id: "yes-hotel", tone: "success", keep: true });
+  });
+});
+```
+
+A helper that stays. In [tcp-connection](animations/tcp-connection.mdx) it needs two lookup tables and two variables that track what the header shows. Here it is about as long, and it keeps no state. The second helper, for the connection state, is gone.
+
+```js
+const port = { client: 50312, server: 443 };
+const segment = (from, { seq, ack, flags, window = "64240" }, look, label, opts) => {
+  const to = from === "client" ? "server" : "client";
+  set({
+    "tcp.source-port": `Source port: ${port[from]}`,
+    "tcp.destination-port": `Destination port: ${port[to]}`,
+    "tcp.sequence-number": `Sequence number: ${seq}`,
+    "tcp.acknowledgment-number": `Acknowledgment number: ${ack}`,
+    "tcp.flags": flags,
+    "tcp.window": `Window: ${window}`,
+  });
+  spotlight(look, opts?.tone);
+  send(`${from}->${to}`, label, opts);
+};
+
+step("The client picks a random starting number, here `1000`, and asks to synchronize.", () => {
+  segment("client", { seq: "1000", ack: "0", flags: "SYN" }, "tcp.sequence-number tcp.flags", "SYN");
+  set("client-state", "SYN-SENT", { tone: "warning" });
+});
+```
+
+A computed one. The binary search keeps its loop; the coordinates go.
+
+```js
+const numbers = [3, 8, 12, 17, 21, 29, 34, 40, 47, 55, 61, 78];
+const wanted = Number(option("Find", ["34", "8", "50"]));
+const cells = numbers.map((n) => box(n));
+row(cells);
+const hand = pointer("", cells[5], { side: "above" });
+
+let [low, high] = [0, numbers.length - 1];
+let found = false;
+while (low <= high && !found) {
+  const middle = Math.floor((low + high) / 2);
+  const n = numbers[middle];
+  found = n === wanted;
+  const verdict = found ? "found" : n < wanted ? "too small" : "too big";
+  step(`The middle is \`${n}\`, ${verdict}.`, () => {
+    move(hand, cells[middle]);
+    if (found) return pulse(cells[middle]), tone(cells[middle], "success");
+    const dropped = n < wanted ? cells.slice(low, middle + 1) : cells.slice(middle, high + 1);
+    together(() => {
+      tone(dropped, "muted");
+      move(dropped, { dy: 20 });
+    });
+  });
+  if (n < wanted) low = middle + 1;
+  else high = middle - 1;
+}
+if (!found) step(`Nothing is left, so \`${wanted}\` is not in the list.`, () => shake(cells));
+```
+
+## Limits of this analysis
+
+- The rewrites are on paper. Nothing ran, so a call may still be missing or awkward.
+- I wrote the eleven examples' replacements myself, knowing the API. `pnpm eval:animation` has to show how models do from the guide alone.
+- All eleven explain protocols or small algorithms. Data structures, code walkthroughs, and charts over time are not among them, so `code`, `note`, `brace`, and `zoom` are untested even on paper.

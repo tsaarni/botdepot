@@ -1,0 +1,346 @@
+# Animation API for explanations
+
+**Status:** implemented, except for what [Differences](#differences) lists. `pnpm eval:animation` measures how well models write animations, and can have a model judge whether the pictures show what the text says. It replaced an earlier script API and its GSAP frame, and it is step 4 of [Document sites and small exports](design-document-site.mdx). Guide `agent-animation` is the reference for authors.
+
+An animation in a document explains something: a protocol, an algorithm, a failure. The reader steps through it and reads the still picture after each step. This design gives agents a larger vocabulary for that, and makes every script checkable before anyone sees it.
+
+## Problems today
+
+| Problem | Where it shows |
+|---|---|
+| **Positions are numbers.** [token-bucket.mdx](animations/token-bucket.mdx) has twelve coordinate literals, [lost-packet.mdx](animations/lost-packet.mdx) computes every row by hand | Overlap and overflow, the failures research on generated animations reports most |
+| **Nothing runs the script before the reader does.** The guide says so: a wrong id shows only in the figure | The agent cannot fix what it cannot see |
+| **Cleanup is manual.** A message stays until a later step hides it | Old messages crowd the picture and look current |
+| **Timing is GSAP position strings** (`"<"`, `"<0.2"`, `"+=0.5"`) | Easy to get subtly wrong |
+| **The vocabulary is messages between boxes.** Queues, arrays, code, pointers, and counters are built from `box` and `move` each time | Long scripts for common explanations |
+| **The script runs in the reader's browser** | A sandboxed frame, GSAP, inline script in the policy, and no picture without script |
+
+## Principles
+
+1. **Say what the reader sees.** Verbs are `send`, `put`, `tone`, not tweens of properties.
+2. **No coordinates.** Things are placed relative to other things or inside containers, and containers lay out their content.
+3. **In order by default.** Calls in a step play one after another. A block plays its calls together.
+4. **Every still is checked.** The script runs when the document is checked, and each step's end picture is tested for overlap and overflow.
+5. **A closed vocabulary.** Tones, sides, and speeds are fixed words. An unknown option is an error that names the nearest valid one.
+6. **Things clean up after themselves.** A message is gone at the next step unless the script keeps it.
+7. **The result is data.** Any step can be shown, undone, printed, or exported without running code.
+
+## Record, then play
+
+StageRoutine runs a script once to record steps and snapshots, then plays them. The same split fits here, with the recording moved to the server.
+
+<Diagram id="record-play" caption="The script runs once, in a sandbox on the server. The browser gets data.">
+
+```json
+{
+  "nodes": {
+    "src": {"doc": "Diagram tag", "sub": "json and js blocks"},
+    "rec": {"box": "Recorder", "sub": "runs the script"},
+    "check": {"box": "Checks", "sub": "ids, overlap, overflow"},
+    "data": {"doc": "Recording", "sub": "steps and changes"},
+    "player": {"box": "Player", "sub": "browser, small"},
+    "stills": {"doc": "Step pictures", "sub": "print, export, no script"}
+  },
+  "grid": ["src rec data player", ". check stills ."],
+  "edges": ["src -> rec", "rec -> data", "rec -> check", "data -> player", "data -> stills"],
+  "set": {"rec": {"role": "accent"}},
+  "gap": [88, 56]
+}
+```
+
+</Diagram>
+
+- **The recorder** runs on the host, outside the sandbox. Each call the script makes crosses to it as a name and plain arguments. The recorder checks them, changes its model of the stage, appends to the open step, and returns plain data such as a handle or a point. No DOM is needed, since the diagram compiler already measures text and lays out shapes on the server.
+- **The recording** is plain data: the first picture, and for each step its text and its changes with times. The state at the end of a step is computed from the changes, by one function that the player and the step pictures share (`stateAfter` in `src/figure/recording.ts`). It has no version, since it is made again from the source.
+- **The player** interpolates numbers, colors, and paths between states. It needs no GSAP and no frame, and the page's policy needs no inline script for it. It is 14 KB, or 6 KB compressed.
+- **Step pictures** are the end states drawn as SVG. A page without script shows the first one, print shows all of them, and the Markdown export can too.
+
+The price: a script cannot run code while the reader watches. `add(html)`, own HTML with listeners, endless custom loops, and libraries from a CDN go away. A free-form interactive page is already a different thing, an HTML page.
+
+An animation then compiles like a diagram: source in, drawing and diagnostics out, in one call. The check, the submit tool, the file viewer, and `botdepot export` get the same result, with no browser involved. The clock is fixed and `Math.random` is seeded, so the same source always gives the same recording. It is cached by a hash of the source and can be compared in tests.
+
+## The API
+
+The diagram's `json` block is still the cast and its layout. The script adds what the grid cannot hold and says what happens. A `sequence` node can start with its messages hidden (`"hidden": true` on the node), so that a script shows the exchange one message at a time. One entry covers them all, and `hide(id)` outside the steps hides a single one.
+
+### Time
+
+| Call | Does |
+|---|---|
+| `step("text", () => { ... })` | One step. The text takes inline Markdown, as diagram steps do |
+| `together(() => { ... })` | The calls inside start at the same time |
+| `inOrder(() => { ... })` | One after another, for a sequence inside `together` |
+| `stagger(targets, (t, i) => { ... }, { every: 0.15 })` | The same change on each, slightly apart |
+| `wait(0.5)` | A pause, in seconds |
+| `option("Defense", ["Off", "On"])` | A choice above the stage, as today. Each combination is recorded |
+
+Every change takes `speed: "slow"` or `"fast"`, or a `duration` in seconds. Nothing else about time is needed for most scripts.
+
+- A block counts as one call for the block around it, and lasts until the latest of its calls ends. A step is an `inOrder` block.
+- A thing has one change of a kind at a time. When calls that play together change the same thing, the later one in the script waits for the other, so the end is always what the script says last. Moves that start together become one.
+- Calls read the stage in the order of the script, also inside `together`.
+
+### Options
+
+A recording is one straight line of steps and cannot branch. A script with an option is recorded once for each combination of choices:
+
+1. The first run answers every `option` call with its first value, and notes each option's name and values.
+2. The recorder runs the script again for each other combination. A run can meet an option that earlier runs did not, such as one asked for inside a branch; its values join the list.
+3. The page gets one recorded run per combination. The reader's choice picks which one plays, from its start, as choosing an option does today.
+
+- **Every branch is checked**, including the ones nobody would have clicked.
+- **Combinations multiply**, so there is a cap of 16. Today's examples have one option each, with two or three values. Past the cap, the diagnostic says to split the animation.
+- **Equal steps are stored once.** Runs of one script usually share their first picture and many steps, so each step is stored under a hash of its content.
+
+### Placing things
+
+One of these keys says where a new thing goes, and `move` takes the same but `in`:
+
+| Key | Where |
+|---|---|
+| `above`, `below`, `leftOf`, `rightOf: target` | Beside it, with a standard gap; `gap` changes it |
+| `on: target` | Centered on it; `on: "a->b"` with `along: 0.5` is a point on an edge |
+| `in: container` | Its next free slot, for a new thing only; `put` moves one that exists |
+| `at: [x, y]` | Stage units. The last resort |
+
+### Things
+
+| Call | Adds |
+|---|---|
+| `box`, `token`, `text`, `icon`, `dot` | As today; `dot` is today's `circle` |
+| `row(items, opts)`, `column`, `grid` | A container that lays out what is put in it. `title`, `slots: 4` for outlined empty places, `frame: true` for an outline around all. `spacing` is the room between its things, or between its slots, since `gap` is the distance to its neighbor |
+| `code(source, { lang, title })` | A code block. Lines are targets: `"walk:lo = mid"` by a piece of text that only one line has, or by number, `"walk:3"` and `"walk:3-5"`. They keep their text and place |
+| `pointer("lo", target, { side })` | A labeled arrow at an element, such as an index into an array. `move(lo, other)` sends it to another, on the same side. Several at one side of a thing stand side by side. Pointers, notes, and braces go along when their thing moves, but with `swap` and `replace` a pointer stays at the place, as an index does |
+| `note(target, "text")` | A callout with a line to its target, at the nearest place where it covers nothing, now or after a later step; `side` picks the side. When something later gets in its way, a second run places it elsewhere |
+| `brace(targets, "label", { side })` | A bracket along several elements, above them unless they are higher than wide |
+| `shape("M0 0 L10 10", opts)` | An SVG path, today's `draw`. The recorder checks the path; no other markup comes from a script |
+
+All are drawn by the diagram compiler's own shapes, so they look like the diagram and their text is measured.
+
+### Changes
+
+| Call | Does |
+|---|---|
+| `show(targets)`, `hide(targets)` | Fades in or out. Edges, lines, and shapes draw themselves; `lost: 0.7` ends one there with a cross |
+| `set(target, value, { tone })` | Changes a label, and its color with `tone`. A label that starts with a number, such as `0 ms`, counts to its new value when only the number changes; `set("n", (n) => n + 1)` reads the old one. A value that is already shown changes nothing |
+| `tone(targets, "warning")` | Colors it, as today |
+| `set({ "a.id": "7", "a.port": "53" })`, `tone({ "a.id": "success", "a.port": "error" })` | Several at once, each with its own value |
+| `spotlight(targets, tone)` | Colors these, `accent` by default, and gives the ones of the last spotlight their own color back |
+| `move(target, place)` | To a place, as above; `bend` curves the way. `dx` and `dy` alone nudge it from where it is. Edges and lines follow |
+| `put(item, container, index)` | Into a container, which makes room. Without `index`, at the end |
+| `take(container, index)` | The item at the end or at `index`, out of the layout and still in view. Returns nothing when it is empty |
+| `swap(a, b)` | They trade places, also inside a container |
+| `replace(old, fresh)` | The new one takes the old one's place |
+| `focus(targets)`, `focus()` | Dims everything else; brings all back. For lines of code, everything else is the rest of their block, so the stage beside it stays readable |
+| `zoom(targets)`, `zoom()` | Brings a part of a large figure close, 2.5 times at most; shows all again. The figure keeps its size |
+
+### Flow
+
+| Call | Does |
+|---|---|
+| `send("a->b", "label", opts)` | A token travels an edge. `"a->b->c"` goes on through. `lost: 0.5` stops it halfway with a cross; `into: true` lets the receiver take it in. It is gone when the next step starts; `keep: true` leaves it until `hide`, and one that its own step moves or puts somewhere stays as well. Only messages clean up: what `token`, `box`, and the others add stays |
+| `connect(a, b, opts)`, `cut(line)` | A line that follows its ends; a cross on it |
+| `flow(edges, { stagger })`, `spin(target)`, `blink(target)` | Motion that goes on while a state lasts: a stream, a busy worker, an alarm. It takes no time of the step. With `stagger`, the edges take turns |
+| `rest(targets)`, `rest()` | Ends that motion, or all of it |
+| `pulse(targets)`, `shake(targets)` | Draws the eye once |
+
+### Anything else
+
+`animate(target, { scale, rotate, opacity }, { duration, ease, repeat })` changes plain properties. It has no `x` and `y`, since `move` does that. Values can be functions of the old value. `repeat: 3` does it three times, each from where it started. `center(target)`, `bounds(target)`, and `along(edge, 0.5)` read the model.
+
+## Examples
+
+[Example animations in the new API](design-animation-examples.mdx) goes through all eleven of today's examples and what the rewrite changed here.
+
+The lost update, as in the guide. The reads start together, and no message needs hiding.
+
+```js
+step("Both workers read `5`.", () => {
+  together(() => {
+    send("count->a", "5");
+    send("count->b", "5");
+  });
+});
+step("A adds one and writes `6`.", () => {
+  send("a->count", "6", { into: true });
+  set("count", "count = 6");
+});
+step("B does the same with its old value, so one update is lost.", () => {
+  send("b->count", "6", { tone: "warning", into: true });
+  together(() => {
+    tone("count", "warning");
+    shake("count");
+  });
+});
+```
+
+The token bucket, with no coordinates. Today's script places the same things with twelve of them.
+
+```js
+const waiting = column([], { title: "Requests" });
+const bucket = column([], { title: "Bucket", slots: 4, rightOf: waiting });
+const passed = column([], { title: "Allowed", rightOf: bucket });
+const coin = () => put(dot({ tone: "accent" }), bucket);
+for (let i = 0; i < 4; i++) coin();
+
+let n = 0;
+const request = () => {
+  const r = token(`GET #${++n}`, { in: waiting });
+  const paid = take(bucket);
+  if (!paid) {
+    together(() => {
+      tone(r, "error");
+      shake(r);
+    });
+    return set(r, `GET #${n}: 429`);
+  }
+  move(paid, { on: r });
+  together(() => {
+    hide(paid);
+    tone(r, "success");
+  });
+  put(r, passed);
+};
+
+step("The bucket is full. Four requests arrive at once, and all pass.", () => {
+  for (let i = 0; i < 4; i++) request();
+});
+step("The bucket is empty. The fifth request is refused.", request);
+step("Two seconds pass, and two tokens drop in.", () => stagger([0, 1], coin));
+```
+
+A binary search, which today's API has no words for.
+
+```js
+const cells = [2, 5, 8, 12, 16, 23, 38].map((v) => box(v));
+const list = row(cells, { title: "sorted" });
+const walk = code("mid = (lo + hi) >> 1\nif (a[mid] < x) lo = mid + 1\nelse hi = mid", { id: "walk", below: list });
+const lo = pointer("lo", cells[0], { side: "below" });
+const hi = pointer("hi", cells[6], { side: "below" });
+
+step("Looking for `23`. The middle is `12`.", () => {
+  focus("walk:mid = (lo");
+  tone(cells[3], "accent");
+});
+step("`12` is too small, so the left half is ruled out.", () => {
+  focus("walk:lo = mid + 1");
+  together(() => {
+    tone(cells.slice(0, 4), "muted");
+    move(lo, cells[4]);
+  });
+});
+```
+
+## Checks
+
+Since the script runs at check time, every one of these names the script line:
+
+| Check | Message says |
+|---|---|
+| Unknown id | The ids on the stage |
+| Unknown option or word | The nearest valid one |
+| Two things overlap at the end of a step | Which, and in which step |
+| An edge or line runs through the label of something else | Which, and after which step |
+| `set` replaces the name of a node that the text of the step still uses | The word in the text, the label, and the name |
+| No line of code, or several, have the text of a target | The lines with their numbers |
+| Something lies outside the stage | By how much |
+| A label does not fit its box | The width it needs |
+| A step changes what a zoom does not show | What to add to the zoom |
+| `rest` names something at rest | That the call does nothing |
+| A step changes nothing visible | Its text |
+| A target is hidden when a step uses it | Where it was hidden |
+| The script throws or runs too long | The error |
+
+Research on generated animations finds overlap, overflow, and leftover content as the main failures, and checks on the scene's geometry more useful to a model than a review of a screenshot. All three are covered without rendering anything.
+
+## Security
+
+Today the script runs in each reader's browser, in a sandboxed frame. Here it runs once on the server, and readers get data.
+
+- **Readers never run document script.** The page and every export hold the recording only. The frame, the inline script in the policy, and the CDN go away. This matters most for exported sites, whose readers are other people.
+- **The sandbox** is QuickJS as WebAssembly, as the diagram sandbox was: `quickjs-emscripten-core` with its synchronous release build, about 1.6 MB unpacked, never in exports. It gets the recorder's calls and nothing of the host: no files, no network, no clock. `node:vm` is no boundary and is not used to run scripts.
+- **The sandbox runs in a thread of its own**, which the server stops when a run overstays its limit. QuickJS does not check its time limit inside its built-in functions, so `Array.prototype.indexOf.call({ length: 2 ** 53 - 1 }, 1)` never ends, and in the server's own thread it would hang BotDepot. The recorder runs in that thread too, outside the engine.
+- **Nothing the sandbox returns is trusted.** A script can replace any function inside it. So the model, the checks, and all drawing stay on the host, and the sandbox holds only stubs that pass calls out.
+- **A script supplies words and numbers.** The compiler draws all markup, so a recording cannot carry HTML or script into the page.
+- **The recording is validated** against its format before it is stored or sent, so the player never has to trust it.
+- **What is new for the host.** Agents already run commands as the user, so their own scripts add little. A document from elsewhere, such as an `.mdx` file in a cloned repository, now runs its script in the sandbox when it is opened. `user-architecture.mdx` says so.
+
+## Learnings from the diagram sandbox
+
+BotDepot ran agent-written draw functions in QuickJS from 11 to 19 December 2026 (`src/server/diagram-sandbox.ts`, added in `e8de5cf`, removed in `146e38e` when diagrams became JSON). What that code learned applies here.
+
+| Learning | Then | Here |
+|---|---|---|
+| **One shared sandbox**, started on first use, a failed start retried | One for the server | One shared thread; a fresh engine for each run, from code compiled once |
+| **A time limit per run and per file**, by an interrupt handler with a deadline. The build is synchronous, so a run blocked the server until it ended | 1 s per diagram, 3 s per file | 1 s per run, 3 s for all scripts of a document, and a stopped thread for what ignores the interrupt. The eleven examples take under 40 ms together |
+| **Memory never shrinks** in WebAssembly, so a grown instance is replaced | 16 MiB at start, 256 MiB at most, replaced above 64 MiB or after an abort | 16 MiB at start, 64 MiB at most; no engine is used twice |
+| **Stack limit** | 256 KiB | The same |
+| **Every way out has its own limit**, since the host caches what it computes | 100,000 measured characters per file, 8 million characters of result | 10,000 calls, and 1 million characters of recording |
+| **Arguments from the sandbox are checked**, since script can call the host functions itself | The font of each measure call | Every call's name and arguments |
+| **Markup never comes from the sandbox.** Draw code could replace the icon lookup, so `236cfd4` rebuilt the icon table outside | Icons | Everything: the sandbox holds no engine |
+| **Error messages differ from Node's** and need rewording for the author | "`'x' is not defined`" explained as a missing definition | The same, with the script line |
+| **The engine was bundled into the sandbox** with Vite, as one more build output and a development-time bundle | `diagram-engine.js` beside `server.js` | Avoided: the stubs are a short fixed script |
+
+Two changes follow from this:
+
+- **The script is synchronous.** It is the body of a plain function, with no `await` and no imports. That also removes the job queue from the sandbox.
+- **The sandbox was dropped once before**, when diagrams moved from draw functions to JSON: for security, and because no diagram used a scripting construct. The second reason does not hold for animations. The ten examples in `docs/animations/` use script like this:
+
+| Use | Examples | With the new API |
+|---|---|---|
+| Loops that place things | 5 | Gone: containers and the placing keys |
+| Loops over ids | 2 | Gone: every verb takes a list |
+| Helper functions for a sequence that repeats, such as one request or one segment | 5 | Still needed |
+| Branches on an option, in most steps | 5 | Still needed |
+| A real algorithm with state | 2 | Still needed |
+
+  As data, the last three would need macros, conditions, and steps written out by hand, which is a small language of its own. The security reason is answered differently than for diagrams: the sandbox holds no engine, nothing it returns is drawn, and readers run no script at all.
+
+`pnpm eval:diagram` measures how well models write diagrams from the guide, with fix rounds and counted defects. The animation API should get the same before the guide is settled: briefs, the checks' diagnostics fed back, and overlap and overflow counted per step.
+
+## What it borrows, and what it leaves
+
+| From StageRoutine | Here |
+|---|---|
+| Record once, then play from steps and snapshots | The whole design |
+| Layout helpers and placing relative to an element | Containers and the placing keys |
+| `group`, `stagger`, `replace`, curved paths | `stagger`, `replace`, `bend` |
+| Values as functions of the old value | `set` and `animate` |
+| Milestones (`when`, `after`) | Left out: `together` and `inOrder` cover explanations |
+| Scenes, camera effects, backgrounds, decorators, 3D | Left out: they are for the stage. `zoom` is the one camera move |
+| Property assignment through proxies (`card.x = to(80)`) | Left out: verbs with ids match the diagram's JSON and read as the story |
+
+## Order of work
+
+1. **Sandbox and recorder** for today's calls, with its limits, the format of the recording, its validation, and the id checks. Start from `git show 146e38e^:src/server/diagram-sandbox.ts`.
+2. **Player**, and step pictures. GSAP and the frame go away.
+3. **Placing keys and containers**, with the overlap and overflow checks.
+4. **`code`, `pointer`, `note`, `brace`, `zoom`**, and the lasting motions.
+5. **Guide `agent-animation`** rewritten, and the ten examples in `docs/animations/` moved over. They are the test set.
+6. **`pnpm eval:animation`**, to tune the guide and the checks.
+
+## Differences
+
+Where the built API does not do what the text above says:
+
+| Here | Built |
+|---|---|
+| Principle 5: an unknown option is an error that names the nearest valid one | A warning that lists the options the call takes. A wrong word, such as a tone, is an error that lists the words. Options that moved, such as `x` in `animate`, are errors that say what to write |
+| Every check names the script line | Errors do. Warnings about a picture name the things and the steps, and with an option also the choice |
+| "Something lies outside the stage" | Does not exist, since the figure grows to fit. A figure over 926 units wide is a warning, and one over 2000 high an error |
+| "A step changes nothing visible" and "A target is hidden when a step uses it" | Not checked |
+| Print shows all step pictures, and the Markdown export can too | Print, and a page without script, show the first picture and the texts of all steps. The Markdown export shows no step pictures |
+| The script of the lost update sends its last message with `into: true` | The guide leaves the message in view, so that the still picture shows it |
+
+## Open questions
+
+- **Animations in existing chats** that still record play as before. The others show their diagram and a note.
+
+## Sources
+
+- [Under the hood, StageRoutine](https://tsaarni.github.io/stageroutine/) (local copy in `~/work/stageroutine/site/docs/advanced/under-the-hood.mdx`)
+- [Motion Canvas compared, Remotion docs](https://www.remotion.dev/docs/compare/motion-canvas)
+- [See Before You Code: visual priors for educational animation generation](https://arxiv.org/pdf/2605.15585)
+- [TheoremExplainAgent](https://arxiv.org/html/2502.19400v2)
+- [ManiBench: visual-logic drift and hallucinations in Manim code generation](https://arxiv.org/html/2603.13251v1)
+- [SGA: geometric verification for educational video synthesis](https://www.alphaxiv.org/abs/2607.18116)
