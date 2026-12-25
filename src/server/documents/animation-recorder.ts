@@ -7,6 +7,7 @@ import type { EdgeSpec } from "../../diagram-next/context.ts";
 import { routeAgain } from "../../diagram-next/route.ts";
 import { fonts } from "../../diagram-next/style.ts";
 import type { Scene, TextLine, Wire } from "../../diagram-next/types.ts";
+import { headCorners } from "../../figure/arrowhead.ts";
 import {
   type Bounds,
   boundsOf,
@@ -132,6 +133,15 @@ export interface Thing {
   cleared?: { step: OpenStep; change: Change };
   /** Its last move in the step being recorded. */
   moved?: { step: OpenStep; change: Change; from: Vec; at: number };
+}
+
+/** Where a message goes. */
+export interface Way {
+  points: Vec[];
+  /** The thing at its end. */
+  to?: string;
+  /** What is around the arrowhead at its end. */
+  head?: Bounds;
 }
 
 interface Holding {
@@ -471,9 +481,10 @@ export class AnimationRecorder {
 
   /**
    * The way along `route`: an edge either way round, or straight from `a` to `b` for an `a->b`
-   * without an edge. `on` is what a mark on it holds on to.
+   * without an edge. `on` is what a mark on it holds on to, and `head` is around the arrowhead
+   * where the way ends.
    */
-  way(route: string): { points: Vec[]; to?: string; on: string | [End, End]; isBack: boolean } {
+  way(route: string): Way & { on: string | [End, End]; isBack: boolean } {
     const [, from, to] = /^(.*\S)\s*->\s*(\S.*)$/s.exec(route) ?? [];
     const line = (id: string) => {
       const thing = this.named.get(id)?.[0] ?? this.things.get(id);
@@ -482,11 +493,13 @@ export class AnimationRecorder {
     const forward = line(from ? `${from}->${to}` : route);
     const thing = forward ?? (from ? line(`${to}->${from}`) : undefined);
     if (thing) {
-      const points = this.wayOf(thing);
       const isBack = !forward;
+      const points = isBack ? this.wayOf(thing).reverse() : this.wayOf(thing);
+      const head = this.headOf(thing, points, isBack);
       return {
-        points: isBack ? points.reverse() : points,
+        points,
         ...(to && { to }),
+        ...(head && { head }),
         on: thing.id,
         isBack,
       };
@@ -504,6 +517,18 @@ export class AnimationRecorder {
     };
   }
 
+  /** What is around the arrowhead at the end of `points`, the way along `thing`. */
+  private headOf({ id, item }: Thing, points: readonly Vec[], isBack: boolean): Bounds | undefined {
+    let corners: Vec[] = [];
+    if (item?.kind === "line") corners = isBack ? [] : this.geometry.lineHead(item);
+    else {
+      const wire = this.stage.scene?.wires.find((one) => one.id === id);
+      const [before, tip] = points.slice(-2);
+      if (before && tip && (isBack ? wire?.tail : wire?.head)) corners = headCorners(tip, before);
+    }
+    return corners.length ? boundsOf(corners) : undefined;
+  }
+
   /** The edges of `a->b` or `a->b->c`, and whether the route goes back along them. */
   hopsOf(route: string): { thing: Thing; isBack: boolean }[] {
     const stops = route.split("->").map((one) => one.trim());
@@ -519,13 +544,15 @@ export class AnimationRecorder {
   }
 
   /** The way along all edges of `a->b->c`, and how many those are. */
-  waysOf(route: string): { points: Vec[]; to?: string; hops: number } {
+  waysOf(route: string): Way & { hops: number } {
     const stops = route.split("->").map((one) => one.trim());
     if (stops.length < 3 || this.isKnown(route)) return { ...this.way(route), hops: 1 };
     const ways = stops.slice(1).map((to, i) => this.way(`${stops[i]}->${to}`));
+    const { head } = ways.at(-1) as Way;
     return {
       points: ways.flatMap(({ points }) => points),
       to: stops.at(-1) as string,
+      ...(head && { head }),
       hops: ways.length,
     };
   }

@@ -117,6 +117,15 @@ export class StageGeometry {
     return points;
   }
 
+  /** The corners of the arrowhead of a whole line; none without one. */
+  lineHead(item: LineItem): Vec[] {
+    const { at, first, last } = this.lineSpan(item);
+    if (!item.head || item.lost !== undefined || last <= first) return [];
+    const [start, tip] = [at(first), at(last)];
+    const before = at(Math.max(first, last - 0.01));
+    return headCorners(tip, before, Math.hypot(tip.x - start.x, tip.y - start.y));
+  }
+
   /** The line as it is drawn up to `share` of its way. */
   lineDrawing(item: LineItem, share: number): LineDrawing {
     const { a, k, b, at, first, last, end: full } = this.lineSpan(item);

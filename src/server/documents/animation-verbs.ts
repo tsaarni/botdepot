@@ -3,7 +3,7 @@
  * the recorder. Calls that move or change something take a list of targets.
  */
 import { fonts } from "../../diagram-next/style.ts";
-import { boundsOf, sample, type Vec } from "../../figure/curve.ts";
+import { type Bounds, boundsOf, sample, type Vec } from "../../figure/curve.ts";
 import {
   type End,
   type LastingMotion,
@@ -55,6 +55,7 @@ import {
   oneLine,
   rounded,
   type Thing,
+  type Way,
 } from "./animation-recorder.ts";
 
 /** Does one call and returns what the script gets, as plain data. */
@@ -678,7 +679,7 @@ const CROSS = 2 * GAP_RADIUS;
 /** Sends one token along `way`, from `at` within the step. */
 function message(
   stage: AnimationRecorder,
-  way: { points: Vec[]; to?: string },
+  way: Way,
   text: string,
   at: number,
   duration: number,
@@ -705,11 +706,12 @@ function message(
   const thing = stage.labeled("token", text, look, false);
   thing.isMessage = true;
   if (keep) thing.stays = true;
-  let count = into ? points.length : stopBefore(stage, way.to, points, thing);
+  let count = into ? points.length : stopBefore(stage, way, points, thing);
   let cross = points[0] as Vec;
   if (lost !== undefined) {
-    // The cross is where the way goes on from the token, and both stay clear of the receiver.
-    const last = stopBefore(stage, way.to, points, { w: CROSS, h: CROSS }) - 1;
+    // The cross is where the way goes on from the token, and both stay clear of the receiver and
+    // its arrowhead.
+    const last = stopBefore(stage, way, points, { w: CROSS, h: CROSS }) - 1;
     const [dx, dy] = [(thing.w + CROSS) / 2 + 3, (thing.h + CROSS) / 2 + 3];
     const after = (from: number) => {
       const { x, y } = points[from] as Vec;
@@ -747,22 +749,24 @@ function drawItself(stage: AnimationRecorder, thing: Thing, duration: number, le
 }
 
 /**
- * How many of `points` a token travels to stop just before the box `to`, so it covers neither the
- * box nor its label; all of them without a box.
+ * How many of `points` a token travels to stop just before the box `to` and the arrowhead at it, so
+ * it covers neither; all of them without a box and an arrowhead.
  */
 function stopBefore(
   stage: AnimationRecorder,
-  to: string | undefined,
+  { to, head }: Way,
   points: readonly Vec[],
   { w, h }: { w: number; h: number },
 ): number {
   // A second edge between the same boxes has an id such as `a->b-2`.
   const id = to && [to, to.replace(/-\d+$/, "")].find(stage.isKnown);
-  if (!id) return points.length;
-  const { x1, y1, x2, y2 } = stage.bounds(stage.one(id));
-  const [dx, dy] = [w / 2 + 6, h / 2 + 6];
+  const covers = ({ x, y }: Vec, { x1, y1, x2, y2 }: Bounds, gap: number) => {
+    const [dx, dy] = [w / 2 + gap, h / 2 + gap];
+    return x > x1 - dx && x < x2 + dx && y > y1 - dy && y < y2 + dy;
+  };
+  const box = id && stage.bounds(stage.one(id));
   const first = points.findIndex(
-    ({ x, y }, i) => i > 0 && x > x1 - dx && x < x2 + dx && y > y1 - dy && y < y2 + dy,
+    (point, i) => i > 0 && ((box && covers(point, box, 6)) || (head && covers(point, head, 2))),
   );
   return first < 0 ? points.length : first;
 }

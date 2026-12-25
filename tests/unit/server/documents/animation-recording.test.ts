@@ -350,6 +350,36 @@ describe("a recording", () => {
     assert.equal(looks(2).get("b")?.tone, "error");
   });
 
+  it("stops a message before the arrowhead at its end", async () => {
+    // Between the message and the end of its way, where one that is taken in goes.
+    const room = (recording: Recording | undefined) => {
+      const [run] = recording?.runs ?? [];
+      assert.ok(recording && run);
+      const picture = new StagePicture(recording, stateAfter(recording, run, 1));
+      const [m, end] = [picture.placed("m"), picture.placed("end")];
+      return Math.abs(end.center.x - m.center.x) - m.w / 2;
+    };
+    const step = (route: string) =>
+      `step("One.", () => { send("${route}", "x", { id: "m" }); send("${route}", "x", { id: "end", into: true }); });`;
+    const HEAD = 10;
+    assert.ok(room((await onDiagram(step("a->b"))).recording) > HEAD);
+    // No arrowhead is where a reply ends.
+    assert.ok(room((await onDiagram(step("b->a"))).recording) < HEAD);
+    // The way of a line that a script draws ends inside its arrowhead, so count from the box.
+    const onLine = async (options: string) => {
+      const { recording } = await record(
+        `${PARTIES}connect("a", "b", ${options}); ${step("a->b")}`,
+      );
+      const [run] = recording?.runs ?? [];
+      assert.ok(recording && run);
+      const picture = new StagePicture(recording, stateAfter(recording, run, 1));
+      const [m, b] = [picture.placed("m"), picture.placed("b")];
+      return b.center.x - m.center.x - (b.w + m.w) / 2;
+    };
+    assert.ok((await onLine("{}")) > HEAD);
+    assert.ok((await onLine("{ head: false }")) < HEAD);
+  });
+
   it("plays without a jump into the state after each step", async () => {
     const recording = await recorded(
       `const m = connect("a", "b", { label: "x" }); const n = text("10", { below: "b" });
