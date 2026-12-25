@@ -34,8 +34,6 @@ import { stepByDrawingKey } from "./stepping.ts";
  * sight is worse than small text.
  */
 const minScale = 0.6;
-/** The widest a small stage is drawn, in pixels: a diagram's full width. */
-const fullWidth = 860;
 /** What the button that leaves the steps is called. */
 const START_OVER = "Start over";
 
@@ -264,11 +262,12 @@ function Options({
   );
 }
 
+/** Never wider than its own width, so its text is as large as that of a diagram. */
 const stageStyle = ({ width }: Recording) =>
   stylex.props(
     diagramColors,
     styles.stage,
-    styles.size(Math.max(width, fullWidth), Math.round(width * minScale)),
+    styles.size(width, Math.round(width * minScale)),
     focus.ring,
   );
 
