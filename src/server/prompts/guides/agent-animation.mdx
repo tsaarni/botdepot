@@ -54,6 +54,14 @@ The script is the body of a plain function, with nothing to import, start, or `a
 - A step is one event that the reader should think about. Its text is one or two sentences of inline Markdown, and says why it matters.
 - **The still picture after a step must show what the text says**: who sent what, what was lost, what each party now has. A movement is over in a second, and most readers look at the picture after it.
 
+Common faults:
+
+- **A lost name.** `set("orders", "paid")` removes a name that the text still uses. Keep it, or show the state with `tone`, a `note`, or a value beside it.
+- **A forgotten value.** Change every counter, total, pointer, and state that the text says has changed.
+- **A reply sent the wrong way.** On an edge `a -> b`, it travels `"b->a"`.
+- **A color with two meanings.** A tone means one thing in all steps.
+- **An outdated arrow.** When roles change, as in a failover, `hide`, `cut`, or redraw what no longer holds.
+
 ## The picture
 
 Start with the whole cast in place. It shows before the first step.
@@ -185,7 +193,7 @@ Submitting the figure, or checking the document, runs the script with every choi
 | "the zoom does not show it" | Name it in `zoom` too, or call `zoom()` first |
 | "does nothing" | Remove the call |
 
-It cannot tell whether the picture says what the text says, so compare the two for each step.
+It cannot tell whether the picture says what the text says. Read each step's text against its picture, for exactly the faults in "The story".
 
 ## Reference
 
