@@ -214,6 +214,12 @@ export class Context {
     return id in this.nodes;
   }
 
+  /** Whether node `id` is a group, drawn or not. */
+  isGroup(id: string): boolean {
+    const node = this.nodes[id];
+    return !!node && typeof node === "object" && "group" in node;
+  }
+
   /**
    * The box of node `id`, laid out by its kind. Each node is placed once: a second placement is
    * reported. `owner` names who places it, for that message.

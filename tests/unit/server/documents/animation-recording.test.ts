@@ -610,6 +610,29 @@ describe("the edges of a box that moves", () => {
     const distance = Math.hypot(...message.map((value, i) => value - (box[i] ?? 0)));
     assert.ok(distance < 90, `the message is ${distance} from the box`);
   });
+
+  it("end at the border of a group, also after the other end moved", async () => {
+    const json = JSON.stringify({
+      nodes: { a: "Alpha", g: { group: ["b", "c"], title: "Group" }, b: "Beta", c: "Gamma" },
+      grid: ["a g"],
+      gap: 160,
+      edges: ["a -> g"],
+    });
+    const { recording, found } = await onDiagram(
+      'step("One.", () => { move("a", { dy: 60 }); }); step("Two.", () => { send("a->g", "x"); });',
+      json,
+    );
+    assert.deepEqual(found, []);
+    const run = recording?.runs[0];
+    assert.ok(recording && run);
+    const ends = [0, 1].map((count) => {
+      const line = new StagePicture(recording, stateAfter(recording, run, count)).edge("a->g");
+      return line?.d.match(/-?[\d.]+/g)?.slice(-2) ?? [];
+    });
+    assert.equal(ends[0]?.length, 2);
+    assert.equal(ends[0]?.[0], ends[1]?.[0]);
+    assert.notEqual(ends[0]?.[1], ends[1]?.[1]);
+  });
 });
 
 describe("code, notes, and pointers", () => {

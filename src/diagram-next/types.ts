@@ -94,7 +94,7 @@ export type Side = "top" | "right" | "bottom" | "left";
 export interface Wire extends Style {
   id: string;
   points: Vec[];
-  /** The element ids it joins, when it joins two shapes, for checks. */
+  /** The element ids it joins, when it joins shapes or drawn groups, for checks and steps. */
   ends?: [string, string];
   /** Points are the start, a control point, and the end of a quadratic curve. */
   curve?: boolean;

@@ -4,9 +4,10 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { parseArrow } from "../../../src/diagram-next/arrow.ts";
 import { compileNext } from "../../../src/diagram-next/compile.ts";
+import { stepFocus } from "../../../src/diagram-next/step-view.ts";
 import { lightPaint } from "../../../src/diagram-next/style.ts";
 import { compileSvgDiagram } from "../../../src/diagram-next/svg-diagram.ts";
-import type { Lookups } from "../../../src/diagram-next/types.ts";
+import type { Lookups, Rect, Vec } from "../../../src/diagram-next/types.ts";
 
 const lookups: Lookups = {
   measure: (text, font) => text.length * font.size * 0.55,
@@ -416,6 +417,79 @@ test("a figure whose every shape is stepOnly is rejected, since it is empty outs
     ["all-step-only"],
   );
   assert.ok(!codes(doc(false)).includes("all-step-only"));
+});
+
+test("an edge can end at the border of a drawn group", () => {
+  const groups = {
+    langs: { group: ["go", "java", "python"], title: "Languages", gap: 8, same: true },
+    ...{ go: "Go", java: "Java", python: "Python", model: "Shared model" },
+    checks: { group: ["reuse deps", "size api"], title: "Checks", gap: 8, same: true },
+    ...{ reuse: "reuse", deps: "deps", size: "size", api: "api" },
+  };
+  const routed = (doc: object) => {
+    const { diagnostics, scene, ends } = compile({ nodes: groups, ...doc });
+    assert.deepEqual(diagnostics, []);
+    const rect = (id: string) =>
+      [...(scene?.frames ?? []), ...(scene?.shapes ?? [])].find((e) => e.id === id)?.rect as Rect;
+    const points = (id: string) => scene?.wires.find((w) => w.id === id)?.points as Vec[];
+    return { rect, points, ends };
+  };
+  const right = ({ x, w }: Rect) => x + w;
+
+  const row = routed({
+    grid: ["langs model checks"],
+    edges: ["langs -> model: parse", "model -> checks: read"],
+    steps: [{ focus: "langs model", text: "Parse." }],
+  });
+  const [parse, read] = [row.points("langs->model"), row.points("model->checks")];
+  for (const line of [parse, read]) {
+    assert.equal(line.length, 2);
+    assert.equal(line[0]?.y, line[1]?.y);
+  }
+  assert.equal(parse[0]?.x, right(row.rect("langs")));
+  assert.equal(read[1]?.x, row.rect("checks").x);
+  assert.ok(stepFocus(["checks", "model"], {}, row.ends).elements.has("model->checks"));
+
+  const both = routed({
+    grid: ["langs checks", "model model"],
+    edges: ["langs -> checks", "model -> checks"],
+  }).points("langs->checks");
+  assert.equal(both.length, 2);
+  assert.equal(both[0]?.y, both[1]?.y);
+
+  // From above, the line passes beside the title, which is over the middle of the shape.
+  const above = routed({
+    nodes: { a: "A", g: { group: ["b c"], title: "A title over the middle" }, b: "B", c: "C" },
+    grid: ["a .", "g g"],
+    edges: ["a -> g"],
+  });
+  const g = above.rect("g");
+  const end = above.points("a->g").at(-1) as Vec;
+  const title = "A title over the middle".length * 11 * 0.55;
+  assert.ok(end.y > g.y || end.x > g.x + title, "the edge ends at the title");
+});
+
+test("an edge at a group without a border, or into the group itself, says what to do", () => {
+  const doc = (group: object, edge: string) => ({
+    nodes: { a: "A", g: { group: ["b"], ...group }, b: "B" },
+    grid: ["a g"],
+    edges: [edge],
+  });
+  const one = (group: object, edge: string) => {
+    const { ok, diagnostics } = compile(doc(group, edge));
+    assert.equal(ok, false);
+    assert.equal(diagnostics.length, 1);
+    return `${diagnostics[0]?.code}: ${diagnostics[0]?.message}`;
+  };
+  assert.match(one({}, "a -> g"), /^group-not-drawn: .*"g".*Give it a "title", or connect a node/);
+  for (const [edge, what] of [
+    ["g -> g", "itself"],
+    ["g -> b", '"b" inside it'],
+    ["b -> g", '"b" inside it'],
+  ] as const) {
+    const message = one({ title: "G" }, edge);
+    assert.ok(message.startsWith("edge-in-group: ") && message.includes(what), message);
+  }
 });
 
 test("steps are checked against the figure when it compiles", () => {

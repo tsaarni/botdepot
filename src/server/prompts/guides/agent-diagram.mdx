@@ -76,7 +76,9 @@ Any text can hold a link to an `https:`, `http:`, `mailto:`, or relative target:
 
 ## Groups
 
-A node `{"group": [rows]}` is a nested grid, placed as one cell. With a `title`, `role`, or `category` it draws an enclosure, such as a process or network. Groups take `gap`, `align`, `same`, `title`, `role`, `category`, and `frame` (a UML-style tab such as `"loop"` instead of an enclosure). Focusing a group focuses everything in it. An edge cannot end at a group: connect a node inside it.
+A node `{"group": [rows]}` is a nested grid, placed as one cell. With a `title`, `role`, or `category` it draws an enclosure, such as a process or network. Groups take `gap`, `align`, `same`, `title`, `role`, `category`, and `frame` (a UML-style tab such as `"loop"` instead of an enclosure). Focusing a group focuses everything in it.
+
+When an arrow is about the whole group, use the id of the group as its end: `"browser -> web"` stops at the border of the enclosure. The group must have a `title`, `role`, `category`, or `frame`, and the other end must be outside it. When only one node in the group takes part, connect that node.
 
 ```json
 {

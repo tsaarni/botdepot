@@ -2,12 +2,22 @@
  * Edge routing. An edge runs straight when nothing is in the way, else with right angles through
  * the grid's channels (gap middles), choosing the cheapest route by length, bends, and crossings
  * that passes no shape; short edges route first and every edge routes again around the rest.
- * An edge attaches at the middle of a side, or beside it when another edge is in the way.
+ * An edge attaches at the middle of a side, or beside it when another edge is in the way. An edge
+ * at a drawn group ends at the group's border, clear of its title.
  * Edges that fan in or out on one side of a shape keep their straight lines when clear, so they form
  * a V. Opposite edges curve apart, self edges loop, and labels are placed once all edges are routed.
  */
 import type { Context, EdgeSpec } from "./context.ts";
-import { center, chipRect, inflate, intersect, segmentHits } from "./geom.ts";
+import { type End, endsOf, holds, sharedX, straightLines } from "./edge-ends.ts";
+import {
+  center,
+  chipRect,
+  curvePoints,
+  inflate,
+  intersect,
+  segmentHits,
+  sideAlong,
+} from "./geom.ts";
 import { labelRect } from "./label-place.ts";
 import { attach, blocksEdges, clip } from "./shapes.ts";
 import type { Rect, Scene, Shape, Side, Vec, Wire } from "./types.ts";
@@ -22,14 +32,16 @@ const overlapCost = 400;
 const lineGap = 8;
 
 /**
- * Route every edge into `scene.wires`, reporting ends that name no element. Short edges route
+ * Route every edge into `scene.wires`, reporting ends that an edge cannot have. Short edges route
  * first, since they have the fewest ways around, and then every edge routes once more around all
  * the others, so no edge keeps a detour forced by one routed before it. The wires stay in
  * document order.
  */
 export function routeEdges(scene: Scene, edges: EdgeSpec[], ctx: Context) {
-  const byId = new Map(scene.shapes.map((s) => [s.id, s]));
-  const ends = new Map<EdgeSpec, [Shape, Shape]>();
+  const shapes = new Set(scene.shapes.map((s) => s.id));
+  // Only shapes and groups: a sequence's fragments are frames too, and take no edges.
+  const byId = new Map([...endsOf(scene)].filter(([id]) => shapes.has(id) || ctx.isGroup(id)));
+  const ends = new Map<EdgeSpec, [End, End]>();
   for (const e of edges) {
     const a = byId.get(e.from);
     const b = byId.get(e.to);
@@ -37,13 +49,16 @@ export function routeEdges(scene: Scene, edges: EdgeSpec[], ctx: Context) {
       [e.from, a],
       [e.to, b],
     ] as const)
-      if (!s)
-        ctx.error(
-          "unknown-id",
-          `Edge ${e.id}: "${end}" is not an element.${ctx.near(end, byId.keys())}`,
-          [e.id],
-        );
-    if (a && b) ends.set(e, [a, b]);
+      if (!s) reportEnd(end, e, scene, ctx, byId.keys());
+    if (!a || !b) continue;
+    const [outer, inner] = holds(scene, b.id, a.id) ? [b, a] : [a, b];
+    if (outer.group && (a === b || holds(scene, outer.id, inner.id)))
+      ctx.error(
+        "edge-in-group",
+        `Edge ${e.id} connects the group "${outer.id}" to ${a === b ? "itself" : `"${inner.id}" inside it`}. Connect it to something outside the group, or connect two nodes inside it.`,
+        [e.id],
+      );
+    else ends.set(e, [a, b]);
   }
   const routed = [...ends.keys()];
   const kindWires = scene.wires.length;
@@ -68,21 +83,37 @@ export function routeEdges(scene: Scene, edges: EdgeSpec[], ctx: Context) {
   placeLabels(scene, wires);
 }
 
+/** Report the end `end` of `e`, which is no shape or drawn group. */
+function reportEnd(end: string, e: EdgeSpec, scene: Scene, ctx: Context, known: Iterable<string>) {
+  // A group that is in no grid has no contents in the scene, and needs a place, not a title.
+  if (ctx.isGroup(end) && scene.groups[end])
+    ctx.error(
+      "group-not-drawn",
+      `Edge ${e.id}: the group "${end}" has no border to connect to. Give it a "title", or connect a node inside it.`,
+      [e.id, end],
+    );
+  else
+    ctx.error("unknown-id", `Edge ${e.id}: "${end}" is not an element.${ctx.near(end, known)}`, [
+      e.id,
+    ]);
+}
+
 /**
- * The wires of those `edges` that join a shape in `moved`, which has how far each moved, routed
- * around all others. The scene stays as it is.
+ * The wires of those `edges` that join a shape or group in `moved`, which has how far each moved,
+ * routed around all others. The scene stays as it is.
  */
 export function routeAgain(
   scene: Scene,
   edges: readonly EdgeSpec[],
   moved: ReadonlyMap<string, Vec>,
 ): Wire[] {
-  const shapes = scene.shapes.map((s) => {
+  const shift = <T extends { id: string; rect: Rect }>(s: T): T => {
     const by = moved.get(s.id);
     return by ? { ...s, rect: { ...s.rect, x: s.rect.x + by.x, y: s.rect.y + by.y } } : s;
-  });
-  const byId = new Map(shapes.map((s) => [s.id, s]));
-  const ends = new Map<EdgeSpec, [Shape, Shape]>();
+  };
+  const [shapes, frames] = [scene.shapes.map(shift), scene.frames.map(shift)];
+  const byId = endsOf({ ...scene, shapes, frames });
+  const ends = new Map<EdgeSpec, [End, End]>();
   for (const e of edges) {
     const [a, b] = [byId.get(e.from), byId.get(e.to)];
     if (a && b) ends.set(e, [a, b]);
@@ -90,7 +121,7 @@ export function routeAgain(
   const routed = [...ends.keys()].filter((e) => moved.has(e.from) || moved.has(e.to));
   const ids = new Set(routed.map(({ id }) => id));
   const old = new Map(scene.wires.map((w) => [w.id, w]));
-  const now = { ...scene, shapes, wires: scene.wires.filter(({ id }) => !ids.has(id)) };
+  const now = { ...scene, shapes, frames, wires: scene.wires.filter(({ id }) => !ids.has(id)) };
   const wires = placeEdges(now, ends, routed, (e, { pts, curve }) => {
     const { curve: _, label, ...rest } = old.get(e.id) as Wire;
     const wire = {
@@ -112,16 +143,16 @@ export function routeAgain(
  */
 function placeEdges(
   scene: Scene,
-  ends: Map<EdgeSpec, [Shape, Shape]>,
+  ends: Map<EdgeSpec, [End, End]>,
   routed: EdgeSpec[],
   add: (e: EdgeSpec, route: Route) => Wire,
 ): Wire[] {
-  const byId = new Map(scene.shapes.map((s) => [s.id, s]));
+  const byId = endsOf(scene);
   const edges = [...ends.keys()];
   const pairs = new Set(edges.map((e) => `${e.from}|${e.to}`));
   const fanned = fans(ends, pairs);
   const span = (e: EdgeSpec) => {
-    const [a, b] = ends.get(e) as [Shape, Shape];
+    const [a, b] = ends.get(e) as [End, End];
     const [p, q] = [center(a.rect), center(b.rect)];
     return Math.abs(p.x - q.x) + Math.abs(p.y - q.y);
   };
@@ -130,7 +161,7 @@ function placeEdges(
   for (const pass of [0, 1])
     for (const e of order) {
       if (pass) scene.wires.splice(scene.wires.indexOf(wires.get(e) as Wire), 1);
-      const [a, b] = ends.get(e) as [Shape, Shape];
+      const [a, b] = ends.get(e) as [End, End];
       const isOpposed = pairs.has(`${e.to}|${e.from}`);
       const way = route(e, a, b, scene, isOpposed, fanned.has(e), () => freeSide(a, edges, byId));
       wires.set(e, add(e, way));
@@ -154,8 +185,8 @@ function placeLabels(scene: Scene, wires: Wire[]) {
  * of it, such as two boxes above one. They form a V at the shared end when the straight lines are
  * clear. Edges that cannot run straight (a set route, bend, side, or opposite twin) take no part.
  */
-function fans(ends: Map<EdgeSpec, [Shape, Shape]>, pairs: Set<string>): Set<EdgeSpec> {
-  const groups = new Map<string, { edges: EdgeSpec[]; others: Set<Shape> }>();
+function fans(ends: Map<EdgeSpec, [End, End]>, pairs: Set<string>): Set<EdgeSpec> {
+  const groups = new Map<string, { edges: EdgeSpec[]; others: Set<End> }>();
   for (const [e, [a, b]] of ends) {
     const fixed = e.route || e.bend !== undefined || e.exit || e.enter || a.sides || b.sides;
     if (a === b || fixed || pairs.has(`${e.to}|${e.from}`)) continue;
@@ -201,12 +232,12 @@ const offPort = portStep + 4;
 /**
  * The cheapest route for one edge: a loop for a self-edge, a curve when `bend` is set or the
  * edge has an opposite twin, else the best of a straight line and orthogonal routes through
- * the grid channels, by `costOf`. `exit`, `enter`, `route` and attachment sides limit the choice.
+ * the grid channels, by `costOf`. A curve that would run into a group it ends at is not used. `exit`, `enter`, `route` and attachment sides limit the choice.
  */
 function route(
   e: EdgeSpec,
-  a: Shape,
-  b: Shape,
+  a: End,
+  b: End,
   scene: Scene,
   opposite: boolean,
   fan: boolean,
@@ -214,7 +245,8 @@ function route(
 ): Route {
   if (a === b) return loop(a, e.loop ?? free());
   const bend = e.bend ?? (opposite && !e.route ? 28 : undefined);
-  if (bend !== undefined) return curve(a, b, bend);
+  const curved = bend !== undefined && curve(a, b, bend);
+  if (curved) return curved;
   const obstacles = scene.shapes.filter(
     (s) =>
       s !== a &&
@@ -227,30 +259,34 @@ function route(
   );
   const related = a.parent === b.id || b.parent === a.id || (a.parent && a.parent === b.parent);
   // Only the first leg may touch the source, and only the last the target.
-  const own = (s: Shape) =>
-    related ? [] : scene.shapes.filter((o) => o === s || o.id === s.parent).map((o) => o.rect);
+  const own = (s: End) =>
+    related ? [] : [s, ...scene.shapes.filter((o) => o.id === s.parent)].map((o) => o.rect);
+  const atGroup = a.group || b.group;
   const around: Around = {
     scene,
     obstacles,
     from: own(a),
     to: own(b),
+    ...(atGroup && { chips: [a, b].flatMap(({ group }) => group?.chip ?? []) }),
     crossCost: crossCostOf(scene),
   };
   const sideOnly = a.sides || b.sides;
   const candidates: Route[] = [];
-  const ca = center(a.rect);
-  const cb = center(b.rect);
+  const lines = straightLines(a, b);
   const forcedSides = sideOnly || e.exit || e.enter;
   const forcedBend = e.route === "hv" || e.route === "vh";
   if (!forcedSides && !forcedBend) {
-    const p = clip(a, cb);
-    const q = clip(b, ca);
     // A fan keeps its straight line whenever nothing is in the way, so the edges form a V.
-    if (fan && costOf([p, q], around, false) <= Math.hypot(q.x - p.x, q.y - p.y) + 1)
-      return { pts: [p, q] };
-    candidates.push({ pts: [p, q] });
+    for (const pts of lines) {
+      const [p, q] = pts;
+      if (fan && costOf(pts, around, false) <= Math.hypot(q.x - p.x, q.y - p.y) + 1) return { pts };
+      candidates.push({ pts });
+    }
   }
-  if (e.route !== "straight") for (const c of orthogonal(a, b, scene, e)) candidates.push(c);
+  // Asked to run straight, an edge at a group can still be level or upright, off the group's middle.
+  if (e.route !== "straight" || atGroup)
+    for (const c of orthogonal(a, b, scene, e))
+      if (e.route !== "straight" || c.pts.length === 2) candidates.push(c);
   let best: Route | undefined;
   let bestCost = Number.POSITIVE_INFINITY;
   for (const c of candidates) {
@@ -259,7 +295,7 @@ function route(
     const cost = costOf(c.pts, around, diagonal, bestCost - extra) + extra;
     if (cost < bestCost) [best, bestCost] = [c, cost];
   }
-  return best ?? { pts: [clip(a, cb), clip(b, ca)] };
+  return best ?? { pts: lines[0] as [Vec, Vec] };
 }
 
 const axisAligned = (pts: Vec[]) =>
@@ -286,13 +322,15 @@ interface Around {
   from: Rect[];
   /** The target and its record, which only the last leg may touch. */
   to: Rect[];
+  /** For an edge at a group: around the titles of its groups, which no leg may touch. */
+  chips?: Rect[];
   crossCost: number;
 }
 
 /** The cost of a route. It stops counting at `limit`, so a result of `limit` or more is partial. */
 function costOf(
   pts: Vec[],
-  { scene, obstacles, from, to, crossCost }: Around,
+  { scene, obstacles, from, to, chips, crossCost }: Around,
   diagonal: boolean,
   limit = Number.POSITIVE_INFINITY,
 ): number {
@@ -318,6 +356,10 @@ function costOf(
     for (const f of scene.frames) {
       const r = chipRect(f);
       if (r && segmentHits(p, q, r)) cost += 2_000;
+    }
+    if (chips) {
+      for (const r of chips) if (segmentHits(p, q, r)) cost += 2_000;
+      for (const f of scene.frames) if (sideAlong(p, q, f.rect)) cost += overlapCost;
     }
     for (const w of scene.wires) {
       if (cost >= limit) break;
@@ -368,12 +410,7 @@ function collinearOverlap(p: Vec, q: Vec, a: Vec, b: Vec): boolean {
  * Right-angle candidates as alternating coordinates: starting horizontally, [y0, x1, y2, ...];
  * vertically, [x0, y1, x2, ...]. The ends snap to the shapes' sides along the first and last legs.
  */
-function orthogonal(
-  a: Shape,
-  b: Shape,
-  scene: Scene,
-  e: EdgeSpec,
-): { pts: Vec[]; extra: number }[] {
+function orthogonal(a: End, b: End, scene: Scene, e: EdgeSpec): { pts: Vec[]; extra: number }[] {
   const A = a.rect;
   const B = b.rect;
   const ca = center(A);
@@ -417,13 +454,13 @@ function orthogonal(
     if (pts) out.push({ pts, extra });
   };
   const oy = [Math.max(A.y, B.y), Math.min(A.y + A.h, B.y + B.h)] as const;
-  const ox = [Math.max(A.x, B.x), Math.min(A.x + A.w, B.x + B.w)] as const;
   const hOk = !b.sides || b.sides.includes("left") || b.sides.includes("right");
   // Straight along the stretch both shapes face, so parallel edges run side by side.
   if (oy[1] - oy[0] > 8) for (const [y, c] of ports(oy[0], oy[1] - oy[0])) add(true, [y], c);
-  if (ox[1] - ox[0] > 8) for (const [x, c] of ports(ox[0], ox[1] - ox[0])) add(false, [x], c);
-  const [fromX, fromY] = [ports(A.x, A.w), ports(A.y, A.h)];
-  const [toX, toY] = [ports(B.x, B.w), ports(B.y, B.h)];
+  for (const [lo, hi] of sharedX(a, b))
+    if (hi - lo > 8) for (const [x, c] of ports(lo, hi - lo)) add(false, [x], c);
+  const [fromX, fromY] = [portsX(a), ports(A.y, A.h)];
+  const [toX, toY] = [portsX(b), ports(B.y, B.h)];
   const each = (
     from: Array<[number, number]>,
     to: Array<[number, number]>,
@@ -464,6 +501,14 @@ function ports(lo: number, size: number): Array<[number, number]> {
     [mid - d, offPort],
     [mid + d, offPort],
   ];
+}
+
+/** Where edges may attach along the top and bottom of `s`: for a group, also beside its title. */
+function portsX(s: End): Array<[number, number]> {
+  const { x, w } = s.rect;
+  const { chip } = s.group ?? {};
+  const all = ports(x, w);
+  return chip ? [...all, [(chip.x + chip.w + x + w) / 2, offPort]] : all;
 }
 
 /** Turn alternating coordinates into points whose ends sit on the shapes' sides, or reject them. */
@@ -568,14 +613,32 @@ function freeSide(s: Shape, edges: EdgeSpec[], byId: Map<string, Shape>): Side {
   );
 }
 
-function curve(a: Shape, b: Shape, bend: number): Route {
-  const ca = center(a.rect);
-  const cb = center(b.rect);
-  const len = Math.hypot(cb.x - ca.x, cb.y - ca.y) || 1;
-  // Left of the direction of travel, in screen coordinates.
-  const n = { x: (cb.y - ca.y) / len, y: -(cb.x - ca.x) / len };
-  const ctl = { x: (ca.x + cb.x) / 2 + n.x * bend * 2, y: (ca.y + cb.y) / 2 + n.y * bend * 2 };
-  return { pts: [clip(a, ctl), ctl, clip(b, ctl)], curve: true };
+/** How deep behind a group's border a curve heads, which sets how far apart two curves end. */
+const curveDepth = 23;
+
+/** A curve from `a` to `b`, or undefined when it would run into a group it ends at, or its title. */
+function curve(a: End, b: End, bend: number): Route | undefined {
+  for (const [p, q] of straightLines(a, b)) {
+    const reach = curveDepth / (Math.hypot(q.x - p.x, q.y - p.y) || 1);
+    const behind = (u: Vec, v: Vec) => ({
+      x: u.x + (u.x - v.x) * reach,
+      y: u.y + (u.y - v.y) * reach,
+    });
+    const ca = a.group ? behind(p, q) : center(a.rect);
+    const cb = b.group ? behind(q, p) : center(b.rect);
+    const len = Math.hypot(cb.x - ca.x, cb.y - ca.y) || 1;
+    // Left of the direction of travel, in screen coordinates.
+    const n = { x: (cb.y - ca.y) / len, y: -(cb.x - ca.x) / len };
+    const ctl = { x: (ca.x + cb.x) / 2 + n.x * bend * 2, y: (ca.y + cb.y) / 2 + n.y * bend * 2 };
+    const pts: [Vec, Vec, Vec] = [clip(a, ctl, ca), ctl, clip(b, ctl, cb)];
+    const keepOut = [a, b].flatMap(({ rect, group }) =>
+      group ? [inflate(rect, -1), ...(group.chip ? [group.chip] : [])] : [],
+    );
+    const way = keepOut.length ? curvePoints(pts, 16) : [];
+    if (!keepOut.some((r) => way.some((v, i) => i > 0 && segmentHits(way[i - 1] as Vec, v, r))))
+      return { pts, curve: true };
+  }
+  return undefined;
 }
 
 /** A self-loop: out of `side` 12 units either side of its middle, 28 units out, and back. */

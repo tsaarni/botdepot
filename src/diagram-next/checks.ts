@@ -3,17 +3,21 @@
  * node or cross are reported for the author to rearrange, since only they know the reading order.
  */
 import type { Context, Json } from "./context.ts";
-import { center, inflate, intersect, overlaps, segmentHits } from "./geom.ts";
+import { endsOf, holds, straightLines } from "./edge-ends.ts";
+import {
+  center,
+  curvePoints,
+  inflate,
+  intersect,
+  overlaps,
+  segmentHits,
+  sideAlong,
+} from "./geom.ts";
 import { clearance } from "./route.ts";
 import { blocksEdges } from "./shapes.ts";
 import { layout, readingWidth } from "./style.ts";
 import { linkRuns } from "./text.ts";
 import type { Rect, Scene, Shape, Vec, Wire } from "./types.ts";
-
-/** An edge leg closer than this to an enclosure side, along it, reads as part of the outline. */
-const hugGap = 12;
-/** How far a leg must run beside a side before it reads as part of it. */
-const hugLength = 24;
 
 /** Is `s` the edge end `end`, the record it belongs to, or a sibling member of that record? */
 const isEnd = (s: Shape, end: string | undefined) =>
@@ -194,20 +198,24 @@ interface Detour {
  * area its ends span to avoid them. An end's own record does not count.
  */
 function detours(scene: Scene): Detour[] {
-  const rects = new Map(scene.shapes.map((s) => [s.id, s.rect]));
+  const byId = endsOf(scene);
   return scene.wires.flatMap((w) => {
     const [from, to] = w.ends ?? [];
-    const [a, b] = [rects.get(from ?? ""), rects.get(to ?? "")];
+    const [a, b] = [byId.get(from ?? ""), byId.get(to ?? "")];
     if (!a || !b || a === b || w.curve || w.points.length < 4) return [];
-    const holds = (id: string, end = "") =>
-      !!scene.groups[id]?.some((m) => m === end || m === end.split(".")[0]);
-    const acrossEnclosures = scene.frames.some((f) => holds(f.id, from) !== holds(f.id, to));
-    const [p, q] = [center(a), center(b)];
+    const acrossEnclosures = scene.frames.some(
+      (f) => holds(scene, f.id, a.id) !== holds(scene, f.id, b.id),
+    );
+    // At a group, the line between the borders: what the group holds is not in the way.
+    const [p, q] =
+      a.group || b.group
+        ? (straightLines(a, b)[0] as [Vec, Vec])
+        : [center(a.rect), center(b.rect)];
     const nodes = scene.shapes
       .filter((s) => blocksEdges(s) && !s.parent && !isEnd(s, from) && !isEnd(s, to))
       .filter((s) => segmentHits(p, q, inflate(s.rect, clearance)));
     if (nodes.length) return [{ edge: w.id, around: nodes.map((s) => s.id), acrossEnclosures }];
-    if (!leavesSpan(w, a, b)) return [];
+    if (!leavesSpan(w, a.rect, b.rect)) return [];
     const crossed = scene.wires.filter(
       (o) =>
         o.ends &&
@@ -232,45 +240,18 @@ const inset = (r: Rect): Rect => inflate(r, -2);
 /** The first enclosure or fragment side that a straight leg of `w` runs close beside. */
 function hugsFrame(w: Wire, scene: Scene) {
   if (w.curve) return undefined;
-  for (const [p, q] of legs(w)) {
-    const vertical = Math.abs(p.x - q.x) < 0.5;
-    if (!vertical && Math.abs(p.y - q.y) >= 0.5) continue;
+  for (const [p, q] of legs(w))
     for (const f of scene.frames) {
-      const r = f.rect;
-      const sides = vertical
-        ? [
-            { side: "left", at: r.x },
-            { side: "right", at: r.x + r.w },
-          ]
-        : [
-            { side: "top", at: r.y },
-            { side: "bottom", at: r.y + r.h },
-          ];
-      const [lo, hi] = vertical ? [r.y, r.y + r.h] : [r.x, r.x + r.w];
-      const [a, b] = vertical ? [p.y, q.y] : [p.x, q.x];
-      const length = Math.min(hi, Math.max(a, b)) - Math.max(lo, Math.min(a, b));
-      if (length < hugLength) continue;
-      for (const { side, at } of sides) {
-        const gap = Math.abs((vertical ? p.x : p.y) - at);
-        if (gap < hugGap) return { frame: f.id, side, gap, length };
-      }
+      const hug = sideAlong(p, q, f.rect);
+      if (hug) return { frame: f.id, ...hug };
     }
-  }
   return undefined;
 }
+
 /** A wire's straight legs; a curve as eight chords along it. */
 function legs(w: Wire): Array<[Vec, Vec]> {
   const pts = w.curve ? curvePoints(w.points as [Vec, Vec, Vec], 8) : w.points;
   return pts.slice(1).map((q, i) => [pts[i] as Vec, q]);
-}
-
-/** `n + 1` points along the quadratic curve from `p` through control `c` to `q`. */
-function curvePoints([p, c, q]: [Vec, Vec, Vec], n: number): Vec[] {
-  return Array.from({ length: n + 1 }, (_, i) => {
-    const t = i / n;
-    const [a, b, d] = [(1 - t) ** 2, 2 * t * (1 - t), t * t];
-    return { x: a * p.x + b * c.x + d * q.x, y: a * p.y + b * c.y + d * q.y };
-  });
 }
 
 /** The pairs of edges that cross and share no end. */
