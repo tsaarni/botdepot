@@ -4,7 +4,7 @@
  * to its middle, and stays clear of its title chip.
  */
 import { center, chipRect, inflate } from "./geom.ts";
-import { clip } from "./shapes.ts";
+import { attach, clip } from "./shapes.ts";
 import type { Frame, Rect, Scene, Shape, Vec } from "./types.ts";
 
 /** A shape, or a drawn group as a box with nothing in it. */
@@ -60,13 +60,17 @@ function shared(a: number, aSize: number, b: number, bSize: number): [number, nu
 }
 
 /**
- * The straight lines from `a` to `b`, the preferred first. Between shapes there is one, between
- * their centers. At a group, a line runs level or upright when the two face each other.
+ * The straight lines from `a` to `b`, the preferred first. Between shapes there is one, which runs
+ * between their centers but keeps its ends away from corners. At a group, a line runs level or upright when the two face each other.
  */
 export function straightLines(a: End, b: End): Array<[Vec, Vec]> {
   const line = (p: Vec, q: Vec): [Vec, Vec] => [clip(a, q, p), clip(b, p, q)];
   const [ca, cb] = [center(a.rect), center(b.rect)];
-  if (!a.group && !b.group) return [line(ca, cb)];
+  if (!a.group && !b.group) {
+    const [p, q] = [onSide(a, cb), onSide(b, ca)];
+    // A slanted or round outline lies inside the rectangle's side.
+    return [[p ? attach(a, p, q ?? cb) : clip(a, cb), q ? attach(b, q, p ?? ca) : clip(b, ca)]];
+  }
   const y = facing(shared(a.rect.y, a.rect.h, b.rect.y, b.rect.h), a.group ? cb.y : ca.y);
   if (y !== undefined) return [line({ x: ca.x, y }, { x: cb.x, y })];
   const lines = sharedX(a, b).flatMap((stretch, i): Array<[Vec, Vec]> => {
@@ -77,8 +81,33 @@ export function straightLines(a: End, b: End): Array<[Vec, Vec]> {
   return lines.length ? lines : [line(ca, cb)];
 }
 
-/** How far from a corner a line meets a side, when there is room. */
-const cornerRoom = 8;
+/** The most that a line's end is kept from a corner; less on a side shorter than four times this. */
+const sideRoom = 32;
+
+/**
+ * Where a line from the center of `s` to `to` leaves the rectangle of `s`, moved along that side to
+ * its middle half, or further out on a long side. Undefined for a dot, which has no sides, and for a
+ * decision, whose corners are the middles of its rectangle's sides.
+ */
+function onSide({ kind, rect }: End, to: Vec): Vec | undefined {
+  if (["start", "end", "event", "decision"].includes(kind)) return undefined;
+  const c = center(rect);
+  const [dx, dy] = [to.x - c.x, to.y - c.y];
+  const within = (v: number, size: number) => {
+    const most = size / 2 - Math.min(size / 4, sideRoom);
+    return Math.max(-most, Math.min(most, v));
+  };
+  if (Math.abs(dx) * rect.h > Math.abs(dy) * rect.w) {
+    const half = (Math.sign(dx) * rect.w) / 2;
+    return { x: c.x + half, y: c.y + within((dy / dx) * half, rect.h) };
+  }
+  if (!dy) return undefined;
+  const half = (Math.sign(dy) * rect.h) / 2;
+  return { x: c.x + within((dx / dy) * half, rect.w), y: c.y + half };
+}
+
+/** An end closer than this to a corner looks misplaced on a side that has room. */
+export const cornerRoom = 12;
 
 /** Where on a shared stretch a line runs: at `middle` of one end, or else in the stretch's middle. */
 function facing([lo, hi]: [number, number], middle: number): number | undefined {

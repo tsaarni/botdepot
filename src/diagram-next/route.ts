@@ -2,13 +2,14 @@
  * Edge routing. An edge runs straight when nothing is in the way, else with right angles through
  * the grid's channels (gap middles), choosing the cheapest route by length, bends, and crossings
  * that passes no shape; short edges route first and every edge routes again around the rest.
- * An edge attaches at the middle of a side, or beside it when another edge is in the way. An edge
- * at a drawn group ends at the group's border, clear of its title.
+ * An edge attaches at the middle of a side, or beside it when another edge is in the way, and not
+ * near a corner if it can: a slanted line between two shapes keeps its ends off the corners. An
+ * edge at a drawn group ends at the group's border, clear of its title.
  * Edges that fan in or out on one side of a shape keep their straight lines when clear, so they form
  * a V. Opposite edges curve apart, self edges loop, and labels are placed once all edges are routed.
  */
 import type { Context, EdgeSpec } from "./context.ts";
-import { type End, endsOf, holds, sharedX, straightLines } from "./edge-ends.ts";
+import { cornerRoom, type End, endsOf, holds, sharedX, straightLines } from "./edge-ends.ts";
 import {
   center,
   chipRect,
@@ -226,6 +227,8 @@ interface Route {
 const offLane = 30;
 /** How far beside the middle of a side an edge may attach. */
 const portStep = 32;
+/** Cost of an end within `cornerRoom` of a corner: above two bends, so a short jog or a slight slant wins. */
+const cornerCost = 120;
 /** Cost of an end beside the middle: above the length it can save, below two bends. */
 const offPort = portStep + 4;
 
@@ -291,11 +294,22 @@ function route(
   let bestCost = Number.POSITIVE_INFINITY;
   for (const c of candidates) {
     const diagonal = c.pts.length === 2 && !axisAligned(c.pts);
-    const extra = c.extra ?? 0;
+    const extra = (c.extra ?? 0) + cornerCostOf(c.pts, a, b);
     const cost = costOf(c.pts, around, diagonal, bestCost - extra) + extra;
     if (cost < bestCost) [best, bestCost] = [c, cost];
   }
   return best ?? { pts: lines[0] as [Vec, Vec] };
+}
+
+/** What it costs that a route starts or ends at a corner; nothing at a small shape. */
+function cornerCostOf(pts: Vec[], a: End, b: End): number {
+  // A quarter along a short side is as far as a slanted line's end is kept from a corner.
+  const isNear = (at: number, size: number) =>
+    Math.min(at, size - at) < Math.min(cornerRoom, size / 4) - 0.01;
+  const isAtCorner = (v: Vec, { rect: { x, y, w, h } }: End) =>
+    Math.min(w, h) > 2 * cornerRoom && isNear(v.x - x, w) && isNear(v.y - y, h);
+  const ends = [isAtCorner(pts[0] as Vec, a), isAtCorner(pts[pts.length - 1] as Vec, b)];
+  return ends.filter(Boolean).length * cornerCost;
 }
 
 const axisAligned = (pts: Vec[]) =>

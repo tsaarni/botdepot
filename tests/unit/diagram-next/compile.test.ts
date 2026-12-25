@@ -170,6 +170,39 @@ test("edges on one side of a node attach apart, so none detours or runs into ano
       assert.ok(Math.hypot(p.x - q.x, p.y - q.y) >= 8, "bends of unrelated edges touch");
 });
 
+test("edges keep away from the corners of boxes that have room", () => {
+  const nodes = { a: "A", b: "B", c: "C", d: "D" };
+  const docs = [
+    // A fan, whose lines between the centers would leave at the corners.
+    { nodes, grid: [". b", "a c", ". d"], edges: ["a -> b, c, d"] },
+    // Two boxes that face each other for a few units only.
+    {
+      nodes: { ...nodes, g: { group: ["b", "c", "d"], gap: 0 } },
+      grid: ["a g"],
+      edges: ["a -> b"],
+    },
+    {
+      nodes: { a: "A", b: "B", c: "C", g: { group: ["b", "c"], gap: 24 } },
+      grid: ["a g"],
+      edges: ["a -> b"],
+    },
+  ];
+  for (const doc of docs) {
+    const { scene } = compile(doc);
+    for (const { id, points, ends = [] } of scene?.wires ?? [])
+      for (const [i, v] of ([points[0], points.at(-1)] as Vec[]).entries()) {
+        const shape = scene?.shapes.find((s) => s.id === ends[i]);
+        assert.ok(shape);
+        const { x, y, w, h } = shape.rect;
+        const [dx, dy] = [Math.min(v.x - x, x + w - v.x), Math.min(v.y - y, y + h - v.y)];
+        assert.ok(
+          Math.max(dx, dy) > 11,
+          `${id} meets ${ends[i]} ${Math.max(dx, dy)} from a corner`,
+        );
+      }
+  }
+});
+
 test("edges fanning out to one side all run straight, though one is steeper", () => {
   const { scene } = compile({
     nodes: {
