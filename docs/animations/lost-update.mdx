@@ -35,6 +35,6 @@ step("B does the same with its old value, so one update is lost.", () => {
 
 </Diagram>
 
-## The fix
+## Atomic update
 
 The read and the write must be one operation. A database does this with `UPDATE counters SET count = count + 1`, which locks the row while it reads and writes it.

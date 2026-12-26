@@ -8,7 +8,7 @@ Eight invented examples that together use nearly every animation call. Press Nex
 | [Least recently used](#lru-cache) | A container that things enter, leave, and move around in |
 | [Partition](#partition) | A real algorithm that makes its own steps, with code, pointers, and swaps |
 | [Bad release](#bad-release) | Ongoing motion, an alarm, zoom, and a cut connection |
-| [Through the router](#nat-rewrite) | Fields of a record that change |
+| [Through the router](#nat-rewrite) | Changes to the fields of a record |
 | [Sign in on a TV](#device-login) | A sequence diagram that appears message by message |
 | [Hash ring](#hash-ring) | Free placement, custom shapes, and two methods compared |
 | [Gossip](#gossip) | A grid, connections made on the way, and things that happen in parallel |
@@ -232,7 +232,7 @@ step("The balancer cuts `v2` off. `v1` was still running, so users recover at on
 
 </Diagram>
 
-## Fields that change
+## Record fields
 
 <Diagram id="nat-rewrite" caption="A home router rewrites a packet on its way out.">
 
@@ -273,7 +273,7 @@ step("The server sees only the router, and will reply to it.", () => {
 
 </Diagram>
 
-## A sequence, message by message
+## Sequence diagram
 
 <Diagram id="device-login" caption="A TV signs in without a keyboard: the phone does the typing.">
 
@@ -308,7 +308,7 @@ step("The user types the code on a phone that is already signed in.", () => {
   show("approve-wxyz");
   show("done");
 });
-step("The next time the TV asks, it gets a token. The password never touched the TV.", () => {
+step("The next time the TV asks, it gets a token. The user never typed a password on the TV.", () => {
   show("ask-again");
   show("token");
   tone("token", "success");
@@ -344,7 +344,7 @@ const after = (i) => (ring ? "CCCCCCAAA"[i] : "AC"[i % 2]);
 step(ring ? "Each key belongs to the next server clockwise." : "Each key has a number. The remainder of dividing it by three picks the server.", () => {
   stagger(keys, (key, i) => tone(key, tones[before(i)]), { every: 0.12 });
 });
-step("Server B fails. Its keys need a new home.", () => {
+step("Server B fails. Its keys must move to other servers.", () => {
   shake(servers.B);
   set(servers.B, "B ✕", { tone: "error" });
   pulse(keys.filter((_, i) => before(i) === "B"));

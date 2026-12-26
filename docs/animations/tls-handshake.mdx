@@ -1,4 +1,4 @@
-# TLS from the network's view
+# TLS handshake visibility
 
 HTTPS hides what you read, but not everything about the connection. The start of it is readable for anyone on the way: the Wi-Fi owner, the provider, or a firewall. How much they learn, and how long you wait, depends on the TLS version.
 
@@ -97,7 +97,7 @@ step(modern
 
 The round trips do not count TCP, which needs one more before either version starts.
 
-## The two versions side by side
+## Version comparison
 
 | | TLS 1.2 | TLS 1.3 |
 |---|---|---|
@@ -106,10 +106,10 @@ The round trips do not count TCP, which needs one more before either version sta
 | Certificate | Readable | Encrypted |
 | A stolen server key opens old recordings | Yes, with the RSA key exchange; no with ECDHE | No |
 
-- **A firewall that filters by certificate** goes blind with TLS 1.3. One that filters by site name still works, as long as the name is not encrypted.
+- **A firewall that filters by certificate** cannot read it with TLS 1.3. One that filters by site name still works, as long as the name is not encrypted.
 - **To see what a server supports**, run `openssl s_client -connect example.com:443 -servername example.com -tls1_3`.
 
-## From key shares to keys
+## Key derivation
 
 <Diagram id="keys-from-secrets" caption="TLS 1.3 never encrypts data with the shared secret itself. It derives a separate key for each purpose.">
 

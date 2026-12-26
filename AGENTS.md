@@ -70,6 +70,6 @@ Each directory targets one runtime. Keep imports, type-only ones included, withi
 ## Writing
 
 - Simple, direct technical English in code comments, commits, guides, and docs. No filler, marketing tone, em dashes, or "not X, but Y" contrasts.
-- Headings: short, in sentence case, the key word first, never a question. A noun phrase for a topic ("Stored data"), a verb for a task ("Rotate the token").
+- Headings: short, in sentence case, the key word first, never a question. A noun phrase for a topic ("Stored data"), a verb for a task ("Rotate the token"). Name the subject itself ("Record fields"), without a teaser or a clause ("Fields that change", "X, step by step").
 - Start each file with a short `/** */` on what it holds. Doc-comment exported types and non-trivial functions from the caller's view (side effects, failures, defaults, units, what empty means) unless the signature says it all. Inside functions, comment only the why, a quirk, an invariant, or a required order.
 - Commits are a short title with no description. When a change is done, offer to commit and suggest the title.

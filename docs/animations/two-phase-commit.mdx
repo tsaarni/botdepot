@@ -1,4 +1,4 @@
-# A two-phase commit that gets stuck
+# Two-phase commit with a coordinator crash
 
 A trip is booked only if both the flight and the hotel can be reserved. Two-phase commit guarantees that, but if the coordinator crashes after both have voted, neither may let go of its lock until it returns.
 
@@ -22,7 +22,7 @@ A trip is booked only if both the flight and the hotel can be reserved. Two-phas
 step("Phase 1. The coordinator asks both services to prepare. Nothing is booked yet, because either one may still refuse.", () => {
   send(["coord->flight", "coord->hotel"], "prepare");
 });
-step("Each service locks what it needs and votes yes. A yes is a promise: from now on it may not back out by itself.", () => {
+step("Each service locks what it needs and votes yes. After a yes, it may not back out by itself.", () => {
   token("seat 12A locked", { below: "flight", id: "seat", tone: "accent" });
   token("room 7 locked", { below: "hotel", id: "room", tone: "accent" });
   send(["flight->coord", "hotel->coord"], "yes", { keep: true, id: "yes", tone: "success" });
@@ -31,9 +31,9 @@ step("With two yes votes the coordinator decides to commit, and writes that to i
   send("coord->log", "commit");
   set("log", "log: commit");
 });
-step("It crashes at the worst moment: the decision is made, but no participant has heard it.", () => {
+step("The coordinator crashes after it made the decision and before any participant heard it.", () => {
   together(() => {
-    set("coord", "Crashed", { tone: "error" });
+    set("coord", "Coordinator: down", { tone: "error" });
     shake("coord");
     hide("yes");
   });

@@ -89,7 +89,7 @@ step(random
 
 </Diagram>
 
-## Values the attacker must guess
+## Guessing odds
 
 Suppose that 100 forged answers arrive before the real one in each race.
 
@@ -98,12 +98,12 @@ Suppose that 100 forged answers arrive before the real one in each race.
 | Fixed port, random ID | 65,536 | about 450 |
 | Random port and ID | about 4.3 billion | about 30 million |
 
-Random ports make the attack slow, not impossible. **DNSSEC** ends it for domains that use it: the answer is signed, so a guess that matches everything else is still rejected. **TLS** limits the harm, since the attacker's server has no certificate for the shop.
+Random ports make the attack much slower, but it can still succeed. **DNSSEC** ends it for domains that use it: the answer is signed, so a guess that matches everything else is still rejected. **TLS** limits the harm, since the attacker's server has no certificate for the shop.
 
 > [!TIP]
 > A NAT or firewall in front of a resolver can replace its random ports with predictable ones and undo the defense. Capture the queries on the outside of the NAT to see the ports that an attacker would see.
 
-## The header that carries the ID
+## DNS message header
 
 <Diagram id="message-header" caption="The 12 bytes at the start of every DNS message, 16 bits to a row.">
 

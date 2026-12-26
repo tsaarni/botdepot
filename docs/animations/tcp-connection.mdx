@@ -1,4 +1,4 @@
-# A TCP connection, one header at a time
+# TCP connection headers
 
 Every TCP segment carries the same header. Most connection problems can be read from four of its fields: the sequence number, the acknowledgment number, the flags, and the window. This follows them through a whole connection.
 
@@ -70,7 +70,7 @@ step("The answer acknowledges the request on the way: `1201` means that everythi
 step("Many more segments follow, faster than the client's program reads them, until its buffer of 64,240 bytes is full. The window says how much more it can take: `0` stops the server, although the network is fine.", () => {
   segment("client", { seq: "1201", ack: "70641", flags: "ACK", window: "0 (full)" }, ["ack", "window"], "window 0", { tone: "warning" });
 });
-step("The program has caught up, so the client opens the window again. A connection that hangs here has a slow reader, not a bad network.", () => {
+step("The program has caught up, so the client opens the window again. When a connection hangs here, the receiving program reads too slowly.", () => {
   segment("client", { seq: "1201", ack: "70641", flags: "ACK", window: "64240" }, ["window"], "window 64240", { tone: "success" });
 });
 step("The client has nothing more to send. A FIN also counts as one byte.", () => {
@@ -90,7 +90,7 @@ step("The last ACK closes the server's side. The client waits in `TIME-WAIT` for
 
 </Diagram>
 
-## Finding it in a real capture
+## Symptoms and filters
 
 Wireshark shows sequence numbers relative to the start by default, so a real connection begins at `0` there too.
 
@@ -103,7 +103,7 @@ Wireshark shows sequence numbers relative to the start by default, so a real con
 | Many sockets in `CLOSE-WAIT` | The local program does not close its sockets | `ss -tan state close-wait` in a shell |
 | Many sockets in `TIME-WAIT` | Many short connections closed from this side; often harmless | `ss -tan state time-wait` in a shell |
 
-## The states of both sides
+## Connection states
 
 <Diagram id="connection-states" caption="The path of the connection above. Each side goes through its own states.">
 
