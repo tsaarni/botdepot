@@ -8,31 +8,38 @@ summary: The JavaScript steps that move or change a diagram, in the `js` block o
 An animation is a diagram with a `js` block that says what happens, step by step. The reader presses Next to play a step and Back to undo it. BotDepot supplies the colors, fonts, buttons, and captions.
 
 ~~~mdx
-<Diagram id="lost-update" caption="Two workers overwrite each other.">
+<Diagram id="route-order" caption="The first route that fits gets the request.">
 
 ```json
 {
-  "nodes": {"a": "Worker A", "count": {"cylinder": "count = 5"}, "b": "Worker B"},
-  "grid": ["a count b"],
-  "gap": 160,
-  "edges": ["a -> count", "b -> count"]
+  "nodes": {
+    "req": {"record": ["x-beta | true", "x-mobile | true"], "title": "GET /shop", "mono": true},
+    "beta": {"record": ["x-beta | true"], "title": "1. beta", "mono": true},
+    "mobile": {"record": ["x-mobile | true"], "title": "2. mobile", "mono": true},
+    "lab": {"box": "Beta service", "icon": "flask-conical"},
+    "phone": {"box": "Mobile service", "icon": "smartphone"}
+  },
+  "grid": ["req beta lab", "req mobile phone"],
+  "gap": [130, 40]
 }
 ```
 
 ```js
-step("Both workers read `5`.", () => {
-  send(["count->a", "count->b"], "5");
+tone({ beta: "category2", lab: "category2", mobile: "category3", phone: "category3" });
+
+step("The request fits both routes. **Beta** is on top, so it gets the request.", () => {
+  tone({ "req.x-beta": "category2", "req.x-mobile": "category3" });
+  send("req->beta->lab", "GET", { tone: "category2" });
 });
-step("A adds one and writes `6`.", () => {
-  send("a->count", "6", { into: true });
-  set("count", "count = 6");
-});
-step("B does the same with its old value, so one update is lost.", () => {
-  send("b->count", "6", { tone: "warning" });
+step("A rebuild of the list swaps the routes. Who gets the same request now?", () => {
   together(() => {
-    tone("count", "warning");
-    shake("count");
+    swap("beta", "mobile");
+    swap("lab", "phone");
+    set({ beta: "2. beta", mobile: "1. mobile" });
   });
+});
+step("**Mobile** gets it, although nobody changed a route.", () => {
+  send("req->mobile->phone", "GET", { tone: "category3" });
 });
 ```
 
@@ -52,6 +59,9 @@ The script is plain JavaScript, with nothing to import, start, or `await`.
 
 - Explain one idea, in three to eight steps. Leave the script out when a still figure or its `steps` are enough.
 - A step is one event that the reader should think about. Its text is one or two sentences of inline Markdown, and says why it matters.
+- Move the thing itself. When a value goes somewhere, `send`, `move`, `put`, or `swap` it: a copy that fades in hides where it came from.
+- Give a step one main movement, with its effects right after it in `together`.
+- Before a surprise, end the text of a step with a question. The next step answers it.
 - **The still picture after a step must show what the text says**: who sent what, what was lost, what each party now has. Most readers look at it, as a movement is over in a second.
 
 Common faults:
@@ -66,7 +76,14 @@ Common faults:
 
 ## The picture
 
-Start with the whole cast in place. It shows before the first step.
+Start with the whole cast in place, in color. It shows before the first step.
+
+- **Each main character has a color**, `category1` to `category4`, set before the first step. What belongs to it, such as its message or a field that fits it, gets the same. Keep `warning`, `error`, and `success` for what happens.
+- **Data goes into records**, one value in a field, so that a step can color or change just that value. A box holds a name, never a sentence.
+- **Different kinds look different**: a `cylinder` for storage, an `icon` for a device or service, a token for a message.
+- **The outcome is drawn**: the wrong service, the double charge, the empty queue.
+
+Where things go:
 
 1. **Parties and their connections** go into the `json` block, without `steps`. Leave room for what travels: a `"gap"` of about 160, and at most three parties in a row. Leave the block out when containers and code are the whole figure.
 2. **Queues, arrays, stacks, and lists** are a `row`, `column`, or `grid` in the script, which places what is in it and makes room.
@@ -92,17 +109,18 @@ Pick the call by what happens:
 
 A message waits where it arrived until the step is over. `keep: true` leaves it until `hide`. With `into: true` the receiver takes it in, so the still picture does not show it: use that when something else tells what arrived, such as a `set` on the receiver.
 
-When steps follow a rule, let a function or the real algorithm make them. Here one function plays each request:
+When steps follow a rule, let a function or the real algorithm make them. Here one function plays each request, and a choice compares two sizes:
 
 ~~~mdx
-<Diagram id="token-bucket" caption="A request takes a token, and one drops in each second.">
+<Diagram id="token-bucket" caption="A request takes a token, and one drops in each second. A smaller bucket allows a smaller burst.">
 
 ```js
+const size = Number(option("Bucket size", ["4", "2"]));
 const waiting = column([], { title: "Requests" });
-const bucket = column([], { title: "Bucket", slots: 4, frame: true, rightOf: waiting, gap: 130 });
+const bucket = column([], { title: "Bucket", slots: size, frame: true, rightOf: waiting, gap: 130 });
 const allowed = column([], { title: "Allowed", rightOf: bucket, gap: 130 });
 const coin = () => dot({ in: bucket, tone: "accent" });
-for (let i = 0; i < 4; i++) coin();
+for (let i = 0; i < size; i++) coin();
 
 let n = 0;
 const request = () => {
@@ -121,10 +139,11 @@ const request = () => {
   put(r, allowed);
 };
 
-step("The bucket is full. Four requests arrive at once, and all pass.", () => {
+const passed = size === 4 ? "all pass" : "only two pass";
+step(`The bucket is full. Four requests arrive at once, and ${passed}.`, () => {
   for (let i = 0; i < 4; i++) request();
 });
-step("The bucket is empty. The fifth request is refused.", request);
+step("The bucket is empty, so the fifth request is refused.", request);
 step("Two seconds pass, and two tokens drop in.", () => stagger([1, 2], coin));
 ```
 
