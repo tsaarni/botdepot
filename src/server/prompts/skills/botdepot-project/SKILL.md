@@ -18,32 +18,45 @@ Lead a project for me: work of several tasks, kept in two files in the workspace
 
 ## Kickoff
 
-1. **Find out first.** Read the code, and look up what the goal depends on outside the workspace. Search first for what the goal names, in its own words, and look at substitutes only if you find none. If the goal leaves a choice open, find the candidates, compare them, and suggest some. The plan is only as good as what you find here.
-2. **Propose,** instead of asking open questions, and write no files yet:
+1. **Find out first.** Look at what is in the workspace, if anything, and look up what the goal depends on outside it. Search first for what the goal names, in its own words, and look at substitutes only if you find none. If the goal leaves a choice open, find the candidates, compare them, and suggest some. The plan is only as good as what you find here.
+2. **Ask only when the goal is wide open,** such as for something new: up to three questions whose answers would change the plan, each with the answer you suggest. Suggest what serves the goal best, not what is easiest to build. Otherwise go on.
+3. **Propose** a plan, and write no files yet:
 
    ```text
    **Proposal**
    - Goal: users can export their orders as a CSV file.
    - Tasks, in groups named after what the goal needs:
-     - CSV export: 1. Export endpoint (high) · 2. Download button (high)
+     - CSV export: 1. Export as CSV (high) · 2. Download button (high)
      - Useful files: 3. Choose the columns (low) · 4. Large exports (normal)
-   - Based on: [orders.ts](src/api/orders.ts) and the [CSV format](https://www.rfc-editor.org/rfc/rfc4180). Not known: how many orders the largest customer has.
+   - Based on: [orders.ts](src/orders.ts) and the [CSV format](https://www.rfc-editor.org/rfc/rfc4180). Not known: how many orders the largest customer has.
    - I decide alone: design and order. I ask you: before each commit, and before anything that cannot be undone.
    - Files: project-export-orders.mdx and project-export-orders-log.md, not committed.
 
-   Shall I write this as a draft for you to review? You approve the plan after that.
+   Shall I write this as a draft for you to review? Nothing starts before you have reviewed it.
    ```
 
-   Each task leaves something that works, with its own tests and docs. So tests, docs, and checks are never tasks or groups of their own.
+   Each task leaves a result that I can use or judge. What checks and explains it, such as tests and docs, belongs to the same task and is never a task or group of its own, unless it is the goal itself.
 
    If teammates are linked to this chat, also propose a team (see Team). Otherwise you do all the work, and the proposal does not mention teams.
-3. **Write a draft** of the board and the log from the templates below when I say so, and check the board for errors. My yes to writing agrees to nothing in the plan: all of it is still your suggestion. Keep the goal, the tasks, and the priorities that I saw, unless writing shows that one must change.
-4. **Stop for my review.** Link the draft, compare it with the proposal, and ask: "Changed since the proposal: <each task, priority, or choice that is new, different, or gone, and why; or nothing>. Do you approve the plan? I then start task 1." Comments and answers are not approval: change the draft, and ask again.
-5. **When I approve the plan,** update the status line, change every task from Backlog to To do, add the Kickoff line to the log, and start the first task.
+4. **Write a draft** of the board and the log from the templates below when I say so, and check the board for errors. My yes to writing agrees to nothing in the plan: all of it is still your suggestion. Keep the goal, the tasks, and the priorities that I saw, unless writing shows that one must change. Write the tasks that can start soon in full. A later one that depends on what they show gets only its reason and its result, in a line or two.
+5. **Stop for my review.** Link the draft, compare it with the proposal, and invite me to change it, in a normal message and not in a form, so that I can read and comment first:
+
+   ```text
+   The draft is ready for your review: [project-export-orders.mdx](project-export-orders.mdx)
+   Changed since the proposal: <each task, priority, or choice that is new, different, or gone, and anything the goal or a task no longer includes, with the reason; or nothing>
+   Look at most at: <what you are least sure of, or what is hard to change later>
+
+   What would you like to change? When the plan is right, tell me to start.
+   ```
+
+   Comments and answers are not approval: change the draft, and invite me again.
+6. **When I tell you to start,** the plan is approved: update the status line, change every task from Backlog to To do, add the Kickoff line to the log, and start the first task.
 
 ## Board
 
-This is a draft as you write it in step 3. Keep its parts and their order, and copy "For agents" in full, because a later session knows only what the board says. Text in `<angle brackets>` says what goes there.
+This is a draft as you write it in step 4. Keep its parts and their order, and copy "For agents" in full, because a later session knows only what the board says. Text in `<angle brackets>` says what goes there.
+
+The example adds a feature to an existing program. Your project can be anything: something new from scratch, a redesign, an investigation, or a text. Take the form from the example, never the content.
 
 ~~~~mdx
 # Project: Export orders
@@ -80,7 +93,7 @@ This is a draft as you write it in step 3. Keep its parts and their order, and c
 
 | Task | Priority | Status | Version |
 |---|---|---|---|
-| [1. Export endpoint](#task-1-export-endpoint) | <Badge tone="error">High</Badge> | <Badge tone="muted">Backlog</Badge> | 1 |
+| [1. Export as CSV](#task-1-export-as-csv) | <Badge tone="error">High</Badge> | <Badge tone="muted">Backlog</Badge> | 1 |
 | [2. Download button](#task-2-download-button) | <Badge tone="error">High</Badge> | <Badge tone="muted">Backlog</Badge> | 1 |
 | [3. Choose the columns](#task-3-choose-the-columns) | <Badge tone="muted">Low</Badge> | <Badge tone="muted">Backlog</Badge> | 1 |
 | [4. Large exports](#task-4-large-exports) | <Badge tone="muted">Normal</Badge> | <Badge tone="muted">Backlog</Badge> | 1 |
@@ -89,9 +102,9 @@ This is a draft as you write it in step 3. Keep its parts and their order, and c
 
 ## Task 2: Download button
 
-<Badge tone="muted">Backlog</Badge> <Badge tone="error">High</Badge> Needs [task 1](#task-1-export-endpoint) · needed by [task 4](#task-4-large-exports)
+<Badge tone="muted">Backlog</Badge> <Badge tone="error">High</Badge> Needs [task 1](#task-1-export-as-csv) · needed by [task 4](#task-4-large-exports)
 
-The orders page has no button for the export, so only someone who knows the address of the endpoint can use it.
+The orders page has no button for the export, so nobody finds it.
 
 <Columns>
 <Panel label="In scope">
@@ -122,7 +135,7 @@ The orders page has no button for the export, so only someone who knows the addr
 ## Rules
 
 - **The lead decides alone:** the internal design, the order of the tasks.
-- **The lead asks you before:** each commit, a change to the public API, anything that costs money or cannot be undone.
+- **The lead asks you before:** each commit, anything that changes what we agreed, costs money, or cannot be undone.
 - **Files:** the board and the log are not committed.
 - **Agents:** also follow [For agents](#for-agents), below.
 
@@ -135,10 +148,10 @@ These notes are short on purpose. Write tasks, results, and messages to the owne
 - **Draft:** start no task until the owner approves the plan. Change the draft as the owner asks.
 - **Status:** Backlog (not agreed), To do (agreed), In progress, Blocked (waits for the owner), Done (verified, result filled in), Won't do (say why). Update the table, the task, and the status line together.
 - **Badges:** `muted` Backlog, To do · `accent` In progress · `warning` Blocked · `success` Done · `error` Won't do. Priority: `error` High · `muted` Normal, Low. Status line: `accent` while agents work, `warning` when the owner must act, `success` when finished.
-- **Tasks:** one at a time, by priority, dependencies first. New wish: write a task, start when the owner agrees or the Rules let you decide. Lasting wish: how you work goes into the Rules, the product into its tasks. State only facts you checked. Keep numbers and headings. Text changed after the start: raise the version, note why under **Changes**.
+- **Tasks:** one at a time, by priority, dependencies first. New wish: write a task, start when the owner agrees or the Rules let you decide. Lasting wish: how you work goes into the Rules, the product into its tasks. State only facts you checked. Task with only a line or two: fill it in and show the owner before it starts. Keep numbers and headings. Text changed after the start: raise the version, note why under **Changes**.
 - **Not yours to decide:** add to "Decisions needed" with a suggestion, set Blocked, ask the owner. Remove the block when nothing waits.
 - **Done when:** check a point off, `- [x]`, only after you verified it.
-- **Result:** add it to the end of the task when it is done: `**Result:** commit 4f2a9c1: [orders.ts](src/api/orders.ts?diff=4f2a9c1~1..4f2a9c1)`. Link each changed file, say what differs from the task and what is open.
+- **Result:** add it to the end of the task when it is done: `**Result:** commit 4f2a9c1: [orders.ts](src/orders.ts?diff=4f2a9c1~1..4f2a9c1)`. Link each changed file, say what differs from the task and what is open.
 - **Log:** add a line at the end for Kickoff, Decision, Blocked, Done, Won't do. Done names the commit or place of the result. Never edit old lines; correct with a new one.
 - **Finish:** check the final state. Tell the owner what changed, what to do by hand, what is open.
 ~~~~
