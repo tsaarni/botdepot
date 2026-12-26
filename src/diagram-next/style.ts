@@ -122,7 +122,7 @@ export const markStroke = {
 export const iconGrid = 24;
 
 /** Corner radii. */
-export const corner = { shape: 6, enclosure: 10, fragment: 4 };
+export const corner = { shape: 6, enclosure: 10, fragment: 4, mark: 3 };
 
 /** The warning badge's radius; a pin is one unit larger. */
 export const badgeR = 7;

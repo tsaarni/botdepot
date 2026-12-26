@@ -3,9 +3,16 @@
  * attach to and steps focus.
  */
 import type { Json, Kind } from "../context.ts";
-import { fonts } from "../style.ts";
+import { corner, fonts } from "../style.ts";
 import { plain } from "../text.ts";
 import type { Rect } from "../types.ts";
+
+/** The outline of a mark. */
+function roundedPath({ x, y, w, h }: Rect): string {
+  const r = corner.mark;
+  const arc = (dx: number, dy: number) => `a${r} ${r} 0 0 1 ${dx} ${dy}`;
+  return `M${x + r} ${y}h${w - 2 * r}${arc(r, r)}v${h - 2 * r}${arc(-r, r)}h${2 * r - w}${arc(-r, -r)}v${2 * r - h}${arc(r, -r)}Z`;
+}
 
 /** `{"text": "...", "marks": {...}}`: text with highlighted substrings or lines as members. */
 export const markedTextKind: Kind = {
@@ -65,10 +72,10 @@ export const markedTextKind: Kind = {
             const line = shown[i] as string;
             const before = ctx.ts.width(line.slice(0, line.indexOf(needle)), style);
             rect = {
-              x: lineX(i) + before - 2,
-              y: y + 4 + i * lh,
-              w: ctx.ts.width(needle, style) + 4,
-              h: lh,
+              x: lineX(i) + before - 1,
+              y: y + 4 + i * lh + 1,
+              w: ctx.ts.width(needle, style) + 2,
+              h: lh - 2,
             };
           } else if (opts.lines !== undefined) {
             const [a, b] = Array.isArray(opts.lines)
@@ -85,7 +92,7 @@ export const markedTextKind: Kind = {
             ctx.error("mark", `${mid}: a mark is a substring or {"lines": n}.`, [mid]);
             continue;
           }
-          const d = `M${rect.x} ${rect.y}h${rect.w}v${rect.h}h${-rect.w}Z`;
+          const d = roundedPath(rect);
           scene.decos.unshift({ id: mid, cls: "mark", d, ...ctx.style(opts, mid) });
           const pin = typeof opts.pin === "number" && { pin: opts.pin };
           scene.shapes.push({

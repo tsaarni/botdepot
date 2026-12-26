@@ -252,6 +252,8 @@ export interface CheckedRun {
   meant: readonly Meant[];
   /** The tokens that `send` added, and their crosses. */
   messages: ReadonlySet<string>;
+  /** Wrapped labels, and the text of each as the script wrote it. */
+  written: ReadonlyMap<string, string>;
   /** The container of each thing that is in one after the last step. */
   containers: ReadonlyMap<string, string>;
   scene?: Scene;
@@ -830,19 +832,23 @@ export class AnimationRecorder {
     appear = true,
   ): Thing {
     const { height, padding, ...font } = looks[kind];
-    const line = oneLine(label);
+    const text = labelText(kind, label);
     const naming = this.naming(kind, id);
     const fit = (texts: readonly string[]) => {
       const w = Math.min(this.widest(texts, font) + padding, this.stage.width);
-      return { w, h: height, ...(kind === "box" && { wrap: w - padding }) };
+      const wrap = kind === "box" ? w - padding : undefined;
+      const count = Math.max(
+        ...texts.map((one) => this.wrapped(one, { font, wrap }).split("\n").length),
+      );
+      return { w, h: height + (count - 1) * LINE_HEIGHT, ...(wrap !== undefined && { wrap }) };
     };
     const { w, h, wrap } = size
       ? { w: size[0], h: size[1], ...(kind === "box" && { wrap: size[0] - padding }) }
-      : { wrap: undefined, ...fit(this.textsOf(naming.own, line)) };
+      : fit(this.textsOf(naming.own, text));
     return this.addPlaced(
-      { w, h, label: { text: line, font, wrap, ...(!size && { fit }) } },
+      { w, h, label: { text, font, wrap, ...(!size && { fit }) } },
       place,
-      (at) => ({ kind, label: this.wrapped(line, { font, wrap }), ...at, w: coordinate(w), h }),
+      (at) => ({ kind, label: this.wrapped(text, { font, wrap }), ...at, w: coordinate(w), h }),
       naming,
       rest,
       appear,
@@ -1274,7 +1280,7 @@ export class AnimationRecorder {
     target: string,
     { side, size, id, tone }: AddOptions & { side?: Side; size?: [number, number] },
   ): Thing {
-    const text = oneLine(label);
+    const text = labelText("note", label);
     const { height, padding, ...font } = looks.note;
     const naming = this.naming("note", id);
     const fit = (texts: readonly string[]) => {
@@ -1650,13 +1656,13 @@ export class AnimationRecorder {
       throw new ScriptError(`"${thing.id}" is a line of code, which keeps its text.`);
     if (!label || (item?.kind === "frame" && !label.text))
       throw new ScriptError(`"${thing.id}" has no label to change.`);
-    const line = oneLine(written);
-    if (label.text === line) return;
-    label.text = line;
+    const text = labelText(item?.kind, written);
+    if (label.text === text) return;
+    label.text = text;
     const { font, room, fit } = label;
-    const width = this.widest([line, ...counts], font);
+    const width = this.widest([text, ...counts], font);
     if (fit && item && "w" in item)
-      this.grow(thing, item, fit(this.textsOf(thing.id, line, ...counts)));
+      this.grow(thing, item, fit(this.textsOf(thing.id, text, ...counts)));
     if (thing.holds) {
       const size = this.sizes.containers.get(thing.id) as ContainerSize;
       const title = Math.max(size.title, width);
@@ -1676,7 +1682,7 @@ export class AnimationRecorder {
       ids: [thing.id],
       at,
       for: duration,
-      label: this.wrapped(line, label),
+      label: this.wrapped(text, label),
       ...(size && { size }),
       ...(counts.length && this.open && { counts }),
     });
@@ -1686,10 +1692,12 @@ export class AnimationRecorder {
     throw new ScriptError(`"${id}" has no label to change.`);
   }
   /** What the label of `thing` shows on the way to `written`; nothing when it does not count. */
-  countsTo = ({ label }: Thing, written: string): string[] =>
-    label ? countingTexts(label.text, oneLine(written)) : [];
+  countsTo = ({ label, item }: Thing, written: string): string[] =>
+    label ? countingTexts(label.text, labelText(item?.kind, written)) : [];
   private widest = (texts: readonly string[], font: FontSpec): number =>
-    Math.max(...texts.map((text) => this.stage.measure(text, font)));
+    Math.max(
+      ...texts.flatMap((text) => text.split("\n")).map((line) => this.stage.measure(line, font)),
+    );
   /** All that the label of `id` says, as far as known, with `texts`. */
   private textsOf(id: string, ...texts: string[]): string[] {
     const known = this.sizes.texts.get(id) ?? new Set();
@@ -1707,18 +1715,24 @@ export class AnimationRecorder {
     if (thing.within) this.resize(thing.within);
   }
 
-  /** `line` with a line break wherever the next word would go past the width of its label. */
-  private wrapped(line: string, { font, wrap }: Pick<Label, "font" | "wrap">): string {
-    if (wrap === undefined) return line;
+  private readonly written = new Map<string, string>();
+  /** `text` with a line break wherever the next word would go past the width of its label. */
+  private wrapped(text: string, { font, wrap }: Pick<Label, "font" | "wrap">): string {
+    if (wrap === undefined) return text;
     // Its own width must fit in spite of rounding.
-    const fits = (text: string) => this.stage.measure(text, font) <= wrap + 0.5;
-    const lines: string[] = [];
-    for (const word of line.split(" ")) {
-      const longer = `${lines.at(-1)} ${word}`;
-      if (lines.length && fits(longer)) lines[lines.length - 1] = longer;
-      else lines.push(word);
-    }
-    return lines.join("\n");
+    const fits = (line: string) => this.stage.measure(line, font) <= wrap + 0.5;
+    const wrapLine = (whole: string) => {
+      const lines: string[] = [];
+      for (const word of whole.split(" ")) {
+        const longer = `${lines.at(-1)} ${word}`;
+        if (lines.length && fits(longer)) lines[lines.length - 1] = longer;
+        else lines.push(word);
+      }
+      return lines;
+    };
+    const wrapped = text.split("\n").flatMap(wrapLine).join("\n");
+    this.written.set(wrapped, text);
+    return wrapped;
   }
   /**
    * What `focus` on `lit` outlines and what it dims: everything else on the stage, or for lines of
@@ -1874,6 +1888,7 @@ export class AnimationRecorder {
       ),
       meant: this.meant,
       messages: of(all.filter(({ isMessage }) => isMessage)),
+      written: this.written,
       containers: new Map(all.flatMap(({ id, within }) => (within ? [[id, within.id]] : []))),
       ...(scene && { scene }),
       offset,
@@ -1982,6 +1997,11 @@ export interface AddOptions {
 
 /** Text as a page shows it: without line breaks and repeated spaces. */
 export const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+/** The label of an item of `kind`: boxes, texts, and notes keep line breaks, the others have one line. */
+const labelText = (kind: Item["kind"] | undefined, text: string) =>
+  kind === "box" || kind === "text" || kind === "note"
+    ? text.split("\n").map(oneLine).filter(Boolean).join("\n")
+    : oneLine(text);
 
 /** A label that starts with a number, such as "1,200", "0.5 s", or "40%". */
 const NUMBER = /^(-?)(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?=$|\s|%)(.*)$/s;

@@ -223,7 +223,7 @@ All take `id` and `tone`, and return the thing. All take a place but `pointer`, 
 
 | Call | Adds |
 |---|---|
-| `box("Label", { size: [w, h] })` | A box. Without `size` it fits the longest text that it gets; with it, the text wraps |
+| `box("Label", { size: [w, h] })` | A box. Without `size` it fits the longest text that it gets; with it, the text wraps. `\n` breaks a line, as in a `text` or `note` |
 | `token("5")`, `text("Label")` | A pill for a value or message; plain text |
 | `icon("lock", { size: [28, 28] })` | A [Lucide](https://lucide.dev/icons) icon, its name written in the call |
 | `dot({ size: 34 })` | A circle |

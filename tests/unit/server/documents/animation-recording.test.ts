@@ -340,6 +340,35 @@ describe("a recording", () => {
     assert.deepEqual(labels[2]?.counts, ["8", "9", "10", "11", "12", "13", "14", "15"]);
   });
 
+  it("keeps line breaks in boxes, texts, and notes, and makes room for them", async () => {
+    const recording = await recorded(
+      `box("One\\n  two words", { id: "m", below: "a" });
+       box("One\\ntwo", { id: "s", below: "b", size: [90, 64] });
+       token("5\\n6", { id: "t", at: [300, 300] });
+       step("One.", () => set("m", "One\\ntwo\\nthree"));`,
+    );
+    const { items, changes } = recording.steps[recording.runs[0]?.steps[0] ?? ""] ?? {};
+    const all = [...Object.values(recording.steps).flatMap((one) => one.items), ...(items ?? [])];
+    const find = (id: string) => all.find((item) => item.id === id) as { label: string; h: number };
+    assert.equal(find("m").label, "One\ntwo words");
+    assert.ok(find("m").h > 75, `three lines need more than ${find("m").h}`);
+    assert.equal(find("s").label, "One\ntwo");
+    assert.equal(find("t").label, "5 6");
+    assert.ok(changes?.some((one) => "label" in one && one.label === "One\ntwo\nthree"));
+  });
+
+  it("colors a mark of a text", async () => {
+    const json = '{"nodes": {"t": {"text": "GET /shop", "marks": {"m": "/shop"}}}, "grid": ["t"]}';
+    const { animation } = await compileFigure(
+      {
+        source: { json, js: 'tone("t.m", "warning"); step("One.", () => pulse("t.m"));' },
+        diagnostics: [],
+      },
+      stepTextTree,
+    );
+    assert.match(JSON.stringify(animation), /mark[^>]*tone-warning[^>]*><path class=\\"body/);
+  });
+
   it("gives the state after each step", async () => {
     const recording = await recorded(
       `step("One.", () => { send("a->b", "5", { id: "m" }); });

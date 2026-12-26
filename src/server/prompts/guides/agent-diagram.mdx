@@ -214,7 +214,7 @@ When an arrow is about the whole group, use the id of the group as its end: `"br
 {"req": {"text": "GET /users/42 HTTP/1.1\nHost: api.example.com", "mono": true, "marks": {"path": "/users/42", "host": {"lines": 2}}}}
 ```
 
-A mark is a substring that occurs once, or `{"lines": n}` / `{"lines": [from, to]}` (from 1). Its id is `req.path`; style it with `set`.
+A mark is a substring that occurs once, or `{"lines": n}` / `{"lines": [from, to]}` (from 1). Its id is `req.path`. It is grey until `set` gives it a `role` or `category`.
 
 ## Charts
 

@@ -525,13 +525,14 @@ class RunCheck {
     still: number,
   ) {
     const { padding, height, ...font } = looks[kind];
-    // In one line, unless that is very wide.
-    const line = this.run.measure(text.replaceAll("\n", " "), font) + padding;
+    // With the line breaks of the script alone, unless that is very wide.
+    const lines = (this.run.written.get(text) ?? text).split("\n");
+    const line = Math.max(...lines.map((one) => this.run.measure(one, font))) + padding;
     const size = (
       kind === "note" && line > NOTE_WIDTH + padding
         ? [NOTE_WIDTH + padding, height + Math.floor(line / (0.9 * NOTE_WIDTH)) * LINE_HEIGHT]
         : line <= 300
-          ? [line, height]
+          ? [line, height + (lines.length - 1) * LINE_HEIGHT]
           : [Math.max(item.w, w + padding), h + 14]
     ).map(Math.ceil);
     this.report(

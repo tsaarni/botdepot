@@ -113,8 +113,10 @@ export function renderScene(
   for (const f of scene.frames) out.push(frame(f, cls, text, opts));
   for (const d of scene.decos) {
     const tone = d.tone && !d.role && !d.category ? ` c${d.tone}` : "";
+    // The tones of an animation color a `body`.
+    const own = d.cls === "mark" ? ' class="body"' : "";
     out.push(
-      `<g${d.id ? ` data-id="${esc(d.id)}"` : ""} class="${cls(d.cls, d)}${tone}${d.dashed ? " dashed" : ""}"><path d="${d.d}"/>${(d.lines ?? []).map((l) => text(l, "t", l.halo)).join("")}</g>`,
+      `<g${d.id ? ` data-id="${esc(d.id)}"` : ""} class="${cls(d.cls, d)}${tone}${d.dashed ? " dashed" : ""}"><path${own} d="${d.d}"/>${(d.lines ?? []).map((l) => text(l, "t", l.halo)).join("")}</g>`,
     );
   }
   for (const w of scene.wires) out.push(wire(w, cls, text));
@@ -440,7 +442,7 @@ export function diagramCss({ colors: c, stroke, dash }: Paint): string {
     `.lifeline path{fill:none;stroke:${c.borderControl};stroke-width:${stroke.hairline};stroke-dasharray:${dash.dotted}}`,
     `.bar path{fill:${c.surfaceHover};stroke:${c.borderControl};stroke-width:${stroke.hairline}}`,
     `.rule path{fill:none;stroke:${c.border};stroke-width:${stroke.hairline}}.tick path{fill:none;stroke:${c.border};stroke-width:${stroke.hairline};stroke-dasharray:${dash.dotted}}`,
-    `.mark path{fill:${c.accentSurface};stroke:${c.accent};stroke-width:${stroke.hairline}}`,
+    `.mark path{fill:${c.surfaceHover};stroke:${c.borderStrong};stroke-width:${stroke.hairline}}`,
     `.swatch{fill:${c.surfaceRaised};stroke:${c.borderControl};stroke-width:${stroke.line}}`,
     // Charts. A scrim fades the plot outside a range; the web view shows it while a step focuses the range.
     `.axis path{fill:none;stroke:${c.borderStrong};stroke-width:${stroke.hairline}}`,
