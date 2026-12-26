@@ -1,7 +1,7 @@
 /**
  * Team chat frames: the `botdepot-team-*` XML elements BotDepot writes into agent prompts, the
  * escaping that keeps agent-written text from forming them, and the leading `@name` mentions that
- * route a prompt to linked sessions. See `docs/team-chat-protocol.md`.
+ * route a prompt to linked sessions. See `docs/protocol-team-chat.md`.
  */
 
 const OPCODES = ["hello", "join", "part", "msg", "reply"];

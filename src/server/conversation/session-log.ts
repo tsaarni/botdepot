@@ -1,4 +1,4 @@
-/** The session log (`session.jsonl`): its records and how timeline items map to them. `docs/timeline-jsonl.md` describes the format. */
+/** The session log (`session.jsonl`): its records and how timeline items map to them. `docs/format-timeline.md` describes the format. */
 import { appendFileSync, mkdirSync } from "node:fs";
 import type { ClientOs } from "../../protocol/ws-agent.ts";
 import type { AgentFeatures, SessionInfo, TimelineItem, UsageInfo } from "../../protocol/ws-ui.ts";

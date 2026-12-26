@@ -1,6 +1,6 @@
 # Artifact JSON
 
-What an agent submits to show in replies, a figure or a copy of a file, is an artifact. Each one is stored in the session's directory (see [Timeline JSONL](timeline-jsonl.md#storage-layout-and-framing)):
+What an agent submits to show in replies, a figure or a copy of a file, is an artifact. Each one is stored in the session's directory (see [Timeline JSONL](format-timeline.md#storage-layout-and-framing)):
 
 ```text
 artifacts/<id>.json    The artifact, as one JSON object

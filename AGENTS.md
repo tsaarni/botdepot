@@ -5,7 +5,8 @@
 - `src/server/prompts/guides/<audience>-<topic>.mdx`: guides, named by who they are written for. `agent-*` tells agents how to write replies and documents; `user-*` is the user manual, which agents also read to answer questions, so it holds no instructions for agents: those go in `src/server/prompts/templates/answer-about-botdepot.md`, which agents get with each `user-*` guide. `src/server/prompts/templates/<name>.md`: prompts for `src/server/prompts/prompts.ts`.
 - `docs/acp-capabilities-<agent>.md` and `docs/acp-methods.md`: ACP support by agent, verified per `docs/acp-probing.md` (`pnpm acp-probe`).
 - `docs/interface-<name>.md`: each network interface; update it with the protocol file or route it names.
-- `docs/timeline-jsonl.md` and `docs/artifact-json.md`: what a session stores; update them with the stored types.
+- `docs/format-<name>.md`: what a session stores; update it with the stored types.
+- `docs/protocol-<name>.md`: messages and their rules, independent of the connection that carries them; update it with the types that define them.
 - When a change alters what agents write or submit, update its guide and `src/server/prompts/templates/instructions.md`.
 - When a change alters user-visible behavior (UI, completion, shortcuts, settings, slash commands, CLI, export), update the matching `user-*` guide and link each spot in `src/shared/ui-spots.ts` from `user-manual.mdx`. Skip minor visual or internal tweaks.
 - Manual pages describe generic behavior and never name agents; what differs by agent goes in `user-agent-differences.mdx`. `user-settings.mdx` says what can be set and how; every risk and protection goes in `user-architecture.mdx`.

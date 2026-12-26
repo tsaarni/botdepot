@@ -20,7 +20,7 @@ Each session has its own directory:
   conversations/<id>.jsonl  An earlier conversation's log, moved here by /clear
   conversations/<id>.json   Its summary
   attachments/<id>       Raw bytes for prompt attachments (<uuid>.<ext>)
-  artifacts/<id>.json    A submitted figure or file; see artifact-json.md
+  artifacts/<id>.json    A submitted figure or file; see format-artifact.md
   artifacts/<id>.data    Raw bytes for file artifacts
 ```
 
@@ -72,9 +72,9 @@ ACP concepts referenced by this format:
 
 | `type` | Required fields | Optional fields | Meaning |
 |---|---|---|---|
-| `user_message` | `id`, `text`, `ts` | `attachments`, `references`, `steered`, `steerNote`, `toGuests`, `command`, `fromSession` | A prompt sent by the user or relayed from a host session in a [team chat](team-chat-protocol.md). `steered` marks a prompt injected into an already-running turn (`"pending"`, `"delivered"`, or `"dropped"`); `steerNote` is the agent's note on how it handled that prompt; `toGuests` lists addressed guest `@name` values without `@`; `command: true` marks text starting with a `/name` the session offered as a slash command when it was sent. See [Attachments, references, and team metadata](#attachments-references-and-team-metadata). |
+| `user_message` | `id`, `text`, `ts` | `attachments`, `references`, `steered`, `steerNote`, `toGuests`, `command`, `fromSession` | A prompt sent by the user or relayed from a host session in a [team chat](protocol-team-chat.md). `steered` marks a prompt injected into an already-running turn (`"pending"`, `"delivered"`, or `"dropped"`); `steerNote` is the agent's note on how it handled that prompt; `toGuests` lists addressed guest `@name` values without `@`; `command: true` marks text starting with a `/name` the session offered as a slash command when it was sent. See [Attachments, references, and team metadata](#attachments-references-and-team-metadata). |
 | `agent_thought` | `id`, `text`, `ts` | | A reasoning block from the agent. |
-| `agent_message` | `id`, `text`, `ts` | `completedAt`, `from` | A Markdown reply block or a post relayed from a guest session in a [team chat](team-chat-protocol.md). `completedAt` is Unix ms when streaming ended; `from` identifies the sending session. |
+| `agent_message` | `id`, `text`, `ts` | `completedAt`, `from` | A Markdown reply block or a post relayed from a guest session in a [team chat](protocol-team-chat.md). `completedAt` is Unix ms when streaming ended; `from` identifies the sending session. |
 | `tool_call` | `id`, `toolCall`, `ts` | | A tool call (`id` is `tool:<toolCallId>`) with its merged tool call object. |
 | `notice` | `id`, `severity`, `message`, `ts` | `details` | A BotDepot or agent status notice, not part of a reply. `severity` is `"info"`, `"warning"`, or `"error"`. `details` is Markdown the reader can open under it, such as the summary a compaction kept. |
 | `turn_end` | `id`, `ts` | `stopReason` | The agent's turn ended: its prompt settled, or work it did on its own without a prompt stopped. `stopReason` is the ACP stop reason (`"end_turn"`, `"max_tokens"`, `"max_turn_requests"`, `"refusal"`, `"cancelled"`), absent when the prompt failed. Not shown as an item. |
@@ -91,7 +91,7 @@ ACP concepts referenced by this format:
 
 ### Team chat membership
 
-See [Team Chat over User Turns](team-chat-protocol.md) for the host and guest session model.
+See [Team Chat over User Turns](protocol-team-chat.md) for the host and guest session model.
 
 | `type` | Required fields | Optional fields | Meaning |
 |---|---|---|---|

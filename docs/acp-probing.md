@@ -84,7 +84,7 @@ jq -r 'select(.dir=="--") | .msg' "$log"   # stderr: startup errors, auth, missi
 
 | Source | Shows | Limits |
 |---|---|---|
-| BotDepot timelines: `~/.local/state/botdepot/sessions/*/session.jsonl` (also on remote hosts, and `/tmp/bd-dev/state` from `pnpm dev`); format in `timeline-jsonl.md`; agent in the first line's `command` | many real sessions: tool call shapes, config values, usage, titles | normalized and final state only; no permission requests, `_meta`, or `initialize`; large `rawOutput` dropped |
+| BotDepot timelines: `~/.local/state/botdepot/sessions/*/session.jsonl` (also on remote hosts, and `/tmp/bd-dev/state` from `pnpm dev`); format in `format-timeline.md`; agent in the first line's `command` | many real sessions: tool call shapes, config values, usage, titles | normalized and final state only; no permission requests, `_meta`, or `initialize`; large `rawOutput` dropped |
 | Kiro: `~/.kiro/logs/<time>-<pid>/kiro.log`; `~/.kiro/sessions/<hash>/sess_<id>/messages.jsonl` | policy decisions (`acp.policy-eval.complete`, `acp.tool_approval.request/response`); injected text | log dirs rotate |
 | Claude Code: `~/.claude/projects/<cwd with / as ->/<session>.jsonl`; adapter source `~/.npm/_npx/*/node_modules/@agentclientprotocol/claude-agent-acp/dist/` | SDK transcript; how ACP fields are built | |
 | Copilot: `~/.copilot/session-state/<id>/events.jsonl`, `~/.copilot/logs/session-<id>.log` | events and errors per session | |
