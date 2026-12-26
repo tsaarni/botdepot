@@ -5,7 +5,6 @@ import type { ArtifactDiagnostic, CompiledBlock, MarkdownNode } from "../../prot
 import type { PageArticle, PageLink, SiteMenu } from "../../shared/document-page.ts";
 import type { FileTarget } from "../../shared/file-links.ts";
 import type { PageSection } from "../../shared/site-search.ts";
-import { splitFrontmatter } from "../base/frontmatter.ts";
 import type { SessionFileProvider } from "../base/host-rpc.ts";
 import { dataReader } from "./chart-data.ts";
 import { checkCompiled, type DocumentDiagnostic, documentAnchors } from "./document-check.ts";
@@ -344,9 +343,8 @@ async function readSource(
   sessionId: string | undefined,
 ): Promise<Source> {
   const { data, resolvedPath: file } = await provider.read(path.posix.join(root, document));
-  const frontmatter = documentFrontmatter(Buffer.from(data).toString("utf8"));
   const compiled = await compileMarkdownFile(
-    frontmatter.rest,
+    Buffer.from(data).toString("utf8"),
     path.extname(file).toLowerCase() === ".mdx" ? "mdx" : "md",
     dataReader({ sessionId, files: { provider, dir: path.dirname(file) } }),
   );
@@ -354,8 +352,8 @@ async function readSource(
   return {
     document,
     file,
-    ...(frontmatter.summary && { summary: frontmatter.summary }),
-    title: frontmatter.title || documentTitle(trees) || path.basename(file),
+    ...(compiled.summary && { summary: compiled.summary }),
+    title: compiled.title || documentTitle(trees) || path.basename(file),
     compiled,
     anchors: documentAnchors(trees),
   };
@@ -391,19 +389,6 @@ function pageLinks(
       ...(target.anchor &&
         !anchor && { problem: `${page.document} has no heading or figure with this id.` }),
     };
-  };
-}
-
-/** The title and summary in a document's frontmatter, and its text with blank lines instead, so lines keep their numbers. */
-function documentFrontmatter(text: string): { title?: string; summary?: string; rest: string } {
-  const frontmatter = splitFrontmatter(text);
-  // Without fields it is text between two thematic breaks.
-  if (!frontmatter?.fields.size) return { rest: text };
-  const { fields, length } = frontmatter;
-  return {
-    title: fields.get("title"),
-    summary: fields.get("summary"),
-    rest: text.slice(0, length).replace(/[^\n]/g, "") + text.slice(length),
   };
 }
 

@@ -58,6 +58,10 @@ const rectEl = (r: Rect, rx: number, cls: string) =>
 /** Writes text, with an optional halo in the background color behind it. */
 type TextFn = (l: TextLine, cls?: string, halo?: boolean) => string;
 
+/** `text` with the spaces that SVG would drop, at its start and in a row, as no-break spaces. */
+const keepSpaces = (text: string) =>
+  text.replace(/^ +| {2,}/g, (spaces) => "\u00a0".repeat(spaces.length));
+
 /** The SVG document, its size, and `x` and `y`, where its top left is in the scene. */
 export function renderScene(
   scene: Scene,
@@ -86,7 +90,7 @@ export function renderScene(
       return `${halo ? `<g class="halo">${uses}</g>` : ""}<g class="${k}">${uses}</g>`;
     }
     const el = (c2: string) =>
-      `<text class="${c2} ${l.mono ? "mono" : "sans"}" x="${n(l.x)}" y="${n(l.y)}" font-size="${l.size}" font-weight="${l.weight}"${l.start ? "" : ' text-anchor="middle"'} dominant-baseline="central">${esc(l.text)}</text>`;
+      `<text class="${c2} ${l.mono ? "mono" : "sans"}" x="${n(l.x)}" y="${n(l.y)}" font-size="${l.size}" font-weight="${l.weight}"${l.start ? "" : ' text-anchor="middle"'} dominant-baseline="central">${esc(keepSpaces(l.text))}</text>`;
     return `${halo ? el("halo") : ""}${el(k)}`;
   };
   // A line with links goes run by run, each placed after the ones before it; a link is an

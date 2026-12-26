@@ -383,14 +383,20 @@ function dotLabel(spec: NodeSpec, r: Rect, ts: Typesetter) {
 /** Whether edges route around `s`: not a kind's passive shape (lifeline, note) or plain text. */
 export const blocksEdges = (s: Shape) => !s.passive && s.kind !== "text";
 
+/** The sides of the shape's outline, and of each copy behind it, which sticks out to the top right. */
+function sides({ kind, rect, replicas = 1 }: Shape): Array<[Vec, Vec]> {
+  return Array.from({ length: replicas }, (_, i) => {
+    const poly = shapeDefs[kind].poly({ ...rect, x: rect.x + i * stack, y: rect.y - i * stack });
+    return poly.map((p, j): [Vec, Vec] => [p, poly[(j + 1) % poly.length] as Vec]);
+  }).flat();
+}
+
 /** Where the segment from outside point `from` to `c`, a point in the shape, first meets its outline. */
 export function clip(shape: Shape, from: Vec, c = center(shape.rect)): Vec {
-  const r = shape.rect;
-  const poly = shapeDefs[shape.kind].poly(r);
   let best: Vec = c;
   let bestT = Number.POSITIVE_INFINITY;
-  for (let i = 0; i < poly.length; i++) {
-    const t = intersect(from, c, poly[i] as Vec, poly[(i + 1) % poly.length] as Vec);
+  for (const [p, q] of sides(shape)) {
+    const t = intersect(from, c, p, q);
     if (t !== undefined && t < bestT) {
       bestT = t;
       best = { x: from.x + (c.x - from.x) * t, y: from.y + (c.y - from.y) * t };
@@ -408,10 +414,7 @@ export function attach(shape: Shape, at: Vec, from: Vec): Vec {
     x: at.x + ((at.x - from.x) / len) * reach,
     y: at.y + ((at.y - from.y) / len) * reach,
   };
-  const poly = shapeDefs[shape.kind].poly(rect);
-  const hits = poly.flatMap(
-    (p, i) => intersect(from, end, p, poly[(i + 1) % poly.length] as Vec) ?? [],
-  );
+  const hits = sides(shape).flatMap(([p, q]) => intersect(from, end, p, q) ?? []);
   if (!hits.length) return at;
   const t = Math.min(...hits);
   return { x: from.x + (end.x - from.x) * t, y: from.y + (end.y - from.y) * t };

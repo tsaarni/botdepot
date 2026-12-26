@@ -378,3 +378,13 @@ test("Links and images keep only safe URLs", async () => {
   assert.match(html, /href="src\/a.ts#L2"/);
   assert.match(html, /href="artifact:x"/);
 });
+
+test("frontmatter gives a file its title and is not shown", async () => {
+  const file = await compileMarkdownFile("---\ntitle: Orders\n---\n\n# Hello\n", "mdx");
+  assert.equal(file.title, "Orders");
+  assert.deepEqual(file.lines, [5]);
+  assert.doesNotMatch(file.blocks.map((b) => render(b)).join(""), /title/);
+  // Two thematic breaks around text are no frontmatter.
+  const text = await compileMarkdownFile("---\nJust text\n---\n", "md");
+  assert.match(text.blocks.map((b) => render(b)).join(""), /Just text/);
+});

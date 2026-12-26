@@ -956,3 +956,17 @@ test("a chart's legend entry holds its series and the limits, numbered after the
   assert.match(diagram?.svg ?? "", /data-id="c.s0" class="[^"]*" data-legend="1"/);
   assert.match(diagram?.svg ?? "", /data-legend="2".*?>7 others</);
 });
+
+test("text keeps its indentation, which SVG would drop", () => {
+  const { svg } = compile({ nodes: { t: { text: "a:\n  b:  1", mono: true } } });
+  assert.match(svg, />\u00a0\u00a0b:\u00a0\u00a01</);
+});
+
+test("an arrow ends at the outermost copy of a stack, where its head shows", () => {
+  const tip = (replicas: number) => {
+    const nodes = { a: { box: "A", width: 80, replicas }, b: "B" };
+    const { svg } = compile({ nodes, grid: ["a b"], edges: ["b -> a"] });
+    return Number(/class="head" points="([\d.]+)/.exec(svg)?.[1]);
+  };
+  assert.equal(tip(3) - tip(1), 10);
+});

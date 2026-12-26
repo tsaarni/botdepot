@@ -21,6 +21,7 @@ import { markdownComponentNames } from "../../document/markdown-components.ts";
 import { alertKinds, type FileTreeEntry } from "../../document/page-module.ts";
 import type { Playable } from "../../figure/recording.ts";
 import type { CompiledBlock, DrawnFigure, MarkdownNode } from "../../protocol/ws-ui.ts";
+import { splitFrontmatter } from "../base/frontmatter.ts";
 import { type ScriptBudget, scriptBudget } from "./animation-recording.ts";
 import { compileFigure } from "./artifacts.ts";
 import { type MarkdownBlock, markdownBlocks, splitMarkdownBlocks } from "./blocks.ts";
@@ -598,6 +599,19 @@ export function stepTextsOf(node: MarkdownNode): MarkdownNode[] {
   return (drawingOf(node)?.steps ?? []).flatMap(({ tree }) => (tree as MarkdownNode) ?? []);
 }
 
+/** The title and summary in a document's frontmatter, and its text with blank lines instead, so lines keep their numbers. */
+function documentFrontmatter(text: string): { title?: string; summary?: string; rest: string } {
+  const frontmatter = splitFrontmatter(text);
+  // Without fields it is text between two thematic breaks.
+  if (!frontmatter?.fields.size) return { rest: text };
+  const { fields, length } = frontmatter;
+  return {
+    title: fields.get("title"),
+    summary: fields.get("summary"),
+    rest: text.slice(0, length).replace(/[^\n]/g, "") + text.slice(length),
+  };
+}
+
 /** Something in a file's Markdown that does not show as written, on `line` of the file. */
 export interface MarkdownProblem {
   severity: "error" | "warning";
@@ -612,6 +626,9 @@ export interface CompiledFile {
   /** The line of the file each block starts on. */
   lines: number[];
   problems: MarkdownProblem[];
+  /** From its frontmatter, which no block shows. */
+  title?: string;
+  summary?: string;
 }
 
 /**
@@ -658,7 +675,8 @@ export async function compileMarkdownFile(
       return blockTree(source, false, { line });
     }
   };
-  const sources = markdownBlocks(markdown);
+  const { title, summary, rest } = documentFrontmatter(markdown);
+  const sources = markdownBlocks(rest);
   const trees = await Promise.all(sources.map(compile));
   anchorHeadings(trees);
   const seen = new Map<string, number>();
@@ -671,5 +689,7 @@ export async function compileMarkdownFile(
     blocks,
     lines: sources.map(({ line }) => line),
     problems: problems.sort((a, b) => a.line - b.line),
+    ...(title && { title }),
+    ...(summary && { summary }),
   };
 }
