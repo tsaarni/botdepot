@@ -1,0 +1,409 @@
+# Animation tour
+
+Eight invented examples that together use nearly every animation call. Press Next under a figure to play a step, and Back to undo it.
+
+| Example | Shows |
+|---|---|
+| [Charged twice](#charged-twice) | Messages, a lost reply, a choice that changes the outcome |
+| [Least recently used](#lru-cache) | A container that things enter, leave, and move around in |
+| [Partition](#partition) | A real algorithm that makes its own steps, with code, pointers, and swaps |
+| [Bad release](#bad-release) | Ongoing motion, an alarm, zoom, and a cut connection |
+| [Through the router](#nat-rewrite) | Fields of a record that change |
+| [Sign in on a TV](#device-login) | A sequence diagram that appears message by message |
+| [Hash ring](#hash-ring) | Free placement, custom shapes, and two methods compared |
+| [Gossip](#gossip) | A grid, connections made on the way, and things that happen in parallel |
+
+## Messages and choices
+
+Change **Retry** above the figure and play it again.
+
+<Diagram id="charged-twice" caption="A lost reply makes the shop pay twice, unless the retry carries a key.">
+
+```json
+{
+  "nodes": {"shop": "Shop", "pay": "Payments", "bank": {"cylinder": "Bank"}},
+  "grid": ["shop pay bank"],
+  "gap": 160,
+  "edges": ["shop -> pay", "pay -> bank"],
+  "set": {"shop": {"width": 120}, "pay": {"width": 120}, "bank": {"width": 120}}
+}
+```
+
+```js
+const retry = option("Retry", ["Plain", "With a key"]);
+const keyed = retry === "With a key";
+const ledger = column([], { title: "Ledger", slots: 2, below: "bank", gap: 44 });
+const charge = keyed ? "€40 #k1" : "€40";
+
+step("The shop asks for `€40`. The request passes through to the bank, which books it.", () => {
+  send("shop->pay->bank", charge, { into: true });
+  token(charge, { in: ledger, tone: "accent" });
+});
+step("The bank confirms, but the answer to the shop is lost. The shop cannot tell this from a failed payment.", () => {
+  send("bank->pay", "ok");
+  send("pay->shop", "ok", { lost: 0.5, tone: "error" });
+  set("shop", "Shop: paid?", { tone: "warning" });
+});
+if (keyed) {
+  step("The shop retries with the same key. Payments has seen `#k1`, so it does not ask the bank again.", () => {
+    send("shop->pay", charge);
+    note("pay", "k1 is done", { side: "below" });
+    pulse("pay");
+  });
+} else {
+  step("The shop retries. Nothing marks this as the same payment, so the bank books it again.", () => {
+    send("shop->pay->bank", charge, { into: true });
+    const second = token(charge, { in: ledger, tone: "error" });
+    shake(second);
+  });
+}
+step(keyed ? "The stored answer goes back. The customer paid once." : "This time the answer arrives. The shop is content, and the customer paid twice.", () => {
+  send("pay->shop", "ok", { tone: "success" });
+  set("shop", "Shop: paid", { tone: "success" });
+});
+```
+
+</Diagram>
+
+## Containers
+
+<Diagram id="lru-cache" caption="A cache with four places. The front holds what was used last.">
+
+```js
+const cache = row([], { title: "Cache, last used first", slots: 4, frame: true });
+const db = box("Database", { rightOf: cache, gap: 130 });
+const hits = text("Hits: 0", { above: db, gap: 30 });
+const order = [];
+const cells = {};
+let hitCount = 0;
+
+const read = (key) => {
+  const at = order.indexOf(key);
+  if (at >= 0) {
+    order.splice(at, 1);
+    const found = take(cache, at);
+    move(found, { above: cache, gap: 44, bend: 30 });
+    put(found, cache, 0);
+    set(hits, `Hits: ${++hitCount}`);
+  } else {
+    if (order.length === 4) {
+      const old = take(cache, 3);
+      order.pop();
+      tone(old, "error");
+      move(old, { below: cache, gap: 40 });
+      hide(old);
+    }
+    cells[key] = box(key, { size: [56, 44], below: db, gap: 30 });
+    put(cells[key], cache, 0);
+  }
+  order.unshift(key);
+  spotlight(cells[key]);
+};
+
+step("`A`, `B`, `C`, and `D` are read for the first time. Each comes from the database and enters at the front.", () => {
+  ["A", "B", "C", "D"].forEach(read);
+});
+step("`A` is read again. It is a hit, so it moves from the last place to the front.", () => read("A"));
+step("`E` needs a place. `B` is now the one unused for longest, so it is dropped.", () => read("E"));
+step("`D` changed in the database, so a new copy replaces the old one. Its place stays the same.", () => {
+  const fresh = box("D v2", { size: [56, 44], tone: "success", below: db, gap: 30 });
+  replace(cells.D, fresh);
+});
+```
+
+</Diagram>
+
+## Code and data
+
+The script runs the algorithm itself, and each comparison becomes a step.
+
+<Diagram id="partition" caption="One pass of quicksort puts the pivot in its final place.">
+
+```js
+const a = [5, 1, 6, 2, 4];
+const cells = a.map((v) => box(v, { size: [52, 48] }));
+const list = row(cells, { spacing: 14 });
+code(`
+  for (let j = 0; j < last; j++) {
+    if (a[j] < pivot) swap(a, i++, j);
+  }
+  swap(a, i, last);
+`, { id: "src", lang: "ts", below: list, gap: 70 });
+let i = 0;
+const pi = pointer("i", cells[0]);
+const pj = pointer("j", cells[0], { side: "above" });
+tone(cells[4], "accent");
+
+const exchange = (x, y) => {
+  if (x === y) return;
+  swap(cells[x], cells[y]);
+  [cells[x], cells[y]] = [cells[y], cells[x]];
+  [a[x], a[y]] = [a[y], a[x]];
+};
+
+for (let j = 0; j < 4; j++) {
+  const v = a[j];
+  const small = v < 4;
+  step(small ? `\`${v}\` is less than the pivot \`4\`. It joins the small values, and \`i\` moves on.` : `\`${v}\` is not less than the pivot \`4\`, so it stays.`, () => {
+    if (j > 0) move(pj, cells[j]);
+    focus("src:if (a[j]");
+    if (small) {
+      exchange(i, j);
+      tone(cells[i], "success");
+      move(pi, cells[++i]);
+    } else {
+      tone(cells[j], "warning");
+    }
+  });
+}
+step("The pivot trades places with the value at `i`. Smaller values are on its left, larger ones on its right.", () => {
+  focus("src:swap(a, i, last)");
+  exchange(i, 4);
+  hide([pi, pj]);
+  together(() => {
+    brace(cells.slice(0, 2), "smaller", { side: "above" });
+    brace(cells.slice(3), "larger", { side: "above" });
+  });
+});
+```
+
+</Diagram>
+
+## Ongoing motion
+
+<Diagram id="bad-release" caption="Traffic moves to a new version, which fails, and goes back.">
+
+```json
+{
+  "nodes": {
+    "users": {"actor": "Users"},
+    "lb": "Balancer",
+    "pool": {"group": ["v1", "v2"], "gap": 70, "title": "Cluster"},
+    "v1": {"box": "v1: live", "width": 150},
+    "v2": {"box": "v2: off", "width": 150}
+  },
+  "grid": ["users lb pool"],
+  "gap": 130,
+  "edges": ["users -> lb", "lb -> v1", "lb -> v2"]
+}
+```
+
+```js
+const gear = icon("settings", { rightOf: "v2", gap: 40 });
+const siren = icon("siren", { rightOf: "v2", gap: 40, tone: "error" });
+hide([gear, siren, "lb->v2"]);
+tone("v1", "success");
+
+step("All traffic goes to `v1`.", () => flow(["users->lb", "lb->v1"], { stagger: 0.4 }));
+step("`v2` starts beside it and warms up, without traffic.", () => {
+  show(gear);
+  spin(gear);
+  set("v2", "v2: starting", { tone: "accent" });
+});
+step("`v2` is ready, and the balancer sends the traffic there.", () => {
+  rest([gear, "lb->v1"]);
+  hide(gear);
+  show("lb->v2");
+  together(() => {
+    set({ v1: "v1: idle", v2: "v2: live" });
+    tone({ v1: "muted", v2: "success" });
+  });
+  flow("lb->v2");
+});
+step("Under real load `v2` starts to fail, and the alarm goes off.", () => {
+  zoom(["lb", "v1", "v2", siren]);
+  set("v2", "v2: errors", { tone: "error" });
+  shake("v2");
+  show(siren);
+  blink(siren);
+});
+step("The balancer cuts `v2` off. `v1` was still running, so users recover at once.", () => {
+  zoom();
+  rest(["lb->v2", siren]);
+  together(() => {
+    cut("lb->v2");
+    set("v1", "v1: live", { tone: "success" });
+  });
+  animate("v1", { scale: 1.08 }, { duration: 0.3 });
+  animate("v1", { scale: 1 }, { duration: 0.3 });
+  flow("lb->v1");
+});
+```
+
+</Diagram>
+
+## Fields that change
+
+<Diagram id="nat-rewrite" caption="A home router rewrites a packet on its way out.">
+
+```json
+{
+  "nodes": {
+    "laptop": {"box": "Laptop", "sub": "10.0.0.7"},
+    "router": {"box": "Router", "sub": "203.0.113.5"},
+    "server": {"box": "Server", "sub": "198.51.100.9"},
+    "ip": {"record": ["TTL:8 | Protocol:8 | Checksum:16", "Source:32", "Destination:32"], "columns": 32, "title": "IPv4 header (part)", "mono": true}
+  },
+  "grid": ["laptop router server", "ip ip ip"],
+  "gap": [150, 80],
+  "edges": ["laptop -> router", "router -> server"]
+}
+```
+
+```js
+const packet = dot({ size: 22, tone: "accent", above: "laptop", gap: 16 });
+
+step("The laptop fills in the header with its private address.", () => {
+  set({ "ip.ttl": "TTL 64", "ip.protocol": "TCP", "ip.checksum": "0x3a1c", "ip.source": "10.0.0.7", "ip.destination": "198.51.100.9" });
+  pulse(packet);
+});
+step("At the router, the private source address would be useless on the internet, as no reply could find it.", () => {
+  move(packet, { above: "router", gap: 16, bend: 30 });
+  spotlight("ip.source", "warning");
+});
+step("The router puts in its own address, lowers the TTL, and computes the checksum again. The destination stays.", () => {
+  spotlight(["ip.source", "ip.ttl", "ip.checksum"]);
+  stagger([["ip.source", "203.0.113.5"], ["ip.ttl", "TTL 63"], ["ip.checksum", "0x91f0"]], ([field, value]) => set(field, value), { every: 0.4 });
+});
+step("The server sees only the router, and will reply to it.", () => {
+  move(packet, { above: "server", gap: 16, bend: 30, speed: "slow" });
+  spotlight("ip.source");
+});
+```
+
+</Diagram>
+
+## A sequence, message by message
+
+<Diagram id="device-login" caption="A TV signs in without a keyboard: the phone does the typing.">
+
+```json
+{
+  "nodes": {
+    "tv": {"box": "TV", "icon": "tv"}, "auth": "Auth server", "phone": {"box": "Phone", "icon": "smartphone"},
+    "seq": {"sequence": ["tv", "auth", "phone"], "hidden": true, "gap": 130, "do": [
+      "tv -> auth: start",
+      "auth ..>> tv: code WXYZ",
+      {"loop": {"until approved": ["tv -> auth: approved yet?", "auth ..>> tv: not yet"]}},
+      "phone -> auth: approve WXYZ",
+      "auth ..>> phone: done",
+      "tv -> auth: ask again",
+      "auth ..>> tv: token"
+    ]}
+  },
+  "grid": ["seq"]
+}
+```
+
+```js
+step("The TV asks to sign in, and gets a short code to show on its screen.", () => {
+  show("start");
+  show("code-wxyz");
+});
+step("The server cannot reach the TV, so the TV keeps asking.", () => {
+  show("approved-yet");
+  show("not-yet");
+});
+step("The user types the code on a phone that is already signed in.", () => {
+  show("approve-wxyz");
+  show("done");
+});
+step("The next time the TV asks, it gets a token. The password never touched the TV.", () => {
+  show("ask-again");
+  show("token");
+  tone("token", "success");
+});
+```
+
+</Diagram>
+
+## Free placement
+
+The colors tell which server holds a key. Change **Placement** to compare how many keys move when server B fails.
+
+<Diagram id="hash-ring" caption="On a hash ring, only the keys of the failed server move.">
+
+```js
+const placement = option("Placement", ["Hash ring", "Modulo"]);
+const ring = placement === "Hash ring";
+const at = (deg, r = 125) => [320 + r * Math.cos((deg * Math.PI) / 180), 165 + r * Math.sin((deg * Math.PI) / 180)];
+shape("M195 165 A125 125 0 1 1 445 165 A125 125 0 1 1 195 165", { dashed: true });
+
+const tones = { A: "category1", B: "category2", C: "category3" };
+const servers = {
+  A: box("A", { at: at(-90), size: [58, 40], tone: tones.A }),
+  B: box("B", { at: at(30), size: [58, 40], tone: tones.B }),
+  C: box("C", { at: at(150), size: [58, 40], tone: tones.C }),
+};
+const degrees = [-55, -25, 3, 60, 90, 120, 180, 210, 240];
+const keys = degrees.map((deg) => dot({ size: 20, at: at(deg) }));
+const moved = text("Keys moved: 0", { at: [320, 165] });
+const before = (i) => (ring ? "BBBCCCAAA"[i] : "ABC"[i % 3]);
+const after = (i) => (ring ? "CCCCCCAAA"[i] : "AC"[i % 2]);
+
+step(ring ? "Each key belongs to the next server clockwise." : "Each key has a number. The remainder of dividing it by three picks the server.", () => {
+  stagger(keys, (key, i) => tone(key, tones[before(i)]), { every: 0.12 });
+});
+step("Server B fails. Its keys need a new home.", () => {
+  shake(servers.B);
+  set(servers.B, "B ✕", { tone: "error" });
+  pulse(keys.filter((_, i) => before(i) === "B"));
+});
+step(ring ? "The keys of B go on to the next server, C. All others stay where they were." : "Now the division is by two, so most remainders change, also for keys that were on A and C.", () => {
+  const changed = keys.map((_, i) => i).filter((i) => before(i) !== after(i));
+  stagger(changed, (i) => {
+    tone(keys[i], tones[after(i)]);
+    pulse(keys[i]);
+  }, { every: 0.15 });
+  set(moved, `Keys moved: ${changed.length}`);
+});
+```
+
+</Diagram>
+
+## Parallel events
+
+<Diagram id="gossip" caption="News spreads from neighbor to neighbor, and gets past a network split once it heals.">
+
+```js
+const nodes = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => box(`n${n}`, { id: `n${n}`, size: [60, 46] }));
+grid(nodes, { columns: 4, spacing: 80 });
+tone("n1", "success");
+
+const tell = (from, to) => {
+  connect(from, to);
+  send(`${from}->${to}`, "v2", { into: true });
+  tone(to, "success");
+};
+
+step("`n1` has version 2 of a setting. It tells `n2`, and then both tell a neighbor at the same time.", () => {
+  tell("n1", "n2");
+  wait(0.4);
+  together(() => {
+    inOrder(() => tell("n1", "n5"));
+    inOrder(() => tell("n2", "n6"));
+  });
+});
+step("The network splits down the middle. The message to `n3` is lost, so the right half stays on the old version.", () => {
+  const left = bounds("n2");
+  const right = bounds("n3");
+  const x = (left.right + right.left) / 2;
+  shape(`M${x} ${left.top - 30} L${x} ${bounds("n6").bottom + 30}`, { id: "split", dashed: true, tone: "error" });
+  connect("n2", "n3", { id: "failed", lost: 0.4, tone: "error" });
+});
+step("The network heals. The nodes try again, and two rounds later everyone has version 2.", () => {
+  hide(["split", "failed"]);
+  together(() => {
+    inOrder(() => {
+      tell("n2", "n3");
+      tell("n3", "n4");
+    });
+    inOrder(() => {
+      tell("n6", "n7");
+      tell("n7", "n8");
+    });
+  });
+});
+```
+
+</Diagram>
