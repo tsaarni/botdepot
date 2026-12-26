@@ -86,6 +86,11 @@ export const mockCommands: MockCommand[] = [
   { name: "compaction", description: "Compact the conversation in the middle of a turn" },
   { name: "diff", description: "File link, excerpt, and an edit with a diff" },
   { name: "markdown", description: "Alert, file tree, and columns components" },
+  {
+    name: "figure",
+    description: "Show a diagram or animation that was submitted to the session",
+    inputHint: "id",
+  },
   { name: "steps", description: "A numbered-list walkthrough that steps the file viewer" },
   { name: "title", description: "Rename the session", inputHint: "title" },
   { name: "error", description: "Fail this prompt" },
@@ -349,6 +354,14 @@ export function planTurn(text: string, turn: number, speed: MockSpeed): MockStep
             "> [!NOTE]\n> Vendored alert callout from yapparatus.\n\n" +
             "<FileTree>\n\n- src/\n  - **server/** backend handlers\n    - markdown.ts Markdown compiler\n  - ...\n- package.json\n\n</FileTree>\n\n" +
             '<Columns>\n<Panel label="Before">\n\n```ts\nconst user = await db.get(id);\n```\n\n</Panel>\n<Panel label="After">\n\n```ts\nconst user = await cache.get(id) ?? (await db.get(id));\n```\n\n</Panel>\n</Columns>\n',
+        },
+      ];
+    case "figure":
+      return [
+        ...steps,
+        {
+          type: "message",
+          text: `### Figure Demo\n\n<Diagram id="${arg.trim()}" caption="Shown by the mock." />\n`,
         },
       ];
     case "steps":

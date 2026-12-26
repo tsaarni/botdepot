@@ -1,10 +1,9 @@
-/** End-to-end browser tests of core session flows against the mock agent: replies, permissions, attachments, elicitation, steering, slash commands and skills, continuing, the drawer, and team chat. */
+/** End-to-end browser tests of core session flows against the mock agent: replies, permissions, attachments, elicitation, steering, slash commands and skills, continuing, the drawer, team chat, and animations in replies. */
 import type { ChildProcess } from "node:child_process";
-import { readFileSync } from "node:fs";
 import path from "node:path";
 import { expect } from "@playwright/test";
 import { attachMockAgent } from "../mock-agent/presets.ts";
-import { test, testConfigDir } from "./test.ts";
+import { callTool, test, testConfigDir } from "./test.ts";
 
 /** The mock agent runs in the repository, so its sessions are grouped under the checkout's name. */
 const repoDirName = path.basename(process.cwd());
@@ -22,12 +21,23 @@ function attach(attachArgs: string[] = [], agentArgs: string[] = []) {
   return attachMockAgent({ configDir: testConfigDir, attachArgs, agentArgs });
 }
 
-test("streams mock replies, folds work trace, handles permissions, attachments, and elicitation", async ({
+/** An animation as an agent submits it: a diagram, and the script of its steps. */
+const ANIMATION = `\`\`\`json
+{"nodes": {"a": "Alice", "b": {"box": "Bob: 0", "width": 90}}, "grid": ["a b"], "gap": 160, "edges": ["a -> b"]}
+\`\`\`
+
+\`\`\`js
+step("Alice sends *five*.", () => send("a->b", "5", { id: "m", keep: true }));
+step("Bob has it.", () => { hide("m"); set("b", "Bob: 5"); });
+\`\`\`
+`;
+
+test("streams mock replies, folds work trace, handles permissions, attachments, elicitation, and an animation", async ({
   page,
   context,
 }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  const { url, child } = await attach();
+  const { url, sessionId, child } = await attach();
   try {
     await page.goto(url);
 
@@ -186,6 +196,30 @@ test("streams mock replies, folds work trace, handles permissions, attachments, 
     await urlCard.getByRole("button", { name: "Continue" }).click();
     await expect(urlCard).toBeHidden();
     await expect(page.locator(".agent-reply").last()).toContainText('{"action":"accept"}');
+
+    // A submitted animation plays in the reply that shows it, by buttons and by keys.
+    const submitted = await callTool(sessionId, "submit_diagram", {
+      id: "motion",
+      source: ANIMATION,
+    });
+    expect(submitted.isError, submitted.text).toBeFalsy();
+    await composer.fill("/figure motion");
+    await composer.press("Enter");
+    const motion = page.locator(".agent-reply").last();
+    const bob = motion.locator("[data-id=b].relabel text");
+    const message = motion.locator("[data-item$='/m']:visible");
+    await expect(motion.getByText("Shown by the mock.")).toBeVisible();
+    await expect(motion.getByText("2 steps")).toBeVisible();
+    await expect(message).toHaveCount(0);
+    await motion.getByRole("button", { name: "Start steps" }).click();
+    await expect(motion.locator("em:visible")).toHaveText("five");
+    await expect(message).toHaveText("5");
+    await page.keyboard.press("ArrowRight");
+    await expect(motion.getByText("Bob has it.")).toBeVisible();
+    await expect(bob).toHaveText("Bob: 5");
+    await expect(message).toHaveCount(0);
+    await motion.getByRole("button", { name: "Start over" }).click();
+    await expect(bob).toHaveText("");
   } finally {
     if (!child.killed) child.kill("SIGTERM");
   }
@@ -463,27 +497,6 @@ test("group chat: /invite, @guest routing, Quote chips, send_message, and /part"
     ["--set", 'agentInfo.name="mock-reviewer"', "--set", 'agentInfo.title="Reviewer Agent"'],
   );
   const reviewerId = reviewer.url.split("/s/")[1];
-  const serverCfg = JSON.parse(readFileSync(path.join(testConfigDir, "server.json"), "utf8")) as {
-    url: string;
-    token: string;
-  };
-
-  async function callSendMessage(
-    fromSessionId: string,
-    payload: { to: string; message: string; session_id?: string },
-  ) {
-    const res = await fetch(`${serverCfg.url}/api/tools/send_message`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${serverCfg.token}`,
-        "Content-Type": "application/json",
-        "X-Botdepot-Session": fromSessionId,
-      },
-      body: JSON.stringify(payload),
-    });
-    expect(res.ok).toBe(true);
-    return (await res.json()) as { text: string; isError?: boolean };
-  }
 
   try {
     await page.goto(coder.url);
@@ -538,7 +551,7 @@ test("group chat: /invite, @guest routing, Quote chips, send_message, and /part"
     await composer.press("Enter");
 
     // Reviewer replies to user via send_message(to="user") without waking Coder.
-    const toUser = await callSendMessage(reviewerId, {
+    const toUser = await callTool(reviewerId, "send_message", {
       to: "user",
       message: "Found two edge cases.",
     });
@@ -574,7 +587,7 @@ test("group chat: /invite, @guest routing, Quote chips, send_message, and /part"
     await expect(page.locator(".agent-reply").last()).toContainText("Fix both issues");
 
     // Direct agent-to-agent send_message wakes Coder and records the guest message.
-    const toCoder = await callSendMessage(reviewerId, {
+    const toCoder = await callTool(reviewerId, "send_message", {
       to: "@coder",
       message: "Direct ping to coder",
     });

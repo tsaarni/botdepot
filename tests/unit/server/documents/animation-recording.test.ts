@@ -119,6 +119,11 @@ describe("a hostile or broken script", () => {
       ["error: The script used over 64 MB of memory. Check its loops."],
     ],
     [
+      "has no memory left for an error",
+      "'a'.repeat(3e7).split('');",
+      /^error: The script fails without a message, most likely because it used over 64 MB of memory\./,
+    ],
+    [
       "calls itself without end",
       "const f = () => f();\nf();",
       ["error: Line 1 of the script: A function calls itself without end."],

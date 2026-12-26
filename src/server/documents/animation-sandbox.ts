@@ -122,7 +122,7 @@ function runScript(
   const result = vm.evalCode(wrapScript(script), "animation.js");
   if (result.error) {
     // Reading what was thrown can run more of the script, so the time limit still holds.
-    return explain(vm.dump(result.error) as Partial<Error> | undefined, script);
+    return explain(vm.dump(result.error) as Partial<Error> | null | undefined, script);
   }
   // Nothing runs after the script, so what waits for a promise would silently be missing.
   if (runtime.hasPendingJob())
@@ -131,9 +131,15 @@ function runScript(
 }
 
 /** The error that a script ended with, in the author's words. */
-function explain(thrown: Partial<Error> | undefined, script: string): RunResult {
+function explain(thrown: Partial<Error> | null | undefined, script: string): RunResult {
+  // Out of memory, the engine often cannot even make an error, and throws null instead.
+  if (thrown === null)
+    return {
+      ok: false,
+      message: `The script fails without a message, most likely because it used over ${MEMORY_PAGES.maximum / 16} MB of memory. Check its loops and the length of its texts.`,
+    };
   const error = Object(thrown) as { name?: unknown; message?: unknown; stack?: unknown };
-  const raw = String(error.message ?? thrown).slice(0, 1000);
+  const raw = String(error.message ?? thrown ?? "").slice(0, 1000);
   // The first line is the wrapper's.
   const found = Number(/animation\.js:(\d+)/.exec(String(error.stack))?.[1]) - 1;
   const at = found > 0 && found <= script.split("\n").length ? { line: found } : {};

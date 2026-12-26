@@ -1,10 +1,9 @@
-/** Browser test of exported documents, from files without a server: the menu leads to a page, whose scripts walk through a diagram and play an animation. */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import path from "node:path";
+/** Browser test of exported documents, from files without a server: the menu leads to a page, whose scripts walk through a diagram and play an animation. Without scripts and in print, the steps are listed. */
+import { mkdirSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { expect } from "@playwright/test";
 import { attachMockAgent } from "../mock-agent/presets.ts";
-import { test, testConfigDir } from "./test.ts";
+import { callTool, test, testConfigDir } from "./test.ts";
 
 const source = `# Flow
 
@@ -40,6 +39,7 @@ step("The end.", () => pulse("b"));
 
 test("exported documents lead to each other and step through a diagram", async ({
   page,
+  browser,
 }, testInfo) => {
   const at = (...names: string[]) => testInfo.outputPath(...names);
   mkdirSync(at("docs"));
@@ -47,20 +47,12 @@ test("exported documents lead to each other and step through a diagram", async (
   writeFileSync(at("docs", "flow.mdx"), source);
   const { child, sessionId } = await attachMockAgent({ configDir: testConfigDir });
   try {
-    const { url, token } = JSON.parse(
-      readFileSync(path.join(testConfigDir, "server.json"), "utf8"),
-    );
     for (const output of ["site", "one.html"]) {
-      const response = await fetch(`${url}/api/tools/export_documents`, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${token}`,
-          "content-type": "application/json",
-          "x-botdepot-session": sessionId,
-        },
-        body: JSON.stringify({ paths: at("docs"), output: at(output) }),
+      const { text } = await callTool(sessionId, "export_documents", {
+        paths: [at("docs")],
+        output: at(output),
       });
-      expect(await response.text()).toContain("Exported");
+      expect(text).toContain("Exported");
     }
   } finally {
     child.kill();
@@ -125,6 +117,44 @@ test("exported documents lead to each other and step through a diagram", async (
     await page.reload();
     await expect(root).toHaveAttribute("data-appearance", first ? "dark" : "light");
     await expect(root).toHaveCSS("background-color", canvas);
+
+    // Print lists the steps, also after some were played, and has nothing to press.
+    await page.emulateMedia({ media: "print" });
+    await expect(flow.getByText("It asks.")).toBeVisible();
+    await expect(flow.getByText("It answers.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Start steps" })).toHaveCount(0);
+    await expect(page.getByRole("navigation", { name: "Pages" })).toBeHidden();
+    await page.emulateMedia({ media: null });
   }
   expect(errors).toEqual([]);
+
+  // Without scripts, the first pictures and the steps of the first choices show.
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  try {
+    const plain = await context.newPage();
+    for (const start of [at("site", "index.html"), at("one.html")]) {
+      await plain.goto(pathToFileURL(start).href);
+      const heading = (name: string) => plain.getByRole("heading", { name, level: 1 });
+      await expect(heading("Home")).toBeVisible();
+      if (start.endsWith("index.html"))
+        await plain.getByRole("navigation").getByRole("link", { name: "Flow" }).first().click();
+      await expect(heading("Flow")).toBeVisible();
+
+      const flow = plain.locator("[data-figure-id=flow]");
+      await expect(flow.locator("[data-id=client]")).toBeVisible();
+      await expect(flow.getByText("It asks.")).toBeVisible();
+      await expect(flow.getByText("It answers.")).toBeVisible();
+      const motion = plain.locator("[data-figure-id=motion]");
+      await expect(motion.locator("[data-id=b]").first()).toBeVisible();
+      await expect(motion.locator("li:visible")).toHaveText([
+        "Alice sends five.",
+        "Bob has it.",
+        "The end.",
+      ]);
+      await expect(plain.getByRole("button", { name: "Start steps" })).toHaveCount(0);
+      await expect(plain.getByRole("radio")).toHaveCount(0);
+    }
+  } finally {
+    await context.close();
+  }
 });

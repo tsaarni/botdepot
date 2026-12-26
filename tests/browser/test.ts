@@ -1,6 +1,6 @@
 /**
  * The Playwright `test` for browser tests: logged in through the token link, with CSS animations
- * and transitions turned off.
+ * and transitions turned off. Also calls the tools of an agent.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -14,6 +14,28 @@ export const testConfigDir = path.join(
   process.env.BOTDEPOT_TEST_PORT ?? "",
   "config",
 );
+
+/** Calls a BotDepot tool as the agent of `sessionId` does. Fails when the server refuses the request. */
+export async function callTool(
+  sessionId: string,
+  name: string,
+  input: Record<string, unknown>,
+): Promise<{ text: string; isError?: boolean }> {
+  const { url, token } = JSON.parse(
+    readFileSync(path.join(testConfigDir, "server.json"), "utf8"),
+  ) as { url: string; token: string };
+  const response = await fetch(`${url}/api/tools/${name}`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+      "x-botdepot-session": sessionId,
+    },
+    body: JSON.stringify(input),
+  });
+  if (!response.ok) throw new Error(`${name} answered ${response.status}`);
+  return (await response.json()) as { text: string; isError?: boolean };
+}
 
 /**
  * Playwright waits for an element to stop moving before it clicks, so each menu's open animation
