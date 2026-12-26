@@ -78,7 +78,16 @@ export const treeKind: Kind = {
       }
       return node;
     };
-    const [rootKey, rootKids] = Object.entries(ctx.object(spec.tree, `${id}.tree`) ?? {})[0] ?? [];
+    const roots = Object.entries(ctx.object(spec.tree, `${id}.tree`) ?? {});
+    const [rootKey, rootKids] = roots[0] ?? [];
+    if (roots.length > 1) {
+      const others = roots.slice(1).map(([name]) => `"${name}"`);
+      ctx.error(
+        "tree",
+        `${id}: a tree has one root, but ${others.join(", ")} ${others.length > 1 ? "stand" : "stands"} beside "${rootKey}". Move ${others.length > 1 ? "them" : "it"} inside "${rootKey}".`,
+        [id],
+      );
+    }
     const root = rootKey ? make(rootKey, rootKids, 0) : undefined;
     if (!root) {
       ctx.error("tree", `${id}: "tree" is {"Root": {"Child": ["Leaf"]}}.`, [id]);

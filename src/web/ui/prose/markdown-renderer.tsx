@@ -6,6 +6,7 @@ import {
   Children,
   Component,
   type ComponentProps,
+  createContext,
   createElement,
   isValidElement,
   memo,
@@ -380,8 +381,9 @@ const markdownComponents = {
   p: ProseParagraph,
   a: ProseLink,
   img: ProseImage,
-  ul: (props: ComponentProps<"ul">) => <ul {...props} {...stylex.props(styles.list)} />,
+  ul: (props: ComponentProps<"ul">) => <BulletList {...props} />,
   ol: ProseOrderedList,
+  input: TaskMark,
   blockquote: ProseBlockquote,
   code: (props: ComponentProps<"code">) => <code {...props} {...stylex.props(styles.code)} />,
   pre: FencedCodeBlock,
@@ -426,12 +428,81 @@ const compactMarkdownComponents = {
   h5: (props: ComponentProps<"h5">) => <p {...props} {...stylex.props(styles.compactHeading)} />,
   h6: (props: ComponentProps<"h6">) => <p {...props} {...stylex.props(styles.compactHeading)} />,
   p: (props: ComponentProps<"p">) => <p {...props} {...stylex.props(styles.compactP)} />,
-  ul: (props: ComponentProps<"ul">) => <ul {...props} {...stylex.props(styles.compactList)} />,
+  ul: (props: ComponentProps<"ul">) => <BulletList {...props} compact />,
   ol: (props: ComponentProps<"ol">) => <ol {...props} {...stylex.props(styles.compactList)} />,
   blockquote: Blockquote,
   // A compiled fence carries highlighted lines as data attributes; narration shows plain code.
   pre: ({ children }: ComponentProps<"pre">) => <pre {...stylex.props(styles.pre)}>{children}</pre>,
 };
+
+/** Whether the closest list is a bulleted task list, whose marks stand where its bullets would. */
+const TaskBulletsContext = createContext(false);
+
+/** Whether a task list item is checked. Its mark comes first, in a paragraph when the list is loose. */
+function isTaskDone(children: ReactNode): boolean {
+  return Children.toArray(children).some(
+    (child) =>
+      isValidElement<{ checked?: boolean; children?: ReactNode }>(child) &&
+      ((child.type === TaskMark && child.props.checked === true) ||
+        (child.type === markdownComponents.p && isTaskDone(child.props.children)) ||
+        (child.type === compactMarkdownComponents.p && isTaskDone(child.props.children))),
+  );
+}
+
+/** A bulleted list; one with tasks (`- [ ]`) shows boxes for bullets and dims the finished ones. */
+function BulletList({ compact, children, ...props }: ComponentProps<"ul"> & { compact?: boolean }) {
+  const listStyle = compact ? styles.compactList : styles.list;
+  if (!props.className?.split(" ").includes("contains-task-list")) {
+    return (
+      <TaskBulletsContext value={false}>
+        <ul {...props} {...stylex.props(listStyle)}>
+          {children}
+        </ul>
+      </TaskBulletsContext>
+    );
+  }
+  return (
+    <TaskBulletsContext value={true}>
+      <ul
+        {...props}
+        {...stylex.props(listStyle, styles.taskList, !compact && styles.spacedTaskList)}
+      >
+        {Children.map(children, (item) =>
+          isValidElement<ComponentProps<"li">>(item) && item.type === "li" ? (
+            <li
+              {...item.props}
+              {...stylex.props(
+                !item.props.className?.includes("task-list-item") && styles.plainItem,
+                isTaskDone(item.props.children) && styles.toneMuted,
+              )}
+            />
+          ) : (
+            item
+          ),
+        )}
+      </ul>
+    </TaskBulletsContext>
+  );
+}
+
+/** The state of a task list item. It is not a control: the text it comes from is the agent's. */
+function TaskMark({ checked }: ComponentProps<"input">) {
+  const inBullets = useContext(TaskBulletsContext);
+  return (
+    <span
+      role="img"
+      aria-label={checked ? "Done" : "Open"}
+      {...styled(
+        "task-mark",
+        styles.inlineIcon,
+        checked ? styles.toneSuccess : styles.openTask,
+        inBullets && styles.taskBullet,
+      )}
+    >
+      <AppIcon name={checked ? "taskDone" : "taskOpen"} size={16} />
+    </span>
+  );
+}
 
 /** An inline Lucide icon; the server resolves `name` to the SVG `body` (`rehypeComponents`). */
 function ProseIcon({
@@ -724,6 +795,26 @@ const styles = stylex.create({
     gridColumn: "text-start / text-end",
     marginBlock: `0 ${space.md}`,
     paddingInlineStart: space.lg,
+  },
+  taskList: {
+    display: "flex",
+    flexDirection: "column",
+    listStyleType: "none",
+    paddingInlineStart: space.xl,
+  },
+  /** An item without a box, in a list that has some. */
+  plainItem: { listStyleType: "disc" },
+  spacedTaskList: { rowGap: space.sm },
+  openTask: { color: theme.borderControl },
+  /**
+   * Hangs the mark in the indent of the list, centered on the first line. It floats, so that the
+   * space after it collapses and wrapped text lines up with the first line.
+   */
+  taskBullet: {
+    float: "inline-start",
+    width: space.xl,
+    height: "1lh",
+    marginInlineStart: `calc(-1 * ${space.xl})`,
   },
   numberedList: (digits: number) => ({
     paddingInlineStart: `calc(${digits}ch + ${space.lg})`,

@@ -81,6 +81,8 @@ import Permission from "~icons/lucide/shield-question";
 import Settings from "~icons/lucide/sliders-horizontal";
 import Model from "~icons/lucide/sparkles";
 import Stop from "~icons/lucide/square";
+import TaskOpen from "~icons/lucide/square";
+import TaskDone from "~icons/lucide/square-check";
 import Terminal from "~icons/lucide/square-terminal";
 import Light from "~icons/lucide/sun";
 import Trash from "~icons/lucide/trash-2";
@@ -174,6 +176,8 @@ const appIcons = {
   settings: Settings,
   shapes: Shapes,
   stop: Stop,
+  taskDone: TaskDone,
+  taskOpen: TaskOpen,
   system: System,
   team: Team,
   terminal: Terminal,

@@ -282,6 +282,7 @@ test("bad option values are reported, not looped on or crashed on", () => {
   assert.ok(result.svg.startsWith("<svg"));
   for (const kid of [{}, null, 3])
     assert.ok(codes({ nodes: { t: { tree: { Root: [kid] } } } }).includes("tree"));
+  assert.ok(codes({ nodes: { t: { tree: { Root: ["a"], Lost: ["b"] } } } }).includes("tree"));
   assert.ok(codes({ nodes: { r: { record: ["Flag:0"], columns: 8 } } }).includes("record"));
   const marks = { nodes: { m: { marks: { x: { lines: [3, 1] } }, text: "a\nb\nc" } } };
   assert.ok(codes(marks).includes("mark"));
