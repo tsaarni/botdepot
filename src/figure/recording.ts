@@ -120,6 +120,8 @@ export type FrameItem = {
   /** The title, above the things. */
   label?: string;
   outline?: true;
+  /** Whether it is a block of code, which looks like a page and not like a box. */
+  code?: true;
   /** The outlines of the places for things, counted from the center of the frame. */
   slots?: Place[];
 } & Place;

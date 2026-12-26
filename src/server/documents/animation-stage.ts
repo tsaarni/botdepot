@@ -114,9 +114,11 @@ function stageCss({ colors: c, stroke, dash }: Paint, tone: Colors): string {
     `.outline>.body{fill:none;stroke-linecap:round}.filled>.body{fill:${c.surfaceRaised}}.gap{fill:${c.surface}}`,
     `.frame-item>.body{fill:none}.frame-item>.label{fill:${c.textMuted}}.slot{fill:none;stroke:${c.borderStrong};stroke-width:${stroke.hairline};stroke-dasharray:${dash.dashed}}`,
     `.callout>.body{fill:${c.surface};stroke:${c.borderStrong}}.code-line>.body{fill:none}.pointer>.label{fill:${c.text}}`,
-    `.code-line.heavy>.body{fill:${c.accentSurface}}`,
+    `.code-line.heavy>.body{fill:${c.accentSurface}}.code-line>.side{fill:none}.code-line.heavy>.side{fill:${c.accent}}`,
+    `.code-block>.body{fill:${c.canvas};stroke:${c.border}}`,
     `.stream{fill:none;stroke:${c.accent};stroke-width:6;stroke-linecap:round;visibility:hidden}.flow>.stream,.back>.stream{visibility:visible}`,
     ...toneRules,
+    ...tones.map((name) => `.code-line.tone-${name}>.side{fill:${tone[name].line}}`),
     ...tones.map((name) => `.tone-${name}>.stream{stroke:${tone[name].line}}`),
     `.code-line>.body{stroke:none}.code-line.tone-muted>.label{opacity:0.45}`,
     `.spin>.body{stroke-dasharray:${SPIN.dash}}`,
@@ -126,7 +128,8 @@ function stageCss({ colors: c, stroke, dash }: Paint, tone: Colors): string {
     ...tones.map((name) => `.filled.tone-${name}.tone-${name}>.body{fill:${tone[name].fill}}`),
     `${under(".heavy", outlines)},${under(".blink", outlines)}{stroke-width:${stroke.line + 0.75}}`,
     `${under(".accent.heavy", outlines)}{stroke-width:${stroke.strong + 0.75}}`,
-    ".dim>*{opacity:0.3}",
+    // The lines around the one in focus are its context, so they stay readable.
+    ".dim>*{opacity:0.3}.code-line.dim>*{opacity:0.6}",
     `${under(".relabeled", ["t", "b", "halo"])},.relabeled>a{opacity:0}`,
   ].join("");
 }
@@ -328,7 +331,7 @@ class StageDrawing {
         `<rect class="${className}" x="${n(x - w / 2)}" y="${n(y - h / 2)}" width="${n(w)}" height="${n(h)}" rx="5.25"/>`;
       const { size, weight, family } = looks.title;
       return [
-        "frame-item",
+        item.code ? "frame-item code-block" : "frame-item",
         (item.outline ? outline(0, 0, item.w, item.h, "body") : "") +
           (item.slots ?? []).map(({ x, y, w, h }) => outline(x, y, w, h, "slot")).join("") +
           this.label(item, { size, weight, family }, ["label"], 0, titleMiddle(item)),
@@ -357,10 +360,11 @@ class StageDrawing {
       const words = this.colors.get(itemKey(step, item.id)) ?? [{ content: item.label }];
       const place = { x: (padding - w) / 2, y: 0, start: true, opacity: 1, index: 0 };
       const line = this.text({ text: item.label, font, classes: ["label"], words, ...place });
-      return [
-        "code-line",
-        `<rect class="body" x="${n(-w / 2)}" y="${n(-h / 2)}" width="${n(w)}" height="${n(h)}" rx="3"/>${line}`,
-      ];
+      // Its color reaches from one side of the block to the other, inside the outline.
+      const wide = w + 2 * (FRAME_PADDING - 1.5);
+      const band = (className: string, width: number) =>
+        `<rect class="${className}" x="${n(-wide / 2)}" y="${n(-h / 2)}" width="${n(width)}" height="${n(h)}"/>`;
+      return ["code-line", `${band("body", wide)}${band("side", 3)}${line}`];
     }
     const text = this.label(item, font, ["label"]);
     if (item.kind === "text") return ["words", text];

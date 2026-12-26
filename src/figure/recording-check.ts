@@ -155,7 +155,7 @@ const itemFields: Record<string, [Record<string, Check>, Record<string, Check>?]
     { d: pathData, ...place },
     { fill: yes, dashed: yes },
   ],
-  frame: [place, { label: text, outline: yes, slots: list(object(place), 1000) }],
+  frame: [place, { label: text, outline: yes, code: yes, slots: list(object(place), 1000) }],
   cross: [{ at: share, on: either(text, pair(end)) }],
 };
 export const itemKinds = Object.keys(itemFields);

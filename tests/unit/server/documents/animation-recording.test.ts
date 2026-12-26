@@ -747,6 +747,15 @@ describe("code, notes, and pointers", () => {
     }
   });
 
+  it("keep the frame of a line that is in focus with something else", async () => {
+    const { steps, runs } = await recorded(
+      'code("one\\ntwo", { id: "walk" }); step("One.", () => focus(["walk:1", "a"]));',
+    );
+    const changes = steps[runs[0]?.steps[0] ?? ""]?.changes ?? [];
+    const [dim] = changes.flatMap((change) => ("dim" in change ? [change.dim] : []));
+    assert.deepEqual(dim?.toSorted(), ["b", "walk:2"]);
+  });
+
   it("color the code on the server, and never take its text as markup", async () => {
     const js = 'code("const a = \'<b>\' + 1;", { lang: "ts" });';
     const { animation } = await compileFigure({ source: { js }, diagnostics: [] }, stepTextTree);

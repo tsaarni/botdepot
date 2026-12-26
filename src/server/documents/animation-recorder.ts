@@ -1107,6 +1107,7 @@ export class AnimationRecorder {
     } as const;
     const block = this.addContainer(added, spec, title, { ...rest, id: own });
     (block.holds as Holding).isCode = true;
+    Object.assign(block.item as Item, { code: true });
     return block;
   }
 
@@ -1757,7 +1758,10 @@ export class AnimationRecorder {
     }
     for (const { id } of this.calloutsOf(all.filter((one) => kept.has(one.id)))) kept.add(id);
     for (const { id, cuts } of all) if (cuts !== undefined && kept.has(cuts)) kept.add(id);
-    return { ids: [...kept], dim: all.flatMap(({ id }) => (kept.has(id) ? [] : [id])) };
+    // The block of a lit line stays as it is, around its other lines that dim.
+    const blocks = new Set(lit.flatMap((one) => (isCodeLine(one) ? [one.within?.id] : [])));
+    const isLeft = (id: string) => !kept.has(id) && !blocks.has(id);
+    return { ids: [...kept], dim: all.flatMap(({ id }) => (isLeft(id) ? [id] : [])) };
   }
 
   beginStep(text: string) {
