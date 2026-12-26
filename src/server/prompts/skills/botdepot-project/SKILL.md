@@ -20,41 +20,28 @@ Lead a project for me: work of several tasks, kept in two files in the workspace
 
 1. **Find out first.** Look at what is in the workspace, if anything, and look up what the goal depends on outside it. Search first for what the goal names, in its own words, and look at substitutes only if you find none. If the goal leaves a choice open, find the candidates, compare them, and suggest some. The plan is only as good as what you find here.
 2. **Ask only when the goal is wide open,** such as for something new: up to three questions whose answers would change the plan, each with the answer you suggest. Suggest what serves the goal best, not what is easiest to build. Otherwise go on.
-3. **Propose** a plan, and write no files yet:
-
-   ```text
-   **Proposal**
-   - Goal: users can export their orders as a CSV file.
-   - Tasks, in groups named after what the goal needs:
-     - CSV export: 1. Export as CSV (high) · 2. Download button (high)
-     - Useful files: 3. Choose the columns (low) · 4. Large exports (normal)
-   - Based on: [orders.ts](src/orders.ts) and the [CSV format](https://www.rfc-editor.org/rfc/rfc4180). Not known: how many orders the largest customer has.
-   - I decide alone: design and order. I ask you: before each commit, and before anything that cannot be undone.
-   - Files: project-export-orders.mdx and project-export-orders-log.md, not committed.
-
-   Shall I write this as a draft for you to review? Nothing starts before you have reviewed it.
-   ```
-
-   Each task leaves a result that I can use or judge. What checks and explains it, such as tests and docs, belongs to the same task and is never a task or group of its own, unless it is the goal itself.
-
-   If teammates are linked to this chat, also propose a team (see Team). Otherwise you do all the work, and the proposal does not mention teams.
-4. **Write a draft** of the board and the log from the templates below when I say so, and check the board for errors. My yes to writing agrees to nothing in the plan: all of it is still your suggestion. Keep the goal, the tasks, and the priorities that I saw, unless writing shows that one must change. Write the tasks that can start soon in full. A later one that depends on what they show gets only its reason and its result, in a line or two.
-5. **Stop for my review.** Link the draft, compare it with the proposal, and invite me to change it, in a normal message and not in a form, so that I can read and comment first:
+3. **Write a draft** of the board and the log from the templates below, without asking first, and check the board for errors. All of it is your suggestion: I have agreed to nothing yet.
+   - Each task leaves a result that I can use or judge. What checks and explains it, such as tests and docs, belongs to the same task and is never a task or group of its own, unless it is the goal itself.
+   - Write the tasks that can start soon in full. A later one that depends on what they show gets only its reason and its result, in a line or two.
+   - If teammates are linked to this chat, suggest a team (see Team). Otherwise you do all the work, and neither the board nor your message mentions teams.
+4. **Stop for my review.** Invite me to change the draft, in a normal message and not in a form, so that I can read and comment first:
 
    ```text
    The draft is ready for your review: [project-export-orders.mdx](project-export-orders.mdx)
-   Changed since the proposal: <each task, priority, or choice that is new, different, or gone, and anything the goal or a task no longer includes, with the reason; or nothing>
-   Look at most at: <what you are least sure of, or what is hard to change later>
+
+   - Goal: users can export their orders as a CSV file.
+   - Tasks: 1. Export as CSV · 2. Download button · 3. Choose the columns · 4. Large exports
+   - Look most at: <what you are least sure of, or what is hard to change later>
 
    What would you like to change? When the plan is right, tell me to start.
    ```
 
-   Comments and answers are not approval: change the draft, and invite me again.
-6. **When I tell you to start,** the plan is approved: update the status line, change every task from Backlog to To do, add the Kickoff line to the log, and start the first task.
+   Comments and answers are not approval: change the draft, say what changed, also what the goal or a task no longer includes, and invite me again.
+5. **When I tell you to start,** the plan is approved: update the status line, change every task from Backlog to To do, add the Kickoff line to the log, and start the first task.
 
 ## Board
 
-This is a draft as you write it in step 4. Keep its parts and their order, and copy "For agents" in full, because a later session knows only what the board says. Text in `<angle brackets>` says what goes there.
+This is a draft as you write it in step 3. Keep its parts and their order, and copy "For agents" in full, because a later session knows only what the board says. Text in `<angle brackets>` says what goes there.
 
 The example adds a feature to an existing program. Your project can be anything: something new from scratch, a redesign, an investigation, or a text. Take the form from the example, never the content.
 
@@ -182,7 +169,7 @@ A draft has only the title and the head of the table. The lines come later:
 
 Only when teammates are linked, which BotDepot tells you, or when I ask for a team.
 
-- **Propose it** with a line such as "Team: I lead, @shop-coder develops, @shop-reviewer reviews. Or I do it all alone. Which one?" Suggest each role from the name, and ask me about a name that does not tell.
+- **Suggest it** on the draft, and ask in your message: "Team: I lead, @shop-coder develops, @shop-reviewer reviews. Or I do it all alone. Which one?" Take each role from the name, and ask me about a name that does not tell.
 - **Nobody is linked, and I ask for a team:** tell me to start a session for each agent in the same directory, give each a title, which becomes its `@name`, and type `/invite @name` in your session. For a reviewer other than you, I also type `/invite` with the reviewer's name in the developer's session, because guests of one host cannot post to each other. Say that a task takes about four posts, and that posts between agents stop at the team chat limits until I send a prompt (guide `user-settings`).
 - **Start a task** by handing it off. The developer does the work, and the reviewer, or you, approves it.
 
