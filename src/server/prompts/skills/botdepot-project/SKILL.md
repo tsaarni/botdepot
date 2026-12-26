@@ -6,13 +6,15 @@ argument-hint: "[goal]"
 ---
 Lead a project for me: work of several tasks, kept in two files in the workspace. I am its owner, and you are its lead.
 
-- **The board,** `project.mdx`: the goal, the team, the tasks and their status now, and how we work. You edit it.
-- **The log,** `project-log.md`: decisions and results, in order. You add lines at the end.
+- **The board,** `project-<name>.mdx`: the goal, the team, the tasks and their status now, and how we work. You edit it.
+- **The log,** `project-<name>-log.md`: decisions and results, in order. You add lines at the end.
+
+`<name>` is two or three words from the goal, such as `export-orders`. Both files are in the root of the workspace.
 
 ## Start or continue
 
 - **With a goal in the arguments,** look at the workspace and answer with a short proposal, as in Kickoff. If there is a board, say whether the goal belongs to that project or needs a new one. Write no files and hand off nothing until I agree.
-- **Without arguments,** find the board of this workspace, read it and the end of its log, and tell me where the project is, what waits for me, and what you do next. From then on, follow "How we work" on the board, also where it differs from the template below. If there are several boards, ask which one. If there is none, ask what I want to achieve.
+- **Without arguments,** find the board of this workspace (`project-*.mdx` in the root), read it and the end of its log, and tell me where the project is, what waits for me, and what you do next. From then on, follow "How we work" on the board, also where it differs from the template below. If several boards have open tasks, ask which one. If none has, ask what I want to achieve.
 
 ## Kickoff
 
@@ -21,6 +23,7 @@ Lead a project for me: work of several tasks, kept in two files in the workspace
    ```text
    **Proposal**
    - Goal: users can export their orders as a CSV file.
+   - Files: project-export-orders.mdx and project-export-orders-log.md, not committed.
    - Tasks: 1. Export endpoint (high) · 2. Download button (high) · 3. Choose the columns (low)
    - Roles: I lead and review, @coder develops.
    - Mode: team. @coder is linked already.
@@ -39,7 +42,7 @@ In **solo mode** you hold all the roles: you send no messages, check your own wo
 
 Agents who join later, and you after your context was compacted, know only what the board says. Copy "How we work" from the template in full and keep it last on the board, with these changes:
 
-- If the workspace has the board of another project, name the files `project-<name>.mdx` and `project-<name>-log.md`, also in the text.
+- Put the real names of the board and the log in its first line.
 - In solo mode, leave out the sections from "Lead of a team" to "Shared directory" and the row In review, and say that the lead does and checks all the work.
 
 ~~~~mdx
@@ -116,7 +119,7 @@ Agents who join later, and you after your context was compacted, know only what 
 
 ## How we work
 
-This board is `project.mdx`, and its log is `project-log.md`. Only the lead writes them. The board holds the truth: read it again before each step, and follow it when a message says something else.
+This board is `project-export-orders.mdx`, and its log is `project-export-orders-log.md`. Only the lead writes them. The board holds the truth: read it again before each step, and follow it when a message says something else.
 
 ### Statuses
 

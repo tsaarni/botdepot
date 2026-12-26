@@ -158,7 +158,7 @@ The [Dock](#ui:dock) is a one-line bar at the bottom until you use it.
 | `/part @name` | Removes a guest or, in a guest, leaves that host's chat |
 | `/clear` | Starts a new conversation and keeps the old one |
 | `/botdepot-review [what] [focus]` | A skill: asks the agent to review a pull request, branch, or commit range, and explain it with diagrams and a walkthrough |
-| `/botdepot-project [goal]` | A skill: asks the agent to start or continue a [project](#projects) |
+| `/botdepot-project [goal]` | A skill: asks the agent to lead work of several steps, alone or with a team, from a board file. Without a goal, it continues an open project |
 
 The menu also lists the agent's own commands, and commands BotDepot runs for some agents (guide `user-agent-differences`), whose output shows as a notice the agent does not see. If the agent has its own `/clear` or a command named like a skill, the agent's is used. Sending a skill sends its full prompt, while the timeline shows what you typed. For prompts of your own, use the agent's skills or prompt files.
 
@@ -182,10 +182,6 @@ A card replaces the composer when the agent has stopped. **Launch** starts the a
 - **Messages between agents** fold into cards such as "To @reviewer" and "From @reviewer". Click one to read it. A message to you shows open.
 - **When agents answer:** they are told to answer only questions and requests for work, and to tell you in one sentence what they did. Settings limits how much they post without you.
 - **Stopped agents:** a prompt to an agent that is not running is refused, with the reason. A notice says when a linked agent ends, returns, or is deleted.
-
-## Projects
-
-For work of several steps, `/botdepot-project speed up the build` asks an agent to lead a project, alone or with a team. It proposes the goal, the first tasks, and who does what. After you agree, it keeps a board in `project.mdx` that shows where the work is and what waits for you, and a log of decisions and results. Without a goal, `/botdepot-project` continues the project of the directory. The board ends with the rules the agents follow, under **How we work**; edit them to change how this project runs.
 
 ## File viewer
 
