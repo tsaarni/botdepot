@@ -6,7 +6,8 @@ export const looks = {
   token: { size: 12, weight: 600, family: fonts.mono, padding: 23, height: 27 },
   text: { size: 13, weight: 400, family: fonts.sans, padding: 0, height: 18.9 },
   note: { size: 13, weight: 400, family: fonts.sans, padding: 24, height: 34 },
-  code: { size: 13, weight: 400, family: fonts.mono, padding: 16, height: 21 },
+  /** As large as code elsewhere in the app. */
+  code: { size: 12, weight: 400, family: fonts.mono, padding: 16, height: 18 },
   pointer: { size: 13, weight: 600, family: fonts.sans, padding: 0, height: 16 },
   /** Of a row, column, or grid. */
   title: { size: 13, weight: 600, family: fonts.sans, padding: 0, height: 18.9 },
