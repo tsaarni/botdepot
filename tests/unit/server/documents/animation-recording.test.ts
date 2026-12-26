@@ -20,7 +20,13 @@ import { checkDocument } from "../../../../src/server/documents/document-check.t
 import { stepTextTree } from "../../../../src/server/documents/markdown.ts";
 import { getGuide } from "../../../../src/server/prompts/guides.ts";
 
-const EXAMPLES = "docs/animations";
+const inFolder = (folder: string) => readdirSync(folder).map((name) => `${folder}/${name}`);
+/** Explanations of one topic each, the tour of the calls, and documents only for this test. */
+const EXAMPLES = [
+  ...inFolder("docs/animations"),
+  "docs/animation-tour.mdx",
+  ...inFolder("tests/unit/server/documents/animations"),
+];
 const dir = mkdtempSync(path.join(os.tmpdir(), "botdepot-animation-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -64,11 +70,11 @@ const messages = async (script: string) =>
   (await record(script)).diagnostics.map(({ severity, message }) => `${severity}: ${message}`);
 
 describe("the examples", () => {
-  for (const file of readdirSync(EXAMPLES))
+  for (const file of EXAMPLES)
     it(`${file} records without a finding`, async () => {
       const { diagnostics } = await checkDocument(
         { sessionId: "s1", provider: new LocalFileProvider(process.cwd()) },
-        `${EXAMPLES}/${file}`,
+        file,
       );
       assert.deepEqual(
         diagnostics.map(({ code, message }) => `${code} ${message}`),

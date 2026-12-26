@@ -10,7 +10,7 @@ The ten documents in `docs/animations/` hold eleven animations. I rewrote each o
 |---|---|---|
 | [two-phase-commit](animations/two-phase-commit.mdx) | None | Nothing |
 | [leader-failover](animations/leader-failover.mdx) | Loops over ids | Nothing |
-| [moving-parts](animations/moving-parts.mdx), round robin | A loop with endless GSAP timelines | Nothing: one `flow` call |
+| [moving-parts](../tests/unit/server/documents/animations/moving-parts.mdx), round robin | A loop with endless GSAP timelines | Nothing: one `flow` call |
 | [lost-packet](animations/lost-packet.mdx) | Loops and a helper that build a sequence chart by hand | Nothing, if the diagram's `sequence` kind can be revealed step by step |
 | [authorization-code-theft](animations/authorization-code-theft.mdx) | An option, branched on in every step | The branches |
 | [replay-attack](animations/replay-attack.mdx) | An option that adds and removes whole steps | The branches |
@@ -18,7 +18,7 @@ The ten documents in `docs/animations/` hold eleven animations. I rewrote each o
 | [tls-handshake](animations/tls-handshake.mdx) | An option with two different step lists, four helpers | The branches, two small helpers |
 | [tcp-connection](animations/tcp-connection.mdx) | A helper called ten times that tracks what the header shows | The helper, without its own state |
 | [token-bucket](animations/token-bucket.mdx) | Two helpers with state, called nine times | Both helpers and a branch on an empty bucket |
-| [moving-parts](animations/moving-parts.mdx), binary search | The real algorithm in a `while` loop, an option | All of it |
+| [moving-parts](../tests/unit/server/documents/animations/moving-parts.mdx), binary search | The real algorithm in a `while` loop, an option | All of it |
 
 - **Four of eleven** need no scripting construct: they are a plain list of calls.
 - **Five** branch on an option. Two of those have different steps for each choice.
