@@ -263,16 +263,19 @@ function FileArtifact({ entry, caption }: { entry: ArtifactEntry; caption?: stri
   );
 }
 
+/** Kinds of file artifacts the side panel shows; the others open in their own tab. */
+const PANEL_KINDS: ReadonlySet<ArtifactEntry["kind"]> = new Set(["file", "audio", "video"]);
+
 /**
- * Click handler that shows a generic file artifact's stored copy in the file side panel; other
- * kinds, and modified clicks, follow the link's own `href`.
+ * Click handler that shows a file artifact's stored copy in the file side panel, for the kinds in
+ * `PANEL_KINDS`; other kinds, and modified clicks, follow the link's own `href`.
  */
 export function openInPanel(
   viewer: FileViewerContextValue,
   entry: ArtifactEntry,
 ): ((ev: MouseEvent<HTMLAnchorElement>) => void) | undefined {
   const file = entry.file;
-  if (entry.kind !== "file" || !file) return undefined;
+  if (!PANEL_KINDS.has(entry.kind) || !file) return undefined;
   return (ev) => {
     if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
     ev.preventDefault();

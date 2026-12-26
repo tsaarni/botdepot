@@ -9,6 +9,7 @@ import {
   sessionFileUrl,
 } from "../../protocol/rest-api.ts";
 import type { HostReadResult } from "../../protocol/ws-host.ts";
+import type { ArtifactFile } from "../../protocol/ws-ui.ts";
 import { HostFsError, MAX_HOST_FILE_BYTES } from "../../shared/host-fs.ts";
 import type { SessionFileProvider } from "../base/host-rpc.ts";
 import { dataReader } from "./chart-data.ts";
@@ -391,17 +392,27 @@ async function textFileView(
 }
 
 /**
- * The view of a file artifact's stored copy, under its file name: a text view, or `binary` with
- * `rawUrl` (the artifact's data URL) for binary or oversized data. Charts in an `.mdx` artifact
+ * The view of a file artifact's stored copy, under its file name: a player for audio and video, a
+ * text view, or `binary` for other binary or oversized data. `rawUrl` is the artifact's data URL. Charts in an `.mdx` artifact
  * read their data through `readData`.
  */
 export function loadArtifactFileView(
-  fileName: string,
+  { name: fileName, mimeType }: Pick<ArtifactFile, "name" | "mimeType">,
   data: Uint8Array,
   rawUrl: string,
   query: Omit<FileViewQuery, "path">,
   readData?: ReadData,
 ): Promise<FileViewResponse> {
+  if (/^(audio|video)\//.test(mimeType)) {
+    return Promise.resolve({
+      kind: "media",
+      path: fileName,
+      displayPath: fileName,
+      mimeType,
+      size: data.length,
+      rawUrl,
+    });
+  }
   const buf = toBuffer(data);
   if (buf.length > MAX_TEXT_READ_BYTES || isProbablyBinary(buf)) {
     return Promise.resolve({

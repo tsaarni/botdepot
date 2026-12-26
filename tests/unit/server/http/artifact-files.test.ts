@@ -1,6 +1,7 @@
 /** Unit tests for file artifacts: submitting by path, replacing, failures, storage, and served headers. */
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import type { ServerResponse } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -13,7 +14,11 @@ import {
 } from "../../../../src/server/base/session-files.ts";
 import { artifactReference } from "../../../../src/server/documents/artifacts.ts";
 import { picturePaintsOnce } from "../../../../src/server/documents/diagram-picture.ts";
-import { artifactDataHeaders, rawFileHeaders } from "../../../../src/server/http/responses.ts";
+import {
+  artifactDataHeaders,
+  rawFileHeaders,
+  sendFile,
+} from "../../../../src/server/http/responses.ts";
 import { Session } from "../../../../src/server/sessions/session.ts";
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
@@ -136,6 +141,39 @@ describe("file artifacts", () => {
     assert.equal(html["content-type"], "application/octet-stream");
     assert.match(html["content-security-policy"] ?? "", /sandbox/);
     assert.equal(html["x-content-type-options"], "nosniff");
+  });
+
+  it("lets the browser's own player page load audio and video, but nothing else", () => {
+    const mp3 = artifactDataHeaders("audio", { name: "a.mp3", mimeType: "audio/mpeg", size: 1 });
+    const csp = mp3["content-security-policy"] ?? "";
+    assert.match(csp, /default-src 'none'; media-src 'self'/);
+    assert.doesNotMatch(csp, /sandbox|script-src/);
+    assert.equal(mp3["x-content-type-options"], "nosniff");
+  });
+
+  it("sends the part of a file a Range asks for, so players can seek", () => {
+    const send = (headers: Record<string, string>) => {
+      const sent = { status: 0, headers: {} as Record<string, string>, body: "" };
+      const res = {
+        set statusCode(code: number) {
+          sent.status = code;
+        },
+        setHeader: (name: string, value: string) => (sent.headers[name] = value),
+        end: (data?: Buffer) => (sent.body = data?.toString() ?? ""),
+      };
+      sendFile({ headers }, res as unknown as ServerResponse, {}, Buffer.from("0123456789"));
+      return [sent.status, sent.headers["content-range"], sent.body];
+    };
+    const all = [200, undefined, "0123456789"];
+    assert.deepEqual(send({}), all);
+    assert.deepEqual(send({ range: "bytes=0-" }), [206, "bytes 0-9/10", "0123456789"]);
+    assert.deepEqual(send({ range: "bytes=2-4" }), [206, "bytes 2-4/10", "234"]);
+    assert.deepEqual(send({ range: "bytes=7-99" }), [206, "bytes 7-9/10", "789"]);
+    assert.deepEqual(send({ range: "bytes=-3" }), [206, "bytes 7-9/10", "789"]);
+    assert.deepEqual(send({ range: "bytes=10-" }), [416, "bytes */10", ""]);
+    assert.deepEqual(send({ range: "bytes=4-2" }), all);
+    assert.deepEqual(send({ range: "bytes=0-1,3-4" }), all);
+    assert.deepEqual(send({ range: "bytes=0-1", "if-range": '"x"' }), all);
   });
 
   it("opens an HTML page sandboxed: scripts run, but never with BotDepot's origin", () => {

@@ -125,14 +125,14 @@ export function sessionRoutes(hub: SessionHub): Route[] {
       method: "GET",
       pattern: /^\/api\/sessions\/([^/]+)\/attachments\/([^/]+)$/,
       access: "raw",
-      handle: (_req, res, [sessionId, attachmentId]) => {
+      handle: (req, res, [sessionId, attachmentId]) => {
         const mimeType = attachmentMimeType(attachmentId);
         const data = mimeType ? readAttachment(sessionId, attachmentId) : null;
         if (!mimeType || !data) {
           sendJson(res, 404, { error: "Attachment not found" });
           return;
         }
-        sendFile(res, fileHeaders({ contentType: mimeType, cache: IMMUTABLE_CACHE }), data);
+        sendFile(req, res, fileHeaders({ contentType: mimeType, cache: IMMUTABLE_CACHE }), data);
       },
     },
     // GET /api/sessions/:sessionId/file/raw?path=...&rev=...
@@ -140,13 +140,13 @@ export function sessionRoutes(hub: SessionHub): Route[] {
       method: "GET",
       pattern: /^\/api\/sessions\/([^/]+)\/file\/raw$/,
       access: "raw",
-      handle: async (_req, res, [sessionId], url) => {
+      handle: async (req, res, [sessionId], url) => {
         const file = sessionFileOr4xx(res, sessionId, url);
         if (!file) return;
         try {
           const rev = url.searchParams.get("rev") || undefined;
           const raw = await loadSessionRawFile(file.provider, file.path, rev);
-          sendFile(res, rawFileHeaders(raw), raw.data);
+          sendFile(req, res, rawFileHeaders(raw), raw.data);
         } catch (err) {
           sendFsError(res, err);
         }
@@ -205,9 +205,10 @@ export function sessionRoutes(hub: SessionHub): Route[] {
       method: "GET",
       pattern: /^\/api\/sessions\/([^/]+)\/artifacts\/([^/]+)\/data$/,
       access: "raw",
-      handle: (_req, res, [sessionId, id]) => {
+      handle: (req, res, [sessionId, id]) => {
         const stored = storedArtifactOr404(res, sessionId, id);
-        if (stored) sendFile(res, artifactDataHeaders(stored.entry.kind, stored.file), stored.data);
+        if (stored)
+          sendFile(req, res, artifactDataHeaders(stored.entry.kind, stored.file), stored.data);
       },
     },
     // GET /api/sessions/:sessionId/artifacts/:id/view?start=...&end=...
@@ -220,7 +221,7 @@ export function sessionRoutes(hub: SessionHub): Route[] {
         if (!stored) return;
         const rawUrl = `/api/sessions/${encodeURIComponent(sessionId)}/artifacts/${encodeURIComponent(id)}/data?rev=${stored.entry.rev}`;
         const view = await loadArtifactFileView(
-          stored.file.name,
+          stored.file,
           stored.data,
           rawUrl,
           {
@@ -257,7 +258,7 @@ export function sessionRoutes(hub: SessionHub): Route[] {
       method: "GET",
       pattern: /^\/api\/sessions\/([^/]+)\/export$/,
       access: "raw",
-      handle: async (_req, res, [sessionId], url) => {
+      handle: async (req, res, [sessionId], url) => {
         const session = sessionOr404(res, sessionId);
         if (!session) return;
         const themeParam = url.searchParams.get("theme") === "dark" ? "dark" : "light";
@@ -277,7 +278,7 @@ export function sessionRoutes(hub: SessionHub): Route[] {
             disposition: "attachment",
             fileName: exported.filename,
           });
-          sendFile(res, headers, exported.data);
+          sendFile(req, res, headers, exported.data);
         } catch (err) {
           sendJson(res, 500, {
             error: err instanceof Error ? err.message : "Failed to export session",

@@ -1,5 +1,5 @@
 /** Answering HTTP requests: JSON, files with the headers that keep them inert, and file errors. */
-import type { ServerResponse } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ArtifactFile, ArtifactKind } from "../../protocol/ws-ui.ts";
 import { HostFsError } from "../../shared/host-fs.ts";
 import type { RawFilePayload } from "../documents/files.ts";
@@ -38,6 +38,11 @@ export function sendFsError(res: ServerResponse, err: unknown): void {
 }
 
 const MEDIA_ARTIFACT_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+/**
+ * For audio and video opened in their own tab. The browser's player page loads the file again from
+ * its own URL, which `sandbox` would block as another origin. The type is never sniffed as HTML.
+ */
+const PLAYER_CSP = "default-src 'none'; media-src 'self'; style-src 'unsafe-inline'";
 /** The CDNs an HTML file in the file viewer may load scripts, styles, and fonts from. */
 const HTML_FILE_CDNS = [
   "https://cdn.jsdelivr.net",
@@ -71,6 +76,11 @@ const HTML_FILE_CSP = [
 const HTML_FILE_CONNECTIONS = `(${HTML_FILE_CDNS.map((cdn) => `"${cdn}"`).join(" ")});redirects=allow`;
 const HTML_ARTIFACT_CSP =
   "sandbox allow-scripts allow-forms allow-modals allow-popups; default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https:";
+/** The policy for a file that is not HTML, by its MIME type. */
+function mediaCsp(mimeType: string): string {
+  return /^(audio|video)\//.test(mimeType) ? PLAYER_CSP : MEDIA_ARTIFACT_CSP;
+}
+
 /** For URLs that name a revision, so their content never changes. */
 export const IMMUTABLE_CACHE = "private, max-age=31536000, immutable";
 
@@ -88,7 +98,7 @@ export function artifactDataHeaders(
   return fileHeaders({
     contentType: file.mimeType,
     cache: IMMUTABLE_CACHE,
-    csp: kind === "html" ? HTML_ARTIFACT_CSP : MEDIA_ARTIFACT_CSP,
+    csp: kind === "html" ? HTML_ARTIFACT_CSP : mediaCsp(file.mimeType),
     disposition: kind === "file" ? "attachment" : "inline",
     fileName: file.name,
   });
@@ -106,7 +116,7 @@ export function rawFileHeaders(
     ...fileHeaders({
       contentType: raw.mimeType,
       cache: "no-store",
-      csp: html ? HTML_FILE_CSP : MEDIA_ARTIFACT_CSP,
+      csp: html ? HTML_FILE_CSP : mediaCsp(raw.mimeType),
       ...(raw.inlineAllowed ? {} : { disposition: "attachment", fileName: raw.fileName }),
     }),
     // CSP does not cover DNS prefetching, which could carry data in a host name.
@@ -139,8 +149,47 @@ export function fileHeaders(opts: {
   };
 }
 
-export function sendFile(res: ServerResponse, headers: Record<string, string>, data: Buffer): void {
-  res.statusCode = 200;
+/**
+ * The first and last byte a `Range` header asks for of `size` bytes, `"none"` when they lie outside
+ * the file, or undefined to send all of it: no header, several ranges, or one that is malformed.
+ */
+function requestedRange(
+  header: string | undefined,
+  size: number,
+): { first: number; last: number } | "none" | undefined {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header?.trim() ?? "");
+  if (!match || (!match[1] && !match[2])) return undefined;
+  const [, from, to] = match;
+  // `bytes=-n` asks for the last n bytes.
+  const first = from ? Number(from) : Math.max(0, size - Number(to));
+  const last = from && to ? Math.min(Number(to), size - 1) : size - 1;
+  if (from && to && Number(to) < Number(from)) return undefined;
+  return first < size ? { first, last } : "none";
+}
+
+/** Answers with the file, or with the part the request's `Range` asks for, so players can seek. */
+export function sendFile(
+  req: Pick<IncomingMessage, "headers">,
+  res: ServerResponse,
+  headers: Record<string, string>,
+  data: Buffer,
+): void {
   for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
-  res.end(data);
+  res.setHeader("accept-ranges", "bytes");
+  // Files have no validator, so an `If-Range` can never match and gets the whole file.
+  const range = req.headers["if-range"]
+    ? undefined
+    : requestedRange(req.headers.range, data.length);
+  if (range === "none") {
+    res.statusCode = 416;
+    res.setHeader("content-range", `bytes */${data.length}`);
+    res.end();
+  } else if (range) {
+    res.statusCode = 206;
+    res.setHeader("content-range", `bytes ${range.first}-${range.last}/${data.length}`);
+    res.end(data.subarray(range.first, range.last + 1));
+  } else {
+    res.statusCode = 200;
+    res.end(data);
+  }
 }

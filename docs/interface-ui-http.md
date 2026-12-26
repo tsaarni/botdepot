@@ -32,6 +32,8 @@ The cookie, `botdepot-session-<port>`, holds an HMAC of `auth.token`: `HttpOnly`
 
 Under `/api/sessions/<id>/`. File paths resolve on the session's host, through `/ws/host` for attached sessions (`docs/interface-host-ws.md`).
 
+Raw routes send the part of a file that a `Range` header asks for, so players can seek.
+
 | Route | Kind | Meaning |
 |---|---|---|
 | `POST attachments` | JSON | Store a prompt attachment; the body is the file, `Content-Type` one the agent accepts. Answers its id. |

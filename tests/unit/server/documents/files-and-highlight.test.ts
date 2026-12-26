@@ -351,8 +351,8 @@ describe("host-fs RPC", () => {
 });
 
 describe("loadArtifactFileView", () => {
-  const view = (name: string, text: string) =>
-    loadArtifactFileView(name, Buffer.from(text), "/data", {});
+  const view = (name: string, text: string, mimeType = "application/octet-stream") =>
+    loadArtifactFileView({ name, mimeType }, Buffer.from(text), "/data", {});
 
   it("previews CSV as a table, patches as per-file diffs, and HTML as source", async () => {
     const csv = await view("t.csv", 'a,b\n1,"x, y"\n');
@@ -371,6 +371,12 @@ describe("loadArtifactFileView", () => {
     assert.equal((await view("not-a.diff", "just text\n")).kind, "code");
     assert.equal((await view("page.html", "<div>hi</div>")).kind, "code");
     assert.equal((await view("blob.bin", "\0\0\0")).kind, "binary");
+  });
+
+  it("shows audio and video as a player of the data URL", async () => {
+    const audio = await view("a.m4a", "\0\0", "audio/mp4");
+    assert.equal(audio.kind, "media");
+    assert.equal(audio.rawUrl, "/data");
   });
 });
 
