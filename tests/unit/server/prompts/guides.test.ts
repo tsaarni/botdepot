@@ -35,7 +35,6 @@ test("the shipped guides load by file name, without their frontmatter", () => {
       "agent-animation",
       "agent-diagram",
       "agent-markdown",
-      "agent-project",
       "user-agent-differences",
       "user-architecture",
       "user-manual",
