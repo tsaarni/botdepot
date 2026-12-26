@@ -143,6 +143,8 @@ export interface Deco extends Style {
   /** The element's name for references, when its lines are not it. */
   label?: string;
   dashed?: boolean;
+  /** For an entry of a chart's legend: the elements it highlights, and the area that takes the pointer. */
+  legend?: { elements: string[]; area: Rect };
 }
 
 /** What the web view needs for a chart's hover crosshair, in SVG units. */

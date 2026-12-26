@@ -37,6 +37,10 @@ export interface RenderOptions {
 }
 
 const n = (v: number) => String(Math.round(v * 100) / 100);
+/** The part of a legend entry that takes the pointer, gaps included: the web view highlights the entry's elements. */
+const legendArea = ({ x, y, w, h }: Rect) =>
+  `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" rx="4" fill="none" pointer-events="all"/>`;
+
 /** Escapes text for element content and double-quoted attributes. */
 export const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -111,12 +115,17 @@ export function renderScene(
 
   const out: string[] = [];
   for (const f of scene.frames) out.push(frame(f, cls, text, opts));
+  const legend = opts.categories.slice(0, 4);
+  // The entries of chart legends are numbered after the categories, as `SvgDiagram.legend` lists them.
+  let entry = legend.length;
   for (const d of scene.decos) {
     const tone = d.tone && !d.role && !d.category ? ` c${d.tone}` : "";
     // The tones of an animation color a `body`.
     const own = d.cls === "mark" ? ' class="body"' : "";
+    const legendAttr = d.legend ? ` data-legend="${entry++}"` : "";
+    const area = d.legend ? legendArea(d.legend.area) : "";
     out.push(
-      `<g${d.id ? ` data-id="${esc(d.id)}"` : ""} class="${cls(d.cls, d)}${tone}${d.dashed ? " dashed" : ""}"><path${own} d="${d.d}"/>${(d.lines ?? []).map((l) => text(l, "t", l.halo)).join("")}</g>`,
+      `<g${d.id ? ` data-id="${esc(d.id)}"` : ""} class="${cls(d.cls, d)}${tone}${d.dashed ? " dashed" : ""}"${legendAttr}>${area}<path${own} d="${d.d}"/>${(d.lines ?? []).map((l) => text(l, "t", l.halo)).join("")}</g>`,
     );
   }
   for (const w of scene.wires) out.push(wire(w, cls, text));
@@ -144,17 +153,15 @@ export function renderScene(
 
   let height = bounds.h + 2 * page.margin;
   let legendW = 0;
-  const legend = opts.categories.slice(0, 4);
   if (legend.length) {
     let x = bounds.x;
     const y = bounds.y + bounds.h + page.margin;
     legend.forEach((name, i) => {
       const line = { text: name, x: x + 20, y: y + 13, ...fonts.edge, start: true };
       const w = 20 + opts.width(line);
-      // The web view highlights the category while the pointer is on its entry, gaps included.
-      const hit = `<rect x="${n(x - 6)}" y="${n(y)}" width="${n(w + 12)}" height="26" rx="4" fill="none" pointer-events="all"/>`;
+      const area = legendArea({ x: x - 6, y, w: w + 12, h: 26 });
       const swatch = rectEl({ x, y: y + 8, w: 14, h: 10 }, 3, `swatch c${i + 1}`);
-      out.push(`<g data-legend="${i}">${hit}${swatch}${text(line, "b")}</g>`);
+      out.push(`<g data-legend="${i}">${area}${swatch}${text(line, "b")}</g>`);
       legendW = x + w - bounds.x;
       x += w + 20;
     });

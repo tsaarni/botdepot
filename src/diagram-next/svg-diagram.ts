@@ -17,7 +17,7 @@ export interface SvgDiagram {
   groups: Record<string, string[]>;
   /** Edge id to the two elements it joins, so focusing both ends focuses the edge. */
   ends: Record<string, [string, string]>;
-  /** The elements of each legend entry, by the entry's `data-legend` index in the SVG. */
+  /** The elements of each legend entry, by its `data-legend` index in the SVG: categories, then chart series. */
   legend: string[][];
   /** Elements shown only in the steps that focus them. */
   stepOnly: string[];
@@ -112,7 +112,10 @@ export function compileSvgDiagram(
       height: result.height,
       groups: result.groups,
       ends: result.ends,
-      legend: legendElements(scene, result.categories),
+      legend: [
+        ...legendElements(scene, result.categories),
+        ...scene.decos.flatMap((d) => (d.legend ? [d.legend.elements] : [])),
+      ],
       stepOnly,
       labels,
       steps: result.walkthrough.steps,

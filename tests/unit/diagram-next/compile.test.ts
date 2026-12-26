@@ -887,7 +887,9 @@ test("many series thin to one budget, and their legend wraps or, with an accent,
     });
   const swatchRows = (svg: string) =>
     new Set(
-      [...svg.matchAll(/class="series[^"]*"><path d="M[\d.]+ ([\d.]+)h14"/g)].map((m) => m[1]),
+      [
+        ...svg.matchAll(/class="series[^"]*"[^>]*>(?:<rect[^>]*>)?<path d="M[\d.]+ ([\d.]+)h14"/g),
+      ].map((m) => m[1]),
     );
   const accented = pods({ "c.pod-with-a-long-name-0": { role: "accent" } });
   assert.deepEqual(accented.diagnostics, []);
@@ -926,4 +928,30 @@ test("a legend entry holds its category's elements and what its enclosures hold"
     Edge: ["a", "a->b", "c", "inner", "x"],
     Core: ["b", "b->d", "d", "net"],
   });
+});
+
+test("a chart's legend entry holds its series and the limits, numbered after the categories", () => {
+  const names = Array.from({ length: 8 }, (_, i) => `s${i}`);
+  const doc = {
+    nodes: {
+      a: { box: "A", category: "Edge" },
+      c: {
+        chart: {
+          series: Object.fromEntries(names.map((name, i) => [name, [i, i + 1]])),
+          thresholds: { limit: 5 },
+        },
+        x: [1, 2],
+      },
+    },
+    grid: ["a", "c"],
+    set: { "c.s0": { role: "accent" } },
+  };
+  const { diagram } = compileSvgDiagram(JSON.stringify(doc), lookups);
+  assert.deepEqual(diagram?.legend, [
+    ["a"],
+    ["c.s0", "c.limit"],
+    [...names.slice(1).map((name) => `c.${name}`), "c.limit"],
+  ]);
+  assert.match(diagram?.svg ?? "", /data-id="c.s0" class="[^"]*" data-legend="1"/);
+  assert.match(diagram?.svg ?? "", /data-legend="2".*?>7 others</);
 });

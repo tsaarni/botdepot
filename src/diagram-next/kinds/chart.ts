@@ -333,7 +333,10 @@ function chartBox(
             rect(b, scrimTop, x1 - b, bottom - scrimTop),
         });
       }
-      if (legendOf) titleRow(legendOf, ox, oy + fonts.label.size / 2, width, ctx, scene, decos);
+      // Pointing at a series keeps the limits, which it is compared with.
+      const limits = laid.flatMap((p) => p.thresholds.map((t) => t.id));
+      const drawn = { scene, decos, limits };
+      if (legendOf) titleRow(legendOf, ox, oy + fonts.label.size / 2, width, ctx, drawn);
       const hover: ChartHover = {
         x0,
         x1,
@@ -370,8 +373,7 @@ function chartBox(
           oy + p.y0 - (fonts.tick.size + fonts.label.size) / 2 - L.titleGap - lines * legendRowH,
           width,
           ctx,
-          scene,
-          decos,
+          drawn,
         );
         for (const s of p.series)
           if (s.as === "band" || s.as === "area")
@@ -550,7 +552,8 @@ function hoverPanel(p: Panel, { yAt, y0, y1 }: Plot): ChartHover["panels"][numbe
 /**
  * A panel's title row: the title in bold, then a legend of its series, each with a swatch as it
  * draws: a stroke for lines, a square for bars and bands. The legend wraps onto more rows,
- * `legendRowH` apart, to stay within `maxW`. Returns the number of rows and the title's width.
+ * `legendRowH` apart, to stay within `maxW`. Without `drawn` it only measures. Each entry
+ * highlights its series and the `limits`. Returns the number of rows and the title's width.
  */
 function titleRow(
   p: Panel,
@@ -558,21 +561,20 @@ function titleRow(
   y: number,
   maxW: number,
   ctx: Context,
-  scene?: Scene,
-  decos?: Deco[],
+  drawn?: { scene: Scene; decos: Deco[]; limits: string[] },
 ): { rows: number; titleW: number } {
   const width = (text: string, font: typeof fonts.label) => ctx.ts.width(text, font);
   const start = x;
   if (p.title) {
-    scene?.texts.push({ text: p.title, x, y, ...fonts.label, start: true });
+    drawn?.scene.texts.push({ text: p.title, x, y, ...fonts.label, start: true });
     x += width(p.title, fonts.label);
   }
   const titleW = x - start;
   if (p.title) x += L.legendGap;
   let row = 0;
   const { named, others } = legend(p);
-  const muted = p.series.find((s) => s.look.style.role === "muted");
-  const rest = others && muted ? [{ ...muted, id: "", name: `${others} others` }] : [];
+  const muted = others ? p.series.filter((s) => s.look.style.role === "muted") : [];
+  const rest = muted.slice(0, 1).map((s) => ({ ...s, id: "", name: `${others} others` }));
   const { swatch, square } = L;
   for (const s of [...named, ...rest]) {
     const w = swatch + textGap + width(s.name, fonts.legend);
@@ -582,7 +584,7 @@ function titleRow(
     }
     const ly = y + row * legendRowH;
     const line = s.as !== "bar" && s.as !== "band";
-    decos?.push({
+    drawn?.decos.push({
       ...(s.id && { id: s.id }),
       cls: line ? "series" : s.as === "bar" ? "bars" : "fill",
       d: line
@@ -590,6 +592,10 @@ function titleRow(
         : rect(x + (swatch - square) / 2, ly - square / 2, square, square),
       lines: [{ text: s.name, x: x + swatch + textGap, y: ly, ...fonts.legend, start: true }],
       ...lookOf({ ...s.look, label: s.name }),
+      legend: {
+        elements: [...(s.id ? [s.id] : muted.map((m) => m.id)), ...drawn.limits],
+        area: { x: x - 6, y: ly - legendRowH / 2, w: w + 12, h: legendRowH },
+      },
     });
     x += w + L.legendItemGap;
   }
