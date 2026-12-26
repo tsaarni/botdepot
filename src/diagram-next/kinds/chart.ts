@@ -25,16 +25,16 @@ import {
 import { thin } from "./chart-thin.ts";
 
 const L = layout.chart;
-// Each label keeps `textGap` from what it sits beside; these spacings follow from it.
+// Each label but a panel's title keeps `textGap` from what it sits beside; these spacings follow from it.
 /** The middle of a label in `font` that hangs above or below the edge at `y`. */
 const above = (y: number, font: { size: number }) => y - textGap - font.size / 2;
 const below = (y: number, font: { size: number }) => y + textGap + font.size / 2;
 /** A panel's title row, from its top to the plot, clear of the top tick label. */
-const titleH = fonts.tick.size / 2 + textGap + fonts.label.size + textBleed;
+const titleH = fonts.tick.size / 2 + L.titleGap + fonts.label.size + textBleed;
 /** The step between legend rows, and between event label rows. */
 const legendRowH = fonts.label.size + textGap;
 const eventRowH = fonts.edge.size + textGap;
-/** A strip row: a range's label over its bar, and the gap to what comes below. */
+/** A strip row: a range's label over its bar, and the gap to the next row. */
 const stripRowH = fonts.small.size + textGap + L.stripBar + textGap;
 const chartKeys = ["x", "xUnit", "marks", "width"];
 
@@ -278,7 +278,7 @@ function chartBox(
   const events = marks.filter((m) => m.kind === "event");
   const strip = stripRows(ranges, { left, plotW, lo, unitW, width }, axis, xUnit, ctx);
   const stripRowsUsed = Math.max(0, ...[...strip.values()].map((s) => s.row + 1));
-  let y = legendH + stripRowsUsed * stripRowH;
+  let y = legendH + (stripRowsUsed ? stripRowsUsed * stripRowH - textGap + L.stripGap : 0);
   for (const [pi, p] of laid.entries()) {
     if (p.title || (!shared && p.series.length > 1))
       y += titleH + ((rows[pi]?.rows ?? 1) - 1) * legendRowH;
@@ -367,7 +367,7 @@ function chartBox(
         titleRow(
           shared ? { ...p, series: [] } : p,
           ox,
-          above(oy + p.y0 - fonts.tick.size / 2, fonts.label) - lines * legendRowH,
+          oy + p.y0 - (fonts.tick.size + fonts.label.size) / 2 - L.titleGap - lines * legendRowH,
           width,
           ctx,
           scene,

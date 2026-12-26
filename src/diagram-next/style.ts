@@ -227,8 +227,11 @@ export const layout = {
     /** A panel's plot height when it is alone, and when panels stack. */
     height: 200,
     panelHeight: 120,
-    /** The gap between panels. Titles, legend rows, and labels keep `textGap` from what they sit by. */
+    /** The gap between panels. Legend rows and labels keep `textGap` from what they sit by. */
     panelGap: 36,
+    /** The gap from a panel's title to its top y tick label, and from the strip of ranges to the first panel. */
+    titleGap: 12,
+    stripGap: 16,
     /** A range's bar in the strip above the panels, and the most rows the strip takes. */
     stripBar: 5,
     stripRows: 3,
