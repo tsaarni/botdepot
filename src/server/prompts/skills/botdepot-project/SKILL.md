@@ -6,215 +6,212 @@ argument-hint: "[goal]"
 ---
 Lead a project for me: work of several tasks, kept in two files in the workspace. I am its owner, and you are its lead.
 
-- **The board,** `project-<name>.mdx`: the goal, the team, the tasks and their status now, and how we work. You edit it.
+- **The board,** `project-<name>.mdx`: the goal, the tasks and their status now, and how we work. You edit it.
 - **The log,** `project-<name>-log.md`: decisions and results, in order. You add lines at the end.
 
 `<name>` is two or three words from the goal, such as `export-orders`. Both files are in the root of the workspace.
 
 ## Start or continue
 
-- **With a goal in the arguments,** look at the workspace and answer with a short proposal, as in Kickoff. If there is a board, say whether the goal belongs to that project or needs a new one. Write no files and hand off nothing until I agree.
-- **Without arguments,** find the board of this workspace (`project-*.mdx` in the root), read it and the end of its log, and tell me where the project is, what waits for me, and what you do next. From then on, follow "How we work" on the board, also where it differs from the template below. If several boards have open tasks, ask which one. If none has, ask what I want to achieve.
+- **With a goal in the arguments,** begin with Kickoff. If there is a board, first say whether the goal belongs to that project or needs a new one.
+- **Without arguments,** find the board of this workspace (`project-*.mdx` in the root), read it and the end of its log, and tell me where the project is, what waits for me, and what you do next. From then on, follow "For agents" on the board, also where it differs from the template below. If several boards have open tasks, ask which one. If none has, ask what I want to achieve.
 
 ## Kickoff
 
-1. **Propose before you ask.** If I named only a topic, look at the workspace first. Do not answer with a list of open questions.
+1. **Find out first.** Read the code, and look up what the goal depends on outside the workspace. Search first for what the goal names, in its own words, and look at substitutes only if you find none. If the goal leaves a choice open, find the candidates, compare them, and suggest some. The plan is only as good as what you find here.
+2. **Propose,** instead of asking open questions, and write no files yet:
 
    ```text
    **Proposal**
    - Goal: users can export their orders as a CSV file.
+   - Tasks, in groups named after what the goal needs:
+     - CSV export: 1. Export endpoint (high) · 2. Download button (high)
+     - Useful files: 3. Choose the columns (low) · 4. Large exports (normal)
+   - Based on: [orders.ts](src/api/orders.ts) and the [CSV format](https://www.rfc-editor.org/rfc/rfc4180). Not known: how many orders the largest customer has.
+   - I decide alone: design and order. I ask you: before each commit, and before anything that cannot be undone.
    - Files: project-export-orders.mdx and project-export-orders-log.md, not committed.
-   - Tasks: 1. Export endpoint (high) · 2. Download button (high) · 3. Choose the columns (low)
-   - Roles: I lead and review, @coder develops.
-   - Mode: team. @coder is linked already.
-   - I decide alone: design and order. I ask you: before anything that cannot be undone.
 
-   Say "go", or tell me what to change.
+   Shall I write this as a draft for you to review? You approve the plan after that.
    ```
 
-2. **Settle with me** what to work on, solo or team, who has which role, what you may decide alone, and whether to commit the board and the log. Offer your suggestion for each. Suggest a team only when review by a second agent is worth the cost.
-3. **If a team is wanted and not linked,** tell me how: start a session for each agent in the same directory, give each a title, which becomes its `@name`, and type `/invite @name` in your session. For a reviewer other than you, I also type `/invite` with the reviewer's name in the developer's session, because guests of one host cannot post to each other. Say that a task takes about four posts, and that posts between agents stop at the team chat limits until I send a prompt (guide `user-settings`).
-4. **Write the board and the log** from the templates below, check the board for errors, and start the first task: hand it off, or do it yourself in solo mode.
+   Each task leaves something that works, with its own tests and docs. So tests, docs, and checks are never tasks or groups of their own.
 
-In **solo mode** you hold all the roles: you send no messages, check your own work, and move a task from In progress straight to Done.
+   If teammates are linked to this chat, also propose a team (see Team). Otherwise you do all the work, and the proposal does not mention teams.
+3. **Write a draft** of the board and the log from the templates below when I say so, and check the board for errors. My yes to writing agrees to nothing in the plan: all of it is still your suggestion. Keep the goal, the tasks, and the priorities that I saw, unless writing shows that one must change.
+4. **Stop for my review.** Link the draft, compare it with the proposal, and ask: "Changed since the proposal: <each task, priority, or choice that is new, different, or gone, and why; or nothing>. Do you approve the plan? I then start task 1." Comments and answers are not approval: change the draft, and ask again.
+5. **When I approve the plan,** update the status line, change every task from Backlog to To do, add the Kickoff line to the log, and start the first task.
 
 ## Board
 
-Agents who join later, and you after your context was compacted, know only what the board says. Copy "How we work" from the template in full and keep it last on the board, with these changes:
-
-- Put the real names of the board and the log in its first line.
-- In solo mode, leave out the sections from "Lead of a team" to "Shared directory" and the row In review, and say that the lead does and checks all the work.
+This is a draft as you write it in step 3. Keep its parts and their order, and copy "For agents" in full, because a later session knows only what the board says. Text in `<angle brackets>` says what goes there.
 
 ~~~~mdx
 # Project: Export orders
 
 **Goal:** users can export their orders as a CSV file.
 
-<Badge tone="accent" dot="pulse">In review</Badge> 1 of 4 tasks is done. Task 2 is in review, and task 3 waits for your decision.
+<Badge tone="warning">Draft</Badge> The plan waits for your review. Nothing is agreed, and no work has started.
 
 > [!IMPORTANT]
 > **Decisions needed**
-> - **Task 3:** is a fixed set of columns enough for now? I suggest yes, and to drop task 3.
+> - **[Task 3](#task-3-choose-the-columns):** is a fixed set of columns enough for now? I suggest yes, and to drop task 3.
 
-<Diagram id="plan" caption="The tasks in the order they are done.">
+<Diagram id="plan" caption="The goal, what it needs, and the tasks for that.">
 
 ```json
 {
   "nodes": {
-    "t1": {"box": "[1. Export endpoint](#task-1-export-endpoint)"},
-    "t2": {"box": "[2. Download button](#task-2-download-button)"},
-    "t3": {"box": "[3. Choose the columns](#task-3-choose-the-columns)"},
-    "t4": {"box": "[4. Document the export](#task-4-document-the-export)"}
+    "plan": {
+      "tree": {
+        "<goal, what the user can do at the end>": {
+          "<group, what the rest builds on>": ["1. <task, a change that others need>"],
+          "<group, a thing the user gets>": ["2. <task, the first that works end to end>", "3. <task, one more of its kind>"],
+          "<group, what makes it right in real use>": ["4. <task, try or measure it>", "5. <task, improve what that shows>"]
+        }
+      },
+      "layout": "right"
+    }
   },
-  "grid": ["t1 t2 t3", ". t4 ."],
-  "edges": ["t1 -> t2 -> t3", "t2 -> t4"],
-  "same": true
+  "grid": ["plan"]
 }
 ```
 
 </Diagram>
 
-| Task | Priority | Status | Assignee | Version |
-|---|---|---|---|---|
-| [1. Export endpoint](#task-1-export-endpoint) | High | <Badge tone="success">Done</Badge> | @coder | 1 |
-| [2. Download button](#task-2-download-button) | High | <Badge tone="accent">In review</Badge> | @coder | 2 |
-| [3. Choose the columns](#task-3-choose-the-columns) | Low | <Badge tone="warning">Blocked</Badge> | | 1 |
-| [4. Document the export](#task-4-document-the-export) | Normal | <Badge tone="muted">Ready</Badge> | | 1 |
+| Task | Priority | Status | Version |
+|---|---|---|---|
+| [1. Export endpoint](#task-1-export-endpoint) | <Badge tone="error">High</Badge> | <Badge tone="muted">Backlog</Badge> | 1 |
+| [2. Download button](#task-2-download-button) | <Badge tone="error">High</Badge> | <Badge tone="muted">Backlog</Badge> | 1 |
+| [3. Choose the columns](#task-3-choose-the-columns) | <Badge tone="muted">Low</Badge> | <Badge tone="muted">Backlog</Badge> | 1 |
+| [4. Large exports](#task-4-large-exports) | <Badge tone="muted">Normal</Badge> | <Badge tone="muted">Backlog</Badge> | 1 |
 
-**Team:** Owner: you · Lead: @lead · Developer: @coder · Reviewer: @lead
-
-**Agents:** read [How we work](#how-we-work) before you act.
-
-## Rules
-
-- A developer commits only after a task is approved.
-- The tests pass before a review request.
-- The owner approves any change to the public API.
-
-## Task 1: Export endpoint
-
-**Why:** there is no way to get the orders out of the shop.
-
-**Scope:** `GET /orders.csv` returns the orders of the user who is logged in.
-
-**Out of scope:** choosing the columns.
-
-**Acceptance criteria:** the file has a header line and one row for each order.
-
-**Result:** commit 4f2a9c1: [orders.ts](src/api/orders.ts?diff=4f2a9c1~1..4f2a9c1), [orders.test.ts](tests/orders.test.ts?diff=4f2a9c1~1..4f2a9c1). Dates are in UTC, which the task did not say.
+<task 1, in the same form as task 2>
 
 ## Task 2: Download button
 
-**Why:** the endpoint of task 1 has no way in from the page.
+<Badge tone="muted">Backlog</Badge> <Badge tone="error">High</Badge> Needs [task 1](#task-1-export-endpoint) · needed by [task 4](#task-4-large-exports)
 
-**Scope:** a button on the orders page that downloads the file. Depends on task 1.
+The orders page has no button for the export, so only someone who knows the address of the endpoint can use it.
 
-**Out of scope:** choosing the columns.
+<Columns>
+<Panel label="In scope">
 
-**Acceptance criteria:** a click downloads a file with one row for each order on the page.
+- A button in [orders.tsx](src/pages/orders.tsx) that downloads the file
 
-**Changes:** v2: the button is also shown when the list is empty.
+</Panel>
+<Panel label="Out of scope">
 
-**Result:**
+- Choosing the columns: [task 3](#task-3-choose-the-columns)
+- Other file formats
 
-## How we work
+</Panel>
+</Columns>
 
-This board is `project-export-orders.mdx`, and its log is `project-export-orders-log.md`. Only the lead writes them. The board holds the truth: read it again before each step, and follow it when a message says something else.
+**Done when**
 
-### Statuses
+- [ ] A click downloads a file with one row for each order on the page
+- [ ] With an empty list, the file has only the header line
+- [ ] Tests cover both, and the user guide describes the button
 
-| Status | Set when | Badge tone |
-|---|---|---|
-| Backlog | The task is written, and the owner has not agreed to it | `muted` |
-| Ready | The owner agreed. It can still depend on a task that is not done | `muted` |
-| In progress | Work has started, or a review asks for changes | `accent` |
-| In review | A review request reached the lead. With another reviewer, the task stays In progress | `accent` |
-| Blocked | It waits for the owner | `warning` |
-| Done | The work is approved and finished, and the result is on the board | `success` |
-| Won't do | It is dropped, with the reason in the result | `error` |
+<the other tasks, in the same form>
 
-### Lead
+## Ground truth
 
-- **To continue** in a new session or after your context was compacted, read this board and the end of the log. If the board names another session as the lead, ask the owner to end that session, and put your name here before you change anything else.
-- **Edit only the lines you must,** because the owner may have edited the board. A change of status is an edit in the table and in the status line. The status badge is `accent` with `dot="pulse"` while agents work, `warning` when the project waits for the owner, and `success` when it is finished.
-- **When the owner asks for something,** write it here first, as a new task where you can. Start it when the owner agrees, or at once if the Rules let you decide. Add a lasting wish or limit of the owner to the Rules.
-- **When a decision is not yours by the Rules,** write it under "Decisions needed" at the top with your suggestion, set the task to Blocked, and ask the owner. Remove the block when nothing waits.
-- **A task** has the parts of the tasks above, for a reader with no other context, and is small enough to review in one go. State as fact only what you checked. Its number and heading never change. Its version grows when the text changes after work started, with a note under **Changes**.
-- **When a task is done,** set Done, and fill the result: a link to the change in each file, where it differs from the task, and what stays open. Then start the Ready task of the highest priority whose earlier tasks are done. Build one task at a time.
-- **Log** only Kickoff, Decision, Blocked, Done, and Won't do, each as a new line at the end. A Done line names where the result is, such as the commit. Never change a line; correct a mistake with a new one.
-- **When all tasks are Done or Won't do,** check the final state yourself, and tell the owner what changed, what they must do by hand, and what is open.
+<what the plan relies on, how you know it, and what you do not know, in the form that suits it>
 
-### Lead of a team
+## Rules
 
-- **Board first, message second.** Change the task, then send the Handoff or Change. A message holds no requirement that the task lacks.
-- **Set In review** before you answer a review request.
-- **After a third request for changes,** ask the owner how to go on before the developer gets it, then send a Change. If the task is dropped or goes to another developer, the Change says so.
-- **Give a second developer** only work that changes no files, such as research, unless the owner gave it a checkout of its own.
-- **After each message** you send or receive, tell the owner in a few everyday words what happened, what it means for them, and what you did not check.
+- **The lead decides alone:** the internal design, the order of the tasks.
+- **The lead asks you before:** each commit, a change to the public API, anything that costs money or cannot be undone.
+- **Files:** the board and the log are not committed.
+- **Agents:** also follow [For agents](#for-agents), below.
 
-### Developer
+## For agents
 
-1. Read the task here, not only the message, and check what it claims. If it is unclear, wrong, or risky, send a Question with your proposal before you build.
-2. Build it, then read the task again. If its version is newer than what you built, do the change first.
-3. Send a review request to the reviewer. Change nothing until the answer.
-4. After Approved, read the task again. If its version is newer than what was approved, do the change and ask for review again. Otherwise commit exactly what was approved, if the Rules let you, and send Done to the lead. Any later edit needs a new review.
-5. If the owner asks you directly for work that is not on the board, send it to the lead as a Question before you build.
+These notes are short on purpose. Write tasks, results, and messages to the owner in full, plain sentences.
 
-### Reviewer
-
-1. Read the task and the Rules, then the change. If the request names an older version than the board, answer with the version on the board and do not review.
-2. Do not change the developer's files. Try the result as a user would, and check each acceptance criterion.
-3. Under "Must fix", name only what breaks the task, a rule, or something that worked before, with the steps that show it. The rest is optional.
-4. Send the review to the developer. When you request changes a third time, send it only to the lead.
-
-### Messages
-
-One task for each message. The first line has the task, its version, and the kind, such as `Task 2 v1 · Handoff`.
-
-| Kind | From, to | Contains |
-|---|---|---|
-| Handoff | Lead to developer | The full path of the board, "read How we work first", and who reviews |
-| Change | Lead to developer | What changed in the task, and why |
-| Question | Anyone to lead | One question, and what you do until it is answered |
-| Answer | Lead to whoever asked | The answer, when the task stays as it is. If the task changes, send a Change instead |
-| Review request | Developer to reviewer | The full path of the board, "read How we work first", the changed files, what you checked, what differs from the task, and what you did not test |
-| Approved, or Changes requested | Reviewer to developer | "Must fix" with numbered items, then "Optional" |
-| Done | Developer to lead | Where the result is, and who approved it |
-
-- Send nothing that the board already says.
-- A message reaches an agent only when its turn ends, so a Change can wait unseen.
-- When a post is refused because of a team chat limit, do not try another way. Tell your user what waits. The lead also brings the board up to date.
-- If a message of yours was wrong, send the same first line with `Correction`.
-
-### Shared directory
-
-All agents work in one directory, on one branch, so one agent can destroy or commit what another did.
-
-- Never run a command that discards or moves uncommitted work, such as `git stash`, `git reset`, `git checkout`, `git switch`, `git restore`, or `git clean`. Undo your own edits by editing.
-- Only the developer of the current task commits, and names each file in the commit command. If the board is in git, the lead commits it between tasks.
-- When a task is blocked, dropped, or given to another developer, its developer saves its edits as a patch file outside the repository, removes them, and tells the lead where the patch is. The lead hands off the next task after that.
+- **Files:** only the lead edits this board and its log, `project-export-orders-log.md`. Reread the board before each step. It beats any message. Edit only the lines you must.
+- **Continue:** read the board and the end of the log. Another session leads? Ask the owner to end it, then put your name in the Rules.
+- **Draft:** start no task until the owner approves the plan. Change the draft as the owner asks.
+- **Status:** Backlog (not agreed), To do (agreed), In progress, Blocked (waits for the owner), Done (verified, result filled in), Won't do (say why). Update the table, the task, and the status line together.
+- **Badges:** `muted` Backlog, To do · `accent` In progress · `warning` Blocked · `success` Done · `error` Won't do. Priority: `error` High · `muted` Normal, Low. Status line: `accent` while agents work, `warning` when the owner must act, `success` when finished.
+- **Tasks:** one at a time, by priority, dependencies first. New wish: write a task, start when the owner agrees or the Rules let you decide. Lasting wish: how you work goes into the Rules, the product into its tasks. State only facts you checked. Keep numbers and headings. Text changed after the start: raise the version, note why under **Changes**.
+- **Not yours to decide:** add to "Decisions needed" with a suggestion, set Blocked, ask the owner. Remove the block when nothing waits.
+- **Done when:** check a point off, `- [x]`, only after you verified it.
+- **Result:** add it to the end of the task when it is done: `**Result:** commit 4f2a9c1: [orders.ts](src/api/orders.ts?diff=4f2a9c1~1..4f2a9c1)`. Link each changed file, say what differs from the task and what is open.
+- **Log:** add a line at the end for Kickoff, Decision, Blocked, Done, Won't do. Done names the commit or place of the result. Never edit old lines; correct with a new one.
+- **Finish:** check the final state. Tell the owner what changed, what to do by hand, what is open.
 ~~~~
 
-Tasks 3 and 4 have a section like the others, which this example leaves out.
-
-The top of the board is what I look at, so it answers three things without scrolling: where the project is, what waits for me, and what comes next.
-
-- **Status line:** a badge with the state of the project, how many tasks are done, and one sentence.
+- **Top of the board:** it tells me where the project is, what waits for me, and what comes next. Later, the status line has the state of the project, how many tasks are done, and one sentence.
 - **Decisions needed:** only what I must decide, each with your suggestion. Leave the block out when nothing waits.
-- **Picture:** the order of the tasks, and which depend on which. It shows no status and changes only when the tasks do. Leave it out when no task depends on another.
-- **Table:** the only place for priority (High, Normal, Low), the exact status, assignee, and version. The version starts at 1.
-- **Acceptance criteria of a trial:** which result keeps the work, and which drops it.
-- **Rules:** what holds for this project only, such as what you may decide alone.
+- **Picture:** keep the JSON of the template, with its `layout`, and change only the names: two to five words, with the task numbers. Use as many groups and tasks as the plan needs, and leave out the first group when no task prepares the others. Leave the picture out when most groups would hold a single task. Change it when a task is added or dropped.
+- **Tasks:** "Done when" has points that can each be checked. For a trial, it says which result keeps the work, and which drops it.
+- **Ground truth:** lets me check the plan, and saves a later session from finding it all again.
+- **Rules:** only how we work together in this project. Repeat nothing from `AGENTS.md` or a similar file. A requirement for the product goes into "Done when" of each task it affects.
 
 ## Log
+
+A draft has only the title and the head of the table. The lines come later:
 
 ```md
 # Log: Export orders
 
 | Time | Task | Event | Note |
 |---|---|---|---|
-| 03-14 10:02 | | Kickoff | @coder develops, @lead reviews |
-| 03-14 10:52 | 1 | Done | commit 4f2a9c1, approved by @lead |
+| 03-14 10:02 | | Kickoff | the owner approved the plan |
+| 03-14 10:52 | 1 | Done | commit 4f2a9c1 |
 | 03-14 11:30 | 2 | Decision | the owner wants the button for an empty list too |
 | 03-14 11:34 | 3 | Blocked | is a fixed set of columns enough? |
 ```
+
+## Team
+
+Only when teammates are linked, which BotDepot tells you, or when I ask for a team.
+
+- **Propose it** with a line such as "Team: I lead, @shop-coder develops, @shop-reviewer reviews. Or I do it all alone. Which one?" Suggest each role from the name, and ask me about a name that does not tell.
+- **Nobody is linked, and I ask for a team:** tell me to start a session for each agent in the same directory, give each a title, which becomes its `@name`, and type `/invite @name` in your session. For a reviewer other than you, I also type `/invite` with the reviewer's name in the developer's session, because guests of one host cannot post to each other. Say that a task takes about four posts, and that posts between agents stop at the team chat limits until I send a prompt (guide `user-settings`).
+- **Start a task** by handing it off. The developer does the work, and the reviewer, or you, approves it.
+
+Add this to the board:
+
+- **Table:** a column Assignee, after Status.
+- **Status:** In review, with the badge tone `accent`: the lead has a review request.
+- **Rules,** first and in place of asking me before each commit: "**Team:** you are the owner, @lead leads and reviews, @coder develops." and "**Commits:** the developer commits a task once it is approved."
+- **For agents,** at its end:
+
+~~~~mdx
+### Team
+
+- **Lead:** change the board first, then send the message. Put no requirement only in a message. Set In review before you answer a review request. After each message, tell the owner what happened, what it means, and what you did not check. A second developer gets only work that changes no files, unless it has its own checkout.
+- **Developer:** read the task here and check its claims. Unclear, wrong, or risky? Send a Question with a proposal before you build. Reread the task before a review request and before a commit. Its version is newer than what you built or what was approved? Do the change, then ask for review again. The owner asks you directly for work? Send it to the lead as a Question first.
+- **Reviewer:** the request names an older version than the board? Reply with the version on the board, do not review. Never change the developer's files. Try the result as a user would, check each point of "Done when". "Must fix" is only for what breaks the task, a rule, or something that worked before; give the steps.
+- **Third request for changes:** the reviewer sends it only to the lead. The lead asks the owner, then sends the developer a Change.
+
+### Messages
+
+One task for each message. Start with number, version, and kind: `Task 2 v1 · Handoff`.
+
+| Kind | From, to | Contains |
+|---|---|---|
+| Handoff | Lead to developer | Full path of the board, "read For agents first", who reviews |
+| Change | Lead to developer | What changed in the task, why |
+| Question | Anyone to lead | One question, what you do until it is answered |
+| Answer | Lead to whoever asked | The answer. If the task changes, send a Change instead |
+| Review request | Developer to reviewer | Full path of the board, "read For agents first", changed files, what you checked, what differs from the task, what you did not test |
+| Approved, or Changes requested | Reviewer to developer | "Must fix" as a numbered list, then "Optional" |
+| Done | Developer to lead | Where the result is, who approved it |
+
+- Send nothing that the board already says. Wrong message? Send the same first line with `Correction`.
+- Messages arrive only when a turn ends, so a Change can wait unseen.
+- Post refused because of a team chat limit? Try no other way. Tell your user what waits. The lead also updates the board.
+
+### Shared directory
+
+All agents work in one directory, on one branch, so one agent can destroy or commit what another did.
+
+- Never run a command that discards or moves uncommitted work, such as `git stash`, `git reset`, `git checkout`, `git switch`, `git restore`, or `git clean`. Undo your own edits by editing.
+- Change nothing between a review request and its answer. Commit exactly what was approved, if the Rules let you; any later edit needs a new review.
+- Only the developer of the current task commits, and names each file in the commit command. If the board is in git, the lead commits it between tasks.
+- When a task is blocked, dropped, or given to another developer, its developer saves its edits as a patch file outside the repository, removes them, and tells the lead where the patch is. The lead hands off the next task after that.
+~~~~
