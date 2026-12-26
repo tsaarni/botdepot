@@ -1,0 +1,341 @@
+# Diagram tour
+
+Invented examples that together use every kind of diagram and chart. Each one is a JSON object that names the parts and places them on a grid; BotDepot sizes the shapes and routes the arrows. For figures that move, see the [animation tour](animation-tour.mdx).
+
+| Example | Shows |
+|---|---|
+| [Photo upload](#photo-upload) | Shapes, icons, a group with a border, and arrows of several kinds |
+| [Refund](#refund) | A flowchart with decisions |
+| [Secret rotation](#secret-rotation) | A walkthrough that builds the figure step by step |
+| [Ticket purchase](#ticket-purchase) | A sequence with a loop and two outcomes |
+| [Priority inversion](#priority-inversion) | Lanes over time, with spans, events, and values |
+| [Slow page](#slow-page) | A decision tree |
+| [Process tree](#process-tree) | An indented tree |
+| [Library](#library) | Tables and the keys between them |
+| [Sensor packet](#sensor-packet) | Bit fields with a ruler and numbered fields |
+| [Ring buffer](#ring-buffer) | An array with pointers |
+| [Cookie](#cookie) | Text with marked parts |
+| [Load test](#load-test) | Lines, a band, a limit, and phases over a shared time axis |
+| [Page weight](#page-weight) | Stacked bars over names |
+
+## System structure
+
+Color has a meaning here: the accent marks the part the figure is about, and dashed arrows are work that nobody waits for.
+
+<Diagram id="photo-upload" caption="The phone gets its answer before the thumbnails exist.">
+
+```json
+{
+  "nodes": {
+    "phone": {"actor": "Phone"},
+    "cloud": {"group": [". . photos", "api jobs worker", "db . ."], "title": "Photo service", "gap": [96, 52]},
+    "api": {"box": "Upload API", "sub": "Go", "icon": "upload"},
+    "jobs": {"queue": "Jobs"},
+    "worker": {"box": "Resizer", "sub": "3 copies", "icon": "image", "replicas": 3},
+    "db": {"cylinder": "Albums"},
+    "photos": {"cylinder": "Photos"},
+    "push": {"box": "Push service", "role": "external"}
+  },
+  "grid": ["phone cloud push"],
+  "edges": [
+    "phone <-> api: photo, id",
+    "api ->> jobs: resize",
+    "jobs ..> worker",
+    "api -> db: add",
+    "worker -> photos: 3 sizes",
+    "worker ..> push: ready"
+  ],
+  "set": {"jobs": {"role": "accent"}}
+}
+```
+
+</Diagram>
+
+## Flowcharts
+
+<Diagram id="refund" caption="Only large or late refunds need a person.">
+
+```json
+{
+  "nodes": {
+    "start": {"start": ""},
+    "form": {"io": "Refund request"},
+    "late": {"decision": "Over 30 days?"},
+    "large": {"decision": "Over €100?"},
+    "pay": {"box": "Pay back", "role": "accent"},
+    "review": {"actor": "Reviewer"},
+    "letter": {"doc": "Receipt"},
+    "end": {"end": ""}
+  },
+  "grid": ["start form late large", ". . review pay", ". . end letter"],
+  "edges": [
+    "start -> form", "form -> late", "late -> large: no",
+    "late -> review: yes", "large -> review: yes", "large -> pay: no",
+    "review -> pay: approve", "pay -> letter", "letter -> end"
+  ]
+}
+```
+
+</Diagram>
+
+## Walkthroughs
+
+Press Next under the figure. The parts appear when the text reaches them, and the two arrows from the job to the database show only in their own steps.
+
+<Diagram id="secret-rotation" caption="Two passwords are valid for a while, so no request fails.">
+
+```json
+{
+  "nodes": {
+    "job": {"box": "Rotation job", "icon": "refresh-cw"},
+    "vault": {"box": "Vault", "icon": "lock"},
+    "app": {"box": "App", "replicas": 2},
+    "db": {"cylinder": "Database"}
+  },
+  "grid": ["vault job", "app db"],
+  "edges": ["app -> vault: read", "app -> db: sign in", "job -> db: add new", "job -> db: remove old", "job -> vault: store"],
+  "set": {"job->db job->db-2": {"stepOnly": true}},
+  "steps": [
+    {"focus": "app vault db app->vault app->db", "text": "The app reads the password from the vault and signs in to the database."},
+    {"focus": "job job->db", "text": "The job adds a second password. The old one stays valid, because running copies of the app still use it."},
+    {"focus": "job vault job->vault", "text": "The job stores the new password. Each copy of the app picks it up at its next read."},
+    {"focus": "job job->db-2", "text": "When no connection uses the old password, the job removes it."}
+  ],
+  "build": true
+}
+```
+
+</Diagram>
+
+## Sequences
+
+<Diagram id="ticket-purchase" caption="The seat is held while the buyer pays, and freed when the payment fails.">
+
+```json
+{
+  "nodes": {
+    "buyer": {"actor": "Buyer"}, "shop": "Ticket shop", "seats": {"cylinder": "Seats"}, "bank": {"box": "Bank", "role": "external"},
+    "seq": {"sequence": ["buyer", "shop", "seats", "bank"], "numbered": true, "gap": 90, "do": [
+      "buyer -> shop: Buy seat 12",
+      "shop -> seats: Hold",
+      "seats ..>> shop: Held",
+      "note seats: Expires after 10 minutes",
+      "shop ->> bank: Start payment",
+      {"loop": {"until decided": ["buyer ->> shop: Refresh", "shop -> bank: Get status", "bank ..>> shop: Status"]}},
+      {"alt": {
+        "paid": ["shop ->> seats: Sell", "shop ..>> buyer: Ticket"],
+        "declined": ["shop ->> seats: Release", "shop ..>> buyer: Try another card"]
+      }}
+    ]}
+  },
+  "grid": ["seq"]
+}
+```
+
+</Diagram>
+
+## Time
+
+The high task waits for a lock that the low task holds. The medium task needs no lock, and still makes the high one wait longer.
+
+<Diagram id="priority-inversion" caption="The medium task runs before the high one, because the low one cannot finish.">
+
+```json
+{
+  "nodes": {
+    "due": {"lane": "Deadline"}, "high": {"lane": "High"}, "mid": {"lane": "Medium"}, "low": {"lane": "Low"},
+    "lock": {"lane": "Lock", "icon": "lock"},
+    "t": {"timeline": {"Tasks": ["due", "high", "mid", "low"], "Shared": ["lock"]}, "unit": "ms", "scale": 62, "do": [
+      "low 0-2: use lock",
+      "high 2-9 waiting: wait for lock",
+      "low 2-7 ready: ready, but not running",
+      "mid 2-7: long work",
+      "low 7-9: use lock",
+      "high 9-11: run",
+      "due @8: high should be done",
+      "lock 0-9 = low",
+      "lock 9-11 = high",
+      "low@9 -> high@9: unlock"
+    ]}
+  },
+  "grid": ["t"],
+  "set": {"mid-long-work": {"role": "warning"}, "high-wait-for-lock": {"role": "accent"}}
+}
+```
+
+</Diagram>
+
+## Trees
+
+<Diagram id="slow-page" caption="Three questions lead to the first thing to try.">
+
+```json
+{
+  "nodes": {
+    "q1": {"decision": "Slow for all?"}, "q2": {"decision": "Slow query?"}, "q3": {"decision": "Large images?"},
+    "t": {"tree": {"q1": {
+      "yes: q2": ["yes: Add an index", "no: Add a server"],
+      "no: q3": ["yes: Resize them", "no: Check the network"]
+    }}}
+  },
+  "grid": ["t"],
+  "set": {"q1": {"role": "accent"}}
+}
+```
+
+</Diagram>
+
+<Diagram id="process-tree" caption="The worker that lost its parent now belongs to init.">
+
+```json
+{
+  "nodes": {
+    "orphan": {"box": "worker (388)", "role": "warning", "mono": true},
+    "t": {"tree": {"init (1)": {"sshd (412)": {"bash (980)": ["vim (1044)"]}, "web (500)": ["worker (501)", "worker (502)"], "orphan": []}},
+      "layout": "indent", "shape": "text", "mono": true}
+  },
+  "grid": ["t"]
+}
+```
+
+</Diagram>
+
+## Records
+
+<Diagram id="library" caption="A loan connects one member to one copy of a book.">
+
+```json
+{
+  "nodes": {
+    "members": {"record": ["id | int | PK", "name | text", "joined | date"], "header": "column | type | key", "mono": true},
+    "loans": {"record": ["member_id | int | FK", "book_id | int | FK", "due | date", "returned | date"], "header": "column | type | key", "mono": true},
+    "books": {"record": ["id | int | PK", "title | text", "shelf | text"], "header": "column | type | key", "mono": true}
+  },
+  "grid": ["members loans books"],
+  "align": "start",
+  "edges": ["loans.member_id -> members.id", "loans.book_id -> books.id"],
+  "set": {"loans.member_id loans.book_id": {"role": "accent"}}
+}
+```
+
+</Diagram>
+
+<Diagram id="sensor-packet" caption="A made-up sensor sends eight bytes. The numbers belong to the notes.">
+
+```json
+{
+  "nodes": {
+    "packet": {
+      "record": ["Version:4 | Flags:4 | Sensor:16 | Length:8", "Reading:24 | Check:8"],
+      "columns": 32, "title": "Sensor packet",
+      "ruler": {"top": {"every": 8}, "left": {"step": 4}}
+    },
+    "notes": {"group": ["n1 n2"], "gap": 24, "same": true},
+    "n1": {"note": "1  Low battery, sensor fault"}, "n2": {"note": "2  Sum of the other seven bytes"}
+  },
+  "grid": ["packet", "notes"],
+  "gap": 28,
+  "set": {"packet.flags": {"pin": 1, "role": "accent"}, "packet.check": {"pin": 2, "role": "accent"}}
+}
+```
+
+</Diagram>
+
+<Diagram id="ring-buffer" caption="Reading starts at the tail. The next write goes to slot 1. A number is an empty slot.">
+
+```json
+{
+  "nodes": {
+    "head": {"text": "head: next write"},
+    "tail": {"text": "tail: next read"},
+    "ring": {"record": ["g | 1 | 2 | 3 | c | d | e | f"], "columns": 8, "title": "Ring buffer, 8 slots", "mono": true}
+  },
+  "grid": ["ring ring", "head tail"],
+  "edges": ["head -> ring.1", "tail -> ring.c"],
+  "set": {"ring.1 ring.2 ring.3": {"role": "muted"}, "ring.c": {"role": "accent"}}
+}
+```
+
+</Diagram>
+
+## Marked text
+
+<Diagram id="cookie" caption="Each attribute of the cookie stops a different attack.">
+
+```json
+{
+  "nodes": {
+    "c": {
+      "text": "Set-Cookie: id=8f2c41; HttpOnly; Secure; SameSite=Lax",
+      "mono": true,
+      "marks": {"http": "HttpOnly", "secure": "Secure", "site": "SameSite=Lax"}
+    },
+    "why": {"group": ["w1 w2 w3"], "gap": 24, "same": true},
+    "w1": {"box": "Scripts cannot read it", "category": "Injected script"},
+    "w2": {"box": "Sent over HTTPS only", "category": "Listening"},
+    "w3": {"box": "Not sent with foreign forms", "category": "Forged request"}
+  },
+  "grid": ["c", "why"],
+  "edges": ["c.http -- w1", "c.secure -- w2", "c.site -- w3"],
+  "set": {
+    "c.http->w1 c.secure->w2 c.site->w3": {"route": "straight"},
+    "c.http": {"category": "Injected script"},
+    "c.secure": {"category": "Listening"},
+    "c.site": {"category": "Forged request"}
+  }
+}
+```
+
+</Diagram>
+
+## Charts
+
+Point at a chart to read the values. The steps go through the phases of the test.
+
+<Diagram id="load-test" caption="The service keeps its limit until the instances run out of CPU.">
+
+```json
+{
+  "nodes": {
+    "run": {
+      "chart": [
+        {"title": "Latency", "unit": "ms", "thresholds": {"limit": 250}, "series": {
+          "p50": [40, 41, 42, 45, 52, 60, 88, 120, 124, 90, 55, 43, 41],
+          "p5 to p95": {"from": [22, 22, 23, 24, 27, 30, 41, 56, 58, 45, 30, 24, 22], "to": [80, 82, 85, 96, 118, 150, 270, 380, 390, 240, 130, 88, 82]}
+        }},
+        {"title": "CPU", "unit": "%", "series": {"cpu": {"y": [18, 19, 20, 34, 52, 68, 91, 98, 98, 70, 44, 24, 19], "as": "area"}}},
+        {"title": "Instances", "series": {"instances": {"y": [2, 2, 2, 2, 2, 2, 2, 2, 4, 4, 4, 4, 4], "as": "step"}}}
+      ],
+      "x": {"from": 0, "to": 12, "every": 1}, "xUnit": "min",
+      "marks": {"ramp": [2, 6], "peak": [6, 9], "scale up": 8}
+    }
+  },
+  "grid": ["run"],
+  "steps": [
+    {"focus": "run.ramp", "text": "The load grows. Latency stays under the limit while there is CPU to spare."},
+    {"focus": "run.peak", "text": "CPU reaches its top, requests queue, and the slowest ones pass the limit."},
+    {"focus": "run.scale-up run.instances run.p50 run.p5-to-p95", "text": "Two more instances start at minute 8, and latency falls in the next minute."}
+  ]
+}
+```
+
+</Diagram>
+
+<Diagram id="page-weight" caption="New image files made the page smaller, and the video player took half of it back.">
+
+```json
+{
+  "nodes": {
+    "page": {
+      "chart": {"title": "Page weight", "unit": "kB", "stack": true, "series": {
+        "images": [820, 840, 390, 400, 410], "scripts": [310, 320, 325, 540, 545], "fonts": [90, 90, 90, 90, 90]
+      }},
+      "x": ["v1", "v2", "v3", "v4", "v5"],
+      "marks": {"new image format": "v3", "video player": "v4"}
+    }
+  },
+  "grid": ["page"]
+}
+```
+
+</Diagram>
