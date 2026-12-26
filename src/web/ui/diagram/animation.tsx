@@ -43,7 +43,8 @@ const stageCss = [
   // The diagram is an SVG inside that of the stage.
   ":host>svg{display:block;width:100%;height:auto}",
   ":is([data-item],[data-id])>:not([data-line]){transition:stroke .35s,fill .35s,stroke-width .35s,opacity .35s}",
-  ".relabeled>*{transition-duration:.15s}",
+  // Only the old label: one on the new label would show it at first, while it fades to its start.
+  ".relabeled>:not([data-line]){transition-duration:.15s}",
   "@media (prefers-reduced-motion:reduce){:is([data-item],[data-id])>:not([data-line]){transition:none}}",
 ].join("");
 
