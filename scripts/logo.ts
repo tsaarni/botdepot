@@ -15,7 +15,7 @@ const colors = {
   boxBackRight: "#313a8c",
 };
 
-/** The web app's text color for each background: the name, and the antennas and ears that sit on the page. */
+/** The web app's text color for each background: the name, and the antennas that sit on the page. */
 const themes = {
   light: { ink: "#11141b" },
   dark: { ink: "#eef1f7" },
@@ -68,8 +68,6 @@ function centerRobot(ink: string): string {
     `<circle cx="${cx}" cy="178" r="19" fill="${colors.outline}" stroke="none" class="eye blink-center"/>`;
   return `<path d="M470 106V66" fill="none" stroke="${ink}"/>
         <circle cx="470" cy="47" r="22" stroke="none" fill="${ink}"/>
-        <rect x="318" y="180" width="36" height="62" rx="14" stroke="none" fill="${ink}"/>
-        <rect x="586" y="180" width="36" height="62" rx="14" stroke="none" fill="${ink}"/>
         <rect x="354" y="106" width="232" height="320" rx="50" fill="${colors.face}"/>
         ${eye(418)}
         ${eye(522)}

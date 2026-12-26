@@ -1,4 +1,4 @@
-/** The botdepot logo, inline so the antennas and ears that sit on the page follow the theme. */
+/** The botdepot logo, inline so the antennas that sit on the page follow the theme. */
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useRef, useState } from "react";
 import { theme } from "../../base/style/theme.stylex.ts";
@@ -26,10 +26,7 @@ function distanceToRect(x: number, y: number, rect: DOMRect): number {
   return Math.hypot(dx, dy);
 }
 
-/**
- * One side robot (drawn on the left; mirrored for the right). Its outer ear is left out: only a
- * sliver of it would show past the rim.
- */
+/** One side robot, drawn on the left; mirrored for the right. */
 function SideRobot({ pose, side }: { pose: Pose; side: "left" | "right" }) {
   const motion =
     pose === "hiding"
@@ -67,7 +64,7 @@ function SideRobot({ pose, side }: { pose: Pose; side: "left" | "right" }) {
   );
 }
 
-/** Three robots in a box. The parts drawn on the page use `theme.text`; the rest keep fixed colors. */
+/** Three robots in a box. The antennas use `theme.text`; the rest keep fixed colors. */
 export function Logo({ style }: { style?: stylex.StyleXStyles }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [pose, setPose] = useState<Pose>("out");
@@ -175,24 +172,6 @@ export function Logo({ style }: { style?: stylex.StyleXStyles }) {
           <g {...stylex.props(styles.robot, ...centerMotion)}>
             <path d="M470 106V66" fill="none" {...stylex.props(styles.stroke)} />
             <circle cx="470" cy="47" r="22" stroke="none" {...stylex.props(styles.fill)} />
-            <rect
-              x="318"
-              y="180"
-              width="36"
-              height="62"
-              rx="14"
-              stroke="none"
-              {...stylex.props(styles.fill)}
-            />
-            <rect
-              x="586"
-              y="180"
-              width="36"
-              height="62"
-              rx="14"
-              stroke="none"
-              {...stylex.props(styles.fill)}
-            />
             <rect x="354" y="106" width="232" height="320" rx="50" fill={paper} />
             <circle
               cx="418"
