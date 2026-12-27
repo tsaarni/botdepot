@@ -2,8 +2,8 @@
 import { type FigureKey, nameOf } from "../lib/figures.ts";
 import { plain } from "../lib/run-folder.ts";
 import type { Attempt } from "./check.ts";
-import { type JudgedStep, QUESTIONS, type Question, questions } from "./judge.ts";
-import type { StepFacts } from "./steps.ts";
+import { type JudgedStep, type Question, questions } from "./judge.ts";
+import { type StepFacts, travelText } from "./steps.ts";
 
 /** One figure, with what it took to write it. */
 export interface CaseResult extends FigureKey {
@@ -21,6 +21,11 @@ export interface CaseResult extends FigureKey {
 
 /** A step of the last answer, as its recording and its picture tell. */
 export interface StepReport extends StepFacts {
+  /** Its name for the judge. */
+  key: string;
+  /** The files of its picture and of the one before, in the folder of the run. */
+  picture: string;
+  before: string;
   /** Its picture equals the one before. */
   isSame: boolean;
 }
@@ -34,27 +39,56 @@ export interface Judged {
   failure?: string;
 }
 
-/** Every "no" of the judge with its reason, and the figures it did not judge. */
-function judgeReport(results: readonly CaseResult[], judge: string): string {
-  const judged = results.flatMap(({ judged, ...one }) => (judged ? [{ ...one, judged }] : []));
-  const failed = judged.filter(({ judged }) => judged.failure);
-  const faults = judged.flatMap(({ judged, ...one }) => {
-    const found = judged.steps.flatMap((step) =>
-      questions.flatMap((id) =>
-        step[id].answer === "no"
-          ? [`- **Step ${step.key}, ${id}:** ${plain(step[id].reason)}`]
-          : [],
-      ),
+const panel = (label: string, picture: string) =>
+  `<Panel label="${label}">\n\n![${label}](${picture})\n\n</Panel>`;
+
+/** The faults that the judge found in one figure: the first with its pictures, the others as a list. */
+function faultsOf({ judged, steps, ...one }: CaseResult): string[] {
+  const found = (judged?.steps ?? []).flatMap((step) => {
+    const reasons = questions.flatMap((id) =>
+      step[id].answer === "no" ? [plain(step[id].reason)] : [],
     );
-    return found.length ? [`### ${one.model}: ${nameOf(one)}\n\n${found.join("\n")}`] : [];
+    return reasons.length ? [{ key: step.key, reasons }] : [];
   });
+  const [first, ...others] = found;
+  if (!first) return [];
+  const step = steps?.find(({ key }) => key === first.key);
   return [
-    `## What ${judge} found`,
-    `Each point is a question that it answered with "no":\n\n${questions.map((id) => `- **${id}:** ${QUESTIONS[id]}`).join("\n")}`,
-    ...(faults.length ? faults : ['There is no "no".']),
+    `### ${one.model}: ${nameOf(one)}, step ${first.key}`,
+    ...(step
+      ? [
+          `> ${plain(step.text).replaceAll("\n", "\n> ")}`,
+          [
+            "<Columns>",
+            panel("Before", step.before),
+            panel("After", step.picture),
+            "</Columns>",
+          ].join("\n"),
+          ...(step.travelled.length
+            ? [step.travelled.map((one) => `- Travelled: ${plain(travelText(one))}`).join("\n")]
+            : []),
+        ]
+      : []),
+    `**The judge says:** ${first.reasons.join(" ")}`,
+    ...(others.length
+      ? [
+          `**In later steps:**\n\n${others.map(({ key, reasons }) => `- **Step ${key}:** ${reasons.join(" ")}`).join("\n")}`,
+        ]
+      : []),
+  ];
+}
+
+/** What a person has to look at: each fault with its pictures, and the figures not judged. */
+function judgeReport(results: readonly CaseResult[], judge: string): string {
+  const faults = results.map(faultsOf).filter((parts) => parts.length);
+  const failed = results.filter(({ judged }) => judged?.failure);
+  return [
+    "## To decide",
+    `By ${judge}, a step contradicts its text in **${faults.length} of ${results.length}** figures.${faults.length ? " For each: is the judge right, or is it a false alarm?" : ""}`,
+    ...faults.flat(),
     ...(failed.length
       ? [
-          `### Not judged\n\n${failed.map((one) => `- ${one.model}, ${nameOf(one)}: ${one.judged.failure}`).join("\n")}`,
+          `### Not judged\n\n${failed.map((one) => `- ${one.model}, ${nameOf(one)}: ${plain(one.judged?.failure ?? "")}`).join("\n")}`,
         ]
       : []),
   ].join("\n\n");
@@ -128,7 +162,7 @@ export function tables(results: readonly CaseResult[], judge: string | undefined
     "",
     ...(judge
       ? [
-          `The last columns are from ${judge}, and the report explains them: \`1/6\` is one step with the answer "no" of six that the question applies to. They do not make a figure less clean.`,
+          `The last columns are from ${judge}, one for each question in judge.ts: \`1/6\` is one step with the answer "no" of six that the question applies to. They do not make a figure less clean.`,
           "",
         ]
       : []),
@@ -161,8 +195,9 @@ export const reportOf = (
 ) =>
   [
     "# Animation eval",
-    tables(results, judge),
     ...(judge ? [judgeReport(results, judge)] : []),
+    "## Numbers",
+    tables(results, judge),
     "## Pictures after each step",
     ...results.map(
       (one, i) =>

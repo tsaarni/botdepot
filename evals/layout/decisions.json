@@ -1,0 +1,26 @@
+[
+  {
+    "finding": "A line leaves its group although both its ends are inside",
+    "decision": "fixed",
+    "reason": "The group gets room for the line.",
+    "date": "2026-12-27"
+  },
+  {
+    "finding": "The arrowheads of opposite arcs lie along the border of the box",
+    "decision": "fixed",
+    "reason": "The arcs bend more.",
+    "date": "2026-12-27"
+  },
+  {
+    "finding": "A label cuts its own slanted line",
+    "decision": "fixed",
+    "reason": "The label stands clear of the line.",
+    "date": "2026-12-27"
+  },
+  {
+    "finding": "Lines stop short of person figures",
+    "decision": "intended",
+    "reason": "The figure has no outline, and a line that touches it looks wrong.",
+    "date": "2026-12-27"
+  }
+]

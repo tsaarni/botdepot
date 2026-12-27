@@ -20,7 +20,7 @@ pnpm eval diagram --dry-run        # says what it would send, and calls no model
 
 The result is in `.cache/evals/<name>/<time>/`. Read `report.mdx` first. `summary.json` has the same numbers for a script.
 
-`.cache/` is not in Git, so results stay on the computer that made them. What must last, such as a decision on a finding, goes into the README of the eval.
+`.cache/` is not in Git, so results stay on the computer that made them. What must last, such as a decision on a finding, goes into the folder of the eval.
 
 ## Files
 

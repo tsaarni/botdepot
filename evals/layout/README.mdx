@@ -8,8 +8,9 @@ summary: Does our diagram compiler place shapes and route lines well?
 It measures the placement and the routing in [src/diagram-next](../../src/diagram-next). No model writes anything: the compiler draws the diagrams in [cases](cases), which stay the same, so every difference in the result comes from our code.
 
 ```sh
-pnpm eval layout                  # counts only, free, a few seconds
-pnpm eval layout --judge sonnet   # and a review, about 75 seconds and $0.57 at list prices
+pnpm eval layout                          # counts only, free, a few seconds
+pnpm eval layout --judge sonnet           # and a review, about 90 seconds and $0.63 at list prices
+pnpm eval layout --against <run folder>   # and what changed since an earlier run, free
 ```
 
 <Diagram id="layout-eval" caption="The layout eval. The sources stay the same, so a change in the result comes from the compiler.">
@@ -62,6 +63,7 @@ Counts find only the faults that we have thought of. The judge reviews each pict
 | Impression, in one or two sentences | Shows whether the judge saw the picture right |
 | Notes: where, what is off, what to do instead | Work for us |
 | Weight of each note: major, minor, or detail | Hurts understanding, seen by a careful reader, or seen by a designer |
+| Places of each note: a shape or line, and the part of it | Rings on the diagram |
 | Shared faults, from one more request about all notes | A rule for the compiler, and the diagrams that need it |
 
 `--close-ups` also sends enlarged parts of each picture. They add very small faults, such as an arrowhead clipped by a thick border, for about half as much again.
@@ -70,29 +72,16 @@ Counts find only the faults that we have thought of. The judge reviews each pict
 
 The purpose of this eval is to improve the router and the placement in [src/diagram-next](../../src/diagram-next). The judge only reports. It changes nothing, and it does not decide what is a fault.
 
-1. **Find:** run `pnpm eval layout --judge sonnet`. The shared faults come first, since one change to the compiler can fix them in many diagrams.
-2. **Show:** mark each fault on the diagram that has it, as [below](#marked-findings).
-3. **Decide:** a person says for each fault whether to fix it, or that it is intended.
-4. **Fix:** change the compiler, never the source of the case. Add a unit test, and a count if code can measure the fault.
-5. **Compare:** run `pnpm eval layout` without a judge, which is free. Compare its counts and pictures with those of the run before, and look at every picture that changed.
+1. **Find:** run `pnpm eval layout --judge sonnet`. The report starts with the shared faults, since one change to the compiler can fix them in many diagrams. The first five are [marked](#marked-findings) on a diagram that has them.
+2. **Decide:** a person says for each fault whether to fix it, or that it is intended. [decisions.json](decisions.json) keeps the answer.
+3. **Fix:** change the compiler, never the source of the case. Add a unit test, and a count if code can measure the fault.
+4. **Compare:** run `pnpm eval layout --against <folder of the run before>`. The report shows each changed picture beside the earlier one, and the counts of both runs. Look at every pair, since a count does not tell which one is better.
 
-| Finding of 2026-12-27 | Decision |
-|---|---|
-| A line leaves its group although both its ends are inside | Fixed: the group gets room for the line |
-| The arrowheads of opposite arcs lie along the border of the box | Fixed: the arcs bend more |
-| A label cuts its own slanted line | Fixed: the label stands clear of the line |
-| Lines stop short of person figures | Intended: the figure has no outline, and a line that touches it looks wrong |
-| Lines slant at different angles | Open |
-
-The judge will report intended findings again. The table is where to look them up.
+The judge will report intended findings again, because the review gets no hints. The request that groups the notes knows the intended findings of `decisions.json`, so the report lists them under "Already decided".
 
 ## Marked findings
 
-A note such as "the arrowhead merges with the outline" is hard to place in a picture. A `js` block beside the source of the diagram can mark the exact point, with one step for each finding:
-
-- **Red** rings the fault. **Green** shows a place that is right, or the line as it should be.
-- The text of the step says what is wrong in one or two sentences.
-- `along("a->b", 1)` gives the end of a line, and `center` and `bounds` give the place of a shape. Marks at such points stay right when the layout moves, and marks at fixed coordinates do not.
+A note such as "the arrowhead merges with the outline" is hard to place in a picture. The judge names the element and the part of it, such as the end of a line, and [marks.ts](marks.ts) writes a `js` block that rings it, with one step for each note. The rings name elements instead of coordinates, so they stay right when the layout moves.
 
 This one marks a finding that is still there:
 

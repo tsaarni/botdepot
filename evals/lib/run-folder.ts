@@ -3,8 +3,9 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 export class RunFolder {
-  readonly dir: string;
-  /** Whether anything was saved. The folder does not exist before. */
+  /** Final after `make`: a run that started at the same moment may have the name. */
+  dir: string;
+  /** Whether the folder exists. */
   isUsed = false;
 
   constructor(name: string) {
@@ -14,11 +15,28 @@ export class RunFolder {
 
   /** Saves a file, in folders that it makes, and returns `file`, for a link in the report. */
   save(file: string, data: string | Uint8Array): string {
+    this.make();
     const target = path.join(this.dir, file);
     mkdirSync(path.dirname(target), { recursive: true });
     writeFileSync(target, data);
-    this.isUsed = true;
     return file;
+  }
+
+  /**
+   * Makes the folder unless this run already has, under another name when a run beside this one has
+   * it. `save` does it too; call it before putting something else into `dir`.
+   */
+  make() {
+    const wanted = this.dir;
+    mkdirSync(path.dirname(wanted), { recursive: true });
+    for (let i = 2; !this.isUsed; i++)
+      try {
+        mkdirSync(this.dir);
+        this.isUsed = true;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+        this.dir = `${wanted}-${i}`;
+      }
   }
 
   /** Saves what every run ends with: `report.mdx` to read, and `summary.json` to compare. */

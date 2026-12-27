@@ -29,7 +29,14 @@ The report explains the columns of its table, and has the picture after every st
 
 The check cannot tell whether picture and text agree. With `--judge`, a model gets the text of each step, its picture, and the list of what travelled, and answers the three questions in [judge.ts](judge.ts). It works while figures are written and with `--replay`. `--full-size` sends the pictures whole, and not at half their size.
 
-In the run of 2026-12-25, all 30 animations passed the check, and the judge reported contradictions in 8. No person has confirmed them.
+The report starts with the steps that the judge objects to, each with its text and the pictures before and after it. A person decides whether the judge is right.
+
+| Test of the judge, 2026-12-27, Sonnet | Result |
+|---|---|
+| 15 copies of good animations, each with one planted mistake: reversed messages, wrong values, wrong places, missing actions, opposite outcomes | All 15 flagged, 14 at the step with the mistake and 1 where the text first contradicts it |
+| The 10 originals | 1 flagged, rightly: a label kept pointing at a packet that had left the window |
+
+The mistakes were clear ones, so the test does not show how it does with subtle faults. Repeat it before you use another judge: change figures in a copy of a run folder, and replay that folder.
 
 ## Limits
 

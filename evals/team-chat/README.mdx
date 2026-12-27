@@ -5,7 +5,9 @@ summary: Do agents work together well in a team chat?
 
 # Team chat eval
 
-It shows how real agents behave with our [prompts for team chat](../../src/server/prompts/prompts.ts). It measures nothing: the report has the transcripts, thinking included, for a person to read.
+It shows how real agents behave with our [prompts for team chat](../../src/server/prompts/prompts.ts). It judges nothing: for each scenario, the report has a diagram of who wrote to whom, the number of messages and failed tool calls, and the transcripts, thinking included. A person decides whether it went well.
+
+Run it after a change to the prompts for team chat or to the tools of BotDepot. Agents behave differently each time, so repeat a scenario before you act on what one run shows.
 
 ```sh
 pnpm eval team-chat --only greeting   # one scenario
@@ -15,7 +17,7 @@ It starts its own BotDepot server, launches the agents as the browser does, link
 
 | Field of a case | Meaning |
 |---|---|
-| `about` | What to look for in the transcript |
+| `about` | What to look for, which the report shows above the diagram |
 | `guests` | The agents that the host invites |
 | `prompts` | What the user types in the host's chat, in order |
 

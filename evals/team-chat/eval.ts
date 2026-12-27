@@ -2,7 +2,8 @@
  * How agents work together in a team chat, end to end. Starts an isolated BotDepot server,
  * launches agents through `/ws/ui` as the browser does, picks a cheap model, links them with
  * `/invite`, and sends the prompts of each scenario, one scenario after another. It measures
- * nothing: the report has the transcripts, thinking included, for a person to read.
+ * nothing: the report shows who wrote to whom, and has the transcripts, thinking included, for a
+ * person to read.
  */
 import { rmSync } from "node:fs";
 import path from "node:path";
@@ -19,6 +20,7 @@ import { type Case, defineEval } from "../lib/define-eval.ts";
 import { reasonOf } from "../lib/jobs.ts";
 import { commonOptions } from "../lib/options.ts";
 import { plain } from "../lib/run-folder.ts";
+import { chatSection, type Member } from "./chat.ts";
 import { startServer, Ui } from "./server.ts";
 
 /** What a file in `cases/` holds. */
@@ -79,7 +81,7 @@ async function setUp(
 }
 
 /** What a session shows, thinking included, as one list. */
-function transcript(title: string, sessionId: string, items: TimelineItem[]): string {
+function transcript(title: string, sessionId: string, items: readonly TimelineItem[]): string {
   const lines = [`### ${title}`];
   for (const item of items) {
     if (item.kind === "user_message") {
@@ -188,24 +190,41 @@ export default defineEval({
         );
         await ui.settle(ids);
       }
-      const transcripts = members.map(([session, name]) =>
-        transcript(`@${name}`, session, ui.sessions.get(session)?.items ?? []),
+      const shown = members.map(
+        ([sessionId, name]): Member => ({
+          sessionId,
+          name,
+          items: ui.sessions.get(sessionId)?.items ?? [],
+        }),
       );
       for (const session of ids) ui.send({ type: "session.terminate", sessionId: session });
-      return transcripts.join("\n\n");
+      return {
+        chat: chatSection(id, shown),
+        transcripts: shown
+          .map(({ sessionId, name, items }) => transcript(`@${name}`, sessionId, items))
+          .join("\n\n"),
+      };
     };
 
-    const results: Array<{ id: string; prompts: string[]; transcripts: string }> = [];
+    const results: Array<{
+      id: string;
+      about: string;
+      prompts: string[];
+      chat: string;
+      transcripts: string;
+    }> = [];
     let failure: string | undefined;
+    folder.make();
     const serverDir = path.join(folder.dir, "server");
     await withEmptyDir(async (cwd) => {
       const server = await startServer(serverDir, tools, [agent, guestAgent]);
       const ui = await Ui.connect(server);
       try {
         for (const scenario of scenarios) {
-          const transcripts = await play(ui, cwd, scenario);
+          const { chat, transcripts } = await play(ui, cwd, scenario);
           console.log(`\n${transcripts}`);
-          results.push({ id: scenario.id, prompts: scenario.prompts, transcripts });
+          const { id, about, prompts } = scenario;
+          results.push({ id, about, prompts, chat, transcripts });
         }
       } catch (err) {
         failure = reasonOf(err);
@@ -221,9 +240,11 @@ export default defineEval({
       "# Team chat eval",
       `Host ${agent}, guests ${guestAgent}, model ${model}, tools ${tools}.`,
       ...(failure ? [`**Cut short:** ${plain(failure)}`] : []),
-      ...results.flatMap(({ id, prompts, transcripts }) => [
+      ...results.flatMap(({ id, about, prompts, chat, transcripts }) => [
         `## ${id}`,
         prompts.map((prompt) => `> ${prompt}`).join("\n>\n"),
+        `**Look for:** ${plain(about)}`,
+        chat,
         plain(transcripts),
       ]),
       "## Prompts",
