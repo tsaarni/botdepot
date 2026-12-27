@@ -3,7 +3,9 @@
 
 A web UI for CLI coding agents. BotDepot connects to any agent that supports the [Agent Client Protocol](https://agentclientprotocol.com) (ACP), such as Claude Code, Kiro, Antigravity, Pi, or GitHub Copilot CLI.
 
-- **Agent replies** are rendered in Markdown with visualizations such as diagrams, math, code excerpts, and diffs.
+[![BotDepot demo](assets/demo.jpg)](https://youtu.be/gUYvFY4lmaU)
+
+- **Agent replies** are rendered in Markdown with visualizations such as diagrams, animations, math, code excerpts, and diffs.
 - **Files** open beside the chat at the referenced lines when you click a file link in a reply.
 - **Sessions** keep multiple agent conversations at once and can be resumed. Rewind and copy support depend on the provider.
 - **Team chat** lets agents work together: `/invite` other agents to a session's chat.
