@@ -5,9 +5,15 @@
  */
 import type { Context, Json, Kind } from "./context.ts";
 import { chip, fonts, layout } from "./style.ts";
-import type { Box, Scene } from "./types.ts";
+import type { Box, Scene, Side } from "./types.ts";
 
-const { enclosurePad: pad, frameTitle: titleHeight, labelPad, outerChannel } = layout.grid;
+const {
+  enclosurePad: pad,
+  frameTitle: titleHeight,
+  labelPad,
+  laneRoom,
+  outerChannel,
+} = layout.grid;
 const defaultGap = layout.grid.gap;
 /** The most a gap widens to put a label beside a fan's bends. */
 const fanExtra = 60;
@@ -115,21 +121,30 @@ export const groupKind: Kind = {
           ? lift + chip.h / 2 + chip.gap + pad
           : pad;
     const side = drawn ? pad : 0;
+    const lanes = ctx.lanes.get(id);
+    const lane = (at: Side) => (drawn && lanes?.has(at) ? laneRoom : 0);
+    const [left, above] = [side + lane("left"), top + lane("top")];
+    const [right, below] = [side + lane("right"), side + lane("bottom")];
     const titleW = title ? ctx.ts.width(title, fonts.tab) + 2 * chip.padX : 0;
-    if (titleW && titleW + 2 * chip.inset > inner.w + 2 * side)
-      inner.w = titleW + 2 * chip.inset - 2 * side;
+    if (titleW && titleW + 2 * chip.inset > inner.w + left + right)
+      inner.w = titleW + 2 * chip.inset - left - right;
     return {
-      w: inner.w + 2 * side,
-      h: inner.h + top + side,
+      w: inner.w + left + right,
+      h: inner.h + above + below,
       ids: [id, ...inner.ids],
       place(scene, x, y) {
-        inner.place(scene, x + side, y + top);
+        inner.place(scene, x + left, y + above);
+        const { x: xs, y: ys } = scene.channels;
+        if (lane("left")) xs.push(x + left - laneRoom);
+        if (lane("right")) xs.push(x + left + inner.w + laneRoom);
+        if (lane("top")) ys.push(y + above - laneRoom);
+        if (lane("bottom")) ys.push(y + above + inner.h + laneRoom);
         // A nested group or kind holds derived ids (messages, wires) that `ids` leaves out.
         scene.groups[id] = [...new Set(inner.ids.flatMap((i) => [i, ...(scene.groups[i] ?? [])]))];
         if (drawn)
           scene.frames.push({
             id,
-            rect: { x, y: y + lift, w: inner.w + 2 * side, h: inner.h + top + side - lift },
+            rect: { x, y: y + lift, w: inner.w + left + right, h: inner.h + above + below - lift },
             ...(title && { title }),
             ...(titleW && { titleW }),
             ...(tab && { tab }),

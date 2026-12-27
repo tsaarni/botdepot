@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { parseArrow } from "../../../src/diagram-next/arrow.ts";
 import { compileNext } from "../../../src/diagram-next/compile.ts";
+import { segmentHits } from "../../../src/diagram-next/geom.ts";
 import { stepFocus } from "../../../src/diagram-next/step-view.ts";
 import { lightPaint } from "../../../src/diagram-next/style.ts";
 import { compileSvgDiagram } from "../../../src/diagram-next/svg-diagram.ts";
@@ -969,4 +970,52 @@ test("an arrow ends at the outermost copy of a stack, where its head shows", () 
     return Number(/class="head" points="([\d.]+)/.exec(svg)?.[1]);
   };
   assert.equal(tip(3) - tip(1), 10);
+});
+
+test("an edge between two members of a group stays inside its border", () => {
+  const { scene } = compile({
+    nodes: {
+      g: { group: ["a b c", "d e f"], title: "Backend" },
+      a: "Gateway",
+      b: "Orders",
+      c: "Billing",
+      d: "Auth",
+      e: "Events",
+      f: { cylinder: "Store" },
+    },
+    grid: ["g"],
+    edges: ["a -> b: create", "b -> c: charge", "a -> d", "b -> e", "c -> f", "a -> f: read"],
+  });
+  assert.ok(scene?.frames[0]);
+  const { x, y, w, h } = scene.frames[0].rect;
+  for (const p of scene.wires.flatMap((wire) => wire.points))
+    assert.ok(p.x > x && p.x < x + w && p.y > y && p.y < y + h, JSON.stringify(p));
+});
+
+test("a label beside a slanted line does not cover it", () => {
+  const { scene } = compile({
+    nodes: { a: "Client", b: "Server" },
+    grid: ["a .", ". b"],
+    edges: ["a -> b: request"],
+    set: { "a->b": { route: "straight" } },
+  });
+  const wire = scene?.wires[0];
+  assert.ok(wire?.label);
+  const [p, q] = wire.points as [Vec, Vec];
+  assert.ok(!segmentHits(p, q, wire.label.rect));
+});
+
+test("opposite edges meet the sides of their boxes steeply, away from the corners", () => {
+  const { scene } = compile({
+    nodes: { a: "Pending", b: "Paid" },
+    grid: ["a b"],
+    gap: 100,
+    same: true,
+    edges: ["a -> b: capture", "b -> a: again"],
+  });
+  assert.equal(scene?.wires.length, 2);
+  for (const { points } of scene.wires) {
+    const [, ctl, q] = points as [Vec, Vec, Vec];
+    assert.ok(Math.abs(q.y - ctl.y) > 0.7 * Math.abs(q.x - ctl.x), JSON.stringify(points));
+  }
 });

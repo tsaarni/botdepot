@@ -47,6 +47,9 @@ export interface EdgeSpec extends Style {
 
 const styleKeys = ["role", "category", "stepOnly"] as const;
 const shapeKeys = "sub icon width height mono replicas labelSide pin id inlineIcon".split(" ");
+/** Sides of drawn groups, by group id. */
+export type Lanes = ReadonlyMap<string, ReadonlySet<Side>>;
+
 /** What `set` may give any wire, besides the style keys. */
 const wireKeys = ["label", "dashed"];
 /** What `set` may give a top-level edge besides, for routing. */
@@ -73,8 +76,11 @@ export class Context {
   private readonly placed = new Set<string>();
   private readonly kinds: Record<string, Kind>;
   readonly lookups: Lookups;
+  /** Drawn groups to the sides where they need room for a line beside their contents. */
+  readonly lanes: Lanes;
 
-  constructor(doc: Json, lookups: Lookups, kinds: Record<string, Kind>) {
+  constructor(doc: Json, lookups: Lookups, kinds: Record<string, Kind>, lanes: Lanes = new Map()) {
+    this.lanes = lanes;
     this.lookups = lookups;
     this.ts = new Typesetter(lookups.measure);
     this.kinds = kinds;

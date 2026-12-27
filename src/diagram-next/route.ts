@@ -247,9 +247,7 @@ function route(
   free: () => Side,
 ): Route {
   if (a === b) return loop(a, e.loop ?? free());
-  const bend = e.bend ?? (opposite && !e.route ? 28 : undefined);
-  const curved = bend !== undefined && curve(a, b, bend);
-  if (curved) return curved;
+  const isTwin = opposite && !e.route;
   const obstacles = scene.shapes.filter(
     (s) =>
       s !== a &&
@@ -260,6 +258,8 @@ function route(
       s.parent !== a.id &&
       s.parent !== b.id,
   );
+  const curved = e.bend !== undefined ? curve(a, b, e.bend) : isTwin && twinCurve(a, b, obstacles);
+  if (curved) return curved;
   const related = a.parent === b.id || b.parent === a.id || (a.parent && a.parent === b.parent);
   // Only the first leg may touch the source, and only the last the target.
   const own = (s: End) =>
@@ -653,6 +653,40 @@ function curve(a: End, b: End, bend: number): Route | undefined {
       return { pts, curve: true };
   }
   return undefined;
+}
+
+/** How far opposite edges bend apart, the preferred first. */
+const twinBends = [28, 34, 40, 46, 52];
+/** The smallest angle, as a sine, at which a curve's arrowhead stands clear of the side it meets. */
+const steepEnough = Math.sin((38 * Math.PI) / 180);
+
+/**
+ * The flattest curve for one of two opposite edges that meets both sides steeply enough, or else
+ * the one with the least bend. More bend is not worth it when the curve then runs into a shape.
+ */
+function twinCurve(a: End, b: End, obstacles: Shape[]): Route | undefined {
+  const isClear = ({ pts }: Route) => {
+    const way = curvePoints(pts as [Vec, Vec, Vec], 16);
+    return !obstacles.some(({ rect }) =>
+      way.some((v, i) => i > 0 && segmentHits(way[i - 1] as Vec, v, inflate(rect, clearance))),
+    );
+  };
+  const curves = twinBends.flatMap((bend) => curve(a, b, bend) ?? []);
+  const steep = curves.find(({ pts: [p, ctl, q] }) =>
+    [
+      [p, a],
+      [q, b],
+    ].every(([v, end]) => sineAt(v as Vec, ctl as Vec, (end as End).rect) >= steepEnough),
+  );
+  return steep && isClear(steep) ? steep : curves[0];
+}
+
+/** The sine of the angle between the line from `from` to `v` and the side of `r` nearest to `v`. */
+function sineAt(v: Vec, from: Vec, r: Rect): number {
+  const len = Math.hypot(v.x - from.x, v.y - from.y) || 1;
+  const toUpright = Math.min(Math.abs(v.x - r.x), Math.abs(v.x - r.x - r.w));
+  const toLevel = Math.min(Math.abs(v.y - r.y), Math.abs(v.y - r.y - r.h));
+  return Math.abs(toLevel < toUpright ? v.y - from.y : v.x - from.x) / len;
 }
 
 /** A self-loop: out of `side` 12 units either side of its middle, 28 units out, and back. */

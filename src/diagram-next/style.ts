@@ -155,6 +155,8 @@ export const layout = {
     gap: [88, 48] as [number, number],
     /** An enclosure's padding around its members. */
     enclosurePad: 20,
+    /** From the contents of an enclosure to a line around them inside it: an arrowhead fits. */
+    laneRoom: 26,
     /** A fragment-style group's tab row. */
     frameTitle: 24,
     /** Room beside an edge label when a gap widens to fit it. */

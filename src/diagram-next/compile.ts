@@ -6,7 +6,8 @@
 
 import type { TextGlyphs } from "../figure/picture.ts";
 import { checkScene } from "./checks.ts";
-import { Context, type EdgeSpec, type Json, type Kind } from "./context.ts";
+import { Context, type EdgeSpec, type Json, type Kind, type Lanes } from "./context.ts";
+import { holds } from "./edge-ends.ts";
 import { gridBox, groupKind } from "./grid.ts";
 import { chartKind } from "./kinds/chart.ts";
 import { markedTextKind } from "./kinds/marked-text.ts";
@@ -19,7 +20,15 @@ import { routeEdges } from "./route.ts";
 import { parseSource } from "./source-json.ts";
 import { checkWalkthrough, readWalkthrough, type Walkthrough } from "./steps.ts";
 import type { Paint } from "./style.ts";
-import { type Diagnostic, emptyScene, type Lookups, type Scene, type TextLine } from "./types.ts";
+import {
+  type Diagnostic,
+  emptyScene,
+  type Lookups,
+  type Rect,
+  type Scene,
+  type Side,
+  type TextLine,
+} from "./types.ts";
 
 /** Every composite node kind, by the key that names it in a node object. */
 export const kinds: Record<string, Kind> = {
@@ -129,12 +138,52 @@ export function compileNext(
   };
 }
 
-/** Lay out and route a parsed document. */
-export function layout(
-  doc: Json,
-  lookups: Lookups,
-): { scene: Scene; ctx: Context; area: { x: number; y: number; w: number; h: number } } {
-  const ctx = new Context(doc, lookups, kinds);
+interface Layout {
+  scene: Scene;
+  ctx: Context;
+  area: Rect;
+}
+
+/**
+ * Lay out and route a parsed document. When an edge leaves a group that holds both its ends, the
+ * group gets room for it on that side, and all is laid out once more.
+ */
+export function layout(doc: Json, lookups: Lookups): Layout {
+  const first = layoutWith(doc, lookups, new Map());
+  const { count, lanes } = leaving(first);
+  if (!count) return first;
+  const second = layoutWith(doc, lookups, lanes);
+  return leaving(second).count < count ? second : first;
+}
+
+/** How often an edge leaves a drawn group that holds both its ends, and on which sides. */
+function leaving({ scene, ctx }: Layout): { count: number; lanes: Lanes } {
+  const lanes = new Map<string, Set<Side>>();
+  let count = 0;
+  for (const { id, rect } of scene.frames) {
+    if (!ctx.isGroup(id)) continue;
+    for (const { ends, points } of scene.wires) {
+      if (!ends?.every((end) => holds(scene, id, end))) continue;
+      const sides = (["top", "right", "bottom", "left"] as const).filter((side) =>
+        points.some(({ x, y }) =>
+          side === "top"
+            ? y < rect.y
+            : side === "bottom"
+              ? y > rect.y + rect.h
+              : side === "left"
+                ? x < rect.x
+                : x > rect.x + rect.w,
+        ),
+      );
+      if (sides.length) count++;
+      for (const side of sides) lanes.set(id, (lanes.get(id) ?? new Set()).add(side));
+    }
+  }
+  return { count, lanes };
+}
+
+function layoutWith(doc: Json, lookups: Lookups, lanes: Lanes): Layout {
+  const ctx = new Context(doc, lookups, kinds, lanes);
   ctx.checkKeys(doc, rootKeys, "the document");
   const spec: Json = { ...doc };
   if (spec.grid === undefined) {
