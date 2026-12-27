@@ -1,0 +1,5 @@
+---
+title: Components with enclosure and gutter routing
+steps: true
+---
+Draw a backend architecture diagram. Outside the backend boundary on the left are two actors/clients: Web App and Admin Portal. Inside a titled enclosure called 'Backend' are two rows: top row has API Gateway (accent), Orders Service, and Billing Service; bottom row has Auth Service, Event Bus (queue), and Postgres (database). Connect: Web App -> API Gateway ('HTTPS'), Admin Portal -> API Gateway ('HTTPS'), API Gateway -> Auth Service ('verify'), API Gateway -> Orders Service ('create order'), Orders Service -> Billing Service ('charge'), Orders Service -> Event Bus ('order.created'), Billing Service -> Postgres ('save invoice'), and a cross-cutting edge from API Gateway directly to Postgres ('read config') that must route cleanly around intermediate shapes without crossing them. Also add 4 steps walking through: (1) clients entering the gateway, (2) auth check, (3) order creation and billing, (4) direct config read and persistence.

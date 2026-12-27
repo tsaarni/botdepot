@@ -1,0 +1,37 @@
+{
+  "nodes": {
+    "start": {
+      "start": "POST /hook"
+    },
+    "verify": "Verify HMAC",
+    "valid": {
+      "decision": "Valid?"
+    },
+    "enqueue": "Enqueue Job",
+    "ack": "Return 202",
+    "log": "Log Rejected",
+    "reject": "Return 401",
+    "end_ok": {
+      "end": ""
+    },
+    "end_fail": {
+      "end": ""
+    }
+  },
+  "grid": ["start .", "verify .", "valid log", "enqueue reject", "ack end_fail", "end_ok ."],
+  "edges": [
+    "start -> verify",
+    "verify -> valid",
+    "valid -> enqueue: yes",
+    "valid -> log: no",
+    "enqueue -> ack",
+    "log -> reject",
+    "ack -> end_ok",
+    "reject -> end_fail"
+  ],
+  "set": {
+    "log": {
+      "role": "warning"
+    }
+  }
+}

@@ -1,0 +1,142 @@
+---
+title: Layout eval
+summary: Does our diagram compiler place shapes and route lines well?
+---
+
+# Layout eval
+
+It measures the placement and the routing in [src/diagram-next](../../src/diagram-next). No model writes anything: the compiler draws the diagrams in [cases](cases), which stay the same, so every difference in the result comes from our code.
+
+```sh
+pnpm eval layout                  # counts only, free, a few seconds
+pnpm eval layout --judge sonnet   # and a review, about 75 seconds and $0.57 at list prices
+```
+
+<Diagram id="layout-eval" caption="The layout eval. The sources stay the same, so a change in the result comes from the compiler.">
+
+```json
+{
+  "nodes": {
+    "sources": {"doc": "Fixed sources"},
+    "compiler": {"box": "Compiler", "sub": "our code", "role": "accent"},
+    "counts": {"box": "Counts", "sub": "code"},
+    "judge": {"box": "Judge", "icon": "bot"},
+    "report": {"doc": "Report"}
+  },
+  "grid": ["sources compiler counts report", ". . judge ."],
+  "gap": [96, 48],
+  "edges": ["sources -> compiler", "compiler -> counts, judge", "counts, judge -> report"]
+}
+```
+
+</Diagram>
+
+## Counts
+
+Code counts what has an exact answer. Zero is best for each.
+
+| Count | Fault | Today |
+|---|---|---|
+| Crossings | Two edges cross | Yes |
+| Edges through shapes | An edge runs over a shape that is not its end | Yes |
+| Label overlaps | A label covers a shape or another label | Yes |
+| Unclear labels | A label is closer to another edge than to its own | Not yet |
+| Hidden arrowheads | A shape or its outline covers an arrowhead | Not yet |
+| Ends at corners | An arrow meets a box near its corner although the side has room | Yes |
+| Leaves frame | An edge leaves an enclosure although both its ends are inside | Yes |
+| Detours | An edge bends more, or is much longer, than the way needs | As a diagnostic of the check |
+| Shared lines | Two edges run so close that they look like one | Not yet |
+| Uneven gaps | The spaces in one row or column clearly differ | Not yet |
+
+## Expert review
+
+Counts find only the faults that we have thought of. The judge reviews each picture as an exacting layout designer who sees every detail that is slightly off. [judge.ts](judge.ts) has the question.
+
+- **No hints:** the question names no known fault, such as arrows at corners. The judge must find them by itself.
+- **Every detail:** it goes through the composition, each shape, each connection from start to end, and each text, and reports everything that it would correct.
+- **Fixed content:** shapes, texts, connections, colors, fonts, and the meaning of dashes and open arrowheads stay.
+- **No invented faults:** a diagram that is right needs no notes.
+
+| Part of the answer | Use |
+|---|---|
+| Impression, in one or two sentences | Shows whether the judge saw the picture right |
+| Notes: where, what is off, what to do instead | Work for us |
+| Weight of each note: major, minor, or detail | Hurts understanding, seen by a careful reader, or seen by a designer |
+| Shared faults, from one more request about all notes | A rule for the compiler, and the diagrams that need it |
+
+`--close-ups` also sends enlarged parts of each picture. They add very small faults, such as an arrowhead clipped by a thick border, for about half as much again.
+
+## From finding to fix
+
+The purpose of this eval is to improve the router and the placement in [src/diagram-next](../../src/diagram-next). The judge only reports. It changes nothing, and it does not decide what is a fault.
+
+1. **Find:** run `pnpm eval layout --judge sonnet`. The shared faults come first, since one change to the compiler can fix them in many diagrams.
+2. **Show:** mark each fault on the diagram that has it, as [below](#marked-findings).
+3. **Decide:** a person says for each fault whether to fix it, or that it is intended.
+4. **Fix:** change the compiler, never the source of the case. Add a unit test, and a count if code can measure the fault.
+5. **Compare:** run `pnpm eval layout` without a judge, which is free. Compare its counts and pictures with those of the run before, and look at every picture that changed.
+
+| Finding of 2026-12-27 | Decision |
+|---|---|
+| A line leaves its group although both its ends are inside | Fixed: the group gets room for the line |
+| The arrowheads of opposite arcs lie along the border of the box | Fixed: the arcs bend more |
+| A label cuts its own slanted line | Fixed: the label stands clear of the line |
+| Lines stop short of person figures | Intended: the figure has no outline, and a line that touches it looks wrong |
+| Lines slant at different angles | Open |
+
+The judge will report intended findings again. The table is where to look them up.
+
+## Marked findings
+
+A note such as "the arrowhead merges with the outline" is hard to place in a picture. A `js` block beside the source of the diagram can mark the exact point, with one step for each finding:
+
+- **Red** rings the fault. **Green** shows a place that is right, or the line as it should be.
+- The text of the step says what is wrong in one or two sentences.
+- `along("a->b", 1)` gives the end of a line, and `center` and `bounds` give the place of a shape. Marks at such points stay right when the layout moves, and marks at fixed coordinates do not.
+
+This one marks a finding that is still there:
+
+<Diagram id="marked-finding" caption="A finding, marked on the diagram that has it. Press Next to see the fault, and then an arrow that is right.">
+
+```json
+{
+  "nodes": {"paid": "Paid", "shipped": "Shipped", "refunded": {"box": "Refunded", "role": "warning"}},
+  "grid": ["paid shipped", "refunded ."],
+  "same": true,
+  "edges": ["paid -> shipped: dispatch", "paid -> refunded: refund", "shipped ..> refunded: return"]
+}
+```
+
+```js
+const ring = ({ x, y }, tone) => shape(`M${x - 15} ${y} a15 15 0 1 0 30 0 a15 15 0 1 0 -30 0`, { tone });
+let mark;
+
+step("**The arrowhead is hard to see.** The line arrives at a shallow angle, so the head lies along the border of the box.", () => {
+  mark = ring(along("shipped->refunded", 1), "error");
+});
+step("**For comparison**, this line meets the border straight on, and its head stands clear.", () => {
+  together(() => {
+    hide(mark);
+    ring(along("paid->refunded", 1), "success");
+  });
+});
+```
+
+</Diagram>
+
+The compiler draws the diagram anew each time, so the fault disappears from it once it is fixed. The pictures in `.cache/evals/layout/` keep the old state.
+
+## Trust in the judge
+
+- **Known faults:** two pictures from before `50b50b0`, with arrows at corners, were reviewed by Sonnet and Opus. Both found these arrows in both pictures, without a hint.
+- **Repeats:** the main faults come back in a second run, but their words and weights change. The number of notes is no score, since even the simplest diagram gets some.
+- **Silence:** a judge that finds nothing is no proof that a picture is good.
+
+## Limits
+
+It does not tell whether a model picks a good grid, whether the content is true, or how an animation moves.
+
+## Ideas
+
+- **Comparison:** after a change to the compiler, a judge gets the old and the new picture of each case, unlabeled and in random order, and says which is better.
+- **More counts:** those that say "Not yet" above.

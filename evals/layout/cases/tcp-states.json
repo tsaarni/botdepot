@@ -1,0 +1,55 @@
+{
+  "nodes": {
+    "closed": {
+      "box": "CLOSED",
+      "mono": true
+    },
+    "listen": {
+      "box": "LISTEN",
+      "mono": true
+    },
+    "sent": {
+      "box": "SYN-SENT",
+      "mono": true
+    },
+    "received": {
+      "box": "SYN-RECEIVED",
+      "mono": true
+    },
+    "open": {
+      "box": "ESTABLISHED",
+      "mono": true,
+      "role": "accent"
+    },
+    "fin1": {
+      "box": "FIN-WAIT-1",
+      "mono": true
+    },
+    "wait": {
+      "box": "CLOSE-WAIT",
+      "mono": true
+    },
+    "time": {
+      "box": "TIME-WAIT",
+      "mono": true
+    },
+    "last": {
+      "box": "LAST-ACK",
+      "mono": true
+    }
+  },
+  "grid": ["sent closed listen", ". . received", ". open .", "fin1 . wait", "time . last"],
+  "gap": [110, 48],
+  "same": true,
+  "edges": [
+    "closed -> sent: send SYN",
+    "closed -> listen: listen",
+    "listen -> received: get SYN",
+    "sent -> open: get SYN, ACK",
+    "received -> open: get ACK",
+    "open -> fin1: close first",
+    "open -> wait: get FIN",
+    "fin1 -> time: get FIN, ACK",
+    "wait -> last: send FIN"
+  ]
+}

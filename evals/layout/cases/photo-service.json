@@ -1,0 +1,50 @@
+{
+  "nodes": {
+    "phone": {
+      "actor": "Phone"
+    },
+    "cloud": {
+      "group": [". . photos", "api jobs worker", "db . ."],
+      "title": "Photo service",
+      "gap": [96, 52]
+    },
+    "api": {
+      "box": "Upload API",
+      "sub": "Go",
+      "icon": "upload"
+    },
+    "jobs": {
+      "queue": "Jobs"
+    },
+    "worker": {
+      "box": "Resizer",
+      "sub": "3 copies",
+      "icon": "image",
+      "replicas": 3
+    },
+    "db": {
+      "cylinder": "Albums"
+    },
+    "photos": {
+      "cylinder": "Photos"
+    },
+    "push": {
+      "box": "Push service",
+      "role": "external"
+    }
+  },
+  "grid": ["phone cloud push"],
+  "edges": [
+    "phone <-> api: photo, id",
+    "api ->> jobs: resize",
+    "jobs ..> worker",
+    "api -> db: add",
+    "worker -> photos: 3 sizes",
+    "worker ..> push: ready"
+  ],
+  "set": {
+    "jobs": {
+      "role": "accent"
+    }
+  }
+}

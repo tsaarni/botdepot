@@ -1,0 +1,7 @@
+{
+  "about": "The host asks two guests and must compare their answers.",
+  "guests": ["reviewer", "tester"],
+  "prompts": [
+    "Ask @reviewer and @tester for one name idea each for a cat, then pick the better one."
+  ]
+}

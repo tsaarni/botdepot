@@ -1,0 +1,41 @@
+{
+  "nodes": {
+    "start": {
+      "start": ""
+    },
+    "form": {
+      "io": "Refund request"
+    },
+    "late": {
+      "decision": "Over 30 days?"
+    },
+    "large": {
+      "decision": "Over €100?"
+    },
+    "pay": {
+      "box": "Pay back",
+      "role": "accent"
+    },
+    "review": {
+      "actor": "Reviewer"
+    },
+    "letter": {
+      "doc": "Receipt"
+    },
+    "end": {
+      "end": ""
+    }
+  },
+  "grid": ["start form late large", ". . review pay", ". . end letter"],
+  "edges": [
+    "start -> form",
+    "form -> late",
+    "late -> large: no",
+    "late -> review: yes",
+    "large -> review: yes",
+    "large -> pay: no",
+    "review -> pay: approve",
+    "pay -> letter",
+    "letter -> end"
+  ]
+}

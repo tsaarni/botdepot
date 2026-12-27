@@ -1,0 +1,39 @@
+{
+  "nodes": {
+    "share": {
+      "box": "Shared secret",
+      "sub": "from both key shares",
+      "role": "accent"
+    },
+    "hello": {
+      "doc": "Both hellos"
+    },
+    "all": {
+      "doc": "Handshake so far"
+    },
+    "hs": {
+      "box": "Handshake secret"
+    },
+    "master": {
+      "box": "Main secret"
+    },
+    "hskeys": {
+      "record": ["client | sends its Finished", "server | sends the certificate"],
+      "title": "Handshake keys"
+    },
+    "appkeys": {
+      "record": ["client | sends requests", "server | sends pages"],
+      "title": "Application keys"
+    }
+  },
+  "grid": ["share hs master", "hello hskeys appkeys", ". . all"],
+  "gap": [70, 60],
+  "edges": [
+    "share -> hs",
+    "hs -> master",
+    "hs -> hskeys",
+    "hello -> hskeys",
+    "master -> appkeys",
+    "all -> appkeys"
+  ]
+}

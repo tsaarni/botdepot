@@ -1,0 +1,13 @@
+{
+  "nodes": {
+    "client": {
+      "actor": "Client"
+    },
+    "api": "API",
+    "db": {
+      "cylinder": "Postgres"
+    }
+  },
+  "grid": ["client api db"],
+  "edges": ["client -> api: request", "api -> db: query"]
+}

@@ -1,0 +1,41 @@
+---
+title: Animation eval
+summary: Can a cheap model write an animation from our guides?
+---
+
+# Animation eval
+
+It measures the guides [agent-animation](../../src/server/prompts/guides/agent-animation.mdx) and [agent-diagram](../../src/server/prompts/guides/agent-diagram.mdx), and the messages of the check. A bad result means that one of them needs a fix.
+
+```sh
+pnpm eval animation                            # 10 briefs, 3 times each, calls a model
+pnpm eval animation --only race --runs 1       # one cheap figure
+pnpm eval animation --replay <run folder> --judge sonnet
+```
+
+The model gets the guides and a brief from [cases](cases), and no tools. The check looks at the picture after every step and reports what is wrong, and the model has up to three rounds to fix it.
+
+| Field of a case | Meaning |
+|---|---|
+| `calls` | Calls that fit the brief, with spaces between them; `a\|b` is either. The table lists those that a script does without |
+
+The report explains the columns of its table, and has the picture after every step.
+
+## Replay
+
+`--replay <run folder>` lets no model write. It checks and draws the figures of an earlier run again, to measure a change to the recorder or the check.
+
+## Judge
+
+The check cannot tell whether picture and text agree. With `--judge`, a model gets the text of each step, its picture, and the list of what travelled, and answers the three questions in [judge.ts](judge.ts). It works while figures are written and with `--replay`. `--full-size` sends the pictures whole, and not at half their size.
+
+In the run of 2026-12-25, all 30 animations passed the check, and the judge reported contradictions in 8. No person has confirmed them.
+
+## Limits
+
+It does not tell whether the movement looks good, or whether the animation helps a reader.
+
+## Ideas
+
+- **Harder briefs:** all 30 figures of that run were clean, so the number cannot improve.
+- **First try:** count the figures that are clean without a fix round.

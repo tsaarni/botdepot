@@ -1,0 +1,32 @@
+{
+  "nodes": {
+    "organizations": {
+      "record": ["id | uuid | PK", "name | text"],
+      "header": "column | type | key",
+      "mono": true
+    },
+    "users": {
+      "record": ["id | uuid | PK", "org_id | uuid | FK", "email | text"],
+      "header": "column | type | key",
+      "mono": true
+    },
+    "memberships": {
+      "record": ["user_id | uuid | FK", "org_id | uuid | FK", "role | text"],
+      "header": "column | type | key",
+      "mono": true,
+      "category": "New"
+    }
+  },
+  "grid": ["organizations users memberships"],
+  "align": "start",
+  "edges": [
+    "users.org_id -> organizations.id",
+    "memberships.user_id -> users.id",
+    "memberships.org_id -> organizations.id"
+  ],
+  "set": {
+    "users.org_id": {
+      "role": "accent"
+    }
+  }
+}

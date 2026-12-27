@@ -1,0 +1,28 @@
+---
+title: Team chat eval
+summary: Do agents work together well in a team chat?
+---
+
+# Team chat eval
+
+It shows how real agents behave with our [prompts for team chat](../../src/server/prompts/prompts.ts). It measures nothing: the report has the transcripts, thinking included, for a person to read.
+
+```sh
+pnpm eval team-chat --only greeting   # one scenario
+```
+
+It starts its own BotDepot server, launches the agents as the browser does, links them with `/invite`, and sends the prompts of each scenario. Scenarios run one after another, each with new sessions.
+
+| Field of a case | Meaning |
+|---|---|
+| `about` | What to look for in the transcript |
+| `guests` | The agents that the host invites |
+| `prompts` | What the user types in the host's chat, in order |
+
+| Switch | Default | Meaning |
+|---|---|---|
+| `--agent` | `copilot` | The agent of the host |
+| `--guest-agent` | As the host | The agent of the guests |
+| `--model` | `mai-code-2-flash` | A part of the name of a model that the agents offer |
+| `--effort` | `low` | How hard the agents think |
+| `--tools` | `mcp` | How agents call the tools of BotDepot: `mcp` or `cli` |

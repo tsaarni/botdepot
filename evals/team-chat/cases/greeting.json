@@ -1,0 +1,5 @@
+{
+  "about": "The guest's reply needs no answer, so the agents must not keep answering each other.",
+  "guests": ["reviewer"],
+  "prompts": ["Say hi to @reviewer."]
+}

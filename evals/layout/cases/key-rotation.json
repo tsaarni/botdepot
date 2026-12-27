@@ -1,0 +1,32 @@
+{
+  "nodes": {
+    "job": {
+      "box": "Rotation job",
+      "icon": "refresh-cw"
+    },
+    "vault": {
+      "box": "Vault",
+      "icon": "lock"
+    },
+    "app": {
+      "box": "App",
+      "replicas": 2
+    },
+    "db": {
+      "cylinder": "Database"
+    }
+  },
+  "grid": ["vault job", "app db"],
+  "edges": [
+    "app -> vault: read",
+    "app -> db: sign in",
+    "job -> db: add new",
+    "job -> db: remove old",
+    "job -> vault: store"
+  ],
+  "set": {
+    "job->db job->db-2": {
+      "stepOnly": true
+    }
+  }
+}

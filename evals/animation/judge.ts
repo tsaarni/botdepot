@@ -2,8 +2,8 @@
  * Asks a model whether the pictures of an animation show what the text of its steps says. One
  * request has each step's text, its picture, and the list of what travelled, which no still shows.
  */
-import { type StepFacts, travelText } from "./animation-steps.ts";
-import { type AskOptions, askModel, type PromptPart } from "./ask-model.ts";
+import { type AskOptions, askModel, isObject, type PromptPart } from "../lib/ask-model.ts";
+import { type StepFacts, travelText } from "./steps.ts";
 
 /** A "no" is always a fault, so that they can be counted. */
 export const QUESTIONS = {
@@ -76,9 +76,6 @@ export function judgeParts(steps: readonly JudgeStep[]): PromptPart[] {
   });
   return parts;
 }
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** The answers about the steps `keys`; throws when any is missing, unknown, or without a reason. */
 export function readJudgement(reply: string, keys: readonly string[]): JudgedStep[] {

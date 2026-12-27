@@ -19,6 +19,7 @@
 - Done means `pnpm verify`, `pnpm test`, and `pnpm build` pass.
 - Run browser tests only via `pnpm test:browser`; never start `scripts/test-server.ts` by hand. To test against `pnpm dev`, use `pnpm mock-agent <preset>`, then `pnpm mock-agent clean`.
 - To see a diagram compiler change, put a JSON diagram in a file and run `pnpm diagram <file> -o out.png`; it prints the diagnostics and saves the picture. For a figure in a document, write `<file.mdx>#<id>`; `--step <n>` and `--choose "<option>=<value>"` pick a picture of an animation.
+- `evals/` measures what a test cannot, such as how well diagrams are laid out or models follow a guide. `evals/README.md` says how to run and add one. Run `pnpm eval layout`, which is free, before and after a change to diagram placement or routing; `evals/layout/README.mdx` lists which findings are intended. Evals that call models cost money: run them only when asked.
 - Only `src/server/agent/` knows ACP: its `acp-*.ts` files and the agent extensions. Other code uses the types in `agent/agent.ts` and gates on `AgentFeatures`, never on agent names or protocol versions.
 
 ## Code layout

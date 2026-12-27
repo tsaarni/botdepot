@@ -1,5 +1,8 @@
 /** Asks a model one question through the command line agent that serves it, for the evals. */
 import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
 interface ClaudeUsage {
   input_tokens?: number;
@@ -9,7 +12,7 @@ interface ClaudeUsage {
 }
 
 /** What `claude -p --output-format json` prints. */
-export interface ClaudeJsonOutput {
+interface ClaudeJsonOutput {
   type?: string;
   result?: string;
   usage?: ClaudeUsage;
@@ -221,4 +224,24 @@ async function runClaude(
     child.stdin.write(typeof prompt === "string" ? prompt : messageLine(prompt));
     child.stdin.end();
   });
+}
+
+/** Runs `use` with an empty directory outside the repository, so that an agent finds no instructions of this project. */
+export async function withEmptyDir<T>(use: (cwd: string) => Promise<T>): Promise<T> {
+  const cwd = mkdtempSync(path.join(os.tmpdir(), "botdepot-eval-"));
+  try {
+    return await use(cwd);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
+export const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The JSON object in a model's answer, also with text around it. Fails when there is none. */
+export function objectIn(answer: string): Record<string, unknown> {
+  const parsed: unknown = JSON.parse(/\{[\s\S]*\}/.exec(answer)?.[0] ?? "null");
+  if (!isObject(parsed)) throw new Error("The answer is not a JSON object.");
+  return parsed;
 }

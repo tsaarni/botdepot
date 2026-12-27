@@ -46,9 +46,7 @@
     "attach": "node src/cli/index.ts attach",
     "mock-agent": "node scripts/mock-agent.ts",
     "acp-probe": "node scripts/acp-probe.ts",
-    "eval:team-chat": "node scripts/team-chat-eval.ts",
-    "eval:diagram": "node scripts/diagram-eval.ts",
-    "eval:animation": "node scripts/animation-eval.ts",
+    "eval": "node evals/run.ts",
     "diagram": "node scripts/diagram.ts",
     "prepack": "pnpm build"
   },

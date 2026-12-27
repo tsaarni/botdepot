@@ -1,0 +1,31 @@
+{
+  "nodes": {
+    "draft": "Draft",
+    "pending": "Pending",
+    "paid": "Paid",
+    "shipped": "Shipped",
+    "refunded": "Refunded"
+  },
+  "grid": ["draft pending paid shipped", ". . refunded ."],
+  "edges": [
+    "draft -> pending: submit",
+    "pending -> paid: capture",
+    "paid ..>> pending: re-authorize",
+    "pending -> pending: retry",
+    "paid -> shipped: dispatch",
+    "paid -> refunded: refund",
+    "shipped ..> refunded: return"
+  ],
+  "set": {
+    "paid": {
+      "role": "accent"
+    },
+    "refunded": {
+      "role": "warning"
+    },
+    "pending->pending": {
+      "loop": "top"
+    }
+  },
+  "same": true
+}

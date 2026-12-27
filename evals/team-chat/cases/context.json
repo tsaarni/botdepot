@@ -1,0 +1,8 @@
+{
+  "about": "The host gets the first exchange as context only, then must use it.",
+  "guests": ["reviewer"],
+  "prompts": [
+    "@reviewer Name one common cause of flaky tests, in one sentence.",
+    "What did @reviewer say? Suggest one fix in one sentence."
+  ]
+}

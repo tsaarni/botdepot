@@ -1,0 +1,41 @@
+---
+title: Diagram eval
+summary: Can a cheap model write a diagram from our guide?
+---
+
+# Diagram eval
+
+It measures the guide [agent-diagram](../../src/server/prompts/guides/agent-diagram.mdx) and the messages of the compiler. A bad result means that one of them needs a fix. How the compiler places and routes belongs to the [layout eval](../layout/README.mdx).
+
+```sh
+pnpm eval diagram                           # 8 briefs, 3 times each, calls a model
+pnpm eval diagram --only timeline --runs 1  # one cheap figure
+```
+
+The model gets the guide and a brief from [cases](cases), and no tools. The compiler reports what is wrong, and the model has up to three rounds to fix it.
+
+| Field of a case | Meaning |
+|---|---|
+| `title` | What the brief is about |
+| `steps` | `true` when the diagram must have `steps` |
+
+| Measure | What it tells |
+|---|---|
+| Clean | Figures without any finding at the end |
+| Rounds | How much work the fixes take. A figure that is clean after one round needed only the guide |
+| Errors, Warnings, Unresolved steps | What the messages of the compiler did not help to fix |
+| Crossings, Through shapes, Label overlaps | Faults in the picture, which come from the grid that the model chose |
+| Tokens and cost | What the figures cost a user |
+
+## Replay
+
+`--replay <run folder>` calls no model. It draws the figures of an earlier run again and puts each beside its picture from then. Use it to see what a change to the compiler does to figures that models really wrote. With `--judge sonnet`, a judge also says which of the two is better, without knowing which is new.
+
+## Limits
+
+It does not tell whether the figure says what the brief says, or whether it helps a reader.
+
+## Ideas
+
+- **First try:** count the figures that are clean without a fix round. That is the best number for the guide alone.
+- **Meaning:** a judge compares the figure with the brief. Is everything there, do the arrows point the right way, and is it the right kind of figure?

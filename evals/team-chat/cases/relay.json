@@ -1,0 +1,5 @@
+{
+  "about": "The host passes a request on to the guest.",
+  "guests": ["reviewer"],
+  "prompts": ["Ask @reviewer to tell a short joke."]
+}

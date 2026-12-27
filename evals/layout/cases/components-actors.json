@@ -1,0 +1,47 @@
+{
+  "nodes": {
+    "web": {
+      "actor": "Web App"
+    },
+    "admin": {
+      "actor": "Admin Portal"
+    },
+    "backend": {
+      "group": ["api orders billing", "auth bus db"],
+      "title": "Backend"
+    },
+    "api": {
+      "box": "API Gateway",
+      "sub": "Entry point"
+    },
+    "orders": "Orders Service",
+    "billing": "Billing Service",
+    "auth": "Auth Service",
+    "bus": {
+      "queue": "Event Bus"
+    },
+    "db": {
+      "cylinder": "Postgres"
+    }
+  },
+  "grid": ["web backend", "admin ."],
+  "edges": [
+    "web -> api: HTTPS",
+    "admin -> api: HTTPS",
+    "api -> auth: verify",
+    "api -> orders: create order",
+    "orders -> billing: charge",
+    "orders -> bus: order.created",
+    "billing -> db: save invoice",
+    "api -> db: read config"
+  ],
+  "set": {
+    "api": {
+      "role": "accent"
+    },
+    "api->db": {
+      "dashed": true
+    }
+  },
+  "same": true
+}

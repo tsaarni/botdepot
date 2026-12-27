@@ -1,0 +1,51 @@
+{
+  "nodes": {
+    "clients": {
+      "group": ["webapp", "admin"]
+    },
+    "webapp": {
+      "actor": "Web App"
+    },
+    "admin": {
+      "actor": "Admin Portal"
+    },
+    "backend": {
+      "group": ["gw orders billing", ". auth queue db"],
+      "title": "Backend",
+      "gap": [56, 64]
+    },
+    "gw": "API Gateway",
+    "orders": "Orders Service",
+    "billing": "Billing Service",
+    "auth": "Auth Service",
+    "queue": {
+      "queue": "Event Bus"
+    },
+    "db": {
+      "cylinder": "Postgres"
+    }
+  },
+  "grid": ["clients backend"],
+  "gap": [56, 64],
+  "edges": [
+    "webapp -> gw: HTTPS",
+    "admin -> gw: HTTPS",
+    "gw -> auth: verify",
+    "gw -> orders: create order",
+    "orders -> billing: charge",
+    "orders ->> queue: order.created",
+    "billing -> db: save invoice",
+    "gw -> db: read config"
+  ],
+  "set": {
+    "gw": {
+      "role": "accent"
+    },
+    "gw->db": {
+      "route": "vh",
+      "exit": "bottom",
+      "enter": "bottom"
+    }
+  },
+  "same": true
+}

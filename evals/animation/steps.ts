@@ -9,8 +9,8 @@ import {
   type Recording,
   type StageState,
   stateAfter,
-} from "../src/figure/recording.ts";
-import { compileInTheme } from "../src/server/documents/diagram-picture.ts";
+} from "../../src/figure/recording.ts";
+import { compileInTheme } from "../../src/server/documents/diagram-picture.ts";
 
 /** Something that went along a way during a step. */
 export interface Travel {

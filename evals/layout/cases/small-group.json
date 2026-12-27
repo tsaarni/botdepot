@@ -1,0 +1,18 @@
+{
+  "nodes": {
+    "browser": {
+      "actor": "Browser"
+    },
+    "web": {
+      "group": ["api worker", "db db"],
+      "title": "Backend"
+    },
+    "api": "API",
+    "worker": "Worker",
+    "db": {
+      "cylinder": "Postgres"
+    }
+  },
+  "grid": ["browser web"],
+  "edges": ["browser -> api", "api -> worker: enqueue", "api, worker -> db"]
+}
