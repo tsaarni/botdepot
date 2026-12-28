@@ -4,7 +4,7 @@
  * (`--help`) lists the flags.
  */
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Readable, Writable } from "node:stream";
@@ -45,6 +45,9 @@ that. --set then changes what it advertises.
                                        it is not JSON; null removes the field. Repeatable.
   --hang-init                          Never answer initialize (the session stays connecting)
   --fail-init                          Refuse initialize (the session goes to error)
+  --steps <file>                       When <file> exists at a prompt, play the steps in it: a JSON
+                                       list of MockStep (turn-plans.ts), or null for the prompt's
+                                       own. It is removed when the turn ends or waits for the user.
   --help                               Show this help
 
 Example:
@@ -61,6 +64,7 @@ const { values: flags } = parseArgs({
     set: { type: "string", multiple: true, default: [] },
     "hang-init": { type: "boolean", default: false },
     "fail-init": { type: "boolean", default: false },
+    steps: { type: "string" },
   },
 });
 if (flags.help) {
@@ -424,6 +428,26 @@ if (steer === "steer") {
   );
 }
 
+/** The steps in the `--steps` file, or undefined when the prompt's own apply. */
+function givenSteps(): MockStep[] | undefined {
+  if (!flags.steps || !existsSync(flags.steps)) return undefined;
+  return (JSON.parse(readFileSync(flags.steps, "utf8")) as MockStep[] | null) ?? undefined;
+}
+
+/** Tells who wrote the `--steps` file that the turn has ended or waits. */
+function removeSteps(): void {
+  if (flags.steps) rmSync(flags.steps, { force: true });
+}
+
+/** The steps that wait for the user, or never return. */
+const waitingSteps: ReadonlySet<MockStep["type"]> = new Set([
+  "permission",
+  "elicit",
+  "await-steer",
+  "tick-until-cancel",
+  "exit",
+]);
+
 async function runTurn(
   sessionId: string,
   s: MockSession,
@@ -461,13 +485,15 @@ async function runTurn(
   }
   s.answered = true;
   try {
-    for (const step of planTurn(text, number, s.speed)) {
+    for (const step of givenSteps() ?? planTurn(text, number, s.speed)) {
       if (turn.cancelled) return { stopReason: "cancelled" };
+      if (waitingSteps.has(step.type)) removeSteps();
       await run.step(step);
       await run.answerSteers();
     }
     return { stopReason: turn.cancelled ? "cancelled" : "end_turn" };
   } finally {
+    removeSteps();
     s.turn = undefined;
     end();
   }
