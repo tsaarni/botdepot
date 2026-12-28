@@ -1,6 +1,7 @@
 /**
  * A stand-in for the server inside a page: it answers the app's own store over a `WebSocket` of its
- * own, so that components which read the store, and the whole `App`, work without a server.
+ * own, and requests for files from the sample workspace, so that components which read the store,
+ * and the whole `App`, work without a server.
  */
 import type {
   ColorScheme,
@@ -11,6 +12,7 @@ import type {
   UiToServerMessage,
 } from "../../src/protocol/ws-ui.ts";
 import { connectSessions, selectSession } from "../../src/web/data/state/session-store.ts";
+import { serveSampleFiles } from "./sample-files.ts";
 import { agents, OPEN_SESSION, sampleSession, sessions, team } from "./sample-session.ts";
 
 const byId = new Map(sessions.map((session) => [session.id, session]));
@@ -25,6 +27,7 @@ export function connectSampleServer(scheme: ColorScheme): void {
   colorScheme = scheme;
   // A page of the lab never talks to a server, so this can replace the browser's class.
   Object.assign(globalThis, { WebSocket: SampleSocket });
+  serveSampleFiles();
   selectSession(OPEN_SESSION);
   connectSessions({ onRemoved: () => {} });
 }

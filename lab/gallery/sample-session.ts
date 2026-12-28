@@ -10,6 +10,7 @@ import type {
   TimelineItem,
 } from "../../src/protocol/ws-ui.ts";
 import { readData } from "./data.ts";
+import { SAMPLE_CWD, SAMPLE_DISPLAY_CWD } from "./sample-cwd.ts";
 
 const { blocks, diff } = readData().samples;
 const MINUTE = 60_000;
@@ -86,8 +87,8 @@ export function sampleSession(
 ): SessionData {
   return {
     name: session.id,
-    cwd: "/home/me/work",
-    displayCwd: "~/work",
+    cwd: SAMPLE_CWD,
+    displayCwd: SAMPLE_DISPLAY_CWD,
     command: "claude",
     args: [],
     agentName: "Claude Agent",
@@ -120,6 +121,26 @@ const self: AgentMessageFrom = { sessionId: "team-menu", name: "@team-menu" };
 const items: TimelineItem[] = [
   {
     kind: "user_message",
+    id: "earlier-prompt",
+    text: "How does the switch say that it is on?",
+    timestamp: now - 20 * MINUTE,
+  },
+  {
+    kind: "agent_message",
+    id: "earlier-reply",
+    text: "It sets aria-checked on a plain button.",
+    blocks: blocks.earlierReply,
+    timestamp: now - 19 * MINUTE,
+    completedAt: now - 19 * MINUTE,
+  },
+  {
+    kind: "turn_end",
+    id: "earlier-end",
+    stopReason: "end_turn",
+    timestamp: now - 19 * MINUTE,
+  },
+  {
+    kind: "user_message",
     id: "prompt",
     text: "Show the team in the top bar, and ask @reviewer to check it.",
     timestamp: now - 9 * MINUTE,
@@ -141,7 +162,7 @@ const items: TimelineItem[] = [
       status: "completed",
       startedAt: now - 8 * MINUTE,
       completedAt: now - 8 * MINUTE + 400,
-      content: [{ type: "diff", path: "/home/me/work/package.json", diff }],
+      content: [{ type: "diff", path: `${SAMPLE_CWD}/package.json`, diff }],
     },
   },
   {

@@ -4,17 +4,21 @@ import { build, type Plugin } from "vite";
 import { webPlugins } from "../../vite.web-plugins.ts";
 import { componentFiles } from "./component-files.ts";
 import { DATA_ELEMENT, type PageData } from "./data.ts";
+import { copiesOf, replacedFiles } from "./replaced-files.ts";
 import { sampleData } from "./samples.ts";
 
 const ENTRY = "virtual:lab-page";
 
-/** The HTML of a page that shows the default export of `component`, a path of a `.tsx` file. */
+/**
+ * The HTML of a page that shows the default export of `component`, a path of a `.tsx` file. The files
+ * in the folder of the same name take the place of the app's.
+ */
 export async function webPage(component: string, title: string): Promise<string> {
   const result = await build({
     configFile: false,
     root: path.join(import.meta.dirname, "../.."),
     logLevel: "warn",
-    plugins: [webPlugins(), entry(component)],
+    plugins: [replacedFiles(copiesOf(component)), webPlugins(), entry(component)],
     build: {
       write: false,
       modulePreload: false,
@@ -63,12 +67,7 @@ function entry(component: string): Plugin {
   return {
     name: "botdepot-lab-page",
     enforce: "pre",
-    resolveId(id, importer) {
-      if (id === ENTRY) return `\0${ENTRY}`;
-      if (id === "./use-app-route.ts" && importer?.endsWith("/src/web/app/app.tsx"))
-        return path.join(import.meta.dirname, "sample-route.ts");
-      return undefined;
-    },
+    resolveId: (id) => (id === ENTRY ? `\0${ENTRY}` : undefined),
     load: (id) =>
       id === `\0${ENTRY}`
         ? `import { mount } from ${JSON.stringify(mount)};

@@ -11,7 +11,7 @@ export const appStories: StoryGroup = {
   stories: [
     {
       file: "src/web/app/app.tsx",
-      hint: "This is the real app with sample sessions. Open the sessions, the team, or a menu.",
+      hint: "This is the real app with sample sessions. Open the sessions, the team, a menu, or a file that the reply links.",
       wide: true,
       covers: [
         "src/web/app/session-workspace.tsx",
@@ -33,6 +33,8 @@ export const appStories: StoryGroup = {
         "src/web/features/timeline/turn-rail.tsx",
         "src/web/features/timeline/turn-steps.tsx",
         "src/web/features/timeline/turn-view.tsx",
+        "src/web/features/viewer/file-drawer.tsx",
+        "src/web/features/viewer/file-view.tsx",
       ],
       show: () => (
         <div {...stylex.props(s.frame)}>

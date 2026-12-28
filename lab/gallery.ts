@@ -19,7 +19,8 @@ export async function gallery(): Promise<string> {
 /**
  * Builds a mockup from a `.tsx` file whose default export is a component. The file imports the real
  * components from `src/web/` and adds only what is new. It can also import stories and their sample
- * data. Returns the path of the page, in `.cache/lab/mockups/`. Fails when the file has type errors.
+ * data. To change what the app has, put a copy of its file in the folder named after the mockup, at
+ * its path from the project's root: the page uses the copy, and the app stays as it is. Returns the path of the page, in `.cache/lab/mockups/`. Fails when the file has type errors.
  */
 export async function mockup(file: string): Promise<string> {
   checkTypes(file);

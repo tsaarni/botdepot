@@ -1,4 +1,4 @@
-/** `sampleData`: Markdown, code, and a diff for the stories, compiled as the server does it. */
+/** `sampleData`: Markdown, code, a diff, and files for the stories, compiled as the server does it. */
 import { readFileSync } from "node:fs";
 import type { CompiledBlock } from "../../src/protocol/ws-ui.ts";
 import {
@@ -6,14 +6,19 @@ import {
   highlightCodeLines,
 } from "../../src/server/documents/highlight.ts";
 import { compileMarkdownFile } from "../../src/server/documents/markdown.ts";
+import { sampleWorkspace } from "./sample-workspace.ts";
 
 const markdown = {
   reply: `The top bar now shows the team:
 
 - **A pill** with a dot per member
-- **A menu** that adds and removes members
+- **A menu** that adds and removes members, with [the app's button](src/web/ui/button.tsx#L23-L40)
+
+The design is in [team-menu.mdx](docs/team-menu.mdx).
 
 All tests pass.
+`,
+  earlierReply: `It sets [aria-checked](src/web/ui/switch.tsx#L18) on [a plain button](src/web/ui/switch.tsx#L15-L24), so that screen readers announce it.
 `,
   headings: `## Section heading
 
@@ -133,5 +138,9 @@ export async function sampleData() {
     endLine: 29,
   });
   const diff = await computeHighlightedDiff("package.json", manifest("0.1.0"), manifest("0.2.0"));
-  return { blocks, code: { path: CODE_FILE, ...code }, diff };
+  const files = await sampleWorkspace({
+    "package.json": manifest("0.2.0"),
+    "docs/team-menu.mdx": `# Team menu\n\n${markdown.headings}\n${markdown.table}\n${markdown.diagram}`,
+  });
+  return { blocks, code: { path: CODE_FILE, ...code }, diff, files };
 }
