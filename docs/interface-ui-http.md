@@ -9,12 +9,12 @@ The app page, the login, and the `/api/*` routes the web UI calls besides `/ws/u
 
 ## Page and login
 
-`src/server/http/browser-login.ts`. Scripts, styles, and other assets need no login.
+`src/server/http/browser-login.ts`. Scripts, styles, and other assets need the login too.
 
 | Request | Answer |
 |---|---|
 | Page load with `?token=<auth.token>` | Sets the login cookie, `303` to the same URL without the token. |
-| Page load with a wrong token, or without the cookie | `401` and a page asking for the login link. |
+| Page or asset with a wrong `?token=`, or without the cookie | `401` and a page asking for the login link. |
 | Any page or asset under a refused `Host` | `403`. |
 | Page load with the cookie | The app. |
 
@@ -26,7 +26,7 @@ The cookie, `botdepot-session-<port>`, holds an HMAC of `auth.token`: `HttpOnly`
 |---|---|---|
 | `GET /api/settings` | JSON | The `config.yaml` settings the Settings page edits, the built-in agents, the agent instructions, whether a restart is pending. |
 | `PUT /api/settings` | JSON | Write the settings to `config.yaml` and apply what applies without a restart. |
-| `GET /api/dirs?path=<dir>` | JSON | Subdirectories of a server-host directory, for launch completion. Needs `launch.enabled`. |
+| `GET /api/dirs?path=<dir>` | JSON | Names of the subdirectories of a directory on the server's host, to complete the launch directory before a session exists. `path` is absolute or starts with `~/` (`400` otherwise); a directory that cannot be read lists nothing. Needs `launch.enabled` (`403` otherwise). In a session, `GET file` lists directories. |
 
 ## Sessions
 
@@ -38,14 +38,25 @@ Raw routes send the part of a file that a `Range` header asks for, so players ca
 |---|---|---|
 | `POST attachments` | JSON | Store a prompt attachment; the body is the file, `Content-Type` one the agent accepts. Answers its id. |
 | `GET attachments/<file>` | raw | An attachment's bytes. |
-| `GET file?path=&start=&end=&rev=&diff=` | JSON | A workspace file for the file viewer: highlighted code, Markdown, patch, HTML, media, directory listing, or binary info. With `rev`, the file as it is at that git commit, with `revision` set (`400` for an unsafe revision, `404` when it is not fetched). With `diff` (`A...B` from their merge base, `A..B`, or `A` to the file on disk), the whole newer side as code with each line's `change`, and removed lines numbered 0 between them, with `diff` set; `start` and `end` are the newer side's lines. |
+| `GET file?path=&start=&end=&rev=&diff=` | JSON | A file or directory on the session's host, for the file viewer and the composer's path completion. See [File views](#file-views). |
 | `GET file/raw?path=&rev=` | raw | A workspace file's bytes, for images, media, PDF and HTML previews; at commit `rev` when given. HTML runs its scripts sandboxed without same-origin, and loads only scripts, styles, and fonts from jsDelivr, unpkg, and cdnjs. |
-| `POST diff` | JSON | Highlight a tool call's diff: `path`, `oldText`, `newText`. |
-| `GET artifacts/<id>/data?rev=` | raw | A file artifact's stored copy. HTML opens sandboxed without same-origin, so its page cannot call BotDepot. |
+| `GET artifacts/<id>/data?rev=` | raw | A file artifact's stored copy. HTML opens sandboxed without same-origin, so its page cannot call BotDepot. It loads only what `file/raw` allows. |
 | `GET artifacts/<id>/view?start=&end=` | JSON | A file artifact for the file viewer. |
 | `GET conversations` | JSON | The earlier conversations `/clear` archived, newest first: title, first prompt, times, prompts, cost, whether it can be resumed, log size. |
 | `GET conversations/<id>` | JSON | An earlier conversation's timeline, `{ items }`, to read. |
 | `GET export?theme=&diagramFormat=&steps=` | raw | The session as `<slug>.md`, or `<slug>.zip` holding a `<slug>/` folder with the Markdown and its files named `<slug>_<name>`. |
+
+### File views
+
+`GET file` answers a `FileViewResponse`. A relative `path` starts at the session's directory. The `kind` field says what the path is:
+
+- **File:** highlighted code, Markdown, a patch, HTML, media, or binary info.
+- **Directory:** `kind: "directory"` with `entries`, its files and subdirectories. The composer completes paths from them.
+
+Two parameters show another version of a file:
+
+- **`rev`:** the file as it is at that git commit, with `revision` set. `400` for an unsafe revision, `404` when it is not fetched.
+- **`diff`:** the file's changes, with `diff` set: `A...B` from their merge base, `A..B`, or `A` to the file on disk. The whole newer side comes as code with each line's `change`, and removed lines are numbered 0 between them. `start` and `end` are the newer side's lines.
 
 ## Outbound
 
