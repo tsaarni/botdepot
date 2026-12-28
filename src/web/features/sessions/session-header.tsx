@@ -30,7 +30,7 @@ import {
   useSessionList,
 } from "../../data/state/session-store.ts";
 import { AppIcon } from "../../ui/app-icon.tsx";
-import { Button } from "../../ui/button.tsx";
+import { IconButton } from "../../ui/icon-button.tsx";
 import { Popover } from "../../ui/popover.tsx";
 import { AgentLogo } from "../../views/session/agent-logo.tsx";
 import { PresenceDot } from "../../views/session/presence-dot.tsx";
@@ -207,17 +207,15 @@ export const SessionHeader = memo(function SessionHeader({
     <header data-ui-spot="top-bar" {...styled("masthead", styles.header)}>
       <div {...stylex.props(styles.start)}>
         <div data-ui-spot="sessions-toggle" {...stylex.props(styles.menuWrap)}>
-          <Button
-            variant="icon"
-            size="small"
-            aria-label={drawerOpen ? "Close sessions" : "Open sessions"}
-            aria-expanded={drawerOpen}
+          <IconButton
+            icon={drawerOpen ? "sessionsClose" : "sessions"}
+            label={drawerOpen ? "Close sessions" : "Open sessions"}
+            expanded={drawerOpen}
             aria-keyshortcuts={IS_APPLE ? "Meta+Shift+E" : "Control+Shift+E"}
             title={`${menuTooltip(drawerOpen, sessionCount, attention)} (${DRAWER_SHORTCUT})`}
             onClick={onToggleDrawer}
-          >
-            <AppIcon name={drawerOpen ? "sessionsClose" : "sessions"} size={16} />
-          </Button>
+            iconSize={16}
+          />
           {dotTone && (
             <span
               aria-hidden="true"

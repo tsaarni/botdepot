@@ -13,8 +13,7 @@ import {
   theme,
   when,
 } from "../../base/style/theme.stylex.ts";
-import { AppIcon } from "../../ui/app-icon.tsx";
-import { Button } from "../../ui/button.tsx";
+import { IconButton } from "../../ui/icon-button.tsx";
 import { buttonBetween, lightButton, stepBar, stepByKey } from "./stepping.ts";
 
 /** What the button that leaves the steps of a diagram is called. */
@@ -156,39 +155,36 @@ export function StepBar({
   const bar = stepBar(active, count);
   return (
     <div {...stylex.props(styles.stepBar)}>
-      <Button
-        variant="icon"
+      <IconButton
+        icon="previous"
         ref={buttons?.previous}
-        aria-label="Previous step"
+        label="Previous step"
         data-button="previous"
         disabled={bar.previous.disabled}
         onClick={() => go(bar.previous.step)}
-      >
-        <AppIcon name="previous" />
-      </Button>
-      <Button
-        variant="icon"
+        size="default"
+        title={null}
+      />
+      <IconButton
+        icon="next"
         ref={buttons?.next}
-        aria-label={bar.next.label}
+        label={bar.next.label}
         data-button="next"
         disabled={bar.next.disabled}
         onClick={() => go(bar.next.step)}
-      >
-        <span {...stylex.props(styles.nextIcon)}>
-          <AppIcon name="next" />
-        </span>
-      </Button>
-      <Button
-        variant="icon"
+        size="default"
+        title={null}
+        style={styles.next}
+      />
+      <IconButton
+        icon="rewind"
         ref={buttons?.reset}
-        aria-label={resetLabel}
-        title={resetLabel}
+        label={resetLabel}
         data-button="reset"
         disabled={bar.reset.disabled}
         onClick={() => go(bar.reset.step)}
-      >
-        <AppIcon name="rewind" />
-      </Button>
+        size="default"
+      />
       <span aria-live="polite" data-count="" {...stylex.props(styles.stepCount)}>
         {countText ?? bar.count}
       </span>
@@ -255,7 +251,13 @@ const styles = stylex.create({
     "--lit-background": theme.accentSurface,
     "--lit-text": theme.accent,
   },
-  nextIcon: { display: "inline-flex", color: { default: "inherit", [ahead]: theme.accent } },
+  next: {
+    color: {
+      default: theme.textMuted,
+      [ahead]: theme.accent,
+      ":is(:hover:not([data-ahead] *))": theme.text,
+    },
+  },
   stepCount: {
     marginInlineStart: space.xs,
     color: theme.textMuted,

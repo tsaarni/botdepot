@@ -44,7 +44,7 @@ import { mergeReferences, referenceKey } from "../../data/prompt-references.ts";
 import { composerDrafts, useDraftReferences } from "../../data/state/composer-drafts.ts";
 import { AppIcon } from "../../ui/app-icon.tsx";
 import { Button } from "../../ui/button.tsx";
-import { IconAction } from "../../ui/icon-action.tsx";
+import { IconButton } from "../../ui/icon-button.tsx";
 import { CompletionMenu, comboboxProps } from "../../views/completion/completion-menu.tsx";
 import { ReferenceChips } from "../../views/quoting/reference-chips.tsx";
 import { PresenceDot } from "../../views/session/presence-dot.tsx";
@@ -354,7 +354,8 @@ export const Composer = memo(function Composer({
 
   const minimizeButton =
     !compact && onMinimize ? (
-      <IconAction
+      <IconButton
+        variant="quiet"
         icon="down"
         label={MINIMIZE_LABEL}
         className="dock-minimize"
@@ -423,15 +424,11 @@ export const Composer = memo(function Composer({
                       Steer
                     </Button>
                   )}
-                  <Button
-                    variant="icon"
-                    size="small"
-                    aria-label="Remove from queue"
-                    title="Remove from queue"
+                  <IconButton
+                    icon="close"
+                    label="Remove from queue"
                     onClick={() => onDequeue(qp.id)}
-                  >
-                    <AppIcon name="close" />
-                  </Button>
+                  />
                 </div>
               ))}
             </div>
@@ -581,15 +578,12 @@ export const Composer = memo(function Composer({
                       onChange={attach.pickFiles}
                       {...stylex.props(styles.fileInput)}
                     />
-                    <Button
-                      variant="icon"
-                      size="small"
-                      aria-label="Attach file"
+                    <IconButton
+                      icon="attach"
+                      label="Attach file"
                       title="Attach file (or paste / drop)"
                       onClick={() => fileInputRef.current?.click()}
-                    >
-                      <AppIcon name="attach" />
-                    </Button>
+                    />
                   </>
                 )}
                 {compact && editing && onExpand && (
@@ -626,26 +620,27 @@ export const Composer = memo(function Composer({
                   </button>
                 )}
                 {isBusy && (
-                  <Button
-                    variant="icon"
-                    size="small"
-                    aria-label="Stop"
+                  <IconButton
+                    icon="stop"
+                    label="Stop"
                     title={
                       queuedPrompts.length > 0
                         ? "Stop the current turn and send the next queued prompt"
                         : "Stop the current turn"
                     }
                     onClick={onCancel}
-                  >
-                    <AppIcon name="stop" />
-                  </Button>
+                  />
                 )}
                 <Button
                   key={compact ? "compact" : "expanded"}
                   className="send-button"
-                  variant={compact ? "icon" : "primary"}
+                  variant={compact ? "ghost" : "primary"}
                   size="small"
-                  style={compact ? { opacity: 1 } : { width: sizes.controlSmall, paddingInline: 0 }}
+                  style={{
+                    width: sizes.controlSmall,
+                    paddingInline: 0,
+                    ...(compact && { opacity: 1 }),
+                  }}
                   disabled={!canSubmit}
                   aria-label={editing ? "Send edit" : isBusy ? "Queue" : "Send"}
                   title={

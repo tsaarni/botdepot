@@ -22,6 +22,7 @@ import { AppIcon } from "../../ui/app-icon.tsx";
 import { Button } from "../../ui/button.tsx";
 import type { Option } from "../../ui/control-props.ts";
 import { ErrorBox } from "../../ui/error-box.tsx";
+import { IconButton } from "../../ui/icon-button.tsx";
 import { InlineError } from "../../ui/inline-error.tsx";
 import { SegmentedControl } from "../../ui/segmented-control.tsx";
 import { Switch } from "../../ui/switch.tsx";
@@ -399,15 +400,11 @@ export function SettingsPage() {
                 description="Used by the login link and botdepot attach --connect: 6 to 128 letters and digits. Applies after a restart."
                 control={(field) => (
                   <div {...stylex.props(styles.inputRow)}>
-                    <Button
-                      variant="icon"
-                      size="small"
-                      aria-label="Generate a random token"
-                      title="Generate a random token"
+                    <IconButton
+                      icon="refresh"
+                      label="Generate a random token"
                       onClick={() => update({ authToken: generateToken() })}
-                    >
-                      <AppIcon name="refresh" />
-                    </Button>
+                    />
                     <div {...stylex.props(styles.inputBox)}>
                       <TextInput
                         {...field}

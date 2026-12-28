@@ -41,6 +41,7 @@ import {
 import { AppIcon } from "../../ui/app-icon.tsx";
 import { Button } from "../../ui/button.tsx";
 import type { ConfirmRequest } from "../../ui/confirm-popover.tsx";
+import { IconButton } from "../../ui/icon-button.tsx";
 import { useConfirm } from "../../ui/use-confirm.tsx";
 import { AgentLogo } from "../../views/session/agent-logo.tsx";
 import { PresenceDot } from "../../views/session/presence-dot.tsx";
@@ -407,10 +408,9 @@ export const Sidebar = memo(function Sidebar({ selectedId, onSelectSession }: Si
                         onLaunched={onSelectSession}
                       />
                     )}
-                    <button
-                      type="button"
-                      aria-expanded={confirm.request?.key === `group:${group.key}`}
-                      aria-label={`Delete ${group.sessions.length} sessions in ${group.label}`}
+                    <IconButton
+                      icon="trash"
+                      label={`Delete ${group.sessions.length} sessions in ${group.label}`}
                       title={`Delete ${group.sessions.length} sessions`}
                       onClick={(ev) =>
                         ask({
@@ -421,10 +421,11 @@ export const Sidebar = memo(function Sidebar({ selectedId, onSelectSession }: Si
                           onConfirm: () => deleteSessions(group.sessions.map((s) => s.id)),
                         })
                       }
-                      {...styled("session-group-delete", styles.deleteBtn, focus.ring)}
-                    >
-                      <AppIcon name="trash" />
-                    </button>
+                      tone="danger"
+                      expanded={confirm.request?.key === `group:${group.key}`}
+                      className="session-group-delete"
+                      style={styles.deleteButton}
+                    />
                   </span>
                 </h3>
                 <div
@@ -868,21 +869,9 @@ const styles = stylex.create({
     flexShrink: 0,
   },
   /** Raised while focused, so the session row under it does not cover the ring's lower edge. */
-  deleteBtn: {
+  deleteButton: {
     position: "relative",
     zIndex: { default: null, ":focus-visible": 1 },
-    flexShrink: 0,
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: sizes.controlSmall,
-    height: sizes.controlSmall,
     marginInlineEnd: space.xs,
-    borderWidth: 0,
-    borderRadius: radius.sm,
-    backgroundColor: { default: "transparent", ":hover": theme.errorSurface },
-    color: { default: theme.textMuted, ":hover": theme.error },
-    cursor: "pointer",
-    padding: 0,
   },
 });

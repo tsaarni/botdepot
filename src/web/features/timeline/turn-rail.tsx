@@ -39,6 +39,7 @@ import {
 } from "../../base/style/theme.stylex.ts";
 import { type RailReturn, sessionView, updateSessionView } from "../../data/state/session-views.ts";
 import { AppIcon } from "../../ui/app-icon.tsx";
+import { IconButton } from "../../ui/icon-button.tsx";
 import { usePicker } from "../../ui/picker-popover.tsx";
 import { adjacentStop, railGap, railStops, stopIndexAt } from "./rail-stops.ts";
 
@@ -266,21 +267,15 @@ export const TurnRail = memo(function TurnRail({ sessionId, turns, scrollerRef }
       {...styled("turn-rail", styles.rail)}
     >
       <div {...styled("turn-rail-body", styles.body, shown && styles.bodyShown)}>
-        <button
-          type="button"
-          aria-expanded={listOpen}
+        <IconButton
+          icon="prompts"
+          label="All prompts"
+          className="turn-rail-toggle"
+          expanded={listOpen}
           aria-controls={listOpen ? "turn-rail-list" : undefined}
-          title="All prompts"
           onClick={() => setListOpen((open) => !open)}
-          {...styled(
-            "turn-rail-toggle",
-            styles.iconButton,
-            listOpen && styles.iconButtonOn,
-            focus.ring,
-          )}
-        >
-          <AppIcon name="prompts" />
-        </button>
+          style={listOpen && styles.toggleOpen}
+        />
 
         <div
           aria-hidden="true"
@@ -327,15 +322,13 @@ export const TurnRail = memo(function TurnRail({ sessionId, turns, scrollerRef }
       </div>
 
       {origin && (
-        <button
-          type="button"
-          aria-label="Return"
+        <IconButton
+          icon="return"
+          label="Return"
           title={`Return to ${origin.time} ${origin.label}`.replace(/\s+/g, " ").trim()}
+          className="turn-rail-return"
           onClick={returnToOrigin}
-          {...styled("turn-rail-return", styles.iconButton, focus.ring)}
-        >
-          <AppIcon name="return" />
-        </button>
+        />
       )}
 
       {listOpen && (
@@ -390,8 +383,8 @@ const styles = stylex.create({
     bottom: 0,
     // Centred in the timeline's right padding (`space.xl3`), so it stays by the window's right edge
     // at any width.
-    right: `calc(${space.xl3} / 2 - ${space.xl} / 2)`,
-    width: space.xl,
+    right: `calc((${space.xl3} - ${sizes.controlSmall}) / 2)`,
+    width: sizes.controlSmall,
     paddingTop: space.lg,
     fontSize: fontSize.sm,
     lineHeight: lineHeight.snug,
@@ -476,20 +469,7 @@ const styles = stylex.create({
     overflow: "hidden",
     textOverflow: "ellipsis",
   },
-  iconButton: {
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: space.xl,
-    height: space.xl,
-    padding: 0,
-    borderWidth: 0,
-    borderRadius: radius.md,
-    backgroundColor: { default: "transparent", ":hover": theme.surfaceHover },
-    color: { default: theme.textMuted, ":hover": theme.text },
-    cursor: "pointer",
-  },
-  iconButtonOn: {
+  toggleOpen: {
     backgroundColor: theme.surfaceHover,
     color: theme.text,
   },

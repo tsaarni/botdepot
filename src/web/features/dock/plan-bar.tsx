@@ -13,7 +13,7 @@ import {
   theme,
 } from "../../base/style/theme.stylex.ts";
 import { AppIcon, type AppIconName } from "../../ui/app-icon.tsx";
-import { IconAction } from "../../ui/icon-action.tsx";
+import { IconButton } from "../../ui/icon-button.tsx";
 import { DockCard } from "./dock-card.tsx";
 
 export interface PlanBarProps {
@@ -51,7 +51,8 @@ export const PlanBar = memo(function PlanBar({ plans }: PlanBarProps) {
           >
             {completed}/{allEntries.length}
           </span>
-          <IconAction
+          <IconButton
+            variant="quiet"
             icon={open ? "down" : "up"}
             label={open ? "Hide steps" : "Show steps"}
             expanded={open}

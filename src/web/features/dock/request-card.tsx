@@ -14,7 +14,7 @@ import type {
 } from "../../../protocol/ws-ui.ts";
 import { looks } from "../../base/style/looks.ts";
 import { fontSize, theme } from "../../base/style/theme.stylex.ts";
-import { IconAction } from "../../ui/icon-action.tsx";
+import { IconButton } from "../../ui/icon-button.tsx";
 import { ElicitationCard } from "./elicitation-card.tsx";
 import { PermissionCard } from "./permission-card.tsx";
 import { permissionSummary } from "./permission-summary.ts";
@@ -65,7 +65,8 @@ export const RequestCard = memo(function RequestCard({
   const pager =
     waiting.length > 1 ? (
       <>
-        <IconAction
+        <IconButton
+          variant="quiet"
           icon="previous"
           label="Previous request"
           disabled={index === 0}
@@ -74,7 +75,8 @@ export const RequestCard = memo(function RequestCard({
         <span {...stylex.props(styles.position)}>
           {index + 1} of {waiting.length}
         </span>
-        <IconAction
+        <IconButton
+          variant="quiet"
           icon="next"
           label="Next request"
           disabled={index === waiting.length - 1}

@@ -6,8 +6,8 @@ import {
   setStepsMode,
   useStepsMode,
 } from "../../data/state/step-folding.ts";
-import { AppIcon, type AppIconName } from "../../ui/app-icon.tsx";
-import { Button } from "../../ui/button.tsx";
+import type { AppIconName } from "../../ui/app-icon.tsx";
+import { IconButton } from "../../ui/icon-button.tsx";
 
 const META: Record<StepsMode, { icon: AppIconName; label: string; title: string }> = {
   folded: {
@@ -32,16 +32,14 @@ export function StepsButton() {
   const mode = useStepsMode();
   const { icon, label, title } = META[mode];
   return (
-    <Button
+    <IconButton
+      icon={icon}
       className="steps-switch"
       data-ui-spot="steps-toggle"
-      variant="icon"
-      size="small"
-      aria-label={label}
+      label={label}
       title={title}
       onClick={() => setStepsMode(nextStepsMode(mode))}
-    >
-      <AppIcon name={icon} size={16} />
-    </Button>
+      iconSize={16}
+    />
   );
 }

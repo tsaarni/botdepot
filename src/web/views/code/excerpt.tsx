@@ -14,7 +14,7 @@ import { targetInDocument, useDocument } from "../../data/files/document-context
 import { fetchSessionFile } from "../../data/files/file-fetch.ts";
 import { useFileViewer } from "../../data/files/file-viewer-context.tsx";
 import { useWrap } from "../../data/state/wrap-preference.ts";
-import { IconAction } from "../../ui/icon-action.tsx";
+import { IconButton } from "../../ui/icon-button.tsx";
 import { CodeActions, CodeCardPath, codeCard } from "./code-card.tsx";
 import { DiffBadge } from "./diff-badge.tsx";
 import { RevisionBadge } from "./revision-badge.tsx";
@@ -132,7 +132,9 @@ export const Excerpt = memo(function Excerpt({
               linesShowText
             />
           )}
-          {openFull && <IconAction icon="external" label="Open full file" onClick={openFull} />}
+          {openFull && (
+            <IconButton variant="quiet" icon="external" label="Open full file" onClick={openFull} />
+          )}
         </div>
       </div>
 

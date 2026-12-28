@@ -12,7 +12,7 @@ import { page } from "../base/style/page.ts";
 import { lightTheme, sizes, space, systemTheme, when } from "../base/style/theme.stylex.ts";
 import { DocumentContext } from "../data/files/document-context.ts";
 import { AppIcon } from "../ui/app-icon.tsx";
-import { IconAction } from "../ui/icon-action.tsx";
+import { IconButton } from "../ui/icon-button.tsx";
 import { StepBar } from "../views/diagram/step-controls.tsx";
 import { Markdown } from "../views/markdown/markdown-renderer.tsx";
 import { PageContents, withContents } from "./page-contents.tsx";
@@ -111,8 +111,8 @@ function CodeButtons() {
   return (
     <template data-code-buttons="">
       <span {...stylex.props(styles.codeButtons)}>
-        <IconAction icon="wrap" label="" pressed={false} onClick={nothing} />
-        <IconAction icon="copy" label="" onClick={nothing} />
+        <IconButton variant="quiet" icon="wrap" label="" pressed={false} onClick={nothing} />
+        <IconButton variant="quiet" icon="copy" label="" onClick={nothing} />
       </span>
       <AppIcon name="check" />
     </template>

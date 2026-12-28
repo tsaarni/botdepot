@@ -28,7 +28,7 @@ import {
 } from "../../base/style/theme.stylex.ts";
 import { AppIcon } from "../../ui/app-icon.tsx";
 import { Button } from "../../ui/button.tsx";
-import { IconAction } from "../../ui/icon-action.tsx";
+import { IconButton } from "../../ui/icon-button.tsx";
 import { TextInput } from "../../ui/text-input.tsx";
 import { AgentLogo } from "../../views/session/agent-logo.tsx";
 import { type AgentDraft, joinArgs, joinEnv } from "./settings-draft.ts";
@@ -158,13 +158,15 @@ export function AgentList({
                       {commandLine(agent, builtin) || "No command"}
                     </span>
                   </div>
-                  <IconAction
+                  <IconButton
+                    variant="quiet"
                     icon={open ? "up" : "edit"}
                     label={open ? `Close ${title}` : `Edit ${title}`}
                     expanded={open}
                     onClick={() => onEdit(open ? null : agent.key)}
                   />
-                  <IconAction
+                  <IconButton
+                    variant="quiet"
                     icon="trash"
                     label={`Remove ${title}`}
                     tone="danger"

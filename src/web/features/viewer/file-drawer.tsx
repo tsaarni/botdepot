@@ -50,8 +50,8 @@ import {
 } from "../../data/state/stored-value.ts";
 import { useWrap } from "../../data/state/wrap-preference.ts";
 import { AppIcon } from "../../ui/app-icon.tsx";
-import { Button } from "../../ui/button.tsx";
 import { ErrorBox } from "../../ui/error-box.tsx";
+import { IconButton } from "../../ui/icon-button.tsx";
 import { SegmentedControl } from "../../ui/segmented-control.tsx";
 import { DiffBadge } from "../../views/code/diff-badge.tsx";
 import { RevisionBadge } from "../../views/code/revision-badge.tsx";
@@ -314,26 +314,8 @@ export const FileDrawer = memo(function FileDrawer({
 
       <header {...stylex.props(styles.header)}>
         <div {...stylex.props(styles.titleWrap)}>
-          <Button
-            variant="icon"
-            size="small"
-            onClick={onBack}
-            disabled={!onBack}
-            title="Back"
-            aria-label="Back"
-          >
-            <AppIcon name="back" size={14} />
-          </Button>
-          <Button
-            variant="icon"
-            size="small"
-            onClick={onForward}
-            disabled={!onForward}
-            title="Forward"
-            aria-label="Forward"
-          >
-            <AppIcon name="forward" size={14} />
-          </Button>
+          <IconButton icon="back" onClick={onBack} disabled={!onBack} label="Back" />
+          <IconButton icon="forward" onClick={onForward} disabled={!onForward} label="Forward" />
           <AppIcon name={view?.kind === "directory" ? "folder" : "file"} size={14} />
           <span title={view?.path ?? target.path} {...stylex.props(looks.truncate, styles.title)}>
             {displayPath}
@@ -351,18 +333,7 @@ export const FileDrawer = memo(function FileDrawer({
 
         <div {...stylex.props(styles.actions)}>
           {sourceLines && (
-            <Button
-              variant="icon"
-              size="small"
-              onClick={toggleWrap}
-              title={wrapLabel(wrap)}
-              aria-label={wrapLabel(wrap)}
-              aria-pressed={wrap}
-            >
-              <span {...stylex.props(styles.toggleIcon, wrap && styles.toggleIconOn)}>
-                <AppIcon name="wrap" size={14} />
-              </span>
-            </Button>
+            <IconButton icon="wrap" onClick={toggleWrap} label={wrapLabel(wrap)} pressed={wrap} />
           )}
 
           {(view?.kind === "markdown" || view?.kind === "html" || view?.kind === "patch") && (
@@ -374,48 +345,30 @@ export const FileDrawer = memo(function FileDrawer({
             />
           )}
 
-          <Button
-            variant="icon"
-            size="small"
+          <IconButton
+            icon={copied ? "check" : "copy"}
             onClick={copyPath}
-            title={copyLabel(copied, "Copy full path")}
-            aria-label={copyLabel(copied, "Copy full path")}
+            label={copyLabel(copied, "Copy full path")}
             disabled={!canCopy}
-          >
-            <AppIcon name={copied ? "check" : "copy"} size={14} />
-          </Button>
+          />
 
-          <Button
-            variant="icon"
-            size="small"
-            onClick={reload}
-            title="Reload file"
-            aria-label="Reload file"
-          >
-            <AppIcon name="refresh" size={14} />
-          </Button>
+          <IconButton icon="refresh" onClick={reload} label="Reload file" />
 
           <span {...stylex.props(styles.expandToggle)}>
-            <Button
-              variant="icon"
-              size="small"
+            <IconButton
+              icon={expanded ? "minimize" : "maximize"}
               onClick={() => setExpanded((prev) => !prev)}
               title={expanded ? "Restore split view (Esc)" : "Expand file viewer"}
-              aria-label={expanded ? "Restore split view" : "Expand file viewer"}
-            >
-              <AppIcon name={expanded ? "minimize" : "maximize"} size={14} />
-            </Button>
+              label={expanded ? "Restore split view" : "Expand file viewer"}
+            />
           </span>
 
-          <Button
-            variant="icon"
-            size="small"
+          <IconButton
+            icon="close"
             onClick={onClose}
             title="Close file viewer (Esc)"
-            aria-label="Close file viewer"
-          >
-            <AppIcon name="close" size={14} />
-          </Button>
+            label="Close file viewer"
+          />
         </div>
       </header>
 
@@ -595,13 +548,6 @@ const styles = stylex.create({
     scrollbarWidth: "thin",
     display: "flex",
     flexDirection: "column",
-  },
-  toggleIcon: {
-    display: "inline-flex",
-  },
-  // A pressed toggle keeps the text color, as a pressed IconAction does.
-  toggleIconOn: {
-    color: theme.text,
   },
   status: {
     padding: space.lg,

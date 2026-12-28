@@ -16,7 +16,7 @@ import {
 } from "../base/style/theme.stylex.ts";
 
 interface ButtonProps extends ComponentProps<"button"> {
-  variant?: "default" | "primary" | "danger" | "ghost" | "icon";
+  variant?: "default" | "primary" | "danger" | "ghost";
   size?: "default" | "small";
 }
 
@@ -32,10 +32,8 @@ export function Button({ variant = "default", size, className = "", ...props }: 
         focus.ring,
         variant === "primary" && s.primary,
         variant === "danger" && s.danger,
-        (variant === "ghost" || variant === "icon") && s.ghost,
-        variant === "icon" && s.icon,
+        variant === "ghost" && s.ghost,
         size === "small" && s.small,
-        variant === "icon" && size === "small" && s.smallIcon,
       )}
     />
   );
@@ -78,10 +76,6 @@ const s = stylex.create({
     /** Transparent, not absent: forced-colors mode draws it, so the button keeps an edge. */
     borderColor: "transparent",
   },
-  icon: {
-    width: sizes.control,
-    paddingInline: 0,
-  },
   danger: {
     color: theme.error,
     backgroundColor: theme.errorSurface,
@@ -92,9 +86,5 @@ const s = stylex.create({
     minHeight: sizes.controlSmall,
     paddingInline: space.sm,
     fontSize: fontSize.xs,
-  },
-  smallIcon: {
-    width: sizes.controlSmall,
-    paddingInline: 0,
   },
 });

@@ -6,7 +6,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Fragment, useCallback, useState } from "react";
 import { sizes, space } from "../base/style/theme.stylex.ts";
 import type { AppIconName } from "./app-icon.tsx";
-import { IconAction } from "./icon-action.tsx";
+import { IconButton } from "./icon-button.tsx";
 import { MenuDivider, MenuItem } from "./menu-item.tsx";
 import { Popover } from "./popover.tsx";
 
@@ -76,7 +76,8 @@ export function ActionBar({
     <span role="group" aria-label={label} {...stylex.props(styles.bar)}>
       {slots.map((a, i) =>
         a ? (
-          <IconAction
+          <IconButton
+            variant="quiet"
             key={a.id}
             icon={a.icon}
             label={a.label}
@@ -92,7 +93,8 @@ export function ActionBar({
       )}
       {!fits &&
         (overflow.length > 0 ? (
-          <IconAction
+          <IconButton
+            variant="quiet"
             icon="more"
             label={`More actions for ${label}`}
             className="action-bar-more"

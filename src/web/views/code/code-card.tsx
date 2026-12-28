@@ -9,7 +9,7 @@ import { looks } from "../../base/style/looks.ts";
 import { fontSize, radius, space, theme } from "../../base/style/theme.stylex.ts";
 import { canCopy, copyLabel, useCopy } from "../../base/use-copy.ts";
 import { AppIcon } from "../../ui/app-icon.tsx";
-import { IconAction } from "../../ui/icon-action.tsx";
+import { IconButton } from "../../ui/icon-button.tsx";
 
 /** The file path in a card's header, followed by `children` such as a line range; opens it with `onOpen`, except on a static page. */
 export function CodeCardPath({
@@ -76,9 +76,16 @@ export function CodeActions({
     );
   return (
     <>
-      <IconAction icon="wrap" label={wrapLabel(wrap)} pressed={wrap} onClick={onToggleWrap} />
+      <IconButton
+        variant="quiet"
+        icon="wrap"
+        label={wrapLabel(wrap)}
+        pressed={wrap}
+        onClick={onToggleWrap}
+      />
       {text && (
-        <IconAction
+        <IconButton
+          variant="quiet"
           icon={copied ? "check" : "copy"}
           label={copyLabel(copied, label)}
           disabled={!canCopy}

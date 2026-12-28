@@ -9,8 +9,7 @@ import type { ConfigOption } from "../../../protocol/ws-ui.ts";
 import { looks } from "../../base/style/looks.ts";
 import { styled } from "../../base/style/styled.ts";
 import { space } from "../../base/style/theme.stylex.ts";
-import { AppIcon } from "../../ui/app-icon.tsx";
-import { Button } from "../../ui/button.tsx";
+import { IconButton } from "../../ui/icon-button.tsx";
 import { PickerPopover, usePicker } from "../../ui/picker-popover.tsx";
 import { describeSettings } from "./config-placement.ts";
 import { DescriptionFooter } from "./description-footer.tsx";
@@ -46,18 +45,15 @@ export const SessionSettings = memo(function SessionSettings({
 
   return (
     <div ref={rootRef} data-ui-spot="session-settings" {...styled("session-settings", styles.root)}>
-      <Button
+      <IconButton
+        icon="settings"
         ref={triggerRef}
-        variant="icon"
-        size="small"
-        aria-label="Session settings"
+        label="Session settings"
         aria-haspopup="dialog"
-        aria-expanded={open}
+        expanded={open}
         title={`Session settings: ${describeSettings(options)}`}
         onClick={toggle}
-      >
-        <AppIcon name="settings" />
-      </Button>
+      />
       {open && (
         <PickerPopover
           name="session-settings-menu"

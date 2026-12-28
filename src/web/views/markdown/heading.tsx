@@ -13,7 +13,7 @@ import {
   when,
 } from "../../base/style/theme.stylex.ts";
 import { useDocument } from "../../data/files/document-context.ts";
-import { IconAction } from "../../ui/icon-action.tsx";
+import { IconButton } from "../../ui/icon-button.tsx";
 
 const headingHost = stylex.defaultMarker();
 
@@ -95,7 +95,8 @@ function proseHeading(Tag: HeadingTag, style: stylex.StyleXStyles) {
         {children}
         {quoteSection && (
           <span {...stylex.props(styles.action)}>
-            <IconAction
+            <IconButton
+              variant="quiet"
               icon="quote"
               label="Quote section"
               onClick={(ev) => {

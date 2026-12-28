@@ -25,6 +25,7 @@ import { canCopy, copyLabel, useCopy } from "../../base/use-copy.ts";
 import { AppIcon } from "../../ui/app-icon.tsx";
 import { Button } from "../../ui/button.tsx";
 import { Checkbox } from "../../ui/checkbox.tsx";
+import { IconButton } from "../../ui/icon-button.tsx";
 import { MenuDivider, MenuItem } from "../../ui/menu-item.tsx";
 import { Popover } from "../../ui/popover.tsx";
 import { SegmentedControl } from "../../ui/segmented-control.tsx";
@@ -81,14 +82,7 @@ function AboutBody({ onBack }: { onBack: () => void }) {
   return (
     <div {...stylex.props(styles.subBody)}>
       <div {...stylex.props(styles.subHeader)}>
-        <button
-          type="button"
-          aria-label="Back"
-          onClick={onBack}
-          {...stylex.props(styles.backButton, focus.ring)}
-        >
-          <AppIcon name="previous" size={14} />
-        </button>
+        <IconButton icon="previous" label="Back" onClick={onBack} style={styles.back} />
         <span {...stylex.props(looks.caps)}>About</span>
       </div>
 
@@ -265,19 +259,16 @@ export function SessionMenu({
 
   return (
     <>
-      <Button
+      <IconButton
+        icon="more"
         ref={triggerRef}
-        variant="icon"
-        size="small"
         data-ui-spot="session-action"
-        aria-label="More"
-        aria-expanded={view !== "closed" || confirm.request !== null}
+        label="More"
+        expanded={view !== "closed" || confirm.request !== null}
         aria-haspopup="menu"
-        title="More"
         onClick={toggle}
-      >
-        <AppIcon name="more" size={16} />
-      </Button>
+        iconSize={16}
+      />
 
       {view === "menu" && anchor && (
         <Popover
@@ -338,14 +329,12 @@ export function SessionMenu({
         >
           <div {...stylex.props(styles.subBody)}>
             <div {...stylex.props(styles.subHeader)}>
-              <button
-                type="button"
-                aria-label="Back"
+              <IconButton
+                icon="previous"
+                label="Back"
                 onClick={() => setView("menu")}
-                {...stylex.props(styles.backButton, focus.ring)}
-              >
-                <AppIcon name="previous" size={14} />
-              </button>
+                style={styles.back}
+              />
               <span {...stylex.props(looks.caps)}>Export Markdown</span>
             </div>
             <div {...stylex.props(styles.optionsCard)}>
@@ -425,19 +414,9 @@ const styles = stylex.create({
     gap: space.xs,
     marginBlockEnd: space.xs,
   },
-  backButton: {
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: 22,
-    height: 22,
-    marginInlineStart: -4,
-    padding: 0,
-    borderWidth: 0,
-    borderRadius: radius.sm,
-    backgroundColor: { default: "transparent", ":hover": theme.surfaceHover },
-    color: { default: theme.textMuted, ":hover": theme.text },
-    cursor: "pointer",
+  /** Puts the icon, and not the button's edge, in line with the content below. */
+  back: {
+    marginInlineStart: -7,
   },
   aboutBrand: {
     display: "flex",

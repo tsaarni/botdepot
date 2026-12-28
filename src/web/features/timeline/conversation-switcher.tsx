@@ -18,6 +18,7 @@ import { styled } from "../../base/style/styled.ts";
 import { fontSize, lineHeight, radius, space, theme, when } from "../../base/style/theme.stylex.ts";
 import { conversationLabel, conversationMeta } from "../../data/conversations.ts";
 import { AppIcon } from "../../ui/app-icon.tsx";
+import { IconButton } from "../../ui/icon-button.tsx";
 import { Popover } from "../../ui/popover.tsx";
 import { useConfirm } from "../../ui/use-confirm.tsx";
 
@@ -261,25 +262,21 @@ function SwitcherList({
               </button>
               <span {...stylex.props(styles.rowActions)}>
                 {canResume && conversation.resumable && (
-                  <button
-                    type="button"
-                    aria-label={`Resume ${label}`}
+                  <IconButton
+                    icon="return"
+                    label={`Resume ${label}`}
                     title="Resume: the agent continues this conversation"
                     onClick={() => onResume(conversation.id)}
-                    {...stylex.props(styles.iconButton, focus.ring)}
-                  >
-                    <AppIcon name="return" />
-                  </button>
+                    style={styles.rowAction}
+                  />
                 )}
-                <button
-                  type="button"
-                  aria-label={`Delete ${label}`}
+                <IconButton
+                  icon="trash"
+                  label={`Delete ${label}`}
                   title="Delete this conversation"
                   onClick={() => onDelete([conversation.id])}
-                  {...stylex.props(styles.iconButton, focus.ring)}
-                >
-                  <AppIcon name="trash" />
-                </button>
+                  style={styles.rowAction}
+                />
               </span>
             </li>
           );
@@ -437,19 +434,9 @@ const styles = stylex.create({
       [when.noHover]: 1,
     },
   },
-  iconButton: {
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: "26px",
-    height: "26px",
-    paddingBlock: 0,
-    paddingInline: 0,
-    borderWidth: 0,
-    borderRadius: radius.sm,
+  /** The row under it already has the hover background of other buttons. */
+  rowAction: {
     backgroundColor: { default: "transparent", ":hover": theme.surface },
-    color: { default: theme.textMuted, ":hover": theme.text },
-    cursor: "pointer",
   },
   separator: {
     height: "1px",

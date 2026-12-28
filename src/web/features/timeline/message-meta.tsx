@@ -17,7 +17,7 @@ import {
   when,
 } from "../../base/style/theme.stylex.ts";
 import { canCopy, copyLabel, useCopy } from "../../base/use-copy.ts";
-import { IconAction } from "../../ui/icon-action.tsx";
+import { IconButton } from "../../ui/icon-button.tsx";
 import { useConfirm } from "../../ui/use-confirm.tsx";
 
 /** How often the time words are refreshed; the finest unit they show is a minute. */
@@ -82,16 +82,20 @@ export const MessageMeta = memo(function MessageMeta({
           · took {formatDuration(durationMs)}
         </span>
       )}
-      <IconAction
+      <IconButton
+        variant="quiet"
         icon={copied ? "check" : "copy"}
         label={copyLabel(copied, "Copy")}
         disabled={!canCopy}
         onClick={() => copy(text)}
       />
-      {onQuote && <IconAction icon="quote" label="Quote" onClick={onQuote} />}
-      {onEdit && <IconAction icon="edit" label="Edit in the composer" onClick={onEdit} />}
+      {onQuote && <IconButton variant="quiet" icon="quote" label="Quote" onClick={onQuote} />}
+      {onEdit && (
+        <IconButton variant="quiet" icon="edit" label="Edit in the composer" onClick={onEdit} />
+      )}
       {rewind && (
-        <IconAction
+        <IconButton
+          variant="quiet"
           icon="rewind"
           label={rewind.disabled ? "Rewind (wait for the agent to finish)" : "Rewind to this reply"}
           disabled={rewind.disabled}

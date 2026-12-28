@@ -2,12 +2,10 @@
 
 import * as stylex from "@stylexjs/stylex";
 import type { LaunchAgent } from "../../../protocol/ws-ui.ts";
-import { focus } from "../../base/style/focus.ts";
 import { looks } from "../../base/style/looks.ts";
-import { styled } from "../../base/style/styled.ts";
-import { radius, sizes, space, theme } from "../../base/style/theme.stylex.ts";
+import { space, theme } from "../../base/style/theme.stylex.ts";
 import { usePendingTask } from "../../base/use-pending-task.ts";
-import { AppIcon } from "../../ui/app-icon.tsx";
+import { IconButton } from "../../ui/icon-button.tsx";
 import { InlineError } from "../../ui/inline-error.tsx";
 import { PickerPopover, usePicker } from "../../ui/picker-popover.tsx";
 import { AgentOptions } from "../../views/session/agent-picker.tsx";
@@ -43,23 +41,22 @@ export function FolderLaunch({ agents, agentId, label, onLaunch, onLaunched }: F
 
   return (
     <div ref={rootRef} {...stylex.props(styles.root)}>
-      <button
+      <IconButton
         ref={triggerRef}
-        type="button"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-busy={busy}
-        aria-label={`New session in ${label}`}
+        icon={busy ? "running" : "add"}
+        label={`New session in ${label}`}
         title="New session"
         onClick={() => {
           if (open) close(false);
           else if (agents.length === 1) pick(agents[0].id);
           else setOpen(true);
         }}
-        {...styled("session-group-launch", styles.trigger, open && styles.triggerOpen, focus.ring)}
-      >
-        <AppIcon name={busy ? "running" : "add"} />
-      </button>
+        aria-haspopup="dialog"
+        expanded={open}
+        aria-busy={busy}
+        className="session-group-launch"
+        style={[styles.trigger, open && styles.triggerOpen]}
+      />
       {open && (
         <PickerPopover
           name="folder-launch-menu"
@@ -87,17 +84,6 @@ const styles = stylex.create({
   trigger: {
     position: "relative",
     zIndex: { default: null, ":focus-visible": 1 },
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: sizes.controlSmall,
-    height: sizes.controlSmall,
-    padding: 0,
-    borderWidth: 0,
-    borderRadius: radius.sm,
-    backgroundColor: { default: "transparent", ":hover": theme.surfaceHover },
-    color: { default: theme.textMuted, ":hover": theme.text },
-    cursor: "pointer",
   },
   triggerOpen: {
     backgroundColor: theme.surfaceHover,

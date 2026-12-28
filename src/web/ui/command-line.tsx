@@ -4,8 +4,7 @@ import * as stylex from "@stylexjs/stylex";
 import { styled } from "../base/style/styled.ts";
 import { fontSize, radius, sizes, space, theme } from "../base/style/theme.stylex.ts";
 import { canCopy, copyLabel, useCopy } from "../base/use-copy.ts";
-import { AppIcon } from "./app-icon.tsx";
-import { Button } from "./button.tsx";
+import { IconButton } from "./icon-button.tsx";
 
 export function CommandLine({ command }: { command: string }) {
   const [copied, copy] = useCopy();
@@ -15,16 +14,12 @@ export function CommandLine({ command }: { command: string }) {
         $
       </span>
       <code {...stylex.props(styles.commandText)}>{command}</code>
-      <Button
-        variant="icon"
-        size="small"
-        aria-label={copyLabel(copied, "Copy command")}
-        title={copyLabel(copied, "Copy command")}
+      <IconButton
+        icon={copied ? "check" : "copy"}
+        label={copyLabel(copied, "Copy command")}
         disabled={!canCopy}
         onClick={() => copy(command)}
-      >
-        <AppIcon name={copied ? "check" : "copy"} />
-      </Button>
+      />
     </div>
   );
 }
