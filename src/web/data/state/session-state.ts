@@ -121,20 +121,18 @@ export function applyServerMessage(
           return { ...item, blocks };
         }),
       }));
-    case "timeline.diffs": {
-      const changed = new Set(msg.diffs.map((d) => d.itemId));
+    case "timeline.diffs":
       return updateSession(state, msg.sessionId, (s) => ({
         ...s,
         items: s.items.map((item) => {
-          if (!changed.has(item.id) || item.kind !== "tool_call") return item;
+          if (item.id !== msg.itemId || item.kind !== "tool_call") return item;
           const content = item.toolCall.content?.map((c, index) => {
-            const update = msg.diffs.find((d) => d.itemId === item.id && d.index === index);
+            const update = msg.diffs.find((d) => d.index === index);
             return update && c.type === "diff" ? { ...c, diff: update.diff } : c;
           });
           return { ...item, toolCall: { ...item.toolCall, content } };
         }),
       }));
-    }
     default:
       // `timeline.delta` goes through `appendText`; the rest has no state here.
       return state;

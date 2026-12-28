@@ -118,7 +118,7 @@ describe("applyServerMessage", () => {
     const diff = { path: "a.ts", hunks: [] } as unknown as HighlightedDiff;
     const state = applyServerMessage(
       open([call("a"), call("b")]),
-      { type: "timeline.diffs", sessionId: "s1", diffs: [{ itemId: "b", index: 1, diff }] },
+      { type: "timeline.diffs", sessionId: "s1", itemId: "b", diffs: [{ index: 1, diff }] },
       "s1",
     );
     const contents = state.session?.items.map((i) => i.kind === "tool_call" && i.toolCall.content);

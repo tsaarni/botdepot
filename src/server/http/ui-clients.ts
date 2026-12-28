@@ -52,8 +52,8 @@ export class UiClients {
             send(ws, { type: "session.not_found", sessionId: msg.sessionId });
             return;
           }
-          void session.ensureCompiledBlocks().then(() => {
-            // During the compile the browser may have moved on, and the session may have been
+          void session.formatReplies().then(() => {
+            // Meanwhile the browser may have moved on, and the session may have been
             // deleted or continued as a new `Session` under the same id.
             const current = this.hub.get(session.id);
             if (current && state.subscribedSessionId === session.id) {
@@ -63,7 +63,7 @@ export class UiClients {
                 type: "session.data",
                 session: linkedArtifacts ? { ...data, linkedArtifacts } : data,
               });
-              current.highlightTimelineDiffs();
+              current.formatOldDiffs();
             }
           });
         }

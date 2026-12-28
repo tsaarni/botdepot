@@ -1,7 +1,6 @@
 /** Protocol-agnostic session state: timeline, prompt queue, artifacts, Markdown, persistence, and permissions. */
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { setImmediate as nextTick } from "node:timers/promises";
 import type { WebSocket } from "ws";
 import type { ClientOs } from "../../protocol/ws-agent.ts";
 import type {
@@ -28,7 +27,6 @@ import type {
   SessionSummary,
   SteerStatus,
   TimelineItem,
-  ToolCallDiffUpdate,
   ToolCallState,
   TurnStopReason,
 } from "../../protocol/ws-ui.ts";
@@ -79,7 +77,6 @@ import { sessionName } from "../conversation/session-name.ts";
 import type { ArchivedSession, SessionFacts } from "../conversation/session-replay.ts";
 import { toolCallTarget } from "../conversation/tool-call-target.ts";
 import { checkDocument, type DocumentReport } from "../documents/document-check.ts";
-import { compileMarkdownBlocks } from "../documents/markdown.ts";
 import { formatPromptWithReferences } from "../prompts/prompt-references.ts";
 import { agentInstructions, teamMessage } from "../prompts/prompts.ts";
 import { expandSkill, type Skill } from "../prompts/skills.ts";
@@ -88,7 +85,8 @@ import type { GuestSessionRef, Guests } from "./guests.ts";
 import { allowBuiltinTools, mcpAllowPolicy } from "./permission-policy.ts";
 import { SessionArtifacts } from "./session-artifacts.ts";
 import { TeamMember } from "./team-member.ts";
-import { highlightDiffs, keepDiffs, needsHighlight, uiContent } from "./tool-diffs.ts";
+import { formatDiffs, formatReplies, TimelineFormatter } from "./timeline-formatter.ts";
+import { keepDiffs, uiContent } from "./tool-diffs.ts";
 import { UserRequests } from "./user-requests.ts";
 
 /** How much of the latest prompt the session summary carries. */
@@ -155,30 +153,6 @@ export interface SessionInit {
    * id, and config values carry over, and `attachAndStart` reopens the agent's session.
    */
   continueFrom?: Session;
-}
-
-/** How often a streaming reply is compiled, so formatting follows the text within this time (ms). */
-const STREAM_COMPILE_MS = 50;
-
-/** A timeline item that shows Markdown: a reply, or a notice with details. */
-type MarkdownItem = Extract<TimelineItem, { kind: "agent_message" | "notice" }>;
-
-/** The Markdown `item` shows, or undefined when it shows none. */
-function markdownOf(
-  item: TimelineItem | undefined,
-): { item: MarkdownItem; text: string } | undefined {
-  if (item?.kind === "agent_message" && item.text.trim()) return { item, text: item.text };
-  if (item?.kind === "notice" && item.details?.trim()) return { item, text: item.details };
-  return undefined;
-}
-
-/** How long highlighted diffs are collected before they are sent to the UI together (ms). */
-const DIFF_BATCH_MS = 250;
-
-/** Give a reply or a notice's details its compiled blocks, unless it has them already. */
-async function compileItemMarkdown(item: TimelineItem): Promise<void> {
-  const md = markdownOf(item);
-  if (md && !md.item.blocks) md.item.blocks = await compileMarkdownBlocks(md.text, []);
 }
 
 export class Session {
@@ -255,11 +229,7 @@ export class Session {
   private earlierConversations?: EarlierConversations;
   private dirtyToolCalls = new Set<string>();
   readonly artifacts: SessionArtifacts;
-  private compileQueue: Promise<void> = Promise.resolve();
-  /** Tool call items whose diffs wait to be highlighted; undefined when none are being done. */
-  private diffQueue?: Set<string>;
-  /** The pending compile of a streaming reply, and when its last compile started (ms). */
-  private streamCompile: { itemId: string; timer?: NodeJS.Timeout; at: number } | undefined;
+  private readonly formatter: TimelineFormatter;
   private readonly requests: UserRequests;
   private emit: (msg: ServerToUiMessage) => void;
   /** Set once the session is deleted; it then neither emits nor persists. */
@@ -311,6 +281,12 @@ export class Session {
       homeDir: this.homeDir,
       toolCall: (id) => this.conversation.toolCall(id),
       emitPatch: (patch) => this.emitPatch(patch),
+    });
+    this.formatter = new TimelineFormatter({
+      sessionId: this.id,
+      conversation: () => this.conversation,
+      emit: (msg) => this.emit(msg),
+      onDiffs: (toolCallId) => this.requests.toolCallChanged(toolCallId),
     });
     this.team = new TeamMember({
       sessionId: this.id,
@@ -554,17 +530,14 @@ export class Session {
     return [...this.plans.values()];
   }
 
-  /** Compile the Markdown of replies and notice details that have no blocks yet, as in archived sessions. */
-  async ensureCompiledBlocks(): Promise<void> {
-    for (const item of this.conversation.items) await compileItemMarkdown(item);
+  /** Format the replies and notice details that are not yet, as in archived sessions. */
+  formatReplies(): Promise<void> {
+    return formatReplies(this.conversation.items);
   }
 
-  /**
-   * Highlight the timeline's diffs that are not yet, as in archived sessions, newest first, and
-   * send them to the UI. Returns at once: a long session has seconds of work.
-   */
-  highlightTimelineDiffs(): void {
-    for (const item of [...this.conversation.items].reverse()) this.highlightItemDiffs(item.id);
+  /** Highlight the diffs that are not yet, as in archived sessions, and send them as they are done. */
+  formatOldDiffs(): void {
+    this.formatter.formatOldDiffs();
   }
 
   canResume(): boolean {
@@ -1076,7 +1049,7 @@ export class Session {
   /** Show a team chat message, such as one this agent sent to another session, and log it. */
   appendGuestMessage(item: Extract<TimelineItem, { kind: "agent_message" }>): void {
     this.recordItem(item);
-    void this.scheduleMarkdownCompile(item.id);
+    void this.formatter.format(item.id);
   }
 
   /** Tell the agent, with its next team chat prompt, that `@name` joined or left its chat. */
@@ -1301,12 +1274,8 @@ export class Session {
   async readEarlierConversation(conversationId: string): Promise<TimelineItem[] | undefined> {
     const archived = replayConversation(this.id, conversationId);
     if (!archived) return undefined;
-    for (const item of archived.items) {
-      await compileItemMarkdown(item);
-      if (item.kind !== "tool_call" || !needsHighlight(item.toolCall.content)) continue;
-      await highlightDiffs(item.toolCall.content);
-      await nextTick();
-    }
+    await formatReplies(archived.items);
+    await formatDiffs(archived.items);
     return archived.items.map((item) => this.uiItem(item));
   }
 
@@ -1369,9 +1338,9 @@ export class Session {
             this.earlierConversations = earlierConversations(this.id);
           });
         }
-        await this.ensureCompiledBlocks();
+        await this.formatReplies();
         this.emit({ type: "timeline.replaced", sessionId: this.id, items: this.uiItems() });
-        this.highlightTimelineDiffs();
+        this.formatOldDiffs();
       },
     );
     if (!opened) return false;
@@ -1839,7 +1808,7 @@ export class Session {
 
   /**
    * Close work the agent did on its own with a `turn_end`, before a prompt takes it over. Does
-   * nothing without such work. Resolves once the closed reply is compiled.
+   * nothing without such work. Resolves once the closed reply is formatted.
    */
   private closeBackgroundTurn(stopReason?: TurnStopReason): Promise<void> {
     if (!this.backgroundActive) return Promise.resolve();
@@ -1937,7 +1906,7 @@ export class Session {
       case "agent_message_delta": {
         this.flushActiveThought();
         const itemId = this.appendStreamText("agent_message", event.text);
-        this.compileStreamSoon(itemId);
+        this.formatter.formatStream(itemId);
         return;
       }
       case "rewind_point": {
@@ -2104,7 +2073,7 @@ export class Session {
     const content = keepDiffs(tc.content, this.conversation.toolCall(tc.toolCallId)?.content);
     const toolCall = content ? { ...tc, content } : tc;
     this.putItem({ kind: "tool_call", id, toolCall, timestamp: existing?.timestamp ?? now });
-    this.highlightItemDiffs(id);
+    void this.formatter.format(id);
     // A new item was already counted by `putItem`.
     if (existing) this.touch(now);
     if (!existing || isTerminalToolStatus(tc.status)) this.flushToolCall(tc.toolCallId);
@@ -2144,9 +2113,7 @@ export class Session {
       this.recordItem(completed);
       this.touch(completed.completedAt);
     }
-    if (this.streamCompile?.itemId === id) clearTimeout(this.streamCompile.timer);
-    this.streamCompile = undefined;
-    return this.scheduleMarkdownCompile(id);
+    return this.formatter.format(id);
   }
 
   private flushActiveThought(): void {
@@ -2190,103 +2157,11 @@ export class Session {
     for (const toolCallId of [...this.dirtyToolCalls]) {
       this.flushToolCall(toolCallId);
     }
-    const compilePromise = this.finalizeActiveAssistant();
-    if (compilePromise) await compilePromise;
+    await this.finalizeActiveAssistant();
     if (this.usageDirty && this.conversation.usage) {
       this.usageDirty = false;
       this.logRecord({ type: "usage", usage: this.conversation.usage, ts: Date.now() });
     }
-  }
-
-  /**
-   * Compile a streaming reply at most every `STREAM_COMPILE_MS`: at once after a pause, else when
-   * the interval since the last compile ends. Each compile reads the reply's text as it is then.
-   */
-  private compileStreamSoon(itemId: string): void {
-    if (this.streamCompile?.itemId !== itemId) {
-      clearTimeout(this.streamCompile?.timer);
-      this.streamCompile = { itemId, at: 0 };
-    }
-    const pending = this.streamCompile;
-    if (pending.timer) return;
-    const wait = Math.max(0, pending.at + STREAM_COMPILE_MS - Date.now());
-    pending.timer = setTimeout(() => {
-      pending.timer = undefined;
-      pending.at = Date.now();
-      void this.scheduleMarkdownCompile(itemId);
-    }, wait);
-  }
-
-  /** Compile the Markdown of a reply or a notice's details, and send the blocks that changed. */
-  private scheduleMarkdownCompile(itemId: string): Promise<void> {
-    this.compileQueue = this.compileQueue
-      .then(async () => {
-        const md = markdownOf(this.conversation.item(itemId));
-        if (!md) return;
-        const prev = md.item.blocks ?? [];
-        const blocks = await compileMarkdownBlocks(md.text, prev);
-        md.item.blocks = blocks;
-        const count = blocks.length;
-        let sent = false;
-        for (const block of blocks) {
-          if (prev[block.index]?.key !== block.key) {
-            this.emit({ type: "timeline.block", sessionId: this.id, itemId, count, block });
-            sent = true;
-          }
-        }
-        if (!sent && count !== prev.length) {
-          this.emit({ type: "timeline.block", sessionId: this.id, itemId, count });
-        }
-      })
-      .catch(() => {
-        // Non-fatal compile error; the browser shows the message's text as it is.
-      });
-    return this.compileQueue;
-  }
-
-  /** Highlight the diffs of the tool call item `id` that are not yet, after those already waiting. */
-  private highlightItemDiffs(id: string): void {
-    const item = this.conversation.item(id);
-    if (item?.kind !== "tool_call" || !needsHighlight(item.toolCall.content)) return;
-    if (this.diffQueue) {
-      this.diffQueue.add(id);
-      return;
-    }
-    this.diffQueue = new Set([id]);
-    void this.drainDiffQueue(this.diffQueue);
-  }
-
-  /** Highlight the queued items' diffs one item at a time, and send them in batches. */
-  private async drainDiffQueue(queue: Set<string>): Promise<void> {
-    let batch: ToolCallDiffUpdate[] = [];
-    let sentAt = Date.now();
-    // Items added meanwhile are visited too.
-    for (const id of queue) {
-      queue.delete(id);
-      const item = this.conversation.item(id);
-      if (item?.kind === "tool_call") {
-        const { content, toolCallId } = item.toolCall;
-        try {
-          const done = await highlightDiffs(content);
-          // An update may have replaced the content meanwhile; it queued the item again.
-          const now = this.conversation.toolCall(toolCallId)?.content;
-          for (const { index, diff } of done) {
-            if (now?.[index] === content?.[index]) batch.push({ itemId: id, index, diff });
-          }
-          if (done.length > 0) this.requests.toolCallChanged(toolCallId);
-        } catch {
-          // The step stays without its lines; the others still get theirs.
-        }
-      }
-      if (batch.length > 0 && (queue.size === 0 || Date.now() - sentAt >= DIFF_BATCH_MS)) {
-        this.emit({ type: "timeline.diffs", sessionId: this.id, diffs: batch });
-        batch = [];
-        sentAt = Date.now();
-      }
-      // Highlighting blocks the server, so let other work in between items.
-      await nextTick();
-    }
-    this.diffQueue = undefined;
   }
 
   private appendStreamText(kind: "agent_message" | "agent_thought", delta: string): string {
@@ -2418,7 +2293,7 @@ export class Session {
       timestamp: Date.now(),
     };
     this.recordItem(item);
-    if (details) void this.scheduleMarkdownCompile(item.id);
+    if (details) void this.formatter.format(item.id);
   }
 
   /**

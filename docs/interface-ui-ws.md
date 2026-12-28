@@ -22,7 +22,7 @@ The web UI's live connection: the session list, timelines, prompts, permissions,
 | `timeline.upsert` | A timeline item was added or replaced. |
 | `timeline.delta` | Text appended to a streaming reply or thought, with the item's kind. |
 | `timeline.block` | The compiled block count of a reply or a notice's details, and a new or changed block as a data tree. While a reply streams, the server compiles it whole, the growing block too, at most every 50 ms. |
-| `timeline.diffs` | Highlighted diffs of tool calls. The timeline first shows an edit without its lines; the server highlights them in the background and sends them in batches. The texts an agent reported are never sent. |
+| `timeline.diffs` | The highlighted diffs of a tool call. The timeline first shows an edit without its lines; the server highlights them in the background, one tool call at a time. The texts an agent reported are never sent. |
 | `artifact.upsert` | An artifact was added or revised. |
 
 ## Browser → server

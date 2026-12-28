@@ -762,13 +762,12 @@ export type ServerToUiMessage =
       count: number;
       block?: CompiledBlock;
     }
-  /** Diffs in tool calls are now highlighted; `index` is the diff's place in the call's `content`. */
-  | { type: "timeline.diffs"; sessionId: string; diffs: ToolCallDiffUpdate[] }
+  /** The diffs of a tool call are now highlighted. */
+  | { type: "timeline.diffs"; sessionId: string; itemId: string; diffs: IndexedDiff[] }
   | { type: "artifact.upsert"; sessionId: string; artifact: ArtifactEntry };
 
-/** The highlighted diff of the tool call item `itemId`, for its content at `index`. */
-export interface ToolCallDiffUpdate {
-  itemId: string;
+/** The highlighted diff for the item at `index` of a tool call's `content`. */
+export interface IndexedDiff {
   index: number;
   diff: HighlightedDiff;
 }

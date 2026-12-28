@@ -1,6 +1,6 @@
 /** The highlighted diffs of tool calls: agents report the old and new text, the UI gets the changed lines. */
 import type { HighlightedDiff } from "../../protocol/rest-api.ts";
-import type { ReportedDiff, ToolCallContentItem } from "../../protocol/ws-ui.ts";
+import type { IndexedDiff, ReportedDiff, ToolCallContentItem } from "../../protocol/ws-ui.ts";
 import { computeHighlightedDiff } from "../documents/highlight.ts";
 
 type Content = readonly ToolCallContentItem[] | undefined;
@@ -18,10 +18,8 @@ export function needsHighlight(content: Content): boolean {
 }
 
 /** Highlight the diffs in `content` that are not yet; answers those, with their index in `content`. */
-export async function highlightDiffs(
-  content: Content,
-): Promise<{ index: number; diff: HighlightedDiff }[]> {
-  const done: { index: number; diff: HighlightedDiff }[] = [];
+export async function highlightDiffs(content: Content): Promise<IndexedDiff[]> {
+  const done: IndexedDiff[] = [];
   for (const [index, item] of (content ?? []).entries()) {
     if (!isReported(item) || highlighted.has(item)) continue;
     const diff = await computeHighlightedDiff(item.path, item.oldText, item.newText);
