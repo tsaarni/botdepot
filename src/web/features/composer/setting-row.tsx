@@ -23,7 +23,6 @@ export interface SettingRowProps {
   option: ConfigOption;
   /** Saved default value for this option on the active agent, if any. */
   defaultValue?: string;
-  disabled?: boolean;
   onPick: (value: string) => void;
   /** Pin (`value`) or clear (`null`) the saved default for this option. */
   onToggleDefault?: (value: string | null) => void;
@@ -34,7 +33,6 @@ export interface SettingRowProps {
 export function SettingRow({
   option,
   defaultValue,
-  disabled = false,
   onPick,
   onToggleDefault,
   onDescribe,
@@ -50,7 +48,7 @@ export function SettingRow({
     <fieldset {...styled("setting-row", styles.row)}>
       <div {...stylex.props(styles.header)}>
         <legend {...stylex.props(styles.label)}>{option.name}</legend>
-        {onToggleDefault && !disabled && (
+        {onToggleDefault && (
           <span {...stylex.props(styles.pinArea)}>
             {defaultName && (
               <span {...stylex.props(styles.defaultTag)}>
@@ -86,7 +84,6 @@ export function SettingRow({
             choice={choice}
             selected={choice.value === option.currentValue}
             segmented={segmented}
-            disabled={disabled}
             onPick={onPick}
             onDescribe={onDescribe}
           />
@@ -101,20 +98,11 @@ interface ChoiceProps {
   choice: ConfigOptionChoice;
   selected: boolean;
   segmented: boolean;
-  disabled: boolean;
   onPick: (value: string) => void;
   onDescribe: (text: string | undefined) => void;
 }
 
-function Choice({
-  descriptionId,
-  choice,
-  selected,
-  segmented,
-  disabled,
-  onPick,
-  onDescribe,
-}: ChoiceProps) {
+function Choice({ descriptionId, choice, selected, segmented, onPick, onDescribe }: ChoiceProps) {
   const describe = () => onDescribe(choice.description);
   const leave = () => onDescribe(undefined);
   return (
@@ -122,7 +110,6 @@ function Choice({
       type="button"
       aria-pressed={selected}
       aria-describedby={choice.description ? descriptionId : undefined}
-      disabled={disabled}
       onClick={() => onPick(choice.value)}
       onMouseEnter={describe}
       onFocus={describe}
@@ -236,8 +223,7 @@ const styles = stylex.create({
     fontWeight: fontWeight.medium,
     lineHeight: lineHeight.snug,
     whiteSpace: "nowrap",
-    cursor: { default: "pointer", ":disabled": "default" },
-    opacity: { default: 1, ":disabled": 0.45 },
+    cursor: "pointer",
     transitionProperty: "background-color, color",
     transitionDuration: duration.fast,
   },
@@ -264,8 +250,7 @@ const styles = stylex.create({
     fontWeight: fontWeight.medium,
     lineHeight: lineHeight.snug,
     textAlign: "start",
-    cursor: { default: "pointer", ":disabled": "default" },
-    opacity: { default: 1, ":disabled": 0.45 },
+    cursor: "pointer",
   },
   itemSelected: {
     color: theme.text,

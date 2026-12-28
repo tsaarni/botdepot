@@ -1,4 +1,4 @@
-/** Reusable collapsible disclosure control with lazy body mounting in inline, card, and bar variants. */
+/** Reusable collapsible disclosure control with lazy body mounting in inline and card variants. */
 
 import type { StyleXStyles } from "@stylexjs/stylex";
 import * as stylex from "@stylexjs/stylex";
@@ -7,7 +7,7 @@ import { focus } from "../style/focus.ts";
 import { duration, fontSize, lineHeight, radius, space, theme } from "../style/theme.stylex.ts";
 import { AppIcon } from "./app-icon.tsx";
 
-export type DisclosureVariant = "inline" | "card" | "bar";
+export type DisclosureVariant = "inline" | "card";
 
 export interface DisclosureProps {
   /** Content rendered inside the clickable header row. */
@@ -70,7 +70,6 @@ export function Disclosure({
           focus.ring,
           variant === "inline" && styles.toggleInline,
           variant === "card" && styles.toggleCard,
-          variant === "bar" && styles.toggleBar,
           disabled && styles.toggleDisabled,
           toggleStyle,
         )}
@@ -152,12 +151,6 @@ const styles = stylex.create({
     paddingBlock: space.xs,
     paddingInline: space.md,
     borderRadius: radius.md,
-  },
-  toggleBar: {
-    width: "100%",
-    paddingBlock: space.xxs,
-    paddingInline: space.xs,
-    borderRadius: radius.sm,
   },
   toggleDisabled: {
     cursor: "default",

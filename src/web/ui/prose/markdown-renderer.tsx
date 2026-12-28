@@ -49,10 +49,10 @@ import {
   WalkthroughList,
   walkthroughSteps,
 } from "../components/walkthrough-list.tsx";
-import { Columns, Panel } from "./alternatives.tsx";
 import { DiagramSlot, openInPanel, ProseImage } from "./artifact-embeds.tsx";
 import { artifactDataUrl, parseArtifactHref } from "./artifact-links.ts";
 import { Blockquote } from "./blockquote.tsx";
+import { Columns, Panel } from "./columns.tsx";
 import { FileTree } from "./file-tree.tsx";
 import type { Breakout as FlowBreakout } from "./flow.tsx";
 import { ProseH1, ProseH2, ProseH3, ProseH4, ProseH5, ProseH6 } from "./heading.tsx";

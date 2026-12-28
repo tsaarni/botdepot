@@ -1,7 +1,6 @@
 /** The FileTree component, which shows a folder layout written as a Markdown list. */
 
 import * as stylex from "@stylexjs/stylex";
-import { useContext } from "react";
 import type { FileTreeEntry } from "../../../document/page-module.ts";
 import { AppIcon as Icon } from "../../base/controls/app-icon.tsx";
 import { styled } from "../../base/style/styled.ts";
@@ -14,16 +13,14 @@ import {
   space,
   theme,
 } from "../../base/style/theme.stylex.ts";
-import { InFigureContext } from "./figure-context.ts";
 
 /**
  * A folder layout, written as a Markdown list inside `<FileTree>`. The compiler reads the list
  * into `entries`; authors write the list, never the prop.
  */
 export function FileTree({ entries = [] }: { entries?: FileTreeEntry[] }) {
-  const inFigure = useContext(InFigureContext);
   return (
-    <div {...styled("file-tree", s.tree, inFigure && s.treeInFigure)}>
+    <div {...styled("file-tree", s.tree)}>
       <TreeLevel entries={entries} />
     </div>
   );
@@ -90,13 +87,6 @@ const s = stylex.create({
     fontFamily: theme.mono,
     fontSize: fontSize.sm,
     lineHeight: lineHeight.relaxed,
-  },
-  treeInFigure: {
-    marginBlock: 0,
-    paddingBlock: 0,
-    paddingInline: 0,
-    borderWidth: 0,
-    backgroundColor: "transparent",
   },
   treeLevel: {
     margin: 0,

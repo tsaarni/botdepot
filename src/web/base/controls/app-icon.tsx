@@ -31,7 +31,6 @@ import Steer from "~icons/lucide/corner-down-right";
 import Download from "~icons/lucide/download";
 import More from "~icons/lucide/ellipsis";
 import External from "~icons/lucide/external-link";
-import Feather from "~icons/lucide/feather";
 import File from "~icons/lucide/file";
 import FileCode from "~icons/lucide/file-code";
 import Page from "~icons/lucide/file-text";
@@ -54,7 +53,6 @@ import StepsTree from "~icons/lucide/list-tree";
 import Running from "~icons/lucide/loader-circle";
 import Locked from "~icons/lucide/lock";
 import Maximize from "~icons/lucide/maximize-2";
-import PeerMessage from "~icons/lucide/message-circle";
 import Quote from "~icons/lucide/message-square-quote";
 import Important from "~icons/lucide/message-square-warning";
 import Minimize from "~icons/lucide/minimize-2";
@@ -100,7 +98,6 @@ const appIcons = {
   active: Active,
   add: Add,
   arrowDown: ArrowDown,
-  arrowUp: Send,
   attach: Attach,
   autoApproved: AutoApproved,
   bot: Bot,
@@ -125,7 +122,6 @@ const appIcons = {
   external: External,
   failed: Failed,
   bug: Bug,
-  feather: Feather,
   file: File,
   question: Question,
   fileCode: FileCode,
@@ -152,7 +148,6 @@ const appIcons = {
   page: Page,
   pending: Pending,
   permission: Permission,
-  peerMessage: PeerMessage,
   pin: Pin,
   plan: Plan,
   preferences: Preferences,
