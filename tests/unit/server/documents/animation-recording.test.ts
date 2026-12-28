@@ -772,7 +772,7 @@ describe("code, notes, and pointers", () => {
     const { animation } = await compileFigure({ source: { js }, diagnostics: [] }, stepTextTree);
     assert.ok(animation);
     const { stage } = animation.playable as Playable;
-    assert.match(stage, /<tspan style="fill:light-dark\(#\w+,#\w+\)">const<\/tspan>/);
+    assert.match(stage, /<tspan class="word-keyword">const<\/tspan>/);
     assert.match(stage, /&lt;b&gt;/);
     assert.doesNotMatch(stage, /<b>/);
   });

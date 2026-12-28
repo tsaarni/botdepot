@@ -11,10 +11,24 @@ export function sessionFileUrl(sessionId: string, filePath: string, rev?: string
   return rev ? `${base}&rev=${encodeURIComponent(rev)}` : base;
 }
 
+/** What a piece of code is, which decides its color in the theme. */
+export const codeKinds = [
+  "text",
+  "comment",
+  "keyword",
+  "string",
+  "function",
+  "constant",
+  "type",
+  "tag",
+] as const;
+export type CodeKind = (typeof codeKinds)[number];
+
 export interface HighlightToken {
   content: string;
-  dark?: string;
-  light?: string;
+  /** Missing in text that is not highlighted, which has the color of the text around it. */
+  kind?: CodeKind;
+  /** Bits: 1 for italic, 2 for bold. */
   fontStyle?: number;
   /**
    * In an added or removed line of a diff: the text is also in the line this one replaced, or was

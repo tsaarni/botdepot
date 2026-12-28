@@ -111,11 +111,12 @@ test("exported documents lead to each other and step through a diagram", async (
     // The first of the two pages leaves its choice to the second.
     const root = page.locator("html");
     const first = start.endsWith("index.html");
-    await expect(root).toHaveAttribute("data-appearance", first ? "system" : "dark");
-    await page.getByRole("radio", { name: first ? "Dark" : "Light" }).click();
+    const chosen = (name: string) => page.getByRole("radio", { name });
+    await expect(chosen(first ? "System" : "Dark")).toBeChecked();
+    await chosen(first ? "Dark" : "Light").click();
     const canvas = await root.evaluate((element) => getComputedStyle(element).backgroundColor);
     await page.reload();
-    await expect(root).toHaveAttribute("data-appearance", first ? "dark" : "light");
+    await expect(chosen(first ? "Dark" : "Light")).toBeChecked();
     await expect(root).toHaveCSS("background-color", canvas);
 
     // Print lists the steps, also after some were played, and has nothing to press.

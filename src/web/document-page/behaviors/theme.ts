@@ -23,7 +23,6 @@ function apply(theme: Theme) {
   current = theme;
   root.classList.remove(...(classes.system ?? []), ...(classes.light ?? []));
   root.classList.add(...(classes[theme] ?? []));
-  root.dataset.appearance = theme;
 }
 
 function applyStored() {

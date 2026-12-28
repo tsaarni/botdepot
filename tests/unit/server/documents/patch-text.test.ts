@@ -78,7 +78,7 @@ describe("highlightPatch", () => {
     const [hunk] = diff.hunks;
     assert.equal(hunk.range, undefined);
     assert.equal(hunk.lines[0].oldLine, undefined);
-    assert.ok(hunk.lines[0].tokens.some((t) => t.dark));
+    assert.ok(hunk.lines[0].tokens.some((t) => t.kind));
     assert.deepEqual(
       hunk.lines.map((l) => l.tokens.find((t) => !t.kept)?.content),
       ["1", "2"],

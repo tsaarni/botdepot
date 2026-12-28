@@ -7,7 +7,7 @@
 import type { EdgeSpec } from "../../diagram-next/context.ts";
 import { diagramCss, esc, unesc } from "../../diagram-next/render.ts";
 import { labelSpace } from "../../diagram-next/shapes.ts";
-import { fonts, markStroke, type Paint } from "../../diagram-next/style.ts";
+import { type colorTokens, fonts, markStroke, type Paint } from "../../diagram-next/style.ts";
 import { colorProperty, themePaint } from "../../diagram-next/svg-diagram.ts";
 import type { Scene, Shape, TextLine } from "../../diagram-next/types.ts";
 import type { FontSpec } from "../../figure/font.ts";
@@ -23,12 +23,11 @@ import {
 } from "../../figure/recording.ts";
 import { crossPath, GAP_RADIUS } from "../../figure/stage-geometry.ts";
 import { type GroupLook, lineShift, StagePicture } from "../../figure/stage-picture.ts";
-import type { HighlightToken } from "../../protocol/rest-api.ts";
+import { type CodeKind, codeKinds, type HighlightToken } from "../../protocol/rest-api.ts";
 import { pointerDrawing } from "./animation-callouts.ts";
 import { type CodeColors, itemKey } from "./animation-code.ts";
 import { FRAME_PADDING, looks } from "./animation-looks.ts";
 import { fontMeasure, textGlyphs } from "./font-measure.ts";
-import type { PictureTheme } from "./theme-values.ts";
 
 /** The diagram that an animation starts from. A stage takes it drawn in the same paint. */
 export interface StartingDiagram {
@@ -68,12 +67,21 @@ function mixHex(a: string, b: string): string {
   return `#${mixed.map((value) => value.toString(16).padStart(2, "0")).join("")}`;
 }
 
+/** The theme color of a kind of code. */
+const codeColor = (kind: CodeKind): (typeof colorTokens)[number] =>
+  `code${kind[0]?.toUpperCase()}${kind.slice(1)}` as `code${Capitalize<CodeKind>}`;
+/** The class of a word of code, for its color. */
+const wordClass = (kind: CodeKind) => `word-${kind}`;
+
 const webPaint: Paint = {
   ...themePaint,
   colors: {
     ...themePaint.colors,
     ...Object.fromEntries(
-      ["error", "errorSurface", "success"].map((name) => [name, `var(${colorProperty(name)})`]),
+      ["error", "errorSurface", "success", ...codeKinds.map(codeColor)].map((name) => [
+        name,
+        `var(${colorProperty(name)})`,
+      ]),
     ),
   },
 };
@@ -120,6 +128,7 @@ function stageCss({ colors: c, stroke, dash }: Paint, tone: Colors): string {
     ...toneRules,
     ...tones.map((name) => `.code-line.tone-${name}>.side{fill:${tone[name].line}}`),
     ...tones.map((name) => `.tone-${name}>.stream{stroke:${tone[name].line}}`),
+    ...codeKinds.map((kind) => `.${wordClass(kind)}{fill:${c[codeColor(kind)]}}`),
     `.code-line>.body{stroke:none}.code-line.tone-muted>.label{opacity:0.45}`,
     `.spin>.body{stroke-dasharray:${SPIN.dash}}`,
     // What has no outline or no fill of its own gets none from a tone.
@@ -197,26 +206,25 @@ function webText(line: LabelLine): string {
     .join("");
 }
 
-/** A word in its color of the page's theme. Spaces are kept as they are written. */
-function webWord({ content, light, dark }: HighlightToken): string {
+/** A word in the color of its kind. Spaces are kept as they are written. */
+function webWord({ content, kind }: HighlightToken): string {
   const text = esc(content.replaceAll(" ", "\u00a0"));
-  if (!light || !dark) return text;
-  return `<tspan style="fill:light-dark(${esc(light)},${esc(dark)})">${text}</tspan>`;
+  return kind ? `<tspan class="${wordClass(kind)}">${text}</tspan>` : text;
 }
 
 /** Text as outlines, so that a picture needs no fonts. */
-function outlineText(writer: GlyphWriter, theme: PictureTheme): (line: LabelLine) => string {
+function outlineText(writer: GlyphWriter): (line: LabelLine) => string {
   const { measure } = fontMeasure();
   return ({ text, x, y, font: own, size, start, classes, words }) => {
     const font = size ? { ...own, size } : own;
     if (words) {
       let before = "";
-      const drawn = words.map(({ content, [theme]: color }) => {
+      const drawn = words.map(({ content, kind }) => {
         const at = x + measure(before, font);
         before += content;
-        const fill = color ? ` style="fill:${esc(color)}"` : "";
+        const own = kind ? ` class="${wordClass(kind)}"` : "";
         const uses = writer.place(textGlyphs(content, font, at, y));
-        return `<g${fill}>${uses.map((use) => `<use href="${use.href}" x="${use.x}" y="${use.y}"/>`).join("")}</g>`;
+        return `<g${own}>${uses.map((use) => `<use href="${use.href}" x="${use.x}" y="${use.y}"/>`).join("")}</g>`;
       });
       return `<g class="${classes.join(" ")}">${drawn.join("")}</g>`;
     }
@@ -535,12 +543,11 @@ export function stillPicture(
   icons: (name: string) => string | undefined,
   colors: CodeColors,
   paint: Paint,
-  theme: PictureTheme,
 ): string {
   const state = stateAfter(recording, run, count);
   const writer = new GlyphWriter("s");
   const picture = new StagePicture(recording, state);
-  const drawing = new StageDrawing(recording, picture, icons, outlineText(writer, theme), colors);
+  const drawing = new StageDrawing(recording, picture, icons, outlineText(writer), colors);
   const items = [run.start, ...run.steps.slice(0, count)].flatMap((step) =>
     (recording.steps[step]?.items ?? []).map((item) => ({ item, key: item.id, step })),
   );

@@ -41,6 +41,6 @@ export async function animationStill(
   const { body } = lucideIcons();
   const start = result?.scene && { ...result, scene: result.scene };
   const { colors } = await colorCode(recording, highlightCodeLines);
-  const svg = stillPicture(recording, run, step, start, body, colors, paint, theme);
+  const svg = stillPicture(recording, run, step, start, body, colors, paint);
   return encodePicture({ svg, width: recording.width, height: recording.height }, format, width);
 }

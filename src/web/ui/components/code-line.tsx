@@ -1,8 +1,7 @@
 /** One line of highlighted code: its tokens, and how an added or removed line looks in a diff. */
 import * as stylex from "@stylexjs/stylex";
-import type { CSSProperties } from "react";
 import type { HighlightToken } from "../../../protocol/rest-api.ts";
-import { theme } from "../../base/style/theme.stylex.ts";
+import { fontWeight, theme } from "../../base/style/theme.stylex.ts";
 
 type Change = "add" | "remove";
 
@@ -19,17 +18,15 @@ export function renderTokens(tokens: HighlightToken[], change?: Change) {
   return tokens.map((tok) => {
     const start = offset;
     offset += tok.content.length;
-    const cssVars: Record<string, string> = {};
-    if (tok.dark) cssVars["--sd"] = tok.dark;
-    if (tok.light) cssVars["--sl"] = tok.light;
-    const style: CSSProperties = cssVars;
-    if (tok.fontStyle && tok.fontStyle & 1) style.fontStyle = "italic";
-    if (tok.fontStyle && tok.fontStyle & 2) style.fontWeight = 600;
+    const fontStyle = tok.fontStyle ?? 0;
     const { className } = stylex.props(
+      tok.kind && kinds[tok.kind],
+      fontStyle & 1 ? styles.italic : null,
+      fontStyle & 2 ? styles.bold : null,
       partly && (tok.kept ? styles.kept : change === "add" ? styles.addedText : styles.removedText),
     );
     return (
-      <span key={start} data-shiki-token="" className={className} style={style}>
+      <span key={start} className={className}>
         {tok.content}
       </span>
     );
@@ -42,6 +39,18 @@ export function lineTint(tokens: HighlightToken[], change?: Change) {
   if (hasKeptText(tokens)) return change === "add" ? styles.partlyAdded : styles.partlyRemoved;
   return change === "add" ? styles.added : styles.removed;
 }
+
+/** The color of each kind of code. */
+const kinds = stylex.create({
+  text: { color: theme.codeText },
+  comment: { color: theme.codeComment },
+  keyword: { color: theme.codeKeyword },
+  string: { color: theme.codeString },
+  function: { color: theme.codeFunction },
+  constant: { color: theme.codeConstant },
+  type: { color: theme.codeType },
+  tag: { color: theme.codeTag },
+});
 
 // Three even steps: a changed word has the full color, a new line half, a partly changed one a quarter.
 const styles = stylex.create({
@@ -65,5 +74,11 @@ const styles = stylex.create({
   },
   kept: {
     opacity: 0.8,
+  },
+  italic: {
+    fontStyle: "italic",
+  },
+  bold: {
+    fontWeight: fontWeight.semibold,
   },
 });

@@ -54,7 +54,6 @@ export const renderDocument: DocumentPageRenderer["renderDocument"] = (
 };
 
 export const rootAttributes: DocumentPageRenderer["rootAttributes"] = {
-  "data-appearance": "system",
   class: stylex.props(page.root, systemTheme).className ?? "",
 };
 

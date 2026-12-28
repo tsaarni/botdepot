@@ -30,6 +30,14 @@ const styles = stylex.create({
     "--diagram-category3Surface": theme.category3Surface,
     "--diagram-category4": theme.category4,
     "--diagram-category4Surface": theme.category4Surface,
+    "--diagram-codeText": theme.codeText,
+    "--diagram-codeComment": theme.codeComment,
+    "--diagram-codeKeyword": theme.codeKeyword,
+    "--diagram-codeString": theme.codeString,
+    "--diagram-codeFunction": theme.codeFunction,
+    "--diagram-codeConstant": theme.codeConstant,
+    "--diagram-codeType": theme.codeType,
+    "--diagram-codeTag": theme.codeTag,
   },
 });
 

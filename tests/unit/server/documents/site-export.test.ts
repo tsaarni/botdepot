@@ -13,7 +13,6 @@ import {
   type fontFile,
   webFontFaces,
 } from "../../../../src/server/documents/font-measure.ts";
-import { colorCode } from "../../../../src/server/documents/page-code.ts";
 import {
   type CssItem,
   formatCss,
@@ -350,42 +349,6 @@ describe("embedded content", () => {
     assert.match(page.body, /<text class="t [^>]*>out</);
     assert.deepEqual(problemsOf(page), ["5 LINK"]);
   });
-});
-
-it("colors code with a class for each look, in both themes", () => {
-  const token = (look: string, text: string, classes = "") =>
-    `<span data-shiki-token=""${classes && ` class="${classes}"`} style="${look}">${text}</span>`;
-  const [plain, red] = ["--sd:#eee;--sl:#111", "--sd:#f00;--sl:#a00;font-style:italic"];
-  const line = [
-    token(plain, "("),
-    token(red, "let"),
-    token(plain, " "),
-    token(plain, "a"),
-    token(red, "b"),
-    token(plain, "c"),
-    token(plain, "d", "kept"),
-    token(red, "e"),
-    token(plain, "f"),
-  ].join("");
-  // An italic look stays off the line's element, where the other runs would inherit it.
-  assert.deepEqual(
-    colorCode([`<b>${token(red, "a")}${token(plain, "b")}${token(red, "c")}</b>`]).bodies,
-    ['<b class="k1"><span class="k2">a</span>b<span class="k2">c</span></b>'],
-  );
-  const { bodies, css } = colorCode([
-    `<b class="x">${line}</b>`,
-    `<b><span data-shiki-token="">t</span></b>`,
-  ]);
-  assert.equal(
-    bodies.join(""),
-    '<b class="k1 x">(<span class="k2">let </span>a<span class="k2">b</span>c' +
-      '<span class="kept">d</span><span class="k2">e</span>f</b><b>t</b>',
-  );
-  // The theme of the page picks one, which is light in print.
-  assert.equal(
-    css,
-    ".k1{color:light-dark(#111,#eee)}.k2{color:light-dark(#a00,#f00);font-style:italic}",
-  );
 });
 
 describe("page fonts", () => {

@@ -27,7 +27,7 @@ const lightClasses = (stylex.props(lightTheme).className ?? "").split(" ").filte
 let current: ColorScheme = "system";
 const listeners = new Set<() => void>();
 
-/** Apply the resolved theme classes, Shiki appearance attribute, and browser theme-color. */
+/** Apply the resolved theme classes, the appearance attribute, and browser theme-color. */
 function apply() {
   const appearance = current === "system" ? (systemLight().matches ? "light" : "dark") : current;
   const root = document.documentElement;

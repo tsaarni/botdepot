@@ -71,13 +71,16 @@ describe("markKeptText", () => {
     const lines = [
       {
         change: "remove" as const,
-        tokens: [{ content: "let ", dark: "k" }, { content: "a = 1;" }],
+        tokens: [{ content: "let ", kind: "keyword" as const }, { content: "a = 1;" }],
       },
-      { change: "add" as const, tokens: [{ content: "let ", dark: "k" }, { content: "a = 2;" }] },
+      {
+        change: "add" as const,
+        tokens: [{ content: "let ", kind: "keyword" as const }, { content: "a = 2;" }],
+      },
     ];
     markKeptText(lines, (line) => line.change);
     assert.deepEqual(lines[1].tokens, [
-      { content: "let ", dark: "k", kept: true },
+      { content: "let ", kind: "keyword", kept: true },
       { content: "a = ", kept: true },
       { content: "2" },
       { content: ";", kept: true },

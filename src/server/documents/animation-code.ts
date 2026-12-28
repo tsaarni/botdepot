@@ -1,4 +1,4 @@
-/** The code that an animation shows: its lines, and their colors in both themes. */
+/** The code that an animation shows: its lines, and what each word is. */
 import { type RecordedStep, type Recording, recordingLimits } from "../../figure/recording.ts";
 import type { HighlightToken } from "../../protocol/rest-api.ts";
 import { ScriptError } from "./animation-arguments.ts";

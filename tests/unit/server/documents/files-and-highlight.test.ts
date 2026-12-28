@@ -14,6 +14,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
+import { bundledThemes } from "shiki";
 import type { SessionFileProvider } from "../../../../src/server/base/host-rpc.ts";
 import { LocalFileProvider } from "../../../../src/server/base/local-file-provider.ts";
 import {
@@ -24,6 +25,7 @@ import {
 import {
   computeHighlightedDiff,
   highlightCodeLines,
+  KIND_BY_COLOR,
 } from "../../../../src/server/documents/highlight.ts";
 import { compileBlock } from "../../../../src/server/documents/markdown.ts";
 import {
@@ -322,7 +324,7 @@ describe("host-fs RPC", () => {
     assert.equal(excerpt.language, "typescript");
     assert.equal(excerpt.lines.length, 1);
     assert.equal(excerpt.lines[0]?.lineNumber, 2);
-    assert.ok(excerpt.lines[0]?.tokens.some((t) => t.dark && t.light));
+    assert.ok(excerpt.lines[0]?.tokens.some((t) => t.kind));
 
     const md = await loadSessionFileView("s1", provider, { path: "readme.md" });
     assert.equal(md.kind, "markdown");
@@ -366,7 +368,7 @@ describe("loadArtifactFileView", () => {
     assert.equal(patch.kind, "patch");
     assert.equal(patch.files[0]?.path, "src/a.ts");
     assert.equal(patch.files[0]?.additions, 1);
-    assert.ok(patch.files[0]?.hunks[0]?.lines.some((l) => l.tokens.some((t) => t.dark)));
+    assert.ok(patch.files[0]?.hunks[0]?.lines.some((l) => l.tokens.some((t) => t.kind)));
 
     assert.equal((await view("not-a.diff", "just text\n")).kind, "code");
     assert.equal((await view("page.html", "<div>hi</div>")).kind, "code");
@@ -385,7 +387,7 @@ describe("highlightCodeLines & computeHighlightedDiff", () => {
     const ts = await highlightCodeLines("const n: number = 1;\n", "ts");
     assert.equal(ts.language, "typescript");
     assert.equal(ts.lines.length, 1);
-    assert.ok(ts.lines[0]?.tokens.some((t) => t.content === "const" && t.dark && t.light));
+    assert.ok(ts.lines[0]?.tokens.some((t) => t.content === "const" && t.kind));
 
     const unknown = await highlightCodeLines("plain line", "not-a-real-lang-xyz");
     assert.equal(unknown.language, "text");
@@ -403,7 +405,29 @@ describe("highlightCodeLines & computeHighlightedDiff", () => {
     assert.equal(diff.additions, 2);
     assert.equal(diff.deletions, 1);
     assert.equal(diff.hunks.length, 1);
-    assert.ok(diff.hunks[0]?.lines.some((l) => l.type === "add" && l.tokens.some((t) => t.dark)));
+    assert.ok(diff.hunks[0]?.lines.some((l) => l.type === "add" && l.tokens.some((t) => t.kind)));
+  });
+
+  it("knows the kind of every color in the theme's rules", async () => {
+    const { default: rules } = await bundledThemes["github-dark-default"]();
+    const colors = (rules.tokenColors ?? []).flatMap(({ settings }) => settings.foreground ?? []);
+    assert.ok(colors.length > 0);
+    for (const color of [...colors, rules.colors?.["editor.foreground"] ?? ""])
+      assert.ok(KIND_BY_COLOR[color.toLowerCase()], `no kind for ${color}`);
+  });
+
+  it("colors a diff by what comes before its hunks", async () => {
+    const text = (value: number) =>
+      `/*\n${"in a comment\n".repeat(20)}let a = ${value};\n*/\nlet b;\n`;
+    const { hunks } = await computeHighlightedDiff("a.ts", text(1), text(2));
+    const changed = hunks[0]?.lines.filter(({ type }) => type !== "context") ?? [];
+    assert.deepEqual(
+      changed.map(({ type, tokens }) => [type, ...new Set(tokens.map(({ kind }) => kind))]),
+      [
+        ["remove", "comment"],
+        ["add", "comment"],
+      ],
+    );
   });
 
   it("highlights fenced code blocks during Markdown compilation for SourceView", async () => {
@@ -411,6 +435,6 @@ describe("highlightCodeLines & computeHighlightedDiff", () => {
     const pre = block.tree.children?.[0];
     assert.equal(pre?.tagName, "pre");
     assert.equal(pre?.properties?.["data-language"], "typescript");
-    assert.match(String(pre?.properties?.["data-source-lines"]), /#FF7B72|dark/);
+    assert.match(String(pre?.properties?.["data-source-lines"]), /"kind":"keyword"/);
   });
 });

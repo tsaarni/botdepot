@@ -1,4 +1,4 @@
-/** Shared server-side Shiki highlighter (dual-theme structured tokens) and unified diff builder. */
+/** Shared server-side Shiki highlighter, which tells what each piece of code is, and unified diff builder. */
 import path from "node:path";
 import { structuredPatch } from "diff";
 import {
@@ -9,6 +9,7 @@ import {
   type Highlighter,
 } from "shiki";
 import type {
+  CodeKind,
   DiffHunk,
   DiffLine,
   HighlightedDiff,
@@ -18,8 +19,23 @@ import type {
 import { markKeptText } from "./inline-diff.ts";
 import type { PatchFile, PatchHunk } from "./patch-text.ts";
 
-const DARK_THEME = "github-dark-default";
-const LIGHT_THEME = "github-light-default";
+/** The theme whose rules sort code into kinds. The colors shown are those of the app's theme. */
+const THEME = "github-dark-default";
+/** The kind that each color of `THEME` stands for. */
+export const KIND_BY_COLOR: Readonly<Record<string, CodeKind>> = {
+  "#e6edf3": "text",
+  "#8b949e": "comment",
+  "#ff7b72": "keyword",
+  "#a5d6ff": "string",
+  "#d2a8ff": "function",
+  "#79c0ff": "constant",
+  "#ffa657": "type",
+  "#7ee787": "tag",
+  // Rare ones: invalid and deleted text, a stray carriage return, and ignored files.
+  "#ffa198": "keyword",
+  "#f0f6fc": "keyword",
+  "#161b22": "comment",
+};
 const MAX_HIGHLIGHT_BYTES = 512 * 1024;
 const MAX_DIFF_HIGHLIGHT_LINES = 2000;
 
@@ -30,7 +46,7 @@ const failedLangs = new Set<string>();
 function getHighlighter(): Promise<Highlighter> {
   if (!highlighterPromise) {
     highlighterPromise = createHighlighter({
-      themes: [DARK_THEME, LIGHT_THEME],
+      themes: [THEME],
       langs: [],
       // Oniguruma, since the JavaScript regex engine can backtrack for minutes on some grammars
       // and block the event loop (Go grammar on a struct with a long regex in a comment).
@@ -183,17 +199,16 @@ function extractShikiLines(
 ): HighlightToken[][] {
   const res = highlighter.codeToTokens(code, {
     lang: lang as BundledLanguage,
-    themes: { dark: DARK_THEME, light: LIGHT_THEME },
-    defaultColor: false,
+    theme: THEME,
   });
   return res.tokens.map((line) =>
-    line.map((tok) => {
-      const style = tok.htmlStyle as Record<string, string> | undefined;
+    line.map(({ content, color, fontStyle = 0 }) => {
+      // Italic and bold only. Shiki has -1 for a style that is not set.
+      const style = fontStyle > 0 ? fontStyle & 3 : 0;
       return {
-        content: tok.content,
-        ...(style?.["--shiki-dark"] ? { dark: style["--shiki-dark"] } : {}),
-        ...(style?.["--shiki-light"] ? { light: style["--shiki-light"] } : {}),
-        ...(tok.fontStyle ? { fontStyle: tok.fontStyle } : {}),
+        content,
+        kind: KIND_BY_COLOR[color?.toLowerCase() ?? ""] ?? "text",
+        ...(style ? { fontStyle: style } : {}),
       };
     }),
   );
@@ -234,7 +249,8 @@ export async function highlightCodeLines(
   const sliceText = selected.join("\n");
   const lang = await ensureLanguage(requestedLang);
 
-  // Highlight the full text when small enough so multi-line comments/strings stay accurate in excerpts.
+  // From the start of the text when it is small enough, so that a comment or string that began
+  // before an excerpt is known.
   const canHighlightFull = lang !== "text" && code.length <= MAX_HIGHLIGHT_BYTES;
 
   let tokenLines: HighlightToken[][];
@@ -242,8 +258,8 @@ export async function highlightCodeLines(
     tokenLines = [];
   } else if (canHighlightFull) {
     const highlighter = await getHighlighter();
-    const fullTokens = extractShikiLines(allLines.join("\n"), highlighter, lang);
-    tokenLines = fullTokens.slice(startLine - 1, endLine);
+    const fullTokens = extractShikiLines(allLines.slice(0, endLine).join("\n"), highlighter, lang);
+    tokenLines = fullTokens.slice(startLine - 1);
   } else if (lang !== "text" && sliceText.length <= MAX_HIGHLIGHT_BYTES) {
     const highlighter = await getHighlighter();
     tokenLines = extractShikiLines(sliceText, highlighter, lang);
@@ -279,28 +295,7 @@ export async function computeHighlightedDiff(
 
   const patch = structuredPatch(filePath, filePath, oldStr, newStr, "", "", { context: 3 });
 
-  const oldLineCount = splitLines(oldStr).length;
-  const newLineCount = splitLines(newStr).length;
-  const canHighlight =
-    lang !== "text" &&
-    oldStr.length <= MAX_HIGHLIGHT_BYTES &&
-    newStr.length <= MAX_HIGHLIGHT_BYTES &&
-    oldLineCount <= MAX_DIFF_HIGHLIGHT_LINES &&
-    newLineCount <= MAX_DIFF_HIGHLIGHT_LINES;
-
-  let oldTokens: HighlightToken[][] | null = null;
-  let newTokens: HighlightToken[][] | null = null;
-  if (canHighlight) {
-    const highlighter = await getHighlighter();
-    if (oldStr.length > 0) oldTokens = extractShikiLines(oldStr, highlighter, lang);
-    if (newStr.length > 0) newTokens = extractShikiLines(newStr, highlighter, lang);
-  }
-
-  const { hunks, additions, deletions } = buildDiffHunks(
-    patch.hunks,
-    (line) => oldTokens?.[line - 1],
-    (line) => newTokens?.[line - 1],
-  );
+  const { hunks, additions, deletions } = await highlightHunks(patch.hunks, oldStr, newStr, lang);
 
   return {
     path: filePath,
@@ -326,34 +321,14 @@ export async function highlightFileDiff(
   const oldStr = (oldText ?? "").replace(/\r\n/g, "\n");
   const newStr = (newText ?? "").replace(/\r\n/g, "\n");
   const lang = await ensureLanguage(detectLanguage(filePath));
-  const canHighlight =
-    lang !== "text" &&
-    oldStr.length <= MAX_HIGHLIGHT_BYTES &&
-    newStr.length <= MAX_HIGHLIGHT_BYTES &&
-    splitLines(oldStr).length <= MAX_DIFF_HIGHLIGHT_LINES &&
-    splitLines(newStr).length <= MAX_DIFF_HIGHLIGHT_LINES;
-  let oldTokens: HighlightToken[][] | null = null;
-  let newTokens: HighlightToken[][] | null = null;
-  if (canHighlight) {
-    const highlighter = await getHighlighter();
-    if (oldStr.length > 0) oldTokens = extractShikiLines(oldStr, highlighter, lang);
-    if (newStr.length > 0) newTokens = extractShikiLines(newStr, highlighter, lang);
-  }
   // Context as long as the file puts every line in one hunk.
   const context = splitLines(oldStr).length + splitLines(newStr).length;
   const patch = structuredPatch(filePath, filePath, oldStr, newStr, "", "", { context });
-  const { hunks, additions, deletions } = buildDiffHunks(
-    patch.hunks,
-    (line) => oldTokens?.[line - 1],
-    (line) => newTokens?.[line - 1],
-  );
+  const { hunks, additions, deletions } = await highlightHunks(patch.hunks, oldStr, newStr, lang);
   const deleted = newText === null;
   const lines: HighlightedLine[] =
     hunks.length === 0
-      ? splitLines(newStr).map((text, i) => ({
-          lineNumber: i + 1,
-          tokens: newTokens?.[i] ?? plainTokens(text),
-        }))
+      ? (await highlightCodeLines(newStr, lang)).lines
       : hunks.flatMap((hunk) =>
           hunk.lines.map((line): HighlightedLine => {
             if (line.type === "add") {
@@ -371,6 +346,47 @@ export async function highlightFileDiff(
           }),
         );
   return { lines, language: lang, additions, deletions };
+}
+
+/**
+ * The hunks between two texts of a file, highlighted. Each text is read from its start, so that a
+ * comment or string that began earlier is known, and only as far as the hunks need it.
+ */
+async function highlightHunks(
+  hunks: PatchHunk[],
+  oldText: string,
+  newText: string,
+  lang: string,
+): Promise<ReturnType<typeof buildDiffHunks>> {
+  const texts = [oldText, newText];
+  const canHighlight =
+    lang !== "text" &&
+    texts.every(
+      (text) =>
+        text.length <= MAX_HIGHLIGHT_BYTES && splitLines(text).length <= MAX_DIFF_HIGHLIGHT_LINES,
+    );
+  if (!canHighlight)
+    return buildDiffHunks(
+      hunks,
+      () => undefined,
+      () => undefined,
+    );
+  const highlighter = await getHighlighter();
+  const linesUntil = (text: string, end = 0) =>
+    end > 0 ? extractShikiLines(text.split("\n").slice(0, end).join("\n"), highlighter, lang) : [];
+  // Only removed lines show the old text.
+  const lastRemoval = hunks.findLast((hunk) => hunk.lines.some((line) => line.startsWith("-")));
+  const last = hunks.at(-1);
+  const oldTokens = linesUntil(
+    oldText,
+    lastRemoval && lastRemoval.oldStart + lastRemoval.oldLines - 1,
+  );
+  const newTokens = linesUntil(newText, last && last.newStart + last.newLines - 1);
+  return buildDiffHunks(
+    hunks,
+    (line) => oldTokens[line - 1],
+    (line) => newTokens[line - 1],
+  );
 }
 
 /** Turn unified-diff hunks into `DiffHunk`s, taking each line's tokens by its old or new line number. */
@@ -441,9 +457,11 @@ export async function highlightPatch(patch: PatchFile[]): Promise<HighlightedDif
           if (raw[0] === "-" || raw[0] === " ") oldSide.push(raw.slice(1));
           if (raw[0] === "+" || raw[0] === " ") newSide.push(raw.slice(1));
         }
-        extractShikiLines(oldSide.join("\n"), highlighter, lang).forEach((tokens, i) => {
-          oldTokens.set(h.oldStart + i, tokens);
-        });
+        // Only removed lines show the old side.
+        if (h.lines.some((raw) => raw[0] === "-"))
+          extractShikiLines(oldSide.join("\n"), highlighter, lang).forEach((tokens, i) => {
+            oldTokens.set(h.oldStart + i, tokens);
+          });
         extractShikiLines(newSide.join("\n"), highlighter, lang).forEach((tokens, i) => {
           newTokens.set(h.newStart + i, tokens);
         });

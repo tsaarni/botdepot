@@ -11,7 +11,6 @@ import { checkCompiled, type DocumentDiagnostic, documentAnchors } from "./docum
 import { embedContent, type FileLink, type PageContext } from "./document-embeds.ts";
 import { type CompiledFile, compileMarkdownFile } from "./markdown.ts";
 import { mergeClasses } from "./page-classes.ts";
-import { colorCode } from "./page-code.ts";
 import { formatCss, parseCss, usedCss } from "./page-css.ts";
 import { fontUse, markupNames, type PageFont, subsetFonts } from "./page-fonts.ts";
 import { documentRenderer, type PageScript } from "./page-renderer.ts";
@@ -178,7 +177,6 @@ export async function exportSite(
     });
   }
 
-  const code = colorCode(rendered);
   const windowTitle = (page: Source) =>
     alone || !siteTitle || siteTitle === page.title ? page.title : `${page.title} · ${siteTitle}`;
   const search = layout.search(
@@ -203,7 +201,7 @@ export async function exportSite(
         nested: level === 3,
       }));
     return {
-      html: code.bodies[at] ?? "",
+      html: rendered[at] ?? "",
       ...(layout.together &&
         !alone && {
           id: layout.idPrefix(document).replace(/--$/, ""),
@@ -288,7 +286,7 @@ export async function exportSite(
     ? rootClass
     : `${rootClass} ${renderer.themeAttributes["data-light-theme"]}`;
   const names = markupNames(`<html class="${classes}"><body>${html}`);
-  const css = usedCss([...renderer.css, ...parseCss(code.css)], names, users);
+  const css = usedCss(renderer.css, names, users);
   // The theme script swaps the classes of the root by name.
   const merged = mergeClasses(
     pages.map(({ body }) => body),
