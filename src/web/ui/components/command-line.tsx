@@ -51,6 +51,8 @@ const styles = stylex.create({
     userSelect: "none",
   },
   commandText: {
+    // Browsers give `code` a font of its own.
+    fontFamily: "inherit",
     flex: 1,
     minWidth: 0,
     color: theme.text,

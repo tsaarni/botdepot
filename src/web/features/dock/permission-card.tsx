@@ -220,6 +220,8 @@ const styles = stylex.create({
     flexShrink: 0,
   },
   commandText: {
+    // Browsers give `code` a font of its own.
+    fontFamily: "inherit",
     color: theme.text,
     whiteSpace: "pre-wrap",
     wordBreak: "break-word",
