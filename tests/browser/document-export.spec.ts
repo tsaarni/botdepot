@@ -48,11 +48,14 @@ test("exported documents lead to each other and step through a diagram", async (
   const { child, sessionId } = await attachMockAgent({ configDir: testConfigDir });
   try {
     for (const output of ["site", "one.html"]) {
-      const { text } = await callTool(sessionId, "export_documents", {
-        paths: [at("docs")],
-        output: at(output),
-      });
-      expect(text).toContain("Exported");
+      // The agent's host connects a moment after its session is ready.
+      await expect(async () => {
+        const { text } = await callTool(sessionId, "export_documents", {
+          paths: [at("docs")],
+          output: at(output),
+        });
+        expect(text).toContain("Exported");
+      }).toPass();
     }
   } finally {
     child.kill();
