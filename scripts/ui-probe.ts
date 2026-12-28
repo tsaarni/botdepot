@@ -105,7 +105,13 @@ async function run(code: string, url?: string): Promise<boolean> {
   const tools = {
     page,
     expect,
-    agent: app?.agent,
+    agent: app && {
+      ...app.agent,
+      turn: async (...turn: Parameters<typeof app.agent.turn>) => {
+        await app.agent.turn(...turn);
+        await settle(page);
+      },
+    },
     look: (locator: Locator, styles: string[] = []) => look(page, locator, styles),
     screenshot: (target: Page | Locator, options: ScreenshotOptions) =>
       screenshot(browser, page, target, options),

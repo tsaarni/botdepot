@@ -428,15 +428,23 @@ if (steer === "steer") {
   );
 }
 
-/** The steps in the `--steps` file, or undefined when the prompt's own apply. */
-function givenSteps(): MockStep[] | undefined {
-  if (!flags.steps || !existsSync(flags.steps)) return undefined;
-  return (JSON.parse(readFileSync(flags.steps, "utf8")) as MockStep[] | null) ?? undefined;
-}
-
-/** Tells who wrote the `--steps` file that the turn has ended or waits. */
-function removeSteps(): void {
-  if (flags.steps) rmSync(flags.steps, { force: true });
+/**
+ * The steps in the `--steps` file when there is one, undefined when the prompt's own apply, and
+ * `done`, which removes the file: it tells who wrote it that the turn has ended or waits. A turn
+ * removes only its own file, since the next one can be there before it ends.
+ */
+function givenSteps(): { steps?: MockStep[]; done: () => void } {
+  const file = flags.steps;
+  if (!file || !existsSync(file)) return { done: () => {} };
+  const steps = (JSON.parse(readFileSync(file, "utf8")) as MockStep[] | null) ?? undefined;
+  let removed = false;
+  return {
+    steps,
+    done: () => {
+      if (!removed) rmSync(file, { force: true });
+      removed = true;
+    },
+  };
 }
 
 /** The steps that wait for the user, or never return. */
@@ -484,16 +492,17 @@ async function runTurn(
     });
   }
   s.answered = true;
+  const given = givenSteps();
   try {
-    for (const step of givenSteps() ?? planTurn(text, number, s.speed)) {
+    for (const step of given.steps ?? planTurn(text, number, s.speed)) {
       if (turn.cancelled) return { stopReason: "cancelled" };
-      if (waitingSteps.has(step.type)) removeSteps();
+      if (waitingSteps.has(step.type)) given.done();
       await run.step(step);
       await run.answerSteers();
     }
     return { stopReason: turn.cancelled ? "cancelled" : "end_turn" };
   } finally {
-    removeSteps();
+    given.done();
     s.turn = undefined;
     end();
   }
