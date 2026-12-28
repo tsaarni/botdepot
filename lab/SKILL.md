@@ -86,6 +86,16 @@ await page.getByRole("button", { name: /allow/i }).first().click();
 await lab.look(await session.wait());
 ```
 
+**A plan in progress,** held for as long as you look. The plan bar shows only while the composer is open.
+
+```js
+const session = await lab.launch("mock");
+const page = await lab.open(session);
+await session.turn([{ type: "plan", entries: ["Read", "Write", "Test"], stopAt: 1 }, { type: "await-steer" }]);
+await page.getByRole("combobox", { name: "Prompt" }).click();
+await lab.screenshot(page, { path: "plan.png" });
+```
+
 **The server alone.** No browser starts.
 
 ```js

@@ -44,8 +44,11 @@ export type MockStep =
   | { type: "permission"; title: string; command: string; allowAlways: boolean }
   /** Asks the user for structured form or URL input, then reports the outcome as a message. */
   | { type: "elicit"; mode: "form" | "url" }
-  /** Shows a plan and completes its entries one by one. */
-  | { type: "plan"; entries: string[] }
+  /**
+   * Shows a plan and completes its entries one by one. With `stopAt`, stops with that many completed
+   * and the next in progress; an `await-steer` after it holds the plan there.
+   */
+  | { type: "plan"; entries: string[]; stopAt?: number }
   | { type: "usage"; used: number; size: number; costUsd: number }
   /** Compacts the conversation, streaming `summary` and reporting the end twice like Claude Code. */
   | { type: "compaction"; summary: string }

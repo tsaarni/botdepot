@@ -570,7 +570,7 @@ class TurnRunner {
         await this.elicit(step);
         return;
       case "plan":
-        await this.plan(step.entries);
+        await this.plan(step);
         return;
       case "compaction": {
         const id = `compaction-${Date.now()}`;
@@ -731,7 +731,7 @@ class TurnRunner {
     await this.message(`Elicitation outcome: \`${JSON.stringify(res)}\`\n\n`);
   }
 
-  private async plan(entries: string[]): Promise<void> {
+  private async plan({ entries, stopAt }: Extract<MockStep, { type: "plan" }>): Promise<void> {
     const status: acp.PlanEntry["status"][] = entries.map(() => "pending");
     const send = () =>
       this.update({
@@ -742,6 +742,7 @@ class TurnRunner {
     for (let i = 0; i < entries.length && !this.turn.cancelled; i++) {
       status[i] = "in_progress";
       await send();
+      if (i === stopAt) return;
       if (this.delays.step > 0) await pause(this.turn, this.delays.step);
       status[i] = "completed";
       await send();
