@@ -5,12 +5,12 @@
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ConnectInfo, LaunchAgent } from "../../../protocol/ws-ui.ts";
-import { AppIcon } from "../../base/controls/app-icon.tsx";
-import { Tabs } from "../../base/controls/tabs.tsx";
 import { styled } from "../../base/style/styled.ts";
 import { fontSize, lineHeight, space, theme } from "../../base/style/theme.stylex.ts";
 import { attachCommand } from "../../data/shell-commands.ts";
-import { CommandLine } from "../../ui/components/command-line.tsx";
+import { AppIcon } from "../../ui/app-icon.tsx";
+import { CommandLine } from "../../ui/command-line.tsx";
+import { Tabs } from "../../ui/tabs.tsx";
 
 type Mode = "discover" | "connect";
 

@@ -2,15 +2,15 @@
 
 import * as stylex from "@stylexjs/stylex";
 import type { LaunchAgent } from "../../../protocol/ws-ui.ts";
-import { AppIcon } from "../../base/controls/app-icon.tsx";
-import { InlineError } from "../../base/controls/inline-error.tsx";
-import { looks } from "../../base/controls/looks.ts";
-import { PickerPopover, usePicker } from "../../base/controls/picker-popover.tsx";
-import { usePendingTask } from "../../base/controls/use-pending-task.ts";
 import { focus } from "../../base/style/focus.ts";
+import { looks } from "../../base/style/looks.ts";
 import { styled } from "../../base/style/styled.ts";
 import { radius, sizes, space, theme } from "../../base/style/theme.stylex.ts";
-import { AgentOptions } from "../../ui/components/agent-picker.tsx";
+import { usePendingTask } from "../../base/use-pending-task.ts";
+import { AppIcon } from "../../ui/app-icon.tsx";
+import { InlineError } from "../../ui/inline-error.tsx";
+import { PickerPopover, usePicker } from "../../ui/picker-popover.tsx";
+import { AgentOptions } from "../../views/session/agent-picker.tsx";
 
 export interface FolderLaunchProps {
   agents: LaunchAgent[];

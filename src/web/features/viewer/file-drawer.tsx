@@ -20,13 +20,8 @@ import {
   sameCodeRange,
   targetRange,
 } from "../../../shared/file-links.ts";
-import { AppIcon } from "../../base/controls/app-icon.tsx";
-import { Button } from "../../base/controls/button.tsx";
-import { ErrorBox } from "../../base/controls/error-box.tsx";
-import { looks } from "../../base/controls/looks.ts";
-import { Segmented } from "../../base/controls/segmented.tsx";
-import { canCopy, copyLabel, useCopy } from "../../base/controls/use-copy.ts";
 import { formatBytes, wrapLabel } from "../../base/format.ts";
+import { looks } from "../../base/style/looks.ts";
 import { styled } from "../../base/style/styled.ts";
 import {
   fontSize,
@@ -38,6 +33,7 @@ import {
   theme,
   when,
 } from "../../base/style/theme.stylex.ts";
+import { canCopy, copyLabel, useCopy } from "../../base/use-copy.ts";
 import { DocumentContext } from "../../data/files/document-context.ts";
 import {
   FileViewerContext,
@@ -53,10 +49,14 @@ import {
   useStoredValue,
 } from "../../data/state/stored-value.ts";
 import { useWrap } from "../../data/state/wrap-preference.ts";
-import { DiffBadge } from "../../ui/components/diff-badge.tsx";
-import { QuotePill } from "../../ui/components/quote-pill.tsx";
-import { RevisionBadge } from "../../ui/components/revision-badge.tsx";
-import { revealAnchor, revealText } from "../../ui/prose/timeline-jump.ts";
+import { AppIcon } from "../../ui/app-icon.tsx";
+import { Button } from "../../ui/button.tsx";
+import { ErrorBox } from "../../ui/error-box.tsx";
+import { Segmented } from "../../ui/segmented.tsx";
+import { DiffBadge } from "../../views/code/diff-badge.tsx";
+import { RevisionBadge } from "../../views/code/revision-badge.tsx";
+import { revealAnchor, revealText } from "../../views/markdown/timeline-jump.ts";
+import { QuotePill } from "../../views/quoting/quote-pill.tsx";
 import { FileView } from "./file-view.tsx";
 import { useDocumentQuote } from "./use-document-quote.ts";
 import { useFileViewLoad } from "./use-file-view-load.ts";

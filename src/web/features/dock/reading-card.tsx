@@ -3,9 +3,9 @@
  * current conversation, so the card asks to resume the one shown or go back first.
  */
 import type { EarlierConversation } from "../../../protocol/ws-ui.ts";
-import { AppIcon } from "../../base/controls/app-icon.tsx";
-import { Button } from "../../base/controls/button.tsx";
-import { conversationLabel, conversationMeta } from "../../ui/components/conversation-switcher.tsx";
+import { conversationLabel, conversationMeta } from "../../data/conversations.ts";
+import { AppIcon } from "../../ui/app-icon.tsx";
+import { Button } from "../../ui/button.tsx";
 import { DockCard } from "./dock-card.tsx";
 
 export interface ReadingCardProps {

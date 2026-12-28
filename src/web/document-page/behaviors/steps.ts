@@ -7,7 +7,7 @@ import {
   stepByDrawingKey,
   stepByKey,
   type Walk,
-} from "../../ui/diagram/stepping.ts";
+} from "../../views/diagram/stepping.ts";
 import { onOpenStep, sendStep } from "./step-events.ts";
 
 /** Makes `controls` work as in the app, by its line, its buttons, and the arrow keys in it and in the drawing. */

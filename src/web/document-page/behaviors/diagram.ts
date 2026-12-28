@@ -1,7 +1,12 @@
 /** Script of an exported page: the steps of its diagrams, and their legends. */
 import { elementState, type StepView } from "../../../diagram-next/step-view.ts";
-import { attachLegendHover } from "../../ui/diagram/legend-hover.ts";
-import { eventElement, revealFocused, showStates, stepAbout } from "../../ui/diagram/stepping.ts";
+import { attachLegendHover } from "../../views/diagram/legend-hover.ts";
+import {
+  eventElement,
+  revealFocused,
+  showStates,
+  stepAbout,
+} from "../../views/diagram/stepping.ts";
 import { eachDiagram } from "./page-diagrams.ts";
 import { onStep, openStep } from "./step-events.ts";
 

@@ -6,12 +6,12 @@ import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 import type { TimelineItem } from "../../../protocol/ws-ui.ts";
 import { messagePreview, messageRecipient, quoteAuthorLabel } from "../../../shared/turns.ts";
-import { AppIcon } from "../../base/controls/app-icon.tsx";
-import { Disclosure } from "../../base/controls/disclosure.tsx";
 import { styled } from "../../base/style/styled.ts";
 import { fontSize, fontWeight, space, theme } from "../../base/style/theme.stylex.ts";
-import { Breakout } from "../../ui/components/breakout.tsx";
-import { Markdown } from "../../ui/prose/markdown-renderer.tsx";
+import { AppIcon } from "../../ui/app-icon.tsx";
+import { Breakout } from "../../ui/breakout.tsx";
+import { Disclosure } from "../../ui/disclosure.tsx";
+import { Markdown } from "../../views/markdown/markdown-renderer.tsx";
 
 /**
  * One message in the run of this session's agent, as "To @recipient" or "From @sender" and a

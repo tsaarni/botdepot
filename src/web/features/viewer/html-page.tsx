@@ -2,9 +2,9 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { useLayoutEffect, useRef, useState } from "react";
-import { Button } from "../../base/controls/button.tsx";
 import { styled } from "../../base/style/styled.ts";
 import { fontSize, sizes, space, theme } from "../../base/style/theme.stylex.ts";
+import { Button } from "../../ui/button.tsx";
 import { pageAnswer } from "./page-answer.ts";
 
 interface HtmlPageProps {

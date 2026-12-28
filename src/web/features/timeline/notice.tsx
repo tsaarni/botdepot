@@ -1,9 +1,6 @@
 /** `Notice`: a session or turn status event, as a quiet chip or, for an error, an `ErrorBox`. */
 import * as stylex from "@stylexjs/stylex";
 import type { TimelineItem } from "../../../protocol/ws-ui.ts";
-import { AppIcon } from "../../base/controls/app-icon.tsx";
-import { Disclosure } from "../../base/controls/disclosure.tsx";
-import { ErrorBox } from "../../base/controls/error-box.tsx";
 import { styled } from "../../base/style/styled.ts";
 import {
   fontSize,
@@ -13,7 +10,10 @@ import {
   space,
   theme,
 } from "../../base/style/theme.stylex.ts";
-import { CompactMarkdown } from "../../ui/prose/markdown-renderer.tsx";
+import { AppIcon } from "../../ui/app-icon.tsx";
+import { Disclosure } from "../../ui/disclosure.tsx";
+import { ErrorBox } from "../../ui/error-box.tsx";
+import { CompactMarkdown } from "../../views/markdown/markdown-renderer.tsx";
 
 type NoticeItem = Extract<TimelineItem, { kind: "notice" }>;
 

@@ -7,14 +7,14 @@ import type {
   PageBehavior,
   RenderedDocument,
 } from "../../shared/document-page.ts";
-import { AppIcon } from "../base/controls/app-icon.tsx";
-import { IconAction } from "../base/controls/icon-action.tsx";
 import { IdPrefixContext, StaticPageContext } from "../base/static-page.tsx";
 import { page } from "../base/style/page.ts";
 import { lightTheme, sizes, space, systemTheme, when } from "../base/style/theme.stylex.ts";
 import { DocumentContext } from "../data/files/document-context.ts";
-import { StepBar } from "../ui/diagram/step-controls.tsx";
-import { Markdown } from "../ui/prose/markdown-renderer.tsx";
+import { AppIcon } from "../ui/app-icon.tsx";
+import { IconAction } from "../ui/icon-action.tsx";
+import { StepBar } from "../views/diagram/step-controls.tsx";
+import { Markdown } from "../views/markdown/markdown-renderer.tsx";
 import { PageContents, withContents } from "./page-contents.tsx";
 import { Menu, Neighbors } from "./site-menu.tsx";
 

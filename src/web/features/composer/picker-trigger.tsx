@@ -2,9 +2,8 @@
 
 import * as stylex from "@stylexjs/stylex";
 import type { RefObject } from "react";
-import { AppIcon, type AppIconName } from "../../base/controls/app-icon.tsx";
-import { looks } from "../../base/controls/looks.ts";
 import { focus } from "../../base/style/focus.ts";
+import { looks } from "../../base/style/looks.ts";
 import { styled } from "../../base/style/styled.ts";
 import {
   duration,
@@ -17,6 +16,7 @@ import {
   theme,
   when,
 } from "../../base/style/theme.stylex.ts";
+import { AppIcon, type AppIconName } from "../../ui/app-icon.tsx";
 
 export interface PickerTriggerProps {
   /** Semantic class name, such as `model-trigger`. */

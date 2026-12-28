@@ -4,11 +4,9 @@ import * as stylex from "@stylexjs/stylex";
 import { memo } from "react";
 import type { FileViewResponse, HighlightedLine } from "../../../protocol/rest-api.ts";
 import type { FileTarget } from "../../../shared/file-links.ts";
-import { AppIcon } from "../../base/controls/app-icon.tsx";
-import { Button } from "../../base/controls/button.tsx";
-import { looks } from "../../base/controls/looks.ts";
 import { formatBytes } from "../../base/format.ts";
 import { focus } from "../../base/style/focus.ts";
+import { looks } from "../../base/style/looks.ts";
 import {
   fontSize,
   lineHeight,
@@ -17,9 +15,11 @@ import {
   space,
   theme,
 } from "../../base/style/theme.stylex.ts";
-import { DiffCard } from "../../ui/components/diff-view.tsx";
-import { SourceView, type SourceViewProps } from "../../ui/components/source-view.tsx";
-import { Markdown } from "../../ui/prose/markdown-renderer.tsx";
+import { AppIcon } from "../../ui/app-icon.tsx";
+import { Button } from "../../ui/button.tsx";
+import { DiffCard } from "../../views/code/diff-view.tsx";
+import { SourceView, type SourceViewProps } from "../../views/code/source-view.tsx";
+import { Markdown } from "../../views/markdown/markdown-renderer.tsx";
 import { HtmlPage } from "./html-page.tsx";
 
 /** The view to show; every `SourceView` prop applies to the kinds shown as source. */

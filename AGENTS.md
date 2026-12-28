@@ -54,19 +54,21 @@ Each directory targets one runtime. Keep imports, type-only ones included, withi
   6. `prompts/`: the text agents read: `guides/`, `skills/`, and prompt `templates/`.
   7. `base/`: the configuration, stored files, and files on a session's host.
 - One concept per file, named after it, lowercase with dashes. Small related functions share one module (`format.ts`, `keys.ts`) instead of a file each. No `utils`, catch-all files, or barrels.
-- `src/web/` has five layers, and `document-page/` beside them. A layer uses only the layers below it:
+- `src/web/` has six layers, and `document-page/` beside them. A layer uses only the layers below it, and `ui/` and `data/` never use each other:
   1. `app/`: the shell and entry point. Only `app/` imports features.
   2. `features/<name>/`: one big part of the UI each: `composer/`, `timeline/`, `dock/`, `sessions/`, `start/`, `settings/`, `viewer/` (the file drawer). A feature folder holds code that only it and `app/` use; features never import each other.
-  3. `ui/`: views that several features show: `completion/`, `prose/` (Markdown rendering), `components/`, `diagram/`. `prose/` uses `components/` and `diagram/`, never the reverse.
-  4. `data/`: what the views show, without drawing it: `state/` (stores and saved preferences), `files/` (file links, fetching, and history), and modules for attachments, prompt references, agents, and shell commands.
-  5. `base/`: building blocks that know nothing about sessions: `controls/` (UI kit and its hooks), `editing/` (text field editing), `style/` (theme), and modules for keys, formatting, and scrolling.
-- `src/web/document-page/` renders a document as static HTML in Node, from `ui/`, `data/`, and `base/`. It builds to `dist/document-page/`, which `src/server/documents/page-renderer.ts` loads by path. What it renders must load without a browser: no browser globals at import, and a server snapshot in each `useSyncExternalStore`. `StaticPageContext` tells a component that React will not run on the page. The page shows everything without scripts; `behaviors/` holds the plain scripts, one per kind of element, that then make diagrams, charts, code cards, and the menu, contents, search, and theme of a site work. They set the attributes the app's components render, so one set of styles serves both.
+  3. `views/<subject>/`: what several features show, by subject: `code/` (code, diffs, and excerpts), `diagram/`, `markdown/` (Markdown rendering), `completion/`, `quoting/`, `session/` (agents and sessions). Views use no other views, except that `markdown/` uses `code/` and `diagram/`, and `completion/` uses `session/`.
+  4. `ui/`: the UI kit: buttons, fields, menus, popovers, badges. It knows nothing about sessions, files, or agents, and imports only `base/`.
+  5. `data/`: what the views show, without drawing it: `state/` (stores and saved preferences), `files/` (file links, fetching, and history), and modules for attachments, conversations, prompt references, agents, and shell commands.
+  6. `base/`: building blocks without components: `editing/` (text field editing), `style/` (theme and shared looks), and modules for keys, formatting, scrolling, and small hooks.
+- A new component goes to `ui/` if it knows nothing about BotDepot, to `views/<subject>/` if several features show it, and else to its feature.
+- `src/web/document-page/` renders a document as static HTML in Node, from `views/`, `ui/`, `data/`, and `base/`. It builds to `dist/document-page/`, which `src/server/documents/page-renderer.ts` loads by path. What it renders must load without a browser: no browser globals at import, and a server snapshot in each `useSyncExternalStore`. `StaticPageContext` tells a component that React will not run on the page. The page shows everything without scripts; `behaviors/` holds the plain scripts, one per kind of element, that then make diagrams, charts, code cards, and the menu, contents, search, and theme of a site work. They set the attributes the app's components render, so one set of styles serves both.
 - `.vibekill.yaml` lists which folders may import which, for `vibekill`. When you add a folder or allow a new import, update it and this section.
 
 ## Web UI
 
 - StyleX: longhand properties only; shorthands with theme variables are dropped silently. Use `styled("name", ...)` from `src/web/base/style/styled.ts` for semantic classes (`stylex.props()` overwrites `className`). Use tokens from `theme.stylex.ts`, never literal colors or sizes; `borderControl` for control edges, `border` for dividers. No global CSS.
-- Reuse `src/web/base/controls/`, `controls/looks.ts`, `Breakout`, and `AppIcon` before adding styles. Pair status color with an icon or text.
+- Reuse the components of `src/web/ui/`, such as `Breakout` and `AppIcon`, and `base/style/looks.ts` before adding styles. Pair status color with an icon or text.
 - React: keep fast-changing state in leaf components, and per-artifact updates in `artifactStore`, so a redraw re-renders only its diagram.
 - Server and session state live in module stores in `state/` (`session-store.ts`), read through hooks that select a slice. Components read them directly instead of taking them as props from `app/`.
 

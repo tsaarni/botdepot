@@ -22,9 +22,8 @@ import {
   toolDisplayTitle,
   toolSubject,
 } from "../../../shared/turns.ts";
-import { Disclosure } from "../../base/controls/disclosure.tsx";
-import { looks } from "../../base/controls/looks.ts";
 import { focus } from "../../base/style/focus.ts";
+import { looks } from "../../base/style/looks.ts";
 import {
   duration,
   fontSize,
@@ -36,10 +35,11 @@ import {
   theme,
 } from "../../base/style/theme.stylex.ts";
 import { useStepsMode } from "../../data/state/step-folding.ts";
-import { ToolCard } from "../../ui/components/tool-card.tsx";
-import { CompactMarkdown } from "../../ui/prose/markdown-renderer.tsx";
+import { Disclosure } from "../../ui/disclosure.tsx";
+import { CompactMarkdown } from "../../views/markdown/markdown-renderer.tsx";
 import { MessageStep } from "./message-step.tsx";
 import { Notice } from "./notice.tsx";
+import { ToolCard } from "./tool-card.tsx";
 
 /**
  * A turn's thoughts, narration, sent messages, and notices with their folded tool calls, and a live

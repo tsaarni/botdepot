@@ -1,7 +1,6 @@
 /** The menu of an exported site, and the links to the pages before and after one. */
 import * as stylex from "@stylexjs/stylex";
 import type { PageBehavior, PageLink, SiteMenu } from "../../shared/document-page.ts";
-import { Segmented } from "../base/controls/segmented.tsx";
 import { focus } from "../base/style/focus.ts";
 import {
   fontSize,
@@ -12,6 +11,7 @@ import {
   theme,
   when,
 } from "../base/style/theme.stylex.ts";
+import { Segmented } from "../ui/segmented.tsx";
 import { SiteSearch, scripted } from "./site-search.tsx";
 
 /**

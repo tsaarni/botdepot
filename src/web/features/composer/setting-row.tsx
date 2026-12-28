@@ -5,7 +5,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { useId } from "react";
 import type { ConfigOption, ConfigOptionChoice } from "../../../protocol/ws-ui.ts";
-import { AppIcon } from "../../base/controls/app-icon.tsx";
 import { focus } from "../../base/style/focus.ts";
 import { styled } from "../../base/style/styled.ts";
 import {
@@ -17,6 +16,7 @@ import {
   space,
   theme,
 } from "../../base/style/theme.stylex.ts";
+import { AppIcon } from "../../ui/app-icon.tsx";
 import { fitsSegmented } from "./config-placement.ts";
 
 export interface SettingRowProps {

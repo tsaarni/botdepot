@@ -3,10 +3,9 @@
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 import type { QuotaInfo, QuotaMeter, QuotaPool, UsageInfo } from "../../../protocol/ws-ui.ts";
-import { AppIcon } from "../../base/controls/app-icon.tsx";
-import { looks } from "../../base/controls/looks.ts";
 import { costLabel, formatTokens } from "../../base/format.ts";
 import { focus } from "../../base/style/focus.ts";
+import { looks } from "../../base/style/looks.ts";
 import {
   fontSize,
   fontWeight,
@@ -15,6 +14,7 @@ import {
   space,
   theme,
 } from "../../base/style/theme.stylex.ts";
+import { AppIcon } from "../../ui/app-icon.tsx";
 
 /** Share of a limit above which its meter turns to the warning color. */
 const WARNING_SHARE = 0.8;

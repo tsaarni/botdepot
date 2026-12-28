@@ -5,13 +5,9 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { LaunchAgent, SessionInfo } from "../../../protocol/ws-ui.ts";
 import { isStopped, waitsForUser } from "../../../shared/session-status.ts";
 import { formatShortRelative } from "../../../shared/turns.ts";
-import { AppIcon } from "../../base/controls/app-icon.tsx";
-import { Button } from "../../base/controls/button.tsx";
-import type { ConfirmRequest } from "../../base/controls/confirm-popover.tsx";
-import { looks } from "../../base/controls/looks.ts";
-import { useConfirm } from "../../base/controls/use-confirm.tsx";
 import { focusStep } from "../../base/keys.ts";
 import { focus } from "../../base/style/focus.ts";
+import { looks } from "../../base/style/looks.ts";
 import { styled } from "../../base/style/styled.ts";
 import {
   duration,
@@ -42,9 +38,13 @@ import {
   createStoredValue,
   useStoredValue,
 } from "../../data/state/stored-value.ts";
-import { AgentLogo } from "../../ui/components/agent-logo.tsx";
-import { PresenceDot } from "../../ui/components/presence-dot.tsx";
-import { SessionActions } from "../../ui/components/session-actions.tsx";
+import { AppIcon } from "../../ui/app-icon.tsx";
+import { Button } from "../../ui/button.tsx";
+import type { ConfirmRequest } from "../../ui/confirm-popover.tsx";
+import { useConfirm } from "../../ui/use-confirm.tsx";
+import { AgentLogo } from "../../views/session/agent-logo.tsx";
+import { PresenceDot } from "../../views/session/presence-dot.tsx";
+import { SessionActions } from "../../views/session/session-actions.tsx";
 import { FolderLaunch } from "./folder-launch.tsx";
 import { SessionCard } from "./session-card.tsx";
 import {

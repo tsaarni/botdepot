@@ -1,6 +1,7 @@
 /** Script of an exported page: the wrap and copy buttons of its code cards. */
-import { COPIED_MS } from "../../base/controls/use-copy.ts";
+
 import { wrapLabel } from "../../base/format.ts";
+import { COPIED_MS } from "../../base/use-copy.ts";
 
 /** A card's lines without those a diff shows as removed. */
 function linesText(lines: Element): string {

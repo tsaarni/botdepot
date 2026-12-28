@@ -14,12 +14,8 @@ import {
   useState,
 } from "react";
 import type { BuiltinAgentInfo } from "../../../protocol/rest-api.ts";
-import { AppIcon } from "../../base/controls/app-icon.tsx";
-import { Button } from "../../base/controls/button.tsx";
-import { IconAction } from "../../base/controls/icon-action.tsx";
-import { looks } from "../../base/controls/looks.ts";
-import { TextInput } from "../../base/controls/text-input.tsx";
 import { focus } from "../../base/style/focus.ts";
+import { looks } from "../../base/style/looks.ts";
 import { styled } from "../../base/style/styled.ts";
 import {
   duration,
@@ -30,7 +26,11 @@ import {
   space,
   theme,
 } from "../../base/style/theme.stylex.ts";
-import { AgentLogo } from "../../ui/components/agent-logo.tsx";
+import { AppIcon } from "../../ui/app-icon.tsx";
+import { Button } from "../../ui/button.tsx";
+import { IconAction } from "../../ui/icon-action.tsx";
+import { TextInput } from "../../ui/text-input.tsx";
+import { AgentLogo } from "../../views/session/agent-logo.tsx";
 import { type AgentDraft, joinArgs, joinEnv } from "./settings-draft.ts";
 
 export interface AgentListProps {

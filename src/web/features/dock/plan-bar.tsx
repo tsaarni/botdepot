@@ -2,8 +2,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { memo, useState } from "react";
 import type { Plan, PlanEntry } from "../../../protocol/ws-ui.ts";
-import { AppIcon, type AppIconName } from "../../base/controls/app-icon.tsx";
-import { IconAction } from "../../base/controls/icon-action.tsx";
 import {
   duration,
   fontSize,
@@ -14,6 +12,8 @@ import {
   space,
   theme,
 } from "../../base/style/theme.stylex.ts";
+import { AppIcon, type AppIconName } from "../../ui/app-icon.tsx";
+import { IconAction } from "../../ui/icon-action.tsx";
 import { DockCard } from "./dock-card.tsx";
 
 export interface PlanBarProps {

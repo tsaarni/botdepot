@@ -10,16 +10,9 @@ import type {
   ElicitationRequest,
   ElicitationResponse,
 } from "../../../protocol/ws-ui.ts";
-import { AppIcon } from "../../base/controls/app-icon.tsx";
-import { Button } from "../../base/controls/button.tsx";
-import { Checkbox } from "../../base/controls/checkbox.tsx";
-import { KeyHints } from "../../base/controls/key-hints.tsx";
-import { Keycap } from "../../base/controls/keycap.tsx";
-import { looks } from "../../base/controls/looks.ts";
-import { Segmented } from "../../base/controls/segmented.tsx";
-import { Toggle } from "../../base/controls/toggle.tsx";
 import { modShortcut, wrapStep } from "../../base/keys.ts";
 import { focus } from "../../base/style/focus.ts";
+import { looks } from "../../base/style/looks.ts";
 import {
   duration,
   fontSize,
@@ -30,6 +23,13 @@ import {
   theme,
   when,
 } from "../../base/style/theme.stylex.ts";
+import { AppIcon } from "../../ui/app-icon.tsx";
+import { Button } from "../../ui/button.tsx";
+import { Checkbox } from "../../ui/checkbox.tsx";
+import { KeyHints } from "../../ui/key-hints.tsx";
+import { Keycap } from "../../ui/keycap.tsx";
+import { Segmented } from "../../ui/segmented.tsx";
+import { Toggle } from "../../ui/toggle.tsx";
 import { DockCard } from "./dock-card.tsx";
 import {
   type FormFieldValue,

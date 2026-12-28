@@ -21,12 +21,10 @@ import {
   type WheelEvent,
 } from "react";
 import type { Turn } from "../../../shared/turns.ts";
-import { AppIcon } from "../../base/controls/app-icon.tsx";
-import { looks } from "../../base/controls/looks.ts";
-import { usePicker } from "../../base/controls/picker-popover.tsx";
 import { isEditableTarget } from "../../base/keys.ts";
 import { anchorDistance, readScrollAnchor, turnElement } from "../../base/scroll-anchor.ts";
 import { focus } from "../../base/style/focus.ts";
+import { looks } from "../../base/style/looks.ts";
 import { styled } from "../../base/style/styled.ts";
 import {
   duration,
@@ -40,6 +38,8 @@ import {
   when,
 } from "../../base/style/theme.stylex.ts";
 import { type RailReturn, sessionView, updateSessionView } from "../../data/state/session-views.ts";
+import { AppIcon } from "../../ui/app-icon.tsx";
+import { usePicker } from "../../ui/picker-popover.tsx";
 import { adjacentStop, railGap, railStops, stopIndexAt } from "./rail-stops.ts";
 
 /** Room above and below the first and last tick, in px. */

@@ -5,21 +5,21 @@ import type { AvailableCommand, SessionStatus, TeamMember } from "../../../proto
 import { isStopped } from "../../../shared/session-status.ts";
 import { replaceText } from "../../base/editing/text-field-edit.ts";
 import { getSessionList } from "../../data/state/session-store.ts";
-import { type Candidate, completionAction, menuKey } from "../../ui/completion/completion.ts";
+import { type Candidate, completionAction, menuKey } from "../../views/completion/completion.ts";
 import {
   type CompletionTrigger,
   findTrigger,
   triggerKey,
-} from "../../ui/completion/completion-trigger.ts";
-import { fuzzyMatch } from "../../ui/completion/fuzzy-match.ts";
+} from "../../views/completion/completion-trigger.ts";
+import { fuzzyMatch } from "../../views/completion/fuzzy-match.ts";
 import {
   completePath,
   completionParent,
   entryText,
   type PathEntry,
   tabCompletion,
-} from "../../ui/completion/path-completion.ts";
-import { useCompletionMenu } from "../../ui/completion/use-completion-menu.ts";
+} from "../../views/completion/path-completion.ts";
+import { useCompletionMenu } from "../../views/completion/use-completion-menu.ts";
 import { completeCommand, matchCommands } from "./slash-commands.ts";
 import { useWorkspaceEntries } from "./use-workspace-entries.ts";
 

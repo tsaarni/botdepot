@@ -24,17 +24,21 @@ checks:
         base: [...]
 
       src/web:
-        app: [..., features, ui, data, base]
-        document-page: [..., ui, data, base]
+        app: [..., features, views, ui, data, base]
+        document-page: [..., views, ui, data, base]
         # Each feature is on its own, so features never import each other.
-        features/*: [..., ui, data, base]
-        ui: [..., data, base]
+        features/*: [..., views, ui, data, base]
+        views: [..., ui, data, base]
         data: [..., base]
+        # The UI kit knows nothing about BotDepot, so not even the types of `protocol`.
+        ui: [base]
         base: [...]
 
-      src/web/ui:
-        # Markdown rendering shows the other views, so they cannot use it back.
-        prose: [..., components, diagram]
-        completion: [..., components]
-        components: [...]
+      src/web/views:
+        # Markdown shows code and diagrams, so they cannot use it back.
+        markdown: [..., code, diagram]
+        completion: [..., session]
+        code: [...]
         diagram: [...]
+        quoting: [...]
+        session: [...]

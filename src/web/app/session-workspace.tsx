@@ -31,7 +31,7 @@ import { PlanBar } from "../features/dock/plan-bar.tsx";
 import { ReadingCard } from "../features/dock/reading-card.tsx";
 import { RequestCard } from "../features/dock/request-card.tsx";
 import { Timeline } from "../features/timeline/timeline.tsx";
-import { jumpToReferenceInTimeline } from "../ui/prose/timeline-jump.ts";
+import { jumpToReferenceInTimeline } from "../views/markdown/timeline-jump.ts";
 import { useEscapeToCancel } from "./use-global-keys.ts";
 
 const EMPTY_TYPES: string[] = [];

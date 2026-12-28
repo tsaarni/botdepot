@@ -3,13 +3,9 @@
 import * as stylex from "@stylexjs/stylex";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { formatShortRelative } from "../../../shared/turns.ts";
-import { AppIcon } from "../../base/controls/app-icon.tsx";
-import { Button } from "../../base/controls/button.tsx";
-import { looks } from "../../base/controls/looks.ts";
-import { Tabs } from "../../base/controls/tabs.tsx";
-import { useConfirm } from "../../base/controls/use-confirm.tsx";
 import { focusStep, hasOpenOverlay } from "../../base/keys.ts";
 import { focus } from "../../base/style/focus.ts";
+import { looks } from "../../base/style/looks.ts";
 import { styled } from "../../base/style/styled.ts";
 import {
   fontSize,
@@ -32,11 +28,15 @@ import {
   useSessionList,
 } from "../../data/state/session-store.ts";
 import { useStoredValue } from "../../data/state/stored-value.ts";
-import { AgentLogo } from "../../ui/components/agent-logo.tsx";
-import { AgentPicker } from "../../ui/components/agent-picker.tsx";
-import { PresenceDot } from "../../ui/components/presence-dot.tsx";
-import { SessionActions } from "../../ui/components/session-actions.tsx";
-import { formatStatus } from "../../ui/components/status-label.ts";
+import { AppIcon } from "../../ui/app-icon.tsx";
+import { Button } from "../../ui/button.tsx";
+import { Tabs } from "../../ui/tabs.tsx";
+import { useConfirm } from "../../ui/use-confirm.tsx";
+import { AgentLogo } from "../../views/session/agent-logo.tsx";
+import { AgentPicker } from "../../views/session/agent-picker.tsx";
+import { PresenceDot } from "../../views/session/presence-dot.tsx";
+import { SessionActions } from "../../views/session/session-actions.tsx";
+import { formatStatus } from "../../views/session/status-label.ts";
 import { AttachPanel } from "./attach-panel.tsx";
 import { LaunchForm } from "./launch-form.tsx";
 import { Logo } from "./logo.tsx";

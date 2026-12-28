@@ -34,7 +34,7 @@ import { Sidebar } from "../features/sessions/sidebar.tsx";
 import { SettingsPage } from "../features/settings/settings-page.tsx";
 import { StartScreen } from "../features/start/start-screen.tsx";
 import { FileDrawer } from "../features/viewer/file-drawer.tsx";
-import { UiSpotlightProvider } from "../ui/components/ui-spotlight.tsx";
+import { UiSpotlightProvider } from "../views/markdown/ui-spotlight.tsx";
 import { sessionAttention } from "./attention.ts";
 import { SessionWorkspace } from "./session-workspace.tsx";
 import { useAppRoute } from "./use-app-route.ts";

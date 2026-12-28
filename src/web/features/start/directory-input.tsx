@@ -4,22 +4,22 @@
  */
 import * as stylex from "@stylexjs/stylex";
 import { type KeyboardEvent, useId, useRef, useState } from "react";
-import { AppIcon } from "../../base/controls/app-icon.tsx";
 import { handleLineEditingKey } from "../../base/editing/line-editor.ts";
 import { replaceText } from "../../base/editing/text-field-edit.ts";
 import { focus } from "../../base/style/focus.ts";
 import { styled } from "../../base/style/styled.ts";
 import { fontSize, radius, sizes, space, theme } from "../../base/style/theme.stylex.ts";
-import { type Candidate, completionAction, menuKey } from "../../ui/completion/completion.ts";
-import { CompletionMenu, comboboxProps } from "../../ui/completion/completion-menu.tsx";
-import { fuzzyMatch } from "../../ui/completion/fuzzy-match.ts";
+import { AppIcon } from "../../ui/app-icon.tsx";
+import { type Candidate, completionAction, menuKey } from "../../views/completion/completion.ts";
+import { CompletionMenu, comboboxProps } from "../../views/completion/completion-menu.tsx";
+import { fuzzyMatch } from "../../views/completion/fuzzy-match.ts";
 import {
   completePath,
   completionParent,
   entryText,
   tabCompletion,
-} from "../../ui/completion/path-completion.ts";
-import { useCompletionMenu } from "../../ui/completion/use-completion-menu.ts";
+} from "../../views/completion/path-completion.ts";
+import { useCompletionMenu } from "../../views/completion/use-completion-menu.ts";
 import { matchRecentDirs, type RecentDir } from "./recent-dirs.ts";
 import { useDirNames } from "./use-dir-names.ts";
 

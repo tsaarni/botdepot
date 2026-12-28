@@ -4,7 +4,7 @@ import type { PromptReference } from "../../../protocol/ws-ui.ts";
 import { isEditableTarget } from "../../base/keys.ts";
 import type { DocumentContextValue } from "../../data/files/document-context.ts";
 import type { PromptReferenceContextValue } from "../../data/prompt-references.ts";
-import { useSelectionQuote } from "../../ui/components/use-selection-quote.ts";
+import { useSelectionQuote } from "../../views/quoting/use-selection-quote.ts";
 import { type QuotedDocument, sectionQuote, selectedTextQuote } from "./document-quote.ts";
 
 /** The document shown in the drawer. */

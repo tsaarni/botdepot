@@ -8,13 +8,6 @@ import { useEffect, useRef, useState } from "react";
 import { generateToken } from "../../../protocol/connect.ts";
 import type { BuiltinAgentInfo, Settings, SettingsResponse } from "../../../protocol/rest-api.ts";
 import type { ConfigOptionChoice } from "../../../protocol/ws-ui.ts";
-import { AppIcon } from "../../base/controls/app-icon.tsx";
-import { Button } from "../../base/controls/button.tsx";
-import { ErrorBox } from "../../base/controls/error-box.tsx";
-import { InlineError } from "../../base/controls/inline-error.tsx";
-import { Segmented } from "../../base/controls/segmented.tsx";
-import { TextInput } from "../../base/controls/text-input.tsx";
-import { Toggle } from "../../base/controls/toggle.tsx";
 import { styled } from "../../base/style/styled.ts";
 import {
   fontSize,
@@ -26,6 +19,13 @@ import {
   space,
   theme,
 } from "../../base/style/theme.stylex.ts";
+import { AppIcon } from "../../ui/app-icon.tsx";
+import { Button } from "../../ui/button.tsx";
+import { ErrorBox } from "../../ui/error-box.tsx";
+import { InlineError } from "../../ui/inline-error.tsx";
+import { Segmented } from "../../ui/segmented.tsx";
+import { TextInput } from "../../ui/text-input.tsx";
+import { Toggle } from "../../ui/toggle.tsx";
 import { AgentList } from "./agent-list.tsx";
 import { InstructionsField } from "./instructions-field.tsx";
 import {

@@ -4,13 +4,10 @@ import * as stylex from "@stylexjs/stylex";
 import { type KeyboardEvent, memo, type Ref, useLayoutEffect, useRef, useState } from "react";
 import type { QuotaInfo, SessionData, TeamMember, UsageInfo } from "../../../protocol/ws-ui.ts";
 import { isStopped } from "../../../shared/session-status.ts";
-import { AppIcon } from "../../base/controls/app-icon.tsx";
-import { Button } from "../../base/controls/button.tsx";
-import { looks } from "../../base/controls/looks.ts";
-import { Popover } from "../../base/controls/popover.tsx";
 import { costLabel } from "../../base/format.ts";
 import { IS_APPLE, modShortcut } from "../../base/keys.ts";
 import { focus } from "../../base/style/focus.ts";
+import { looks } from "../../base/style/looks.ts";
 import { styled } from "../../base/style/styled.ts";
 import {
   duration,
@@ -32,9 +29,12 @@ import {
   useConnected,
   useSessionList,
 } from "../../data/state/session-store.ts";
-import { AgentLogo } from "../../ui/components/agent-logo.tsx";
-import { PresenceDot } from "../../ui/components/presence-dot.tsx";
-import { formatStatus } from "../../ui/components/status-label.ts";
+import { AppIcon } from "../../ui/app-icon.tsx";
+import { Button } from "../../ui/button.tsx";
+import { Popover } from "../../ui/popover.tsx";
+import { AgentLogo } from "../../views/session/agent-logo.tsx";
+import { PresenceDot } from "../../views/session/presence-dot.tsx";
+import { formatStatus } from "../../views/session/status-label.ts";
 import { LogoMark } from "./logo-mark.tsx";
 import { SessionMenu, type SessionMenuHandle } from "./session-menu.tsx";
 import { StepsButton } from "./steps-button.tsx";

@@ -1,9 +1,9 @@
 /** The search field in the menu of an exported site, and its results, which the script fills in. */
 import * as stylex from "@stylexjs/stylex";
 import type { PageBehavior, SiteMenu } from "../../shared/document-page.ts";
-import { TextInput } from "../base/controls/text-input.tsx";
 import { focus } from "../base/style/focus.ts";
 import { fontSize, fontWeight, radius, space, theme } from "../base/style/theme.stylex.ts";
+import { TextInput } from "../ui/text-input.tsx";
 
 export function SiteSearch({ index, base }: SiteMenu["search"]) {
   return (

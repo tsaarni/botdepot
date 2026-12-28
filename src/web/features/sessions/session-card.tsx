@@ -5,9 +5,8 @@ import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import type { SessionInfo } from "../../../protocol/ws-ui.ts";
 import { isStopped } from "../../../shared/session-status.ts";
 import { capitalize, formatRelative } from "../../../shared/turns.ts";
-import { AppIcon } from "../../base/controls/app-icon.tsx";
-import { looks } from "../../base/controls/looks.ts";
 import { costAmount, formatStart, formatTokens } from "../../base/format.ts";
+import { looks } from "../../base/style/looks.ts";
 import { styled } from "../../base/style/styled.ts";
 import {
   fontSize,
@@ -19,9 +18,10 @@ import {
   theme,
   when,
 } from "../../base/style/theme.stylex.ts";
-import { AgentLogo } from "../../ui/components/agent-logo.tsx";
-import { PresenceDot } from "../../ui/components/presence-dot.tsx";
-import { formatStatus } from "../../ui/components/status-label.ts";
+import { AppIcon } from "../../ui/app-icon.tsx";
+import { AgentLogo } from "../../views/session/agent-logo.tsx";
+import { PresenceDot } from "../../views/session/presence-dot.tsx";
+import { formatStatus } from "../../views/session/status-label.ts";
 
 /** Space kept between the card and the window edges. */
 const EDGE = 8;

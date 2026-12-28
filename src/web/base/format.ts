@@ -1,5 +1,10 @@
-/** How numbers, times, and states read in the UI: sizes, token counts, costs, start times, the wrap button. */
+/** How numbers, times, and states read in the UI: sizes, token counts, costs, start times, tool payloads, the wrap button. */
 import type { UsageInfo } from "../../protocol/ws-ui.ts";
+
+/** A count with its noun: `1 prompt`, `3 prompts`. */
+export function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
 
 /** A size in bytes as `512 B`, `3.4 KB`, or `12.0 MB`. */
 export function formatBytes(bytes: number): string {
@@ -35,3 +40,9 @@ export function formatStart(ts: number, now = Date.now()): string {
 
 /** What the wrap button does next. */
 export const wrapLabel = (wrap: boolean) => (wrap ? "Unwrap lines" : "Wrap lines");
+
+/** A tool payload as text: strings as they are, anything else as indented JSON. */
+export function formatPayload(value: unknown): string {
+  if (typeof value === "string") return value;
+  return JSON.stringify(value, null, 2);
+}

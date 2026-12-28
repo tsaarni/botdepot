@@ -1,6 +1,6 @@
 /** Script of an exported page: plays its animations, and lets the reader pick their options. */
 import { type RecordedRun, type Recording, runWith } from "../../../figure/recording.ts";
-import { createPlayer } from "../../ui/diagram/player.ts";
+import { createPlayer } from "../../views/diagram/player.ts";
 import { eachDiagram } from "./page-diagrams.ts";
 import { onStep, openStep } from "./step-events.ts";
 

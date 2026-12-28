@@ -1,8 +1,8 @@
 /** The contents of an exported page: links to its headings, beside the text where the page is wide. */
 import * as stylex from "@stylexjs/stylex";
 import type { PageArticle, PageBehavior } from "../../shared/document-page.ts";
-import { looks } from "../base/controls/looks.ts";
 import { focus } from "../base/style/focus.ts";
+import { looks } from "../base/style/looks.ts";
 import { fontSize, lineHeight, radius, space, theme, when } from "../base/style/theme.stylex.ts";
 
 export function PageContents({ contents }: { contents: NonNullable<PageArticle["contents"]> }) {
