@@ -1,0 +1,115 @@
+---
+title: Interactive pages
+summary: HTML pages to show, explain, or try what words cannot. Read it before you write one.
+---
+
+# Interactive pages
+
+Write one HTML file, submit it, and show it in your reply. The user opens it beside the chat.
+
+Make one to show something, or to let the user do something, that words cannot: drag a layout into place, bend a curve while the real thing moves, mark a spot, turn a model around, run a simulation until it behaves. Be bold: you have the whole browser, with canvas, SVG, WebGL, audio, and libraries. A form, a checklist, or a choice between texts belongs in the chat.
+
+## The page
+
+```html
+<!doctype html>
+<meta charset="utf-8">
+<title>Card design</title>
+<script src="botdepot.js"></script>
+```
+
+BotDepot fills in the `botdepot.js` line, which gives you:
+
+- **Its look**, light or dark: the font, 20 pixels of padding on `body`, and plain `button` (also with `aria-pressed`), `input`, `select`, and `textarea`. Your own CSS always wins.
+- **Its colors** as variables: `--bd-canvas`, `--bd-surface`, `--bd-surface-raised`, `--bd-border`, `--bd-text`, `--bd-text-muted`, `--bd-accent`, `--bd-accent-surface`, `--bd-error`, `--bd-warning`, `--bd-success`, and `--bd-category-1` to `-4`. For a canvas, read them with `getComputedStyle`.
+- **Classes for designs to choose from**: `options` around them, and `option` on each `label` with its radio button.
+- **`botdepot.answer(text)`**, which offers the user a text to add to their prompt.
+
+What you show of the user's project keeps the project's own colors, fonts, and background, copied from its code.
+
+## Answers
+
+Leave them out when the page only shows or explains. When the user shapes or picks something you will act on, call `botdepot.answer` with the whole current answer after each change. BotDepot shows it below the page with an **Add to prompt** button, so add no send button.
+
+- Say what the user did in words and numbers that you can act on without the page: "Header: 64 px, logo on the left", not "Option B".
+- Write one to three short lines of plain text. Text over 300 characters or 5 lines is cut. Begin with what the user changed, and sum up the rest: "Everything else as suggested."
+- Give none before the user has done something. Loading a preset counts.
+- Name what the page made up or assumed, such as the numbers behind a simulation.
+- An empty text takes the answer back.
+
+The user may only be trying the page. When their prompt does not make clear that they decided, ask before you build on it.
+
+## Examples
+
+Each goes below the four lines of "The page".
+
+A page that only explains, here why a queue grows near full load:
+
+```html
+<p>Load <input id="load" type="range" min="50" max="105" value="70"> <span id="percent"></span></p>
+<canvas id="view" width="480" height="200"></canvas>
+<script>
+  const pen = view.getContext("2d"), history = [];
+  let waiting = 0;
+  function step() {
+    waiting = Math.max(0, waiting + (Math.random() < 0.5 ? load.value / 50 : 0) - 1);
+    history.push(waiting);
+    if (history.length > 480) history.shift();
+    percent.textContent = `${load.value}%, ${Math.round(waiting)} waiting`;
+    pen.clearRect(0, 0, 480, 200);
+    pen.fillStyle = getComputedStyle(view).getPropertyValue("--bd-accent");
+    history.forEach((n, x) => pen.fillRect(x, 200 - n * 3, 1, n * 3));
+    requestAnimationFrame(step);
+  }
+  step();
+</script>
+```
+
+Designs next to each other, with a value to tune in all of them:
+
+```html
+<style>.card { display: flex; gap: 12px; color: #3a2414; background: #fbf3e4 } .top { display: block } .card img { height: var(--h, 96px) }</style>
+<div class="options">
+  <label class="option"><input type="radio" name="card" value="picture on the left"> Left
+    <div class="card"><img src="data:..."> Lake cabin</div></label>
+  <label class="option"><input type="radio" name="card" value="picture on top"> Top
+    <div class="card top"><img src="data:..."> Lake cabin</div></label>
+</div>
+<p>Height <input id="h" type="range" min="60" max="200" value="96"></p>
+<script>
+  document.oninput = () => {
+    document.body.style.setProperty("--h", `${h.value}px`);
+    const card = document.querySelector("[name=card]:checked");
+    if (card) botdepot.answer(`Card: ${card.value}\nPicture height: ${h.value} px`);
+  };
+</script>
+```
+
+Spots to mark on a screenshot, each with a note:
+
+```html
+<style>#shot { position: relative } #shot img { width: 100% } #shot input { position: absolute; width: 130px; translate: -8px -50% }</style>
+<div id="shot"><img src="data:..."></div>
+<script>
+  const notes = [];
+  shot.onclick = (e) => {
+    if (e.target.tagName !== "IMG") return;
+    const x = (e.offsetX / e.target.width) * 100, y = (e.offsetY / e.target.height) * 100;
+    const note = Object.assign(document.createElement("input"), { placeholder: "What is wrong?" });
+    note.style.left = `${x}%`; note.style.top = `${y}%`;
+    shot.append(note); note.focus();
+    notes.push({ x, y, note });
+  };
+  shot.oninput = () => botdepot.answer(notes.filter((n) => n.note.value)
+    .map((n) => `At ${n.x.toFixed()}% from the left, ${n.y.toFixed()}% from the top: ${n.note.value}`).join("\n"));
+</script>
+```
+
+## Limits
+
+- Sound works after the first click. An element to drag needs `touch-action: none`, so that a finger does not scroll the page.
+- `botdepot.js` works only in a submitted page, not in a workspace file.
+- One file of at most 10 MB. Scripts, styles, and fonts can load from `cdn.jsdelivr.net`, `unpkg.com`, and `cdnjs.cloudflare.com`. Put images in as `data:` URLs.
+- No `fetch`, remote images, `<form>`, popups, `localStorage`, or cookies.
+- The panel is about 520 pixels wide, and a phone 390. The user can widen the panel.
+- A page submitted again under the same `id` replaces the open one, and what the user did in it is lost.

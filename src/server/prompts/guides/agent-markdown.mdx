@@ -19,12 +19,7 @@ Replies and `.mdx` documents take GitHub Flavored Markdown and the components be
 
 In a reply, `![caption](artifact:<id>)` on its own line shows a submitted file: an image, a player for video or audio, or a card. `[text](artifact:<id>)` links it in a sentence. Resubmitting the `id` updates every reply.
 
-| HTML page | Opens in | Can load |
-|---|---|---|
-| Submitted | Its own tab, sandboxed | Anything over `https:`. It must be one file |
-| Linked from the workspace | The file viewer, sandboxed | Scripts, styles, and fonts from `cdn.jsdelivr.net`, `unpkg.com`, and `cdnjs.cloudflare.com`; no `fetch`, no remote images |
-
-Inline scripts run in both. Neither has `localStorage` or cookies.
+An HTML page, submitted or linked from the workspace, opens in the file viewer, sandboxed. Guide `agent-page` says what works in it.
 
 ## Images and excerpts
 

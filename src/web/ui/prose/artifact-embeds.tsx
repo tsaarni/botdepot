@@ -198,8 +198,7 @@ const FILE_CARD_ICONS: Partial<Record<ArtifactEntry["kind"], "page" | "globe" | 
 
 /**
  * A file artifact's stored copy: inline for images and media, a card for PDFs, HTML pages, and
- * other files. An HTML page opens in its own tab, away from BotDepot's styles; other files open
- * in the file side panel.
+ * other files. A PDF opens in its own tab; the others open in the file side panel.
  */
 function FileArtifact({ entry, caption }: { entry: ArtifactEntry; caption?: string }) {
   const viewer = useFileViewer();
@@ -264,7 +263,7 @@ function FileArtifact({ entry, caption }: { entry: ArtifactEntry; caption?: stri
 }
 
 /** Kinds of file artifacts the side panel shows; the others open in their own tab. */
-const PANEL_KINDS: ReadonlySet<ArtifactEntry["kind"]> = new Set(["file", "audio", "video"]);
+const PANEL_KINDS: ReadonlySet<ArtifactEntry["kind"]> = new Set(["file", "html", "audio", "video"]);
 
 /**
  * Click handler that shows a file artifact's stored copy in the file side panel, for the kinds in

@@ -8,9 +8,9 @@ const OPCODES = ["hello", "join", "part", "msg", "reply"];
 
 /**
  * Source of a regex matching the `<` that opens a frame tag: `<botdepot-team-msg`, `</botdepot-team-msg`,
- * and so on, ending at whitespace, `/`, `>`, or the end of text. Use with the `gi` flags.
+ * and so on, or the `<botdepot-ui>` of BotDepot's instructions to an agent, ending at whitespace, `/`, `>`, or the end of text. Use with the `gi` flags.
  */
-export const FRAME_TAG_START = `<(?=\\/?botdepot-team-(?:${OPCODES.join("|")})(?:[\\s/>]|$))`;
+export const FRAME_TAG_START = `<(?=\\/?botdepot-(?:ui|team-(?:${OPCODES.join("|")}))(?:[\\s/>]|$))`;
 
 const frameTagStart = new RegExp(FRAME_TAG_START, "gi");
 

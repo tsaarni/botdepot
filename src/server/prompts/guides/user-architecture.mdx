@@ -15,7 +15,7 @@ BotDepot is for one user. Anyone who gets in can do what you can do on every con
 {
   "nodes": {
     "ui": {"box": "Web UI", "sub": "your session view"},
-    "frame": {"box": "Sandboxed frame", "sub": "HTML files"},
+    "frame": {"box": "Sandboxed frame", "sub": "HTML pages"},
     "server": {"box": "Server", "sub": "token, sessions"},
     "agent1": {"box": "Agent", "sub": "launched"},
     "wrapper": {"box": "Wrapper", "sub": "botdepot attach"},
@@ -40,7 +40,7 @@ Everything outside the browser runs as the user who started it.
 | Part | Runs on | Does |
 |---|---|---|
 | Web UI | Your browser | Shows sessions; sends your prompts and answers |
-| Sandboxed frame | Your browser, cut off from the web UI | Shows HTML files and runs their scripts |
+| Sandboxed frame | Your browser, cut off from the web UI | Shows HTML pages and runs their scripts. It can pass one short text to the web UI: the answer of a submitted page |
 | Script sandbox | The server, in an engine of its own | Runs the scripts of animations, and records what they do |
 | Server (`botdepot serve`) | One machine | Holds the token, settings, and sessions; formats replies; starts the agents you launch; reads and writes files there |
 | Wrapper (`botdepot attach`) | Any machine you start it on | Starts one agent and passes its messages on; reads, writes, and deletes files there for the server |
@@ -94,7 +94,7 @@ The attach command holds the server's address, the token, and, for HTTPS, the fi
 |---|---|
 | The network and the server | The token or login cookie, and HTTPS when it is on |
 | Other websites and the web UI | Checks of where a request comes from. A site you visit cannot use your login, embed BotDepot, or reach a loopback server through a host name of its own |
-| What agents write and the web UI | Replies and documents run no code; the scripts of HTML files run only in the sandboxed frame or a sandboxed tab |
+| What agents write and the web UI | Replies and documents run no code; the scripts of HTML pages run only in the sandboxed frame or a sandboxed tab. The answer of a page shows as plain text, and only your click adds it to a prompt |
 | The script of an animation and the server | A JavaScript engine of its own, limits, and a check of every word and number that comes out |
 
 There is no boundary between:
@@ -136,13 +136,13 @@ What agents read can mislead them, so BotDepot treats what they write as untrust
 |---|---|---|
 | Replies and Markdown documents | No | Images from any site, without a click |
 | Animations | On the server, not in the browser | Nothing |
-| HTML files in the file viewer | Yes, when opened | Scripts, styles, and fonts from jsDelivr, unpkg, and cdnjs |
-| Submitted HTML pages, in their own tab | Yes, when opened | Anything over `https:` |
+| HTML files and submitted HTML pages | Yes, when opened | Scripts, styles, and fonts from jsDelivr, unpkg, and cdnjs |
 
 - **Scripts are kept apart:** they cannot use your login, call BotDepot, or read your files or its pages.
-- **Data can still leave:** a remote image tells its site your IP address, and its address can carry data the agent has read. A submitted HTML page can send what it holds to any site. HTML files in the file viewer cannot in Chrome and other Chromium browsers from version 152; other browsers leave WebRTC open.
+- **Data can still leave:** a remote image tells its site your IP address, and its address can carry data the agent has read. HTML pages cannot send out what they hold in Chrome and other Chromium browsers from version 152; other browsers leave WebRTC open.
 - **Animations run on the server:** BotDepot runs the script of an animation when it is submitted, when a document that holds it is opened, checked, or exported, and when the server starts and finds one from an earlier version that has no recording. That includes a document from elsewhere, such as in a repository you cloned. The script runs in a separate JavaScript engine without files, network, or clock, which passes out only words and numbers, and BotDepot checks each of them. A script gets 1 second and 64 MB of memory, and all scripts of a document 3 seconds. A flaw in that engine could still let a script out, with the rights of your account.
 - **The browser plays only a recording:** the server draws everything that an animation shows, and BotDepot's own player changes nothing but attributes and text in that drawing. Text of a script never becomes markup. The colors of the code that an animation shows are markup from BotDepot's own highlighter, made on the server around that text, which is escaped. No script of a document or an agent runs in the browser for it, also not in an exported page.
+- **Answers of pages:** the script of a page words its answer, so it may not say what you picked, and it can change it at any time. Nothing enters your prompt without your click, and nothing is sent until you send it. BotDepot removes invisible characters and long blanks, cuts the text to 300 characters and 5 lines, and tells the agent that the page wrote it.
 - **Looks can deceive:** an HTML page can imitate a login form. Type no secrets into one. A faulty script can also freeze its tab.
 - **File links:** they open any file the agent's account can read, also outside the session's directory. Opening one shows it to you only.
 
@@ -155,8 +155,8 @@ The server makes none to the internet and sends no usage data. Agents make their
 | Site | When |
 |---|---|
 | `registry.npmjs.org` | You open About, to check for a new version |
-| jsDelivr, unpkg, cdnjs | An HTML file in the file viewer asks for a library |
-| Any site | A reply shows an image from it, or you open a link or a submitted HTML page |
+| jsDelivr, unpkg, cdnjs | An HTML page asks for a library |
+| Any site | A reply shows an image from it, or you open a link |
 
 ### Stored data
 

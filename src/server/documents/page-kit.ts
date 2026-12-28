@@ -1,0 +1,75 @@
+/**
+ * What a submitted HTML page gets for the line `<script src="botdepot.js"></script>`: BotDepot's
+ * look on the browser's own controls, its colors as variables, designs to choose from, and
+ * `botdepot.answer`. Guide `agent-page` describes it to agents.
+ */
+
+/** Light and dark value of each `--bd-*` color, from `theme.stylex.ts`; a test compares them. */
+export const KIT_COLORS = {
+  canvas: ["#ffffff", "#0a0c11"],
+  surface: ["#f5f6f8", "#10131a"],
+  surfaceRaised: ["#eceef2", "#161a23"],
+  surfaceHover: ["#e4e7ec", "#1d222d"],
+  border: ["#c9ced8", "#2c3242"],
+  borderControl: ["#767f90", "#737e98"],
+  text: ["#11141b", "#eef1f7"],
+  textMuted: ["#4f5868", "#959eb0"],
+  accent: ["#3d4fd6", "#8b9bff"],
+  accentSurface: ["#ccd3f7", "#262d52"],
+  error: ["#a61e1e", "#f59e9e"],
+  warning: ["#7a4f00", "#f0c46c"],
+  success: ["#1a6b48", "#7fd8b4"],
+  category1: ["#a36e00", "#c3881e"],
+  category2: ["#2173bf", "#77b9fe"],
+  category3: ["#ba0a53", "#ff94ac"],
+  category4: ["#6e1a94", "#b86ae3"],
+};
+
+const variables = Object.entries(KIT_COLORS).map(([name, [light, dark]]) => ({
+  name: `--bd-${name.replace(/[A-Z]|\d/g, (c) => `-${c.toLowerCase()}`)}`,
+  value: `light-dark(${light}, ${dark})`,
+}));
+
+/** Typed as colors, so that a script reads the color in use, which a canvas needs, and not `light-dark()`. */
+const TYPES = variables
+  .map(
+    ({ name }) => `@property ${name} { syntax: "<color>"; inherits: true; initial-value: #000; }`,
+  )
+  .join("\n");
+
+/** In a layer, so that any style of the page itself wins. */
+const STYLE = `@layer botdepot {
+:root { ${variables.map(({ name, value }) => `${name}: ${value};`).join(" ")} }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 20px; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--bd-text); background: var(--bd-canvas); }
+button, input, select, textarea { font: inherit; color: inherit; accent-color: var(--bd-accent); }
+button, select, textarea, input:not([type=radio], [type=checkbox], [type=range], [type=color], [type=file]) { min-height: 32px; padding: 4px 12px; border: 1px solid var(--bd-border-control); border-radius: 6px; background: var(--bd-canvas); }
+button { border-color: var(--bd-border); background: var(--bd-surface-raised); font-weight: 500; cursor: pointer; }
+button:hover { background: var(--bd-surface-hover); }
+button[aria-pressed=true] { border-color: var(--bd-accent); background: var(--bd-accent-surface); }
+button:disabled { opacity: 0.45; cursor: default; }
+:focus-visible { outline: 2px solid var(--bd-accent); outline-offset: 2px; }
+.options { display: grid; gap: 16px; }
+.option { display: block; padding: 14px; border: 2px solid var(--bd-border); border-radius: 12px; font-weight: 600; cursor: pointer; }
+.option:has(:checked) { border-color: var(--bd-accent); }
+.option > :not(input) { margin-top: 10px; font-weight: 400; }
+}`;
+
+const SCRIPT = `document.documentElement.style.colorScheme = new URLSearchParams(location.search).get("theme") || "light dark";
+window.botdepot = { answer: (text) => parent.postMessage({ botdepotAnswer: String(text ?? "") }, "*") };`;
+
+const KIT = `<style>${TYPES}
+${STYLE}</style><script>${SCRIPT}</script>`;
+const KIT_LINE = /<script\s+src=(["']?)(?:\.\/)?botdepot\.js\1\s*><\/script>/i;
+
+/** `page` with its `botdepot.js` line replaced by the kit; a page without the line is unchanged. */
+export function withPageKit(page: Buffer): Buffer {
+  // One character for each byte, which keeps every other byte in any encoding. The kit is ASCII.
+  const text = page.toString("latin1");
+  return KIT_LINE.test(text)
+    ? Buffer.from(
+        text.replace(KIT_LINE, () => KIT),
+        "latin1",
+      )
+    : page;
+}

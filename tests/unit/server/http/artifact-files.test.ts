@@ -184,6 +184,13 @@ describe("file artifacts", () => {
     assert.doesNotMatch(csp, /allow-same-origin/);
   });
 
+  it("gives a submitted page the policy of a workspace HTML file", () => {
+    const page = artifactDataHeaders("html", { name: "m.html", mimeType: "text/html", size: 1 });
+    const file = rawFileHeaders({ mimeType: "text/html", inlineAllowed: true, fileName: "f" });
+    for (const name of ["content-security-policy", "connection-allowlist"])
+      assert.equal(page[name], file[name]);
+  });
+
   it("runs scripts in a workspace HTML file only, without BotDepot's origin or open network access", () => {
     const cspOf = (mimeType: string) =>
       rawFileHeaders({ mimeType, inlineAllowed: true, fileName: "f" })["content-security-policy"] ??

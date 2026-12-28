@@ -17,9 +17,10 @@ import { dataReader } from "../documents/chart-data.ts";
 import { diagramPictureFile } from "../documents/diagram-picture.ts";
 import { loadSessionFileView, loadSessionRawFile } from "../documents/files.ts";
 import { detectLanguage } from "../documents/highlight.ts";
+import { withPageKit } from "../documents/page-kit.ts";
 import type { PictureFormat } from "../documents/picture-file.ts";
 import type { PictureTheme } from "../documents/theme-values.ts";
-import { formatLinesReference } from "../prompts/prompt-references.ts";
+import { formatAnswerReference, formatLinesReference } from "../prompts/prompt-references.ts";
 import { createZip } from "./zip.ts";
 
 const MAX_EXCERPT_BYTES = 256 * 1024;
@@ -393,8 +394,13 @@ async function rewriteMarkdownSegment(
     if (!data) return m[0];
     const ext = entry?.file?.name ? path.extname(entry.file.name) : "";
     const preferred = entry?.file?.name ? `${id}-${entry.file.name}` : `${id}${ext}`;
-    const relPath = assets.add(`artifact:${ownerSessionId}:${id}`, preferred, data);
-    const isImage = entry?.kind === "image" || bang === "!";
+    const isPage = entry?.kind === "html";
+    const relPath = assets.add(
+      `artifact:${ownerSessionId}:${id}`,
+      preferred,
+      isPage ? withPageKit(data) : data,
+    );
+    const isImage = !isPage && (entry?.kind === "image" || bang === "!");
     return `${isImage ? "!" : ""}[${label || id}](${relPath})`;
   });
 
@@ -464,6 +470,8 @@ function formatReferences(refs: PromptReference[] | undefined): string {
       blocks.push(`> *Referenced diagram \`${ref.diagramId}\`${label}*`);
     } else if (ref.kind === "lines") {
       blocks.push(formatLinesReference(ref));
+    } else if (ref.kind === "answer") {
+      blocks.push(formatAnswerReference(ref));
     } else {
       blocks.push(quote(ref.text));
     }

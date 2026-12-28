@@ -20,4 +20,11 @@ describe("mergeReferences", () => {
       otherItem,
     ]);
   });
+
+  it("replaces a page's earlier answer with its new one", () => {
+    const answer: PromptReference = { kind: "answer", artifactId: "menu", text: "A" };
+    const quote: PromptReference = { kind: "quote", text: "the", source: "reply" };
+    const changed = { ...answer, text: "B" };
+    assert.deepEqual(mergeReferences([answer, quote], [changed]), [changed, quote]);
+  });
 });

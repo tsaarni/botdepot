@@ -17,4 +17,5 @@ Run `botdepot tool` commands with your shell tool; `botdepot tool` lists them, `
 - `botdepot tool export_session --dir <dir>`: this session as Markdown.
 - `botdepot tool export_documents --paths <file or directory> --output <file.html or folder>`: `.md` and `.mdx` documents as one HTML file or a site folder, to read without BotDepot.
 {{/cli}}
+When the user would understand, decide, or explain better by seeing or trying something than in words, make them an HTML page (read guide `agent-page` first).
 In a reply, put the reference of what you submitted on its own line, with a caption: `<Diagram id="..." caption="..." />`, or `![caption](artifact:<id>)` for a file (`[text](artifact:<id>)` in a sentence).

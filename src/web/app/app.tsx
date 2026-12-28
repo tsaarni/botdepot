@@ -102,8 +102,7 @@ export function App() {
     (ref: PromptReference) => {
       if (!activeId) return;
       const items = composerDrafts.load(activeId).references;
-      const merged = mergeReferences(items, [ref]);
-      if (merged.length > items.length) composerDrafts.saveReferences(activeId, merged);
+      composerDrafts.saveReferences(activeId, mergeReferences(items, [ref]));
       dockRef.current?.expandAndFocus();
     },
     [activeId],

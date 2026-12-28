@@ -90,6 +90,10 @@ export function SessionWorkspace({
         openFile({ path, anchor, ...(rev ? { rev } : {}), ...owner });
         return;
       }
+      if (ref.kind === "answer") {
+        openFile({ path: ref.artifactId, artifactId: ref.artifactId, ...owner });
+        return;
+      }
       if (ref.kind !== "lines") {
         jumpToReferenceInTimeline(ref);
         return;

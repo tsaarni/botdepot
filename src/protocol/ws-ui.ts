@@ -413,11 +413,20 @@ export interface PromptAttachment {
 }
 
 /**
- * Text quoted from the chat, lines quoted from a file, or an element picked from a diagram,
- * attached to a prompt.
+ * Text quoted from the chat, lines quoted from a file, an element picked from a diagram, or the
+ * answer of a submitted HTML page, attached to a prompt.
  * A reference has no id: its content identifies it.
  */
 export type PromptReference =
+  | {
+      kind: "answer";
+      /** The submitted page that gave the answer. */
+      artifactId: string;
+      /** What the page said was picked in it, as the user saw it (capped); written by its script. */
+      text: string;
+      /** Session id owning the page when it is a guest's. */
+      fromSessionId?: string;
+    }
   | {
       kind: "quote";
       /** Selected text (trimmed, capped), or full reply text when `wholeReply` is set. */

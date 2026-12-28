@@ -393,10 +393,10 @@ async function textFileView(
 
 /**
  * The view of a file artifact's stored copy, under its file name: a player for audio and video, a
- * text view, or `binary` for other binary or oversized data. `rawUrl` is the artifact's data URL. Charts in an `.mdx` artifact
- * read their data through `readData`.
+ * text view, a preview for an HTML page, or `binary` for other binary or oversized data. `rawUrl` is
+ * the artifact's data URL. Charts in an `.mdx` artifact read their data through `readData`.
  */
-export function loadArtifactFileView(
+export async function loadArtifactFileView(
   { name: fileName, mimeType }: Pick<ArtifactFile, "name" | "mimeType">,
   data: Uint8Array,
   rawUrl: string,
@@ -404,25 +404,37 @@ export function loadArtifactFileView(
   readData?: ReadData,
 ): Promise<FileViewResponse> {
   if (/^(audio|video)\//.test(mimeType)) {
-    return Promise.resolve({
+    return {
       kind: "media",
       path: fileName,
       displayPath: fileName,
       mimeType,
       size: data.length,
       rawUrl,
-    });
+    };
   }
   const buf = toBuffer(data);
+  // Before the size limit: a page with images inside is large, and still one to show.
+  if (mimeType === "text/html") {
+    const { lines, totalLines } = await highlightCodeLines(buf.toString("utf8"), "html");
+    return {
+      kind: "html",
+      path: fileName,
+      displayPath: fileName,
+      totalLines,
+      lines,
+      rawUrl,
+    };
+  }
   if (buf.length > MAX_TEXT_READ_BYTES || isProbablyBinary(buf)) {
-    return Promise.resolve({
+    return {
       kind: "binary",
       path: fileName,
       displayPath: fileName,
       mimeType: "application/octet-stream",
       size: buf.length,
       rawUrl,
-    });
+    };
   }
   // A generic file artifact downloads from `rawUrl`, so HTML shows as source here.
   return textFileView(fileName, fileName, buf.toString("utf8"), undefined, query, readData);

@@ -375,6 +375,12 @@ describe("loadArtifactFileView", () => {
     assert.equal((await view("blob.bin", "\0\0\0")).kind, "binary");
   });
 
+  it("previews a submitted HTML page, also over the text limit", async () => {
+    const page = await view("m.html", `<p>${"x".repeat(2 ** 20)}</p>`, "text/html");
+    assert.ok(page.kind === "html");
+    assert.equal(page.rawUrl, "/data");
+  });
+
   it("shows audio and video as a player of the data URL", async () => {
     const audio = await view("a.m4a", "\0\0", "audio/mp4");
     assert.equal(audio.kind, "media");

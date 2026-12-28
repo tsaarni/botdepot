@@ -82,6 +82,14 @@ class ArtifactStore {
 
 export const artifactStore = new ArtifactStore();
 
+/** The revision of an artifact in session `sessionId`; undefined without an `id` or before it is submitted. */
+export function useArtifactRevision(sessionId: string, id: string | undefined): number | undefined {
+  return useSyncExternalStore(
+    (onStoreChange) => artifactStore.subscribe(sessionId, id ?? "", onStoreChange),
+    () => artifactStore.get(sessionId, id ?? "")?.rev,
+  );
+}
+
 export function useArtifact(id: string): ArtifactEntry | undefined {
   const sessionId = useFileViewer()?.sessionId;
   return useSyncExternalStore(

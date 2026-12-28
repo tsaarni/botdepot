@@ -133,7 +133,22 @@ describe("exportSession", () => {
           updatedAt: 1000,
         },
       ],
+      [
+        "pick",
+        {
+          id: "pick",
+          kind: "html",
+          rev: 1,
+          file: { name: "p.html", mimeType: "text/html", size: 4 },
+          diagnostics: [],
+          updatedAt: 1000,
+        },
+      ],
     ]);
+    const stored: Record<string, Buffer> = {
+      shot: Buffer.from([1, 2, 3, 4]),
+      pick: Buffer.from('<script src="botdepot.js"></script>'),
+    };
 
     const items: TimelineItem[] = [
       {
@@ -161,6 +176,8 @@ describe("exportSession", () => {
           '<Diagram id="flow" caption="Request flow" />',
           "",
           "![Screen](artifact:shot)",
+          "",
+          "![Layouts](artifact:pick)",
           "",
           "![Plot](out/plot.png)",
           "",
@@ -191,7 +208,7 @@ describe("exportSession", () => {
           displayCwd: "~/app",
           items,
           getArtifact: (id) => artifacts.get(id),
-          readArtifactBytes: (_sid, id) => (id === "shot" ? Buffer.from([1, 2, 3, 4]) : null),
+          readArtifactBytes: (_sid, id) => stored[id] ?? null,
           readAttachmentBytes: (_sid, id) => (id === "att1" ? Buffer.from([9, 8, 7]) : null),
           fileProvider: {
             stat: async () => {
@@ -252,6 +269,9 @@ describe("exportSession", () => {
     const asset = (name: string) => files.get(`debug-flow/debug-flow_${name}`);
     assert.equal(asset("flow.svg")?.toString("utf8"), '<svg data-theme="dark" />');
     assert.deepEqual(asset("shot-home.png"), Buffer.from([1, 2, 3, 4]));
+    // A page is a link, and works without BotDepot.
+    assert.match(md, /^\[Layouts\]\(debug-flow_pick-p\.html\)$/m);
+    assert.match(asset("pick-p.html")?.toString("utf8") ?? "", /^<style>@property --bd-/);
     assert.deepEqual(asset("bug.png"), Buffer.from([9, 8, 7]));
 
     assert.match(md, /!\[bug\.png\]\(debug-flow_bug\.png\)/);

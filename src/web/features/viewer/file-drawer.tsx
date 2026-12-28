@@ -109,6 +109,7 @@ export const FileDrawer = memo(function FileDrawer({
   const [dragWidth, setDragWidth] = useState<number | null>(null);
   const width = dragWidth ?? storedWidth;
   const draggingRef = useRef(false);
+  const paneRef = useRef<HTMLElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   // A new place picks the mode; a reload of the same place keeps it.
   const place = `${file}#${target.startLine ?? ""}`;
@@ -258,6 +259,21 @@ export const FileDrawer = memo(function FileDrawer({
     [sessionId, openFromView],
   );
 
+  // Until a newly opened page loads, the old one shows, whose answers are not this artifact's.
+  const artifactId = viewIsCurrent ? target.artifactId : undefined;
+  const attachAnswer = useCallback(
+    (text: string) => {
+      if (!artifactId) return;
+      const owner = target.sessionId ? { fromSessionId: target.sessionId } : {};
+      onQuote?.({ kind: "answer", artifactId, text, ...owner });
+      // Uncover the prompt, so the reader sees what was added to it. On a small screen the drawer
+      // always covers it.
+      if (expanded) setExpanded(false);
+      else if (paneRef.current && getComputedStyle(paneRef.current).position === "fixed") onClose();
+    },
+    [onQuote, artifactId, target.sessionId, expanded, onClose],
+  );
+
   const displayPath = view?.displayPath ?? target.path;
   const lineRange =
     target.startLine !== undefined
@@ -273,6 +289,7 @@ export const FileDrawer = memo(function FileDrawer({
 
   return (
     <aside
+      ref={paneRef}
       aria-label={`File viewer: ${displayPath}`}
       data-ui-spot="file-viewer"
       data-expanded={expanded ? "true" : undefined}
@@ -429,6 +446,7 @@ export const FileDrawer = memo(function FileDrawer({
                   place={shownRange}
                   mode={mode}
                   onOpenFile={openFromView}
+                  onAnswer={artifactId && onQuote ? attachAnswer : undefined}
                   selection={quote.selection}
                   onSelectLines={quote.canQuote ? quote.select : undefined}
                   revealKey={target}

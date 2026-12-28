@@ -189,7 +189,9 @@ export function revealText(scroller: HTMLElement, text: string, line: number): b
 }
 
 /** Scroll `.timeline-scroller` directly (never `scrollIntoView`) to reveal `ref`, then flash it. */
-export function jumpToReferenceInTimeline(ref: Exclude<PromptReference, { kind: "lines" }>): void {
+export function jumpToReferenceInTimeline(
+  ref: Exclude<PromptReference, { kind: "lines" | "answer" }>,
+): void {
   const scroller = document.querySelector<HTMLElement>(".timeline-scroller");
   if (!scroller) return;
 

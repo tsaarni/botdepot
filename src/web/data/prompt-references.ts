@@ -20,9 +20,11 @@ export function unclipQuote(text: string): string {
   return text.endsWith(CLIPPED_MARK) ? text.slice(0, -CLIPPED_MARK.length) : text;
 }
 
-/** A key that is equal for references with the same content. */
+/** A key that is equal for references with the same content, and for all answers of one page. */
 export function referenceKey(ref: PromptReference): string {
   switch (ref.kind) {
+    case "answer":
+      return `answer:${ref.fromSessionId ?? ""}:${ref.artifactId}`;
     case "quote":
       return `quote:${ref.itemId ?? ""}:${ref.text}`;
     case "lines":
@@ -35,20 +37,15 @@ export function referenceKey(ref: PromptReference): string {
   }
 }
 
-/** `first` followed by the references of `second` that `first` does not already hold. */
+/**
+ * `first` followed by the references of `second` that `first` does not already hold. A new answer
+ * of a page takes the place of its earlier one.
+ */
 export function mergeReferences(
   first: readonly PromptReference[],
   second: readonly PromptReference[],
 ): PromptReference[] {
-  const merged = [...first];
-  const keys = new Set(first.map(referenceKey));
-  for (const ref of second) {
-    const key = referenceKey(ref);
-    if (keys.has(key)) continue;
-    keys.add(key);
-    merged.push(ref);
-  }
-  return merged;
+  return [...new Map([...first, ...second].map((ref) => [referenceKey(ref), ref])).values()];
 }
 
 export interface PromptReferenceContextValue {
@@ -59,8 +56,8 @@ export interface PromptReferenceContextValue {
   /** Show the floating Quote pill at viewport coordinates `(left, top)` to attach `ref`. */
   offerReference?: (ref: PromptReference, anchor: { left: number; top: number }) => void;
   /**
-   * Show what `ref` points to and flash it: a diagram element or message in the timeline, or
-   * quoted lines in the file drawer.
+   * Show what `ref` points to: a diagram element or message in the timeline, which flashes, or
+   * quoted lines or an answering page in the file drawer.
    */
   jumpToReference: (ref: PromptReference) => void;
 }

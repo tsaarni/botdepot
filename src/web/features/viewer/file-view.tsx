@@ -20,6 +20,7 @@ import {
 import { DiffCard } from "../../ui/components/diff-view.tsx";
 import { SourceView, type SourceViewProps } from "../../ui/components/source-view.tsx";
 import { Markdown } from "../../ui/prose/markdown-renderer.tsx";
+import { HtmlPage } from "./html-page.tsx";
 
 /** The view to show; every `SourceView` prop applies to the kinds shown as source. */
 export interface FileViewProps extends Omit<SourceViewProps, "lines"> {
@@ -27,12 +28,15 @@ export interface FileViewProps extends Omit<SourceViewProps, "lines"> {
   /** Preview or source for kinds that have both (`markdown`, `patch`, `html`). */
   mode?: "preview" | "source";
   onOpenFile?: (target: FileTarget) => void;
+  /** Attach the answer of a submitted HTML page to the prompt. */
+  onAnswer?: (text: string) => void;
 }
 
 export const FileView = memo(function FileView({
   view,
   mode = "preview",
   onOpenFile,
+  onAnswer,
   ...sourceProps
 }: FileViewProps) {
   const source = (lines: HighlightedLine[]) => <SourceView lines={lines} {...sourceProps} />;
@@ -72,14 +76,12 @@ export const FileView = memo(function FileView({
       );
 
     case "html":
-      // Matches the raw route's CSP. Never add `allow-same-origin`: with `allow-scripts` the page
-      // could act as the logged-in user.
       return mode === "preview" ? (
-        <iframe
-          src={view.rawUrl}
+        <HtmlPage
+          key={view.rawUrl}
+          url={view.rawUrl}
           title={view.displayPath}
-          sandbox="allow-scripts"
-          {...stylex.props(styles.frame)}
+          onAnswer={onAnswer}
         />
       ) : (
         source(view.lines)

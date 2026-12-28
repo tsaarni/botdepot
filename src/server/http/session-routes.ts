@@ -17,6 +17,7 @@ import {
   loadSessionFileView,
   loadSessionRawFile,
 } from "../documents/files.ts";
+import { withPageKit } from "../documents/page-kit.ts";
 import type { Session } from "../sessions/session.ts";
 import { exportDownload, exportSession } from "../sessions/session-export.ts";
 import type { SessionHub } from "../sessions/session-hub.ts";
@@ -177,14 +178,17 @@ export function sessionRoutes(hub: SessionHub): Route[] {
         }
       },
     },
+    // GET /api/sessions/:sessionId/artifacts/:id/data?rev=...
     {
       method: "GET",
       pattern: /^\/api\/sessions\/([^/]+)\/artifacts\/([^/]+)\/data$/,
       access: "raw",
       handle: (req, res, [sessionId, id]) => {
         const stored = storedArtifactOr404(res, sessionId, id);
-        if (stored)
-          sendFile(req, res, artifactDataHeaders(stored.entry.kind, stored.file), stored.data);
+        if (!stored) return;
+        const headers = artifactDataHeaders(stored.entry.kind, stored.file);
+        const page = stored.entry.kind === "html";
+        sendFile(req, res, headers, page ? withPageKit(stored.data) : stored.data);
       },
     },
     // GET /api/sessions/:sessionId/artifacts/:id/view?start=...&end=...

@@ -43,7 +43,7 @@ const MEDIA_ARTIFACT_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandb
  * its own URL, which `sandbox` would block as another origin. The type is never sniffed as HTML.
  */
 const PLAYER_CSP = "default-src 'none'; media-src 'self'; style-src 'unsafe-inline'";
-/** The CDNs an HTML file in the file viewer may load scripts, styles, and fonts from. */
+/** The CDNs an HTML page may load scripts, styles, and fonts from. */
 const HTML_FILE_CDNS = [
   "https://cdn.jsdelivr.net",
   "https://unpkg.com",
@@ -51,9 +51,9 @@ const HTML_FILE_CDNS = [
 ];
 const HTML_FILE_CDN_SOURCES = HTML_FILE_CDNS.join(" ");
 /**
- * For a workspace HTML file in the file viewer: scripts run in an opaque origin, and only libraries
- * from `HTML_FILE_CDNS` load from the network. Fetches and remote images stay blocked, so a page a
- * prompt-injected agent wrote cannot easily send data out. `HTML_FILE_CONNECTIONS` closes what CSP
+ * For an HTML page, a workspace file or a submitted one: scripts run in an opaque origin, and only
+ * libraries from `HTML_FILE_CDNS` load from the network. Fetches and remote images stay blocked, so
+ * a page a prompt-injected agent wrote cannot easily send data out. `HTML_FILE_CONNECTIONS` closes what CSP
  * leaves open.
  */
 const HTML_FILE_CSP = [
@@ -74,8 +74,12 @@ const HTML_FILE_CSP = [
  * Redirects are allowed for CDN URLs such as `lucide@latest`; CSP still checks where they lead.
  */
 const HTML_FILE_CONNECTIONS = `(${HTML_FILE_CDNS.map((cdn) => `"${cdn}"`).join(" ")});redirects=allow`;
-const HTML_ARTIFACT_CSP =
-  "sandbox allow-scripts allow-forms allow-modals allow-popups; default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https:";
+/** What an HTML page gets besides `HTML_FILE_CSP`. */
+const HTML_FILE_HEADERS = {
+  "connection-allowlist": HTML_FILE_CONNECTIONS,
+  // CSP does not cover DNS prefetching, which could carry data in a host name.
+  "x-dns-prefetch-control": "off",
+};
 /** The policy for a file that is not HTML, by its MIME type. */
 function mediaCsp(mimeType: string): string {
   return /^(audio|video)\//.test(mimeType) ? PLAYER_CSP : MEDIA_ARTIFACT_CSP;
@@ -86,7 +90,7 @@ export const IMMUTABLE_CACHE = "private, max-age=31536000, immutable";
 
 /**
  * Headers for a file artifact's stored copy. Images, media, and PDFs display inline under a CSP
- * that runs nothing. An HTML page opens in its own tab with its scripts and CDN resources, but
+ * that runs nothing. An HTML page runs its scripts under the policy of a workspace HTML file,
  * sandboxed without `allow-same-origin`: its opaque origin sends `Origin: null`, which the UI
  * routes and `/ws/ui` refuse. Anything else downloads. The URL names the revision, so the copy is
  * cached as immutable.
@@ -95,13 +99,16 @@ export function artifactDataHeaders(
   kind: ArtifactKind,
   file: ArtifactFile,
 ): Record<string, string> {
-  return fileHeaders({
-    contentType: file.mimeType,
-    cache: IMMUTABLE_CACHE,
-    csp: kind === "html" ? HTML_ARTIFACT_CSP : mediaCsp(file.mimeType),
-    disposition: kind === "file" ? "attachment" : "inline",
-    fileName: file.name,
-  });
+  return {
+    ...fileHeaders({
+      contentType: file.mimeType,
+      cache: IMMUTABLE_CACHE,
+      csp: kind === "html" ? HTML_FILE_CSP : mediaCsp(file.mimeType),
+      disposition: kind === "file" ? "attachment" : "inline",
+      fileName: file.name,
+    }),
+    ...(kind === "html" ? HTML_FILE_HEADERS : {}),
+  };
 }
 
 /**
@@ -119,10 +126,7 @@ export function rawFileHeaders(
       csp: html ? HTML_FILE_CSP : mediaCsp(raw.mimeType),
       ...(raw.inlineAllowed ? {} : { disposition: "attachment", fileName: raw.fileName }),
     }),
-    // CSP does not cover DNS prefetching, which could carry data in a host name.
-    ...(html
-      ? { "connection-allowlist": HTML_FILE_CONNECTIONS, "x-dns-prefetch-control": "off" }
-      : {}),
+    ...(html ? HTML_FILE_HEADERS : {}),
   };
 }
 
