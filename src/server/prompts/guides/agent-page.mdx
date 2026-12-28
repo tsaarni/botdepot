@@ -25,6 +25,8 @@ BotDepot fills in the `botdepot.js` line, which gives you:
 - **Classes for designs to choose from**: `options` around them, and `option` on each `label` with its radio button.
 - **`botdepot.answer(text)`**, which offers the user a text to add to their prompt.
 
+A page with a look of its own can leave the line out. BotDepot opens a submitted page with its theme in the address, so read it there, since the browser only tells the system's: `new URLSearchParams(location.search).get("theme")` is `light` or `dark`. It stays as it was when the page opened.
+
 What you show of the user's project keeps the project's own colors, fonts, and background, copied from its code.
 
 ## Answers
