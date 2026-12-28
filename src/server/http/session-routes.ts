@@ -17,12 +17,11 @@ import {
   loadSessionFileView,
   loadSessionRawFile,
 } from "../documents/files.ts";
-import { computeHighlightedDiff } from "../documents/highlight.ts";
 import type { Session } from "../sessions/session.ts";
 import { exportDownload, exportSession } from "../sessions/session-export.ts";
 import type { SessionHub } from "../sessions/session-hub.ts";
 import type { Route } from "./request-checks.ts";
-import { parsePositiveInt, readBinaryBody, readJsonBody } from "./requests.ts";
+import { parsePositiveInt, readBinaryBody } from "./requests.ts";
 import {
   artifactDataHeaders,
   fileHeaders,
@@ -176,29 +175,6 @@ export function sessionRoutes(hub: SessionHub): Route[] {
         } catch (err) {
           sendFsError(res, err);
         }
-      },
-    },
-    {
-      method: "POST",
-      pattern: /^\/api\/sessions\/([^/]+)\/diff$/,
-      access: "ui",
-      handle: async (req, res, [sessionId]) => {
-        if (!sessionOr404(res, sessionId)) return;
-        const body = (await readJsonBody(req)) as {
-          path?: unknown;
-          oldText?: unknown;
-          newText?: unknown;
-        } | null;
-        if (!body || typeof body.path !== "string" || typeof body.newText !== "string") {
-          sendJson(res, 400, {
-            error: 'Request body must be JSON with string fields "path" and "newText".',
-          });
-          return;
-        }
-        const oldText =
-          typeof body.oldText === "string" || body.oldText === null ? body.oldText : undefined;
-        const result = await computeHighlightedDiff(body.path, oldText, body.newText);
-        sendJson(res, 200, result);
       },
     },
     {

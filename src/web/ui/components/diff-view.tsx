@@ -1,8 +1,9 @@
 /** Syntax-highlighted unified diff viewer shared by `ToolCard` and future workspace diff panels. */
 
 import * as stylex from "@stylexjs/stylex";
-import { memo, useEffect, useState } from "react";
-import type { DiffHunk, HighlightedDiffResponse } from "../../../protocol/rest-api.ts";
+import { memo } from "react";
+import type { DiffHunk, HighlightedDiff } from "../../../protocol/rest-api.ts";
+import type { ReportedDiff, ShownDiff } from "../../../protocol/ws-ui.ts";
 import {
   fontSize,
   fontWeight,
@@ -12,46 +13,22 @@ import {
   space,
   theme,
 } from "../../base/style/theme.stylex.ts";
-import { fetchSessionDiff } from "../../data/files/file-fetch.ts";
 import { useFileViewer } from "../../data/files/file-viewer-context.tsx";
 import { useWrap } from "../../data/state/wrap-preference.ts";
 import { CodeActions, CodeCardPath, codeCard } from "./code-card.tsx";
 import { lineTint, renderTokens } from "./code-line.tsx";
 
-export interface DiffViewProps {
-  path: string;
-  oldText?: string | null;
-  newText: string;
-}
-
-export const DiffView = memo(function DiffView({ path, oldText, newText }: DiffViewProps) {
+/** The diff of an agent's edit, as a card that opens the file at its first change. */
+export const DiffView = memo(function DiffView({ change }: { change: ReportedDiff | ShownDiff }) {
   const viewer = useFileViewer();
-  const [diff, setDiff] = useState<HighlightedDiffResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const sessionId = viewer?.sessionId;
-  useEffect(() => {
-    if (!sessionId) return;
-    const ctrl = new AbortController();
-    setError(null);
-    fetchSessionDiff(sessionId, { path, oldText, newText }, ctrl.signal)
-      .then((res) => {
-        if (!ctrl.signal.aborted) setDiff(res);
-      })
-      .catch((err) => {
-        if (!ctrl.signal.aborted) {
-          setError(err instanceof Error ? err.message : String(err));
-        }
-      });
-    return () => ctrl.abort();
-  }, [sessionId, path, oldText, newText]);
-
+  const { path } = change;
+  const diff = "diff" in change ? change.diff : undefined;
   const firstChangedLine = diff?.hunks[0]?.range?.newStart;
   return (
     <DiffCard
       path={path}
       diff={diff}
-      status={error ?? (diff ? undefined : "Highlighting diff…")}
+      status={diff ? undefined : "Highlighting diff…"}
       onOpen={viewer ? () => viewer.openFile({ path, startLine: firstChangedLine }) : undefined}
     />
   );
@@ -61,7 +38,7 @@ export interface DiffCardProps {
   /** The changed file; empty when it is unknown. */
   path: string;
   /** The highlighted diff; `null` or absent while it loads or when `status` reports an error. */
-  diff?: HighlightedDiffResponse | null;
+  diff?: HighlightedDiff | null;
   /** A loading or error line shown instead of the hunks. */
   status?: string;
   /** Opens `path`; without it the path is plain text. */

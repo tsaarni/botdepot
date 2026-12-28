@@ -1,6 +1,7 @@
 /** Unit tests for how server messages change the sessions the UI shows. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import type { HighlightedDiff } from "../../../../../src/protocol/rest-api.ts";
 import type {
   CompiledBlock,
   SessionData,
@@ -97,6 +98,40 @@ describe("applyServerMessage", () => {
     );
     const item = state.session?.items[0];
     assert.deepEqual(item?.kind === "agent_message" && item.blocks, [block(0, "x"), block(1, "Y")]);
+  });
+
+  it("puts highlighted diffs in the tool calls they belong to", () => {
+    const call = (id: string): TimelineItem => ({
+      kind: "tool_call",
+      id,
+      timestamp: 0,
+      toolCall: {
+        toolCallId: id,
+        title: "Edit",
+        status: "completed",
+        content: [
+          { type: "terminal", terminalId: "t" },
+          { type: "diff", path: "a.ts" },
+        ],
+      },
+    });
+    const diff = { path: "a.ts", hunks: [] } as unknown as HighlightedDiff;
+    const state = applyServerMessage(
+      open([call("a"), call("b")]),
+      { type: "timeline.diffs", sessionId: "s1", diffs: [{ itemId: "b", index: 1, diff }] },
+      "s1",
+    );
+    const contents = state.session?.items.map((i) => i.kind === "tool_call" && i.toolCall.content);
+    assert.deepEqual(contents, [
+      [
+        { type: "terminal", terminalId: "t" },
+        { type: "diff", path: "a.ts" },
+      ],
+      [
+        { type: "terminal", terminalId: "t" },
+        { type: "diff", path: "a.ts", diff },
+      ],
+    ]);
   });
 
   it("drops the rewound item and everything after it", () => {

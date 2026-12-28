@@ -18,6 +18,7 @@ import type {
 import { toolCallTarget } from "../conversation/tool-call-target.ts";
 import { PendingRequests } from "./pending-requests.ts";
 import type { PermissionPolicy } from "./permission-policy.ts";
+import { highlightDiffs, uiContent } from "./tool-diffs.ts";
 import { toolApprovalNote } from "./tools.ts";
 
 interface OpenPermission {
@@ -75,7 +76,7 @@ export class UserRequests {
       return {
         ...p.request,
         toolCall: {
-          ...(content ? { content } : {}),
+          ...(content ? { content: uiContent(content) } : {}),
           ...(locations ? { locations } : {}),
           ...(target ? { target } : {}),
         },
@@ -95,6 +96,11 @@ export class UserRequests {
     }
     const requestId = randomUUID();
     const note = toolApprovalNote(req);
+    // The request shows at once, and again when its own diffs are highlighted.
+    highlightDiffs(req.content).then(
+      (done) => done.length > 0 && this.emitPermissions(),
+      () => {},
+    );
     return this.openPermissions.add(requestId, {
       request: {
         requestId,

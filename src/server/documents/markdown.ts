@@ -83,7 +83,7 @@ function languageFromCodeNode(node: HastNode): string {
 /**
  * Rehype plugin that runs fenced `<pre><code>` blocks through our shared Shiki highlighter and
  * attaches structured `HighlightedLine[]` payloads so the client renders them with `<SourceView />`.
- * A `diff` block with added or removed lines gets `HighlightedDiffResponse[]` instead, drawn like a
+ * A `diff` block with added or removed lines gets `HighlightedDiff[]` instead, drawn like a
  * file diff.
  */
 function rehypeShiki() {

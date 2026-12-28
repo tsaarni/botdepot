@@ -11,7 +11,7 @@ import {
 import type {
   DiffHunk,
   DiffLine,
-  HighlightedDiffResponse,
+  HighlightedDiff,
   HighlightedLine,
   HighlightToken,
 } from "../../protocol/rest-api.ts";
@@ -271,7 +271,7 @@ export async function computeHighlightedDiff(
   filePath: string,
   oldText: string | null | undefined,
   newText: string,
-): Promise<HighlightedDiffResponse> {
+): Promise<HighlightedDiff> {
   const isNewFile = oldText === null || oldText === undefined;
   const oldStr = (oldText ?? "").replace(/\r\n/g, "\n");
   const newStr = newText.replace(/\r\n/g, "\n");
@@ -423,12 +423,12 @@ function buildDiffHunks(
 }
 
 /** One highlighted diff per file. Each hunk is highlighted alone, since the rest of the file is unknown. */
-export async function highlightPatch(patch: PatchFile[]): Promise<HighlightedDiffResponse[]> {
+export async function highlightPatch(patch: PatchFile[]): Promise<HighlightedDiff[]> {
   const size = patch
     .flatMap((file) => file.hunks.flatMap((hunk) => hunk.lines))
     .reduce((sum, line) => sum + line.length + 1, 0);
   const highlighter = size <= MAX_HIGHLIGHT_BYTES ? await getHighlighter() : null;
-  const files: HighlightedDiffResponse[] = [];
+  const files: HighlightedDiff[] = [];
   for (const file of patch) {
     const lang = await ensureLanguage(detectLanguage(file.path));
     const oldTokens = new Map<number, HighlightToken[]>();

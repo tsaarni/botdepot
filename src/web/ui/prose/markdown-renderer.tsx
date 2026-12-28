@@ -16,7 +16,7 @@ import {
 } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import type { MarkdownComponentName } from "../../../document/markdown-components.ts";
-import type { HighlightedDiffResponse, HighlightedLine } from "../../../protocol/rest-api.ts";
+import type { HighlightedDiff, HighlightedLine } from "../../../protocol/rest-api.ts";
 import type { CompiledBlock, MarkdownNode } from "../../../protocol/ws-ui.ts";
 import { parseFileLinkHref, targetRange } from "../../../shared/file-links.ts";
 import { parseUiSpotHref } from "../../../shared/ui-spots.ts";
@@ -215,7 +215,7 @@ interface FencedPreProps extends ComponentProps<"pre">, SourceLinesProps {
 
 function FencedCodeBlock(props: FencedPreProps) {
   const patchJson = props["data-patch"];
-  const patch = useMemo(() => parseList<HighlightedDiffResponse>(patchJson), [patchJson]);
+  const patch = useMemo(() => parseList<HighlightedDiff>(patchJson), [patchJson]);
   if (patch) {
     return (
       <WideBlock lines={props["data-lines"]}>

@@ -141,9 +141,7 @@ export const PermissionCard = memo(function PermissionCard({
               <DiffView
                 // biome-ignore lint/suspicious/noArrayIndexKey: one call may hold several diffs of a path.
                 key={`${d.path}:${i}`}
-                path={d.path}
-                oldText={d.oldText}
-                newText={d.newText}
+                change={d}
               />
             ))}
           </div>

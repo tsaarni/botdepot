@@ -972,7 +972,7 @@ describe("Session agent extension data", () => {
   it(
     "gives an open permission request the diff and target of a later tool call",
     withStateDir(async () => {
-      const patches: unknown[] = [];
+      const patches: ServerToUiMessage[] = [];
       const session = new Session({
         id: "p2",
         cwd: "/work",
@@ -1000,9 +1000,28 @@ describe("Session agent extension data", () => {
         toolCall: { toolCallId: "c1", title: "Edit", status: "pending", content: [diff] },
       });
       const [req] = session.data().permissionRequests;
-      assert.deepEqual(req.toolCall?.content, [diff]);
+      assert.deepEqual(req.toolCall?.content, [{ type: "diff", path: diff.path }]);
       assert.equal(req.toolCall?.target?.displayPath, "src/a.ts");
       assert.ok(patches.some((m) => JSON.stringify(m).includes('"permissionRequests"')));
+
+      // The highlighted lines follow, in the request and the timeline, without the reported texts.
+      const sentDiffs = () => patches.find((m) => m.type === "timeline.diffs");
+      const deadline = Date.now() + 5000;
+      while (!sentDiffs() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5));
+      assert.equal(sentDiffs()?.diffs[0].diff.additions, 1);
+      const shown = session.data().permissionRequests[0].toolCall?.content?.[0];
+      assert.ok(shown?.type === "diff" && "diff" in shown && !("newText" in shown));
+
+      // An update that repeats the diff keeps it highlighted, and the log keeps the texts.
+      internals.handleAgentEvent.call(session, {
+        type: "tool_call_update",
+        update: { toolCallId: "c1", status: "completed", content: [{ ...diff }] },
+      });
+      const item = session.data().items.find((i) => i.kind === "tool_call");
+      const kept = item?.kind === "tool_call" ? item.toolCall.content?.[0] : undefined;
+      assert.ok(kept?.type === "diff" && "diff" in kept && kept.diff);
+      const logged = readFileSync(sessionLogPath(session.id), "utf8");
+      assert.ok(logged.includes('"newText":"b"') && !logged.includes('"hunks"'));
     }),
   );
 });

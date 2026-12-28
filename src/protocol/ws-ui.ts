@@ -1,4 +1,5 @@
 /** `/ws/ui` WebSocket messages and session payloads exchanged between the server and browser UI. */
+import type { HighlightedDiff } from "./rest-api.ts";
 import type { ClientOs } from "./ws-agent.ts";
 
 export type SessionStatus =
@@ -247,8 +248,25 @@ type ToolContentBlock =
       resource: { uri: string; mimeType?: string | null; text?: string; blob?: string };
     };
 
+/** A file change as the agent reports it, which the server keeps and logs but does not send to the UI. */
+export interface ReportedDiff {
+  type: "diff";
+  path: string;
+  /** Missing or `null` for a new file. */
+  oldText?: string | null;
+  newText: string;
+}
+
+/** A file change as the UI gets it; `diff` is missing until the server has highlighted it. */
+export interface ShownDiff {
+  type: "diff";
+  path: string;
+  diff?: HighlightedDiff;
+}
+
 export type ToolCallContentItem =
-  | { type: "diff"; path: string; oldText?: string | null; newText: string }
+  | ReportedDiff
+  | ShownDiff
   | { type: "terminal"; terminalId: string }
   | { type: "content"; content: ToolContentBlock }
   | { type: "session"; sessionId?: string };
@@ -744,7 +762,16 @@ export type ServerToUiMessage =
       count: number;
       block?: CompiledBlock;
     }
+  /** Diffs in tool calls are now highlighted; `index` is the diff's place in the call's `content`. */
+  | { type: "timeline.diffs"; sessionId: string; diffs: ToolCallDiffUpdate[] }
   | { type: "artifact.upsert"; sessionId: string; artifact: ArtifactEntry };
+
+/** The highlighted diff of the tool call item `itemId`, for its content at `index`. */
+export interface ToolCallDiffUpdate {
+  itemId: string;
+  index: number;
+  diff: HighlightedDiff;
+}
 
 export type UiToServerMessage =
   | { type: "session.subscribe"; sessionId: string | null }

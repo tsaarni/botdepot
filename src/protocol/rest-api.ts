@@ -65,7 +65,8 @@ export interface DiffHunk {
   lines: DiffLine[];
 }
 
-export interface HighlightedDiffResponse {
+/** The changed lines of one file with syntax colors, a few unchanged lines around them included. */
+export interface HighlightedDiff {
   /** Empty when a diff does not name the file. */
   path: string;
   language: string;
@@ -106,7 +107,7 @@ export type FileViewResponse = { revision?: HostRevision; diff?: FileDiff } & (
       displayPath: string;
       totalLines: number;
       lines: HighlightedLine[];
-      files: HighlightedDiffResponse[];
+      files: HighlightedDiff[];
     }
   | {
       kind: "html";

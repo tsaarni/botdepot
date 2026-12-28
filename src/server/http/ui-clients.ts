@@ -63,6 +63,7 @@ export class UiClients {
                 type: "session.data",
                 session: linkedArtifacts ? { ...data, linkedArtifacts } : data,
               });
+              current.highlightTimelineDiffs();
             }
           });
         }

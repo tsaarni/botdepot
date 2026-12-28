@@ -183,7 +183,7 @@ function ToolContentBlockView({
 
   switch (item.type) {
     case "diff":
-      return <DiffView path={item.path} oldText={item.oldText} newText={item.newText} />;
+      return <DiffView change={item} />;
     case "terminal":
       return (
         <div {...stylex.props(styles.metaBadge)}>
