@@ -84,7 +84,7 @@ export const FileView = memo(function FileView({
           onAnswer={onAnswer}
         />
       ) : (
-        source(view.lines)
+        source(view.lines ?? [])
       );
 
     case "image":
@@ -144,9 +144,14 @@ export const FileView = memo(function FileView({
           <div {...stylex.props(styles.binaryMeta)}>
             {view.mimeType} · {formatBytes(view.size)}
           </div>
-          <a href={view.rawUrl} download {...stylex.props(styles.downloadLink)}>
-            <Button size="small">Download raw file</Button>
-          </a>
+          {view.reason && <div {...stylex.props(styles.binaryReason)}>{view.reason}</div>}
+          {view.rawUrl ? (
+            <a href={view.rawUrl} download {...stylex.props(styles.downloadLink)}>
+              <Button size="small">Download raw file</Button>
+            </a>
+          ) : (
+            <div {...stylex.props(styles.binaryMeta)}>Files over 10 MB cannot be downloaded.</div>
+          )}
         </div>
       );
   }
@@ -249,6 +254,10 @@ const styles = stylex.create({
   binaryMeta: {
     fontSize: fontSize.xs,
     color: theme.textMuted,
+  },
+  binaryReason: {
+    fontSize: fontSize.sm,
+    color: theme.textBody,
   },
   downloadLink: {
     textDecoration: "none",

@@ -187,7 +187,8 @@ A card replaces the composer when the agent has stopped. **Launch** starts the a
 
 The [File viewer](#ui:file-viewer) opens beside the timeline from a file link, an excerpt, a file name on a tool card, or a submitted file.
 
-- **What it shows:** code with highlighting, Markdown and HTML as a preview, CSV and TSV as a table (the first 1000 rows), patches as diffs, images, PDFs, audio, video, and directories. **Source** shows the text behind a preview. Binary files and text over 1 MiB can be downloaded.
+- **What it shows:** code with highlighting, Markdown and HTML as a preview, CSV and TSV as a table (the first 1000 rows), patches as diffs, images, PDFs, audio, video, and directories. **Source** shows the text behind a preview. Binary files can be downloaded.
+- **Size limits:** previews of HTML, images, PDFs, audio, and video go up to 10 MB, and text up to 1 MB. An HTML page over 1 MB has no **Source**. A larger file shows the reason in place of its content. Files over 10 MB cannot be downloaded.
 - **Move and size:** the arrows before the file name go back and forward. Drag the left edge to resize, or expand it to full width. `Esc` closes it.
 - **Reload:** the file reloads after the agent edits it or runs a shell command. **Reload** does it by hand.
 - **HTML previews** are sandboxed: inline scripts work, and libraries load from jsDelivr, unpkg, and cdnjs. Remote images, `fetch`, storage, forms, and popups do not work.

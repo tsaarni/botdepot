@@ -127,8 +127,8 @@ export type FileViewResponse = { revision?: HostRevision; diff?: FileDiff } & (
       kind: "html";
       path: string;
       displayPath: string;
-      totalLines: number;
-      lines: HighlightedLine[];
+      /** The page's source; unset when it is too large to show as text. */
+      lines?: HighlightedLine[];
       rawUrl: string;
     }
   | {
@@ -146,12 +146,16 @@ export type FileViewResponse = { revision?: HostRevision; diff?: FileDiff } & (
       entries: HostDirEntry[];
     }
   | {
+      /** A file that cannot be shown: binary, or too large. */
       kind: "binary";
       path: string;
       displayPath: string;
       mimeType: string;
       size: number;
-      rawUrl: string;
+      /** Where to download it; unset when it is too large for that too. */
+      rawUrl?: string;
+      /** Why a file that is too large is not shown, for the reader; unset for a binary file. */
+      reason?: string;
     }
 );
 

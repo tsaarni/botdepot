@@ -125,12 +125,13 @@ export const FileDrawer = memo(function FileDrawer({
     if (target.anchor || target.find) setMode("preview");
   }
 
+  const hasModes =
+    view?.kind === "markdown" ||
+    view?.kind === "patch" ||
+    (view?.kind === "html" && view.lines !== undefined);
+  const shownMode = hasModes ? mode : "preview";
   const sourceLines =
-    view?.kind === "code" ||
-    ((view?.kind === "markdown" || view?.kind === "html" || view?.kind === "patch") &&
-      mode === "source")
-      ? view.lines
-      : undefined;
+    view?.kind === "code" || (hasModes && shownMode === "source") ? view.lines : undefined;
   const [wrap, toggleWrap] = useWrap(view ? sourceLanguage(view) : undefined);
   const quote = useLineQuote({
     onQuote,
@@ -142,7 +143,7 @@ export const FileDrawer = memo(function FileDrawer({
     layoutKey: `${wrap} ${width} ${expanded}`,
   });
 
-  const isDocument = viewIsCurrent && view?.kind === "markdown" && mode === "preview";
+  const isDocument = viewIsCurrent && view?.kind === "markdown" && shownMode === "preview";
   const documentQuote = useDocumentQuote({
     document: isDocument
       ? {
@@ -169,6 +170,14 @@ export const FileDrawer = memo(function FileDrawer({
       setNotFound({ target, message: "The quoted text has changed. It was here." });
     }
   }, [isDocument, target]);
+
+  const linesNotShown =
+    viewIsCurrent && view?.kind === "html" && !view.lines && target.startLine !== undefined;
+  const notice = linesNotShown
+    ? "The linked lines are not shown: the page is too large to view as text (limit 1 MB)."
+    : notFound?.target === target
+      ? notFound.message
+      : undefined;
 
   const hovered = useSyncExternalStore(hoveredCodeLink.subscribe, hoveredCodeLink.get);
   const walkthrough = useSyncExternalStore(activeWalkthrough.subscribe, activeWalkthrough.get);
@@ -336,10 +345,10 @@ export const FileDrawer = memo(function FileDrawer({
             <IconButton icon="wrap" onClick={toggleWrap} label={wrapLabel(wrap)} pressed={wrap} />
           )}
 
-          {(view?.kind === "markdown" || view?.kind === "html" || view?.kind === "patch") && (
+          {hasModes && (
             <SegmentedControl
               label="View as"
-              value={mode}
+              value={shownMode}
               options={VIEW_MODES}
               onChange={setMode}
             />
@@ -372,10 +381,10 @@ export const FileDrawer = memo(function FileDrawer({
         </div>
       </header>
 
-      {notFound?.target === target && (
-        <div role="status" {...stylex.props(styles.notFound)}>
+      {notice && (
+        <div role="status" {...stylex.props(styles.notice)}>
           <AppIcon name="warning" size={14} />
-          {notFound.message}
+          {notice}
         </div>
       )}
 
@@ -397,7 +406,7 @@ export const FileDrawer = memo(function FileDrawer({
                 <FileView
                   view={view}
                   place={shownRange}
-                  mode={mode}
+                  mode={shownMode}
                   onOpenFile={openFromView}
                   onAnswer={artifactId && onQuote ? attachAnswer : undefined}
                   selection={quote.selection}
@@ -437,7 +446,7 @@ export const FileDrawer = memo(function FileDrawer({
 });
 
 const styles = stylex.create({
-  notFound: {
+  notice: {
     display: "flex",
     alignItems: "center",
     gap: space.xs,

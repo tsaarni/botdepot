@@ -23,6 +23,7 @@ import {
 import { compileMarkdownFile } from "./markdown.ts";
 import { parsePatchFiles } from "./patch-text.ts";
 
+/** The largest file shown as text. Previews that load `rawUrl` go up to `MAX_HOST_FILE_BYTES`. */
 const MAX_TEXT_READ_BYTES = 1024 * 1024;
 
 export const IMAGE_MIME: Record<string, string> = {
@@ -70,6 +71,24 @@ function detectMimeType(filePath: string): string {
   if (ext === ".pdf") return "application/pdf";
   if (HTML_EXTS.has(ext)) return "text/html";
   return "application/octet-stream";
+}
+
+/**
+ * Why a file of `size` bytes is too large to show, or undefined when it is not. Files that the
+ * browser loads from `rawUrl` have a higher limit than text; an excerpt of a page is text.
+ */
+function tooLargeReason(filePath: string, size: number, isExcerpt: boolean): string | undefined {
+  const ext = path.extname(filePath).toLowerCase();
+  const isPreview = HTML_EXTS.has(ext)
+    ? !isExcerpt
+    : SAFE_INLINE_MIMES.has(detectMimeType(filePath));
+  const limit = isPreview ? MAX_HOST_FILE_BYTES : MAX_TEXT_READ_BYTES;
+  if (size <= limit) return undefined;
+  return `Too large to ${isPreview ? "preview" : "view as text"} (limit ${limit / 1024 ** 2} MB)`;
+}
+
+function isExcerptQuery(query: Pick<FileViewQuery, "startLine" | "endLine">): boolean {
+  return query.startLine !== undefined || query.endLine !== undefined;
 }
 
 function toBuffer(data: Uint8Array): Buffer {
@@ -124,11 +143,14 @@ export async function loadSessionFileView(
   const ext = path.extname(st.resolvedPath).toLowerCase();
   const rawUrl = sessionFileUrl(sessionId, st.resolvedPath);
   const file = { path: st.resolvedPath, displayPath: st.displayPath, size: st.size, rawUrl };
+  const reason = tooLargeReason(st.resolvedPath, st.size, isExcerptQuery(query));
+  if (reason) return tooLargeView(file, reason);
   if (IMAGE_MIME[ext]) return { kind: "image", mimeType: IMAGE_MIME[ext], ...file };
   if (ext === ".pdf") return { kind: "pdf", mimeType: "application/pdf", ...file };
   if (MEDIA_MIME[ext]) return { kind: "media", mimeType: MEDIA_MIME[ext], ...file };
+  // Too large for source, so there is nothing to read here.
   if (st.size > MAX_TEXT_READ_BYTES) {
-    return { kind: "binary", mimeType: detectMimeType(st.resolvedPath), ...file };
+    return { kind: "html", path: file.path, displayPath: file.displayPath, rawUrl };
   }
 
   const readRes = await provider.read(st.resolvedPath, MAX_TEXT_READ_BYTES);
@@ -153,6 +175,20 @@ export async function loadSessionFileView(
     query,
     dataReader({ sessionId, files: { provider, dir: path.dirname(readRes.resolvedPath) } }),
   );
+}
+
+/** The card for a file that is too large to show; the raw route serves only smaller ones. */
+function tooLargeView(
+  { rawUrl, ...file }: { path: string; displayPath: string; size: number; rawUrl?: string },
+  reason: string,
+): FileViewResponse {
+  return {
+    kind: "binary",
+    mimeType: detectMimeType(file.path),
+    ...file,
+    ...(file.size <= MAX_HOST_FILE_BYTES ? { rawUrl } : {}),
+    reason,
+  };
 }
 
 /** The two sides of a `?diff=` value; `null` when it is not one of the three forms. */
@@ -227,6 +263,8 @@ async function loadDiffFileView(
     !buf || (buf.length <= MAX_TEXT_READ_BYTES && !isProbablyBinary(buf));
   if (!asText(oldBuf) || !asText(newBuf)) {
     const rev = newer ? headRevision?.commit : base.commit;
+    // Changes show as text whatever the file is, so the text limit holds.
+    const reason = tooLargeReason("", Math.max(oldBuf?.length ?? 0, newBuf?.length ?? 0), true);
     return {
       kind: "binary",
       path: shown.resolvedPath,
@@ -234,6 +272,7 @@ async function loadDiffFileView(
       mimeType: detectMimeType(shown.resolvedPath),
       size: shown.size,
       rawUrl: sessionFileUrl(sessionId, shown.resolvedPath, rev),
+      ...(reason ? { reason } : {}),
       diff: diffOf({ additions: 0, deletions: 0 }),
     };
   }
@@ -285,18 +324,36 @@ async function loadRevisionFileView(
   provider: SessionFileProvider,
   query: FileViewQuery & { rev: string },
 ): Promise<FileViewResponse> {
-  const res = await provider.readAt(query.path, query.rev, MAX_HOST_FILE_BYTES);
+  let res: HostReadResult;
+  try {
+    res = await provider.readAt(query.path, query.rev, MAX_HOST_FILE_BYTES);
+  } catch (err) {
+    if (!(err instanceof HostFsError) || err.code !== "FILE_TOO_LARGE" || !err.size) throw err;
+    const reason = tooLargeReason(query.path, err.size, isExcerptQuery(query));
+    if (!reason) throw err;
+    const revision = await provider.revision(query.path, query.rev);
+    const filePath = path.join(revision.repository, revision.repositoryPath);
+    return {
+      ...tooLargeView({ path: filePath, displayPath: query.path, size: err.size }, reason),
+      revision,
+    };
+  }
   const revision = res.revision;
   const ext = path.extname(res.resolvedPath).toLowerCase();
   // Pin the raw bytes to the commit resolved here, since a branch may move before they load.
   const rawUrl = sessionFileUrl(sessionId, res.resolvedPath, revision?.commit ?? query.rev);
   const file = { path: res.resolvedPath, displayPath: res.displayPath, size: res.size, rawUrl };
   const at = revision ? { revision } : {};
+  const reason = tooLargeReason(res.resolvedPath, res.size, isExcerptQuery(query));
+  if (reason) return { ...tooLargeView(file, reason), ...at };
   if (IMAGE_MIME[ext]) return { kind: "image", mimeType: IMAGE_MIME[ext], ...file, ...at };
   if (ext === ".pdf") return { kind: "pdf", mimeType: "application/pdf", ...file, ...at };
   if (MEDIA_MIME[ext]) return { kind: "media", mimeType: MEDIA_MIME[ext], ...file, ...at };
+  if (res.size > MAX_TEXT_READ_BYTES) {
+    return { kind: "html", path: file.path, displayPath: file.displayPath, rawUrl, ...at };
+  }
   const buf = toBuffer(res.data);
-  if (buf.length > MAX_TEXT_READ_BYTES || isProbablyBinary(buf)) {
+  if (isProbablyBinary(buf)) {
     return { kind: "binary", mimeType: detectMimeType(res.resolvedPath), ...file, ...at };
   }
   const view = await textFileView(
@@ -324,7 +381,7 @@ async function textFileView(
   readData?: ReadData,
 ): Promise<FileViewResponse> {
   const ext = path.extname(filePath).toLowerCase();
-  const isExcerpt = query.startLine !== undefined || query.endLine !== undefined;
+  const isExcerpt = isExcerptQuery(query);
   const delimiter = TABLE_DELIMITERS[ext];
 
   if (!isExcerpt && PATCH_EXTS.has(ext)) {
@@ -367,7 +424,6 @@ async function textFileView(
       kind: "html",
       path: filePath,
       displayPath: displayPath,
-      totalLines: highlighted.totalLines,
       lines: highlighted.lines,
       rawUrl,
     };
@@ -414,19 +470,16 @@ export async function loadArtifactFileView(
     };
   }
   const buf = toBuffer(data);
-  // Before the size limit: a page with images inside is large, and still one to show.
+  // Before the text limit: a page with images inside is large, and still one to show.
   if (mimeType === "text/html") {
-    const { lines, totalLines } = await highlightCodeLines(buf.toString("utf8"), "html");
-    return {
-      kind: "html",
-      path: fileName,
-      displayPath: fileName,
-      totalLines,
-      lines,
-      rawUrl,
-    };
+    const page = { kind: "html" as const, path: fileName, displayPath: fileName, rawUrl };
+    if (buf.length > MAX_TEXT_READ_BYTES) return page;
+    const { lines } = await highlightCodeLines(buf.toString("utf8"), "html");
+    return { ...page, lines };
   }
-  if (buf.length > MAX_TEXT_READ_BYTES || isProbablyBinary(buf)) {
+  // A generic file artifact has no preview by `rawUrl`, so every kind has the text limit.
+  const reason = tooLargeReason("", buf.length, true);
+  if (reason || isProbablyBinary(buf)) {
     return {
       kind: "binary",
       path: fileName,
@@ -434,6 +487,7 @@ export async function loadArtifactFileView(
       mimeType: "application/octet-stream",
       size: buf.length,
       rawUrl,
+      ...(reason ? { reason } : {}),
     };
   }
   // A generic file artifact downloads from `rawUrl`, so HTML shows as source here.

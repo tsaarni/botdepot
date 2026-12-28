@@ -352,6 +352,51 @@ describe("host-fs RPC", () => {
   });
 });
 
+describe("file size limits", () => {
+  it("previews large pages, and says why a larger file is not shown, on disk and at a commit", async () => {
+    const repo = mkdtempSync(path.join(os.tmpdir(), "botdepot-limits-"));
+    try {
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...args]);
+      const big = "<p>x</p>\n".repeat(2 ** 17);
+      writeFileSync(path.join(repo, "page.html"), big);
+      writeFileSync(path.join(repo, "log.txt"), big);
+      writeFileSync(path.join(repo, "huge.html"), Buffer.alloc(MAX_HOST_FILE_BYTES + 1, "x"));
+      writeFileSync(path.join(repo, "huge.png"), Buffer.alloc(MAX_HOST_FILE_BYTES + 1, "x"));
+      git("init", "-q", "-b", "main");
+      git("add", ".");
+      git("commit", "-q", "-m", "files");
+      const provider = new LocalFileProvider(repo);
+
+      for (const rev of [undefined, "main"]) {
+        const view = (file: string, startLine?: number) =>
+          loadSessionFileView("s", provider, { path: file, rev, startLine });
+
+        const page = await view("page.html");
+        assert.ok(page.kind === "html");
+        assert.match(page.rawUrl, /page\.html/);
+        assert.equal(page.lines, undefined);
+
+        for (const text of [await view("log.txt"), await view("page.html", 1)]) {
+          assert.ok(text.kind === "binary");
+          assert.equal(text.reason, "Too large to view as text (limit 1 MB)");
+          assert.ok(text.rawUrl);
+        }
+        for (const file of ["huge.html", "huge.png"]) {
+          const huge = await view(file);
+          assert.ok(huge.kind === "binary");
+          assert.equal(huge.reason, "Too large to preview (limit 10 MB)");
+          assert.equal(huge.size, MAX_HOST_FILE_BYTES + 1);
+          assert.equal(huge.rawUrl, undefined);
+          assert.equal(huge.revision?.rev, rev);
+        }
+      }
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("loadArtifactFileView", () => {
   const view = (name: string, text: string, mimeType = "application/octet-stream") =>
     loadArtifactFileView({ name, mimeType }, Buffer.from(text), "/data", {});
@@ -379,6 +424,11 @@ describe("loadArtifactFileView", () => {
     const page = await view("m.html", `<p>${"x".repeat(2 ** 20)}</p>`, "text/html");
     assert.ok(page.kind === "html");
     assert.equal(page.rawUrl, "/data");
+    assert.equal(page.lines, undefined);
+
+    const text = await view("log.txt", "x".repeat(2 ** 20 + 1));
+    assert.ok(text.kind === "binary");
+    assert.equal(text.reason, "Too large to view as text (limit 1 MB)");
   });
 
   it("shows audio and video as a player of the data URL", async () => {

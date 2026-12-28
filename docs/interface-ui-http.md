@@ -51,6 +51,7 @@ Raw routes send the part of a file that a `Range` header asks for, so players ca
 `GET file` answers a `FileViewResponse`. A relative `path` starts at the session's directory. The `kind` field says what the path is:
 
 - **File:** highlighted code, Markdown, a patch, HTML, media, or binary info.
+- **File over a limit:** `binary` with a `reason`. The limit is 10 MB for HTML, images, PDF, and media, and 1 MB for text, excerpts, and diffs. Over 10 MB there is no `rawUrl`. HTML over 1 MB comes without `lines`. A diff with a side over 10 MB fails.
 - **Directory:** `kind: "directory"` with `entries`, its files and subdirectories. The composer completes paths from them.
 
 Two parameters show another version of a file:
