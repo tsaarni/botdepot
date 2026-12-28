@@ -1,13 +1,17 @@
 /** `BrowserLogin`, the web UI login: a cookie derived from the auth token, set by the token link. */
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { logoSvg } from "../../shared/logo.ts";
 
 /** How long a browser stays logged in, in seconds: 400 days, the most Chrome keeps a cookie. */
 const COOKIE_MAX_AGE = 400 * 24 * 60 * 60;
 
-/** The login page; `examples` are the login URLs without the token, as the startup log prints them. */
+/**
+ * The login page; `examples` are the login URLs without the token, as the startup log prints them.
+ * Nothing else loads without login, so the page has its own copy of the theme's colors and sizes.
+ */
 function loginPage(examples: readonly string[]): string {
-  const links = examples.map((u) => `<code>${escapeHtml(u)}/?token=…</code>`).join(" or ");
+  const links = examples.map((url) => `<code>${escapeHtml(url)}/?token=…</code>`).join("\n");
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -15,14 +19,31 @@ function loginPage(examples: readonly string[]): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BotDepot</title>
 <style>
-body { font-family: system-ui, sans-serif; max-width: 32rem; margin: 20vh auto; padding: 0 1rem; color: #333; }
-@media (prefers-color-scheme: dark) { body { background: #1e1e1e; color: #ddd; } }
-code { font-size: 0.95em; }
+:root { color-scheme: light dark; }
+body {
+  box-sizing: border-box; min-height: 100vh; margin: 0; padding: 24px;
+  display: grid; align-content: center; justify-content: center;
+  grid-template-columns: minmax(0, 420px);
+  font: 15px/1.6 "Inter Variable", Inter, system-ui, sans-serif;
+  background: light-dark(#ffffff, #0a0c11); color: light-dark(#11141b, #eef1f7);
+}
+svg { display: block; width: 220px; height: auto; margin-bottom: 32px; }
+h1 { margin: 0 0 8px; font-size: 21px; font-weight: 600; line-height: 1.35; letter-spacing: -0.01em; }
+p { margin: 0 0 16px; color: light-dark(#2b313d, #c2c9d6); }
+code {
+  display: block; margin-top: 8px; padding: 12px 16px; overflow-wrap: anywhere;
+  font: 14px/1.5 "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  background: light-dark(#f5f6f8, #10131a);
+  border: 1px solid light-dark(#c9ced8, #2c3242); border-radius: 12px;
+}
 </style>
 </head>
 <body>
-<h1>BotDepot</h1>
-<p>Open the login link printed in the terminal where BotDepot started. It looks like ${links}.</p>
+<main>
+${logoSvg("currentColor")}<h1>Open the login link</h1>
+<p>Copy it from the terminal where BotDepot started. It looks like ${examples.length > 1 ? "one of these" : "this"}:</p>
+${links}
+</main>
 </body>
 </html>
 `;
