@@ -8,7 +8,7 @@ test("the settings page adds an agent that the start screen then lists", async (
   await page.getByRole("menuitem", { name: "Settings" }).click();
   await expect(page).toHaveURL(/\/settings$/);
 
-  // `scripts/test-server.ts` configures only the mock agent.
+  // `tests/harness/test-server.ts` configures only the mock agent.
   await page.getByRole("button", { name: "Edit Mock agent" }).click();
   const mock = page.getByRole("group", { name: "Mock agent" });
   const command = await mock.getByLabel("Command").inputValue();

@@ -48,7 +48,7 @@ The response is the same whether the client sends no capabilities or `fs`, `term
 - Capability keys appear in both camelCase and snake_case (`load_session`, `session_capabilities`).
 - No `mcpCapabilities` field, so only stdio MCP servers work.
 - No top-level `_meta.steering`, although steering works (see below).
-- 1.5.29 Live (2026-12-11, `pnpm acp-probe`): `sessionCapabilities` is `{resume, close, load, list, additionalDirectories, fork}`, each also repeated under a snake_case key (`session_capabilities`, `load_session`, `mcp_capabilities`). `promptCapabilities` adds `audio: true`. `_meta.antigravity` has `tier`, `systemPrompt.append`, `autoReview`. `agentInfo` `{name:"Antigravity ACP Server", version:"1.5.29"}`. `session/fork` after one prompt returned a new `sessionId` with the same models, modes, and config options.
+- 1.5.29 Live (2026-12-11, the probe client): `sessionCapabilities` is `{resume, close, load, list, additionalDirectories, fork}`, each also repeated under a snake_case key (`session_capabilities`, `load_session`, `mcp_capabilities`). `promptCapabilities` adds `audio: true`. `_meta.antigravity` has `tier`, `systemPrompt.append`, `autoReview`. `agentInfo` `{name:"Antigravity ACP Server", version:"1.5.29"}`. `session/fork` after one prompt returned a new `sessionId` with the same models, modes, and config options.
 
 ### session/new
 

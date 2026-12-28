@@ -26,7 +26,7 @@ export default defineConfig({
   use: { baseURL, trace: "retain-on-failure" },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
-    command: "node scripts/test-server.ts",
+    command: "node tests/harness/test-server.ts",
     url: baseURL,
     reuseExistingServer: false,
     // SIGTERM lets the server remove its `.cache/test-run/<port>`; without it Playwright sends

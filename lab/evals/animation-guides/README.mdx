@@ -1,0 +1,50 @@
+---
+title: Animation eval
+summary: Can a cheap model write an animation from our guides?
+---
+
+# Animation eval
+
+It measures the guides [agent-animation](../../../src/server/prompts/guides/agent-animation.mdx) and [agent-diagram](../../../src/server/prompts/guides/agent-diagram.mdx), and the messages of the check. A bad result means that one of them needs a fix.
+
+```js
+import { animationGuides } from "./lab/evals/animation-guides/eval.ts";
+
+const run = await animationGuides({ only: ["race"], runs: 1 });  // one cheap figure
+await animationGuides({ replay: run, judge: "sonnet" });
+await animationGuides();                                         // 10 briefs, 3 times each, calls a model
+```
+
+The model gets the guides and a brief from [cases](cases), and no tools. The check looks at the picture after every step and reports what is wrong, and the model has up to three rounds to fix it.
+
+| Field of a case | Meaning |
+|---|---|
+| `calls` | Calls that fit the brief, with spaces between them; `a\|b` is either. The table lists those that a script does without |
+
+The report explains the columns of its table, and has the picture after every step.
+
+## Replay
+
+`replay: "<run folder>"` lets no model write. It checks and draws the figures of an earlier run again, to measure a change to the recorder or the check.
+
+## Judge
+
+The check cannot tell whether picture and text agree. With `judge`, a model gets the text of each step, its picture, and the list of what travelled, and answers the three questions in [judge.ts](judge.ts). It works while figures are written and with `replay`. `fullSize: true` sends the pictures whole, and not at half their size.
+
+The report starts with the steps that the judge objects to, each with its text and the pictures before and after it. A person decides whether the judge is right.
+
+| Test of the judge, 2026-12-27, Sonnet | Result |
+|---|---|
+| 15 copies of good animations, each with one planted mistake: reversed messages, wrong values, wrong places, missing actions, opposite outcomes | All 15 flagged, 14 at the step with the mistake and 1 where the text first contradicts it |
+| The 10 originals | 1 flagged, rightly: a label kept pointing at a packet that had left the window |
+
+The mistakes were clear ones, so the test does not show how it does with subtle faults. Repeat it before you use another judge: change figures in a copy of a run folder, and replay that folder.
+
+## Limits
+
+It does not tell whether the movement looks good, or whether the animation helps a reader.
+
+## Ideas
+
+- **Harder briefs:** all 30 figures of that run were clean, so the number cannot improve.
+- **First try:** count the figures that are clean without a fix round.

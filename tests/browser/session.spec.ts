@@ -2,7 +2,7 @@
 import type { ChildProcess } from "node:child_process";
 import path from "node:path";
 import { expect } from "@playwright/test";
-import { attachMockAgent } from "../mock-agent/presets.ts";
+import { attachMockAgent } from "../harness/attach-mock.ts";
 import { callTool, test, testConfigDir } from "./test.ts";
 
 /** The mock agent runs in the repository, so its sessions are grouped under the checkout's name. */

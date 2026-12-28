@@ -1,0 +1,32 @@
+---
+title: Team chat eval
+summary: Do agents work together well in a team chat?
+---
+
+# Team chat eval
+
+It shows how real agents behave with our [prompts for team chat](../../../src/server/prompts/prompts.ts). It judges nothing: for each scenario, the report has a diagram of who wrote to whom, the number of messages and failed tool calls, and the transcripts, thinking included. A person decides whether it went well.
+
+Run it after a change to the prompts for team chat or to the tools of BotDepot. Agents behave differently each time, so repeat a scenario before you act on what one run shows.
+
+```js
+import { teamChat } from "./lab/evals/team-chat/eval.ts";
+
+await teamChat({ only: ["greeting"] });  // one scenario
+```
+
+It launches the agents with the [lab](../../SKILL.md), links them with `/invite`, and sends the prompts of each scenario. Scenarios run one after another, each with new sessions.
+
+| Field of a case | Meaning |
+|---|---|
+| `about` | What to look for, which the report shows above the diagram |
+| `guests` | The agents that the host invites |
+| `prompts` | What the user types in the host's chat, in order |
+
+| Option | Default | Meaning |
+|---|---|---|
+| `agent` | `copilot` | The agent of the host |
+| `guestAgent` | As the host | The agent of the guests |
+| `model` | `mai-code-2-flash` | A part of the name of a model that the agents offer |
+| `effort` | `low` | How hard the agents think |
+| `tools` | `mcp` | How agents call the tools of BotDepot: `mcp` or `cli` |

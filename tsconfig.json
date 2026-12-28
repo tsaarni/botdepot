@@ -18,7 +18,7 @@
     "src",
     "tests",
     "scripts",
-    "evals",
+    "lab",
     "vite.config.ts",
     "vite.cli.config.ts",
     "vite.server.config.ts",

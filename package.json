@@ -45,10 +45,6 @@
     "test:browser": "playwright test",
     "attach": "node src/cli/index.ts attach",
     "mock-agent": "node scripts/mock-agent.ts",
-    "acp-probe": "node scripts/acp-probe.ts",
-    "ui-probe": "node scripts/ui-probe.ts",
-    "eval": "node evals/run.ts",
-    "diagram": "node scripts/diagram.ts",
     "prepack": "pnpm build"
   },
   "engines": {

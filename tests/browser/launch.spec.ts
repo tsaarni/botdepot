@@ -11,7 +11,7 @@ test("the launch form completes a directory, starts the agent there, launches it
 }) => {
   await page.goto("/");
 
-  // `scripts/test-server.ts` configures only the mock agent, so it is selected.
+  // `tests/harness/test-server.ts` configures only the mock agent, so it is selected.
   await expect(page.getByRole("button", { name: "Agent: Mock agent" })).toBeVisible();
 
   const dir = page.getByRole("combobox", { name: "Project directory" });

@@ -46,8 +46,9 @@ that. --set then changes what it advertises.
   --hang-init                          Never answer initialize (the session stays connecting)
   --fail-init                          Refuse initialize (the session goes to error)
   --steps <file>                       When <file> exists at a prompt, play the steps in it: a JSON
-                                       list of MockStep (turn-plans.ts), or null for the prompt's
-                                       own. It is removed when the turn ends or waits for the user.
+                                       list of MockStep (turn-plans.ts). The mock removes it. When
+                                       a turn then goes on until it is steered or stopped, the
+                                       mock writes <file>.holds.
   --help                               Show this help
 
 Example:
@@ -428,33 +429,17 @@ if (steer === "steer") {
   );
 }
 
-/**
- * The steps in the `--steps` file when there is one, undefined when the prompt's own apply, and
- * `done`, which removes the file: it tells who wrote it that the turn has ended or waits. A turn
- * removes only its own file, since the next one can be there before it ends.
- */
-function givenSteps(): { steps?: MockStep[]; done: () => void } {
+/** The steps in the `--steps` file, which it removes; undefined without one, when the prompt's own apply. */
+function givenSteps(): MockStep[] | undefined {
   const file = flags.steps;
-  if (!file || !existsSync(file)) return { done: () => {} };
-  const steps = (JSON.parse(readFileSync(file, "utf8")) as MockStep[] | null) ?? undefined;
-  let removed = false;
-  return {
-    steps,
-    done: () => {
-      if (!removed) rmSync(file, { force: true });
-      removed = true;
-    },
-  };
+  if (!file || !existsSync(file)) return undefined;
+  const steps = JSON.parse(readFileSync(file, "utf8")) as MockStep[];
+  rmSync(file);
+  return steps;
 }
 
-/** The steps that wait for the user, or never return. */
-const waitingSteps: ReadonlySet<MockStep["type"]> = new Set([
-  "permission",
-  "elicit",
-  "await-steer",
-  "tick-until-cancel",
-  "exit",
-]);
+/** The steps that go on until the user steers or stops the turn, which no status of the session tells. */
+const holdingSteps: ReadonlySet<MockStep["type"]> = new Set(["await-steer", "tick-until-cancel"]);
 
 async function runTurn(
   sessionId: string,
@@ -492,17 +477,15 @@ async function runTurn(
     });
   }
   s.answered = true;
-  const given = givenSteps();
   try {
-    for (const step of given.steps ?? planTurn(text, number, s.speed)) {
+    for (const step of givenSteps() ?? planTurn(text, number, s.speed)) {
       if (turn.cancelled) return { stopReason: "cancelled" };
-      if (waitingSteps.has(step.type)) given.done();
+      if (flags.steps && holdingSteps.has(step.type)) writeFileSync(`${flags.steps}.holds`, "");
       await run.step(step);
       await run.answerSteers();
     }
     return { stopReason: turn.cancelled ? "cancelled" : "end_turn" };
   } finally {
-    given.done();
     s.turn = undefined;
     end();
   }

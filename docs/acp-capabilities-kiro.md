@@ -120,7 +120,7 @@ These are wired through the bundled SDK router @304700. KAS implements:
 
 Not implemented: `session/resume`, `session/set_model` (the bundled SDK has no set_model route at all), `logout`, `providers/*`, `nes/*`, `document/*`.
 
-Live (3.11.0, 2026-12-16, `pnpm acp-probe`; see [acp-methods.md](acp-methods.md)):
+Live (3.11.0, 2026-12-16, the probe client; see [acp-methods.md](acp-methods.md)):
 
 - Any method without a route, standard or made up (`session/set_title`, `session/status`, `quota/status`, `bogus/method`), fails with `-32603 Internal error`, `data.details: "[PersistenceClassification] Ext method \"<method>\" has no persistence classification. …"`, not `-32601`. `providers/list` and `session/resume` do return `-32601`. A client cannot tell a missing method from a failure by the code; it should use `initialize` capabilities.
 - `session/set_mode {modeId:"__probe__"}` returns `{}` and `session/set_config_option {configId:"__probe__"}` returns the full `configOptions`: unknown ids are not refused.
@@ -599,7 +599,7 @@ Tool calls (`kind`, title, `rawInput` keys; `?` = sometimes absent):
 
 ### Observed live (Kiro CLI 3.10.2, 2026-12-11) [L]
 
-Probed with `pnpm acp-probe` over `ssh <host> 'bash -lc "kiro-cli acp --agent-engine v3"'`, model `claude-haiku-4.5`, `effortLevel: low`, no client `_meta` opt-ins.
+Probed with the probe client over `ssh <host> 'bash -lc "kiro-cli acp --agent-engine v3"'`, model `claude-haiku-4.5`, `effortLevel: low`, no client `_meta` opt-ins.
 - `initialize` has no `agentInfo`. `sessionCapabilities` is `{close, delete, fork, list}`.
 - `session/new` config options: `mode` (`vibe`, `spec`, `quick-spec`, `bug-fix`, `plan`, `autonomous`, `semantic_reviewer`, `kiro-sandbox`, `kiro`, plus the user's agents), `model` (`auto`, `claude-opus-5.5` … `claude-haiku-4.5`), `effortLevel` (`low` … `max`), `memoryReflection`, `autopilot`, `sessionToolsMessaging`, `contentCollection`. No `approveForMe` without the opt-in.
 - The first prompt runs a "Fetching your cloud config" tool call (kind `other`) before any model output.

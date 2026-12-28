@@ -2,7 +2,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { expect } from "@playwright/test";
-import { attachMockAgent } from "../mock-agent/presets.ts";
+import { attachMockAgent } from "../harness/attach-mock.ts";
 import { callTool, test, testConfigDir } from "./test.ts";
 
 const source = `# Flow

@@ -3,7 +3,7 @@
 Which standard ACP methods each agent implements, for protocol version 1 (v1, what BotDepot speaks) and version 2 (v2). Extension methods (`_`-prefixed) are in each `acp-capabilities-<agent>.md`.
 
 - Method lists: `@agentclientprotocol/sdk` 2.15.0, `dist/v<n>/schema/index.js` (stable) and `dist/v<n>/unstable/schema/index.js` (unstable: not in the spec yet). Each protocol version has its own stable and unstable list.
-- Probed 2026-12-16 with `pnpm acp-probe` (see [Probe an agent](#probe-an-agent)), no model use: Claude Code (`@agentclientprotocol/claude-agent-acp` 0.118.1), Copilot (`copilot --acp` 1.0.128), agy (Antigravity ACP Server 1.5.31), Pi (`@openma/pi-acp` 0.1.9, Pi 1.9.0), Kiro (`kiro-cli acp --agent-engine v3` 3.11.0, over ssh).
+- Probed 2026-12-16 with the probe client (see [Probe an agent](#probe-an-agent)), no model use: Claude Code (`@agentclientprotocol/claude-agent-acp` 0.118.1), Copilot (`copilot --acp` 1.0.128), agy (Antigravity ACP Server 1.5.31), Pi (`@openma/pi-acp` 0.1.9, Pi 1.9.0), Kiro (`kiro-cli acp --agent-engine v3` 3.11.0, over ssh).
 
 | Mark | Meaning |
 |---|---|
@@ -111,18 +111,26 @@ Next Edit Suggestions (`dist/nes/`): an editor reports `document/did{Open,Change
 
 The probe calls each method with harmless params on a fresh session and reads the reply code. It leaves out `logout`, `authenticate`, `providers/set`, and `providers/disable`, which change the login. Run with each agent command from [acp-probing.md](acp-probing.md):
 
-```sh
-d=$(mktemp -d); p="\"cwd\":\"$d\",\"mcpServers\":[]"
-pnpm acp-probe --cwd "$d" --client-caps '{"session":{"cursors":{},"rewind":{}}}' \
-  --step wait:2000 --step 'call:auth/status:{}' --step 'call:providers/list:{}' --step 'call:quota/status:{}' \
-  --step "call:session/list:{\"cwd\":\"$d\"}" --step 'call:session/status:{}' --step 'call:session/options:{}' \
-  --step 'call:session/set_mode:{"modeId":"__probe__"}' \
-  --step 'call:session/set_config_option:{"configId":"__probe__","value":"x"}' \
-  --step 'call:session/set_title:{"title":"acp probe"}' --step "call:session/fork:{$p}" \
-  --step 'call:session/rewind:{"cursorId":"__probe__"}' --step 'call:session/archive:{}' --step 'call:session/unarchive:{}' \
-  --step 'call:session/close:{}' --step "call:session/resume:{$p}" --step 'call:session/close:{}' \
-  --step "call:session/load:{$p}" --step 'call:session/delete:{}' \
-  -- <agent command…>
+```js
+import { mkdtempSync } from "node:fs";
+import { acp } from "./lab/acp.ts";
+
+const cwd = mkdtempSync("/tmp/acp-");
+const place = { cwd, mcpServers: [] };
+await using agent = await acp(command, { cwd, clientCapabilities: { session: { cursors: {}, rewind: {} } } });
+await new Promise((resolve) => setTimeout(resolve, 2000));
+for (const [method, params] of [
+  ["auth/status"], ["providers/list"], ["quota/status"], ["session/list", { cwd }], ["session/status"], ["session/options"],
+  ["session/set_mode", { modeId: "__probe__" }],
+  ["session/set_config_option", { configId: "__probe__", value: "x" }],
+  ["session/set_title", { title: "acp probe" }], ["session/fork", place],
+  ["session/rewind", { cursorId: "__probe__" }], ["session/archive"], ["session/unarchive"],
+  ["session/close"], ["session/resume", place], ["session/close"],
+  ["session/load", place], ["session/delete"],
+]) {
+  const { result, error } = await agent.request(method, params);
+  console.log(`[${method}] ${JSON.stringify(result ?? error)}`);
+}
 ```
 
 Read each reply with:

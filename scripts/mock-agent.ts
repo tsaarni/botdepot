@@ -4,7 +4,7 @@
  * (see `tests/mock-agent/mock-agent.ts`). `pnpm mock-agent clean` stops them and deletes their sessions.
  */
 import { parseArgs } from "node:util";
-import { cleanMockAgents, presets } from "../tests/mock-agent/presets.ts";
+import { cleanMockAgents, presets } from "./mock-presets.ts";
 
 const split = process.argv.indexOf("--", 2);
 const agentArgs = split === -1 ? [] : process.argv.slice(split + 1);

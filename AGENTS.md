@@ -3,7 +3,7 @@
 ## Docs to keep in sync
 
 - `src/server/prompts/guides/<audience>-<topic>.mdx`: guides, named by who they are written for. `agent-*` tells agents how to write replies and documents; `user-*` is the user manual, which agents also read to answer questions, so it holds no instructions for agents: those go in `src/server/prompts/templates/answer-about-botdepot.md`, which agents get with each `user-*` guide. `src/server/prompts/templates/<name>.md`: prompts for `src/server/prompts/prompts.ts`.
-- `docs/acp-capabilities-<agent>.md` and `docs/acp-methods.md`: ACP support by agent, verified per `docs/acp-probing.md` (`pnpm acp-probe`).
+- `docs/acp-capabilities-<agent>.md` and `docs/acp-methods.md`: ACP support by agent, verified per `docs/acp-probing.md` (`acp` of `lab/`).
 - `docs/interface-<name>.md`: each network interface; update it with the protocol file or route it names.
 - `docs/format-<name>.md`: what a session stores; update it with the stored types.
 - `docs/protocol-<name>.md`: messages and their rules, independent of the connection that carries them; update it with the types that define them.
@@ -17,18 +17,18 @@
 - No backwards compatibility: change internal APIs and message shapes freely and update every caller in the same change. One way to do each thing.
 - Add a test only for behavior likely to break and costly to miss. Browser tests only for core end-to-end flows no unit test can cover: extend an existing flow, wait on fixed mock-agent reply text, keep the suite under 30 seconds.
 - Done means `pnpm verify`, `pnpm test`, and `pnpm build` pass.
-- Run browser tests only via `pnpm test:browser`; never start `scripts/test-server.ts` by hand. To test against `pnpm dev`, use `pnpm mock-agent <preset>`, then `pnpm mock-agent clean`.
-- To see or measure a UI change, run a snippet of Playwright code with `pnpm ui-probe`; write no browser script of your own. Show the user the picture; for a before and after, take one of each with its own `path`. `--help` has the rest:
+- Run browser tests only via `pnpm test:browser`; never start `tests/harness/test-server.ts` by hand. To test against `pnpm dev`, use `pnpm mock-agent <preset>`, then `pnpm mock-agent clean`.
+- To find out how something looks or behaves, write a short script against `lab/`, and read `lab/SKILL.md` first. A script can combine all of it:
 
-  ```sh
-  pnpm ui-probe <<'E'
-  await agent.turn("/diff");                        // a turn of the mock agent: a command, or a list of steps
-  await look(page.locator("textarea"), ["color"]);  // prints size and styles, cheaper than a picture
-  await screenshot(page, { path: "diff.png", colorSchemes: ["light", "dark"], widths: [1280, 390] });
-  E
-  ```
-- To see a diagram compiler change, put a JSON diagram in a file and run `pnpm diagram <file> -o out.png`; it prints the diagnostics and saves the picture. For a figure in a document, write `<file.mdx>#<id>`; `--step <n>` and `--choose "<option>=<value>"` pick a picture of an animation.
-- `evals/` measures what a test cannot, such as how well diagrams are laid out or models follow a guide. `evals/README.md` says how to run and add one. Run `pnpm eval layout`, which is free, before and after a change to diagram placement or routing; `evals/layout/README.mdx` lists which findings are intended. Evals that call models cost money: run them only when asked.
+  | To | Use |
+  |---|---|
+  | See or measure a UI change, also in the middle of a turn | `lab.launch("mock")`, `lab.open`, `lab.look`, `lab.screenshot`. Show the user the picture, for a change one before and one after |
+  | See whether agents understand a prompt, guide, or tool | `lab.launch("claude", { model: "haiku" })`. Costs money: only when the user asked |
+  | See a change to the diagram compiler | `diagram`, and the free eval `layout` before and after a change to placement or routing |
+  | Learn how an agent speaks ACP | `acp` |
+  | Measure quality over many cases | `lab/evals/`. Those that call models cost money: only when the user asked |
+
+  Build new development tools as functions there, never as a command or a script of their own.
 - Only `src/server/agent/` knows ACP: its `acp-*.ts` files and the agent extensions. Other code uses the types in `agent/agent.ts` and gates on `AgentFeatures`, never on agent names or protocol versions.
 
 ## Code layout
