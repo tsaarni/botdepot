@@ -6,7 +6,7 @@ import { test } from "./test.ts";
 const repoDir = process.cwd();
 const repoDirName = path.basename(repoDir);
 
-test("the launch form completes a directory, starts the agent there, launches it again after terminating, and starts another from the folder heading", async ({
+test("the launch form completes a directory, starts the agent there, launches it again after terminating, starts another from the folder heading, and one from the team menu", async ({
   page,
 }) => {
   await page.goto("/");
@@ -54,4 +54,18 @@ test("the launch form completes a directory, starts the agent there, launches it
   await expect(page).not.toHaveURL(firstUrl);
   await expect(page).toHaveURL(/\/s\/[0-9a-f]+$/);
   await expect(nav).toBeHidden();
+
+  // The team menu starts a teammate in the same directory, and the page stays on this session.
+  const url = page.url();
+  const pill = page.locator(".team-pill");
+  await pill.click();
+  const search = page.getByRole("textbox", { name: "Find a session" });
+  await expect(search).toBeFocused();
+  await page.getByRole("button", { name: "Start a new agent…" }).click();
+  await page.getByRole("option", { name: "Mock agent" }).click();
+  await expect(pill).toContainText("Team of 2");
+  await expect(page).toHaveURL(url);
+  // The first session still runs, so the add page offers it, with focus in the search field.
+  await page.getByRole("menuitem", { name: "Add agent…" }).click();
+  await expect(search).toBeFocused();
 });

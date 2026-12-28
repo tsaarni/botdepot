@@ -492,7 +492,7 @@ test("sessions drawer orders by time or directory, shows details, and deletes a 
   }
 });
 
-test("group chat: /invite, @guest routing, Quote chips, send_message, and /part", async ({
+test("team chat: team menu, /invite, @name routing, Quote chips, send_message, and removal", async ({
   page,
 }) => {
   const coder = await attach(["--title", "Coder"]);
@@ -515,11 +515,11 @@ test("group chat: /invite, @guest routing, Quote chips, send_message, and /part"
     // The popup offers the session by its name, which is its title in @ form.
     await expect(composer).toHaveValue("/invite @reviewer ");
     await composer.press("Enter");
-    await expect(page.getByText(/Invited @reviewer \(Reviewer Agent\)/)).toBeVisible();
-    // In a team chat the name stays fixed: the title shows a lock instead of renaming.
+    await expect(page.getByText(/Added @reviewer \(Reviewer Agent\) to the team/)).toBeVisible();
+    // In a team the name stays fixed: the title shows a lock instead of renaming.
     await expect(page.getByRole("button", { name: "Coder" })).toHaveCount(0);
-    await expect(page.locator(".session-title")).toHaveAttribute("title", /@coder in a team chat/);
-    await expect(page.locator(".header-guests")).toContainText(/Team ·\s*@reviewer/);
+    await expect(page.locator(".session-title")).toHaveAttribute("title", /@coder in a team/);
+    await expect(page.locator(".team-pill")).toContainText("Team of 2");
 
     // Plain prompt goes only to Coder.
     await composer.fill("Hello coder");
@@ -557,6 +557,7 @@ test("group chat: /invite, @guest routing, Quote chips, send_message, and /part"
     // Reviewer replies to user via send_message(to="user") without waking Coder.
     const toUser = await callTool(reviewerId, "send_message", {
       to: "user",
+      session_id: coder.url.split("/s/")[1],
       message: "Found two edge cases.",
     });
     expect(toUser.isError).toBeUndefined();
@@ -566,10 +567,10 @@ test("group chat: /invite, @guest routing, Quote chips, send_message, and /part"
     await expect(note).toContainText("Found two edge cases.");
 
     // Open Reviewer's own session: sees forwarded prompt with From session, and private chat stays isolated.
-    // The @reviewer mention in the sent prompt opens the guest's own session.
+    // The @reviewer mention in the sent prompt opens the teammate's own session.
     await page.locator(".user-message").getByRole("button", { name: "@reviewer" }).last().click();
     await expect(page).toHaveURL(reviewer.url);
-    await expect(page.locator(".header-guests")).toContainText(/Guest in\s*@coder/);
+    await expect(page.locator(".team-pill")).toHaveAttribute("title", /@coder/);
     // The relayed prompt is the user's message, in a bubble like any other.
     await expect(page.locator(".user-message").first()).toContainText("Check edge cases");
     // Its send_message to the user shows as a step in its own timeline.
@@ -582,15 +583,15 @@ test("group chat: /invite, @guest routing, Quote chips, send_message, and /part"
     // Back in Coder: private side chat is absent; Quote @reviewer's reply back to Coder.
     await page.goto(coder.url);
     await expect(page.locator(".timeline-frame")).not.toContainText("Private side question");
-    const guestReply = page.locator(".agent-reply").last();
-    await guestReply.hover();
-    await guestReply.getByRole("button", { name: "Quote" }).click();
+    const teammateReply = page.locator(".agent-reply").last();
+    await teammateReply.hover();
+    await teammateReply.getByRole("button", { name: "Quote" }).click();
     await expect(page.locator(".composer-references")).toContainText("@reviewer's reply");
     await composer.fill("Fix both issues");
     await composer.press("Enter");
     await expect(page.locator(".agent-reply").last()).toContainText("Fix both issues");
 
-    // Direct agent-to-agent send_message wakes Coder and records the guest message.
+    // Direct agent-to-agent send_message wakes Coder and records the teammate's message.
     const toCoder = await callTool(reviewerId, "send_message", {
       to: "@coder",
       message: "Direct ping to coder",
@@ -601,11 +602,13 @@ test("group chat: /invite, @guest routing, Quote chips, send_message, and /part"
     await expect(ping).toContainText(/From @reviewer\s*Direct ping to coder/);
     await expect(page.locator(".agent-reply").last()).toContainText("Direct ping to coder");
 
-    // /part removes the guest indicator.
-    await composer.fill("/part @reviewer");
-    await composer.press("Enter");
-    await expect(page.getByText("Removed @reviewer from this chat.")).toBeVisible();
-    await expect(page.locator(".header-guests")).toHaveCount(0);
+    // The team menu removes a member, which ends a team of two, and adds it again.
+    await page.locator(".team-pill").click();
+    await page.getByRole("menuitem", { name: "Remove @reviewer from the team" }).click();
+    await expect(page.getByText("Removed @reviewer from the team.")).toBeVisible();
+    await page.getByRole("textbox", { name: "Find a session" }).fill("reviewer");
+    await page.locator(".team-option", { hasText: "@reviewer" }).click();
+    await expect(page.locator(".team-pill")).toContainText("Team of 2");
   } finally {
     if (!coder.child.killed) coder.child.kill("SIGTERM");
     if (!reviewer.child.killed) reviewer.child.kill("SIGTERM");

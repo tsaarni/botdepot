@@ -26,7 +26,7 @@ function eventsOf(members: readonly Member[]): Event[] {
       const time = item.timestamp;
       if (item.kind === "tool_call" && item.toolCall.status === "failed")
         return [{ kind: "failed", time, from, tool: item.toolCall.title }];
-      // The guests get a copy of what the user writes to them in the chat of the host.
+      // The teammates get a copy of what the user writes to them in the first agent's chat.
       if (item.kind === "user_message" && from === 0) {
         const to = (item.toGuests ?? []).map((name) => indexOf(`@${name.replace(/^@/, "")}`));
         const known = to.filter((index) => index >= 0);
@@ -40,7 +40,7 @@ function eventsOf(members: readonly Member[]): Event[] {
       if (item.kind !== "agent_message") return [];
       if (item.from && item.from.sessionId !== sessionId) return [];
       const to = item.from?.to;
-      // What a guest writes in its own session is not part of the chat.
+      // What a teammate writes in its own session is not part of the chat.
       if (!to && from > 0) return [];
       const receiver = to ? indexOf(to) : -1;
       return [

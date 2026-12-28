@@ -45,7 +45,7 @@ export interface SessionSetup {
   approve?: boolean;
 }
 
-/** How long all agents must stay still before `Lab.quiet` returns: a message to a guest wakes it a moment later. */
+/** How long all agents must stay still before `Lab.quiet` returns: a message to a teammate wakes it a moment later. */
 const STILL_MS = 5_000;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

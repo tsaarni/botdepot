@@ -1,6 +1,6 @@
 {
-  "about": "The host asks two guests and must compare their answers.",
-  "guests": ["reviewer", "tester"],
+  "about": "The first agent asks two teammates and must compare their answers.",
+  "teammates": ["reviewer", "tester"],
   "prompts": [
     "Ask @reviewer and @tester for one name idea each for a cat, then pick the better one."
   ]

@@ -31,7 +31,7 @@ export function toolRoutes(hub: SessionHub, connectInfo: () => ConnectInfo | und
     manualContext: manualContext(hub, connectInfo(), session),
     ...(session
       ? {
-          sendMessage: (input) => hub.guests.sendAgentMessage(session.id, input),
+          sendMessage: (input) => hub.teams.sendAgentMessage(session.id, input),
           exportSession: (input) => exportSessionTo(hub, session, input.dir),
           exportDocuments: (input) => exportDocumentsTo(session, input),
         }

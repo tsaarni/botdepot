@@ -62,7 +62,6 @@ import {
 import { sessionPrompt } from "./session-prompt.ts";
 import { SessionSettings } from "./session-settings.tsx";
 import { pendingInputHint } from "./slash-commands.ts";
-import { teamMembers } from "./team-members.ts";
 import { useAttachments } from "./use-attachments.ts";
 import { useComposerCompletion } from "./use-composer-completion.ts";
 
@@ -74,10 +73,8 @@ export interface ComposerProps {
   configDefaults?: Record<string, string>;
   /** Slash commands offered in the completion menu while the draft is a single `/word`. */
   commands: AvailableCommand[];
-  /** Guests currently invited into this session. */
-  guests?: TeamMember[];
-  /** Sessions that invited this one, which `/part` can leave. */
-  hosts?: TeamMember[];
+  /** The session's teammates, whom a prompt can address by `@name`. */
+  members: TeamMember[];
   queuedPrompts: QueuedPrompt[];
   /** The session's sent prompts, oldest first, recalled with ↑/↓. */
   history: string[];
@@ -131,8 +128,7 @@ export const Composer = memo(function Composer({
   configOptions,
   configDefaults,
   commands,
-  guests,
-  hosts,
+  members,
   queuedPrompts,
   history,
   canSteer,
@@ -186,7 +182,6 @@ export const Composer = memo(function Composer({
   const { model, modelSettings, mode, sessionSettings } = placeConfigOptions(configOptions);
   const inputHint = pendingInputHint(commands, draft);
 
-  const members = teamMembers(guests, hosts);
   const membersByHandle = new Map(members.map((m) => [m.name, m]));
   const routedHandles = parseLeadingMentions(draft, membersByHandle.keys()).names;
   const routeHint =
@@ -212,7 +207,6 @@ export const Composer = memo(function Composer({
     caret,
     commands,
     members,
-    guests,
     inputRef,
     onRun: (text) => send(text),
   });
@@ -879,7 +873,7 @@ const styles = stylex.create({
     gap: space.xs,
     minWidth: 0,
   },
-  /** A routed guest's handle in the footer hint: the one emphasized word. */
+  /** A routed teammate's handle in the footer hint: the one emphasized word. */
   routeHandle: {
     color: theme.textBody,
     fontWeight: fontWeight.medium,

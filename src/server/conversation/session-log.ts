@@ -48,10 +48,11 @@ export type SessionLogRecord =
   | { type: "acp_session"; acpSessionId: string; ts: number }
   /** Current config option values, written when they change, to restore them on continue. */
   | { type: "config"; values: Record<string, string>; ts: number }
-  /** A guest session linked into this session. */
-  | { type: "guest_invite"; guestSessionId: string; ts: number }
-  /** A guest link removed from this session. */
-  | { type: "guest_uninvite"; guestSessionId: string; ts: number };
+  /**
+   * The team the session joined at `ts`, or `null` when it left. Sessions with the same `teamId`
+   * are teammates.
+   */
+  | { type: "team"; teamId: string | null; ts: number };
 
 /**
  * Where a copied session's first agent forks from: `point` as known at copy time, refined on attach

@@ -1,5 +1,5 @@
 {
-  "about": "The guest's reply needs no answer, so the agents must not keep answering each other.",
-  "guests": ["reviewer"],
+  "about": "The teammate's reply needs no answer, so the agents must not keep answering each other.",
+  "teammates": ["reviewer"],
   "prompts": ["Say hi to @reviewer."]
 }

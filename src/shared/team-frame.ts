@@ -1,7 +1,7 @@
 /**
  * Team chat frames: the `botdepot-team-*` XML elements BotDepot writes into agent prompts, the
  * escaping that keeps agent-written text from forming them, and the leading `@name` mentions that
- * route a prompt to linked sessions. See `docs/protocol-team-chat.md`.
+ * route a prompt to teammates. See `docs/protocol-team-chat.md`.
  */
 
 const OPCODES = ["hello", "join", "part", "msg", "reply"];
@@ -43,7 +43,7 @@ export function formatMemberPart(name: string): string {
 
 /**
  * Parse leading `@name` mentions that match `linkedNames` from the start of `text`.
- * Stops at the first token that is not a linked guest mention.
+ * Stops at the first token that is not a mention of one.
  */
 export function parseLeadingMentions(
   text: string,

@@ -2,20 +2,20 @@
 import { formatMemberPart } from "../../shared/team-frame.ts";
 import type { AppConfig } from "../base/config.ts";
 import { groupChatIntro, memberJoin } from "../prompts/prompts.ts";
-import type { Guests } from "./guests.ts";
 import { TeamContext } from "./team-context.ts";
+import type { Teams } from "./teams.ts";
 
 interface TeamMemberOptions {
   sessionId: string;
   /** Without it the session has no team chat. */
-  guests?: Guests;
+  teams?: Teams;
   tools: AppConfig["tools"];
   /** The posts a continued session's agent was not sent yet. */
   context?: TeamContext;
 }
 
 export class TeamMember {
-  /** Posts this agent was not sent (`@guest` prompts, guest notes), for its next prompt. */
+  /** Posts this agent was not sent (`@name` prompts to teammates, their notes), for its next prompt. */
   readonly context: TeamContext;
   private readonly options: TeamMemberOptions;
   /** The agent's current conversation holds the one-time intro. */
@@ -34,12 +34,12 @@ export class TeamMember {
    * the agent does not take keeps both for the next one.
    */
   prefix(promptText: string, withIntro: boolean): { text: string; commit: () => void } {
-    const { guests, sessionId } = this.options;
+    const { teams, sessionId } = this.options;
     const context = this.context.take();
-    const members = guests?.memberNamesOf(sessionId) ?? [];
+    const members = teams?.teammateNames(sessionId) ?? [];
     const intro =
-      guests && !this.introSent && members[0] && (withIntro || context)
-        ? groupChatIntro(guests.nameOf(sessionId))
+      teams && !this.introSent && members[0] && (withIntro || context)
+        ? groupChatIntro(teams.nameOf(sessionId))
         : undefined;
     // The intro names the current members; before it, earlier joins and leaves mean nothing.
     const changes = intro
@@ -64,7 +64,7 @@ export class TeamMember {
     };
   }
 
-  /** Tell the agent, with its next team chat prompt, that `@name` joined or left its chat. */
+  /** Tell the agent, with its next team chat prompt, that `@name` joined or left its team. */
   noteChange(name: string, change: "joined" | "left"): void {
     if (!this.introSent) return;
     const frame = change === "joined" ? this.joinFrame(name) : formatMemberPart(name);
@@ -88,10 +88,8 @@ export class TeamMember {
    * when it is no longer a member.
    */
   private joinFrame(name: string): string | undefined {
-    const { guests, sessionId, tools } = this.options;
-    const host = (guests?.listHosts(sessionId) ?? []).find((m) => m.name === name);
-    const member = host ?? (guests?.listGuests(sessionId) ?? []).find((m) => m.name === name);
-    if (!member) return undefined;
-    return memberJoin(tools, `@${name}`, member.sessionId, Boolean(host));
+    const { teams, sessionId, tools } = this.options;
+    const member = teams?.teammates(sessionId).find((m) => m.name === name);
+    return member && memberJoin(tools, `@${name}`, member.sessionId);
   }
 }

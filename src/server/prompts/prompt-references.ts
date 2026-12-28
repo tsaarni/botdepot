@@ -10,7 +10,7 @@ const SOURCE_LABELS: Record<Extract<PromptReference, { kind: "quote" }>["source"
   tool: "tool output",
 };
 
-/** Optional lookup for artifacts belonging to another session (e.g. a guest's diagram). */
+/** Optional lookup for artifacts belonging to another session (e.g. a teammate's diagram). */
 type ForeignArtifactLookup = (sessionId: string, diagramId: string) => ArtifactEntry | undefined;
 
 function formatDiagramReference(
@@ -128,10 +128,10 @@ export function formatPromptWithReferences(
 }
 
 /**
- * A prompt the user of session `sessionId` addressed to the guest `to` (`@name`), as a
+ * A prompt the user of session `sessionId` addressed to the teammate `to` (`@name`), as a
  * `botdepot-team-msg` frame from `user` with its attached references inside.
  */
-export function formatGuestUserPrompt(
+export function formatTeamUserPrompt(
   sessionId: string,
   to: string,
   text: string,

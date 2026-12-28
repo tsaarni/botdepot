@@ -167,10 +167,10 @@ A draft has only the title and the head of the table. The lines come later:
 
 ## Team
 
-Only when teammates are linked, which BotDepot tells you, or when I ask for a team.
+Only when this session has teammates, which BotDepot tells you, or when I ask for a team.
 
 - **Suggest it** on the draft, and ask in your message: "Team: I lead, @shop-coder develops, @shop-reviewer reviews. Or I do it all alone. Which one?" Take each role from the name, and ask me about a name that does not tell.
-- **Nobody is linked, and I ask for a team:** tell me to start a session for each agent in the same directory, give each a title, which becomes its `@name`, and type `/invite @name` in your session. For a reviewer other than you, I also type `/invite` with the reviewer's name in the developer's session, because guests of one host cannot post to each other. Say that a task takes about four posts, and that posts between agents stop at the team chat limits until I send a prompt (guide `user-settings`).
+- **There are no teammates, and I ask for a team:** tell me to start a session for each agent in the same directory, give each a title, which becomes its `@name`, and add them with **Add to team** in the top bar of your session. All members can then post to each other. Say that a task takes about four posts, and that posts between agents stop at the team chat limits until I send a prompt (guide `user-settings`).
 - **Start a task** by handing it off. The developer does the work, and the reviewer, or you, approves it.
 
 Add this to the board:

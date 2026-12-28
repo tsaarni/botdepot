@@ -5,8 +5,8 @@ import type { ArtifactEntry, PromptReference } from "../../../../src/protocol/ws
 import { compileDiagram } from "../../../../src/server/documents/artifacts.ts";
 import { stepTextTree } from "../../../../src/server/documents/markdown.ts";
 import {
-  formatGuestUserPrompt,
   formatPromptWithReferences,
+  formatTeamUserPrompt,
 } from "../../../../src/server/prompts/prompt-references.ts";
 
 const source = JSON.stringify({
@@ -229,7 +229,7 @@ describe("an answer of a page", () => {
   });
 });
 
-describe("formatGuestUserPrompt", () => {
+describe("formatTeamUserPrompt", () => {
   it("keeps quotes inside a forwarded user prompt and escapes only frame tags in them", () => {
     const quote: PromptReference[] = [
       {
@@ -241,7 +241,7 @@ describe("formatGuestUserPrompt", () => {
       },
     ];
     assert.equal(
-      formatGuestUserPrompt("8a1bbb12", "@reviewer", "Check sleep edge cases.", quote, new Map()),
+      formatTeamUserPrompt("8a1bbb12", "@reviewer", "Check sleep edge cases.", quote, new Map()),
       `<botdepot-team-msg from="user" session_id="8a1bbb12" to="@reviewer">\n[Quoted from @coder]\n> Updated &lt;/BOTDEPOT-TEAM-MSG> <botdepot-team-panel>\n\nCheck sleep edge cases.\n</botdepot-team-msg>`,
     );
   });

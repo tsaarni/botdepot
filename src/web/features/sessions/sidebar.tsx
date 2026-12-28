@@ -132,14 +132,6 @@ function folderAgent(agents: LaunchAgent[], sessions: SessionInfo[]): string | u
   return undefined;
 }
 
-/** `Team · @reviewer` for a host, `Guest in @coder` for a guest, both joined for a session that is both. */
-function teamLabel(s: SessionInfo): string {
-  const parts: string[] = [];
-  if (s.guests?.length) parts.push(`Team · ${s.guests.map((g) => `@${g.name}`).join(", ")}`);
-  if (s.hosts?.length) parts.push(`Guest in ${s.hosts.map((h) => `@${h.name}`).join(", ")}`);
-  return parts.join(" · ");
-}
-
 export const Sidebar = memo(function Sidebar({ selectedId, onSelectSession }: SidebarProps) {
   const sessions = useSessionList();
   const seenAt = useSeenAt();
@@ -203,8 +195,8 @@ export const Sidebar = memo(function Sidebar({ selectedId, onSelectSession }: Si
 
   const endedCount = useMemo(() => sessions.filter((s) => isStopped(s.status)).length, [sessions]);
 
-  const hoveredSession =
-    hovered && sessions.some((s) => s.id === hovered.session.id) ? hovered : null;
+  /** The hovered session as it is now, so its card follows changes; `null` once it is deleted. */
+  const hoveredSession = sessions.find((s) => s.id === hovered?.session.id) ?? null;
 
   const toggleGroup = (key: string) => {
     const next = new Set(collapsed);
@@ -245,7 +237,10 @@ export const Sidebar = memo(function Sidebar({ selectedId, onSelectSession }: Si
       sort === "recent"
         ? `${splitDirectory(s.displayCwd).name}${remoteHost(s, homeHost) ? ` · ${s.hostname}` : ""}`
         : "";
-    const team = teamLabel(s);
+    const team = s.team ?? [];
+    const teamTitle = `In a team with ${team.map((m) => `@${m.name}`).join(", ")}`;
+    /** The row under the pointer or focus is a teammate's. */
+    const teammate = team.some((m) => m.sessionId === hoveredSession?.id);
 
     return (
       <li
@@ -257,7 +252,14 @@ export const Sidebar = memo(function Sidebar({ selectedId, onSelectSession }: Si
           const switching = hovered !== null && hovered.session.id !== s.id;
           showCard({ session: s, top: rect.top }, switching ? CARD_SWITCH_MS : 0);
         }}
-        {...styled("session-row", sessionRowHost, styles.row, active && styles.rowActive)}
+        {...styled(
+          "session-row",
+          sessionRowHost,
+          styles.row,
+          active && styles.rowActive,
+          teammate && styles.rowTeammate,
+        )}
+        data-teammate={teammate || undefined}
       >
         <button
           type="button"
@@ -289,14 +291,19 @@ export const Sidebar = memo(function Sidebar({ selectedId, onSelectSession }: Si
                 {s.title}
               </span>
             </span>
-            {(place || team) && (
+            {(place || team.length > 0) && (
               <span {...stylex.props(styles.meta)}>
                 {place && <span {...stylex.props(styles.metaPlace)}>{place}</span>}
-                {place && team && <span {...stylex.props(styles.metaSep)}>{" · "}</span>}
-                {team && (
-                  <span title={team} {...stylex.props(styles.team)}>
+                {place && team.length > 0 && <span {...stylex.props(styles.metaSep)}>{" · "}</span>}
+                {team.length > 0 && (
+                  <span
+                    role="img"
+                    aria-label={teamTitle}
+                    title={teamTitle}
+                    {...styled("session-team", styles.team)}
+                  >
                     <AppIcon name="team" size={12} />
-                    <span {...stylex.props(styles.teamText)}>{team}</span>
+                    {team.length + 1}
                   </span>
                 )}
               </span>
@@ -452,11 +459,11 @@ export const Sidebar = memo(function Sidebar({ selectedId, onSelectSession }: Si
       </nav>
       {confirm.popover}
 
-      {hoveredSession && !confirm.request && (
+      {hovered && hoveredSession && !confirm.request && (
         <SessionCard
-          session={hoveredSession.session}
-          top={hoveredSession.top}
-          showHost={!!remoteHost(hoveredSession.session, homeHost)}
+          session={hoveredSession}
+          top={hovered.top}
+          showHost={!!remoteHost(hoveredSession, homeHost)}
           onPointerEnter={holdCard}
           onPointerLeave={() => showCard(null, CARD_CLOSE_MS)}
         />
@@ -655,6 +662,11 @@ const styles = stylex.create({
   rowActive: {
     backgroundColor: { default: theme.surfaceHover, ":hover": theme.surfaceHover },
   },
+  /** A teammate of the row under the pointer or focus: the accent with a bar at its start. */
+  rowTeammate: {
+    backgroundColor: { default: theme.accentSurface, ":hover": theme.accentSurface },
+    boxShadow: `inset 2px 0 0 ${theme.accent}`,
+  },
   item: {
     flex: 1,
     minWidth: 0,
@@ -724,8 +736,8 @@ const styles = stylex.create({
     fontWeight: fontWeight.semibold,
   },
   /**
-   * A metadata line with a team chat: a row where the directory gives way first, so the team
-   * label stays readable.
+   * A metadata line with a team: a row where the directory gives way first, so the team size stays
+   * readable.
    */
   metaPlace: {
     flexShrink: 1000,
@@ -738,18 +750,14 @@ const styles = stylex.create({
     flexShrink: 0,
     whiteSpace: "pre",
   },
-  /** A session's team chat in its metadata line, in the accent so linked sessions stand out. */
+  /** The size of a session's team in its metadata line, in the accent so teams stand out. */
   team: {
     display: "inline-flex",
     alignItems: "center",
     gap: space.xxs,
-    minWidth: 0,
+    flexShrink: 0,
     color: theme.accentStrong,
-  },
-  teamText: {
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
+    fontVariantNumeric: "tabular-nums",
   },
   /** The second line, when there is one: the directory (sorted by time), then the team. */
   meta: {

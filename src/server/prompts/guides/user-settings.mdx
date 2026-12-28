@@ -36,7 +36,7 @@ A restart ends every running agent. Their sessions stay, and can be continued wh
 | | **Auth token** | `auth.token` | generated |
 
 - **Shell commands** needs `botdepot` on the agent's `PATH`, which `npx botdepot` adds for the agents it starts. Use it for an agent that does not load MCP tools; a session warns you when that happens.
-- **Team chat limits:** at a limit, posts between agents fail until you send a prompt. `0` means no limit. Posts to you do not count.
+- **Team chat limits:** each team has its own count. At a limit, posts between its agents fail until you send a prompt to any member. `0` means no limit. Posts to you do not count.
 
 ### Agents in config.yaml
 

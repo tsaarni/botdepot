@@ -1,4 +1,4 @@
-/** Unit tests for replaying a session log, including guest links and cross-session metadata. */
+/** Unit tests for replaying a session log, including team membership and cross-session metadata. */
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
@@ -35,11 +35,12 @@ describe("replaySessionLog group chat records", () => {
     else process.env.XDG_STATE_HOME = prevState;
     rmSync(tmp, { recursive: true, force: true });
   });
-  it("round-trips guest_invite, guest_uninvite, from, toGuests, command, and fromSession", () => {
+  it("round-trips team, from, toGuests, command, and fromSession", () => {
     const raw = toJsonl([
       BASE_SESSION,
-      { type: "guest_invite", guestSessionId: "c3f901a4", ts: 1100 },
-      { type: "guest_invite", guestSessionId: "deadbeef", ts: 1200 },
+      { type: "team", teamId: "t1", ts: 1100 },
+      { type: "team", teamId: null, ts: 1150 },
+      { type: "team", teamId: "t2", ts: 1200 },
       {
         type: "user_message",
         id: "u1",
@@ -68,12 +69,11 @@ describe("replaySessionLog group chat records", () => {
         },
         ts: 1400,
       },
-      { type: "guest_uninvite", guestSessionId: "deadbeef", ts: 1500 },
     ]);
 
     const replayed = replaySessionLog(raw);
     assert.ok(replayed);
-    assert.deepEqual([...replayed.guests], ["c3f901a4"]);
+    assert.deepEqual(replayed.facts.team, { id: "t2", joinedAt: 1200 });
 
     assert.equal(replayed.data.items.length, 4);
     const [u1, u3, u2, a1] = replayed.data.items;
@@ -91,10 +91,10 @@ describe("replaySessionLog group chat records", () => {
     });
   });
 
-  it("keeps linked guests across a rewind", () => {
+  it("keeps the team across a rewind", () => {
     const raw = toJsonl([
       BASE_SESSION,
-      { type: "guest_invite", guestSessionId: "c3f901a4", ts: 1100 },
+      { type: "team", teamId: "t1", ts: 1100 },
       { type: "user_message", id: "u1", text: "First", ts: 1200 },
       {
         type: "agent_message",
@@ -108,7 +108,7 @@ describe("replaySessionLog group chat records", () => {
       {
         type: "agent_message",
         id: "a2",
-        text: "Guest reply after rewind point",
+        text: "Teammate reply after rewind point",
         from: { sessionId: "c3f901a4", name: "@reviewer", agentName: "Antigravity", to: "you" },
         ts: 1700,
       },
@@ -117,7 +117,7 @@ describe("replaySessionLog group chat records", () => {
 
     const replayed = replaySessionLog(raw);
     assert.ok(replayed);
-    assert.deepEqual([...replayed.guests], ["c3f901a4"]);
+    assert.equal(replayed.facts.team?.id, "t1");
     assert.deepEqual(
       replayed.data.items.map((item) => item.id),
       ["u1", "a1", "u2"],

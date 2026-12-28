@@ -65,7 +65,6 @@ export interface NewLogState {
   agentName?: string;
   features?: AgentFeatures;
   facts: SessionFacts;
-  guests: Iterable<string>;
   /** The conversation the log starts with: a resumed one, or an empty one after `/clear`. */
   conversation: Conversation;
   /** The ACP session the agent holds `conversation` in now. */
@@ -212,9 +211,7 @@ export function newLogRecords(state: NewLogState): SessionLogRecord[] {
   if (Object.keys(facts.configValues).length > 0) {
     records.push({ type: "config", values: facts.configValues, ts });
   }
-  for (const guestSessionId of state.guests) {
-    records.push({ type: "guest_invite", guestSessionId, ts });
-  }
+  if (facts.team) records.push({ type: "team", teamId: facts.team.id, ts: facts.team.joinedAt });
   if (facts.promptHistory.length > 0) {
     records.push({ type: "prompt_history", prompts: facts.promptHistory, ts });
   }

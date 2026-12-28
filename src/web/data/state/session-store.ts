@@ -301,6 +301,11 @@ export function launchSession(agentId: string, cwd: string): Promise<string> {
   return requestLaunch({ type: "session.launch", agentId, cwd });
 }
 
+/** Like `launchSession`, and the new session joins the team of session `teamWith`. */
+export function launchTeammate(agentId: string, cwd: string, teamWith: string): Promise<string> {
+  return requestLaunch({ type: "session.launch", agentId, cwd, teamWith });
+}
+
 /** Ask the server to launch an ended session's agent again, or a copy's first agent. */
 export function continueSession(sessionId: string): Promise<string> {
   return requestLaunch({ type: "session.continue", sessionId });
@@ -359,6 +364,10 @@ export const openSessionActions = {
   resumeConversation: (conversationId: string) =>
     sendToOpen({ type: "conversation.resume", conversationId }),
   rename: (title: string) => sendToOpen({ type: "session.rename", title }),
+  /** Put session `memberId` in one team with the open session. */
+  addToTeam: (memberId: string) => sendToOpen({ type: "team.add", memberId }),
+  /** Take session `memberId`, or the open one itself, out of the team. */
+  removeFromTeam: (memberId: string) => sendToOpen({ type: "team.remove", memberId }),
   refreshQuota: () => sendToOpen({ type: "quota.refresh" }),
   setConfig: (configId: string, value: string) =>
     sendToOpen({ type: "config.set", configId, value }),

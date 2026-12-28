@@ -100,7 +100,7 @@ export class SessionArtifacts {
     this.byId = continueFrom?.byId ?? new Map();
   }
 
-  /** The artifacts by id, for prompt references and guest lookups. */
+  /** The artifacts by id, for prompt references and teammates' lookups. */
   get entries(): ReadonlyMap<string, ArtifactEntry> {
     return this.byId;
   }

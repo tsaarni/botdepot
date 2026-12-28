@@ -30,10 +30,11 @@ The web UI's live connection: the session list, timelines, prompts, permissions,
 | Message | Meaning |
 |---|---|
 | `session.subscribe` | Follow one session, or none. |
-| `session.launch` | Start a configured agent on the server host in a directory. Needs `launch.enabled`. |
+| `session.launch` | Start a configured agent on the server host in a directory. Needs `launch.enabled`. With `teamWith`, the new session joins the team of that session. |
 | `session.continue` | Continue an ended session, or start a copy's first agent. |
 | `session.terminate` | End the agent, keep the session. |
 | `session.copy`, `session.rename` | Copy a session up to its newest reply; rename it. |
+| `team.add`, `team.remove` | Put another session in one team with this one; take one out, or leave with the session's own id. |
 | `sessions.delete`, `sessions.clear_ended` | Delete sessions and their files. |
 | `prompt.send` | Send a prompt with attachments and references; `steer` sends it into the running turn. |
 | `prompt.steer`, `prompt.dequeue`, `prompt.cancel` | Steer or drop a queued prompt; stop the turn. |

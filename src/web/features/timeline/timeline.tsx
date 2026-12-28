@@ -83,11 +83,11 @@ function timelineTakesKey(e: KeyboardEvent): boolean {
 export interface TimelineProps {
   sessionId: string;
   items: TimelineItem[];
-  /** The linked sessions, guests and hosts, whose `@name` a prompt can address. */
+  /** The teammates whose `@name` a prompt can address. */
   members: TeamMember[];
   /** The user's name in team chats, without the `@`; `you` shows as is. */
   userName: string;
-  /** True while the session has guests or is a guest. */
+  /** True while the session is in a team. */
   inTeam: boolean;
   isBusy: boolean;
   /** Rewind to the reply before the prompt `itemId`, dropping that prompt and what follows. */
@@ -199,16 +199,16 @@ export const Timeline = memo(function Timeline({
     return next;
   }, [items, isBusy, sessionId]);
 
-  // Precompute in O(n): the next host prompt for Rewind (skipping guest/orphan turns)
-  // and whether any later turn contains a guest message.
-  const { nextRewindPrompts, hasLaterGuest } = useMemo(() => {
+  // Precompute in O(n): the next prompt to this agent for Rewind (skipping teammates' and orphan turns)
+  // and whether any later turn contains a teammate's message.
+  const { nextRewindPrompts, hasLaterTeamMessage } = useMemo(() => {
     const nextRewindPrompts: Array<Turn["userMessage"] | undefined> = new Array(turns.length);
-    const hasLaterGuest: boolean[] = new Array(turns.length);
+    const hasLaterTeamMessage: boolean[] = new Array(turns.length);
     let nextHostPrompt: Turn["userMessage"] | undefined;
-    let seenGuest = false;
+    let seenTeamMessage = false;
     for (let i = turns.length - 1; i >= 0; i--) {
       nextRewindPrompts[i] = nextHostPrompt;
-      hasLaterGuest[i] = seenGuest;
+      hasLaterTeamMessage[i] = seenTeamMessage;
       const t = turns[i];
       if (t.userMessage && !t.userMessage.toGuests?.length) {
         nextHostPrompt = t.userMessage;
@@ -217,10 +217,10 @@ export const Timeline = memo(function Timeline({
         t.incoming ||
         (t.finalMessage && agentMessageRole(t.finalMessage, sessionId) === "note")
       ) {
-        seenGuest = true;
+        seenTeamMessage = true;
       }
     }
-    return { nextRewindPrompts, hasLaterGuest };
+    return { nextRewindPrompts, hasLaterTeamMessage };
   }, [turns, sessionId]);
 
   // Return to the saved spot once, then keep the viewport on the latest content while pinned. A
@@ -487,7 +487,7 @@ export const Timeline = memo(function Timeline({
                     turn={turn}
                     isFirst={idx === 0}
                     nextPrompt={undefined}
-                    rewindHasGuestMessages={false}
+                    rewindHasTeamMessages={false}
                     isBusy={false}
                     hasMembers={false}
                     memberSessionIds={memberSessionIds}
@@ -503,8 +503,8 @@ export const Timeline = memo(function Timeline({
               {!reading &&
                 turns.map((turn, idx) => {
                   const nextPrompt = nextRewindPrompts[idx];
-                  const rewindHasGuestMessages = Boolean(
-                    nextPrompt?.rewindable && hasLaterGuest[idx],
+                  const rewindHasTeamMessages = Boolean(
+                    nextPrompt?.rewindable && hasLaterTeamMessage[idx],
                   );
                   return (
                     <TurnView
@@ -513,7 +513,7 @@ export const Timeline = memo(function Timeline({
                       turn={turn}
                       isFirst={idx === 0}
                       nextPrompt={nextPrompt}
-                      rewindHasGuestMessages={rewindHasGuestMessages}
+                      rewindHasTeamMessages={rewindHasTeamMessages}
                       isBusy={isBusy}
                       hasMembers={members.length > 0}
                       memberSessionIds={memberSessionIds}

@@ -25,17 +25,17 @@ import { chatSection, type Member } from "./chat.ts";
 /** What a file in `cases/` holds. */
 interface Scenario {
   about: string;
-  /** The agents that the host invites. Each run adds the name of the case, also in the prompts. */
-  guests: string[];
-  /** What the user types in the host's chat, in order. */
+  /** The agents that the first invites. Each run adds the name of the case, also in the prompts. */
+  teammates: string[];
+  /** What the user types in the first's chat, in order. */
   prompts: string[];
 }
 
 function scenarioOf({ id, text }: Case) {
-  const { about, guests, prompts } = JSON.parse(text) as Scenario;
+  const { about, teammates, prompts } = JSON.parse(text) as Scenario;
   const named = (prompt: string) =>
-    guests.reduce((all, guest) => all.replaceAll(`@${guest}`, `@${guest}-${id}`), prompt);
-  return { id, about, guests: guests.map((g) => `${g}-${id}`), prompts: prompts.map(named) };
+    teammates.reduce((all, name) => all.replaceAll(`@${name}`, `@${name}-${id}`), prompt);
+  return { id, about, teammates: teammates.map((g) => `${g}-${id}`), prompts: prompts.map(named) };
 }
 
 /** What a session shows, thinking included, as one list. */
@@ -65,11 +65,11 @@ function transcript(title: string, sessionId: string, items: readonly TimelineIt
 /** The prompt text the agents get, rendered with example names (each run uses its own). */
 const promptsWith = (tools: "mcp" | "cli") =>
   [
-    "A guest's intro (once per conversation, then a join frame per member):",
+    "An agent's intro (once per conversation, then a join frame per member):",
     "",
     groupChatIntro("reviewer"),
     "",
-    memberJoin(tools, "@coder", "8a1bbb12", true),
+    memberJoin(tools, "@coder", "8a1bbb12"),
     "",
     "Each team message or forwarded user prompt:",
     "",
@@ -96,8 +96,8 @@ export const teamChat = defineEval(
     only: commonOptions.only,
     dryRun: commonOptions.dryRun,
     agent: "copilot",
-    /** The agent of the guests, by default the same as the host's. */
-    guestAgent: undefined as string | undefined,
+    /** The agent of the teammates, by default the same as the first one. */
+    teammateAgent: undefined as string | undefined,
     /** A part of the name of a model that the agents offer. */
     model: "mai-code-2-flash",
     effort: "low",
@@ -106,7 +106,7 @@ export const teamChat = defineEval(
   },
   async ({ options, cases, folder }) => {
     const { agent, model, effort, tools } = options;
-    const guestAgent = options.guestAgent ?? agent;
+    const teammateAgent = options.teammateAgent ?? agent;
     const scenarios = cases.map(scenarioOf);
     const prompts = promptsWith(tools);
     console.log(`${prompts}\n`);
@@ -120,20 +120,20 @@ export const teamChat = defineEval(
     const play = async (
       lab: Lab,
       cwd: string,
-      { id, guests, prompts }: (typeof scenarios)[number],
+      { id, teammates, prompts }: (typeof scenarios)[number],
     ) => {
       const setup = { model, effort, cwd, approve: true };
-      const host = await lab.launch(agent, { ...setup, name: `coder-${id}` });
-      const members = [host];
-      for (const name of guests) {
-        members.push(await lab.launch(guestAgent, { ...setup, name }));
-        await host.send(`/invite @${name}`);
+      const first = await lab.launch(agent, { ...setup, name: `coder-${id}` });
+      const members = [first];
+      for (const name of teammates) {
+        members.push(await lab.launch(teammateAgent, { ...setup, name }));
+        await first.send(`/invite @${name}`);
       }
       const names = members.map(({ name }) => `@${name}`).join(", ");
       console.log(`\n▶ ${id}: ${names} are ready`);
       for (const prompt of prompts) {
         console.log(`  user: ${prompt}`);
-        await host.send(prompt);
+        await first.send(prompt);
         await lab.quiet(...members);
       }
       const shown = members.map(({ id, name, items }): Member => ({ sessionId: id, name, items }));
@@ -172,7 +172,7 @@ export const teamChat = defineEval(
     });
     const report = [
       "# Team chat eval",
-      `Host ${agent}, guests ${guestAgent}, model ${model}, tools ${tools}.`,
+      `First agent ${agent}, teammates ${teammateAgent}, model ${model}, tools ${tools}.`,
       ...(failure ? [`**Cut short:** ${plain(failure)}`] : []),
       ...results.flatMap(({ id, about, prompts, chat, transcripts }) => [
         `## ${id}`,
@@ -184,7 +184,7 @@ export const teamChat = defineEval(
       "## Prompts",
       plain(prompts),
     ];
-    folder.finish(report.join("\n\n"), { agent, guestAgent, model, tools, failure, results });
+    folder.finish(report.join("\n\n"), { agent, teammateAgent, model, tools, failure, results });
     if (failure) throw new Error(failure);
   },
 );

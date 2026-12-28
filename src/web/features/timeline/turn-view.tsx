@@ -1,4 +1,4 @@
-/** One turn of the timeline: the prompt bubble, the work steps, the reply, and messages from linked sessions. */
+/** One turn of the timeline: the prompt bubble, the work steps, the reply, and messages from teammates. */
 
 import * as stylex from "@stylexjs/stylex";
 import { type ComponentProps, memo, type ReactNode, useCallback, useMemo } from "react";
@@ -54,7 +54,7 @@ const steerMarks: Record<
   },
 };
 
-/** Scope file links, `<Excerpt>`, `<Diagram>`, and `artifact:<id>` inside a guest message to the guest's session. */
+/** Scope file links, `<Excerpt>`, `<Diagram>`, and `artifact:<id>` inside a teammate's message to that session. */
 function ScopedFileViewer({ sessionId, children }: { sessionId: string; children: ReactNode }) {
   const parent = useFileViewer();
   const value = useMemo(() => {
@@ -69,7 +69,7 @@ function ScopedFileViewer({ sessionId, children }: { sessionId: string; children
 }
 
 /**
- * Style leading `@name` mentions inside a user bubble addressed to linked sessions. A mention of
+ * Style leading `@name` mentions inside a user bubble addressed to teammates. A mention of
  * a session still linked opens it; one no longer linked stays plain.
  */
 function renderPromptText(
@@ -95,20 +95,20 @@ function renderPromptText(
     const candidate = text.slice(pos + 1, tokenEnd);
     if (!known.has(candidate)) break;
     matchedAny = true;
-    const guestId = memberSessionIds.get(candidate);
+    const mateId = memberSessionIds.get(candidate);
     parts.push(
-      guestId ? (
+      mateId ? (
         <button
           key={`${pos}-${candidate}`}
           type="button"
-          onClick={() => onOpenSession(guestId)}
+          onClick={() => onOpenSession(mateId)}
           title={`Open @${candidate}'s session`}
-          {...stylex.props(styles.guestMention, styles.guestMentionLink, focus.ring)}
+          {...stylex.props(styles.teamMention, styles.teamMentionLink, focus.ring)}
         >
           @{candidate}
         </button>
       ) : (
-        <span key={`${pos}-${candidate}`} {...stylex.props(styles.guestMention)}>
+        <span key={`${pos}-${candidate}`} {...stylex.props(styles.teamMention)}>
           @{candidate}
         </span>
       ),
@@ -218,7 +218,7 @@ export const TurnView = memo(function TurnView({
   turn,
   isFirst,
   nextPrompt,
-  rewindHasGuestMessages,
+  rewindHasTeamMessages,
   isBusy,
   hasMembers,
   memberSessionIds,
@@ -232,10 +232,10 @@ export const TurnView = memo(function TurnView({
   isFirst: boolean;
   /** The prompt that starts the next turn; when the agent can fork before it, this reply offers Rewind. */
   nextPrompt: Turn["userMessage"];
-  rewindHasGuestMessages: boolean;
+  rewindHasTeamMessages: boolean;
   isBusy: boolean;
   hasMembers: boolean;
-  /** Session ids of the linked sessions by name, so `@name` in a prompt opens that session. */
+  /** Session ids of the teammates by name, so `@name` in a prompt opens that session. */
   memberSessionIds: Map<string, string>;
   userName: string;
   onRewind: (itemId: string) => void;
@@ -274,7 +274,7 @@ export const TurnView = memo(function TurnView({
         !isForeignReply && nextPrompt?.rewindable
           ? {
               disabled: isBusy,
-              hasGuestMessages: rewindHasGuestMessages,
+              hasTeamMessages: rewindHasTeamMessages,
               onRewind: () => onRewind(nextPrompt.id),
             }
           : undefined
@@ -492,9 +492,9 @@ const styles = stylex.create({
     minWidth: 0,
   },
 
-  /** Leading `@guest` mention: accent text on a soft tint, sized with the prompt text. */
-  /** A linked guest's mention opens its session; the tint deepens on hover. */
-  guestMentionLink: {
+  /** Leading `@name` mention: accent text on a soft tint, sized with the prompt text. */
+  /** A teammate's mention opens its session; the tint deepens on hover. */
+  teamMentionLink: {
     paddingBlock: 0,
     borderWidth: 0,
     fontFamily: "inherit",
@@ -514,7 +514,7 @@ const styles = stylex.create({
     fontFamily: theme.mono,
     fontSize: fontSize.sm,
   },
-  guestMention: {
+  teamMention: {
     display: "inline-flex",
     alignItems: "center",
     gap: space.xxs,

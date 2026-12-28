@@ -20,13 +20,13 @@ It launches the agents with the [lab](../../SKILL.md), links them with `/invite`
 | Field of a case | Meaning |
 |---|---|
 | `about` | What to look for, which the report shows above the diagram |
-| `guests` | The agents that the host invites |
-| `prompts` | What the user types in the host's chat, in order |
+| `teammates` | The agents that join the first agent's team |
+| `prompts` | What the user types in the first agent's chat, in order |
 
 | Option | Default | Meaning |
 |---|---|---|
-| `agent` | `copilot` | The agent of the host |
-| `guestAgent` | As the host | The agent of the guests |
+| `agent` | `copilot` | The first agent |
+| `teammateAgent` | As the first agent | The agent of the teammates |
 | `model` | `mai-code-2-flash` | A part of the name of a model that the agents offer |
 | `effort` | `low` | How hard the agents think |
 | `tools` | `mcp` | How agents call the tools of BotDepot: `mcp` or `cli` |

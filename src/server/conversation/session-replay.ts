@@ -7,6 +7,13 @@ import { PROMPT_HISTORY_LIMIT, withItem } from "./prompt-history.ts";
 import { type ForkSource, hostFields, type SessionLogRecord } from "./session-log.ts";
 import { sessionName } from "./session-name.ts";
 
+/** A session's membership in a team: the sessions with the same `id` are teammates. */
+export interface TeamMembership {
+  id: string;
+  /** When the session joined, in ms since the epoch; members are listed in this order. */
+  joinedAt: number;
+}
+
 /** What a session keeps whichever conversation is current. */
 export interface SessionFacts {
   title: string;
@@ -19,6 +26,8 @@ export interface SessionFacts {
   copiedFrom?: { sessionId: string; title: string };
   /** A copy's source to fork, until its first agent has started. */
   forkSource?: ForkSource;
+  /** Unset without a team. */
+  team?: TeamMembership;
 }
 
 /** A replayed session log: the UI's view plus what continuing the session needs. */
@@ -29,8 +38,6 @@ export interface ArchivedSession {
   facts: SessionFacts;
   /** The conversation the log holds; `data` shows its items and usage. */
   conversation: Conversation;
-  /** Ids of the guest sessions invited into this session. */
-  guests: Set<string>;
 }
 
 /** When a record last changed the visible timeline, or `undefined` for metadata records. */
@@ -85,7 +92,6 @@ export function replaySessionLog(
     configValues: {},
     promptHistory: [],
   };
-  const guests = new Set<string>();
   let header: Extract<SessionLogRecord, { type: "session" }> | undefined;
   let agentName: string | undefined;
   let features: AgentFeatures | undefined;
@@ -123,11 +129,8 @@ export function replaySessionLog(
       case "config":
         facts.configValues = rec.values;
         break;
-      case "guest_invite":
-        guests.add(rec.guestSessionId);
-        break;
-      case "guest_uninvite":
-        guests.delete(rec.guestSessionId);
+      case "team":
+        facts.team = rec.teamId ? { id: rec.teamId, joinedAt: rec.ts } : undefined;
         break;
     }
   }
@@ -164,5 +167,5 @@ export function replaySessionLog(
     promptHistory: facts.promptHistory,
     usage: conversation.usage,
   };
-  return { data, homeDir: header.homeDir, facts, conversation, guests };
+  return { data, homeDir: header.homeDir, facts, conversation };
 }

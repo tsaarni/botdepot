@@ -73,7 +73,7 @@ export function applyServerMessage(
       const sessions = [msg.session, ...rest].sort((a, b) => b.updatedAt - a.updatedAt);
       const session =
         state.session?.id === msg.session.id
-          ? { ...state.session, ...msg.session, guests: msg.session.guests }
+          ? { ...state.session, ...msg.session, team: msg.session.team }
           : state.session;
       return { ...state, sessions, session };
     }

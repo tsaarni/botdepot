@@ -33,18 +33,18 @@ import { SHIPPED_SKILLS } from "../prompts/skills.ts";
 import { AgentPreferences } from "./agent-preferences.ts";
 import { loadArchivedSessions } from "./archived-sessions.ts";
 import { copyTitle } from "./copy-title.ts";
-import { sessionGuestCallbacks } from "./guest-callbacks.ts";
-import { Guests } from "./guests.ts";
 import { Session, type SessionInit } from "./session.ts";
 import type { SessionExportSource } from "./session-export.ts";
 import { newSessionId } from "./session-id.ts";
+import { teamCallbacks } from "./team-callbacks.ts";
+import { Teams } from "./teams.ts";
 import { BOTDEPOT_MCP_SERVER } from "./tools.ts";
 
 /** The session a request started or found, or why it could not. */
 type SessionResult = { session: Session } | { error: string };
 
 export class SessionHub {
-  readonly guests: Guests;
+  readonly teams: Teams;
   private readonly onMessage: (msg: ServerToUiMessage) => void;
   private readonly sessions = new Map<string, Session>();
   private readonly agentPreferences = new AgentPreferences();
@@ -59,8 +59,8 @@ export class SessionHub {
     this.onMessage = onMessage;
     this.currentConfig = config;
     this.agents = resolveAgentCommands(config.agents);
-    this.guests = new Guests(
-      sessionGuestCallbacks(this.sessions, (sessionId, artifact) =>
+    this.teams = new Teams(
+      teamCallbacks(this.sessions, (sessionId, artifact) =>
         this.emit({ type: "artifact.upsert", sessionId, artifact }),
       ),
       { limits: () => this.config.teamChat.limits },
@@ -69,15 +69,15 @@ export class SessionHub {
     // Load oldest first so the original session keeps its name if two logs collide on disk.
     const archived = loadArchivedSessions().sort((a, b) => a.data.createdAt - b.data.createdAt);
     for (const data of archived) {
-      const unique = this.guests.uniqueTitle(data.data.id, data.data.title);
+      const unique = this.teams.uniqueTitle(data.data.id, data.data.title);
       if (unique !== data.data.title) {
         data.data.title = unique;
         data.data.name = sessionName(unique);
       }
-      const session = Session.fromArchived(data, (msg) => this.emit(msg), this.guests);
+      const session = Session.fromArchived(data, (msg) => this.emit(msg), this.teams);
       this.sessions.set(session.id, session);
     }
-    this.guests.hydrate(archived.map((a) => ({ id: a.data.id, guests: a.guests })));
+    this.teams.restore();
   }
 
   get config(): AppConfig {
@@ -112,16 +112,22 @@ export class SessionHub {
 
   /**
    * Start agent `agentId` on the server host in `dir` as a new session. The agent runs with the
-   * server's environment plus its `env`.
+   * server's environment plus its `env`. With `teamWith`, the new session is named after its agent,
+   * since a name stays fixed in a team, and joins the team of that session.
    */
-  launch(agentId: string, dir: string): SessionResult {
+  launch(agentId: string, dir: string, teamWith?: string): SessionResult {
     if (!this.config.launch.enabled) return { error: LAUNCH_OFF };
     const agent = this.agents.find((a) => a.id === agentId);
     if (!agent) return { error: `Unknown agent: ${agentId}` };
     const cwd = resolveHomePath(dir);
     if (!cwd) return { error: "Enter an absolute directory or one that starts with ~/." };
     if (!isDirectory(cwd)) return { error: `Not a directory: ${dir}` };
-    return { session: this.startLaunched(agent, cwd) };
+    if (!teamWith) return { session: this.startLaunched(agent, cwd) };
+    const mate = this.sessions.get(teamWith);
+    if (!mate) return { error: "The session to team up with no longer exists." };
+    const session = this.startLaunched(agent, cwd, { title: agent.name });
+    mate.addToTeam(session.id);
+    return { session };
   }
 
   /**
@@ -148,7 +154,7 @@ export class SessionHub {
     if (!isDirectory(previous.cwd)) {
       return { error: `Not a directory on this host: ${previous.cwd}` };
     }
-    return { session: this.startLaunched(agent, previous.cwd, previous) };
+    return { session: this.startLaunched(agent, previous.cwd, { previous }) };
   }
 
   /** List a session for an agent that `botdepot attach` runs; it starts once the agent is ready. */
@@ -188,7 +194,7 @@ export class SessionHub {
     if (!source || !info?.features?.canFork || info.awaitingAgent) return;
     const copyId = newSessionId(this.sessions);
     const titles = new Set([...this.sessions.values()].map((s) => s.info().title));
-    const title = this.guests.uniqueTitle(copyId, copyTitle(source.info().title, titles));
+    const title = this.teams.uniqueTitle(copyId, copyTitle(source.info().title, titles));
     const copy = source.copyLog(copyId, title);
     for (const record of copy.records) {
       appendSessionLog(copyId, record);
@@ -203,7 +209,7 @@ export class SessionHub {
     }
     const archived = replaySessionLog(readFileSync(sessionLogPath(copyId), "utf8"));
     if (!archived) return;
-    const session = Session.fromArchived(archived, (msg) => this.emit(msg), this.guests);
+    const session = Session.fromArchived(archived, (msg) => this.emit(msg), this.teams);
     this.sessions.set(copyId, session);
     this.emit({ type: "session.info", session: session.info() });
   }
@@ -215,7 +221,7 @@ export class SessionHub {
       const session = this.sessions.get(id);
       if (!session) continue;
       changed = true;
-      this.guests.removeSession(id);
+      this.teams.removeSession(id);
       this.sessions.delete(id);
       session.dispose();
       try {
@@ -242,12 +248,12 @@ export class SessionHub {
     }
   }
 
-  /** The artifacts of the sessions linked to `sessionId` and of the sessions `items` quote. */
+  /** The artifacts of the teammates of `sessionId` and of the sessions `items` quote. */
   linkedArtifacts(
     sessionId: string,
     items: readonly TimelineItem[],
   ): Record<string, ArtifactEntry[]> | undefined {
-    const foreignIds = new Set<string>(this.guests.linkedIdsOf(sessionId));
+    const foreignIds = new Set<string>(this.teams.teammateIds(sessionId));
     for (const item of items) {
       if (item.kind === "agent_message" && item.from && item.from.sessionId !== sessionId) {
         foreignIds.add(item.from.sessionId);
@@ -289,14 +295,14 @@ export class SessionHub {
    * rewind point for where the copy ends, when the source has one.
    */
   private add(
-    init: Omit<SessionInit, "config" | "agentPreferences" | "emit" | "guests" | "skills">,
+    init: Omit<SessionInit, "config" | "agentPreferences" | "emit" | "teams" | "skills">,
   ): Session {
     const session = new Session({
       ...init,
       config: this.config,
       agentPreferences: this.agentPreferences,
       emit: (msg) => this.emit(msg),
-      guests: this.guests,
+      teams: this.teams,
       skills: SHIPPED_SKILLS,
     });
     const source =
@@ -308,11 +314,16 @@ export class SessionHub {
   }
 
   /** Create a session for `agent` in `cwd`, or continue `previous`, and run the agent. */
-  private startLaunched(agent: AgentCommand, cwd: string, previous?: Session): Session {
+  private startLaunched(
+    agent: AgentCommand,
+    cwd: string,
+    { previous, title }: { previous?: Session; title?: string } = {},
+  ): Session {
     const id = previous?.id ?? newSessionId(this.sessions);
     const session = this.add({
       id,
       cwd,
+      title,
       command: agent.command,
       args: agent.args,
       hostname: os.hostname(),
@@ -354,13 +365,13 @@ export class SessionHub {
     return newest ? { session: newest } : { error: "No ended session here to continue" };
   }
 
-  /** Send `msg`, and with a session's info that of its linked sessions, which show its title and status. */
+  /** Send `msg`, and with a session's info that of its teammates, which show its title and status. */
   private emit(msg: ServerToUiMessage): void {
     this.onMessage(msg);
     if (msg.type !== "session.info") return;
-    for (const id of this.guests.linkedIdsOf(msg.session.id)) {
-      const linked = this.sessions.get(id);
-      if (linked) this.onMessage({ type: "session.info", session: linked.info() });
+    for (const id of this.teams.teammateIds(msg.session.id)) {
+      const mate = this.sessions.get(id);
+      if (mate) this.onMessage({ type: "session.info", session: mate.info() });
     }
   }
 }

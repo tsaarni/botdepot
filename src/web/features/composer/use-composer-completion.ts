@@ -23,7 +23,7 @@ import { useCompletionMenu } from "../../views/completion/use-completion-menu.ts
 import { completeCommand, matchCommands } from "./slash-commands.ts";
 import { useWorkspaceEntries } from "./use-workspace-entries.ts";
 
-/** How many guests or directory entries the menu lists; the rest show as "N more". */
+/** How many teammates or directory entries the menu lists; the rest show as "N more". */
 const PATH_LIMIT = 50;
 
 /** The menu tag for each command kind; the agent's own commands have none. */
@@ -37,7 +37,7 @@ const COMMAND_TAGS: Record<AvailableCommand["kind"], string | undefined> = {
  * Completion for the draft at `caret`. Picking a command that takes no input runs it with `onRun`;
  * every other pick edits the textarea in `inputRef` as typing would, so undo works.
  * `members` are the handles `@` completes and `/part` offers. `/invite` offers the known sessions,
- * leaving out this one, ended ones, and `guests`.
+ * leaving out this one, ended ones, and `members`.
  */
 export function useComposerCompletion({
   sessionId,
@@ -46,7 +46,6 @@ export function useComposerCompletion({
   caret,
   commands,
   members,
-  guests,
   inputRef,
   onRun,
 }: {
@@ -56,11 +55,10 @@ export function useComposerCompletion({
   caret: number;
   commands: AvailableCommand[];
   members: TeamMember[];
-  guests: TeamMember[] | undefined;
   inputRef: RefObject<HTMLTextAreaElement | null>;
   onRun: (text: string) => void;
 }) {
-  const linkedGuestIds = new Set(guests?.map((g) => g.sessionId));
+  const memberIds = new Set(members.map((m) => m.sessionId));
   const membersByHandle = new Map(members.map((m) => [m.name, m]));
   /** Start offset of an `@` mention or bare path whose popup was opened by Tab on ambiguity. */
   const [tabMenuStart, setTabMenuStart] = useState<number | null>(null);
@@ -70,7 +68,7 @@ export function useComposerCompletion({
     trigger?.kind === "command_arg" && trigger.command === "invite"
       ? getSessionList().filter((s) => {
           if (s.id === sessionId || isStopped(s.status)) return false;
-          if (linkedGuestIds.has(s.id)) return false;
+          if (memberIds.has(s.id)) return false;
           const query = trigger.query.replace(/^@/, "");
           if (!query) return true;
           const haystack = `${s.name} ${s.title} ${s.agentName ?? ""} ${s.displayCwd}`;
@@ -176,7 +174,7 @@ export function useComposerCompletion({
 
   /**
    * Complete the `@` mention or bare path at `t` with `entry` in full, or with Tab's prefix rule
-   * when omitted. A guest or file ends the completion with a space; a directory keeps it open.
+   * when omitted. A teammate or file ends the completion with a space; a directory keeps it open.
    */
   function completeEntry(t: CompletionTrigger, entry?: PathEntry): boolean {
     if (!entryCompletion) return false;
@@ -251,13 +249,13 @@ export function useComposerCompletion({
 
   const menuLabel =
     trigger?.kind === "mention"
-      ? "Guests"
+      ? "Team"
       : trigger?.kind === "path"
         ? "Files"
         : trigger?.kind === "command_arg"
           ? trigger.command === "invite"
-            ? "Invite session"
-            : "Part from chat"
+            ? "Add to team"
+            : "Remove from team"
           : "Commands";
 
   /** Handle a key in the textarea for the menu or Tab completion; false leaves it to the caller. */

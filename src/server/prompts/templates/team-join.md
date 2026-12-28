@@ -1,7 +1,10 @@
 <botdepot-team-join member="{{member}}">
 To post to {{member}}, {{post}}
-{{#host}}
 
-To post to the user of {{member}}'s session, {{post_user}}
-{{/host}}
+{{#mcp}}
+The same call with to="user" posts to the user of {{member}}'s session.
+{{/mcp}}
+{{#cli}}
+The same command with `--to user` posts to the user of {{member}}'s session.
+{{/cli}}
 </botdepot-team-join>

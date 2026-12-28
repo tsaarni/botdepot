@@ -1,7 +1,7 @@
 /**
  * Shell-style path completion: split a typed path at its last `/`, match the names in that
  * directory, and apply Tab. The launch form completes server directories with it, and the composer
- * completes bare paths and `@` guest handles.
+ * completes bare paths and `@` teammate handles.
  */
 import { fuzzyMatch } from "./fuzzy-match.ts";
 

@@ -32,10 +32,10 @@ export interface MessageMetaProps {
   /** For a finished reply: how long the turn took, from the prompt to the end of the reply. */
   durationMs?: number;
   /** Shown for a reply the conversation can rewind to; disabled while a turn runs. */
-  rewind?: { disabled: boolean; hasGuestMessages?: boolean; onRewind: () => void };
+  rewind?: { disabled: boolean; hasTeamMessages?: boolean; onRewind: () => void };
   /** Shown for a prompt the conversation can rewind to before; loads it into the composer. */
   onEdit?: () => void;
-  /** Shown on replies when the session has linked guests to attach the whole reply as a chip. */
+  /** Shown on replies in a team chat to attach the whole reply as a chip. */
   onQuote?: () => void;
 }
 
@@ -105,8 +105,8 @@ export const MessageMeta = memo(function MessageMeta({
               key: "rewind",
               anchor: ev.currentTarget,
               title: "Rewind to this reply?",
-              body: rewind.hasGuestMessages
-                ? "Keeps this reply and drops every prompt and reply after it (including guest messages in this timeline; guest sessions stay untouched)."
+              body: rewind.hasTeamMessages
+                ? "Keeps this reply and drops every prompt and reply after it (including teammates' messages in this timeline; their sessions stay untouched)."
                 : "Keeps this reply and drops every prompt and reply after it.",
               confirmLabel: "Rewind",
               onConfirm: rewind.onRewind,

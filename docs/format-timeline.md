@@ -72,9 +72,9 @@ ACP concepts referenced by this format:
 
 | `type` | Required fields | Optional fields | Meaning |
 |---|---|---|---|
-| `user_message` | `id`, `text`, `ts` | `attachments`, `references`, `steered`, `steerNote`, `toGuests`, `command`, `fromSession` | A prompt sent by the user or relayed from a host session in a [team chat](protocol-team-chat.md). `steered` marks a prompt injected into an already-running turn (`"pending"`, `"delivered"`, or `"dropped"`); `steerNote` is the agent's note on how it handled that prompt; `toGuests` lists addressed guest `@name` values without `@`; `command: true` marks text starting with a `/name` the session offered as a slash command when it was sent. See [Attachments, references, and team metadata](#attachments-references-and-team-metadata). |
+| `user_message` | `id`, `text`, `ts` | `attachments`, `references`, `steered`, `steerNote`, `toGuests`, `command`, `fromSession` | A prompt sent by the user, here or from a teammate's session in a [team chat](protocol-team-chat.md). `steered` marks a prompt injected into an already-running turn (`"pending"`, `"delivered"`, or `"dropped"`); `steerNote` is the agent's note on how it handled that prompt; `toGuests` lists the `@name` values of the addressed teammates without `@`; `command: true` marks text starting with a `/name` the session offered as a slash command when it was sent. See [Attachments, references, and team metadata](#attachments-references-and-team-metadata). |
 | `agent_thought` | `id`, `text`, `ts` | | A reasoning block from the agent. |
-| `agent_message` | `id`, `text`, `ts` | `completedAt`, `from` | A Markdown reply block or a post relayed from a guest session in a [team chat](protocol-team-chat.md). `completedAt` is Unix ms when streaming ended; `from` identifies the sending session. |
+| `agent_message` | `id`, `text`, `ts` | `completedAt`, `from` | A Markdown reply block or a post from a teammate in a [team chat](protocol-team-chat.md). `completedAt` is Unix ms when streaming ended; `from` identifies the sending session. |
 | `tool_call` | `id`, `toolCall`, `ts` | | A tool call (`id` is `tool:<toolCallId>`) with its merged tool call object. |
 | `notice` | `id`, `severity`, `message`, `ts` | `details` | A BotDepot or agent status notice, not part of a reply. `severity` is `"info"`, `"warning"`, or `"error"`. `details` is Markdown the reader can open under it, such as the summary a compaction kept. |
 | `turn_end` | `id`, `ts` | `stopReason` | The agent's turn ended: its prompt settled, or work it did on its own without a prompt stopped. `stopReason` is the ACP stop reason (`"end_turn"`, `"max_tokens"`, `"max_turn_requests"`, `"refusal"`, `"cancelled"`), absent when the prompt failed. Not shown as an item. |
@@ -91,12 +91,11 @@ ACP concepts referenced by this format:
 
 ### Team chat membership
 
-See [Team Chat over User Turns](protocol-team-chat.md) for the host and guest session model.
+See [Team Chat over User Turns](protocol-team-chat.md) for how teams work.
 
 | `type` | Required fields | Optional fields | Meaning |
 |---|---|---|---|
-| `guest_invite` | `guestSessionId`, `ts` | | Logged on the host session when `guestSessionId` joins its team chat. |
-| `guest_uninvite` | `guestSessionId`, `ts` | | Logged on the host session when either side runs `/part`, or `guestSessionId` is deleted. |
+| `team` | `teamId`, `ts` | | The session joined the team `teamId`, or left its team when `teamId` is `null`. `ts` is when it joined, which orders the members. Each member logs its own. Sessions whose last `team` record has the same `teamId` are teammates. |
 
 ## Nested objects
 
@@ -136,17 +135,17 @@ The `usage` object on `usage` records:
 | `kind` | Required fields | Optional fields | Meaning |
 |---|---|---|---|
 | `"quote"` | `text`, `source` | `itemId`, `author`, `fromSessionId`, `wholeReply` | Selected text (or full reply when `wholeReply` is `true`). `source` is `"reply"`, `"prompt"`, `"thought"`, or `"tool"`. `itemId` links back to the source item; `author` and `fromSessionId` identify the sender when quoting across sessions. |
-| `"lines"` | `path`, `startLine`, `endLine`, `text` | `startColumn`, `endColumn`, `fromSessionId`, `rev`, `rendered`, `section`, `anchor` | Lines quoted from a file in the file viewer, 1-based and inclusive; with both columns, exactly those characters. `path` is absolute on the session's host; `text` is the quoted text as shown. `fromSessionId` names the guest session whose host owns the file; `rev` is the git commit the file was shown at (a diff's newer side), unset for the file on disk. `rendered` is `true` when `text` was selected in the rendered document, so it can differ from the source lines. `section` is the heading of a quoted section, whose lines are the whole section; `text` is then the heading, and `anchor` its anchor in the file, unset when its text gives none. |
-| `"diagram"` | `diagramId`, `elementId`, `label` | `itemId`, `fromSessionId`, `file` | An element inside a diagram artifact (`artifacts/<diagramId>.json`). `label` is the human-readable chip label; `itemId` links to the containing item; `fromSessionId` names the owning guest session when picked from a guest post. `file` (`path`, `startLine`, `endLine`, `rev`) is the document the diagram is written in; it is then no artifact. |
-| `"answer"` | `artifactId`, `text` | `fromSessionId` | What the user picked in a submitted HTML page, as the page worded it: plain text, at most 300 characters in 5 lines, and a mark when it was cut. `fromSessionId` names the guest session that owns the page. |
+| `"lines"` | `path`, `startLine`, `endLine`, `text` | `startColumn`, `endColumn`, `fromSessionId`, `rev`, `rendered`, `section`, `anchor` | Lines quoted from a file in the file viewer, 1-based and inclusive; with both columns, exactly those characters. `path` is absolute on the session's host; `text` is the quoted text as shown. `fromSessionId` names the session whose host owns the file; `rev` is the git commit the file was shown at (a diff's newer side), unset for the file on disk. `rendered` is `true` when `text` was selected in the rendered document, so it can differ from the source lines. `section` is the heading of a quoted section, whose lines are the whole section; `text` is then the heading, and `anchor` its anchor in the file, unset when its text gives none. |
+| `"diagram"` | `diagramId`, `elementId`, `label` | `itemId`, `fromSessionId`, `file` | An element inside a diagram artifact (`artifacts/<diagramId>.json`). `label` is the human-readable chip label; `itemId` links to the containing item; `fromSessionId` names the owning session when picked from a teammate's post. `file` (`path`, `startLine`, `endLine`, `rev`) is the document the diagram is written in; it is then no artifact. |
+| `"answer"` | `artifactId`, `text` | `fromSessionId` | What the user picked in a submitted HTML page, as the page worded it: plain text, at most 300 characters in 5 lines, and a mark when it was cut. `fromSessionId` names the session that owns the page. |
 
-**`fromSession`** (on `user_message` relayed to a guest session):
+**`fromSession`** (on `user_message` the user sent from a teammate's session):
 
 | Field | Type | Meaning |
 |---|---|---|
-| `sessionId` | string | Host session id. |
-| `title` | string | Host session title. |
-| `name` | string (optional) | Host session `@name` without the leading `@`. |
+| `sessionId` | string | The teammate's session id. |
+| `title` | string | Its title. |
+| `name` | string (optional) | Its `@name` without the leading `@`. |
 
 **`from`** (on `agent_message`):
 
@@ -204,7 +203,7 @@ Because `session.jsonl` is append-only, later records update or supersede earlie
 - **Fork handoff:** `fork_source` applies only until an `acp_session` record appears.
 - **Steered prompts:** A steered `user_message` is logged as `"pending"` when it is sent and again when it is delivered or dropped. While one is pending, a new `agent_thought`, `agent_message`, `tool_call`, or `turn_end` goes before the first pending one, since the agent has not seen it; other items go last. One still pending at end of file is treated as `"dropped"`.
 - **Unfinished tool calls:** A `tool_call` whose last record has no terminal status at end of file is treated as `"cancelled"`, without a `completedAt`.
-- **Team guests:** `guest_invite` adds `guestSessionId` to the session's active guest set and `guest_uninvite` removes it.
+- **Team:** the last `team` record wins. On load, a team with one session left ends, and that session logs a `null`.
 - **Prompt history:** `prompt_history` sets the history; later `user_message` records add to it.
 
 ## Earlier conversations
@@ -212,7 +211,7 @@ Because `session.jsonl` is append-only, later records update or supersede earlie
 `/clear` archives the current conversation once the agent's new ACP session is open, before anything of the new conversation is logged:
 
 1. Write `conversations/<id>.json`, the summary: `id`, `title` (the agent's latest title for the conversation, if it gave one), `firstPrompt` (the first prompt that is not a slash command, else the first, cut to 200 characters), `startedAt`, `endedAt`, `prompts`, `cost`, `acpSessionId` (the ACP session the conversation last ran in), `canRestore` (the agent could reopen ACP sessions), and the `attachmentIds` and `artifactIds` it uses.
-2. Write `session.jsonl.next` with the session's state as fresh records: `session` (with `copiedFrom` and the original `ts`), `agent`, `session_info`, `config`, `guest_invite` per linked guest, `prompt_history`, `acp_session`.
+2. Write `session.jsonl.next` with the session's state as fresh records: `session` (with `copiedFrom` and the original `ts`), `agent`, `session_info`, `config`, `team` when it is in one (with the `ts` it joined at), `prompt_history`, `acp_session`.
 3. Rename `session.jsonl` to `conversations/<id>.jsonl`.
 4. Rename `session.jsonl.next` to `session.jsonl`.
 
@@ -241,12 +240,12 @@ A short session with one turn, a tool call, usage, and a rewind point:
 {"type":"session_info","title":"Fix backoff reset","ts":1775600003500}
 ```
 
-A rewind followed by a team chat guest invite and a guest reply:
+A rewind, then the session joins a team and a teammate replies:
 
 ```jsonl
 {"type":"acp_session","acpSessionId":"acp-9f32","ts":1775600010000}
 {"type":"rewind","itemId":"0f1c2e3a-0001-4000-8000-000000000001","ts":1775600010050}
-{"type":"guest_invite","guestSessionId":"c4d20019","ts":1775600020000}
+{"type":"team","teamId":"5b0f7c1e-0002-4000-8000-000000000001","ts":1775600020000}
 {"type":"user_message","id":"0f1c2e3a-0001-4000-8000-000000000004","text":"@reviewer Check the backoff.","toGuests":["reviewer"],"ts":1775600021000}
 {"type":"agent_message","id":"0f1c2e3a-0001-4000-8000-000000000005","text":"Backoff never resets.","ts":1775600025000,"completedAt":1775600025000,"from":{"sessionId":"c4d20019","name":"@reviewer","agentName":"Claude Code","to":"you"}}
 ```

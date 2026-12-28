@@ -424,7 +424,7 @@ export type PromptReference =
       artifactId: string;
       /** What the page said was picked in it, as the user saw it (capped); written by its script. */
       text: string;
-      /** Session id owning the page when it is a guest's. */
+      /** Session id owning the page when it is a teammate's. */
       fromSessionId?: string;
     }
   | {
@@ -452,7 +452,7 @@ export type PromptReference =
       label: string;
       /** Timeline item containing the diagram, for click-to-jump. */
       itemId?: string;
-      /** Session id owning the diagram, or the file that holds it, when picked from a guest's. */
+      /** Session id owning the diagram, or the file that holds it, when picked from a teammate's. */
       fromSessionId?: string;
       /** The document that holds the diagram's source, when it is no artifact; paths as in `lines`. */
       file?: { path: string; startLine: number; endLine: number; rev?: string };
@@ -478,7 +478,7 @@ export type PromptReference =
       section?: string;
       /** The anchor of that heading in the file; unset when its text gives none. */
       anchor?: string;
-      /** Session whose host owns the file when quoted from a guest's file. */
+      /** Session whose host owns the file when quoted from a teammate's file. */
       fromSessionId?: string;
       /** The git revision the file was shown at; unset for the file on disk. */
       rev?: string;
@@ -497,7 +497,7 @@ export interface PromptOrigin {
 /** Delivery state of a message steered into a running turn. */
 export type SteerStatus = "pending" | "delivered" | "dropped";
 
-/** A session linked to another in a team chat, as that other session shows it. */
+/** A member of a session's team, as the other members show it. */
 export interface TeamMember {
   sessionId: string;
   /** The session's `@name` without the `@` (see `SessionInfo.name`). */
@@ -507,7 +507,7 @@ export interface TeamMember {
   status: SessionStatus;
 }
 
-/** Sender metadata recorded on every new `agent_message` (host and guest alike). */
+/** Sender metadata recorded on every new `agent_message` (this session's and teammates' alike). */
 export interface AgentMessageFrom {
   sessionId: string;
   /** The sending session's `@name`, with the `@`. */
@@ -534,11 +534,11 @@ export type TimelineItem =
       steerNote?: string;
       /** The agent reported a fork point before this prompt (ACP `cursor_update` or extension), so the reply before it offers Rewind and the prompt offers Edit. */
       rewindable?: true;
-      /** Names of the linked guests addressed by leading `@name` mentions. */
+      /** Names of the teammates addressed by leading `@name` mentions. */
       toGuests?: string[];
       /** The text starts with a `/name` the session offered as a slash command when it was sent. */
       command?: true;
-      /** Set on prompts arriving in a guest session from a host session. */
+      /** Set on prompts the user sent from a teammate's session. */
       fromSession?: PromptOrigin;
     }
   | { kind: "agent_thought"; id: string; text: string; timestamp: number }
@@ -639,13 +639,11 @@ export interface SessionInfo {
   summary?: SessionSummary;
   /**
    * The session's name in team chats, `@` + this: its title in lowercase with other characters as
-   * `-`. Unique across sessions; fixed while the session is in a team chat.
+   * `-`. Unique across sessions; fixed while the session is in a team.
    */
   name: string;
-  /** Sessions invited into this session as guests. */
-  guests?: TeamMember[];
-  /** Sessions that invited this session as a guest. */
-  hosts?: TeamMember[];
+  /** The other members of the session's team, all equal; absent without a team. */
+  team?: TeamMember[];
 }
 
 export interface QueuedPrompt {
@@ -700,7 +698,7 @@ export interface EarlierConversations {
 export interface SessionData extends SessionInfo, SessionLiveState {
   items: TimelineItem[];
   artifacts: ArtifactEntry[];
-  /** Artifacts of linked sessions and of sessions its timeline quotes, keyed by session id. */
+  /** Artifacts of teammates and of sessions its timeline quotes, keyed by session id. */
   linkedArtifacts?: Record<string, ArtifactEntry[]>;
 }
 
@@ -783,8 +781,11 @@ export interface IndexedDiff {
 
 export type UiToServerMessage =
   | { type: "session.subscribe"; sessionId: string | null }
-  /** Start agent `agentId` on the server host in `cwd` (absolute, or `~`-relative). */
-  | { type: "session.launch"; requestId: string; agentId: string; cwd: string }
+  /**
+   * Start agent `agentId` on the server host in `cwd` (absolute, or `~`-relative). With `teamWith`,
+   * the new session joins the team of that session.
+   */
+  | { type: "session.launch"; requestId: string; agentId: string; cwd: string; teamWith?: string }
   /**
    * Continue an ended session, or start a copy's first agent, by launching the configured agent
    * with the session's command and arguments in its directory on the server host.
@@ -814,6 +815,10 @@ export type UiToServerMessage =
   | { type: "session.copy"; sessionId: string }
   /** Name the session; the agent's titles no longer replace a name the user gave. */
   | { type: "session.rename"; sessionId: string; title: string }
+  /** Put `memberId` in one team with the session: in the session's team, else in that of `memberId`. */
+  | { type: "team.add"; sessionId: string; memberId: string }
+  /** Take `memberId` out of the session's team; the session itself leaves with its own id. */
+  | { type: "team.remove"; sessionId: string; memberId: string }
   /**
    * Delete earlier conversations, all of them without `conversationIds`, with the attachments
    * and artifacts only they use.

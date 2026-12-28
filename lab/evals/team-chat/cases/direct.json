@@ -1,5 +1,5 @@
 {
-  "about": "The user writes to the guest in the chat of the host.",
-  "guests": ["reviewer"],
+  "about": "The user writes to the teammate in the first agent's chat.",
+  "teammates": ["reviewer"],
   "prompts": ["@reviewer What is the capital of Finland? Answer with one sentence."]
 }

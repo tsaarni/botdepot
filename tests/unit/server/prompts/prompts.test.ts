@@ -61,20 +61,18 @@ test("join and reply frames give the literal post call for each tool channel", (
   assert.doesNotMatch(intro, /\{\{|send_message/);
 
   assert.equal(
-    memberJoin("mcp", "@coder", "8a1bbb12", true),
+    memberJoin("mcp", "@coder", "8a1bbb12"),
     [
       '<botdepot-team-join member="@coder">',
       'To post to @coder, call send_message(to="@coder", message="…", session_id="8a1bbb12").',
       "",
-      'To post to the user of @coder\'s session, call send_message(to="user", message="…", session_id="8a1bbb12").',
+      'The same call with to="user" posts to the user of @coder\'s session.',
       "</botdepot-team-join>",
     ].join("\n"),
   );
-  assert.doesNotMatch(memberJoin("mcp", "@reviewer", "c3f901a4", false), /to="user"/);
-  assert.ok(
-    memberJoin("cli", "@coder", "8a1bbb12", true).includes(
-      "botdepot tool send_message --to user --session_id 8a1bbb12 --message - <<'TEAM_POST_END'\n…\nTEAM_POST_END",
-    ),
+  assert.match(
+    memberJoin("cli", "@coder", "8a1bbb12"),
+    /--to @coder --session_id 8a1bbb12 [\s\S]*The same command with `--to user` posts to the user/,
   );
 
   const frame =

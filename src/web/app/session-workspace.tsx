@@ -9,6 +9,7 @@ import type {
   PromptAttachment,
   PromptReference,
   SessionData,
+  TeamMember,
   TimelineItem,
 } from "../../protocol/ws-ui.ts";
 import type { FileTarget } from "../../shared/file-links.ts";
@@ -24,7 +25,6 @@ import {
   useServerState,
 } from "../data/state/session-store.ts";
 import { Composer } from "../features/composer/composer.tsx";
-import { teamMembers } from "../features/composer/team-members.ts";
 import { ContinueCard } from "../features/dock/continue-card.tsx";
 import { Dock, type DockHandle } from "../features/dock/dock.tsx";
 import { PlanBar } from "../features/dock/plan-bar.tsx";
@@ -35,6 +35,7 @@ import { jumpToReferenceInTimeline } from "../views/markdown/timeline-jump.ts";
 import { useEscapeToCancel } from "./use-global-keys.ts";
 
 const EMPTY_TYPES: string[] = [];
+const NO_MEMBERS: TeamMember[] = [];
 
 export interface SessionWorkspaceProps {
   session: SessionData;
@@ -54,10 +55,7 @@ export function SessionWorkspace({
   attachReference,
 }: SessionWorkspaceProps) {
   const { userName, launchAgents } = useServerState();
-  const members = useMemo(
-    () => teamMembers(session.guests, session.hosts),
-    [session.guests, session.hosts],
-  );
+  const members = session.team ?? NO_MEMBERS;
   const launchAgent = matchingAgent(launchAgents, session);
   /** The terminal command that continues an ended or failed session; its card replaces the composer. */
   const resumeCommand = isStopped(session.status) ? continueCommand(session) : undefined;
@@ -179,7 +177,7 @@ export function SessionWorkspace({
           items={session.items}
           members={members}
           userName={userName}
-          inTeam={Boolean(session.guests?.length || session.hosts?.length)}
+          inTeam={members.length > 0}
           isBusy={isBusy}
           onRewind={openSessionActions.rewindPrompt}
           onEditPrompt={handleEditPrompt}
@@ -232,8 +230,7 @@ export function SessionWorkspace({
                   configOptions={session.configOptions}
                   configDefaults={session.configDefaults}
                   commands={session.availableCommands}
-                  guests={session.guests}
-                  hosts={session.hosts}
+                  members={members}
                   queuedPrompts={session.queuedPrompts}
                   history={session.promptHistory}
                   canSteer={session.features?.canSteer ?? false}

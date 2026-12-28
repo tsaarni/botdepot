@@ -5,8 +5,8 @@ import { formatPost, type TeamPost } from "../../shared/team-frame.ts";
 const DEFAULT_TEAM_CONTEXT_CHARS = 20_000;
 
 /**
- * Posts waiting for the agent's next prompt as `botdepot-team-msg` frames: the user's `@guest` prompts
- * and guest notes to the user. Keeps about `maxChars`, dropping the oldest first and counting them
+ * Posts waiting for the agent's next prompt as `botdepot-team-msg` frames: the user's `@name` prompts
+ * to teammates and their notes to the user. Keeps about `maxChars`, dropping the oldest first and counting them
  * in an omitted comment; a longer post has its body shortened before framing.
  */
 export class TeamContext {

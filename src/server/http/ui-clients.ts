@@ -70,7 +70,7 @@ export class UiClients {
         return;
       }
       case "session.launch": {
-        this.answerLaunch(ws, msg.requestId, this.hub.launch(msg.agentId, msg.cwd));
+        this.answerLaunch(ws, msg.requestId, this.hub.launch(msg.agentId, msg.cwd, msg.teamWith));
         return;
       }
       case "session.continue": {
@@ -114,6 +114,14 @@ export class UiClients {
       }
       case "session.rename": {
         session?.rename(msg.title);
+        return;
+      }
+      case "team.add": {
+        session?.addToTeam(msg.memberId);
+        return;
+      }
+      case "team.remove": {
+        session?.removeFromTeam(msg.memberId);
         return;
       }
       case "prompt.rewind": {
@@ -192,9 +200,9 @@ export class UiClients {
   broadcast(msg: ServerToUiMessage): void {
     const payload = JSON.stringify(msg);
     const viewed = "sessionId" in msg && msg.sessionId ? new Set([msg.sessionId]) : undefined;
-    // Linked sessions show each other's diagrams and files in team messages.
+    // Teammates show each other's diagrams and files in team messages.
     if (viewed && msg.type === "artifact.upsert") {
-      for (const id of this.hub.guests.linkedIdsOf(msg.sessionId)) viewed.add(id);
+      for (const id of this.hub.teams.teammateIds(msg.sessionId)) viewed.add(id);
     }
     for (const [ws, { subscribedSessionId }] of this.clients) {
       if (ws.readyState !== ws.OPEN) continue;

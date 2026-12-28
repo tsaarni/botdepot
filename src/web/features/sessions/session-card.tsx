@@ -83,6 +83,13 @@ export function SessionCard({
     ],
     ["cwd", <AppIcon key="cwd" name="folder" size={12} />, session.displayCwd],
   ];
+  if (session.team) {
+    facts.push([
+      "team",
+      <AppIcon key="team" name="team" size={12} />,
+      session.team.map((m) => `@${m.name}`).join(", "),
+    ]);
+  }
   if (showHost && session.hostname) {
     facts.push([
       "host",

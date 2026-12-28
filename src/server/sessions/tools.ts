@@ -21,7 +21,7 @@ export interface ToolContext {
   session?: ToolSessionTarget;
   /** Live runtime context appended to the `user-*` guides. */
   manualContext?: ManualRuntimeContext;
-  /** Cross-session messaging handler backed by `Guests`. */
+  /** Cross-session messaging handler backed by `Teams`. */
   sendMessage?: (input: {
     to: string;
     message: string;
@@ -294,16 +294,16 @@ export const BOTDEPOT_TOOLS: readonly ToolDefinition[] = [
     name: "send_message",
     title: "Send Message",
     description:
-      "Send a message to a linked agent or to the user of a linked session. Use to='@name' to message and wake a linked agent, or to='user' to post for that user without waking its agent.",
+      "Send a message to a teammate's agent or to the user of its session. Use to='@name' to message and wake that agent, or to='user' to post for that user without waking its agent.",
     autoApprove: true,
     inputSchema: {
-      to: z.string().min(1).describe("Recipient: 'user', or a linked agent's '@name'."),
+      to: z.string().min(1).describe("Recipient: 'user', or a teammate's '@name'."),
       message: z.string().min(1).describe("Markdown message body."),
       session_id: z
         .string()
         .optional()
         .describe(
-          "With to='user': the id of the session whose user to post to. Needed unless exactly one session invited this one.",
+          "With to='user': the id of the teammate's session whose user to post to, always needed. Answer your own user in your normal reply.",
         ),
     },
     execute(ctx, input) {

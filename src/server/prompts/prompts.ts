@@ -110,17 +110,10 @@ export function teamMessage(
 
 /**
  * The `botdepot-team-join` frame for `member` (`@name`, running in session `sessionId`), with the
- * literal call that posts to it. When `member` is this agent's host, it also gives the call that
- * posts to the user of that session.
+ * literal call that posts to it and how to post to the user of that session.
  */
-export function memberJoin(
-  tools: ToolChannel,
-  member: string,
-  sessionId: string,
-  isHost: boolean,
-): string {
-  return renderTemplate(promptTemplate("team-join"), { host: isHost })
-    .replace("{{post_user}}", () => postCommand(tools, "user", sessionId))
+export function memberJoin(tools: ToolChannel, member: string, sessionId: string): string {
+  return renderTemplate(promptTemplate("team-join"), instructionsFlags(tools))
     .replace("{{post}}", () => postCommand(tools, member, sessionId))
     .replaceAll("{{member}}", () => member);
 }

@@ -481,9 +481,9 @@ export function agentMessageRole(item: AgentMessageItem, sessionId: string): Age
 /**
  * Group a flat `TimelineItem[]` stream into turns.
  * - Whatever wakes this session's agent opens a turn: a `user_message` or a `wake` message.
- * - A `note` from a guest stays visible as its own `finalMessage`, under the `@guest` prompt it
+ * - A `note` from a teammate stays visible as its own `finalMessage`, under the `@name` prompt it
  *   answers when nothing else came in between.
- * - The agent's items after a `@guest` prompt or a `note` go back to its open turn, since those
+ * - The agent's items after a `@name` prompt or a `note` go back to its open turn, since those
  *   never woke it.
  * - A `turn_end` closes the agent's open turn. Agent items after it, before anything wakes the
  *   agent again, open a `background` turn: work the agent did on its own.
@@ -502,8 +502,8 @@ export function groupTimelineIntoTurns(
     id: string;
     userMessage?: Extract<TimelineItem, { kind: "user_message" }>;
     incoming?: AgentMessageItem;
-    /** Holds only another agent's `note` or answers a `@guest` prompt: never this agent's turn. */
-    guestOnly: boolean;
+    /** Holds only another agent's `note` or answers a `@name` prompt: never this agent's turn. */
+    teamOnly: boolean;
     /** A `turn_end` closed it. */
     ended?: true;
     background?: true;
@@ -518,18 +518,18 @@ export function groupTimelineIntoTurns(
   for (const item of items) {
     const role = item.kind === "agent_message" ? agentMessageRole(item, sessionId) : undefined;
     if (item.kind === "user_message") {
-      const guestOnly = Boolean(item.toGuests?.length);
+      const teamOnly = Boolean(item.toGuests?.length);
       const running =
-        item.steered && !guestOnly ? rawTurns.findLast((t) => !t.guestOnly && !t.ended) : undefined;
+        item.steered && !teamOnly ? rawTurns.findLast((t) => !t.teamOnly && !t.ended) : undefined;
       rawTurns.push({
         id: item.id,
         userMessage: item,
-        guestOnly,
+        teamOnly,
         ...(running ? { workStart: running.workStart ?? rawStartTs(running) } : {}),
         rest: [],
       });
     } else if (item.kind === "agent_message" && role === "wake") {
-      rawTurns.push({ id: item.id, incoming: item, guestOnly: false, rest: [] });
+      rawTurns.push({ id: item.id, incoming: item, teamOnly: false, rest: [] });
     } else if (item.kind === "agent_message" && role === "note") {
       const current = rawTurns.at(-1);
       if (
@@ -538,38 +538,38 @@ export function groupTimelineIntoTurns(
       ) {
         current.rest.push(item);
       } else {
-        rawTurns.push({ id: `guest-${item.id}`, guestOnly: true, rest: [item] });
+        rawTurns.push({ id: `note-${item.id}`, teamOnly: true, rest: [item] });
       }
     } else if (item.kind === "turn_end") {
       // One `turn_end` also closes the turns that steered prompts opened inside it.
-      for (const t of rawTurns) if (!t.guestOnly) t.ended = true;
+      for (const t of rawTurns) if (!t.teamOnly) t.ended = true;
     } else if (item.kind === "notice") {
       const current = rawTurns.at(-1);
       if (current) current.rest.push(item);
-      else rawTurns.push({ id: `orphan-${item.id}`, guestOnly: false, rest: [item] });
+      else rawTurns.push({ id: `orphan-${item.id}`, teamOnly: false, rest: [item] });
     } else {
-      // A `@guest` prompt or a guest note can land while this agent's turn still runs.
+      // A `@name` prompt or a teammate's note can land while this agent's turn still runs.
       const current = rawTurns.at(-1);
-      const target = current?.guestOnly
-        ? rawTurns.findLast((t) => !t.guestOnly && !t.ended)
+      const target = current?.teamOnly
+        ? rawTurns.findLast((t) => !t.teamOnly && !t.ended)
         : current;
       if (target && !target.ended) {
         target.rest.push(item);
       } else if (rawTurns.some((t) => t.ended)) {
         rawTurns.push({
           id: `background-${item.id}`,
-          guestOnly: false,
+          teamOnly: false,
           background: true,
           rest: [item],
         });
       } else {
-        rawTurns.push({ id: `orphan-${item.id}`, guestOnly: false, rest: [item] });
+        rawTurns.push({ id: `orphan-${item.id}`, teamOnly: false, rest: [item] });
       }
     }
   }
 
   let activeTurnIdx = -1;
-  if (isSessionBusy) activeTurnIdx = rawTurns.findLastIndex((t) => !t.guestOnly && !t.ended);
+  if (isSessionBusy) activeTurnIdx = rawTurns.findLastIndex((t) => !t.teamOnly && !t.ended);
 
   return rawTurns.map((raw, idx) => {
     const isActive = idx === activeTurnIdx;

@@ -64,7 +64,7 @@ export interface FileTarget {
   find?: { text: string; line: number };
   /** Numbered places in this file from the reply the file was opened from. */
   marks?: FileMark[];
-  /** Session whose host/cwd owns this file (set when opening a file from a guest message). */
+  /** Session whose host/cwd owns this file (set when opening a file from a teammate's message). */
   sessionId?: string;
   /** A file artifact whose stored copy to show; `path` is then its file name. */
   artifactId?: string;
