@@ -7,8 +7,7 @@ import { Fragment, useCallback, useState } from "react";
 import { sizes, space } from "../base/style/theme.stylex.ts";
 import type { AppIconName } from "./app-icon.tsx";
 import { IconButton } from "./icon-button.tsx";
-import { MenuDivider, MenuItem } from "./menu-item.tsx";
-import { Popover } from "./popover.tsx";
+import { Menu, MenuDivider, MenuItem } from "./menu.tsx";
 
 export interface BarAction {
   /** Unique within the bar; also the button's semantic class name. */
@@ -24,7 +23,7 @@ export interface BarAction {
    * Runs the action. `anchor` is the button that was pressed, or the `⋯` button for a menu item,
    * so a confirmation can hang from something still on screen.
    */
-  onRun: (anchor: HTMLElement) => void;
+  onSelect: (anchor: HTMLElement) => void;
   disabled?: boolean;
   /** `danger` turns the icon red on hover and puts the menu item after a divider. */
   tone?: "default" | "danger";
@@ -84,7 +83,7 @@ export function ActionBar({
             className={a.id}
             disabled={a.disabled}
             tone={a.tone}
-            onClick={(ev) => a.onRun(ev.currentTarget)}
+            onClick={(ev) => a.onSelect(ev.currentTarget)}
           />
         ) : (
           // biome-ignore lint/suspicious/noArrayIndexKey: empty slots have no identity.
@@ -108,13 +107,11 @@ export function ActionBar({
           <span {...stylex.props(styles.slot)} />
         ))}
       {menuAnchor && (
-        <Popover
+        <Menu
           anchor={menuAnchor}
           onClose={closeMenu}
-          role="menu"
-          ariaLabel={`More actions for ${label}`}
+          label={`More actions for ${label}`}
           className="action-bar-menu"
-          compact
         >
           {menuItems.map((a, i) => (
             <Fragment key={a.id}>
@@ -126,16 +123,16 @@ export function ActionBar({
                 tone={a.tone}
                 disabled={a.disabled}
                 title={a.disabled ? a.label : undefined}
-                onClick={() => {
+                onSelect={() => {
                   setMenuAnchor(null);
-                  a.onRun(menuAnchor);
+                  a.onSelect(menuAnchor);
                 }}
               >
                 {a.menuLabel}
               </MenuItem>
             </Fragment>
           ))}
-        </Popover>
+        </Menu>
       )}
     </span>
   );

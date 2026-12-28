@@ -8,7 +8,7 @@ import { focus } from "../../base/style/focus.ts";
 import { styled } from "../../base/style/styled.ts";
 import { duration, fontSize, radius, sizes, space, theme } from "../../base/style/theme.stylex.ts";
 import { AppIcon } from "../../ui/app-icon.tsx";
-import { PickerPopover, usePicker } from "../../ui/picker-popover.tsx";
+import { InlinePopover, useInlinePopover } from "../../ui/inline-popover.tsx";
 import { AgentLogo } from "./agent-logo.tsx";
 
 /** A button naming the selected agent that opens a list of `agents`; launch and attach both use the choice. */
@@ -21,7 +21,7 @@ export function AgentPicker({
   agentId: string;
   onChange: (agentId: string) => void;
 }) {
-  const { open, setOpen, close, rootRef, triggerRef } = usePicker();
+  const { open, setOpen, close, rootRef, triggerRef } = useInlinePopover();
   const agent = agents.find((a) => a.id === agentId) ?? agents[0];
 
   const pick = (id: string) => {
@@ -55,9 +55,9 @@ export function AgentPicker({
         </span>
       </button>
       {open && (
-        <PickerPopover name="agent-menu" label="Agent" placement="below-start">
-          <AgentOptions agents={agents} agentId={agent?.id} onPick={pick} />
-        </PickerPopover>
+        <InlinePopover className="agent-menu" label="Agent" placement="below-start">
+          <AgentOptions agents={agents} agentId={agent?.id} onChange={pick} />
+        </InlinePopover>
       )}
     </div>
   );
@@ -67,11 +67,11 @@ export function AgentPicker({
 export function AgentOptions({
   agents,
   agentId,
-  onPick,
+  onChange,
 }: {
   agents: LaunchAgent[];
   agentId: string | undefined;
-  onPick: (agentId: string) => void;
+  onChange: (agentId: string) => void;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -95,7 +95,7 @@ export function AgentOptions({
             role="option"
             aria-selected={selected}
             title={[a.command, ...a.args].join(" ")}
-            onClick={() => onPick(a.id)}
+            onClick={() => onChange(a.id)}
             {...stylex.props(styles.option, focus.ring, selected && styles.selected)}
           >
             <span aria-hidden="true" {...stylex.props(styles.logo)}>

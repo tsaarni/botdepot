@@ -10,7 +10,7 @@ import { looks } from "../../base/style/looks.ts";
 import { styled } from "../../base/style/styled.ts";
 import { space } from "../../base/style/theme.stylex.ts";
 import { IconButton } from "../../ui/icon-button.tsx";
-import { PickerPopover, usePicker } from "../../ui/picker-popover.tsx";
+import { InlinePopover, useInlinePopover } from "../../ui/inline-popover.tsx";
 import { describeSettings } from "./config-placement.ts";
 import { DescriptionFooter } from "./description-footer.tsx";
 import { SettingRow } from "./setting-row.tsx";
@@ -33,7 +33,7 @@ export const SessionSettings = memo(function SessionSettings({
   onSetDefault,
 }: SessionSettingsProps) {
   const [hint, setHint] = useState<string | undefined>();
-  const { open, toggle, rootRef, triggerRef } = usePicker(() => setHint(undefined));
+  const { open, toggle, rootRef, triggerRef } = useInlinePopover(() => setHint(undefined));
   const rowsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -55,8 +55,8 @@ export const SessionSettings = memo(function SessionSettings({
         onClick={toggle}
       />
       {open && (
-        <PickerPopover
-          name="session-settings-menu"
+        <InlinePopover
+          className="session-settings-menu"
           label="Session settings"
           placement="above-start"
         >
@@ -74,7 +74,7 @@ export const SessionSettings = memo(function SessionSettings({
             ))}
           </div>
           {hasDescriptions && <DescriptionFooter text={hint ?? PLACEHOLDER} />}
-        </PickerPopover>
+        </InlinePopover>
       )}
     </div>
   );

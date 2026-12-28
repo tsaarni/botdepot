@@ -20,7 +20,7 @@ import {
   theme,
 } from "../base/style/theme.stylex.ts";
 import { AppIcon } from "./app-icon.tsx";
-import { usePicker } from "./picker-popover.tsx";
+import { useInlinePopover } from "./inline-popover.tsx";
 
 export interface SplitButtonItem {
   id: string;
@@ -53,7 +53,7 @@ export function SplitButton({
   items,
   align = "start",
 }: SplitButtonProps) {
-  const { open, setOpen, rootRef, triggerRef: arrowRef } = usePicker<HTMLSpanElement>();
+  const { open, setOpen, rootRef, triggerRef: arrowRef } = useInlinePopover<HTMLSpanElement>();
   const menuRef = useRef<HTMLDivElement>(null);
   // A disabled button closes its menu, so the menu's listeners stop too.
   if (disabled && open) setOpen(false);

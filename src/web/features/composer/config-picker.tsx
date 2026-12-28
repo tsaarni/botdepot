@@ -7,7 +7,7 @@ import { memo, useState } from "react";
 import type { ConfigOption } from "../../../protocol/ws-ui.ts";
 import { styled } from "../../base/style/styled.ts";
 import { space, theme } from "../../base/style/theme.stylex.ts";
-import { PickerPopover, usePicker } from "../../ui/picker-popover.tsx";
+import { InlinePopover, useInlinePopover } from "../../ui/inline-popover.tsx";
 import { currentChoiceName, describeSettings } from "./config-placement.ts";
 import { DescriptionFooter } from "./description-footer.tsx";
 import { OptionList } from "./option-list.tsx";
@@ -36,7 +36,7 @@ export const ConfigPicker = memo(function ConfigPicker({
   onSetDefault,
 }: ConfigPickerProps) {
   const [hint, setHint] = useState<string | undefined>();
-  const { open, close, toggle, rootRef, triggerRef } = usePicker(() => setHint(undefined));
+  const { open, close, toggle, rootRef, triggerRef } = useInlinePopover(() => setHint(undefined));
 
   const label = currentChoiceName(option);
   const detail = settings.map(currentChoiceName).join(" · ");
@@ -68,7 +68,7 @@ export const ConfigPicker = memo(function ConfigPicker({
         onClick={toggle}
       />
       {open && (
-        <PickerPopover name={`${kind}-menu`} label={option.name} placement="above-start">
+        <InlinePopover className={`${kind}-menu`} label={option.name} placement="above-start">
           <OptionList
             option={option}
             defaultValue={configDefaults?.[option.id]}
@@ -91,7 +91,7 @@ export const ConfigPicker = memo(function ConfigPicker({
             </div>
           )}
           {hasDescriptions && <DescriptionFooter text={hint ?? currentDescription} />}
-        </PickerPopover>
+        </InlinePopover>
       )}
     </div>
   );

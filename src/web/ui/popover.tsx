@@ -6,7 +6,7 @@
 
 import * as stylex from "@stylexjs/stylex";
 import {
-  type KeyboardEvent as ReactKeyboardEvent,
+  type KeyboardEventHandler,
   type ReactNode,
   useEffect,
   useLayoutEffect,
@@ -14,7 +14,6 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { focusStep } from "../base/keys.ts";
 import { looks } from "../base/style/looks.ts";
 import { styled } from "../base/style/styled.ts";
 import { space, theme } from "../base/style/theme.stylex.ts";
@@ -45,11 +44,6 @@ function placePane(rect: DOMRect): Position {
 const FOCUSABLE =
   'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
 
-/** The enabled items of a menu pane, in order. */
-function menuItems(pane: HTMLElement): HTMLElement[] {
-  return [...pane.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)')];
-}
-
 function px(value: number | undefined): string {
   return value === undefined ? "auto" : `${value}px`;
 }
@@ -59,29 +53,31 @@ export interface PopoverProps {
   /** Called on Escape or a click outside the pane and its anchor. */
   onClose: () => void;
   role?: "dialog" | "alertdialog" | "menu";
-  ariaLabel: string;
+  /** The pane's name for screen readers. */
+  label: string;
   /** Semantic class name kept alongside StyleX classes. */
   className?: string;
-  /** Compact padding for item menus (`space.xs`); defaults to standard pane padding (`space.md`). */
+  /** Only the thin padding around the rows of a `Menu`, in place of the usual one. */
   compact?: boolean;
   /** Fixed pane width in px (capped to the viewport); omit for content-sized menus. */
   width?: number;
+  onKeyDown?: KeyboardEventHandler<HTMLDivElement>;
   children: ReactNode;
 }
 
 /**
- * An anchored pane in a portal. Opening moves focus into it (the first menu item, or the first
- * focusable element unless a child took focus itself), and closing returns focus to `anchor`. A
- * `menu` moves between items with the arrow keys, Home, and End, and closes on Tab.
+ * An anchored pane in a portal. Opening moves focus to its first focusable element, unless a child
+ * took focus itself, and closing returns focus to `anchor`. `Menu` builds on it for commands.
  */
 export function Popover({
   anchor,
   onClose,
   role = "dialog",
-  ariaLabel,
+  label,
   className = "popover",
   compact = false,
   width,
+  onKeyDown,
   children,
 }: PopoverProps) {
   const paneRef = useRef<HTMLDivElement>(null);
@@ -91,16 +87,12 @@ export function Popover({
   useLayoutEffect(() => {
     const pane = paneRef.current;
     if (!pane) return;
-    if (!pane.contains(document.activeElement)) {
-      const first =
-        role === "menu" ? menuItems(pane)[0] : pane.querySelector<HTMLElement>(FOCUSABLE);
-      first?.focus();
-    }
+    if (!pane.contains(document.activeElement)) pane.querySelector<HTMLElement>(FOCUSABLE)?.focus();
     return () => {
       // Runs before the pane leaves the DOM, so focus can still be found inside it.
       if (pane.contains(document.activeElement) && anchor.isConnected) anchor.focus();
     };
-  }, [anchor, role]);
+  }, [anchor]);
 
   useEffect(() => {
     const onPointerDown = (ev: PointerEvent) => {
@@ -131,26 +123,14 @@ export function Popover({
     };
   }, [anchor, onClose]);
 
-  function onMenuKeyDown(ev: ReactKeyboardEvent<HTMLDivElement>) {
-    if (ev.key === "Tab") {
-      ev.preventDefault();
-      onClose();
-      return;
-    }
-    if (!focusStep(ev.key, menuItems(ev.currentTarget))) return;
-    ev.preventDefault();
-    // React bubbles portal events through the owner's tree, where lists may handle arrows too.
-    ev.stopPropagation();
-  }
-
   const { above, ...offsets } = position;
   const fromRight = offsets.right !== undefined;
 
   const paneProps = {
     ref: paneRef,
     role,
-    "aria-label": ariaLabel,
-    onKeyDown: role === "menu" ? onMenuKeyDown : undefined,
+    "aria-label": label,
+    onKeyDown,
     ...styled(
       className,
       looks.raisedPane,

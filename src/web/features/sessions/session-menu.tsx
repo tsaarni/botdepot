@@ -26,7 +26,7 @@ import { AppIcon } from "../../ui/app-icon.tsx";
 import { Button } from "../../ui/button.tsx";
 import { Checkbox } from "../../ui/checkbox.tsx";
 import { IconButton } from "../../ui/icon-button.tsx";
-import { MenuDivider, MenuItem } from "../../ui/menu-item.tsx";
+import { Menu, MenuDivider, MenuItem } from "../../ui/menu.tsx";
 import { Popover } from "../../ui/popover.tsx";
 import { SegmentedControl } from "../../ui/segmented-control.tsx";
 import { useConfirm } from "../../ui/use-confirm.tsx";
@@ -271,33 +271,26 @@ export function SessionMenu({
       />
 
       {view === "menu" && anchor && (
-        <Popover
-          anchor={anchor}
-          onClose={closeView}
-          role="menu"
-          ariaLabel="More"
-          className="session-menu"
-          compact
-        >
+        <Menu anchor={anchor} onClose={closeView} label="More" className="session-menu">
           <div {...stylex.props(styles.menuList)}>
             {session && (
               <MenuItem
                 icon="download"
                 data-ui-spot="export-markdown"
                 opensPage
-                onClick={() => setView("export")}
+                onSelect={() => setView("export")}
               >
                 Export Markdown…
               </MenuItem>
             )}
-            <MenuItem icon="preferences" data-ui-spot="settings-button" onClick={openSettings}>
+            <MenuItem icon="preferences" data-ui-spot="settings-button" onSelect={openSettings}>
               Settings
             </MenuItem>
             <MenuItem
               icon="note"
               data-ui-spot="about-button"
               opensPage
-              onClick={() => setView("about")}
+              onSelect={() => setView("about")}
             >
               About BotDepot…
             </MenuItem>
@@ -308,22 +301,21 @@ export function SessionMenu({
                   icon={session.live ? "terminate" : "trash"}
                   tone="danger"
                   data-ui-spot="session-terminate"
-                  onClick={openConfirm}
+                  onSelect={openConfirm}
                 >
                   {session.live ? "Terminate agent…" : "Delete session…"}
                 </MenuItem>
               </>
             )}
           </div>
-        </Popover>
+        </Menu>
       )}
 
       {view === "export" && session && anchor && (
         <Popover
           anchor={anchor}
           onClose={closeView}
-          role="dialog"
-          ariaLabel="Export Markdown"
+          label="Export Markdown"
           className="export-popover"
           width={296}
         >
@@ -383,8 +375,7 @@ export function SessionMenu({
         <Popover
           anchor={anchor}
           onClose={closeView}
-          role="dialog"
-          ariaLabel="About BotDepot"
+          label="About BotDepot"
           className="about-popover"
           width={296}
         >

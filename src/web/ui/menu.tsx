@@ -1,14 +1,62 @@
-/** `MenuItem` and `MenuDivider`, the rows of a `role="menu"` popover. */
+/** `Menu`, a popover with a list of commands, and its rows, `MenuItem` and `MenuDivider`. */
 import * as stylex from "@stylexjs/stylex";
-import type { ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
+import { focusStep } from "../base/keys.ts";
 import { focus } from "../base/style/focus.ts";
 import { fontSize, lineHeight, radius, space, theme } from "../base/style/theme.stylex.ts";
 import { AppIcon, type AppIconName } from "./app-icon.tsx";
+import { Popover } from "./popover.tsx";
+
+export interface MenuProps {
+  anchor: HTMLElement;
+  /** Called on Escape, Tab, or a click outside. An item that ends the menu calls it in `onSelect`. */
+  onClose: () => void;
+  /** The menu's name for screen readers. */
+  label: string;
+  /** Semantic class name. */
+  className?: string;
+  children: ReactNode;
+}
+
+/**
+ * A menu that hangs from `anchor`. It opens with its first enabled item focused, and the arrow
+ * keys, Home, and End move between the items.
+ */
+export function Menu({ anchor, onClose, label, className = "menu", children }: MenuProps) {
+  function onKeyDown(ev: KeyboardEvent<HTMLDivElement>) {
+    if (ev.key === "Tab") {
+      ev.preventDefault();
+      onClose();
+      return;
+    }
+    const items = [
+      ...ev.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)'),
+    ];
+    if (!focusStep(ev.key, items)) return;
+    ev.preventDefault();
+    // React bubbles portal events through the owner's tree, where lists may handle arrows too.
+    ev.stopPropagation();
+  }
+
+  return (
+    <Popover
+      anchor={anchor}
+      onClose={onClose}
+      role="menu"
+      label={label}
+      className={className}
+      compact
+      onKeyDown={onKeyDown}
+    >
+      {children}
+    </Popover>
+  );
+}
 
 export interface MenuItemProps {
   icon: AppIconName;
   children: ReactNode;
-  onClick: () => void;
+  onSelect: () => void;
   /** `danger` colors the row red; put it after a `MenuDivider`. */
   tone?: "default" | "danger";
   disabled?: boolean;
@@ -21,7 +69,7 @@ export interface MenuItemProps {
 export function MenuItem({
   icon,
   children,
-  onClick,
+  onSelect,
   tone = "default",
   disabled,
   title,
@@ -35,7 +83,7 @@ export function MenuItem({
       disabled={disabled}
       title={title}
       data-ui-spot={uiSpot}
-      onClick={onClick}
+      onClick={onSelect}
       {...stylex.props(styles.item, tone === "danger" && styles.danger, focus.ring)}
     >
       <AppIcon name={icon} size={14} />

@@ -464,7 +464,7 @@ function ContextGauge({
         <Popover
           anchor={anchor}
           onClose={() => setAnchor(null)}
-          ariaLabel="Usage"
+          label="Usage"
           className="usage-popover"
           width={296}
         >

@@ -140,7 +140,7 @@ export function ConversationSwitcher({
         <Popover
           anchor={triggerRef.current}
           onClose={close}
-          ariaLabel="Conversations"
+          label="Conversations"
           className="conversation-switcher"
           compact
           width={420}

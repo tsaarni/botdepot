@@ -34,7 +34,7 @@ export function ConfirmPopover({ request, onClose }: ConfirmPopoverProps) {
       anchor={request.anchor}
       onClose={onClose}
       role="alertdialog"
-      ariaLabel={request.title}
+      label={request.title}
       className="confirm-popover"
       width={288}
     >

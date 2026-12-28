@@ -1,6 +1,7 @@
 /**
- * The raised pane a picker opens in place, above its trigger in the composer or below it in the
- * top bar, and `usePicker` for its open state. In place, it keeps the dock's focus and Tab order.
+ * `InlinePopover`, a raised pane that opens in place, above or below its trigger, and
+ * `useInlinePopover` for its open state. Unlike `Popover`, it stays in the page at its trigger, so
+ * the dock keeps the focus, and Tab goes on from the trigger into the pane.
  */
 import * as stylex from "@stylexjs/stylex";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
@@ -9,15 +10,15 @@ import { styled } from "../base/style/styled.ts";
 import { sizes, space } from "../base/style/theme.stylex.ts";
 
 /**
- * A picker's open state. While open (or `forceOpen`), a press outside `rootRef` closes it, and
- * Escape closes it and returns focus to `triggerRef`. `onClose` runs on every close.
+ * The open state of a pane in place. While open (or `forceOpen`), a press outside `rootRef` closes
+ * it, and Escape closes it and returns focus to `triggerRef`. `onClose` runs on every close.
  */
-export function usePicker<Root extends HTMLElement = HTMLDivElement>(
+export function useInlinePopover<Root extends HTMLElement = HTMLDivElement>(
   onClose?: () => void,
   forceOpen = false,
 ) {
-  const [picking, setOpen] = useState(false);
-  const open = picking || forceOpen;
+  const [opened, setOpen] = useState(false);
+  const open = opened || forceOpen;
   const rootRef = useRef<Root>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const close = (returnFocus: boolean) => {
@@ -47,10 +48,11 @@ export function usePicker<Root extends HTMLElement = HTMLDivElement>(
   return { open, setOpen, close, toggle, rootRef, triggerRef };
 }
 
-export interface PickerPopoverProps {
-  /** Semantic class name, such as `model-menu`. */
-  name: string;
+export interface InlinePopoverProps {
+  /** The pane's name for screen readers. */
   label: string;
+  /** Semantic class name, such as `model-menu`. */
+  className?: string;
   /**
    * `above-start` opens up from a composer control, `below-end` down from a top-bar one, and
    * `below-start` down from a page control.
@@ -61,12 +63,24 @@ export interface PickerPopoverProps {
   children: ReactNode;
 }
 
-export function PickerPopover({ name, label, placement, fit, children }: PickerPopoverProps) {
+export function InlinePopover({
+  label,
+  className = "inline-popover",
+  placement,
+  fit,
+  children,
+}: InlinePopoverProps) {
   return (
     <div
       role="dialog"
       aria-label={label}
-      {...styled(name, looks.raisedPane, styles.pane, fit && styles.fit, placements[placement])}
+      {...styled(
+        className,
+        looks.raisedPane,
+        styles.pane,
+        fit && styles.fit,
+        placements[placement],
+      )}
     >
       {children}
     </div>

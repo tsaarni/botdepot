@@ -40,7 +40,7 @@ import {
 import { type RailReturn, sessionView, updateSessionView } from "../../data/state/session-views.ts";
 import { AppIcon } from "../../ui/app-icon.tsx";
 import { IconButton } from "../../ui/icon-button.tsx";
-import { usePicker } from "../../ui/picker-popover.tsx";
+import { useInlinePopover } from "../../ui/inline-popover.tsx";
 import { adjacentStop, railGap, railStops, stopIndexAt } from "./rail-stops.ts";
 
 /** Room above and below the first and last tick, in px. */
@@ -77,7 +77,7 @@ export const TurnRail = memo(function TurnRail({ sessionId, turns, scrollerRef }
   const trackHeight = gap * Math.max(stops.length - 1, 0) + TRACK_PAD_PX * 2;
   const stopIdsKey = stops.map((s) => s.turnId).join(" ");
 
-  const { open: listOpen, setOpen: setListOpen, rootRef: navRef } = usePicker<HTMLElement>();
+  const { open: listOpen, setOpen: setListOpen, rootRef: navRef } = useInlinePopover<HTMLElement>();
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [visible, setVisible] = useState<[number, number] | null>(null);

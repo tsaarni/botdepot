@@ -86,7 +86,7 @@ export function SessionActions({
           label: `Copy session ${s.title}`,
           menuLabel: "Copy session",
           priority: 1,
-          onRun: () => onCopy(s.id),
+          onSelect: () => onCopy(s.id),
         }
       : null;
 
@@ -97,7 +97,7 @@ export function SessionActions({
         label: `Terminate agent of ${s.title}`,
         menuLabel: "Terminate agent…",
         priority: 0,
-        onRun: (anchor) =>
+        onSelect: (anchor) =>
           onConfirm(
             terminateRequest(s.id, s.agentName ?? s.command, anchor, () => onTerminate(s.id)),
           ),
@@ -112,7 +112,7 @@ export function SessionActions({
           menuLabel: s.awaitingAgent ? `Start ${agent.name}` : `Continue with ${agent.name}`,
           priority: 0,
           disabled: starting,
-          onRun: function launch(anchor) {
+          onSelect: function launch(anchor) {
             setStarting(true);
             onContinue(s.id)
               .catch((err: unknown) => {
@@ -138,7 +138,7 @@ export function SessionActions({
           menuLabel: "Attach from terminal to continue",
           priority: 0,
           disabled: true,
-          onRun: () => {},
+          onSelect: () => {},
         };
 
   const remove: BarAction | null = live
@@ -150,7 +150,7 @@ export function SessionActions({
         menuLabel: "Delete session…",
         priority: 2,
         tone: "danger",
-        onRun: (anchor) => onConfirm(deleteRequest(s.id, s.title, anchor, () => onDelete(s.id))),
+        onSelect: (anchor) => onConfirm(deleteRequest(s.id, s.title, anchor, () => onDelete(s.id))),
       };
 
   return <ActionBar actions={[copy, lifecycle, remove]} budget={budget} label={s.title} />;
