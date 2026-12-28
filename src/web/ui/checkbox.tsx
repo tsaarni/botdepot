@@ -3,21 +3,21 @@ import * as stylex from "@stylexjs/stylex";
 import { styled } from "../base/style/styled.ts";
 import { duration, radius, theme } from "../base/style/theme.stylex.ts";
 import { AppIcon } from "./app-icon.tsx";
+import { type FieldProps, labelableAttributes } from "./control-props.ts";
 
-export interface CheckboxProps {
-  id?: string;
+export interface CheckboxProps extends FieldProps {
   checked: boolean;
   disabled?: boolean;
   onChange: (checked: boolean) => void;
 }
 
-export function Checkbox({ id, checked, disabled, onChange }: CheckboxProps) {
+export function Checkbox({ checked, disabled, onChange, ...field }: CheckboxProps) {
   return (
     <span
       {...styled("checkbox", styles.box, checked && styles.checked, disabled && styles.disabled)}
     >
       <input
-        id={id}
+        {...labelableAttributes(field)}
         type="checkbox"
         checked={checked}
         disabled={disabled}

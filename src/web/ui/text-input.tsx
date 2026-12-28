@@ -3,9 +3,9 @@ import * as stylex from "@stylexjs/stylex";
 import { focus } from "../base/style/focus.ts";
 import { styled } from "../base/style/styled.ts";
 import { fontSize, lineHeight, radius, sizes, space, theme } from "../base/style/theme.stylex.ts";
+import { type FieldProps, labelableAttributes } from "./control-props.ts";
 
-export interface TextInputProps {
-  id?: string;
+export interface TextInputProps extends FieldProps {
   value: string;
   placeholder?: string;
   /** Monospace, for commands, paths, and tokens. */
@@ -13,7 +13,6 @@ export interface TextInputProps {
   multiline?: boolean;
   /** Shows a number keypad on touch screens. */
   numeric?: boolean;
-  describedBy?: string;
   /** The field's name, when no `<label>` gives it. */
   label?: string;
   /** Makes it a search field: the id of the `listbox` with its results. */
@@ -22,23 +21,21 @@ export interface TextInputProps {
 }
 
 export function TextInput({
-  id,
   value,
   placeholder,
   mono,
   multiline,
   numeric,
-  describedBy,
   label,
   resultsId,
   onChange,
+  ...field
 }: TextInputProps) {
   const props = {
-    id,
+    ...labelableAttributes(field),
     value,
     placeholder,
     spellCheck: false,
-    "aria-describedby": describedBy,
     "aria-label": label,
     ...(resultsId && {
       role: "combobox",

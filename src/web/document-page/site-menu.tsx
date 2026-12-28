@@ -11,7 +11,7 @@ import {
   theme,
   when,
 } from "../base/style/theme.stylex.ts";
-import { Segmented } from "../ui/segmented.tsx";
+import { SegmentedControl } from "../ui/segmented-control.tsx";
 import { SiteSearch, scripted } from "./site-search.tsx";
 
 /**
@@ -61,19 +61,19 @@ export function Menu({ menu, folder }: { menu: SiteMenu; folder: boolean }) {
   );
 }
 
-/** The choices are in the order that the script expects. */
+/** The options are in the order that the script expects. */
 function ThemeSwitch() {
   return (
     <div data-behavior={"theme" satisfies PageBehavior} {...stylex.props(scripted.control)}>
-      <Segmented
+      <SegmentedControl
         label="Theme"
         value="system"
-        choices={[
-          { value: "system", name: "System" },
-          { value: "light", name: "Light" },
-          { value: "dark", name: "Dark" },
+        options={[
+          { value: "system", label: "System" },
+          { value: "light", label: "Light" },
+          { value: "dark", label: "Dark" },
         ]}
-        onPick={() => {}}
+        onChange={() => {}}
       />
     </div>
   );

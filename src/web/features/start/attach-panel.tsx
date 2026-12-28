@@ -14,9 +14,9 @@ import { Tabs } from "../../ui/tabs.tsx";
 
 type Mode = "discover" | "connect";
 
-const MODE_TABS = [
-  { id: "discover", label: "This machine" },
-  { id: "connect", label: "Connect string" },
+const MODE_OPTIONS = [
+  { value: "discover", label: "This machine" },
+  { value: "connect", label: "Connect string" },
 ] as const;
 
 export interface AttachPanelProps {
@@ -31,9 +31,9 @@ export function AttachPanel({ agent, connectInfo }: AttachPanelProps) {
     <div {...styled("attach-panel", styles.panel)}>
       <Tabs
         label="How the agent finds the server"
-        tabs={MODE_TABS}
-        selected={mode}
-        onSelect={setMode}
+        options={MODE_OPTIONS}
+        value={mode}
+        onChange={setMode}
         size="small"
       >
         {mode === "discover" || !connectInfo ? (

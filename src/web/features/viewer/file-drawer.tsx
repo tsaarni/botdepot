@@ -52,7 +52,7 @@ import { useWrap } from "../../data/state/wrap-preference.ts";
 import { AppIcon } from "../../ui/app-icon.tsx";
 import { Button } from "../../ui/button.tsx";
 import { ErrorBox } from "../../ui/error-box.tsx";
-import { Segmented } from "../../ui/segmented.tsx";
+import { SegmentedControl } from "../../ui/segmented-control.tsx";
 import { DiffBadge } from "../../views/code/diff-badge.tsx";
 import { RevisionBadge } from "../../views/code/revision-badge.tsx";
 import { revealAnchor, revealText } from "../../views/markdown/timeline-jump.ts";
@@ -63,9 +63,9 @@ import { useFileViewLoad } from "./use-file-view-load.ts";
 import { useLineQuote } from "./use-line-quote.ts";
 
 const VIEW_MODES = [
-  { value: "preview", name: "Preview" },
-  { value: "source", name: "Source" },
-];
+  { value: "preview", label: "Preview" },
+  { value: "source", label: "Source" },
+] as const;
 
 export interface FileDrawerProps {
   sessionId: string;
@@ -366,11 +366,11 @@ export const FileDrawer = memo(function FileDrawer({
           )}
 
           {(view?.kind === "markdown" || view?.kind === "html" || view?.kind === "patch") && (
-            <Segmented
+            <SegmentedControl
               label="View as"
               value={mode}
-              choices={VIEW_MODES}
-              onPick={(value) => setMode(value === "source" ? "source" : "preview")}
+              options={VIEW_MODES}
+              onChange={setMode}
             />
           )}
 

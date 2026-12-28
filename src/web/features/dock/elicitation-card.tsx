@@ -26,10 +26,11 @@ import {
 import { AppIcon } from "../../ui/app-icon.tsx";
 import { Button } from "../../ui/button.tsx";
 import { Checkbox } from "../../ui/checkbox.tsx";
+import type { RowFieldProps } from "../../ui/control-props.ts";
 import { KeyHints } from "../../ui/key-hints.tsx";
 import { Keycap } from "../../ui/keycap.tsx";
-import { Segmented } from "../../ui/segmented.tsx";
-import { Toggle } from "../../ui/toggle.tsx";
+import { SegmentedControl } from "../../ui/segmented-control.tsx";
+import { Switch } from "../../ui/switch.tsx";
 import { DockCard } from "./dock-card.tsx";
 import {
   type FormFieldValue,
@@ -427,12 +428,10 @@ function FormRow({ fieldKey, inputId, prop, required, value, error, onChange }: 
       )}
       <div {...stylex.props(styles.control)}>
         <FieldControl
-          inputId={inputId}
-          labelId={labelId}
+          field={{ id: inputId, labelledBy: labelId, describedBy }}
           prop={prop}
           value={value}
           invalid={Boolean(error)}
-          describedBy={describedBy}
           onChange={onChange}
         />
         {prop.description && (
@@ -460,39 +459,27 @@ function segmentChoices(prop: ElicitationPropertySchema): SelectChoice[] | undef
 }
 
 function FieldControl({
-  inputId,
-  labelId,
+  field,
   prop,
   value,
   invalid,
-  describedBy,
   onChange,
 }: {
-  inputId: string;
-  labelId: string;
+  field: RowFieldProps;
   prop: ElicitationPropertySchema;
   value: FormFieldValue | undefined;
   invalid: boolean;
-  describedBy?: string;
   onChange: (value: FormFieldValue) => void;
 }) {
   const inputStyle = stylex.props(styles.input, invalid && styles.inputError, focus.ring);
   switch (prop.type) {
     case "boolean":
-      return (
-        <Toggle
-          id={inputId}
-          checked={Boolean(value)}
-          labelledBy={labelId}
-          describedBy={describedBy}
-          onChange={(next) => onChange(next)}
-        />
-      );
+      return <Switch {...field} checked={Boolean(value)} onChange={onChange} />;
     case "number":
     case "integer":
       return (
         <input
-          id={inputId}
+          id={field.id}
           type="number"
           step={prop.type === "integer" ? "1" : "any"}
           min={prop.minimum}
@@ -500,7 +487,7 @@ function FieldControl({
           value={typeof value === "string" ? value : ""}
           onChange={(e) => onChange(e.target.value)}
           aria-invalid={invalid}
-          aria-describedby={describedBy}
+          aria-describedby={field.describedBy}
           {...inputStyle}
         />
       );
@@ -510,12 +497,12 @@ function FieldControl({
         // biome-ignore lint/a11y/useSemanticElements: a fieldset would add a second label to the row.
         <div
           role="group"
-          aria-labelledby={labelId}
-          aria-describedby={describedBy}
+          aria-labelledby={field.labelledBy}
+          aria-describedby={field.describedBy}
           {...stylex.props(styles.checks)}
         >
           {multiSelectOptions(prop).map((c) => {
-            const optId = `${inputId}-${c.value}`;
+            const optId = `${field.id}-${c.value}`;
             const checked = selected.includes(c.value);
             return (
               <label
@@ -545,24 +532,18 @@ function FieldControl({
       const segments = segmentChoices(prop);
       if (segments) {
         return (
-          <Segmented
-            value={current}
-            choices={segments.map((c) => ({ value: c.value, name: c.label }))}
-            onPick={onChange}
-            labelledBy={labelId}
-            describedBy={describedBy}
-          />
+          <SegmentedControl {...field} value={current} options={segments} onChange={onChange} />
         );
       }
       const choices = singleSelectOptions(prop);
       if (choices) {
         return (
           <select
-            id={inputId}
+            id={field.id}
             value={current}
             onChange={(e) => onChange(e.target.value)}
             aria-invalid={invalid}
-            aria-describedby={describedBy}
+            aria-describedby={field.describedBy}
             {...inputStyle}
           >
             <option value="">Select…</option>
@@ -576,7 +557,7 @@ function FieldControl({
       }
       return (
         <input
-          id={inputId}
+          id={field.id}
           type={stringInputType(prop.format)}
           value={current}
           minLength={prop.minLength}
@@ -584,7 +565,7 @@ function FieldControl({
           pattern={prop.pattern}
           onChange={(e) => onChange(e.target.value)}
           aria-invalid={invalid}
-          aria-describedby={describedBy}
+          aria-describedby={field.describedBy}
           {...inputStyle}
         />
       );

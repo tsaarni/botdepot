@@ -6,9 +6,9 @@ import { browserPreferences, createStoredValue } from "../../data/state/stored-v
 
 export type StartMethod = "server" | "terminal";
 
-export const START_METHOD_TABS = [
-  { id: "server", label: "On the server host" },
-  { id: "terminal", label: "From a terminal" },
+export const START_METHOD_OPTIONS = [
+  { value: "server", label: "On the server host" },
+  { value: "terminal", label: "From a terminal" },
 ] as const;
 
 /** The method this browser used last; the server host when there is none. */

@@ -1,6 +1,6 @@
 /**
  * `Tabs`: a row of underlined tabs over one panel, with tab roles and arrow-key navigation. The
- * parent owns the selected tab.
+ * parent owns the value, which is that of the selected tab.
  */
 
 import * as stylex from "@stylexjs/stylex";
@@ -16,18 +16,14 @@ import {
   space,
   theme,
 } from "../base/style/theme.stylex.ts";
-
-export interface Tab<T extends string> {
-  id: T;
-  label: string;
-}
+import type { Option } from "./control-props.ts";
 
 export interface TabsProps<T extends string> {
   /** Names the tab list for screen readers. */
   label: string;
-  tabs: readonly Tab<T>[];
-  selected: T;
-  onSelect: (id: T) => void;
+  options: readonly Option<T>[];
+  value: T;
+  onChange: (value: T) => void;
   /** `small` for tabs nested inside another tab's panel: smaller, and only as wide as the tabs. */
   size?: "default" | "small";
   /** The selected tab's panel. */
@@ -36,9 +32,9 @@ export interface TabsProps<T extends string> {
 
 export function Tabs<T extends string>({
   label,
-  tabs,
-  selected,
-  onSelect,
+  options,
+  value,
+  onChange,
   size = "default",
   children,
 }: TabsProps<T>) {
@@ -47,14 +43,14 @@ export function Tabs<T extends string>({
   const listRef = useRef<HTMLDivElement>(null);
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
-    const index = tabs.findIndex((t) => t.id === selected);
-    const nextIndex = stepIndex(e.key, index, tabs.length, "horizontal");
+    const index = options.findIndex((o) => o.value === value);
+    const nextIndex = stepIndex(e.key, index, options.length, "horizontal");
     if (nextIndex === undefined) return;
     e.preventDefault();
-    const next = tabs[nextIndex];
-    onSelect(next.id);
+    const next = options[nextIndex];
+    onChange(next.value);
     listRef.current
-      ?.querySelector<HTMLButtonElement>(`#${CSS.escape(`${baseId}-${next.id}`)}`)
+      ?.querySelector<HTMLButtonElement>(`#${CSS.escape(`${baseId}-${next.value}`)}`)
       ?.focus();
   }
 
@@ -67,18 +63,18 @@ export function Tabs<T extends string>({
         onKeyDown={onKeyDown}
         {...stylex.props(styles.list, small && styles.listSmall)}
       >
-        {tabs.map((tab) => {
-          const active = tab.id === selected;
+        {options.map((option) => {
+          const active = option.value === value;
           return (
             <button
-              key={tab.id}
-              id={`${baseId}-${tab.id}`}
+              key={option.value}
+              id={`${baseId}-${option.value}`}
               type="button"
               role="tab"
               aria-selected={active}
               aria-controls={`${baseId}-panel`}
               tabIndex={active ? 0 : -1}
-              onClick={() => onSelect(tab.id)}
+              onClick={() => onChange(option.value)}
               {...stylex.props(
                 styles.tab,
                 small && styles.tabSmall,
@@ -86,7 +82,7 @@ export function Tabs<T extends string>({
                 active && styles.tabActive,
               )}
             >
-              {tab.label}
+              {option.label}
             </button>
           );
         })}
@@ -94,7 +90,7 @@ export function Tabs<T extends string>({
       <div
         id={`${baseId}-panel`}
         role="tabpanel"
-        aria-labelledby={`${baseId}-${selected}`}
+        aria-labelledby={`${baseId}-${value}`}
         {...stylex.props(styles.panel)}
       >
         {children}

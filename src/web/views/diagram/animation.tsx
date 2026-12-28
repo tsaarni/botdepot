@@ -22,7 +22,7 @@ import type { PageBehavior } from "../../../shared/document-page.ts";
 import { ScriptOnly, StaticPageContext } from "../../base/static-page.tsx";
 import { focus } from "../../base/style/focus.ts";
 import { fontSize, space, theme } from "../../base/style/theme.stylex.ts";
-import { Segmented } from "../../ui/segmented.tsx";
+import { SegmentedControl } from "../../ui/segmented-control.tsx";
 import { diagramColors } from "./diagram-colors.ts";
 import { FigureFrame } from "./figure-frame.tsx";
 import { createPlayer, type Player } from "./player.ts";
@@ -251,11 +251,11 @@ function Options({
           {...stylex.props(styles.option)}
         >
           <span aria-hidden="true">{name}</span>
-          <Segmented
+          <SegmentedControl
             label={name}
             value={values.get(name) ?? (all[0] as string)}
-            choices={all.map((value) => ({ value, name: value }))}
-            onPick={(value) => choose(name, value)}
+            options={all.map((value) => ({ value, label: value }))}
+            onChange={(value) => choose(name, value)}
           />
         </div>
       ))}

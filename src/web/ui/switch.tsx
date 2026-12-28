@@ -1,29 +1,24 @@
-/** `Toggle`, an on/off switch for a boolean setting, labelled by the row that holds it. */
+/** `Switch`, an on/off switch for a boolean setting, labelled by the row that holds it. */
 import * as stylex from "@stylexjs/stylex";
 import { focus } from "../base/style/focus.ts";
 import { styled } from "../base/style/styled.ts";
 import { duration, radius, space, theme } from "../base/style/theme.stylex.ts";
+import { type FieldProps, labelableAttributes } from "./control-props.ts";
 
-export interface ToggleProps {
+export interface SwitchProps extends FieldProps {
   checked: boolean;
   onChange: (checked: boolean) => void;
-  id?: string;
-  /** The id of the element that names the setting. */
-  labelledBy?: string;
-  describedBy?: string;
 }
 
-export function Toggle({ checked, onChange, id, labelledBy, describedBy }: ToggleProps) {
+export function Switch({ checked, onChange, ...field }: SwitchProps) {
   return (
     <button
       type="button"
       role="switch"
-      id={id}
       aria-checked={checked}
-      aria-labelledby={labelledBy}
-      aria-describedby={describedBy}
+      {...labelableAttributes(field)}
       onClick={() => onChange(!checked)}
-      {...styled("toggle", styles.track, checked && styles.trackOn, focus.ring)}
+      {...styled("switch", styles.track, checked && styles.trackOn, focus.ring)}
     >
       <span aria-hidden="true" {...stylex.props(styles.knob, checked && styles.knobOn)} />
     </button>

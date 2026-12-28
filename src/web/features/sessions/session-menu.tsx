@@ -27,20 +27,20 @@ import { Button } from "../../ui/button.tsx";
 import { Checkbox } from "../../ui/checkbox.tsx";
 import { MenuDivider, MenuItem } from "../../ui/menu-item.tsx";
 import { Popover } from "../../ui/popover.tsx";
-import { Segmented } from "../../ui/segmented.tsx";
+import { SegmentedControl } from "../../ui/segmented-control.tsx";
 import { useConfirm } from "../../ui/use-confirm.tsx";
 import { deleteRequest, terminateRequest } from "../../views/session/session-actions.tsx";
 import { LogoMark } from "./logo-mark.tsx";
 import { checkLatestVersion, type VersionCheckResult } from "./version-check.ts";
 
-const FORMAT_CHOICES = [
-  { value: "svg", name: "SVG" },
-  { value: "png", name: "PNG" },
+const FORMAT_OPTIONS = [
+  { value: "svg", label: "SVG" },
+  { value: "png", label: "PNG" },
 ] as const;
 
-const THEME_CHOICES = [
-  { value: "light", name: "Light" },
-  { value: "dark", name: "Dark" },
+const THEME_OPTIONS = [
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
 ] as const;
 
 type MenuView = "closed" | "menu" | "export" | "about";
@@ -353,22 +353,22 @@ export function SessionMenu({
                 <span id={formatLabelId} {...stylex.props(styles.label)}>
                   Diagrams
                 </span>
-                <Segmented
+                <SegmentedControl
                   value={diagramFormat}
-                  choices={FORMAT_CHOICES}
+                  options={FORMAT_OPTIONS}
                   labelledBy={formatLabelId}
-                  onPick={(v) => setDiagramFormat(v === "png" ? "png" : "svg")}
+                  onChange={setDiagramFormat}
                 />
               </div>
               <div {...stylex.props(styles.row)}>
                 <span id={themeLabelId} {...stylex.props(styles.label)}>
                   Theme
                 </span>
-                <Segmented
+                <SegmentedControl
                   value={diagramTheme}
-                  choices={THEME_CHOICES}
+                  options={THEME_OPTIONS}
                   labelledBy={themeLabelId}
-                  onPick={(v) => setDiagramTheme(v === "dark" ? "dark" : "light")}
+                  onChange={setDiagramTheme}
                 />
               </div>
               <MenuDivider flush />

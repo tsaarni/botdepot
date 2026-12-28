@@ -41,7 +41,7 @@ import { AttachPanel } from "./attach-panel.tsx";
 import { LaunchForm } from "./launch-form.tsx";
 import { Logo } from "./logo.tsx";
 import { recentDirs } from "./recent-dirs.ts";
-import { START_METHOD_TABS, startMethod } from "./start-method.ts";
+import { START_METHOD_OPTIONS, startMethod } from "./start-method.ts";
 
 /** How many sessions the start screen lists; the drawer lists all of them. */
 const RECENT_LIMIT = 6;
@@ -242,9 +242,9 @@ export const StartScreen = memo(function StartScreen({
           {launchEnabled ? (
             <Tabs
               label="How to start the agent"
-              tabs={START_METHOD_TABS}
-              selected={tab}
-              onSelect={startMethod.set}
+              options={START_METHOD_OPTIONS}
+              value={tab}
+              onChange={startMethod.set}
             >
               {tab === "server" ? serverPanel : terminalPanel}
             </Tabs>

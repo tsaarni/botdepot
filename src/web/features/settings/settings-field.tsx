@@ -6,20 +6,15 @@ import * as stylex from "@stylexjs/stylex";
 import { type ReactNode, useId } from "react";
 import { styled } from "../../base/style/styled.ts";
 import { fontSize, fontWeight, lineHeight, space, theme } from "../../base/style/theme.stylex.ts";
-
-/** Ids that tie the control to the row's name and description. */
-export interface FieldIds {
-  control: string;
-  label: string;
-  description: string;
-}
+import type { RowFieldProps } from "../../ui/control-props.ts";
 
 export interface SettingsFieldProps {
   label: string;
   description?: ReactNode;
   /** `wide` puts the control under the text at full width, for text fields. */
   layout?: "inline" | "wide";
-  control: (ids: FieldIds) => ReactNode;
+  /** Draws the control, which takes the props it is given. */
+  control: (field: RowFieldProps) => ReactNode;
 }
 
 export function SettingsField({
@@ -29,21 +24,25 @@ export function SettingsField({
   control,
 }: SettingsFieldProps) {
   const base = useId();
-  const ids = { control: `${base}c`, label: `${base}l`, description: `${base}d` };
+  const field = {
+    id: `${base}c`,
+    labelledBy: `${base}l`,
+    describedBy: description ? `${base}d` : undefined,
+  };
   return (
     <div {...styled("settings-field", styles.row, layout === "wide" && styles.wide)}>
       <div {...stylex.props(styles.text, layout === "wide" && styles.wideText)}>
-        <label id={ids.label} htmlFor={ids.control} {...stylex.props(styles.label)}>
+        <label id={field.labelledBy} htmlFor={field.id} {...stylex.props(styles.label)}>
           {label}
         </label>
         {description && (
-          <p id={ids.description} {...stylex.props(styles.description)}>
+          <p id={field.describedBy} {...stylex.props(styles.description)}>
             {description}
           </p>
         )}
       </div>
       <div {...stylex.props(layout === "wide" ? styles.wideControl : styles.control)}>
-        {control(ids)}
+        {control(field)}
       </div>
     </div>
   );

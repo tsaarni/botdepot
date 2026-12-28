@@ -1,4 +1,4 @@
-/** `Segmented`, a one-line choice between a few named values, labelled by the row that holds it. */
+/** `SegmentedControl`, a one-line choice between a few named values, labelled by the row that holds it. */
 
 import * as stylex from "@stylexjs/stylex";
 import { type KeyboardEvent, useRef } from "react";
@@ -14,41 +14,35 @@ import {
   space,
   theme,
 } from "../base/style/theme.stylex.ts";
+import type { FieldProps, Option } from "./control-props.ts";
 
-export interface SegmentedChoice {
-  value: string;
-  /** The text on the segment. */
-  name: string;
-}
-
-export interface SegmentedProps {
-  value: string;
-  choices: readonly SegmentedChoice[];
-  onPick: (value: string) => void;
-  /** The id of the element that names the setting. */
-  labelledBy?: string;
-  /** The setting's name, when no element names it. */
+export interface SegmentedControlProps<T extends string> extends FieldProps {
+  /** Undefined, or a value that is not among the options, when nothing is chosen yet. */
+  value: T | undefined;
+  options: readonly Option<T>[];
+  onChange: (value: T) => void;
+  /** The control's name, when no element beside it shows one. */
   label?: string;
-  describedBy?: string;
 }
 
-export function Segmented({
+export function SegmentedControl<T extends string>({
   value,
-  choices,
-  onPick,
+  options,
+  onChange,
+  id,
   labelledBy,
   label,
   describedBy,
-}: SegmentedProps) {
+}: SegmentedControlProps<T>) {
   const groupRef = useRef<HTMLDivElement>(null);
-  const selectedIndex = choices.findIndex((c) => c.value === value);
+  const selectedIndex = options.findIndex((o) => o.value === value);
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
-    const nextIndex = stepIndex(e.key, Math.max(selectedIndex, 0), choices.length, "both");
+    const nextIndex = stepIndex(e.key, Math.max(selectedIndex, 0), options.length, "both");
     if (nextIndex === undefined) return;
     e.preventDefault();
-    const next = choices[nextIndex];
-    onPick(next.value);
+    const next = options[nextIndex];
+    onChange(next.value);
     const radios = groupRef.current?.querySelectorAll<HTMLButtonElement>('[role="radio"]');
     radios?.[nextIndex]?.focus();
   }
@@ -56,28 +50,30 @@ export function Segmented({
   return (
     <div
       ref={groupRef}
+      id={id}
       role="radiogroup"
+      // A `<label for>` cannot name this element.
       aria-labelledby={labelledBy}
       aria-label={label}
       aria-describedby={describedBy}
       onKeyDown={onKeyDown}
-      {...styled("segmented", styles.track)}
+      {...styled("segmented-control", styles.track)}
     >
-      {choices.map((choice, idx) => {
-        const selected = choice.value === value;
+      {options.map((option, idx) => {
+        const selected = option.value === value;
         const tabbable = selected || (selectedIndex < 0 && idx === 0);
         return (
           // biome-ignore lint/a11y/useSemanticElements: segmented control is a custom radiogroup with roving tabIndex.
           <button
-            key={choice.value}
+            key={option.value}
             type="button"
             role="radio"
             aria-checked={selected}
             tabIndex={tabbable ? 0 : -1}
-            onClick={() => onPick(choice.value)}
+            onClick={() => onChange(option.value)}
             {...stylex.props(styles.segment, focus.ring)}
           >
-            {choice.name}
+            {option.label}
           </button>
         );
       })}

@@ -34,9 +34,9 @@ export function InstructionsField({ builtin, additions, onChange }: Instructions
       label="Agent instructions"
       description="BotDepot's instructions come first. Your additions follow them in each new session."
       layout="wide"
-      control={(ids) => {
-        const builtinId = `${ids.control}-builtin`;
-        const additionsLabel = `${ids.control}-additions`;
+      control={(field) => {
+        const builtinId = `${field.id}-builtin`;
+        const additionsLabel = `${field.id}-additions`;
         return (
           <div {...styled("instructions-editor", styles.editor)}>
             <div {...stylex.props(styles.bar)}>
@@ -75,9 +75,9 @@ export function InstructionsField({ builtin, additions, onChange }: Instructions
               </span>
             </div>
             <textarea
-              id={ids.control}
-              aria-labelledby={`${ids.label} ${additionsLabel}`}
-              aria-describedby={ids.description}
+              id={field.id}
+              aria-labelledby={`${field.labelledBy} ${additionsLabel}`}
+              aria-describedby={field.describedBy}
               value={additions}
               placeholder="For example: Keep diagrams small. Answer in British English."
               spellCheck={false}

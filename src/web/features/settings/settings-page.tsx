@@ -7,7 +7,6 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 import { generateToken } from "../../../protocol/connect.ts";
 import type { BuiltinAgentInfo, Settings, SettingsResponse } from "../../../protocol/rest-api.ts";
-import type { ConfigOptionChoice } from "../../../protocol/ws-ui.ts";
 import { styled } from "../../base/style/styled.ts";
 import {
   fontSize,
@@ -21,11 +20,12 @@ import {
 } from "../../base/style/theme.stylex.ts";
 import { AppIcon } from "../../ui/app-icon.tsx";
 import { Button } from "../../ui/button.tsx";
+import type { Option } from "../../ui/control-props.ts";
 import { ErrorBox } from "../../ui/error-box.tsx";
 import { InlineError } from "../../ui/inline-error.tsx";
-import { Segmented } from "../../ui/segmented.tsx";
+import { SegmentedControl } from "../../ui/segmented-control.tsx";
+import { Switch } from "../../ui/switch.tsx";
 import { TextInput } from "../../ui/text-input.tsx";
-import { Toggle } from "../../ui/toggle.tsx";
 import { AgentList } from "./agent-list.tsx";
 import { InstructionsField } from "./instructions-field.tsx";
 import {
@@ -186,11 +186,9 @@ export function SettingsPage() {
               <SettingsField
                 label="Start agents from the web UI"
                 description="Agents run on this server's host, as the user running the server."
-                control={(ids) => (
-                  <Toggle
-                    id={ids.control}
-                    labelledBy={ids.label}
-                    describedBy={ids.description}
+                control={(field) => (
+                  <Switch
+                    {...field}
                     checked={draft.launch}
                     onChange={(launch) => update({ launch })}
                   />
@@ -214,25 +212,22 @@ export function SettingsPage() {
             >
               <SettingsField
                 label="Agents submit artifacts with"
-                description={chosenDescription(TOOL_CHOICES, draft.tools)}
-                control={(ids) => (
-                  <Segmented
-                    labelledBy={ids.label}
-                    describedBy={ids.description}
+                description={chosenDescription(TOOL_OPTIONS, draft.tools)}
+                control={(field) => (
+                  <SegmentedControl
+                    {...field}
                     value={draft.tools}
-                    choices={TOOL_CHOICES}
-                    onPick={(value) => update({ tools: value === "cli" ? "cli" : "mcp" })}
+                    options={TOOL_OPTIONS}
+                    onChange={(tools) => update({ tools })}
                   />
                 )}
               />
               <SettingsField
                 label="Send agent instructions"
                 description="Each new session starts with instructions on diagrams, Markdown components, and submitting artifacts."
-                control={(ids) => (
-                  <Toggle
-                    id={ids.control}
-                    labelledBy={ids.label}
-                    describedBy={ids.description}
+                control={(field) => (
+                  <Switch
+                    {...field}
                     checked={draft.instructions}
                     onChange={(instructions) => update({ instructions })}
                   />
@@ -254,11 +249,10 @@ export function SettingsPage() {
               <SettingsField
                 label="Agent posts"
                 description="Posts that wake an agent. Posts to you do not count."
-                control={(ids) => (
+                control={(field) => (
                   <div {...stylex.props(styles.numberBox)}>
                     <TextInput
-                      id={ids.control}
-                      describedBy={ids.description}
+                      {...field}
                       value={draft.teamChatPosts}
                       numeric
                       onChange={(teamChatPosts) => update({ teamChatPosts })}
@@ -269,11 +263,10 @@ export function SettingsPage() {
               <SettingsField
                 label="Minutes"
                 description="Time the agents may keep posting to each other."
-                control={(ids) => (
+                control={(field) => (
                   <div {...stylex.props(styles.numberBox)}>
                     <TextInput
-                      id={ids.control}
-                      describedBy={ids.description}
+                      {...field}
                       value={draft.teamChatMinutes}
                       numeric
                       onChange={(teamChatMinutes) => update({ teamChatMinutes })}
@@ -289,42 +282,37 @@ export function SettingsPage() {
             >
               <SettingsField
                 label="Color scheme"
-                description={chosenDescription(COLOR_SCHEME_CHOICES, draft.ui.colorScheme)}
-                control={(ids) => (
-                  <Segmented
-                    labelledBy={ids.label}
-                    describedBy={ids.description}
+                description={chosenDescription(COLOR_SCHEME_OPTIONS, draft.ui.colorScheme)}
+                control={(field) => (
+                  <SegmentedControl
+                    {...field}
                     value={draft.ui.colorScheme}
-                    choices={COLOR_SCHEME_CHOICES}
-                    onPick={(value) => updateUi({ colorScheme: colorSchemeOf(value) })}
+                    options={COLOR_SCHEME_OPTIONS}
+                    onChange={(colorScheme) => updateUi({ colorScheme })}
                   />
                 )}
               />
               <SettingsField
                 label="Text field keys"
-                description={chosenDescription(LINE_EDITING_CHOICES, draft.ui.lineEditing)}
-                control={(ids) => (
-                  <Segmented
-                    labelledBy={ids.label}
-                    describedBy={ids.description}
+                description={chosenDescription(LINE_EDITING_OPTIONS, draft.ui.lineEditing)}
+                control={(field) => (
+                  <SegmentedControl
+                    {...field}
                     value={draft.ui.lineEditing}
-                    choices={LINE_EDITING_CHOICES}
-                    onPick={(value) =>
-                      updateUi({ lineEditing: value === "browser" ? "browser" : "readline" })
-                    }
+                    options={LINE_EDITING_OPTIONS}
+                    onChange={(lineEditing) => updateUi({ lineEditing })}
                   />
                 )}
               />
               <SettingsField
                 label="Work steps"
-                description={chosenDescription(WORK_STEPS_CHOICES, draft.ui.workSteps)}
-                control={(ids) => (
-                  <Segmented
-                    labelledBy={ids.label}
-                    describedBy={ids.description}
+                description={chosenDescription(WORK_STEPS_OPTIONS, draft.ui.workSteps)}
+                control={(field) => (
+                  <SegmentedControl
+                    {...field}
                     value={draft.ui.workSteps}
-                    choices={WORK_STEPS_CHOICES}
-                    onPick={(value) => updateUi({ workSteps: workStepsOf(value) })}
+                    options={WORK_STEPS_OPTIONS}
+                    onChange={(workSteps) => updateUi({ workSteps })}
                   />
                 )}
               />
@@ -349,11 +337,10 @@ export function SettingsPage() {
               <SettingsField
                 label="Listen address"
                 description="host:port. 0.0.0.0 opens it to the network."
-                control={(ids) => (
+                control={(field) => (
                   <div {...stylex.props(styles.inputBox)}>
                     <TextInput
-                      id={ids.control}
-                      describedBy={ids.description}
+                      {...field}
                       value={draft.listenAddress}
                       placeholder="127.0.0.1:5173"
                       mono
@@ -365,11 +352,9 @@ export function SettingsPage() {
               <SettingsField
                 label="HTTPS"
                 description="Uses a generated certificate unless you set one."
-                control={(ids) => (
-                  <Toggle
-                    id={ids.control}
-                    labelledBy={ids.label}
-                    describedBy={ids.description}
+                control={(field) => (
+                  <Switch
+                    {...field}
                     checked={!draft.insecure}
                     onChange={(https) => update({ insecure: !https })}
                   />
@@ -380,11 +365,10 @@ export function SettingsPage() {
                   <SettingsField
                     label="TLS certificate"
                     description="A PEM file."
-                    control={(ids) => (
+                    control={(field) => (
                       <div {...stylex.props(styles.inputBox)}>
                         <TextInput
-                          id={ids.control}
-                          describedBy={ids.description}
+                          {...field}
                           value={draft.tlsCert}
                           placeholder="Generated"
                           mono
@@ -396,11 +380,10 @@ export function SettingsPage() {
                   <SettingsField
                     label="TLS key"
                     description="The certificate's private key, a PEM file."
-                    control={(ids) => (
+                    control={(field) => (
                       <div {...stylex.props(styles.inputBox)}>
                         <TextInput
-                          id={ids.control}
-                          describedBy={ids.description}
+                          {...field}
                           value={draft.tlsKey}
                           placeholder="Generated"
                           mono
@@ -414,7 +397,7 @@ export function SettingsPage() {
               <SettingsField
                 label="Auth token"
                 description="Used by the login link and botdepot attach --connect: 6 to 128 letters and digits. Applies after a restart."
-                control={(ids) => (
+                control={(field) => (
                   <div {...stylex.props(styles.inputRow)}>
                     <Button
                       variant="icon"
@@ -427,8 +410,7 @@ export function SettingsPage() {
                     </Button>
                     <div {...stylex.props(styles.inputBox)}>
                       <TextInput
-                        id={ids.control}
-                        describedBy={ids.description}
+                        {...field}
                         value={draft.authToken}
                         placeholder="Generated"
                         mono
@@ -467,12 +449,16 @@ export function SettingsPage() {
   );
 }
 
+interface DescribedOption<T extends string> extends Option<T> {
+  description: string;
+}
+
 /** The description of the chosen value, shown under the setting's name. */
-function chosenDescription(
-  choices: readonly ConfigOptionChoice[],
-  value: string,
+function chosenDescription<T extends string>(
+  options: readonly DescribedOption<T>[],
+  value: T,
 ): string | undefined {
-  return choices.find((c) => c.value === value)?.description;
+  return options.find((o) => o.value === value)?.description;
 }
 
 /** Below this length a token typed by hand can be guessed: the server does not limit login tries. */
@@ -509,60 +495,52 @@ function PlainHttpAlert() {
   );
 }
 
-const COLOR_SCHEME_CHOICES: ConfigOptionChoice[] = [
-  { value: "system", name: "System", description: "Follows the browser." },
-  { value: "light", name: "Light", description: "Always light." },
-  { value: "dark", name: "Dark", description: "Always dark." },
+const COLOR_SCHEME_OPTIONS: DescribedOption<Settings["ui"]["colorScheme"]>[] = [
+  { value: "system", label: "System", description: "Follows the browser." },
+  { value: "light", label: "Light", description: "Always light." },
+  { value: "dark", label: "Dark", description: "Always dark." },
 ];
 
-function colorSchemeOf(value: string): Settings["ui"]["colorScheme"] {
-  return value === "light" || value === "dark" ? value : "system";
-}
-
-function workStepsOf(value: string): Settings["ui"]["workSteps"] {
-  return value === "folded" || value === "tools" ? value : "steps";
-}
-
-const WORK_STEPS_CHOICES: ConfigOptionChoice[] = [
+const WORK_STEPS_OPTIONS: DescribedOption<Settings["ui"]["workSteps"]>[] = [
   {
     value: "folded",
-    name: "Folded",
+    label: "Folded",
     description: "Hide each turn's work trace under one summary line.",
   },
   {
     value: "steps",
-    name: "Steps",
+    label: "Steps",
     description: "Show thoughts and narration, with tool runs folded.",
   },
   {
     value: "tools",
-    name: "Tools",
+    label: "Tools",
     description: "Show thoughts, narration, and each tool call card.",
   },
 ];
 
-const LINE_EDITING_CHOICES: ConfigOptionChoice[] = [
+const LINE_EDITING_OPTIONS: DescribedOption<Settings["ui"]["lineEditing"]>[] = [
   {
     value: "readline",
-    name: "Readline",
+    label: "Readline",
     description: "Shell keys such as Ctrl-A, Ctrl-K, and Ctrl-W.",
   },
   {
     value: "browser",
-    name: "Browser",
+    label: "Browser",
     description: "The browser's own keys.",
   },
 ];
 
-const TOOL_CHOICES: ConfigOptionChoice[] = [
+const TOOL_OPTIONS: DescribedOption<Settings["tools"]>[] = [
   {
     value: "mcp",
-    name: "MCP tools",
+    label: "MCP tools",
     description: "Agents call BotDepot's MCP tools.",
   },
   {
     value: "cli",
-    name: "Shell commands",
+    label: "Shell commands",
     description: "For agents without MCP.",
   },
 ];
