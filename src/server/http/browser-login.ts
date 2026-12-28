@@ -74,16 +74,15 @@ export class BrowserLogin {
   }
 
   /**
-   * Answers a page request that needs the login: a document GET with `?token=` logs in with a
-   * valid token and redirects to the same URL without it; any other document request without the
-   * cookie gets the login page. Returns false for everything else.
+   * Answers a request for the page or its assets that is not logged in: a GET with a valid
+   * `?token=` logs in and redirects to the same URL without it; one with a wrong token or without
+   * the cookie gets the login page. Returns false when the request is logged in.
    */
   handlePage(req: IncomingMessage, res: ServerResponse): boolean {
-    if (!isDocumentRequest(req)) return false;
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     const given = url.searchParams.get("token");
-    const head = req.method?.toUpperCase() === "HEAD";
-    if (given !== null && !head && this.isToken(given)) {
+    const method = (req.method ?? "GET").toUpperCase();
+    if (given !== null && method === "GET" && this.isToken(given)) {
       url.searchParams.delete("token");
       res.statusCode = 303;
       // One leading slash: `/.//host/` parses to the path `//host/`, which a browser would
@@ -96,7 +95,7 @@ export class BrowserLogin {
       return true;
     }
     if (given === null && this.isLoggedIn(req)) return false;
-    sendLoginPage(res, head, this.loginUrls);
+    sendLoginPage(res, method === "HEAD", this.loginUrls);
     return true;
   }
 
@@ -116,18 +115,6 @@ export class BrowserLogin {
       ...(this.secure ? ["Secure"] : []),
     ].join("; ");
   }
-}
-
-/**
- * A top-level page load: `Sec-Fetch-Dest: document`, or, from a client that sends no
- * `Sec-Fetch-Dest`, one that accepts HTML.
- */
-function isDocumentRequest(req: IncomingMessage): boolean {
-  const method = (req.method ?? "GET").toUpperCase();
-  if (method !== "GET" && method !== "HEAD") return false;
-  const dest = req.headers["sec-fetch-dest"];
-  if (dest !== undefined) return dest === "document";
-  return (req.headers.accept ?? "").includes("text/html");
 }
 
 /** The values of every cookie named `name` in a `Cookie` header; empty when there is none. */

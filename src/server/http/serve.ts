@@ -113,7 +113,7 @@ function serveStatic(distDir: string, req: IncomingMessage, res: ServerResponse)
     res.setHeader("content-security-policy", appContentSecurityPolicy(req.headers.host));
   }
   if (target.startsWith(path.join(distDir, "assets") + path.sep)) {
-    res.setHeader("cache-control", "public, max-age=31536000, immutable");
+    res.setHeader("cache-control", "private, max-age=31536000, immutable");
   } else {
     res.setHeader("cache-control", "no-cache");
   }

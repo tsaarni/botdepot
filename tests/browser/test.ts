@@ -53,7 +53,6 @@ export const test = base.extend({
     // The context's requests share its cookies, so this sets the login cookie for its pages.
     const { token } = JSON.parse(readFileSync(path.join(testConfigDir, "server.json"), "utf8"));
     const login = await context.request.get(`/?token=${encodeURIComponent(token)}`, {
-      headers: { accept: "text/html" },
       maxRedirects: 0,
     });
     if (login.status() !== 303) throw new Error(`Login link answered ${login.status()}`);

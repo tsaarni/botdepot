@@ -26,7 +26,7 @@ export class MountedBackend {
   }
 
   /**
-   * Answers an API request or a page load that needs the login, or passes the request to `next`;
+   * Answers an API request or any request that is not logged in, or passes the request to `next`;
    * a failing API call answers 500.
    */
   handle(req: IncomingMessage, res: ServerResponse, next: () => void): void {

@@ -371,8 +371,13 @@ describe("Server.handleUpgrade auth", () => {
       assert.equal(respond("/", page).status, 401);
       assert.equal(respond("/", { ...page, cookie: "botdepot-session-5173=forged" }).status, 401);
       assert.equal(respond("/", { ...page, cookie: LOGIN_COOKIE }).handled, false);
-      // Scripts and other assets are public code.
-      assert.equal(respond("/assets/app.js", { "sec-fetch-dest": "script" }).handled, false);
+      // Every request needs the login, whatever its headers say it is for.
+      const script = { "sec-fetch-dest": "script" };
+      assert.equal(respond("/", {}).status, 401);
+      assert.equal(respond("/?token=wrong", {}).status, 401);
+      assert.equal(respond("/assets/app.js", script).status, 401);
+      assert.equal(respond("/assets/app.js", { ...script, cookie: LOGIN_COOKIE }).handled, false);
+      assert.equal(respond("/", { authorization: "Bearer secret-token" }).handled, false);
       // A rebound name never reaches the login.
       assert.equal(
         respond("/?token=secret-token", { ...page, host: "evil.example:5173" }).status,

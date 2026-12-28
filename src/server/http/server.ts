@@ -79,9 +79,9 @@ export class Server {
   }
 
   /**
-   * Gates a non-API request behind the browser login: answers a page load without the login
-   * cookie with the login page, and the token link with the cookie and a redirect. Returns false
-   * when the request should be served as usual. Call after `handleApi`.
+   * Gates every non-API request, assets included, behind the login cookie or the bearer token:
+   * answers one without them with `401` and the login page, and the token link with the cookie and
+   * a redirect. Returns false when the request should be served as usual. Call after `handleApi`.
    */
   handlePage(req: IncomingMessage, res: ServerResponse): boolean {
     if (!this.checks.allowsHost(req)) {
@@ -90,6 +90,7 @@ export class Server {
       res.end("Forbidden host");
       return true;
     }
+    if (this.checks.hasBearer(req)) return false;
     return this.checks.login.handlePage(req, res);
   }
 
