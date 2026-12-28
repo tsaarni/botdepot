@@ -48,7 +48,7 @@ test("the launch form completes a directory, starts the agent there, launches it
   const firstUrl = page.url();
   await page.getByRole("button", { name: "Open sessions" }).click();
   const nav = page.getByRole("navigation", { name: "Sessions" });
-  await nav.getByRole("button", { name: "By directory" }).click();
+  await nav.getByRole("radio", { name: "By directory" }).click();
   await nav.getByRole("button", { name: new RegExp(`^${repoDirName}`) }).hover();
   await nav.getByRole("button", { name: `New session in ${repoDirName}` }).click();
   await expect(page).not.toHaveURL(firstUrl);

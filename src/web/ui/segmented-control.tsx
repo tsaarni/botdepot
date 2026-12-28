@@ -11,15 +11,22 @@ import {
   fontWeight,
   lineHeight,
   radius,
+  sizes,
   space,
   theme,
 } from "../base/style/theme.stylex.ts";
+import { AppIcon, type AppIconName } from "./app-icon.tsx";
 import type { FieldProps, Option } from "./control-props.ts";
+
+export interface SegmentedOption<T extends string> extends Option<T> {
+  /** Shown in place of the label, which is then the tooltip and the name for screen readers. */
+  icon?: AppIconName;
+}
 
 export interface SegmentedControlProps<T extends string> extends FieldProps {
   /** Undefined, or a value that is not among the options, when nothing is chosen yet. */
   value: T | undefined;
-  options: readonly Option<T>[];
+  options: readonly SegmentedOption<T>[];
   onChange: (value: T) => void;
   /** The control's name, when no element beside it shows one. */
   label?: string;
@@ -70,10 +77,12 @@ export function SegmentedControl<T extends string>({
             role="radio"
             aria-checked={selected}
             tabIndex={tabbable ? 0 : -1}
+            aria-label={option.icon && option.label}
+            title={option.icon && option.label}
             onClick={() => onChange(option.value)}
-            {...stylex.props(styles.segment, focus.ring)}
+            {...stylex.props(styles.segment, option.icon && styles.iconSegment, focus.ring)}
           >
-            {option.label}
+            {option.icon ? <AppIcon name={option.icon} /> : option.label}
           </button>
         );
       })}
@@ -123,5 +132,13 @@ const styles = stylex.create({
     cursor: "pointer",
     transitionProperty: "background-color, color",
     transitionDuration: duration.fast,
+  },
+  iconSegment: {
+    boxSizing: "border-box",
+    width: sizes.controlSmall,
+    /** With the track's padding and border, the control is as high as a small button. */
+    height: `calc(${sizes.controlSmall} - ${space.xxs} * 2 - 2px)`,
+    paddingBlock: 0,
+    paddingInline: 0,
   },
 });

@@ -42,6 +42,7 @@ import { AppIcon } from "../../ui/app-icon.tsx";
 import { Button } from "../../ui/button.tsx";
 import type { ConfirmRequest } from "../../ui/confirm-popover.tsx";
 import { IconButton } from "../../ui/icon-button.tsx";
+import { SegmentedControl, type SegmentedOption } from "../../ui/segmented-control.tsx";
 import { useConfirm } from "../../ui/use-confirm.tsx";
 import { AgentLogo } from "../../views/session/agent-logo.tsx";
 import { PresenceDot } from "../../views/session/presence-dot.tsx";
@@ -92,6 +93,11 @@ const drawerSort = createStoredValue<DrawerSort>(
   "botdepot:drawer-sort",
   (raw) => (raw === "directory" ? "directory" : "recent"),
 );
+
+const SORT_OPTIONS: SegmentedOption<DrawerSort>[] = [
+  { value: "recent", label: "By recent activity", icon: "clock" },
+  { value: "directory", label: "By directory", icon: "folder" },
+];
 
 /** Keys of the drawer groups the user folded. */
 const drawerCollapsed = createStoredValue<string[]>(
@@ -199,8 +205,6 @@ export const Sidebar = memo(function Sidebar({ selectedId, onSelectSession }: Si
 
   const hoveredSession =
     hovered && sessions.some((s) => s.id === hovered.session.id) ? hovered : null;
-
-  const chooseSort = drawerSort.set;
 
   const toggleGroup = (key: string) => {
     const next = new Set(collapsed);
@@ -328,41 +332,20 @@ export const Sidebar = memo(function Sidebar({ selectedId, onSelectSession }: Si
         <div {...stylex.props(styles.headerRow)}>
           <p {...stylex.props(looks.caps, styles.label)}>Sessions</p>
           {groups.length > 0 && (
-            <button
-              type="button"
-              aria-label={anyExpanded ? "Collapse all" : "Expand all"}
-              title={anyExpanded ? "Collapse all" : "Expand all"}
+            <IconButton
+              icon={anyExpanded ? "collapseAll" : "expandAll"}
+              label={anyExpanded ? "Collapse all" : "Expand all"}
               onClick={toggleAll}
-              {...styled("sessions-toggle-all", styles.segment, styles.toggleAll, focus.ring)}
-            >
-              <AppIcon name={anyExpanded ? "collapseAll" : "expandAll"} />
-            </button>
+              className="sessions-toggle-all"
+              style={styles.toggleAll}
+            />
           )}
-          <fieldset aria-label="Order sessions" {...stylex.props(styles.segmented)}>
-            {(
-              [
-                ["recent", "clock", "By recent activity"],
-                ["directory", "folder", "By directory"],
-              ] as const
-            ).map(([value, icon, label]) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={sort === value}
-                aria-label={label}
-                title={label}
-                onClick={() => chooseSort(value)}
-                {...styled(
-                  "sessions-sort",
-                  styles.segment,
-                  sort === value && styles.segmentOn,
-                  focus.ring,
-                )}
-              >
-                <AppIcon name={icon} />
-              </button>
-            ))}
-          </fieldset>
+          <SegmentedControl
+            label="Order sessions"
+            value={sort}
+            options={SORT_OPTIONS}
+            onChange={drawerSort.set}
+          />
         </div>
 
         {sessions.length === 0 ? (
@@ -522,39 +505,9 @@ const styles = stylex.create({
   label: {
     margin: 0,
   },
-  /** Two icon toggles in one quiet track: recent activity or directory. */
-  segmented: {
-    display: "inline-flex",
-    gap: space.xxs,
-    margin: 0,
-    padding: space.xxs,
-    borderWidth: 0,
-    borderRadius: radius.md,
-    backgroundColor: theme.surfaceRaised,
-  },
-  segment: {
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: sizes.controlSmall,
-    height: `calc(${sizes.controlSmall} - ${space.xs})`,
-    padding: 0,
-    borderWidth: 0,
-    borderRadius: radius.sm,
-    backgroundColor: "transparent",
-    color: { default: theme.textMuted, ":hover": theme.text },
-    cursor: "pointer",
-    transitionProperty: "background-color, color",
-    transitionDuration: duration.fast,
-  },
   /** Expand all / Collapse all: a lone icon button just left of the sort toggle. */
   toggleAll: {
     marginInlineStart: "auto",
-  },
-  segmentOn: {
-    backgroundColor: theme.canvas,
-    color: theme.text,
-    boxShadow: `0 0 0 1px ${theme.border}`,
   },
   group: {
     display: "flex",

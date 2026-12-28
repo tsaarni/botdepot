@@ -454,7 +454,7 @@ test("sessions drawer orders by time or directory, shows details, and deletes a 
     const active = nav.locator('[aria-current="page"]');
 
     // Recent activity is the default: day groups, and a hover card with the session's details.
-    await nav.getByRole("button", { name: "By recent activity" }).click();
+    await nav.getByRole("radio", { name: "By recent activity" }).click();
     await expect(nav.getByRole("button", { name: /^Today/ })).toHaveAttribute(
       "aria-expanded",
       "true",
@@ -466,12 +466,16 @@ test("sessions drawer orders by time or directory, shows details, and deletes a 
     await expect(card).toContainText(repoDirName);
 
     // By directory: a heading per folder.
-    await nav.getByRole("button", { name: "By directory" }).click();
-    await expect(nav.getByRole("button", { name: "By directory" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    const byDirectory = nav.getByRole("radio", { name: "By directory" });
+    await byDirectory.click();
+    await expect(byDirectory).toBeChecked();
     const folder = nav.getByRole("button", { name: new RegExp(`^${repoDirName}`) });
+    // The arrow keys change the order too, and leave the focus on the switch, not in the list.
+    await page.keyboard.press("ArrowUp");
+    await expect(nav.getByRole("radio", { name: "By recent activity" })).toBeFocused();
+    await expect(folder).toHaveCount(0);
+    await page.keyboard.press("ArrowDown");
+    await expect(byDirectory).toBeFocused();
 
     // Deleting a group asks first, then removes all its sessions and leaves the deleted page.
     await folder.hover();
