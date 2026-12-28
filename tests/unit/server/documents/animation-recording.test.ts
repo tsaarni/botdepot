@@ -767,6 +767,15 @@ describe("code, notes, and pointers", () => {
     assert.deepEqual(dim?.toSorted(), ["b", "walk:2"]);
   });
 
+  it("show code in bold and italic", async () => {
+    const js = 'code("**bold** and *italic*", { lang: "md" });';
+    const { animation } = await compileFigure({ source: { js }, diagnostics: [] }, stepTextTree);
+    assert.ok(animation);
+    const { stage } = animation.playable as Playable;
+    assert.match(stage, /<tspan [^>]*font-weight="600">\**bold/);
+    assert.match(stage, /<tspan [^>]*font-style="italic">\**italic/);
+  });
+
   it("color the code on the server, and never take its text as markup", async () => {
     const js = 'code("const a = \'<b>\' + 1;", { lang: "ts" });';
     const { animation } = await compileFigure({ source: { js }, diagnostics: [] }, stepTextTree);

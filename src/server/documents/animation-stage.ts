@@ -206,10 +206,20 @@ function webText(line: LabelLine): string {
     .join("");
 }
 
-/** A word in the color of its kind. Spaces are kept as they are written. */
-function webWord({ content, kind }: HighlightToken): string {
-  const text = esc(content.replaceAll(" ", "\u00a0"));
-  return kind ? `<tspan class="${wordClass(kind)}">${text}</tspan>` : text;
+const isItalic = ({ fontStyle = 0 }: HighlightToken) => (fontStyle & 1) !== 0;
+const isBold = ({ fontStyle = 0 }: HighlightToken) => (fontStyle & 2) !== 0;
+/** The weight of bold code, as in the app's code views. */
+const BOLD = 600;
+/** How far browsers slant a font without an italic, which the app's code font is: 14 degrees. */
+const SLANT = Math.tan((14 * Math.PI) / 180);
+
+/** A word in the color and style of its kind. Spaces are kept as they are written. */
+function webWord(word: HighlightToken): string {
+  const text = esc(word.content.replaceAll(" ", "\u00a0"));
+  if (!word.kind) return text;
+  const style =
+    (isBold(word) ? ` font-weight="${BOLD}"` : "") + (isItalic(word) ? ' font-style="italic"' : "");
+  return `<tspan class="${wordClass(word.kind)}"${style}>${text}</tspan>`;
 }
 
 /** Text as outlines, so that a picture needs no fonts. */
@@ -219,12 +229,18 @@ function outlineText(writer: GlyphWriter): (line: LabelLine) => string {
     const font = size ? { ...own, size } : own;
     if (words) {
       let before = "";
-      const drawn = words.map(({ content, kind }) => {
+      const drawn = words.map((word) => {
+        const { content, kind } = word;
         const at = x + measure(before, font);
         before += content;
         const own = kind ? ` class="${wordClass(kind)}"` : "";
-        const uses = writer.place(textGlyphs(content, font, at, y));
-        return `<g${own}>${uses.map((use) => `<use href="${use.href}" x="${use.x}" y="${use.y}"/>`).join("")}</g>`;
+        const glyphs = textGlyphs(content, isBold(word) ? { ...font, weight: BOLD } : font, at, y);
+        const uses = writer.place(glyphs);
+        // Slanted from the baseline, which stays in place.
+        const slant = isItalic(word)
+          ? ` transform="matrix(1 0 ${-SLANT} 1 ${SLANT * (glyphs[0]?.y ?? y)} 0)"`
+          : "";
+        return `<g${own}${slant}>${uses.map((use) => `<use href="${use.href}" x="${use.x}" y="${use.y}"/>`).join("")}</g>`;
       });
       return `<g class="${classes.join(" ")}">${drawn.join("")}</g>`;
     }
