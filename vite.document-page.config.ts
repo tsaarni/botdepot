@@ -4,9 +4,6 @@
  * dev and tests.
  */
 import { builtinModules } from "node:module";
-import stylex from "@stylexjs/unplugin";
-import react from "@vitejs/plugin-react";
-import Icons from "unplugin-icons/vite";
 import { build, defineConfig, type Plugin } from "vite";
 import {
   behaviorFile,
@@ -15,6 +12,7 @@ import {
   DOCUMENT_PAGE_MODULE,
 } from "./src/server/documents/page-renderer.ts";
 import { PAGE_BEHAVIORS } from "./src/shared/document-page.ts";
+import { webPlugins } from "./vite.web-plugins.ts";
 
 const nodeBuiltins = new Set([...builtinModules, ...builtinModules.map((m) => `node:${m}`)]);
 
@@ -85,17 +83,7 @@ function pageBehaviors(): Plugin {
 
 export default defineConfig({
   root: import.meta.dirname,
-  plugins: [
-    stylex.vite({
-      useCSSLayers: true,
-      runtimeInjection: false,
-      unstable_moduleResolution: { type: "commonJS" },
-    }),
-    react(),
-    Icons({ compiler: "jsx", jsx: "react", autoInstall: false, scale: 1 }),
-    pageStylesheet(),
-    pageBehaviors(),
-  ],
+  plugins: [webPlugins(), pageStylesheet(), pageBehaviors()],
   resolve: { conditions: ["node", "import", "module", "default"] },
   build: {
     outDir: "dist",

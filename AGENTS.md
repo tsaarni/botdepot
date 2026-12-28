@@ -23,6 +23,7 @@
   | To | Use |
   |---|---|
   | See or measure a UI change, also in the middle of a turn | `lab.launch("mock")`, `lab.open`, `lab.look`, `lab.screenshot`. Show the user the picture, for a change one before and one after |
+  | See all components, or draw a mockup of something new | `gallery`, `mockup` |
   | See whether agents understand a prompt, guide, or tool | `lab.launch("claude", { model: "haiku" })`. Costs money: only when the user asked |
   | See a change to the diagram compiler | `diagram`, and the free eval `layout` before and after a change to placement or routing |
   | Learn how an agent speaks ACP | `acp` |
@@ -68,6 +69,7 @@ Each directory targets one runtime. Keep imports, type-only ones included, withi
 ## Web UI
 
 - StyleX: longhand properties only; shorthands with theme variables are dropped silently. Use `styled("name", ...)` from `src/web/base/style/styled.ts` for semantic classes (`stylex.props()` overwrites `className`). Use tokens from `theme.stylex.ts`, never literal colors or sizes; `borderControl` for control edges, `border` for dividers. No global CSS.
+- When you add a component to `ui/` or `views/`, or change its props or states, update its story in `lab/gallery/stories/`.
 - Reuse the components of `src/web/ui/`, such as `Breakout` and `AppIcon`, and `base/style/looks.ts` before adding styles. Pair status color with an icon or text.
 - Name the options of components alike:
   - A control has `value` (`checked` when it is on or off) and `onChange(value)`. A choice also has `options`, each with `value` and `label`, and is generic over its values, so callers convert nothing.

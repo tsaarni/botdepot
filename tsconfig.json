@@ -23,6 +23,7 @@
     "vite.cli.config.ts",
     "vite.server.config.ts",
     "vite.document-page.config.ts",
+    "vite.web-plugins.ts",
     "playwright.config.ts"
   ]
 }

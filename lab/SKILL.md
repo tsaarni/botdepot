@@ -50,6 +50,8 @@ Use it to explore. What must stay true belongs in a test.
 | Function | From | Does |
 |---|---|---|
 | `diagram(source, { path, theme, step, choose })` | `lab/diagram.ts` | Compiles a diagram, prints the findings, and draws it. The source is an object, a JSON file, or `file.mdx#id` |
+| `gallery()` | `lab/gallery.ts` | Builds the component gallery: the web UI's components with their stories. Returns the path of one HTML file, to open or submit |
+| `mockup(file)` | `lab/gallery.ts` | Checks the types of a `.tsx` file and builds a mockup from it. Returns the path of one HTML file, to open or submit |
 | `acp(command, { config, permission, echoMcp, … })` | `lab/acp.ts` | Talks to an agent over raw ACP. See `docs/acp-probing.md` |
 | `save(file, data)` | `lab/save.ts` | Saves something you made in `.cache/lab/`, and returns its path, such as for the tool `submit_file` |
 | `layout`, `diagramGuide`, `animationGuides`, `teamChat` | `lab/evals/<layout, diagram-guide, …>/eval.ts` | Measure quality over many cases. See `lab/evals/README.md` |
@@ -166,6 +168,48 @@ await diagram({ nodes: { a: "Browser", b: "Server" }, edges: ["a -> b: prompt"] 
 await diagram("docs/diagram-tour.mdx#refund", { path: "refund.png" });
 ```
 
+**The component gallery.** Import `gallery` from `./lab/gallery.ts`. Opening it prints which stories fail.
+
+```js
+const page = await lab.open(await gallery());
+await page.getByRole("textbox", { name: "Find a component" }).fill("button");
+await lab.screenshot(page, { path: "buttons.png", colorSchemes: ["light", "dark"] });
+```
+
+**A mockup** of something new, in the app's look. Find components in `src/web/ui/` and `src/web/views/`, and see how to use them in `lab/gallery/stories/`. Write new code only for the new part. The app's store holds sample sessions from `lab/gallery/sample-session.ts`, so components that read it work too.
+
+```tsx
+/** `.cache/lab/mockups/compact-button.tsx`: offers to compact a full context. */
+import * as stylex from "@stylexjs/stylex";
+import { space } from "../../../src/web/base/style/theme.stylex.ts";
+import { Button } from "../../../src/web/ui/button.tsx";
+import { Meter } from "../../../src/web/ui/meter.tsx";
+
+export default function CompactButton() {
+  return (
+    <div {...stylex.props(s.box)}>
+      <Meter value={0.8} tone="warning" />
+      <Button variant="primary">Compact now</Button>
+    </div>
+  );
+}
+
+const s = stylex.create({ box: { display: "grid", gap: space.md, padding: space.lg } });
+```
+
+Import `mockup` from `./lab/gallery.ts`. Submit the file it returns to show the user a page to try.
+
+```js
+const file = await mockup(".cache/lab/mockups/compact-button.tsx");
+await lab.screenshot(await lab.open(file), { path: "compact-button.png", colorSchemes: ["light", "dark"] });
+```
+
+**A change to what the app already has.** Edit the real code, and build the whole app as a mockup, from a file with one line. It answers clicks from the sample sessions, but has no files or settings to load. For those, and for a turn in progress, use the mock agent.
+
+```tsx
+export { App as default } from "../../../src/web/app/app.tsx";
+```
+
 **The raw protocol.** Import `acp` from `./lab/acp.ts`. It takes the command of any agent, also over `ssh`.
 
 ```js
@@ -182,8 +226,9 @@ When something is missing, add a function, with a doc comment and a row above. W
 |---|---|
 | `lab/*.ts` | What scripts import |
 | `lab/live/`, `lab/acp/` | What is behind `lab.ts` and `acp.ts` |
+| `lab/gallery/` | The page of `gallery`, and in `stories/` its stories: a component in some of its states, with sample data. Names and descriptions come from the components' files |
 | `lab/evals/<name>/` | One eval, a function with the same name. `shared/` is what several use |
 | `tests/harness/` | What the browser tests need too: the test server, the login, and attaching the mock |
 | `tests/mock-agent/` | The mock agent itself |
 
-Imports go one way: `evals/`, `lab.ts`, `live/`, `tests/harness/`. Nothing in `tests/` imports from the lab.
+Imports go one way: `evals/` and `gallery.ts`, `lab.ts`, `live/`, `tests/harness/`. Nothing in `tests/` imports from the lab.
