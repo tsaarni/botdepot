@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import type { DirListResponse } from "../../../protocol/rest-api.ts";
 
-/** Listings already loaded during this page view, by the directory as typed. */
+/** The last listing of each directory as typed, shown while a newer one loads. */
 const cache = new Map<string, string[]>();
 
 async function fetchDirNames(dir: string, signal: AbortSignal): Promise<string[]> {
@@ -14,12 +14,16 @@ async function fetchDirNames(dir: string, signal: AbortSignal): Promise<string[]
   return ((await res.json()) as DirListResponse).names;
 }
 
-/** The subdirectory names of `dir` (absolute or `~`-relative); empty while loading or unknown. */
-export function useDirNames(dir: string | undefined): readonly string[] {
+/**
+ * The subdirectory names of `dir` (absolute or `~`-relative); empty until first loaded or when
+ * unknown. The listing loads again when `dir` changes or the field gains focus, so new directories
+ * show up.
+ */
+export function useDirNames(dir: string | undefined, focused: boolean): readonly string[] {
   const [loaded, setLoaded] = useState<{ dir: string; names: string[] } | null>(null);
 
   useEffect(() => {
-    if (!dir || cache.has(dir)) return;
+    if (!dir || (!focused && cache.has(dir))) return;
     const controller = new AbortController();
     fetchDirNames(dir, controller.signal)
       .then((names) => {
@@ -27,10 +31,10 @@ export function useDirNames(dir: string | undefined): readonly string[] {
         setLoaded({ dir, names });
       })
       .catch(() => {
-        // Aborted by a newer directory, or the server is unreachable: no suggestions.
+        // Aborted by a newer directory, or the server is unreachable: keep the last listing.
       });
     return () => controller.abort();
-  }, [dir]);
+  }, [dir, focused]);
 
   if (!dir) return [];
   return cache.get(dir) ?? (loaded?.dir === dir ? loaded.names : []);

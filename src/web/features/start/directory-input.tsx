@@ -43,7 +43,7 @@ export function DirectoryInput({ id, value, onChange, onSubmit, recent }: Direct
   /** True after clicking the folder button, showing all recent directories unfiltered by `value`. */
   const [showRecent, setShowRecent] = useState(false);
 
-  const names = useDirNames(completionParent(value));
+  const names = useDirNames(completionParent(value), focused);
   const completion = completePath(
     value,
     names.map((name) => ({ name, isDir: true })),
