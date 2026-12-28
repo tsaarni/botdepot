@@ -19,9 +19,11 @@ import {
   when,
 } from "../../base/style/theme.stylex.ts";
 import { AppIcon } from "../../ui/app-icon.tsx";
+import { Meter } from "../../ui/meter.tsx";
 import { AgentLogo } from "../../views/session/agent-logo.tsx";
 import { PresenceDot } from "../../views/session/presence-dot.tsx";
 import { formatStatus } from "../../views/session/status-label.ts";
+import { usageTone } from "./usage-tone.ts";
 
 /** Space kept between the card and the window edges. */
 const EDGE = 8;
@@ -138,12 +140,7 @@ export function SessionCard({
               value={`${Math.round(usageRatio * 100)}%`}
               grow
             >
-              <span aria-hidden="true" {...stylex.props(styles.meter)}>
-                <span
-                  style={{ width: `${usageRatio * 100}%` }}
-                  {...stylex.props(styles.meterFill, usageRatio > 0.8 && styles.meterHigh)}
-                />
-              </span>
+              <Meter value={usageRatio} tone={usageTone(usageRatio)} style={styles.meter} />
             </Stat>
           )}
         </dl>
@@ -300,21 +297,7 @@ const styles = stylex.create({
   },
   meter: {
     gridArea: "meter",
-    display: "block",
-    height: 3,
     marginTop: space.xxs,
-    borderRadius: radius.full,
-    backgroundColor: theme.border,
-    overflow: "hidden",
-  },
-  meterFill: {
-    display: "block",
-    height: "100%",
-    borderRadius: radius.full,
-    backgroundColor: theme.accent,
-  },
-  meterHigh: {
-    backgroundColor: theme.warning,
   },
   footer: {
     display: "flex",

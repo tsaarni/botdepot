@@ -15,11 +15,8 @@ import {
   theme,
 } from "../../base/style/theme.stylex.ts";
 import { AppIcon } from "../../ui/app-icon.tsx";
-
-/** Share of a limit above which its meter turns to the warning color. */
-const WARNING_SHARE = 0.8;
-
-type Tone = "normal" | "warning" | "error";
+import { Meter, type MeterTone } from "../../ui/meter.tsx";
+import { usageTone } from "./usage-tone.ts";
 
 /** The share from 0 to 1 a meter shows, from its percent or its amounts. */
 function meterShare(m: QuotaMeter): number | undefined {
@@ -60,7 +57,7 @@ function Row({
   label: ReactNode;
   value?: string;
   share?: number;
-  tone?: Tone | "muted";
+  tone?: MeterTone | "muted";
   detail?: string;
 }) {
   return (
@@ -80,16 +77,7 @@ function Row({
         )}
       </div>
       {share !== undefined && (
-        <span aria-hidden="true" {...stylex.props(styles.track)}>
-          <span
-            style={{ width: `${Math.max(0, Math.min(1, share)) * 100}%` }}
-            {...stylex.props(
-              styles.fill,
-              tone === "warning" && styles.fillWarning,
-              tone === "error" && styles.fillError,
-            )}
-          />
-        </span>
+        <Meter value={share} tone={tone === "muted" ? "normal" : tone} style={styles.meter} />
       )}
       {detail && <span {...stylex.props(styles.detail)}>{detail}</span>}
     </div>
@@ -100,7 +88,7 @@ function Row({
 function MeterRow({ meter, label }: { meter: QuotaMeter; label?: ReactNode }) {
   const share = meterShare(meter);
   const exceeded = meter.status === "exceeded" || (share !== undefined && share >= 1);
-  const warning = !exceeded && (meter.status === "warning" || (share ?? 0) >= WARNING_SHARE);
+  const tone = meter.status === "warning" ? "warning" : usageTone(share ?? 0);
   const amounts =
     meter.used !== undefined && meter.limit !== undefined
       ? `${amount(meter.used)} of ${amount(meter.limit)}${meter.unit ? ` ${meter.unit}` : ""}`
@@ -118,7 +106,7 @@ function MeterRow({ meter, label }: { meter: QuotaMeter; label?: ReactNode }) {
       label={label ?? meter.label}
       value={share !== undefined ? percentText(share) : undefined}
       share={share}
-      tone={exceeded ? "error" : warning ? "warning" : "normal"}
+      tone={exceeded ? "error" : tone}
       detail={detail || undefined}
     />
   );
@@ -211,7 +199,7 @@ export function UsagePane({
               label="Context window"
               value={percentText(contextShare)}
               share={contextShare}
-              tone={contextShare >= WARNING_SHARE ? "warning" : "normal"}
+              tone={usageTone(contextShare)}
               detail={
                 context.used !== undefined && context.size !== undefined
                   ? `${formatTokens(context.used)} of ${formatTokens(context.size)} tokens`
@@ -315,25 +303,8 @@ const styles = stylex.create({
     color: theme.textMuted,
     fontWeight: fontWeight.regular,
   },
-  track: {
-    display: "block",
+  meter: {
     marginBlock: space.xxs,
-    height: 3,
-    borderRadius: radius.full,
-    backgroundColor: theme.border,
-    overflow: "hidden",
-  },
-  fill: {
-    display: "block",
-    height: "100%",
-    borderRadius: radius.full,
-    backgroundColor: theme.accent,
-  },
-  fillWarning: {
-    backgroundColor: theme.warning,
-  },
-  fillError: {
-    backgroundColor: theme.error,
   },
   detail: {
     color: theme.textMuted,

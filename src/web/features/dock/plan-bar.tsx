@@ -3,17 +3,16 @@ import * as stylex from "@stylexjs/stylex";
 import { memo, useState } from "react";
 import type { Plan, PlanEntry } from "../../../protocol/ws-ui.ts";
 import {
-  duration,
   fontSize,
   fontWeight,
   lineHeight,
-  radius,
   sizes,
   space,
   theme,
 } from "../../base/style/theme.stylex.ts";
 import { AppIcon, type AppIconName } from "../../ui/app-icon.tsx";
 import { IconButton } from "../../ui/icon-button.tsx";
+import { Meter } from "../../ui/meter.tsx";
 import { DockCard } from "./dock-card.tsx";
 
 export interface PlanBarProps {
@@ -41,9 +40,7 @@ export const PlanBar = memo(function PlanBar({ plans }: PlanBarProps) {
       context={current}
       aside={
         <>
-          <span aria-hidden="true" {...stylex.props(styles.track)}>
-            <span {...stylex.props(styles.fill(`${(completed / allEntries.length) * 100}%`))} />
-          </span>
+          <Meter value={completed / allEntries.length} style={styles.meter} />
           <span
             role="img"
             aria-label={`${completed} of ${allEntries.length} steps done`}
@@ -102,23 +99,9 @@ const PlanEntryRow = memo(function PlanEntryRow({ entry }: { entry: PlanEntry })
 });
 
 const styles = stylex.create({
-  track: {
-    display: "block",
+  meter: {
     width: "72px",
-    height: "3px",
-    overflow: "hidden",
-    borderRadius: radius.sm,
-    backgroundColor: theme.surfaceRaised,
   },
-  fill: (width: string) => ({
-    display: "block",
-    height: "100%",
-    width,
-    backgroundColor: theme.accent,
-    transitionProperty: "width",
-    transitionDuration: duration.slow,
-    transitionTimingFunction: "ease-out",
-  }),
   count: {
     fontFamily: theme.mono,
     fontSize: fontSize.xs,

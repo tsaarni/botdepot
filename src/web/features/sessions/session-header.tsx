@@ -31,6 +31,7 @@ import {
 } from "../../data/state/session-store.ts";
 import { AppIcon } from "../../ui/app-icon.tsx";
 import { IconButton } from "../../ui/icon-button.tsx";
+import { Meter } from "../../ui/meter.tsx";
 import { Popover } from "../../ui/popover.tsx";
 import { AgentLogo } from "../../views/session/agent-logo.tsx";
 import { PresenceDot } from "../../views/session/presence-dot.tsx";
@@ -39,6 +40,7 @@ import { LogoMark } from "./logo-mark.tsx";
 import { SessionMenu, type SessionMenuHandle } from "./session-menu.tsx";
 import { StepsButton } from "./steps-button.tsx";
 import { UsagePane } from "./usage-pane.tsx";
+import { usageTone } from "./usage-tone.ts";
 
 const DRAWER_SHORTCUT = modShortcut("E", { shift: true });
 
@@ -384,9 +386,6 @@ function TeamPill({
   );
 }
 
-/** Share of the context window above which the gauge turns to the warning color. */
-const CONTEXT_WARNING = 0.8;
-
 /** The session's cost so far in the agent's unit (USD, Kiro credits); the text hides in a narrow app column. */
 function CostChip({ cost }: { cost: NonNullable<UsageInfo["cost"]> }) {
   const label = costLabel(cost);
@@ -421,7 +420,7 @@ function ContextGauge({
   const context = usage?.context;
   const share = Math.max(0, Math.min(1, context?.share ?? 0));
   const percent = Math.round(share * 100);
-  const high = share >= CONTEXT_WARNING;
+  const tone = usageTone(share);
   const label = context ? `Context window: ${percent}% used` : "Usage";
   const toggle = (ev: React.MouseEvent<HTMLButtonElement>) => {
     if (anchor) {
@@ -449,18 +448,14 @@ function ContextGauge({
           "context-gauge",
           styles.gauge,
           styles.gaugeButton,
-          high && styles.gaugeHigh,
+          tone === "warning" && styles.gaugeHigh,
           focus.ring,
         )}
       >
         <AppIcon name="gauge" />
         {context && (
           <>
-            <span aria-hidden="true" {...stylex.props(styles.gaugeTrack)}>
-              <span
-                {...stylex.props(styles.gaugeFill(`${percent}%`), high && styles.gaugeFillHigh)}
-              />
-            </span>
+            <Meter value={share} tone={tone} style={styles.gaugeMeter} />
             <span {...stylex.props(styles.gaugeText)}>{percent}%</span>
           </>
         )}
@@ -754,23 +749,8 @@ const styles = stylex.create({
     transitionProperty: "background-color, color",
     transitionDuration: duration.fast,
   },
-  gaugeTrack: {
-    display: "block",
+  gaugeMeter: {
     width: space.xl3,
-    height: space.xs,
-    borderRadius: radius.full,
-    backgroundColor: theme.surfaceHover,
-    overflow: "hidden",
-  },
-  gaugeFill: (width: string) => ({
-    display: "block",
-    width,
-    height: "100%",
-    borderRadius: radius.full,
-    backgroundColor: theme.accent,
-  }),
-  gaugeFillHigh: {
-    backgroundColor: theme.warning,
   },
   gaugeText: {
     display: { default: "inline", [when.narrowApp]: "none" },
