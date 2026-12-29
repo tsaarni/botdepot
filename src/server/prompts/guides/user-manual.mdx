@@ -44,6 +44,7 @@ The [top bar](#ui:top-bar), left to right. The chips and pills show only when th
 - **[Attention pill](#ui:attention-pill)** (<Icon name="shield-question" tone="warning" />): `N waiting for you`, the other sessions that need a permission or an answer. Click it to open the first.
 - **[Cost chip](#ui:cost-chip)** (<Icon name="coins" />): the cost so far, in the agent's unit, such as USD or credits.
 - **[Context gauge](#ui:context-gauge)** (<Icon name="gauge" />): how full the context window is, amber from 80%. Click it for token counts, cost, and the account's usage limits when the agent reports them. The limits cover the whole account.
+- **[Files button](#ui:files-button)** (<Icon name="file" />): lists the files of the session. See [Finding a file](#finding-a-file).
 - **[Tool steps toggle](#ui:steps-toggle)**: how much of the agent's work shows: **folded** (<Icon name="list-chevrons-up-down" />), **steps** with thoughts and narration (<Icon name="list-tree" />), or **tool cards** (<Icon name="list-chevrons-down-up" />). The browser keeps the choice until you change the default in Settings.
 - **[More menu](#ui:session-action)** (<Icon name="ellipsis" />):
   - [Export Markdown…](#ui:export-markdown): the session as a `.md` file, or a `.zip` that also holds its diagrams, files, images, and attachments. You choose the picture format, theme, and work steps. An agent can also export the session into the workspace, without these options.
@@ -194,10 +195,20 @@ The [File viewer](#ui:file-viewer) opens beside the timeline from a file link, a
 
 - **What it shows:** code with highlighting, Markdown and HTML as a preview, CSV and TSV as a table (the first 1000 rows), patches as diffs, images, PDFs, audio, video, and directories. **Source** shows the text behind a preview. Binary files can be downloaded.
 - **Size limits:** previews of HTML, images, PDFs, audio, and video go up to 10 MB, and text up to 1 MB. An HTML page over 1 MB has no **Source**. A larger file shows the reason in place of its content. Files over 10 MB cannot be downloaded.
-- **Move and size:** the arrows before the file name go back and forward. Drag the left edge to resize, or expand it to full width. `Esc` closes it.
+- **Folders:** the line under the file name shows where the file is. Click a folder to list it.
+- **Move and size:** the arrows before the file name go back and forward. Drag the left edge to resize, or expand it to full width. `Esc` closes it, and it keeps the places you opened.
 - **Reload:** the file reloads after the agent edits it or runs a shell command. **Reload** does it by hand.
 - **HTML previews** are sandboxed: inline scripts work, and libraries load from jsDelivr, unpkg, and cdnjs. Remote images, `fetch`, storage, forms, and popups do not work.
 - **Pages that answer:** an agent can submit a page to try, move, or pick something in, such as a layout or a size. What you did shows below the page. **Add to prompt** attaches it to your next prompt, where you can remove it or write more. Nothing is sent until you send the prompt.
+
+### Finding a file
+
+The [Files button](#ui:files-button) or `⌘O` / `Ctrl+O` opens a list of the session's files, also while the viewer is closed.
+
+- **Last opened:** the files you opened last in this tab. The first one is highlighted, so `⌘O` and `Enter` open the file you closed, or go back to the one before.
+- **From this conversation:** the files that the agent edited, and those that its replies link to, the latest first. Click one of its line ranges, up to three, to open the file there. The message button (<Icon name="message-square-text" />) shows where the conversation names the file. Files that only a shell command wrote are not listed.
+- **Any other file:** type its path, relative to the session's directory or after `~/` or `/`. It completes like a path in the composer. A path with lines, such as `src/app.ts:42`, opens at them.
+- **Browse** lists the typed folder in the viewer.
 
 ### Links to lines and commits
 

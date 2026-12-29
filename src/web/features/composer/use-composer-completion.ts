@@ -20,8 +20,8 @@ import {
   tabCompletion,
 } from "../../views/completion/path-completion.ts";
 import { useCompletionMenu } from "../../views/completion/use-completion-menu.ts";
+import { useWorkspaceEntries } from "../../views/completion/use-workspace-entries.ts";
 import { completeCommand, matchCommands } from "./slash-commands.ts";
-import { useWorkspaceEntries } from "./use-workspace-entries.ts";
 
 /** How many teammates or directory entries the menu lists; the rest show as "N more". */
 const PATH_LIMIT = 50;

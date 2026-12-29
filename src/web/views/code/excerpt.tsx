@@ -7,7 +7,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { memo, useContext, useEffect, useMemo, useState } from "react";
 import type { FileViewResponse } from "../../../protocol/rest-api.ts";
-import { parseLineRange } from "../../../shared/file-links.ts";
+import { fileKey, parseLineRange } from "../../../shared/file-links.ts";
 import { StaticPageContext } from "../../base/static-page.tsx";
 import { fontSize, fontWeight, sizes, space, theme } from "../../base/style/theme.stylex.ts";
 import { targetInDocument, useDocument } from "../../data/files/document-context.ts";
@@ -107,7 +107,11 @@ export const Excerpt = memo(function Excerpt({
       : undefined;
 
   return (
-    <figure data-code-card="" {...stylex.props(codeCard.frame, styles.card)}>
+    <figure
+      data-code-card=""
+      data-file={path && !isStatic ? fileKey(file) : undefined}
+      {...stylex.props(codeCard.frame, styles.card)}
+    >
       <div {...stylex.props(codeCard.header)}>
         <CodeCardPath
           path={displayPath || "Excerpt"}

@@ -89,6 +89,7 @@ function parseFileTarget(raw: unknown): FileTarget | undefined {
     ...(artifactId ? { artifactId } : {}),
     ...(rev ? { rev } : {}),
     ...(diff ? { diff } : {}),
+    ...(raw.folder === true ? { folder: true } : {}),
   };
 }
 

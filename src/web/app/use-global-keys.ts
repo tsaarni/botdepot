@@ -1,4 +1,4 @@
-/** Page-wide keys: opening and closing the sessions drawer, and Escape to stop a running turn. */
+/** Page-wide keys: opening and closing the sessions drawer and the list of files, and Escape to stop a running turn. */
 import { type Dispatch, type SetStateAction, useEffect } from "react";
 import { hasOpenOverlay, isModKey } from "../base/keys.ts";
 
@@ -39,6 +39,24 @@ export function useDrawerKeys(
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [drawerOpen, setDrawerOpen]);
+}
+
+/** With a session open, Mod+O shows and hides the list of its files. */
+export function useFilesKey(hasSession: boolean, setOpen: Dispatch<SetStateAction<boolean>>) {
+  useEffect(() => {
+    if (!hasSession) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.defaultPrevented || ev.altKey || ev.shiftKey) return;
+      if (!isModKey(ev) || ev.key.toLowerCase() !== "o") return;
+      ev.preventDefault();
+      setOpen((wasOpen) => !wasOpen);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      setOpen(false);
+    };
+  }, [hasSession, setOpen]);
 }
 
 /**

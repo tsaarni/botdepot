@@ -2,7 +2,7 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { PromptReference } from "../../protocol/ws-ui.ts";
+import type { EarlierConversation, PromptReference } from "../../protocol/ws-ui.ts";
 import { isStopped } from "../../shared/session-status.ts";
 import { UI_SPOTS, type UiSpotId } from "../../shared/ui-spots.ts";
 import { styled } from "../base/style/styled.ts";
@@ -28,6 +28,7 @@ import {
   useSessionList,
 } from "../data/state/session-store.ts";
 import type { DockHandle } from "../features/dock/dock.tsx";
+import { QuickOpen } from "../features/files/quick-open.tsx";
 import { SessionHeader } from "../features/sessions/session-header.tsx";
 import type { SessionMenuHandle } from "../features/sessions/session-menu.tsx";
 import { Sidebar } from "../features/sessions/sidebar.tsx";
@@ -39,7 +40,7 @@ import { sessionAttention } from "./attention.ts";
 import { SessionWorkspace } from "./session-workspace.tsx";
 import { useAppRoute } from "./use-app-route.ts";
 import { useFileDrawer } from "./use-file-drawer.ts";
-import { useDrawerKeys } from "./use-global-keys.ts";
+import { useDrawerKeys, useFilesKey } from "./use-global-keys.ts";
 
 /** Top bar height: 32px control + 4px top/bottom padding = 40px. */
 const HEADER_HEIGHT = `calc(${sizes.control} + ${space.sm})`;
@@ -50,6 +51,7 @@ export function App() {
   const dockRef = useRef<DockHandle>(null);
   const menuRef = useRef<SessionMenuHandle>(null);
   useDrawerKeys(drawerOpen, setDrawerOpen);
+  const [filesOpen, setFilesOpen] = useState(false);
 
   // The store leaves a session the user deleted; `go` is stable, so this connects once.
   useEffect(() => connectSessions({ onRemoved: () => go("home", { replace: true }) }), [go]);
@@ -59,6 +61,16 @@ export function App() {
   const { session: active, notFound } = useOpenSession(selectedId);
   const activeId = active?.id;
   const fileDrawer = useFileDrawer(activeId);
+  useFilesKey(activeId !== undefined, setFilesOpen);
+  const openFiles = useCallback(() => setFilesOpen(true), []);
+  const [read, setRead] = useState<{ sessionId: string; conversation: EarlierConversation }>();
+  const reading = read && read.sessionId === activeId ? read.conversation : null;
+  const setReading = useCallback(
+    (conversation: EarlierConversation | null) =>
+      setRead(activeId && conversation ? { sessionId: activeId, conversation } : undefined),
+    [activeId],
+  );
+  const closeFiles = useCallback(() => setFilesOpen(false), []);
 
   const selectedInfo = sessions.find((s) => s.id === selectedId);
   const { seenAt, markSeen } = useSeenSessions(selectedId, selectedInfo?.updatedAt);
@@ -131,6 +143,7 @@ export function App() {
             onJumpToSession={openSession}
             session={active}
             menuRef={menuRef}
+            onOpenFiles={openFiles}
           />
 
           {drawerOpen && (
@@ -171,6 +184,8 @@ export function App() {
                 onOpenSession={openSession}
                 openFile={fileDrawer.openFile}
                 attachReference={attachReference}
+                reading={reading}
+                setReading={setReading}
               />
             )}
           </main>
@@ -185,6 +200,20 @@ export function App() {
             onForward={fileDrawer.forward}
             onClose={fileDrawer.close}
             onQuote={isStopped(active.status) ? undefined : attachReference}
+          />
+        )}
+        {active && filesOpen && (
+          <QuickOpen
+            key={active.id}
+            session={active}
+            current={fileDrawer.target}
+            recent={fileDrawer.recent}
+            onOpenFile={fileDrawer.openFile}
+            onShowConversation={(covered) => {
+              setReading(null);
+              if (covered) fileDrawer.close();
+            }}
+            onClose={closeFiles}
           />
         )}
       </div>

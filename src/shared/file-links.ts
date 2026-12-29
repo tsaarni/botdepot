@@ -75,6 +75,8 @@ export interface FileTarget {
    * shows them), `A..B` between the two, or `A` to the file on disk. Lines are the newer side's.
    */
   diff?: string;
+  /** Known to be a folder; a link to one does not say so. */
+  folder?: boolean;
 }
 
 /** Whether two targets name the same file: same path, revision or diff, artifact, and session. */

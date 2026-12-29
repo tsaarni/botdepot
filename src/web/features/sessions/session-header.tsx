@@ -57,6 +57,8 @@ export interface SessionHeaderProps {
   onGoHome: () => void;
   onOpenSettings: () => void;
   onJumpToSession: (id: string) => void;
+  /** Show the list of the session's files. */
+  onOpenFiles: () => void;
   session:
     | Pick<
         SessionData,
@@ -182,6 +184,7 @@ export const SessionHeader = memo(function SessionHeader({
   onGoHome,
   onOpenSettings,
   onJumpToSession,
+  onOpenFiles,
   session,
   menuRef,
 }: SessionHeaderProps) {
@@ -310,6 +313,16 @@ export const SessionHeader = memo(function SessionHeader({
             quota={session.quota}
             readsQuota={readsQuota}
             onRefreshQuota={onRefreshQuota}
+          />
+        )}
+        {session && (
+          <IconButton
+            icon="file"
+            label="Files"
+            data-ui-spot="files-button"
+            title={`Files of this session (${modShortcut("O")})`}
+            aria-haspopup="dialog"
+            onClick={onOpenFiles}
           />
         )}
         {session && <StepsButton />}

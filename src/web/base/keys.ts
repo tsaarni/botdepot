@@ -83,7 +83,7 @@ export function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 const OVERLAY =
-  '.file-drawer[data-expanded="true"], .sessions-nav, [role="dialog"], [role="menu"], [role="listbox"]';
+  '.file-drawer[data-expanded="true"], .sessions-nav, dialog[open], [role="dialog"], [role="menu"], [role="listbox"]';
 
 /**
  * True while the expanded file drawer, the sessions drawer, a dialog, a menu, or a listbox is

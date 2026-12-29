@@ -2,7 +2,7 @@
  * The open session's page: its timeline, and the dock under it with the plan, requests, and the
  * composer or the card that takes its place. Keyed by session, so its state starts fresh for each.
  */
-import { type RefObject, useCallback, useMemo, useState } from "react";
+import { type RefObject, useCallback, useMemo } from "react";
 import { elementAnchor } from "../../document/anchors.ts";
 import type {
   EarlierConversation,
@@ -45,6 +45,9 @@ export interface SessionWorkspaceProps {
   openFile: (target: FileTarget, options?: OpenFileOptions) => void;
   /** Add a reference to the draft and focus the prompt. */
   attachReference: (ref: PromptReference) => void;
+  /** The earlier conversation read in place of the current one. */
+  reading: EarlierConversation | null;
+  setReading: (conversation: EarlierConversation | null) => void;
 }
 
 export function SessionWorkspace({
@@ -53,6 +56,8 @@ export function SessionWorkspace({
   onOpenSession,
   openFile,
   attachReference,
+  reading,
+  setReading,
 }: SessionWorkspaceProps) {
   const { userName, launchAgents } = useServerState();
   const members = session.team ?? NO_MEMBERS;
@@ -62,8 +67,6 @@ export function SessionWorkspace({
   const sessionId = session.id;
   const handleLaunchAgent = useCallback(() => continueSession(sessionId), [sessionId]);
   const isBusy = session.status === "running" || waitsForUser(session.status);
-  /** The earlier conversation read in place of the current one. */
-  const [reading, setReading] = useState<EarlierConversation | null>(null);
   const canResumeConversation =
     Boolean(session.features?.canRestore) && session.status === "idle" && !isBusy;
   // The sent prompt the composer edits, while it can still be replaced; otherwise the draft sends

@@ -120,7 +120,7 @@ export const FileView = memo(function FileView({
               <button
                 type="button"
                 disabled={!onOpenFile}
-                onClick={() => onOpenFile?.({ path: entry.path })}
+                onClick={() => onOpenFile?.({ path: entry.path, folder: entry.isDirectory })}
                 {...stylex.props(styles.dirRow, focus.ring)}
               >
                 <AppIcon name={entry.isDirectory ? "folder" : "file"} size={14} />

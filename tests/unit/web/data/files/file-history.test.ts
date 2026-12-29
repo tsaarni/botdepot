@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  closePlace,
   openPlace,
   stepBack,
   stepForward,
@@ -28,6 +29,15 @@ describe("file history", () => {
     assert.deepEqual(back, { openFile: b, fileHistory: { back: [a], forward: [c] } });
     const forward = back && stepForward(back.openFile, back.fileHistory);
     assert.deepEqual(forward, { openFile: c, fileHistory: { back: [a, b], forward: [] } });
+  });
+
+  it("keeps the closed place, and takes it back when it is reopened", () => {
+    const closed = closePlace(b, { back: [a], forward: [c] });
+    assert.deepEqual(closed, { back: [a, b], forward: [c] });
+    const again = openPlace(undefined, closed, b);
+    assert.deepEqual(again, { openFile: b, fileHistory: { back: [a], forward: [c] } });
+    const other = openPlace(undefined, closed, c);
+    assert.deepEqual(other, { openFile: c, fileHistory: { back: [a, b], forward: [] } });
   });
 
   it("has no step past either end", () => {

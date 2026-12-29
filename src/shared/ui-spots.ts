@@ -24,6 +24,7 @@ export const UI_SPOTS = {
   "team-chat": { label: "Team menu", fallback: "top-bar" },
   "cost-chip": { label: "Cost indicator", fallback: "top-bar" },
   "context-gauge": { label: "Context window and usage", fallback: "top-bar" },
+  "files-button": { label: "Files button", fallback: "top-bar" },
   "steps-toggle": { label: "Tool steps toggle" },
   "session-action": { label: "More menu" },
   "export-markdown": { label: "Export Markdown", fallback: "session-action", opensMenu: true },

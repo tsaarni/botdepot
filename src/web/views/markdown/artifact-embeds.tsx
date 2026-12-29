@@ -265,6 +265,11 @@ function FileArtifact({ entry, caption }: { entry: ArtifactEntry; caption?: stri
 /** Kinds of file artifacts the side panel shows; the others open in their own tab. */
 const PANEL_KINDS: ReadonlySet<ArtifactEntry["kind"]> = new Set(["file", "html", "audio", "video"]);
 
+/** Whether the file side panel shows this artifact. */
+export function opensInPanel(entry: ArtifactEntry): boolean {
+  return PANEL_KINDS.has(entry.kind) && entry.file !== undefined;
+}
+
 /**
  * Click handler that shows a file artifact's stored copy in the file side panel, for the kinds in
  * `PANEL_KINDS`; other kinds, and modified clicks, follow the link's own `href`.
@@ -274,7 +279,7 @@ export function openInPanel(
   entry: ArtifactEntry,
 ): ((ev: MouseEvent<HTMLAnchorElement>) => void) | undefined {
   const file = entry.file;
-  if (!PANEL_KINDS.has(entry.kind) || !file) return undefined;
+  if (!file || !opensInPanel(entry)) return undefined;
   return (ev) => {
     if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
     ev.preventDefault();

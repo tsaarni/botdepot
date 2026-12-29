@@ -104,6 +104,24 @@ test("streams mock replies, folds work trace, handles permissions, attachments, 
     await drawer.getByRole("button", { name: "Close file viewer" }).click();
     await expect(drawer).toBeHidden();
 
+    // The list of files opens the closed file again, and any other file by its path.
+    const files = page.getByRole("dialog", { name: "Files of this session" });
+    await page.keyboard.press("ControlOrMeta+o");
+    await expect(files.getByRole("button", { name: /^AGENTS\.md/ })).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(files).toBeHidden();
+    await expect(drawer).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+o");
+    await page.keyboard.type("src/shared/ui-sp");
+    await expect(files.getByRole("button", { name: "ui-spots.ts" })).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(files.getByRole("textbox")).toHaveValue("src/shared/ui-spots.ts");
+    await page.keyboard.press("Enter");
+    const opened = page.getByRole("complementary", { name: "File viewer: src/shared/ui-spots.ts" });
+    await expect(opened).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(opened).toBeHidden();
+
     // Quote a section, selected text, and a diagram element of a rendered document.
     await page.getByRole("link", { name: "the review" }).click();
     const review = page.getByRole("complementary", { name: /File viewer: .*review\.mdx/ });

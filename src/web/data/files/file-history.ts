@@ -34,7 +34,8 @@ function samePlace(a: FileTarget, b: FileTarget): boolean {
 
 /**
  * Open `next`, pushing the open place onto the back list and clearing forward. Reopening the
- * same place replaces it without a new entry.
+ * same place replaces it without a new entry. In a closed viewer (no `current`), reopening the place
+ * closed last takes it off the history again.
  */
 export function openPlace(
   current: FileTarget | undefined,
@@ -42,10 +43,24 @@ export function openPlace(
   next: FileTarget,
 ): FileHistoryStep {
   const { back, forward } = history ?? EMPTY;
-  if (!current || samePlace(current, next)) {
+  if (current ? samePlace(current, next) : back.length === 0) {
     return { openFile: next, fileHistory: { back, forward } };
   }
+  if (!current) {
+    const closed = back.at(-1);
+    const fileHistory =
+      closed && samePlace(closed, next)
+        ? { back: back.slice(0, -1), forward }
+        : { back, forward: [] };
+    return { openFile: next, fileHistory };
+  }
   return { openFile: next, fileHistory: { back: [...back, current].slice(-LIMIT), forward: [] } };
+}
+
+/** The history once the viewer is closed: the closed place is the latest one, to open again. */
+export function closePlace(current: FileTarget, history: FileHistory | undefined): FileHistory {
+  const { back, forward } = history ?? EMPTY;
+  return { back: [...back, current].slice(-LIMIT), forward };
 }
 
 /** The step back to the previous place, or `null` when there is none. */

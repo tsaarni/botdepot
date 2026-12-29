@@ -10,6 +10,12 @@ export function parseArtifactHref(href: string | undefined): string | undefined 
   return trimmed.slice(PREFIX.length) || undefined;
 }
 
+/** The artifact id in a URL that `artifactDataUrl` made, else undefined. */
+export function parseArtifactDataUrl(url: string): string | undefined {
+  const id = /^\/api\/sessions\/[^/]+\/artifacts\/([^/]+)\/data\?/.exec(url)?.[1];
+  return id && decodeURIComponent(id);
+}
+
 /** Where the browser loads a file artifact's stored copy; the revision keeps caches fresh. */
 export function artifactDataUrl(
   sessionId: string,

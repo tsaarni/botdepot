@@ -1,9 +1,11 @@
 /** Jumps within the timeline or a rendered document: to `#anchor` targets, text, and quoted references. */
 import { looseAnchor, parseAnchorTarget } from "../../../document/anchors.ts";
 import type { PromptReference } from "../../../protocol/ws-ui.ts";
+import { type FileTarget, parseFileLinkHref } from "../../../shared/file-links.ts";
 import { flash } from "../../base/flash.ts";
 import { unclipQuote } from "../../data/prompt-references.ts";
 import { diagramElements } from "../diagram/svg-diagram-view.tsx";
+import { parseArtifactDataUrl } from "./artifact-links.ts";
 
 /** What a flash covers for `el`: a figure's card rather than the figure with its caption. */
 function flashTarget(el: Element): Element {
@@ -186,6 +188,45 @@ export function revealText(scroller: HTMLElement, text: string, line: number): b
   scrollContainerToBox(scroller, target.getBoundingClientRect());
   flash(target, scroller);
   return found;
+}
+
+/**
+ * Scroll the timeline to the first of `itemIds` that shows and flash its link to, or excerpt of, a
+ * file that `isFile` accepts, or the whole item when it has none.
+ */
+export function revealFileLink(
+  itemIds: readonly string[],
+  isFile: (target: FileTarget) => boolean,
+): void {
+  const scroller = document.querySelector<HTMLElement>(".timeline-scroller");
+  if (!scroller) return;
+  const findTarget = (): Element | null => {
+    for (const id of itemIds) {
+      const item = scroller.querySelector(`[data-item-id="${CSS.escape(id)}"]`);
+      if (!item) continue;
+      const link = [...item.querySelectorAll<HTMLElement>("a, [data-file]")].find((el) => {
+        const href = el.dataset.file ?? el.getAttribute("href") ?? "";
+        const artifactId = parseArtifactDataUrl(href);
+        const target = artifactId ? { path: "", artifactId } : parseFileLinkHref(href);
+        return target !== null && isFile(target);
+      });
+      return link ?? item;
+    }
+    return null;
+  };
+  // Again on the next frames: turns are laid out as they come into view, and a timeline that was
+  // following its end goes there once more.
+  const settle = (frames: number) => {
+    const target = findTarget();
+    if (!target) return;
+    if (frames === 0) {
+      revealAndFlash(scroller, target);
+      return;
+    }
+    scrollContainerToBox(scroller, target.getBoundingClientRect());
+    requestAnimationFrame(() => settle(frames - 1));
+  };
+  settle(4);
 }
 
 /** Scroll `.timeline-scroller` directly (never `scrollIntoView`) to reveal `ref`, then flash it. */

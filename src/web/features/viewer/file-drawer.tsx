@@ -2,6 +2,7 @@
 
 import * as stylex from "@stylexjs/stylex";
 import {
+  Fragment,
   memo,
   useCallback,
   useEffect,
@@ -21,6 +22,7 @@ import {
   targetRange,
 } from "../../../shared/file-links.ts";
 import { formatBytes, wrapLabel } from "../../base/format.ts";
+import { focus } from "../../base/style/focus.ts";
 import { looks } from "../../base/style/looks.ts";
 import { styled } from "../../base/style/styled.ts";
 import {
@@ -327,17 +329,8 @@ export const FileDrawer = memo(function FileDrawer({
           <IconButton icon="forward" onClick={onForward} disabled={!onForward} label="Forward" />
           <AppIcon name={view?.kind === "directory" ? "folder" : "file"} size={14} />
           <span title={view?.path ?? target.path} {...stylex.props(looks.truncate, styles.title)}>
-            {displayPath}
+            {displayPath === "." ? rootName(view) : displayPath.split("/").at(-1) || displayPath}
           </span>
-          {viewIsCurrent && view?.revision && <RevisionBadge revision={view.revision} />}
-          {viewIsCurrent && view?.diff && <DiffBadge diff={view.diff} />}
-          {lineRange && <span {...stylex.props(styles.badge)}>{lineRange}</span>}
-          {view?.kind === "code" && view.language !== "text" && (
-            <span {...stylex.props(styles.badge)}>{view.language}</span>
-          )}
-          {view && "size" in view && (
-            <span {...stylex.props(styles.badge)}>{formatBytes(view.size)}</span>
-          )}
         </div>
 
         <div {...stylex.props(styles.actions)}>
@@ -380,6 +373,32 @@ export const FileDrawer = memo(function FileDrawer({
           />
         </div>
       </header>
+
+      <div {...stylex.props(styles.pathLine)}>
+        <nav aria-label="Folders" {...stylex.props(styles.folders)}>
+          {target.artifactId
+            ? "Submitted file"
+            : foldersOf(view).map(({ name, path }, i, all) => (
+                <Fragment key={path}>
+                  {i > 0 && all[i - 1].name !== "/" && "/"}
+                  <button
+                    type="button"
+                    title={`Open the folder ${path}`}
+                    onClick={() => openFromView({ path, folder: true })}
+                    {...stylex.props(styles.folder, focus.ring)}
+                  >
+                    {name}
+                  </button>
+                </Fragment>
+              ))}
+        </nav>
+        {viewIsCurrent && view?.revision && <RevisionBadge revision={view.revision} />}
+        {viewIsCurrent && view?.diff && <DiffBadge diff={view.diff} />}
+        {lineRange && <span {...stylex.props(styles.badge)}>{lineRange}</span>}
+        {view && "size" in view && (
+          <span {...stylex.props(styles.badge)}>{formatBytes(view.size)}</span>
+        )}
+      </div>
 
       {notice && (
         <div role="status" {...stylex.props(styles.notice)}>
@@ -512,10 +531,41 @@ const styles = stylex.create({
     paddingBlock: space.xs,
     paddingInline: space.md,
     backgroundColor: theme.surface,
+    flexShrink: 0,
+  },
+  pathLine: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.xs,
+    flexShrink: 0,
+    minHeight: sizes.controlSmall,
+    paddingBottom: space.xs,
+    paddingInline: space.md,
     borderBottomWidth: 1,
     borderBottomStyle: "solid",
     borderBottomColor: theme.border,
-    flexShrink: 0,
+    backgroundColor: theme.surface,
+  },
+  folders: {
+    flex: 1,
+    minWidth: 0,
+    overflowX: "auto",
+    scrollbarWidth: "none",
+    color: theme.textMuted,
+    fontFamily: theme.mono,
+    fontSize: fontSize.xs,
+    whiteSpace: "nowrap",
+  },
+  folder: {
+    paddingBlock: space.xxs,
+    paddingInline: space.xxs,
+    borderWidth: 0,
+    borderRadius: radius.sm,
+    backgroundColor: { default: "transparent", ":hover": theme.surfaceHover },
+    color: { default: theme.textMuted, ":hover": theme.text },
+    fontFamily: "inherit",
+    fontSize: "inherit",
+    cursor: "pointer",
   },
   titleWrap: {
     display: "flex",
@@ -583,4 +633,29 @@ function sourceLanguage(view: FileViewResponse): string | undefined {
     default:
       return undefined;
   }
+}
+
+/** The name of the session's directory: what the full path has before the shown one. */
+function rootName(view: FileViewResponse | null): string {
+  if (!view) return ".";
+  const { path, displayPath } = view;
+  const root = displayPath === "." ? path : path.slice(0, -displayPath.length - 1);
+  return root.split("/").at(-1) || "/";
+}
+
+/** The folders above the shown path, from the session's directory, or from the root when outside it. */
+function foldersOf(view: FileViewResponse | null): { name: string; path: string }[] {
+  if (!view || view.displayPath === "." || view.displayPath === "/") return [];
+  const { path } = view;
+  // For a file too large to show at a revision, the shown path is as the link wrote it, such as `../a`.
+  const isPart = path.endsWith(`/${view.displayPath}`);
+  const displayPath = isPart || view.displayPath.startsWith("~") ? view.displayPath : path;
+  const outside = /^[/~]/.test(displayPath);
+  const names = displayPath.split("/").slice(0, -1);
+  if (!outside) names.unshift(rootName(view));
+  const parts = path.split("/");
+  return names.map((name, i) => ({
+    name: name || "/",
+    path: parts.slice(0, i - names.length).join("/") || "/",
+  }));
 }
