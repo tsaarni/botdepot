@@ -38,6 +38,7 @@ function open(items: TimelineItem[], id = "s1"): SessionsState {
   const session = {
     ...info(id),
     items,
+    unloadedTurns: [],
     artifacts: [],
     configOptions: [],
     configDefaults: {},
@@ -58,17 +59,17 @@ describe("applyServerMessage", () => {
     let state = open([reply("a"), reply("c")]);
     state = applyServerMessage(
       state,
-      { type: "timeline.upsert", sessionId: "s1", item: reply("b"), beforeId: "c" },
+      { type: "timeline.add", sessionId: "s1", item: reply("b"), beforeId: "c" },
       "s1",
     );
     state = applyServerMessage(
       state,
-      { type: "timeline.upsert", sessionId: "s1", item: reply("d") },
+      { type: "timeline.add", sessionId: "s1", item: reply("d") },
       "s1",
     );
     state = applyServerMessage(
       state,
-      { type: "timeline.upsert", sessionId: "s1", item: reply("a", "new") },
+      { type: "timeline.update", sessionId: "s1", item: reply("a", "new") },
       "s1",
     );
     assert.deepEqual(ids(state), ["a", "b", "c", "d"]);
@@ -82,7 +83,7 @@ describe("applyServerMessage", () => {
     const state = open([reply("a")]);
     const next = applyServerMessage(
       state,
-      { type: "timeline.upsert", sessionId: "s2", item: reply("b") },
+      { type: "timeline.add", sessionId: "s2", item: reply("b") },
       "s1",
     );
     assert.equal(next, state);
@@ -141,6 +142,32 @@ describe("applyServerMessage", () => {
       "s1",
     );
     assert.deepEqual(ids(state), ["a"]);
+  });
+
+  it("adds earlier turns above, ignores late ones and changes to turns that are not loaded", () => {
+    const stop = (turnId: string) => ({ turnId, label: turnId });
+    let state = open([reply("c")]);
+    if (state.session) state.session.unloadedTurns = [stop("a"), stop("b")];
+    const earlier = {
+      type: "timeline.earlier" as const,
+      sessionId: "s1",
+      before: "c",
+      items: [reply("b")],
+      unloadedTurns: [stop("a")],
+    };
+    const update = { type: "timeline.update" as const, sessionId: "s1", item: reply("a") };
+    assert.equal(applyServerMessage(state, update, "s1"), state);
+    state = applyServerMessage(state, earlier, "s1");
+    assert.deepEqual(ids(state), ["b", "c"]);
+    assert.equal(applyServerMessage(state, earlier, "s1"), state);
+
+    // A rewind to a turn that is not loaded leaves only the turns before it.
+    state = applyServerMessage(
+      state,
+      { type: "session.rewound", sessionId: "s1", itemId: "a" },
+      "s1",
+    );
+    assert.deepEqual([ids(state), state.session?.unloadedTurns], [[], []]);
   });
 
   it("closes a session the list no longer has, and marks a missing selection not found", () => {

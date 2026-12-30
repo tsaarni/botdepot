@@ -21,6 +21,7 @@ import { continueCommand } from "../data/shell-commands.ts";
 import { composerDrafts, useDraftEditing } from "../data/state/composer-drafts.ts";
 import {
   continueSession,
+  loadTimeline,
   openSessionActions,
   useServerState,
 } from "../data/state/session-store.ts";
@@ -96,7 +97,13 @@ export function SessionWorkspace({
         return;
       }
       if (ref.kind !== "lines") {
-        jumpToReferenceInTimeline(ref);
+        const timeline = document.querySelector(".timeline-scroller");
+        void loadTimeline(ref.itemId).then(() =>
+          requestAnimationFrame(() => {
+            // Meanwhile the user may have gone to another session.
+            if (timeline?.isConnected) jumpToReferenceInTimeline(ref);
+          }),
+        );
         return;
       }
       if (ref.rendered || ref.section !== undefined) {
@@ -178,6 +185,7 @@ export function SessionWorkspace({
         <Timeline
           sessionId={session.id}
           items={session.items}
+          unloadedTurns={session.unloadedTurns}
           members={members}
           userName={userName}
           inTeam={members.length > 0}

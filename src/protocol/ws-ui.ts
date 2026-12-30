@@ -695,8 +695,30 @@ export interface EarlierConversations {
   bytes: number;
 }
 
-export interface SessionData extends SessionInfo, SessionLiveState {
+/** What a turn's stop shows besides an ordinary turn, in order of priority. */
+export type TurnMark = "running" | "error" | "edit";
+
+/** A turn in short, for the turn rail. */
+export interface TurnStop {
+  turnId: string;
+  /** The first line of its prompt, or a fallback for a turn without one. */
+  label: string;
+  timestamp?: number;
+  mark?: TurnMark;
+  /** The user's prompt opened it, and `label` is from that prompt. */
+  isPrompt?: true;
+  /** It shows a message between this session and another one. */
+  isTeam?: true;
+}
+
+/** The whole turns of a timeline that a browser has loaded, and in short the ones before them. */
+export interface TimelineWindow {
   items: TimelineItem[];
+  /** The turns before `items`, oldest first; empty when `items` starts the timeline. */
+  unloadedTurns: TurnStop[];
+}
+
+export interface SessionData extends SessionInfo, SessionLiveState, TimelineWindow {
   artifacts: ArtifactEntry[];
   /** Artifacts of teammates and of sessions its timeline quotes, keyed by session id. */
   linkedArtifacts?: Record<string, ArtifactEntry[]>;
@@ -746,10 +768,15 @@ export type ServerToUiMessage =
    * `/clear` or Resume switched the agent to another conversation: the timeline is now `items`,
    * and the plans and usage are dropped (Resume sends the resumed usage in a patch).
    */
-  | { type: "timeline.replaced"; sessionId: string; items: TimelineItem[] }
+  | ({ type: "timeline.replaced"; sessionId: string } & TimelineWindow)
+  /** The answer to `timeline.load`: the turns before the item `before`. */
+  | ({ type: "timeline.earlier"; sessionId: string; before: string } & TimelineWindow)
   /** A rewind dropped the prompt `itemId` and everything after it, and the plans and usage. */
   | { type: "session.rewound"; sessionId: string; itemId: string }
-  | { type: "timeline.upsert"; sessionId: string; item: TimelineItem; beforeId?: string }
+  /** A new item, which shows before the item `beforeId`, else last. */
+  | { type: "timeline.add"; sessionId: string; item: TimelineItem; beforeId?: string }
+  /** An item changed. The browser may not have loaded it. */
+  | { type: "timeline.update"; sessionId: string; item: TimelineItem }
   /** Text appended to a streaming reply or thought; `kind` is the item's, so the browser need not look it up. */
   | {
       type: "timeline.delta";
@@ -780,7 +807,13 @@ export interface IndexedDiff {
 }
 
 export type UiToServerMessage =
-  | { type: "session.subscribe"; sessionId: string | null }
+  /**
+   * Follow a session, or none. `session.data` holds its newest turns, and reaches back at least to
+   * the oldest of the turns and items `until`.
+   */
+  | { type: "session.subscribe"; sessionId: string | null; until?: string[] }
+  /** Ask for the turns before the item `before`, back at least to the turn or item `until`. */
+  | { type: "timeline.load"; sessionId: string; before: string; until?: string }
   /**
    * Start agent `agentId` on the server host in `cwd` (absolute, or `~`-relative). With `teamWith`,
    * the new session joins the team of that session.

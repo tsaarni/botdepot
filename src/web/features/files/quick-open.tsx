@@ -17,6 +17,7 @@ import {
   when,
 } from "../../base/style/theme.stylex.ts";
 import { artifactStore } from "../../data/state/artifact-store.ts";
+import { loadTimeline } from "../../data/state/session-store.ts";
 import { AppIcon } from "../../ui/app-icon.tsx";
 import { Button } from "../../ui/button.tsx";
 import { Icon } from "../../ui/icon.tsx";
@@ -318,6 +319,14 @@ export function QuickOpen({
             </div>
           )}
           {more > 0 && <div {...stylex.props(styles.empty)}>{more} more</div>}
+          {!isPath && session.unloadedTurns.length > 0 && (
+            <div {...stylex.props(styles.empty)}>
+              Files of earlier turns show once those are loaded.{" "}
+              <Button size="small" variant="ghost" onClick={() => void loadTimeline()}>
+                Load earlier turns
+              </Button>
+            </div>
+          )}
         </div>
         <div {...stylex.props(styles.footer)}>
           <Button

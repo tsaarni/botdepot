@@ -382,7 +382,7 @@ function itemEndTs(item: TimelineItem | undefined): number | undefined {
  * True when `items` hold a message between this session and another one, in either direction,
  * or a prompt relayed from a host session.
  */
-export function hasTeamMessage(items: TimelineItem[], sessionId: string): boolean {
+export function hasTeamMessage(items: readonly TimelineItem[], sessionId: string): boolean {
   return items.some(
     (item) =>
       (item.kind === "agent_message" && agentMessageRole(item, sessionId) !== "own") ||
@@ -476,6 +476,23 @@ export function agentMessageRole(item: AgentMessageItem, sessionId: string): Age
   if (!from?.to) return "own";
   if (from.sessionId === sessionId) return "sent";
   return from.to === "you" ? "note" : "wake";
+}
+
+/**
+ * Whether `item` opens a turn that takes every later item, so that a timeline cut before it groups
+ * into the same turns: it wakes this session's agent, and is not part of a turn that runs.
+ */
+export function startsCleanTurn(item: TimelineItem, sessionId: string): boolean {
+  if (item.kind === "user_message") return !item.steered && !item.toGuests?.length;
+  return item.kind === "agent_message" && agentMessageRole(item, sessionId) === "wake";
+}
+
+/** The index of the item `id`, or of the first item of the turn `id`; -1 when it is not in `items`. */
+export function findItem(items: readonly TimelineItem[], id: string): number {
+  const index = items.findIndex((item) => item.id === id);
+  if (index >= 0) return index;
+  const first = /^(?:note|orphan|background)-(.+)$/.exec(id)?.[1];
+  return first === undefined ? -1 : items.findIndex((item) => item.id === first);
 }
 
 /**

@@ -27,6 +27,7 @@ import type {
   SessionSummary,
   SteerStatus,
   TimelineItem,
+  TimelineWindow,
   ToolCallState,
   TurnStopReason,
 } from "../../protocol/ws-ui.ts";
@@ -79,6 +80,11 @@ import type {
   SessionFacts,
   TeamMembership,
 } from "../conversation/session-replay.ts";
+import {
+  itemsInRange,
+  type TimelineRange,
+  timelineWindow,
+} from "../conversation/timeline-window.ts";
 import { toolCallTarget } from "../conversation/tool-call-target.ts";
 import { checkDocument, type DocumentReport } from "../documents/document-check.ts";
 import { formatPromptWithReferences } from "../prompts/prompt-references.ts";
@@ -461,10 +467,11 @@ export class Session {
     this.emitPatch({ configDefaults: this.configDefaults() });
   }
 
-  data(): SessionData {
+  /** The session as the UI gets it, with the newest turns of its timeline, or those in `range`. */
+  data(range?: TimelineRange): SessionData {
     return {
       ...this.info(),
-      items: this.uiItems(),
+      ...this.window(range),
       artifacts: this.artifacts.list(),
       configOptions: this.configOptions,
       configDefaults: this.configDefaults(),
@@ -539,14 +546,25 @@ export class Session {
     return [...this.plans.values()];
   }
 
-  /** Format the replies and notice details that are not yet, as in archived sessions. */
-  formatReplies(): Promise<void> {
-    return formatReplies(this.conversation.items);
+  /** Every item of the current conversation, as it is logged. */
+  get items(): readonly TimelineItem[] {
+    return this.conversation.items;
   }
 
-  /** Highlight the diffs that are not yet, as in archived sessions, and send them as they are done. */
-  formatOldDiffs(): void {
-    this.formatter.formatOldDiffs();
+  /** The newest turns of the timeline, or those in `range`, as sent to the UI. */
+  window(range?: TimelineRange): TimelineWindow {
+    const { items, unloadedTurns } = timelineWindow(this.items, this.id, range);
+    return { items: items.map((item) => this.uiItem(item)), unloadedTurns };
+  }
+
+  /** Format the replies and notice details in `range` that are not yet, as in archived sessions. */
+  formatReplies(range?: TimelineRange): Promise<void> {
+    return formatReplies(itemsInRange(this.items, this.id, range));
+  }
+
+  /** Highlight the diffs in `range` that are not yet, as in archived sessions, and send them as they are done. */
+  formatOldDiffs(range?: TimelineRange): void {
+    this.formatter.formatOldDiffs(itemsInRange(this.items, this.id, range));
   }
 
   canResume(): boolean {
@@ -1234,7 +1252,7 @@ export class Session {
         // logged, so items logged while the config is set land in the new log and stay.
         await this.flushActiveBlocks();
         this.startConversation(new Conversation());
-        this.emit({ type: "timeline.replaced", sessionId: this.id, items: [] });
+        this.emit({ type: "timeline.replaced", sessionId: this.id, ...this.window() });
       },
     );
     if (!opened) return;
@@ -1328,7 +1346,7 @@ export class Session {
           });
         }
         await this.formatReplies();
-        this.emit({ type: "timeline.replaced", sessionId: this.id, items: this.uiItems() });
+        this.emit({ type: "timeline.replaced", sessionId: this.id, ...this.window() });
         this.formatOldDiffs();
       },
     );
@@ -2192,7 +2210,7 @@ export class Session {
   private dropRewindPoints(): void {
     const ids = [...this.conversation.rewindPoints.keys()];
     this.record({ type: "compact", ts: Date.now() });
-    for (const id of ids) this.emitItem(id);
+    for (const id of ids) this.emitUpdate(id);
     this.team.forgetIntro();
   }
 
@@ -2202,7 +2220,7 @@ export class Session {
     const prompt = this.conversation.items.at(-1);
     if (prompt?.kind !== "user_message" || this.conversation.rewindPoints.has(prompt.id)) return;
     this.record({ type: "rewind_point", itemId: prompt.id, point, ts: Date.now() });
-    this.emitItem(prompt.id);
+    this.emitUpdate(prompt.id);
   }
 
   /** Change the conversation as `record` says, and log it. */
@@ -2221,7 +2239,7 @@ export class Session {
   private putItem(item: TimelineItem): void {
     if (this.conversation.item(item.id)) {
       this.conversation.put(item);
-      this.emitItem(item.id);
+      this.emitUpdate(item.id);
       return;
     }
     this.logOpenBlocks();
@@ -2232,22 +2250,22 @@ export class Session {
       this.facts.promptHistory = history;
       this.emitPatch({ promptHistory: history });
     }
-    this.emitItem(item.id, beforeId);
-  }
-
-  /** Send the timeline item `id` to the UI; a new one shows before the item `beforeId`, else last. */
-  private emitItem(id: string, beforeId?: string): void {
-    const item = this.conversation.item(id);
-    if (!item) return;
     this.emit({
-      type: "timeline.upsert",
+      type: "timeline.add",
       sessionId: this.id,
       item: this.uiItem(item),
       ...(beforeId ? { beforeId } : {}),
     });
   }
 
-  private uiItems(): TimelineItem[] {
+  /** Send the changed timeline item `id` to the UI. */
+  private emitUpdate(id: string): void {
+    const item = this.conversation.item(id);
+    if (item) this.emit({ type: "timeline.update", sessionId: this.id, item: this.uiItem(item) });
+  }
+
+  /** Every item of the timeline, as sent to the UI. */
+  uiItems(): TimelineItem[] {
     return this.conversation.items.map((item) => this.uiItem(item));
   }
 

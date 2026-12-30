@@ -14,6 +14,7 @@ import type {
   UiToServerMessage,
 } from "../../../protocol/ws-ui.ts";
 import { isStopped } from "../../../shared/session-status.ts";
+import { findItem } from "../../../shared/turns.ts";
 import { setLineEditing } from "../../base/editing/line-editor.ts";
 import { changedPaths, fileChanges } from "../files/file-changes.ts";
 import { applyColorScheme } from "./appearance.ts";
@@ -26,7 +27,7 @@ import {
   type ServerState,
   type SessionsState,
 } from "./session-state.ts";
-import { forgetSessionViews } from "./session-views.ts";
+import { forgetSessionViews, sessionView } from "./session-views.ts";
 import { applyWorkStepsDefault } from "./step-folding.ts";
 
 /**
@@ -48,6 +49,16 @@ const pendingLaunches = new Map<
   { resolve: (sessionId: string) => void; reject: (err: Error) => void }
 >();
 let nextRequestId = 0;
+/** The last `loadTimeline`, which the next one waits for. */
+let timelineLoad: Promise<void> = Promise.resolve();
+/** The `timeline.load` the server has yet to answer, and what ends the wait for it. */
+let pendingTimelineLoad: { before: string; end: () => void } | undefined;
+
+function endTimelineLoad() {
+  pendingTimelineLoad?.end();
+  pendingTimelineLoad = undefined;
+}
+
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void) {
@@ -102,11 +113,45 @@ export function useOpenSession(selected: string | null): {
   return { session: selected && !notFound ? session : null, notFound };
 }
 
-/** Ask the server for `id`'s timeline, or for none on the start screen. */
+/** Ask the server for the newest turns of `id`'s timeline, or for none on the start screen. */
 export function selectSession(id: string | null) {
   selectedId = id;
   if (!id) artifactStore.clear();
-  send({ type: "session.subscribe", sessionId: id });
+  endTimelineLoad();
+  follow(id);
+}
+
+/** Subscribe to `id`, back to what the page needs: what it has loaded, where the reader was, and the prompt being edited. */
+function follow(id: string | null) {
+  const until = id
+    ? [
+        state.session?.id === id ? state.session.items[0]?.id : undefined,
+        sessionView(id).scroll?.turnId,
+        composerDrafts.load(id).editing?.itemId,
+      ].filter((one) => one !== undefined)
+    : [];
+  send({ type: "session.subscribe", sessionId: id, ...(until.length > 0 ? { until } : {}) });
+}
+
+/**
+ * Load earlier turns of the open session: back to the turn or item `until`, else some more of
+ * them. Resolves when the store has them, or when there is nothing to load or no connection.
+ */
+export function loadTimeline(until?: string): Promise<void> {
+  const sessionId = selectedId;
+  timelineLoad = timelineLoad.then(() => {
+    const { session } = state;
+    if (!session || session.id !== sessionId || selectedId !== sessionId) return;
+    const before = session.items[0]?.id;
+    if (!before || session.unloadedTurns.length === 0) return;
+    if (until && findItem(session.items, until) >= 0) return;
+    if (socket?.readyState !== WebSocket.OPEN) return;
+    return new Promise<void>((end) => {
+      pendingTimelineLoad = { before, end };
+      send({ type: "timeline.load", sessionId, before, ...(until ? { until } : {}) });
+    });
+  });
+  return timelineLoad;
 }
 
 /**
@@ -170,7 +215,8 @@ export function connectSessions({ onRemoved }: { onRemoved: () => void }): () =>
       case "timeline.block":
         flushText();
         break;
-      case "timeline.upsert":
+      case "timeline.add":
+      case "timeline.update":
         flushText();
         if (msg.item.kind === "tool_call") {
           fileChanges.add(msg.sessionId, changedPaths(msg.item.toolCall));
@@ -194,6 +240,17 @@ export function connectSessions({ onRemoved }: { onRemoved: () => void }): () =>
         return;
     }
     setState(applyServerMessage(state, msg, selectedId));
+    // An answer to a load before this one, from before the user switched sessions, ends nothing.
+    const answered =
+      msg.type === "timeline.earlier" &&
+      msg.sessionId === selectedId &&
+      msg.before === pendingTimelineLoad?.before;
+    if (answered || !state.session) endTimelineLoad();
+    if (msg.type === "session.rewound" && msg.sessionId === selectedId) {
+      // The rewind went back to before the turns that are loaded.
+      const { session } = state;
+      if (session?.items.length === 0 && session.unloadedTurns.length > 0) follow(selectedId);
+    }
   };
 
   const setConnected = (next: boolean) => {
@@ -213,7 +270,7 @@ export function connectSessions({ onRemoved }: { onRemoved: () => void }): () =>
     ws.addEventListener("open", () => {
       if (!current()) return;
       setConnected(true);
-      if (selectedId) send({ type: "session.subscribe", sessionId: selectedId });
+      if (selectedId) follow(selectedId);
     });
     ws.addEventListener("message", (ev) => {
       if (current()) receive(JSON.parse(String(ev.data)));
@@ -226,9 +283,10 @@ export function connectSessions({ onRemoved }: { onRemoved: () => void }): () =>
     });
   };
 
-  /** Mark the connection down and fail the launches that wait on it. */
+  /** Mark the connection down, and end the loads and launches that wait on it. */
   const lost = () => {
     setConnected(false);
+    endTimelineLoad();
     for (const pending of pendingLaunches.values()) {
       pending.reject(new Error("The connection to the server closed."));
     }

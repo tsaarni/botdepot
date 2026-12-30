@@ -129,6 +129,7 @@ export class SessionClient {
         return;
       case "timeline.replaced":
         data.items = msg.items;
+        data.unloadedTurns = msg.unloadedTurns;
         break;
       case "session.rewound":
         // An unknown prompt drops nothing.
@@ -138,11 +139,12 @@ export class SessionClient {
             data.items.findIndex((i) => i.id === msg.itemId),
           );
         break;
-      case "timeline.upsert": {
-        const at = data.items.findIndex((i) => i.id === msg.item.id);
+      case "timeline.update":
+        data.items = data.items.map((i) => (i.id === msg.item.id ? msg.item : i));
+        break;
+      case "timeline.add": {
         const before = msg.beforeId ? data.items.findIndex((i) => i.id === msg.beforeId) : -1;
-        if (at >= 0) data.items[at] = msg.item;
-        else data.items.splice(before >= 0 ? before : data.items.length, 0, msg.item);
+        data.items.splice(before >= 0 ? before : data.items.length, 0, msg.item);
         break;
       }
       case "timeline.delta": {

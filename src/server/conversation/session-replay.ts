@@ -32,7 +32,7 @@ export interface SessionFacts {
 
 /** A replayed session log: the UI's view plus what continuing the session needs. */
 export interface ArchivedSession {
-  data: SessionData;
+  data: Omit<SessionData, "unloadedTurns">;
   /** The home directory the agent's host reported, kept for `SessionInfo.displayCwd`. */
   homeDir?: string;
   facts: SessionFacts;
@@ -141,7 +141,7 @@ export function replaySessionLog(
   facts.promptHistory = facts.promptHistory.slice(-PROMPT_HISTORY_LIMIT);
   facts.copiedFrom = header.copiedFrom;
 
-  const data: SessionData = {
+  const data: ArchivedSession["data"] = {
     id: header.id,
     title: facts.title,
     name: sessionName(facts.title),

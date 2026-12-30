@@ -275,14 +275,14 @@ export class SessionHub {
 
   /** What an export of `session` reads; artifacts shown from team sessions resolve in their own session. */
   exportSource(session: Session): SessionExportSource {
-    const data = session.data();
+    const data = session.info();
     return {
       id: data.id,
       title: data.title,
       agentName: data.agentName,
       command: data.command,
       displayCwd: data.displayCwd,
-      items: data.items,
+      items: session.uiItems(),
       getArtifact: (id, ownerId) =>
         (ownerId ? this.sessions.get(ownerId)?.artifacts.get(id) : undefined) ??
         session.artifacts.get(id),

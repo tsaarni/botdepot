@@ -12,6 +12,11 @@ interface UiClientState {
   subscribedSessionId: string | null;
 }
 
+/** The ids in a list that a browser sent; none when it is not a list. */
+function ids(raw: unknown): string[] {
+  return Array.isArray(raw) ? raw.filter((id) => typeof id === "string") : [];
+}
+
 export class UiClients {
   private readonly clients = new Map<WebSocket, UiClientState>();
   private readonly hub: SessionHub;
@@ -52,21 +57,35 @@ export class UiClients {
             send(ws, { type: "session.not_found", sessionId: msg.sessionId });
             return;
           }
-          void session.formatReplies().then(() => {
+          const range = { until: ids(msg.until) };
+          void session.formatReplies(range).then(() => {
             // Meanwhile the browser may have moved on, and the session may have been
             // deleted or continued as a new `Session` under the same id.
             const current = this.hub.get(session.id);
             if (current && state.subscribedSessionId === session.id) {
-              const data = current.data();
-              const linkedArtifacts = this.hub.linkedArtifacts(session.id, data.items);
+              const data = current.data(range);
+              const linkedArtifacts = this.hub.linkedArtifacts(session.id, current.items);
               send(ws, {
                 type: "session.data",
                 session: linkedArtifacts ? { ...data, linkedArtifacts } : data,
               });
-              current.formatOldDiffs();
+              current.formatOldDiffs(range);
             }
           });
         }
+        return;
+      }
+      case "timeline.load": {
+        const { before, until } = msg;
+        if (typeof before !== "string") return;
+        const range = { before, until: ids([until]) };
+        void session?.formatReplies(range).then(() => {
+          const current = this.hub.get(session.id);
+          if (!current || state.subscribedSessionId !== session.id) return;
+          const { id: sessionId } = current;
+          send(ws, { type: "timeline.earlier", sessionId, before, ...current.window(range) });
+          current.formatOldDiffs(range);
+        });
         return;
       }
       case "session.launch": {

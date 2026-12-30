@@ -9,6 +9,7 @@ import type {
   ServerToUiMessage,
   SessionData,
   SessionInfo,
+  TimelineItem,
 } from "../../../protocol/ws-ui.ts";
 
 /** What `server.info` tells about the server and the user. */
@@ -88,20 +89,29 @@ export function applyServerMessage(
       return updateSession(state, msg.sessionId, (s) => ({
         ...s,
         items: msg.items,
+        unloadedTurns: msg.unloadedTurns,
         plans: [],
         usage: undefined,
       }));
+    case "timeline.earlier":
+      return updateSession(state, msg.sessionId, (s) => {
+        // The timeline may have changed since it was asked for.
+        if (s.items[0]?.id !== msg.before) return s;
+        return { ...s, items: [...msg.items, ...s.items], unloadedTurns: msg.unloadedTurns };
+      });
     case "session.rewound":
       return updateSession(state, msg.sessionId, (s) => {
+        const kept = { ...s, plans: [], usage: undefined };
         const idx = s.items.findIndex((i) => i.id === msg.itemId);
-        if (idx < 0) return s;
-        return { ...s, items: s.items.slice(0, idx), plans: [], usage: undefined };
+        if (idx >= 0) return { ...kept, items: s.items.slice(0, idx) };
+        const turn = s.unloadedTurns.findIndex((t) => t.turnId === msg.itemId);
+        if (turn < 0) return s;
+        return { ...kept, items: [], unloadedTurns: s.unloadedTurns.slice(0, turn) };
       });
-    case "timeline.upsert":
+    case "timeline.update":
+      return updateItem(state, msg.sessionId, msg.item.id, () => msg.item);
+    case "timeline.add":
       return updateSession(state, msg.sessionId, (s) => {
-        const idx = s.items.findIndex((i) => i.id === msg.item.id);
-        if (idx >= 0)
-          return { ...s, items: s.items.map((item, i) => (i === idx ? msg.item : item)) };
         const before = msg.beforeId ? s.items.findIndex((i) => i.id === msg.beforeId) : -1;
         const items =
           before >= 0
@@ -110,29 +120,21 @@ export function applyServerMessage(
         return { ...s, items };
       });
     case "timeline.block":
-      return updateSession(state, msg.sessionId, (s) => ({
-        ...s,
-        items: s.items.map((item) => {
-          if (item.id !== msg.itemId || (item.kind !== "agent_message" && item.kind !== "notice")) {
-            return item;
-          }
-          const blocks = (item.blocks ?? []).slice(0, msg.count);
-          if (msg.block) blocks[msg.block.index] = msg.block;
-          return { ...item, blocks };
-        }),
-      }));
+      return updateItem(state, msg.sessionId, msg.itemId, (item) => {
+        if (item.kind !== "agent_message" && item.kind !== "notice") return item;
+        const blocks = (item.blocks ?? []).slice(0, msg.count);
+        if (msg.block) blocks[msg.block.index] = msg.block;
+        return { ...item, blocks };
+      });
     case "timeline.diffs":
-      return updateSession(state, msg.sessionId, (s) => ({
-        ...s,
-        items: s.items.map((item) => {
-          if (item.id !== msg.itemId || item.kind !== "tool_call") return item;
-          const content = item.toolCall.content?.map((c, index) => {
-            const update = msg.diffs.find((d) => d.index === index);
-            return update && c.type === "diff" ? { ...c, diff: update.diff } : c;
-          });
-          return { ...item, toolCall: { ...item.toolCall, content } };
-        }),
-      }));
+      return updateItem(state, msg.sessionId, msg.itemId, (item) => {
+        if (item.kind !== "tool_call") return item;
+        const content = item.toolCall.content?.map((c, index) => {
+          const update = msg.diffs.find((d) => d.index === index);
+          return update && c.type === "diff" ? { ...c, diff: update.diff } : c;
+        });
+        return { ...item, toolCall: { ...item.toolCall, content } };
+      });
     default:
       // `timeline.delta` goes through `appendText`; the rest has no state here.
       return state;
@@ -154,6 +156,20 @@ export function appendText(
       return { ...item, text: item.text + text };
     }),
   }));
+}
+
+/** `state` with the item `itemId` of `sessionId` changed by `update`, when it is loaded. */
+function updateItem(
+  state: SessionsState,
+  sessionId: string,
+  itemId: string,
+  update: (item: TimelineItem) => TimelineItem,
+): SessionsState {
+  return updateSession(state, sessionId, (s) =>
+    s.items.some((item) => item.id === itemId)
+      ? { ...s, items: s.items.map((item) => (item.id === itemId ? update(item) : item)) }
+      : s,
+  );
 }
 
 /** `state` with the open session changed by `update`, when it is `sessionId`. */

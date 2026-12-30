@@ -1554,7 +1554,8 @@ describe("Session steering", () => {
         command: "pi",
         args: [],
         emit: (m) => {
-          if (m.type === "timeline.upsert") upserts.push({ id: m.item.id, beforeId: m.beforeId });
+          if (m.type === "timeline.add" || m.type === "timeline.update")
+            upserts.push({ id: m.item.id, beforeId: "beforeId" in m ? m.beforeId : undefined });
         },
       });
       const { adapter } = countingAdapter("pending");

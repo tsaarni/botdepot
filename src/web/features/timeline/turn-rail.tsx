@@ -15,12 +15,11 @@ import {
   type RefObject,
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
   type WheelEvent,
 } from "react";
-import type { Turn } from "../../../shared/turns.ts";
+import type { TurnStop } from "../../../protocol/ws-ui.ts";
 import { isEditableTarget } from "../../base/keys.ts";
 import { anchorDistance, readScrollAnchor, turnElement } from "../../base/scroll-anchor.ts";
 import { focus } from "../../base/style/focus.ts";
@@ -37,11 +36,12 @@ import {
   theme,
   when,
 } from "../../base/style/theme.stylex.ts";
+import { loadTimeline } from "../../data/state/session-store.ts";
 import { type RailReturn, sessionView, updateSessionView } from "../../data/state/session-views.ts";
 import { AppIcon } from "../../ui/app-icon.tsx";
 import { IconButton } from "../../ui/icon-button.tsx";
 import { useInlinePopover } from "../../ui/inline-popover.tsx";
-import { adjacentStop, railGap, railStops, stopIndexAt } from "./rail-stops.ts";
+import { adjacentStop, railGap, stopIndexAt } from "./rail-stops.ts";
 
 /** Room above and below the first and last tick, in px. */
 const TRACK_PAD_PX = 8;
@@ -57,7 +57,10 @@ const ABOVE_MARGIN_PX = 8;
 export interface TurnRailProps {
   /** The session whose Return target the rail keeps across switches and reloads. */
   sessionId: string;
-  turns: Turn[];
+  /** Every turn, also those that are not loaded. */
+  stops: TurnStop[];
+  /** The index of the first stop whose turn is loaded; going to one before it loads back to it. */
+  loadedFrom: number;
   scrollerRef: RefObject<HTMLDivElement | null>;
 }
 
@@ -65,14 +68,27 @@ function formatTime(ts: number | undefined): string {
   return ts ? new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
 }
 
-/** How far, in px, the scroller is from showing `origin` at the top of its viewport. */
-function distanceTo(scroller: HTMLElement, origin: RailReturn): number {
+/** How far, in px, the scroller is from showing `origin` at the top; null while its turn is not on the page. */
+function distanceTo(scroller: HTMLElement, origin: RailReturn): number | null {
   if (origin.atEnd) return scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
-  return anchorDistance(scroller, origin) ?? 0;
+  return anchorDistance(scroller, origin);
 }
 
-export const TurnRail = memo(function TurnRail({ sessionId, turns, scrollerRef }: TurnRailProps) {
-  const stops = useMemo(() => railStops(turns), [turns]);
+/**
+ * Runs `step` now and on the next two frames, since turns rendered on arrival change the height,
+ * and `done` on the frame after, when the scroll events of the last one are over.
+ */
+function settle(step: () => void, done?: () => void, frames = 2): void {
+  step();
+  requestAnimationFrame(() => (frames > 0 ? settle(step, done, frames - 1) : done?.()));
+}
+
+export const TurnRail = memo(function TurnRail({
+  sessionId,
+  stops,
+  loadedFrom,
+  scrollerRef,
+}: TurnRailProps) {
   const gap = railGap(stops.length);
   const trackHeight = gap * Math.max(stops.length - 1, 0) + TRACK_PAD_PX * 2;
   const stopIdsKey = stops.map((s) => s.turnId).join(" ");
@@ -85,6 +101,8 @@ export const TurnRail = memo(function TurnRail({ sessionId, turns, scrollerRef }
   const [origin, setOrigin] = useState(() => sessionView(sessionId).railReturn ?? null);
   const originRef = useRef(origin);
   const scrubbingRef = useRef(false);
+  /** The jump whose turns still load, which itself scrolls the timeline; a later one takes its place. */
+  const loadingRef = useRef<object | null>(null);
 
   const saveOrigin = useCallback(
     (next: RailReturn | null) => {
@@ -111,24 +129,53 @@ export const TurnRail = memo(function TurnRail({ sessionId, turns, scrollerRef }
     });
   }
 
-  /** Scrolls the timeline, and only the timeline, so a turn's prompt sits near the top. */
-  const scrollToStop = useCallback(
-    (index: number) => {
+  /** Scrolls the timeline, and only the timeline, so a loaded turn's prompt sits near the top. */
+  const scrollToTurn = useCallback(
+    (turnId: string) => {
       const scroller = scrollerRef.current;
-      const stop = stops[index];
-      if (!scroller || !stop) return;
-      const turn = turnElement(scroller, stop.turnId);
+      const turn = scroller && turnElement(scroller, turnId);
       if (!turn) return;
       const target = turn.querySelector(".user-message") ?? turn;
       const offset = target.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
       scroller.scrollTop += offset - JUMP_MARGIN_PX;
     },
-    [scrollerRef, stops],
+    [scrollerRef],
+  );
+
+  /** Loads back to `turnId`, then runs `scroll` until the page settles, unless a later jump came. */
+  const loadThen = useCallback((turnId: string, scroll: () => void) => {
+    const jump = {};
+    loadingRef.current = jump;
+    const isLatest = () => loadingRef.current === jump;
+    void loadTimeline(turnId).then(() =>
+      requestAnimationFrame(() =>
+        settle(
+          () => isLatest() && scroll(),
+          () => {
+            if (isLatest()) loadingRef.current = null;
+          },
+        ),
+      ),
+    );
+  }, []);
+
+  const goToStop = useCallback(
+    (index: number) => {
+      const turnId = stops[index]?.turnId;
+      if (!turnId) return;
+      if (index < loadedFrom) {
+        loadThen(turnId, () => scrollToTurn(turnId));
+        return;
+      }
+      loadingRef.current = null;
+      scrollToTurn(turnId);
+    },
+    [stops, loadedFrom, loadThen, scrollToTurn],
   );
 
   function jump(index: number) {
     rememberOrigin();
-    scrollToStop(index);
+    goToStop(index);
     setListOpen(false);
   }
 
@@ -138,18 +185,21 @@ export const TurnRail = memo(function TurnRail({ sessionId, turns, scrollerRef }
     const scroller = scrollerRef.current;
     clearOrigin();
     if (!scroller) return;
-    // Turns rendered on arrival change the timeline's height, so settle over two frames.
-    const settle = (frames: number) => {
-      scroller.scrollTop += distanceTo(scroller, current);
-      if (frames > 0) requestAnimationFrame(() => settle(frames - 1));
+    const scroll = () => {
+      scroller.scrollTop += distanceTo(scroller, current) ?? 0;
     };
-    settle(2);
+    if (distanceTo(scroller, current) === null) loadThen(current.turnId, scroll);
+    else {
+      loadingRef.current = null;
+      settle(scroll);
+    }
   }
 
   useEffect(() => {
     const scroller = scrollerRef.current;
     if (!scroller || !stopIdsKey) return;
     const ids = stopIdsKey.split(" ");
+    const loaded = ids.slice(loadedFrom);
     const onScreen = new Set<number>();
     const observer = new IntersectionObserver(
       (entries) => {
@@ -164,12 +214,12 @@ export const TurnRail = memo(function TurnRail({ sessionId, turns, scrollerRef }
       },
       { root: scroller },
     );
-    for (const id of ids) {
+    for (const id of loaded) {
       const el = turnElement(scroller, id);
       if (el) observer.observe(el);
     }
     return () => observer.disconnect();
-  }, [scrollerRef, stopIdsKey]);
+  }, [scrollerRef, stopIdsKey, loadedFrom]);
 
   // Scrolling back to the remembered spot by hand dismisses Return.
   useEffect(() => {
@@ -177,18 +227,18 @@ export const TurnRail = memo(function TurnRail({ sessionId, turns, scrollerRef }
     if (!scroller) return;
     function onScroll() {
       const current = originRef.current;
-      if (
-        current &&
-        scroller &&
-        !scrubbingRef.current &&
-        Math.abs(distanceTo(scroller, current)) < ORIGIN_REACHED_PX
-      ) {
-        clearOrigin();
-      }
+      if (!current || !scroller || scrubbingRef.current || loadingRef.current) return;
+      const distance = distanceTo(scroller, current);
+      // A turn that is on no stop is gone, as after a rewind.
+      const reached =
+        distance === null
+          ? !stopIdsKey.split(" ").includes(current.turnId)
+          : Math.abs(distance) < ORIGIN_REACHED_PX;
+      if (reached) clearOrigin();
     }
     scroller.addEventListener("scroll", onScroll, { passive: true });
     return () => scroller.removeEventListener("scroll", onScroll);
-  }, [scrollerRef, clearOrigin]);
+  }, [scrollerRef, stopIdsKey, clearOrigin]);
 
   useEffect(() => {
     function onKeyDown(e: globalThis.KeyboardEvent) {
@@ -197,17 +247,18 @@ export const TurnRail = memo(function TurnRail({ sessionId, turns, scrollerRef }
       const scroller = scrollerRef.current;
       if (!scroller || stops.length === 0) return;
       e.preventDefault();
-      const first = visible?.[0] ?? 0;
+      const first = visible?.[0] ?? loadedFrom;
+      if (!stops[first]) return;
       const rect = turnElement(scroller, stops[first].turnId)?.getBoundingClientRect();
       const startIsAbove =
         rect !== undefined && rect.top < scroller.getBoundingClientRect().top - ABOVE_MARGIN_PX;
-      scrollToStop(
+      goToStop(
         adjacentStop(first, startIsAbove, e.key === "ArrowUp" ? "previous" : "next", stops.length),
       );
     }
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [scrollerRef, stops, visible, scrollToStop]);
+  }, [scrollerRef, stops, loadedFrom, visible, goToStop]);
 
   function indexAtPointer(e: PointerEvent<HTMLDivElement>): number {
     const top = e.currentTarget.getBoundingClientRect().top + TRACK_PAD_PX;
@@ -221,7 +272,7 @@ export const TurnRail = memo(function TurnRail({ sessionId, turns, scrollerRef }
     rememberOrigin();
     const index = indexAtPointer(e);
     setPointIndex(index);
-    scrollToStop(index);
+    if (index >= loadedFrom) goToStop(index);
   }
 
   function onTrackPointerMove(e: PointerEvent<HTMLDivElement>) {
@@ -229,7 +280,14 @@ export const TurnRail = memo(function TurnRail({ sessionId, turns, scrollerRef }
     const index = indexAtPointer(e);
     if (index === pointIndex) return;
     setPointIndex(index);
-    if (scrubbingRef.current) scrollToStop(index);
+    if (scrubbingRef.current && index >= loadedFrom) goToStop(index);
+  }
+
+  /** Turns that are not loaded load where the drag ends, and not along the way. */
+  function onTrackPointerUp(e: PointerEvent<HTMLDivElement>) {
+    const index = indexAtPointer(e);
+    if (scrubbingRef.current && index < loadedFrom) goToStop(index);
+    endScrub();
   }
 
   function endScrub() {
@@ -281,7 +339,7 @@ export const TurnRail = memo(function TurnRail({ sessionId, turns, scrollerRef }
           aria-hidden="true"
           onPointerDown={onTrackPointerDown}
           onPointerMove={onTrackPointerMove}
-          onPointerUp={endScrub}
+          onPointerUp={onTrackPointerUp}
           onPointerCancel={endScrub}
           onPointerLeave={() => {
             if (!scrubbingRef.current) setPointIndex(null);

@@ -112,6 +112,7 @@ export function sampleSession(
     plans: [],
     promptHistory: [],
     items: [],
+    unloadedTurns: [],
     artifacts: [],
     ...session,
   };

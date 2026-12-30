@@ -88,7 +88,7 @@ function answer(msg: UiToServerMessage, reply: (msg: ServerToUiMessage) => void)
         timestamp: Date.now(),
       };
       byId.get(msg.sessionId)?.items.push(item);
-      reply({ type: "timeline.upsert", sessionId: msg.sessionId, item });
+      reply({ type: "timeline.add", sessionId: msg.sessionId, item });
       return;
     }
     case "team.add":

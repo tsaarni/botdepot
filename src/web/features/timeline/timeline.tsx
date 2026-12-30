@@ -7,7 +7,9 @@ import type {
   EarlierConversations,
   TeamMember,
   TimelineItem,
+  TurnStop,
 } from "../../../protocol/ws-ui.ts";
+import { turnStops } from "../../../shared/turn-stops.ts";
 import {
   agentMessageRole,
   groupTimelineIntoTurns,
@@ -31,9 +33,11 @@ import {
   when,
 } from "../../base/style/theme.stylex.ts";
 import { PromptReferenceContext, usePromptReferences } from "../../data/prompt-references.ts";
+import { loadTimeline } from "../../data/state/session-store.ts";
 import { sessionView, updateSessionView } from "../../data/state/session-views.ts";
 import { AppIcon } from "../../ui/app-icon.tsx";
 import { widthFrameAttribute } from "../../ui/breakout.tsx";
+import { Button } from "../../ui/button.tsx";
 import { QuotePill } from "../../views/quoting/quote-pill.tsx";
 import { useSelectionQuote } from "../../views/quoting/use-selection-quote.ts";
 import { ConversationSwitcher } from "./conversation-switcher.tsx";
@@ -88,6 +92,8 @@ function timelineTakesKey(e: KeyboardEvent): boolean {
 export interface TimelineProps {
   sessionId: string;
   items: TimelineItem[];
+  /** The turns before `items`, which load on demand. */
+  unloadedTurns: TurnStop[];
   /** The teammates whose `@name` a prompt can address. */
   members: TeamMember[];
   /** The user's name in team chats, without the `@`; `you` shows as is. */
@@ -142,6 +148,7 @@ const noop = () => {};
 export const Timeline = memo(function Timeline({
   sessionId,
   items,
+  unloadedTurns,
   members,
   userName,
   inTeam,
@@ -165,8 +172,8 @@ export const Timeline = memo(function Timeline({
   );
   // Team turns read as chat runs, also after the team breaks up while its messages remain.
   const isTeamTimeline = useMemo(
-    () => inTeam || hasTeamMessage(items, sessionId),
-    [inTeam, items, sessionId],
+    () => inTeam || unloadedTurns.some((turn) => turn.isTeam) || hasTeamMessage(items, sessionId),
+    [inTeam, unloadedTurns, items, sessionId],
   );
   const scrollerRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
@@ -206,6 +213,11 @@ export const Timeline = memo(function Timeline({
     return next;
   }, [items, isBusy, sessionId]);
 
+  const stops = useMemo(
+    () => [...unloadedTurns, ...turnStops(turns, sessionId)],
+    [unloadedTurns, turns, sessionId],
+  );
+
   // Precompute in O(n): the next prompt to this agent for Rewind (skipping teammates' and orphan turns)
   // and whether any later turn contains a teammate's message.
   const { nextRewindPrompts, hasLaterTeamMessage } = useMemo(() => {
@@ -230,10 +242,42 @@ export const Timeline = memo(function Timeline({
     return { nextRewindPrompts, hasLaterTeamMessage };
   }, [turns, sessionId]);
 
+  /** The first turn on the page, to tell when earlier ones come in above it. */
+  const firstTurnRef = useRef<string>(undefined);
+  // Read while the page still shows the turns from before: what the reader looks at stays in place.
+  const keep = useMemo(() => {
+    const first = firstTurnRef.current;
+    const isPrepended = turns.findIndex((turn) => turn.id === first) > 0;
+    return isPrepended && scrollerRef.current ? readScrollAnchor(scrollerRef.current) : null;
+  }, [turns]);
+
+  const unpin = useCallback(() => {
+    if (!pinnedRef.current) return;
+    pinnedRef.current = false;
+    setIsPinned(false);
+  }, []);
+
+  const lastScrollTopRef = useRef(0);
+  /** Go to the end while pinned, unless something scrolled well up since, such as a jump to a turn. */
+  const followEnd = useCallback(() => {
+    const el = scrollerRef.current;
+    if (!el || !pinnedRef.current) return;
+    const jump = el.clientHeight * JUMP_UP_SHARE;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    // Content that shrinks also moves the position up, but to the new end.
+    if (lastScrollTopRef.current - el.scrollTop > jump && distance > jump) {
+      unpin();
+      return;
+    }
+    el.scrollTop = el.scrollHeight;
+    lastScrollTopRef.current = el.scrollTop;
+  }, [unpin]);
+
   // Return to the saved spot once, then keep the viewport on the latest content while pinned. A
   // saved turn that is gone, after a rewind or `/clear`, leaves the timeline at the end.
   useLayoutEffect(() => {
     const el = scrollerRef.current;
+    firstTurnRef.current = turns[0]?.id;
     if (!el || turns.length === 0) return;
     const restore = restoreRef.current;
     if (restore) {
@@ -242,8 +286,12 @@ export const Timeline = memo(function Timeline({
       pinnedRef.current = true;
       setIsPinned(true);
     }
-    if (pinnedRef.current) el.scrollTop = el.scrollHeight;
-  }, [turns]);
+    if (pinnedRef.current) {
+      // The end moved down by the turns that came in above, so the last position says nothing.
+      if (keep) lastScrollTopRef.current = 0;
+      followEnd();
+    } else if (keep) scrollToAnchor(el, keep);
+  }, [turns, keep, followEnd]);
 
   // Save where the reader is shortly after scrolling stops, and when the session closes.
   const saveTimerRef = useRef(0);
@@ -267,12 +315,6 @@ export const Timeline = memo(function Timeline({
       flush();
     };
   }, [saveScroll]);
-
-  const unpin = useCallback(() => {
-    if (!pinnedRef.current) return;
-    pinnedRef.current = false;
-    setIsPinned(false);
-  }, []);
 
   // Note when the reader acts, so only their scrolling unpins the timeline. The browser also
   // scrolls on its own, for scroll anchoring when turns render late, and that must not unpin it.
@@ -358,14 +400,11 @@ export const Timeline = memo(function Timeline({
     const el = scrollerRef.current;
     const inner = el?.firstElementChild;
     if (!el || !inner) return;
-    const observer = new ResizeObserver(() => {
-      if (pinnedRef.current) el.scrollTop = el.scrollHeight;
-    });
+    const observer = new ResizeObserver(followEnd);
     observer.observe(inner);
     return () => observer.disconnect();
-  }, []);
+  }, [followEnd]);
 
-  const lastScrollTopRef = useRef(0);
   /** An earlier conversation is shown; it never grows, so nothing pins it to the end. */
   const readingRef = useRef(false);
   const onScroll = useCallback(() => {
@@ -395,11 +434,11 @@ export const Timeline = memo(function Timeline({
   }, [saveScroll]);
 
   const jumpToLatest = useCallback(() => {
-    const el = scrollerRef.current;
     pinnedRef.current = true;
     setIsPinned(true);
-    if (el) el.scrollTop = el.scrollHeight;
-  }, []);
+    lastScrollTopRef.current = 0;
+    followEnd();
+  }, [followEnd]);
 
   const [loaded, setLoaded] = useState<LoadedConversation | null>(null);
   const readingId = reading?.id;
@@ -415,6 +454,10 @@ export const Timeline = memo(function Timeline({
     };
   }, [sessionId, readingId, onRead]);
   const shownTurns = readingId && loaded?.id === readingId ? loaded.turns : undefined;
+  const shownStops = useMemo(
+    () => shownTurns && turnStops(shownTurns, sessionId),
+    [shownTurns, sessionId],
+  );
   const noneLeft = !earlier?.count;
   // Deleted elsewhere, such as in another tab.
   useEffect(() => {
@@ -477,7 +520,7 @@ export const Timeline = memo(function Timeline({
             {earlier && earlier.count > 0 && (
               <ConversationSwitcher
                 sessionId={sessionId}
-                items={items}
+                stops={stops}
                 earlier={earlier}
                 reading={reading}
                 canResume={canResume}
@@ -486,6 +529,14 @@ export const Timeline = memo(function Timeline({
                 onResume={resumeConversation}
                 onDelete={deleteConversations}
               />
+            )}
+            {!reading && unloadedTurns.length > 0 && (
+              <div data-ui-spot="earlier-turns">
+                <Button size="small" variant="ghost" onClick={() => void loadTimeline()}>
+                  <AppIcon name="arrowUp" />
+                  Load earlier turns ({unloadedTurns.length})
+                </Button>
+              </div>
             )}
             {shownTurns && (
               <div {...styled("earlier-conversation")}>
@@ -540,7 +591,12 @@ export const Timeline = memo(function Timeline({
 
       <div aria-hidden="true" {...stylex.props(styles.fade)} />
 
-      <TurnRail sessionId={sessionId} turns={shownTurns ?? turns} scrollerRef={scrollerRef} />
+      <TurnRail
+        sessionId={sessionId}
+        stops={shownStops ?? stops}
+        loadedFrom={shownStops ? 0 : unloadedTurns.length}
+        scrollerRef={scrollerRef}
+      />
 
       {pendingQuote && (
         <QuotePill

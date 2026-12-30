@@ -5,6 +5,7 @@ import MessageReceived from "~icons/lucide/arrow-down-left";
 import Back from "~icons/lucide/arrow-left";
 import Forward from "~icons/lucide/arrow-right";
 import Move from "~icons/lucide/arrow-right-left";
+import ArrowUp from "~icons/lucide/arrow-up";
 import Send from "~icons/lucide/arrow-up";
 import MessageSent from "~icons/lucide/arrow-up-right";
 import Bot from "~icons/lucide/bot";
@@ -98,6 +99,7 @@ const appIcons = {
   active: Active,
   add: Add,
   arrowDown: ArrowDown,
+  arrowUp: ArrowUp,
   attach: Attach,
   autoApproved: AutoApproved,
   bot: Bot,

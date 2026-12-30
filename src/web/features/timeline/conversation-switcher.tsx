@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import type {
   EarlierConversation,
   EarlierConversations,
-  TimelineItem,
+  TurnStop,
 } from "../../../protocol/ws-ui.ts";
 import { formatBytes, formatStart, plural } from "../../base/format.ts";
 import { focus } from "../../base/style/focus.ts";
@@ -27,8 +27,8 @@ const rowHost = stylex.defaultMarker();
 
 export interface ConversationSwitcherProps {
   sessionId: string;
-  /** The current conversation's timeline, for its row. */
-  items: readonly TimelineItem[];
+  /** The current conversation's turns, for its row. */
+  stops: readonly TurnStop[];
   earlier: EarlierConversations;
   /** The earlier conversation shown in place of the current one, if any. */
   reading?: EarlierConversation;
@@ -43,15 +43,13 @@ export interface ConversationSwitcherProps {
 }
 
 /** The current conversation's row: its first prompt that is not a slash command, else "New". */
-function currentRow(items: readonly TimelineItem[]): { label: string; meta: string } {
-  const prompts = items.flatMap((item) =>
-    item.kind === "user_message" && item.text.trim() ? [item] : [],
-  );
-  const first = prompts.find((p) => !p.text.trimStart().startsWith("/")) ?? prompts[0];
+function currentRow(stops: readonly TurnStop[]): { label: string; meta: string } {
+  const prompts = stops.filter((stop) => stop.isPrompt);
+  const first = prompts.find((p) => !p.label.startsWith("/")) ?? prompts[0];
   if (!first) return { label: "New conversation", meta: "No prompts yet" };
   return {
-    label: first.text.trim(),
-    meta: `${formatStart(first.timestamp)} · ${plural(prompts.length, "prompt", "prompts")}`,
+    label: first.label,
+    meta: `${first.timestamp ? `${formatStart(first.timestamp)} · ` : ""}${plural(prompts.length, "prompt", "prompts")}`,
   };
 }
 
@@ -66,7 +64,7 @@ async function fetchEarlierConversations(sessionId: string): Promise<EarlierConv
 
 export function ConversationSwitcher({
   sessionId,
-  items,
+  stops,
   earlier,
   reading,
   canResume,
@@ -148,7 +146,7 @@ export function ConversationSwitcher({
           <SwitcherList
             list={list}
             error={error}
-            items={items}
+            stops={stops}
             earlier={earlier}
             reading={reading}
             canResume={canResume}
@@ -186,7 +184,7 @@ interface SwitcherListProps extends Omit<ConversationSwitcherProps, "sessionId" 
 function SwitcherList({
   list,
   error,
-  items,
+  stops,
   earlier,
   reading,
   canResume,
@@ -201,7 +199,7 @@ function SwitcherList({
   const needle = query.trim().toLowerCase();
   const matches = (...texts: (string | undefined)[]) =>
     !needle || texts.some((t) => t?.toLowerCase().includes(needle));
-  const current = currentRow(items);
+  const current = currentRow(stops);
   const shown = (list ?? []).filter((c) => matches(c.title, c.firstPrompt));
 
   return (

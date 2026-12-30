@@ -96,9 +96,9 @@ export class TimelineFormatter {
     }, wait);
   }
 
-  /** Highlight the timeline's diffs that are not yet, as in archived sessions, and send them. */
-  formatOldDiffs(): void {
-    for (const item of this.options.conversation().items) {
+  /** Highlight the diffs in `items` that are not yet, as in archived sessions, and send them. */
+  formatOldDiffs(items: readonly TimelineItem[]): void {
+    for (const item of items) {
       if (hasNewDiffs(item)) void this.format(item.id);
     }
   }

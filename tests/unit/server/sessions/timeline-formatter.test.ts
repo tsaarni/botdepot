@@ -33,7 +33,7 @@ describe("TimelineFormatter", () => {
       onDiffs: (toolCallId) => order.push(toolCallId),
     });
 
-    formatter.formatOldDiffs();
+    formatter.formatOldDiffs(conversation.items);
     await formatter.format(toolItemId("three"));
     conversation.put({ kind: "agent_message", id: "reply", timestamp: 0, text: "**Hi**" });
     void formatter.format("reply");
