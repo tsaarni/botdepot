@@ -271,7 +271,10 @@ describe("exportSession", () => {
     assert.deepEqual(asset("shot-home.png"), Buffer.from([1, 2, 3, 4]));
     // A page is a link, and works without BotDepot.
     assert.match(md, /^\[Layouts\]\(debug-flow_pick-p\.html\)$/m);
-    assert.match(asset("pick-p.html")?.toString("utf8") ?? "", /^<style>@property --bd-/);
+    assert.match(
+      asset("pick-p.html")?.toString("utf8") ?? "",
+      /^<meta http-equiv="Content-Security-Policy" [^>]+><style>@property --bd-/,
+    );
     assert.deepEqual(asset("bug.png"), Buffer.from([9, 8, 7]));
 
     assert.match(md, /!\[bug\.png\]\(debug-flow_bug\.png\)/);

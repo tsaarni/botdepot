@@ -5,7 +5,7 @@ Agents can submit interactive HTML pages, which BotDepot shows in the file viewe
 - **Who:** pages submitted as an `html` [artifact](format-artifact.md). HTML files opened from the workspace run in the same sandbox, but get no page kit and cannot send context.
 - **Direction:** one way, from the page to the app. The page gets no reply and cannot read the session, files, or settings.
 - **Trust:** a page is untrusted content. Its text reaches the agent only with the user's consent.
-- **Source:** `src/server/documents/page-kit.ts` (the kit), `src/web/features/viewer/html-page.tsx` and `page-context.ts` (the app's side), `src/server/http/responses.ts` (the sandbox).
+- **Source:** `src/server/documents/page-kit.ts` (the kit), `src/web/features/viewer/html-page.tsx` and `page-context.ts` (the app's side), `src/server/documents/page-policy.ts` and `src/server/http/responses.ts` (the sandbox).
 
 Agents learn to write pages from the guide `agent-page`.
 
@@ -18,7 +18,7 @@ Agents learn to write pages from the guide `agent-page`.
 
 When the agent submits the same `id` again, an open page reloads. The page loses its state when it reloads, when the viewer closes, and when the viewer shows another file. Text already attached to the prompt stays there.
 
-Exporting a session saves its pages with the kit built in. An exported page follows the system's theme, and its context is ignored.
+Exporting a session saves its pages with the kit and the CSP built in. An exported page follows the system's theme, and its context is ignored.
 
 ## API
 
@@ -152,7 +152,7 @@ The user guide `user-architecture` also describes these risks.
 - **Supply chain:** libraries from a CDN can do anything the page can, and the CDN sees each request.
 - **Phishing:** a page can imitate BotDepot or a login form.
 - **Resource exhaustion:** a faulty script can freeze the tab.
-- **Exported pages:** an exported page is a plain file without the CSP or the sandbox, so its scripts can use the network. It has no access to the user's login.
+- **Exported pages:** an exported page is a plain file that holds the CSP in a `<meta>` tag, so it cannot fetch data or load images from the web. The sandbox and `Connection-Allowlist` do not work from inside a file, so WebRTC and navigation to other hosts are open. The page has no access to the user's login.
 
 ### Rules for changes
 

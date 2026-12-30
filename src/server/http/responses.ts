@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ArtifactFile, ArtifactKind } from "../../protocol/ws-ui.ts";
 import { HostFsError } from "../../shared/host-fs.ts";
 import type { RawFilePayload } from "../documents/files.ts";
+import { PAGE_CDNS, PAGE_CSP } from "../documents/page-policy.ts";
 
 export function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   res.statusCode = status;
@@ -43,37 +44,17 @@ const MEDIA_ARTIFACT_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandb
  * its own URL, which `sandbox` would block as another origin. The type is never sniffed as HTML.
  */
 const PLAYER_CSP = "default-src 'none'; media-src 'self'; style-src 'unsafe-inline'";
-/** The CDNs an HTML page may load scripts, styles, and fonts from. */
-const HTML_FILE_CDNS = [
-  "https://cdn.jsdelivr.net",
-  "https://unpkg.com",
-  "https://cdnjs.cloudflare.com",
-];
-const HTML_FILE_CDN_SOURCES = HTML_FILE_CDNS.join(" ");
 /**
- * For an HTML page, a workspace file or a submitted one: scripts run in an opaque origin, and only
- * libraries from `HTML_FILE_CDNS` load from the network. Fetches and remote images stay blocked, so
- * a page a prompt-injected agent wrote cannot easily send data out. `HTML_FILE_CONNECTIONS` closes what CSP
- * leaves open.
+ * For an HTML page, a workspace file or a submitted one: `PAGE_CSP`, with scripts in an opaque
+ * origin and no embedding in other sites. `HTML_FILE_CONNECTIONS` closes what CSP leaves open.
  */
-const HTML_FILE_CSP = [
-  "sandbox allow-scripts",
-  "default-src 'none'",
-  `script-src 'unsafe-inline' ${HTML_FILE_CDN_SOURCES}`,
-  `style-src 'unsafe-inline' ${HTML_FILE_CDN_SOURCES}`,
-  `font-src data: ${HTML_FILE_CDN_SOURCES}`,
-  "img-src data: blob:",
-  "media-src data: blob:",
-  "base-uri 'none'",
-  "form-action 'none'",
-  "frame-ancestors 'self'",
-].join("; ");
+const HTML_FILE_CSP = `sandbox allow-scripts; ${PAGE_CSP}; frame-ancestors 'self'`;
 /**
  * The `Connection-Allowlist` of the same page. It also blocks WebRTC, and navigation to any other
  * host, which CSP does not. Chromium applies it from version 152; other browsers ignore it.
  * Redirects are allowed for CDN URLs such as `lucide@latest`; CSP still checks where they lead.
  */
-const HTML_FILE_CONNECTIONS = `(${HTML_FILE_CDNS.map((cdn) => `"${cdn}"`).join(" ")});redirects=allow`;
+const HTML_FILE_CONNECTIONS = `(${PAGE_CDNS.map((cdn) => `"${cdn}"`).join(" ")});redirects=allow`;
 /** What an HTML page gets besides `HTML_FILE_CSP`. */
 const HTML_FILE_HEADERS = {
   "connection-allowlist": HTML_FILE_CONNECTIONS,

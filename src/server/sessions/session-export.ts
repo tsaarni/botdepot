@@ -18,6 +18,7 @@ import { diagramPictureFile } from "../documents/diagram-picture.ts";
 import { loadSessionFileView, loadSessionRawFile } from "../documents/files.ts";
 import { detectLanguage } from "../documents/highlight.ts";
 import { withPageKit } from "../documents/page-kit.ts";
+import { withPagePolicy } from "../documents/page-policy.ts";
 import type { PictureFormat } from "../documents/picture-file.ts";
 import type { PictureTheme } from "../documents/theme-values.ts";
 import { formatLinesReference, formatPageContextReference } from "../prompts/prompt-references.ts";
@@ -398,7 +399,7 @@ async function rewriteMarkdownSegment(
     const relPath = assets.add(
       `artifact:${ownerSessionId}:${id}`,
       preferred,
-      isPage ? withPageKit(data) : data,
+      isPage ? withPagePolicy(withPageKit(data)) : data,
     );
     const isImage = !isPage && (entry?.kind === "image" || bang === "!");
     return `${isImage ? "!" : ""}[${label || id}](${relPath})`;
