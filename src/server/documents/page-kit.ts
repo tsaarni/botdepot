@@ -1,7 +1,7 @@
 /**
  * What a submitted HTML page gets for the line `<script src="botdepot.js"></script>`: BotDepot's
  * look on the browser's own controls, its colors as variables, designs to choose from, and
- * `botdepot.answer`. Guide `agent-page` describes it to agents.
+ * `botdepot.updateModelContext`. Guide `agent-page` describes it to agents.
  */
 
 /** Light and dark value of each `--bd-*` color, from `theme.stylex.ts`; a test compares them. */
@@ -56,7 +56,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 }`;
 
 const SCRIPT = `document.documentElement.style.colorScheme = new URLSearchParams(location.search).get("theme") || "light dark";
-window.botdepot = { answer: (text) => parent.postMessage({ botdepotAnswer: String(text ?? "") }, "*") };`;
+window.botdepot = { updateModelContext: (text) => parent.postMessage({ method: "ui/update-model-context", params: { content: [{ type: "text", text: String(text ?? "") }] } }, "*") };`;
 
 const KIT = `<style>${TYPES}
 ${STYLE}</style><script>${SCRIPT}</script>`;

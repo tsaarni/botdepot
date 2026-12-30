@@ -1,4 +1,4 @@
-/** Clickable reference chips for attached diagram elements, chat quotes, file lines, and answers of pages, used in Composer and sent bubbles. */
+/** Clickable reference chips for attached diagram elements, chat quotes, file lines, and context of pages, used in Composer and sent bubbles. */
 
 import * as stylex from "@stylexjs/stylex";
 import type { PromptReference } from "../../../protocol/ws-ui.ts";
@@ -41,7 +41,7 @@ function linesLabel(ref: LinesReference): string {
 }
 
 const chipIcons = {
-  answer: "globe",
+  "page-context": "globe",
   quote: "quote",
   lines: "fileCode",
   diagram: "shapes",
@@ -62,7 +62,7 @@ function chipLabel(ref: PromptReference): string {
   if (ref.kind === "diagram") {
     return ref.elementId === undefined ? ref.diagramId : `${ref.label} · ${ref.diagramId}`;
   }
-  if (ref.kind === "answer") return `${preview(ref.text, 40)} · ${ref.artifactId}`;
+  if (ref.kind === "page-context") return `${preview(ref.text, 40)} · ${ref.artifactId}`;
   if (ref.wholeReply && ref.author) {
     // The author carries the agent in parentheses for the prompt; the chip needs only the sender.
     return `${ref.author.replace(/ \(.*\)$/, "")}'s reply`;

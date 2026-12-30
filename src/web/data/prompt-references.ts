@@ -20,11 +20,11 @@ export function unclipQuote(text: string): string {
   return text.endsWith(CLIPPED_MARK) ? text.slice(0, -CLIPPED_MARK.length) : text;
 }
 
-/** A key that is equal for references with the same content, and for all answers of one page. */
+/** A key that is equal for references with the same content, and for all context of one page. */
 export function referenceKey(ref: PromptReference): string {
   switch (ref.kind) {
-    case "answer":
-      return `answer:${ref.fromSessionId ?? ""}:${ref.artifactId}`;
+    case "page-context":
+      return `page-context:${ref.fromSessionId ?? ""}:${ref.artifactId}`;
     case "quote":
       return `quote:${ref.itemId ?? ""}:${ref.text}`;
     case "lines":
@@ -38,8 +38,8 @@ export function referenceKey(ref: PromptReference): string {
 }
 
 /**
- * `first` followed by the references of `second` that `first` does not already hold. A new answer
- * of a page takes the place of its earlier one.
+ * `first` followed by the references of `second` that `first` does not already hold. New
+ * context of a page takes the place of its earlier one.
  */
 export function mergeReferences(
   first: readonly PromptReference[],
@@ -57,7 +57,7 @@ export interface PromptReferenceContextValue {
   offerReference?: (ref: PromptReference, anchor: { left: number; top: number }) => void;
   /**
    * Show what `ref` points to: a diagram element or message in the timeline, which flashes, or
-   * quoted lines or an answering page in the file drawer.
+   * quoted lines or a page that gave context in the file drawer.
    */
   jumpToReference: (ref: PromptReference) => void;
 }

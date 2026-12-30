@@ -414,15 +414,15 @@ export interface PromptAttachment {
 
 /**
  * Text quoted from the chat, lines quoted from a file, an element picked from a diagram, or the
- * answer of a submitted HTML page, attached to a prompt.
+ * context of a submitted HTML page, attached to a prompt.
  * A reference has no id: its content identifies it.
  */
 export type PromptReference =
   | {
-      kind: "answer";
-      /** The submitted page that gave the answer. */
+      kind: "page-context";
+      /** The submitted page that gave the context. */
       artifactId: string;
-      /** What the page said was picked in it, as the user saw it (capped); written by its script. */
+      /** What the page said the user did in it, as shown below the page (capped); written by its script. */
       text: string;
       /** Session id owning the page when it is a teammate's. */
       fromSessionId?: string;

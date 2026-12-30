@@ -91,7 +91,7 @@ export function SessionWorkspace({
         openFile({ path, anchor, ...(rev ? { rev } : {}), ...owner });
         return;
       }
-      if (ref.kind === "answer") {
+      if (ref.kind === "page-context") {
         openFile({ path: ref.artifactId, artifactId: ref.artifactId, ...owner });
         return;
       }

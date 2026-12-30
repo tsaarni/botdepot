@@ -23,21 +23,22 @@ BotDepot fills in the `botdepot.js` line, which gives you:
 - **Its look**, light or dark: the font, 20 pixels of padding on `body`, and plain `button` (also with `aria-pressed`), `input`, `select`, and `textarea`. Your own CSS always wins.
 - **Its colors** as variables: `--bd-canvas`, `--bd-surface`, `--bd-surface-raised`, `--bd-border`, `--bd-text`, `--bd-text-muted`, `--bd-accent`, `--bd-accent-surface`, `--bd-error`, `--bd-warning`, `--bd-success`, and `--bd-category-1` to `-4`. For a canvas, read them with `getComputedStyle`.
 - **Classes for designs to choose from**: `options` around them, and `option` on each `label` with its radio button.
-- **`botdepot.answer(text)`**, which offers the user a text to add to their prompt.
+- **`botdepot.updateModelContext(text)`**, which offers the user a text to add to their prompt.
 
 A page with a look of its own can leave the line out. BotDepot opens a submitted page with its theme in the address, so read it there, since the browser only tells the system's: `new URLSearchParams(location.search).get("theme")` is `light` or `dark`. It stays as it was when the page opened.
 
 What you show of the user's project keeps the project's own colors, fonts, and background, copied from its code.
 
-## Answers
+## Context for you
 
-Leave them out when the page only shows or explains. When the user shapes or picks something you will act on, call `botdepot.answer` with the whole current answer after each change. BotDepot shows it below the page with an **Add to prompt** button, so add no send button.
+Leave it out when the page only shows or explains. When the user shapes or picks something you will act on, call `botdepot.updateModelContext` with the whole current state after each change: each call replaces the last. The name comes from MCP Apps, but no other part of MCP Apps works here. BotDepot offers it in a row below the page with an **Add to prompt** button, so add no send button.
 
 - Say what the user did in words and numbers that you can act on without the page: "Header: 64 px, logo on the left", not "Option B".
-- Write one to three short lines of plain text. Text over 300 characters or 5 lines is cut. Begin with what the user changed, and sum up the rest: "Everything else as suggested."
+- Write short lines of plain text, and one line for each comment or change. Begin with what the user changed, and sum up the rest: "Everything else as suggested." Leave out empty comments.
+- Text over 10,000 characters is cut. Do not check the length or offer text to copy.
 - Give none before the user has done something. Loading a preset counts.
 - Name what the page made up or assumed, such as the numbers behind a simulation.
-- An empty text takes the answer back.
+- An empty text takes the context back.
 
 The user may only be trying the page. When their prompt does not make clear that they decided, ask before you build on it.
 
@@ -82,7 +83,7 @@ Designs next to each other, with a value to tune in all of them:
   document.oninput = () => {
     document.body.style.setProperty("--h", `${h.value}px`);
     const card = document.querySelector("[name=card]:checked");
-    if (card) botdepot.answer(`Card: ${card.value}\nPicture height: ${h.value} px`);
+    if (card) botdepot.updateModelContext(`Card: ${card.value}\nPicture height: ${h.value} px`);
   };
 </script>
 ```
@@ -102,7 +103,7 @@ Spots to mark on a screenshot, each with a note:
     shot.append(note); note.focus();
     notes.push({ x, y, note });
   };
-  shot.oninput = () => botdepot.answer(notes.filter((n) => n.note.value)
+  shot.oninput = () => botdepot.updateModelContext(notes.filter((n) => n.note.value)
     .map((n) => `At ${n.x.toFixed()}% from the left, ${n.y.toFixed()}% from the top: ${n.note.value}`).join("\n"));
 </script>
 ```

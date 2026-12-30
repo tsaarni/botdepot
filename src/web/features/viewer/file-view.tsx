@@ -28,15 +28,18 @@ export interface FileViewProps extends Omit<SourceViewProps, "lines"> {
   /** Preview or source for kinds that have both (`markdown`, `patch`, `html`). */
   mode?: "preview" | "source";
   onOpenFile?: (target: FileTarget) => void;
-  /** Attach the answer of a submitted HTML page to the prompt. */
-  onAnswer?: (text: string) => void;
+  /** Attach the context of a submitted HTML page to the prompt. */
+  onContext?: (text: string) => void;
+  /** The context of the page that the prompt holds now. */
+  attachedContext?: string;
 }
 
 export const FileView = memo(function FileView({
   view,
   mode = "preview",
   onOpenFile,
-  onAnswer,
+  onContext,
+  attachedContext,
   ...sourceProps
 }: FileViewProps) {
   const source = (lines: HighlightedLine[]) => <SourceView lines={lines} {...sourceProps} />;
@@ -81,7 +84,8 @@ export const FileView = memo(function FileView({
           key={view.rawUrl}
           url={view.rawUrl}
           title={view.displayPath}
-          onAnswer={onAnswer}
+          onContext={onContext}
+          attachedContext={attachedContext}
         />
       ) : (
         source(view.lines ?? [])

@@ -116,7 +116,7 @@ export function usedFiles(
       for (const ref of item.references ?? []) {
         if (ref.kind === "diagram" && !ref.fromSessionId && !ref.file)
           artifactIds.add(ref.diagramId);
-        if (ref.kind === "answer" && !ref.fromSessionId) artifactIds.add(ref.artifactId);
+        if (ref.kind === "page-context" && !ref.fromSessionId) artifactIds.add(ref.artifactId);
       }
     } else if (
       item.kind === "agent_message" &&

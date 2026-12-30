@@ -20,7 +20,7 @@ import { detectLanguage } from "../documents/highlight.ts";
 import { withPageKit } from "../documents/page-kit.ts";
 import type { PictureFormat } from "../documents/picture-file.ts";
 import type { PictureTheme } from "../documents/theme-values.ts";
-import { formatAnswerReference, formatLinesReference } from "../prompts/prompt-references.ts";
+import { formatLinesReference, formatPageContextReference } from "../prompts/prompt-references.ts";
 import { createZip } from "./zip.ts";
 
 const MAX_EXCERPT_BYTES = 256 * 1024;
@@ -470,8 +470,8 @@ function formatReferences(refs: PromptReference[] | undefined): string {
       blocks.push(`> *Referenced diagram \`${ref.diagramId}\`${label}*`);
     } else if (ref.kind === "lines") {
       blocks.push(formatLinesReference(ref));
-    } else if (ref.kind === "answer") {
-      blocks.push(formatAnswerReference(ref));
+    } else if (ref.kind === "page-context") {
+      blocks.push(formatPageContextReference(ref));
     } else {
       blocks.push(quote(ref.text));
     }

@@ -45,6 +45,7 @@ import {
 import { activeWalkthrough } from "../../data/files/file-walkthrough.ts";
 import { hoveredCodeLink } from "../../data/files/hovered-code-link.ts";
 import { PromptReferenceContext } from "../../data/prompt-references.ts";
+import { useDraftReferences } from "../../data/state/composer-drafts.ts";
 import {
   browserPreferences,
   createStoredValue,
@@ -80,6 +81,8 @@ export interface FileDrawerProps {
   onClose: () => void;
   /** Attach quoted lines to the composer; unset when the session takes no new prompts. */
   onQuote?: (ref: PromptReference) => void;
+  /** The session whose prompt `onQuote` adds to; `sessionId` can be a teammate's. */
+  promptSessionId: string;
 }
 
 const MIN_WIDTH = 340;
@@ -99,6 +102,7 @@ export const FileDrawer = memo(function FileDrawer({
   onForward,
   onClose,
   onQuote,
+  promptSessionId,
 }: FileDrawerProps) {
   const file = fileKey(target);
   const { view, viewIsCurrent, loading, error, reload } = useFileViewLoad(sessionId, target);
@@ -270,13 +274,19 @@ export const FileDrawer = memo(function FileDrawer({
     [sessionId, openFromView],
   );
 
-  // Until a newly opened page loads, the old one shows, whose answers are not this artifact's.
+  // Until a newly opened page loads, the old one shows, whose context is not this artifact's.
   const artifactId = viewIsCurrent ? target.artifactId : undefined;
-  const attachAnswer = useCallback(
+  const attachedContext = useDraftReferences(promptSessionId).find(
+    (ref): ref is Extract<PromptReference, { kind: "page-context" }> =>
+      ref.kind === "page-context" &&
+      ref.artifactId === artifactId &&
+      ref.fromSessionId === target.sessionId,
+  )?.text;
+  const attachContext = useCallback(
     (text: string) => {
       if (!artifactId) return;
       const owner = target.sessionId ? { fromSessionId: target.sessionId } : {};
-      onQuote?.({ kind: "answer", artifactId, text, ...owner });
+      onQuote?.({ kind: "page-context", artifactId, text, ...owner });
       // Uncover the prompt, so the reader sees what was added to it. On a small screen the drawer
       // always covers it.
       if (expanded) setExpanded(false);
@@ -427,7 +437,8 @@ export const FileDrawer = memo(function FileDrawer({
                   place={shownRange}
                   mode={shownMode}
                   onOpenFile={openFromView}
-                  onAnswer={artifactId && onQuote ? attachAnswer : undefined}
+                  onContext={artifactId && onQuote ? attachContext : undefined}
+                  attachedContext={attachedContext}
                   selection={quote.selection}
                   onSelectLines={quote.canQuote ? quote.select : undefined}
                   revealKey={target}

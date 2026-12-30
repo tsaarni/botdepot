@@ -64,7 +64,7 @@ function isPromptAttachment(value: unknown): value is PromptAttachment {
 
 function isPromptReference(value: unknown): value is PromptReference {
   if (!isObject(value)) return false;
-  if (value.kind === "answer") {
+  if (value.kind === "page-context") {
     return typeof value.artifactId === "string" && typeof value.text === "string";
   }
   if (value.kind === "quote") {

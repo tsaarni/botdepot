@@ -130,14 +130,14 @@ The `usage` object on `usage` records:
 | `name` | string | Original filename. |
 | `size` | number | Size in bytes. |
 
-**`references` element** (on `user_message`): a text quote, lines quoted from a file, a diagram element picked in the UI, or the answer of a submitted page:
+**`references` element** (on `user_message`): a text quote, lines quoted from a file, a diagram element picked in the UI, or the context of a submitted page:
 
 | `kind` | Required fields | Optional fields | Meaning |
 |---|---|---|---|
 | `"quote"` | `text`, `source` | `itemId`, `author`, `fromSessionId`, `wholeReply` | Selected text (or full reply when `wholeReply` is `true`). `source` is `"reply"`, `"prompt"`, `"thought"`, or `"tool"`. `itemId` links back to the source item; `author` and `fromSessionId` identify the sender when quoting across sessions. |
 | `"lines"` | `path`, `startLine`, `endLine`, `text` | `startColumn`, `endColumn`, `fromSessionId`, `rev`, `rendered`, `section`, `anchor` | Lines quoted from a file in the file viewer, 1-based and inclusive; with both columns, exactly those characters. `path` is absolute on the session's host; `text` is the quoted text as shown. `fromSessionId` names the session whose host owns the file; `rev` is the git commit the file was shown at (a diff's newer side), unset for the file on disk. `rendered` is `true` when `text` was selected in the rendered document, so it can differ from the source lines. `section` is the heading of a quoted section, whose lines are the whole section; `text` is then the heading, and `anchor` its anchor in the file, unset when its text gives none. |
 | `"diagram"` | `diagramId`, `elementId`, `label` | `itemId`, `fromSessionId`, `file` | An element inside a diagram artifact (`artifacts/<diagramId>.json`). `label` is the human-readable chip label; `itemId` links to the containing item; `fromSessionId` names the owning session when picked from a teammate's post. `file` (`path`, `startLine`, `endLine`, `rev`) is the document the diagram is written in; it is then no artifact. |
-| `"answer"` | `artifactId`, `text` | `fromSessionId` | What the user picked in a submitted HTML page, as the page worded it: plain text, at most 300 characters in 5 lines, and a mark when it was cut. `fromSessionId` names the session that owns the page. |
+| `"page-context"` | `artifactId`, `text` | `fromSessionId` | What the user did in a submitted HTML page, as the page worded it: plain text of at most 10,000 characters, and a mark when it was cut. `fromSessionId` names the session that owns the page. |
 
 **`fromSession`** (on `user_message` the user sent from a teammate's session):
 

@@ -200,6 +200,7 @@ export function App() {
             onForward={fileDrawer.forward}
             onClose={fileDrawer.close}
             onQuote={isStopped(active.status) ? undefined : attachReference}
+            promptSessionId={active.id}
           />
         )}
         {active && filesOpen && (
