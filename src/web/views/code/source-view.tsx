@@ -181,7 +181,10 @@ export const SourceView = memo(function SourceView({
         return (
           <div
             key={chunkKey}
-            {...stylex.props(styles.chunk, useContentVis && styles.chunkVirtualized)}
+            {...stylex.props(
+              styles.chunk,
+              useContentVis && styles.chunkVirtualized(`auto ${chunk.length}lh`),
+            )}
           >
             {chunk.map((line) => {
               const n = line.lineNumber;
@@ -366,12 +369,13 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
   },
-  chunkVirtualized: {
+  /** `height` is that of the lines without wrapping, so that lines do not move as chunks are drawn. */
+  chunkVirtualized: (height: string) => ({
     contentVisibility: "auto",
     // A skipped chunk adds no width until it has been drawn, then the width it had.
     containIntrinsicWidth: "auto 0px",
-    containIntrinsicHeight: "auto 1000px",
-  },
+    containIntrinsicHeight: height,
+  }),
   row: {
     display: "flex",
     minWidth: "fit-content",

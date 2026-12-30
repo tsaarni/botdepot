@@ -5,6 +5,14 @@ import { closePlace, openPlace, stepBack, stepForward } from "../data/files/file
 import type { OpenFileOptions } from "../data/files/file-viewer-context.tsx";
 import { sessionView, updateSessionView, useSessionView } from "../data/state/session-views.ts";
 
+/** `target`, which the drawer shows, with how the reader leaves it; as it is while it loads. */
+function leave(target: FileTarget): FileTarget {
+  const body = document.querySelector<HTMLElement>(".file-drawer-body[data-mode]");
+  if (!body) return target;
+  const mode = body.dataset.mode === "source" ? "source" : "preview";
+  return { ...target, left: { scrollTop: body.scrollTop, mode } };
+}
+
 /**
  * The drawer state of `sessionId`, kept in its session view so it survives switching sessions.
  * `back` and `forward` are undefined when there is no place to go; every action does nothing
@@ -22,7 +30,10 @@ export function useFileDrawer(sessionId: string | undefined) {
         return;
       }
       const view = sessionView(sessionId);
-      updateSessionView(sessionId, openPlace(view.openFile, view.fileHistory, next));
+      updateSessionView(
+        sessionId,
+        openPlace(view.openFile && leave(view.openFile), view.fileHistory, next),
+      );
     },
     [sessionId],
   );
@@ -31,7 +42,7 @@ export function useFileDrawer(sessionId: string | undefined) {
     (step: typeof stepBack) => {
       if (!sessionId) return;
       const view = sessionView(sessionId);
-      const next = view.openFile && step(view.openFile, view.fileHistory);
+      const next = view.openFile && step(leave(view.openFile), view.fileHistory);
       if (next) updateSessionView(sessionId, next);
     },
     [sessionId],
@@ -43,7 +54,7 @@ export function useFileDrawer(sessionId: string | undefined) {
     if (!sessionId) return;
     const view = sessionView(sessionId);
     if (!view.openFile) return;
-    const fileHistory = closePlace(view.openFile, view.fileHistory);
+    const fileHistory = closePlace(leave(view.openFile), view.fileHistory);
     updateSessionView(sessionId, { openFile: undefined, fileHistory });
   }, [sessionId]);
 
@@ -56,6 +67,8 @@ export function useFileDrawer(sessionId: string | undefined) {
     target,
     openFile,
     back: history?.back.length ? back : undefined,
+    /** The place that `back` goes to. */
+    backTo: history?.back.at(-1),
     forward: history?.forward.length ? forward : undefined,
     close,
     /** The places of the history, the latest first. */

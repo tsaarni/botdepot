@@ -18,6 +18,7 @@ import {
   fileKey,
   resolveLinkFromFile,
   sameCodeRange,
+  sameFile,
   targetRange,
 } from "../../../shared/file-links.ts";
 import { formatBytes, wrapLabel } from "../../base/format.ts";
@@ -73,6 +74,8 @@ export interface FileDrawerProps {
   onOpenFiles: () => void;
   /** Go back to the previously opened place; unset when there is none. */
   onBack?: () => void;
+  /** The place that `onBack` goes to. */
+  backTo?: FileTarget;
   /** Go forward to the place left by going back; unset when there is none. */
   onForward?: () => void;
   onClose: () => void;
@@ -97,6 +100,7 @@ export const FileDrawer = memo(function FileDrawer({
   onOpenFile,
   onOpenFiles,
   onBack,
+  backTo,
   onForward,
   onClose,
   onQuote,
@@ -104,9 +108,7 @@ export const FileDrawer = memo(function FileDrawer({
 }: FileDrawerProps) {
   const file = fileKey(target);
   const { view, viewIsCurrent, loading, error, reload } = useFileViewLoad(sessionId, target);
-  const [mode, setMode] = useState<"preview" | "source">(
-    target.startLine !== undefined ? "source" : "preview",
-  );
+  const [mode, setMode] = useState(() => modeOf(target));
   const [copied, copy] = useCopy();
   const [menu, setMenu] = useState<HTMLElement | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -116,18 +118,12 @@ export const FileDrawer = memo(function FileDrawer({
   const draggingRef = useRef(false);
   const paneRef = useRef<HTMLElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  // A new place picks the mode; a reload of the same place keeps it.
   const place = `${file}#${target.startLine ?? ""}`;
-  const [shownPlace, setShownPlace] = useState(place);
-  if (shownPlace !== place) {
-    setShownPlace(place);
-    setMode(target.startLine !== undefined ? "source" : "preview");
-  }
-  // A heading, figure, or quoted text shows only in the preview.
+  // Each opening picks the mode; a reload keeps it.
   const [shownTarget, setShownTarget] = useState(target);
   if (shownTarget !== target) {
     setShownTarget(target);
-    if (target.anchor || target.find) setMode("preview");
+    setMode(modeOf(target));
   }
 
   const hasModes =
@@ -162,19 +158,28 @@ export const FileDrawer = memo(function FileDrawer({
     bodyRef,
   });
 
-  // Go to the target's heading, figure, or text once per opening; a reload keeps the reader's place.
+  // Go to where the reader left the target, or to its heading, figure, or text, once per opening; a
+  // reload keeps the reader's place.
   const revealedRef = useRef<FileTarget>(undefined);
   const [notFound, setNotFound] = useState<{ target: FileTarget; message: string }>();
   useEffect(() => {
     const body = bodyRef.current;
-    if (!isDocument || !body || revealedRef.current === target) return;
+    const before = revealedRef.current;
+    if (!viewIsCurrent || !body || before === target) return;
     revealedRef.current = target;
+    if (target.left) return holdScroll(body, target.left.scrollTop);
+    // A file starts at its top, but a section that is gone keeps the reader's place in the document.
+    // The source view has already gone to a line.
+    const isJump = target.anchor || target.find;
+    const isWithin = isJump && before && sameFile(before, target);
+    if (target.startLine === undefined && !isWithin) body.scrollTop = 0;
+    if (!isDocument) return;
     if (target.anchor && !revealAnchor(body, target.anchor)) {
       setNotFound({ target, message: "This section or figure is no longer in the document." });
     } else if (target.find && !revealText(body, target.find.text, target.find.line)) {
       setNotFound({ target, message: "The quoted text has changed. It was here." });
     }
-  }, [isDocument, target]);
+  }, [viewIsCurrent, isDocument, target]);
 
   const linesNotShown =
     viewIsCurrent && view?.kind === "html" && !view.lines && target.startLine !== undefined;
@@ -208,7 +213,7 @@ export const FileDrawer = memo(function FileDrawer({
             ),
           )
         : onOpenFile({
-            ...target,
+            ...fileOf(target),
             startLine: mark.startLine,
             endLine: mark.endLine,
             startColumn: mark.startColumn,
@@ -269,8 +274,9 @@ export const FileDrawer = memo(function FileDrawer({
     () => ({
       sessionId,
       openFile: openFromView,
+      openAnchor: (anchor) => onOpenFile({ ...fileOf(target), anchor }),
     }),
-    [sessionId, openFromView],
+    [sessionId, openFromView, onOpenFile, target],
   );
 
   // Until a newly opened page loads, the old one shows, whose context is not this artifact's.
@@ -344,7 +350,13 @@ export const FileDrawer = memo(function FileDrawer({
       )}
 
       <header {...stylex.props(styles.header)}>
-        <IconButton icon="back" onClick={onBack} disabled={!onBack} label="Back" />
+        <IconButton
+          icon="back"
+          onClick={onBack}
+          disabled={!onBack}
+          label="Back"
+          title={backTo && `Back to ${placeName(backTo)}`}
+        />
         <button
           type="button"
           aria-haspopup="dialog"
@@ -442,6 +454,7 @@ export const FileDrawer = memo(function FileDrawer({
 
       <div
         ref={bodyRef}
+        data-mode={viewIsCurrent ? shownMode : undefined}
         onPointerUp={quote.snapTextSelection}
         {...styled("file-drawer-body", styles.body)}
       >
@@ -456,6 +469,8 @@ export const FileDrawer = memo(function FileDrawer({
             <DocumentContext value={documentQuote.documentContext}>
               <PromptReferenceContext value={documentQuote.referenceContext}>
                 <FileView
+                  // The browser remembers how high each chunk of lines was, which is wrong for another file.
+                  key={view.path}
                   view={view}
                   place={shownRange}
                   mode={shownMode}
@@ -464,7 +479,7 @@ export const FileDrawer = memo(function FileDrawer({
                   attachedContext={attachedContext}
                   selection={quote.selection}
                   onSelectLines={quote.canQuote ? quote.select : undefined}
-                  revealKey={target}
+                  revealKey={target.left ? undefined : target}
                   // An empty list keeps the mark column, so the code does not shift while the file loads.
                   marks={viewIsCurrent || !target.marks ? target.marks : []}
                   hoverRange={viewIsCurrent ? hoverRange : null}
@@ -678,6 +693,44 @@ function foldersOf(view: FileViewResponse | null): { name: string; path: string 
     name: name || "/",
     path: parts.slice(0, i - names.length).join("/") || "/",
   }));
+}
+
+/**
+ * Scroll `body` to `top`, and again as excerpts and images load and make its content taller, until
+ * the reader does something. Returns what ends it sooner.
+ */
+function holdScroll(body: HTMLElement, top: number): () => void {
+  const acts = ["wheel", "touchstart", "pointerdown", "keydown"];
+  const observer = new ResizeObserver(() => {
+    body.scrollTop = top;
+  });
+  const end = () => {
+    observer.disconnect();
+    for (const act of acts) window.removeEventListener(act, end, true);
+  };
+  body.scrollTop = top;
+  for (const child of body.children) observer.observe(child);
+  for (const act of acts) window.addEventListener(act, end, true);
+  return end;
+}
+
+/** The file of `target` with its marks, without the place in it. */
+function fileOf({ path, sessionId, artifactId, rev, diff, marks }: FileTarget): FileTarget {
+  return { path, sessionId, artifactId, rev, diff, marks };
+}
+
+/** How to show a newly opened place: as the reader left it, else its lines in the source. */
+function modeOf({ left, startLine, anchor, find }: FileTarget): "preview" | "source" {
+  if (left) return left.mode;
+  return startLine !== undefined && !anchor && !find ? "source" : "preview";
+}
+
+/** A place as the tooltip of Back names it, such as `app.tsx, line 42`. */
+function placeName({ path, startLine, anchor }: FileTarget): string {
+  if (path === ".") return "the session's folder";
+  const name = path.split("/").findLast(Boolean) ?? path;
+  if (startLine !== undefined) return `${name}, line ${startLine}`;
+  return anchor ? `${name}, #${anchor}` : name;
 }
 
 /** Whether the viewer lies over the page, as at full width and always on a small screen. */

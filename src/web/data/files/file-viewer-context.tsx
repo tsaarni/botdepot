@@ -10,6 +10,8 @@ export interface OpenFileOptions {
 export interface FileViewerContextValue {
   sessionId: string;
   openFile: (target: FileTarget, options?: OpenFileOptions) => void;
+  /** Go to a `#anchor` of the document that shows; unset outside the file drawer. */
+  openAnchor?: (anchor: string) => void;
 }
 
 export const FileViewerContext = createContext<FileViewerContextValue | null>(null);

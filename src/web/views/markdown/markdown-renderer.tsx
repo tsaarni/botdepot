@@ -129,7 +129,8 @@ function ProseLink({ href, children, ...rest }: ComponentProps<"a">) {
         onClick={(ev) => {
           if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
           ev.preventDefault();
-          jumpToAnchor(ev.currentTarget, trimmedHref);
+          if (viewer?.openAnchor) viewer.openAnchor(trimmedHref.slice(1));
+          else jumpToAnchor(ev.currentTarget, trimmedHref);
         }}
         {...stylex.props(styles.a)}
       >

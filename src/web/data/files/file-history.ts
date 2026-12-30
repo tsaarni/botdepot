@@ -44,7 +44,8 @@ export function openPlace(
 ): FileHistoryStep {
   const { back, forward } = history ?? EMPTY;
   if (current ? samePlace(current, next) : back.length === 0) {
-    return { openFile: next, fileHistory: { back, forward } };
+    // A new object, so that the viewer goes there again.
+    return { openFile: { ...next }, fileHistory: { back, forward } };
   }
   if (!current) {
     const closed = back.at(-1);

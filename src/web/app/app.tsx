@@ -233,6 +233,7 @@ export function App() {
             onOpenFile={fileDrawer.openFile}
             onOpenFiles={openFiles}
             onBack={fileDrawer.back}
+            backTo={fileDrawer.backTo}
             onForward={fileDrawer.forward}
             onClose={fileDrawer.close}
             onQuote={isStopped(active.status) ? undefined : attachReference}

@@ -62,6 +62,8 @@ export interface FileTarget {
   anchor?: string;
   /** Text to find in a rendered document, on or after the source line `line`. */
   find?: { text: string; line: number };
+  /** How the reader left this place in the file viewer, to come back to. */
+  left?: { scrollTop: number; mode: "preview" | "source" };
   /** Numbered places in this file from the reply the file was opened from. */
   marks?: FileMark[];
   /** Session whose host/cwd owns this file (set when opening a file from a teammate's message). */
