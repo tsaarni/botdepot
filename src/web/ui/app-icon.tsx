@@ -3,7 +3,6 @@
 import ArrowDown from "~icons/lucide/arrow-down";
 import MessageReceived from "~icons/lucide/arrow-down-left";
 import Back from "~icons/lucide/arrow-left";
-import Forward from "~icons/lucide/arrow-right";
 import Move from "~icons/lucide/arrow-right-left";
 import ArrowUp from "~icons/lucide/arrow-up";
 import Send from "~icons/lucide/arrow-up";
@@ -144,7 +143,6 @@ const appIcons = {
   move: Move,
   next: Next,
   back: Back,
-  forward: Forward,
   note: Note,
   offline: Offline,
   page: Page,

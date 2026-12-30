@@ -231,6 +231,7 @@ export function App() {
             sessionId={fileDrawer.target.sessionId ?? active.id}
             target={fileDrawer.target}
             onOpenFile={fileDrawer.openFile}
+            onOpenFiles={openFiles}
             onBack={fileDrawer.back}
             onForward={fileDrawer.forward}
             onClose={fileDrawer.close}

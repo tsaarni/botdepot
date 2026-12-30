@@ -2,7 +2,6 @@
 
 import * as stylex from "@stylexjs/stylex";
 import {
-  Fragment,
   memo,
   useCallback,
   useEffect,
@@ -22,6 +21,7 @@ import {
   targetRange,
 } from "../../../shared/file-links.ts";
 import { formatBytes, wrapLabel } from "../../base/format.ts";
+import { modShortcut } from "../../base/keys.ts";
 import { focus } from "../../base/style/focus.ts";
 import { looks } from "../../base/style/looks.ts";
 import { styled } from "../../base/style/styled.ts";
@@ -55,7 +55,7 @@ import { useWrap } from "../../data/state/wrap-preference.ts";
 import { AppIcon } from "../../ui/app-icon.tsx";
 import { ErrorBox } from "../../ui/error-box.tsx";
 import { IconButton } from "../../ui/icon-button.tsx";
-import { SegmentedControl } from "../../ui/segmented-control.tsx";
+import { Menu, MenuItem } from "../../ui/menu.tsx";
 import { DiffBadge } from "../../views/code/diff-badge.tsx";
 import { RevisionBadge } from "../../views/code/revision-badge.tsx";
 import { revealAnchor, revealText } from "../../views/markdown/timeline-jump.ts";
@@ -65,15 +65,12 @@ import { useDocumentQuote } from "./use-document-quote.ts";
 import { useFileViewLoad } from "./use-file-view-load.ts";
 import { useLineQuote } from "./use-line-quote.ts";
 
-const VIEW_MODES = [
-  { value: "preview", label: "Preview" },
-  { value: "source", label: "Source" },
-] as const;
-
 export interface FileDrawerProps {
   sessionId: string;
   target: FileTarget;
   onOpenFile: (target: FileTarget, options?: OpenFileOptions) => void;
+  /** Show the list of files, to pick another one. */
+  onOpenFiles: () => void;
   /** Go back to the previously opened place; unset when there is none. */
   onBack?: () => void;
   /** Go forward to the place left by going back; unset when there is none. */
@@ -98,6 +95,7 @@ export const FileDrawer = memo(function FileDrawer({
   sessionId,
   target,
   onOpenFile,
+  onOpenFiles,
   onBack,
   onForward,
   onClose,
@@ -110,6 +108,7 @@ export const FileDrawer = memo(function FileDrawer({
     target.startLine !== undefined ? "source" : "preview",
   );
   const [copied, copy] = useCopy();
+  const [menu, setMenu] = useState<HTMLElement | null>(null);
   const [expanded, setExpanded] = useState(false);
   const storedWidth = useStoredValue(drawerWidth);
   const [dragWidth, setDragWidth] = useState<number | null>(null);
@@ -290,7 +289,7 @@ export const FileDrawer = memo(function FileDrawer({
       // Uncover the prompt, so the reader sees what was added to it. On a small screen the drawer
       // always covers it.
       if (expanded) setExpanded(false);
-      else if (paneRef.current && getComputedStyle(paneRef.current).position === "fixed") onClose();
+      else if (coversPage(paneRef.current)) onClose();
     },
     [onQuote, artifactId, target.sessionId, expanded, onClose],
   );
@@ -302,6 +301,17 @@ export const FileDrawer = memo(function FileDrawer({
         ? `L${target.startLine}–${target.endLine}`
         : `L${target.startLine}`
       : undefined;
+
+  // While another file loads, the bar names the file that still shows.
+  const isShown = viewIsCurrent || !view;
+  const isSubmitted = isShown && target.artifactId !== undefined;
+  const folders = isSubmitted ? [] : foldersOf(view);
+  const parent = folders.at(-1);
+  /** A menu row's action, which also closes the menu. */
+  const act = (run: () => void) => () => {
+    run();
+    setMenu(null);
+  };
 
   function copyPath() {
     const full = view?.path ?? target.path;
@@ -334,81 +344,94 @@ export const FileDrawer = memo(function FileDrawer({
       )}
 
       <header {...stylex.props(styles.header)}>
-        <div {...stylex.props(styles.titleWrap)}>
-          <IconButton icon="back" onClick={onBack} disabled={!onBack} label="Back" />
-          <IconButton icon="forward" onClick={onForward} disabled={!onForward} label="Forward" />
+        <IconButton icon="back" onClick={onBack} disabled={!onBack} label="Back" />
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          title={[
+            isSubmitted ? "Submitted file" : (view?.path ?? target.path),
+            view && "size" in view && formatBytes(view.size),
+            `Click to change the file (${modShortcut("O")})`,
+          ]
+            .filter(Boolean)
+            .join("\n")}
+          onClick={onOpenFiles}
+          {...stylex.props(styles.fileButton, focus.ring)}
+        >
           <AppIcon name={view?.kind === "directory" ? "folder" : "file"} size={14} />
-          <span title={view?.path ?? target.path} {...stylex.props(looks.truncate, styles.title)}>
-            {displayPath === "." ? rootName(view) : displayPath.split("/").at(-1) || displayPath}
+          <span {...stylex.props(styles.path)}>
+            {parent && (
+              <span {...stylex.props(styles.dirs)}>
+                <span {...stylex.props(looks.truncate)}>
+                  {folders.map(({ name }) => (name === "/" ? "" : name)).join("/")}
+                </span>
+                <span {...stylex.props(styles.slash)}>/</span>
+              </span>
+            )}
+            <span {...stylex.props(looks.truncate, styles.title)}>
+              {displayPath === "." ? rootName(view) : displayPath.split("/").at(-1) || displayPath}
+            </span>
           </span>
-        </div>
-
+          <AppIcon name="down" size={12} />
+        </button>
+        {viewIsCurrent && view?.revision && <RevisionBadge revision={view.revision} />}
+        {viewIsCurrent && view?.diff && <DiffBadge diff={view.diff} />}
+        {isShown && lineRange && <span {...stylex.props(styles.badge)}>{lineRange}</span>}
         <div {...stylex.props(styles.actions)}>
-          {sourceLines && (
-            <IconButton icon="wrap" onClick={toggleWrap} label={wrapLabel(wrap)} pressed={wrap} />
-          )}
-
-          {hasModes && (
-            <SegmentedControl
-              label="View as"
-              value={shownMode}
-              options={VIEW_MODES}
-              onChange={setMode}
-            />
-          )}
-
           <IconButton
             icon={copied ? "check" : "copy"}
             onClick={copyPath}
             label={copyLabel(copied, "Copy full path")}
             disabled={!canCopy}
           />
-
           <IconButton icon="refresh" onClick={reload} label="Reload file" />
-
-          <span {...stylex.props(styles.expandToggle)}>
-            <IconButton
-              icon={expanded ? "minimize" : "maximize"}
-              onClick={() => setExpanded((prev) => !prev)}
-              title={expanded ? "Restore split view (Esc)" : "Expand file viewer"}
-              label={expanded ? "Restore split view" : "Expand file viewer"}
-            />
-          </span>
-
+          <IconButton
+            icon="more"
+            label="More actions"
+            expanded={menu !== null}
+            onClick={(ev) => setMenu(menu ? null : ev.currentTarget)}
+          />
           <IconButton
             icon="close"
             onClick={onClose}
             title="Close file viewer (Esc)"
             label="Close file viewer"
           />
+          {menu && (
+            <Menu anchor={menu} onClose={() => setMenu(null)} label="File actions">
+              {hasModes && (
+                <MenuItem
+                  icon={shownMode === "source" ? "file" : "fileCode"}
+                  onSelect={act(() => setMode(shownMode === "source" ? "preview" : "source"))}
+                >
+                  {shownMode === "source" ? "Show preview" : "Show source"}
+                </MenuItem>
+              )}
+              {sourceLines && (
+                <MenuItem icon="wrap" onSelect={act(toggleWrap)}>
+                  {wrapLabel(wrap)}
+                </MenuItem>
+              )}
+              <MenuItem
+                icon="folder"
+                title={parent?.path}
+                disabled={!parent}
+                onSelect={act(() => parent && openFromView({ path: parent.path, folder: true }))}
+              >
+                Open containing folder
+              </MenuItem>
+              {(expanded || !coversPage(paneRef.current)) && (
+                <MenuItem
+                  icon={expanded ? "minimize" : "maximize"}
+                  onSelect={act(() => setExpanded(!expanded))}
+                >
+                  {expanded ? "Restore split view" : "Expand to full width"}
+                </MenuItem>
+              )}
+            </Menu>
+          )}
         </div>
       </header>
-
-      <div {...stylex.props(styles.pathLine)}>
-        <nav aria-label="Folders" {...stylex.props(styles.folders)}>
-          {target.artifactId
-            ? "Submitted file"
-            : foldersOf(view).map(({ name, path }, i, all) => (
-                <Fragment key={path}>
-                  {i > 0 && all[i - 1].name !== "/" && "/"}
-                  <button
-                    type="button"
-                    title={`Open the folder ${path}`}
-                    onClick={() => openFromView({ path, folder: true })}
-                    {...stylex.props(styles.folder, focus.ring)}
-                  >
-                    {name}
-                  </button>
-                </Fragment>
-              ))}
-        </nav>
-        {viewIsCurrent && view?.revision && <RevisionBadge revision={view.revision} />}
-        {viewIsCurrent && view?.diff && <DiffBadge diff={view.diff} />}
-        {lineRange && <span {...stylex.props(styles.badge)}>{lineRange}</span>}
-        {view && "size" in view && (
-          <span {...stylex.props(styles.badge)}>{formatBytes(view.size)}</span>
-        )}
-      </div>
 
       {notice && (
         <div role="status" {...stylex.props(styles.notice)}>
@@ -490,7 +513,8 @@ const styles = stylex.create({
   },
   pane: {
     position: { default: "relative", [when.smallScreen]: "fixed" },
-    zIndex: { default: layer.raised, [when.smallScreen]: layer.chat },
+    // With the top bar, which would cover the half of the resize handle beside it.
+    zIndex: { default: layer.header, [when.smallScreen]: layer.chat },
     insetBlock: { default: null, [when.smallScreen]: 0 },
     right: { default: null, [when.smallScreen]: 0 },
     display: { default: "flex", [when.print]: "none" },
@@ -517,9 +541,6 @@ const styles = stylex.create({
     borderInlineStartWidth: 0,
     boxShadow: "none",
   },
-  expandToggle: {
-    display: { default: "inline-flex", [when.smallScreen]: "none" },
-  },
   resizeHandle: {
     position: "absolute",
     insetBlock: 0,
@@ -534,58 +555,45 @@ const styles = stylex.create({
     display: { default: "block", [when.smallScreen]: "none" },
   },
   header: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space.sm,
-    minHeight: `calc(${sizes.control} + ${space.sm})`,
-    paddingBlock: space.xs,
-    paddingInline: space.md,
-    backgroundColor: theme.surface,
-    flexShrink: 0,
-  },
-  pathLine: {
+    containerName: "viewer",
+    containerType: "inline-size",
     display: "flex",
     alignItems: "center",
     gap: space.xs,
-    flexShrink: 0,
-    minHeight: sizes.controlSmall,
-    paddingBottom: space.xs,
+    minHeight: `calc(${sizes.control} + ${space.sm})`,
+    paddingBlock: space.xs,
     paddingInline: space.md,
     borderBottomWidth: 1,
     borderBottomStyle: "solid",
     borderBottomColor: theme.border,
-    backgroundColor: theme.surface,
+    flexShrink: 0,
   },
-  folders: {
-    flex: 1,
-    minWidth: 0,
-    overflowX: "auto",
-    scrollbarWidth: "none",
-    color: theme.textMuted,
-    fontFamily: theme.mono,
-    fontSize: fontSize.xs,
-    whiteSpace: "nowrap",
-  },
-  folder: {
-    paddingBlock: space.xxs,
-    paddingInline: space.xxs,
-    borderWidth: 0,
-    borderRadius: radius.sm,
-    backgroundColor: { default: "transparent", ":hover": theme.surfaceHover },
-    color: { default: theme.textMuted, ":hover": theme.text },
-    fontFamily: "inherit",
-    fontSize: "inherit",
-    cursor: "pointer",
-  },
-  titleWrap: {
-    display: "flex",
+  fileButton: {
+    display: "inline-flex",
     alignItems: "center",
     gap: space.xs,
     minWidth: 0,
+    height: sizes.controlSmall,
+    paddingBlock: 0,
+    paddingInline: space.xs,
+    borderWidth: 0,
+    borderRadius: radius.md,
+    backgroundColor: { default: "transparent", ":hover": theme.surfaceHover },
     color: theme.textMuted,
+    cursor: "pointer",
   },
+  path: {
+    display: "flex",
+    minWidth: 0,
+    fontFamily: theme.mono,
+    fontSize: fontSize.xs,
+  },
+  /** Gives way first; the name is cut only when it does not fit alone. */
+  dirs: { display: "flex", minWidth: 0, overflow: "hidden" },
+  slash: { flexShrink: 0 },
   title: {
+    flexShrink: 0,
+    maxWidth: "100%",
     color: theme.text,
     fontFamily: theme.mono,
     fontSize: fontSize.xs,
@@ -607,6 +615,7 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space.xs,
     flexShrink: 0,
+    marginInlineStart: "auto",
   },
   body: {
     position: "relative",
@@ -669,4 +678,9 @@ function foldersOf(view: FileViewResponse | null): { name: string; path: string 
     name: name || "/",
     path: parts.slice(0, i - names.length).join("/") || "/",
   }));
+}
+
+/** Whether the viewer lies over the page, as at full width and always on a small screen. */
+function coversPage(pane: HTMLElement | null): boolean {
+  return pane !== null && getComputedStyle(pane).position === "fixed";
 }

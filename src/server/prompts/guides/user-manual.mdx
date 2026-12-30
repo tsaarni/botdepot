@@ -210,17 +210,20 @@ Sessions in a team can talk to each other. All members are equal: from each, you
 
 The [File viewer](#ui:file-viewer) opens beside the timeline from a file link, an excerpt, a file name on a tool card, or a submitted file.
 
-- **What it shows:** code with highlighting, Markdown and HTML as a preview, CSV and TSV as a table (the first 1000 rows), patches as diffs, images, PDFs, audio, video, and directories. **Source** shows the text behind a preview. Binary files can be downloaded.
-- **Size limits:** previews of HTML, images, PDFs, audio, and video go up to 10 MB, and text up to 1 MB. An HTML page over 1 MB has no **Source**. A larger file shows the reason in place of its content. Files over 10 MB cannot be downloaded.
-- **Folders:** the line under the file name shows where the file is. Click a folder to list it.
-- **Move and size:** the arrows before the file name go back and forward. Drag the left edge to resize, or expand it to full width. `Esc` closes it, and it keeps the places you opened.
-- **Reload:** the file reloads after the agent edits it or runs a shell command. **Reload** does it by hand.
+- **What it shows:** code with highlighting, Markdown and HTML as a preview, CSV and TSV as a table (the first 1000 rows), patches as diffs, images, PDFs, audio, video, and directories. **Show source** in the `…` menu shows the text behind a preview. Binary files can be downloaded.
+- **Size limits:** previews of HTML, images, PDFs, audio, and video go up to 10 MB, and text up to 1 MB. An HTML page over 1 MB has no source view. A larger file shows the reason in place of its content. Files over 10 MB cannot be downloaded.
+- **Path:** click it for the [list of files](#finding-a-file), to open another one. Point at it for the full path and the size.
+- **Back** goes to the place you opened before.
+- **Copy** (<Icon name="copy" />) copies the full path.
+- **More** (<Icon name="ellipsis" />): source or preview, line wrap, the folder that the file is in, and full width.
+- **Size:** drag the left edge to resize. `Esc` closes the viewer, and it keeps the places you opened.
+- **Reload** (<Icon name="refresh-cw" />) loads the file again. This also happens by itself after the agent edits it or runs a shell command.
 - **HTML previews** are sandboxed: inline scripts work, and libraries load from jsDelivr, unpkg, and cdnjs. Remote images, `fetch`, storage, forms, and popups do not work.
 - **Pages that give context:** an agent can submit a page to try, move, pick, or comment on something in, such as a layout or a size. The row below it, such as **3 lines from this page**, holds what you did, as the page words it: click it to read the text. **Add to prompt** attaches it to your next prompt, where you can remove it or write more. When you change something after that, **Update prompt** replaces the text there. Nothing is sent until you send the prompt.
 
 ### Finding a file
 
-The [Files button](#ui:files-button) or `⌘O` / `Ctrl+O` opens a list of the session's files, also while the viewer is closed.
+The [Files button](#ui:files-button), the path in the viewer, or `⌘O` / `Ctrl+O` opens a list of the session's files.
 
 - **Last opened:** the files you opened last in this tab. The first one is highlighted, so `⌘O` and `Enter` open the file you closed, or go back to the one before.
 - **From this conversation:** the files that the agent edited, and those that its replies link to, the latest first. Click one of its line ranges, up to three, to open the file there. The message button (<Icon name="message-square-text" />) shows where the conversation names the file. Files that only a shell command wrote are not listed.
@@ -258,7 +261,7 @@ A numbered list in a reply with line links in two or more items is a walkthrough
 
 ### Documents
 
-`.mdx` files show the same components as replies: diagrams, animations, excerpts, file trees, columns, alerts, and math. Documents run no code: BotDepot runs the script of an animation on the server and plays what it recorded. A diagram with an error shows the error in its place. Frontmatter (`title:` and other fields between `---` lines at the top) shows only in **Source**. Links open in the viewer, and `#heading` goes to that heading or diagram.
+`.mdx` files show the same components as replies: diagrams, animations, excerpts, file trees, columns, alerts, and math. Documents run no code: BotDepot runs the script of an animation on the server and plays what it recorded. A diagram with an error shows the error in its place. Frontmatter (`title:` and other fields between `---` lines at the top) shows only in the source view. Links open in the viewer, and `#heading` goes to that heading or diagram.
 
 ### Export documents
 

@@ -2,7 +2,7 @@
 import * as stylex from "@stylexjs/stylex";
 import type { FileDiff } from "../../../protocol/rest-api.ts";
 import type { HostRevision } from "../../../protocol/ws-host.ts";
-import { fontSize, radius, space, theme } from "../../base/style/theme.stylex.ts";
+import { fontSize, radius, space, theme, when } from "../../base/style/theme.stylex.ts";
 
 /** A commit as a branch pointing at it, else its short SHA. */
 function commitName(revision: HostRevision): string {
@@ -29,7 +29,7 @@ export function DiffBadge({ diff }: { diff: FileDiff }) {
   return (
     <span title={diffTitle(diff)} {...stylex.props(styles.badge)}>
       <span aria-hidden="true">±</span>
-      {diff.spec}
+      <span {...stylex.props(styles.spec)}>{diff.spec}</span>
       {status && <span {...stylex.props(styles.status)}>{status}</span>}
       {diff.additions > 0 && <span {...stylex.props(styles.add)}>+{diff.additions}</span>}
       {diff.deletions > 0 && <span {...stylex.props(styles.remove)}>−{diff.deletions}</span>}
@@ -52,6 +52,8 @@ const styles = stylex.create({
     flexShrink: 0,
     whiteSpace: "nowrap",
   },
+  /** The tooltip has it too. */
+  spec: { display: { default: "inline", [when.narrowViewer]: "none" } },
   status: {
     color: theme.textMuted,
   },

@@ -456,6 +456,8 @@ export const when = stylex.defineConsts({
   smallScreen: "@media (max-width: 760px)",
   /** The app column, the window minus an open file panel, is too narrow for header and picker labels. */
   narrowApp: "@container app (max-width: 760px)",
+  /** The bar of the file viewer has no room for more than the file's name and its buttons. */
+  narrowViewer: "@container viewer (max-width: 600px)",
   noHover: "@media (hover: none)",
   forcedColors: "@media (forced-colors: active)",
   print: "@media print",
