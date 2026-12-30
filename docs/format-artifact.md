@@ -72,6 +72,7 @@ An animation, with its drawings, texts, and recording shortened:
 | Field | Type | Meaning |
 |---|---|---|
 | `file.name` | string | File name of the submitted path. |
+| `file.path` | string, optional | Absolute path the file was submitted from, on the session's host. Quotes give it to the agent. Missing on files submitted before it was recorded. |
 | `file.mimeType` | string | Detected from the content. |
 | `file.size` | number | Bytes in `artifacts/<id>.data`. |
 
@@ -80,7 +81,7 @@ An animation, with its drawings, texts, and recording shortened:
   "kind": "image",
   "id": "home-page",
   "rev": 1,
-  "file": { "name": "home.png", "mimeType": "image/png", "size": 48213 },
+  "file": { "name": "home.png", "path": "/repo/home.png", "mimeType": "image/png", "size": 48213 },
   "diagnostics": [],
   "updatedAt": 1798000000000
 }

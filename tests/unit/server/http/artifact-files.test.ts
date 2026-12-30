@@ -77,6 +77,7 @@ describe("file artifacts", () => {
     });
     assert.deepEqual(upserts[0]?.file, {
       name: "shot.png",
+      path: path.join(workspace, "shot.png"),
       mimeType: "image/png",
       size: PNG.length,
     });

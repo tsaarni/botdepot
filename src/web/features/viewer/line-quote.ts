@@ -3,20 +3,18 @@ import type { HighlightedLine } from "../../../protocol/rest-api.ts";
 import type { PromptReference } from "../../../protocol/ws-ui.ts";
 import type { CodeRange } from "../../../shared/file-links.ts";
 import { clipQuote } from "../../data/prompt-references.ts";
+import { fileReference, type QuotedFile } from "./document-quote.ts";
 
 /**
- * A reference to `range` of the file at `path`, holding its text as shown: whole lines, or from
+ * A reference to `range` of `file`, holding its text as shown: whole lines, or from
  * `startColumn` on the first line to `endColumn` on the last when both are set. Text past 4000
  * characters is cut and marked `… (truncated)`. A range running past the shown lines is clamped
- * to them, dropping the columns of the clamped end. With `rev`, the file is shown at that git
- * revision. Returns `null` when no shown line falls in it.
+ * to them, dropping the columns of the clamped end. Returns `null` when no shown line falls in it.
  */
 export function lineQuote(
-  path: string,
+  file: QuotedFile,
   lines: readonly HighlightedLine[],
   range: CodeRange,
-  fromSessionId?: string,
-  rev?: string,
 ): Extract<PromptReference, { kind: "lines" }> | null {
   const picked = lines.filter(
     (line) => line.lineNumber >= range.startLine && line.lineNumber <= range.endLine,
@@ -39,13 +37,11 @@ export function lineQuote(
   const text = clipQuote(raw);
   return {
     kind: "lines",
-    path,
+    ...fileReference(file),
     startLine: first.lineNumber,
     endLine: last.lineNumber,
     ...(columns ? { startColumn: range.startColumn, endColumn: range.endColumn } : {}),
     text,
-    ...(fromSessionId ? { fromSessionId } : {}),
-    ...(rev ? { rev } : {}),
   };
 }
 

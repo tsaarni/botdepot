@@ -4,10 +4,12 @@ import { clipQuote } from "../../data/prompt-references.ts";
 
 type LinesReference = Extract<PromptReference, { kind: "lines" }>;
 
-/** The document a quote comes from. */
-export interface QuotedDocument {
+/** The file a quote comes from. */
+export interface QuotedFile {
   path: string;
   rev?: string;
+  /** The submitted file whose stored copy is shown; `path` is then its file name. */
+  artifactId?: string;
   /** Session whose host owns the file, when it is not the open one. */
   sessionId?: string;
 }
@@ -24,25 +26,33 @@ function markedAround(node: Node): Element | null {
   return el?.closest("[data-lines]") ?? null;
 }
 
+/** Which file `file` is, as a lines reference names it. */
+export function fileReference(file: QuotedFile) {
+  return {
+    path: file.path,
+    ...(file.artifactId ? { artifactId: file.artifactId } : {}),
+    ...(file.sessionId ? { fromSessionId: file.sessionId } : {}),
+    ...(file.rev ? { rev: file.rev } : {}),
+  };
+}
+
 function reference(
-  document: QuotedDocument,
+  document: QuotedFile,
   [startLine, endLine]: [number, number],
   text: string,
 ): LinesReference {
   return {
     kind: "lines",
-    path: document.path,
+    ...fileReference(document),
     startLine,
     endLine,
     text,
-    ...(document.sessionId ? { fromSessionId: document.sessionId } : {}),
-    ...(document.rev ? { rev: document.rev } : {}),
   };
 }
 
 /** `text`, selected as `range`, with the lines of the blocks it touches; null outside any block. */
 export function selectedTextQuote(
-  document: QuotedDocument,
+  document: QuotedFile,
   range: Range,
   text: string,
 ): LinesReference | null {
@@ -58,7 +68,7 @@ export function selectedTextQuote(
  * `totalLines`. Null when the heading has no source lines.
  */
 export function sectionQuote(
-  document: QuotedDocument,
+  document: QuotedFile,
   heading: HTMLElement,
   title: string,
   totalLines: number,

@@ -338,6 +338,8 @@ export type ArtifactKind = "diagram" | FileArtifactKind;
 export interface ArtifactFile {
   /** File name of the submitted path, for downloads and file cards. */
   name: string;
+  /** Absolute path it was submitted from, on the session's host; unset on files submitted before it was recorded. */
+  path?: string;
   /** Detected from the content; served with this type. */
   mimeType: string;
   size: number;
@@ -455,12 +457,20 @@ export type PromptReference =
       /** Session id owning the diagram, or the file that holds it, when picked from a teammate's. */
       fromSessionId?: string;
       /** The document that holds the diagram's source, when it is no artifact; paths as in `lines`. */
-      file?: { path: string; startLine: number; endLine: number; rev?: string };
+      file?: {
+        path: string;
+        startLine: number;
+        endLine: number;
+        rev?: string;
+        artifactId?: string;
+      };
     }
   | {
       kind: "lines";
-      /** Absolute path of the file on the session's host. */
+      /** Absolute path of the file on the session's host; the file name for a submitted file. */
       path: string;
+      /** The submitted file the lines are from, whose stored copy was shown. */
+      artifactId?: string;
       /** First and last quoted line, 1-based and inclusive. */
       startLine: number;
       endLine: number;

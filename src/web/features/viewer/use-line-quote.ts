@@ -76,11 +76,14 @@ export function useLineQuote({
   const quoteSelection = useCallback(() => {
     if (!onQuote || !view || !sourceLines || !selection) return;
     const ref = lineQuote(
-      view.path,
+      {
+        path: view.path,
+        rev: quotedRev(view, target),
+        sessionId: target.sessionId,
+        artifactId: target.artifactId,
+      },
       sourceLines,
       selection,
-      target.sessionId,
-      quotedRev(view, target),
     );
     if (!ref) return;
     onQuote(ref);

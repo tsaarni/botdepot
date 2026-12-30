@@ -152,6 +152,7 @@ export const FileDrawer = memo(function FileDrawer({
           totalLines: view.totalLines,
           ...(target.rev ? { rev: target.rev } : {}),
           ...(target.sessionId ? { sessionId: target.sessionId } : {}),
+          ...(target.artifactId ? { artifactId: target.artifactId } : {}),
         }
       : null,
     onQuote,

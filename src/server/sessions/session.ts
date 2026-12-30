@@ -1018,7 +1018,7 @@ export class Session {
   /** `text` with the quoted references spelled out, including artifacts of teammates. */
   private formatPrompt(text: string, references: PromptReference[] | undefined): string {
     const lookupForeign = this.teams
-      ? (sid: string, diagramId: string) => this.teams?.getArtifact(sid, diagramId)
+      ? (sid: string, id: string) => this.teams?.getArtifact(sid, id)
       : undefined;
     return formatPromptWithReferences(text, references, this.artifacts.entries, lookupForeign);
   }

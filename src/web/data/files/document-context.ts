@@ -7,6 +7,8 @@ export interface DocumentContextValue {
   path: string;
   /** The git revision the file is shown at. */
   rev?: string;
+  /** The artifact whose stored copy is shown. */
+  artifactId?: string;
   /** Session whose host owns the file, when it is not the open one. */
   sessionId?: string;
   /** Quote the section under the heading `el`; unset when nothing can be quoted. */

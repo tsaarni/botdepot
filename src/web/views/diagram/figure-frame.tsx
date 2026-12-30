@@ -47,12 +47,18 @@ export function useFigureReference({
   return (el, target) => {
     if (document && sourceLines) {
       const [startLine, endLine] = sourceLines.split("-").map(Number);
-      const { path, rev, sessionId } = document;
+      const { path, rev, sessionId, artifactId } = document;
       return {
         kind: "diagram",
         diagramId: id,
         ...(target ?? { label: caption ?? id }),
-        file: { path, startLine, endLine, ...(rev ? { rev } : {}) },
+        file: {
+          path,
+          startLine,
+          endLine,
+          ...(rev ? { rev } : {}),
+          ...(artifactId ? { artifactId } : {}),
+        },
         ...(sessionId ? { fromSessionId: sessionId } : {}),
       };
     }

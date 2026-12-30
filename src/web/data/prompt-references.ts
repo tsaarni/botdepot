@@ -20,6 +20,14 @@ export function unclipQuote(text: string): string {
   return text.endsWith(CLIPPED_MARK) ? text.slice(0, -CLIPPED_MARK.length) : text;
 }
 
+/** Tells files apart: by session, path, and revision, or by artifact for a submitted file. */
+function fileKey(
+  file: { path: string; rev?: string; artifactId?: string },
+  fromSessionId?: string,
+): string {
+  return `${fromSessionId ?? ""}:${file.artifactId ? `artifact:${file.artifactId}` : file.path}@${file.rev ?? ""}`;
+}
+
 /** A key that is equal for references with the same content, and for all context of one page. */
 export function referenceKey(ref: PromptReference): string {
   switch (ref.kind) {
@@ -29,11 +37,11 @@ export function referenceKey(ref: PromptReference): string {
       return `quote:${ref.itemId ?? ""}:${ref.text}`;
     case "lines":
       if (ref.rendered) {
-        return `rendered:${ref.fromSessionId ?? ""}:${ref.path}@${ref.rev ?? ""}:${ref.startLine}:${ref.text}`;
+        return `rendered:${fileKey(ref, ref.fromSessionId)}:${ref.startLine}:${ref.text}`;
       }
-      return `lines:${ref.fromSessionId ?? ""}:${ref.path}@${ref.rev ?? ""}:${ref.startLine}:${ref.startColumn ?? ""}-${ref.endLine}:${ref.endColumn ?? ""}`;
+      return `lines:${fileKey(ref, ref.fromSessionId)}:${ref.startLine}:${ref.startColumn ?? ""}-${ref.endLine}:${ref.endColumn ?? ""}`;
     case "diagram":
-      return `diagram:${ref.fromSessionId ?? ""}:${ref.file ? `${ref.file.path}@${ref.file.rev ?? ""}:` : ""}${ref.diagramId}:${ref.elementId ?? ""}`;
+      return `diagram:${ref.file ? fileKey(ref.file, ref.fromSessionId) : (ref.fromSessionId ?? "")}:${ref.diagramId}:${ref.elementId ?? ""}`;
   }
 }
 

@@ -92,9 +92,15 @@ export function SessionWorkspace({
     (ref: PromptReference) => {
       const owner = ref.fromSessionId ? { sessionId: ref.fromSessionId } : {};
       if (ref.kind === "diagram" && ref.file) {
-        const { path, rev } = ref.file;
+        const { path, rev, artifactId } = ref.file;
         const anchor = elementAnchor(ref.diagramId, ref.elementId);
-        openFile({ path, anchor, ...(rev ? { rev } : {}), ...owner });
+        openFile({
+          path,
+          anchor,
+          ...(rev ? { rev } : {}),
+          ...(artifactId ? { artifactId } : {}),
+          ...owner,
+        });
         return;
       }
       if (ref.kind === "page-context") {
@@ -111,26 +117,28 @@ export function SessionWorkspace({
         );
         return;
       }
+      const file = {
+        path: ref.path,
+        ...(ref.rev ? { rev: ref.rev } : {}),
+        ...(ref.artifactId ? { artifactId: ref.artifactId } : {}),
+        ...owner,
+      };
       if (ref.rendered || ref.section !== undefined) {
         openFile({
-          path: ref.path,
+          ...file,
           ...(ref.anchor
             ? { anchor: ref.anchor }
             : { find: { text: ref.text, line: ref.startLine } }),
-          ...(ref.rev ? { rev: ref.rev } : {}),
-          ...owner,
         });
         return;
       }
       openFile({
-        path: ref.path,
+        ...file,
         startLine: ref.startLine,
         endLine: ref.endLine,
         ...(ref.startColumn !== undefined && ref.endColumn !== undefined
           ? { startColumn: ref.startColumn, endColumn: ref.endColumn }
           : {}),
-        ...(ref.fromSessionId ? { sessionId: ref.fromSessionId } : {}),
-        ...(ref.rev ? { rev: ref.rev } : {}),
       });
     },
     [openFile],

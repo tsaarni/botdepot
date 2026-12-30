@@ -5,10 +5,10 @@ import { isEditableTarget } from "../../base/keys.ts";
 import type { DocumentContextValue } from "../../data/files/document-context.ts";
 import type { PromptReferenceContextValue } from "../../data/prompt-references.ts";
 import { useSelectionQuote } from "../../views/quoting/use-selection-quote.ts";
-import { type QuotedDocument, sectionQuote, selectedTextQuote } from "./document-quote.ts";
+import { type QuotedFile, sectionQuote, selectedTextQuote } from "./document-quote.ts";
 
 /** The document shown in the drawer. */
-export interface ShownDocument extends QuotedDocument {
+export interface ShownDocument extends QuotedFile {
   totalLines: number;
 }
 
@@ -29,14 +29,20 @@ export function useDocumentQuote({
   const path = document?.path;
   const rev = document?.rev;
   const sessionId = document?.sessionId;
+  const artifactId = document?.artifactId;
   const totalLines = document?.totalLines ?? 0;
 
-  const quoted = useMemo<QuotedDocument | null>(
+  const quoted = useMemo<QuotedFile | null>(
     () =>
       path === undefined
         ? null
-        : { path, ...(rev ? { rev } : {}), ...(sessionId ? { sessionId } : {}) },
-    [path, rev, sessionId],
+        : {
+            path,
+            ...(rev ? { rev } : {}),
+            ...(sessionId ? { sessionId } : {}),
+            ...(artifactId ? { artifactId } : {}),
+          },
+    [path, rev, sessionId, artifactId],
   );
   const referenceOf = useCallback(
     (range: Range, text: string) => (quoted ? selectedTextQuote(quoted, range, text) : null),

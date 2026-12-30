@@ -221,7 +221,12 @@ export class SessionArtifacts {
       kind,
       id,
       rev: rev(),
-      file: { name: path.basename(read.resolvedPath), mimeType, size: read.data.length },
+      file: {
+        name: path.basename(read.resolvedPath),
+        path: read.resolvedPath,
+        mimeType,
+        size: read.data.length,
+      },
       diagnostics: [],
       updatedAt: Date.now(),
     });
