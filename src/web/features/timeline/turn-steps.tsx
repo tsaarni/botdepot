@@ -71,23 +71,25 @@ export const TurnSteps = memo(function TurnSteps({
   const outside = turn.steps.filter(
     (step) => step.kind === "notice" || (step.kind === "agent_message" && turn.sent.includes(step)),
   );
-  const hasWork = turn.isActive || turn.steps.length > outside.length;
+  const firstWork = turn.steps.find((step) => !outside.includes(step));
   return (
     <>
-      {hasWork && (
-        <Disclosure
-          variant="inline"
-          toggleStyle={styles.foldedLine}
-          defaultExpanded={openFailures}
-          leading={
-            turn.isActive ? (
-              <span {...stylex.props(styles.liveDot)} aria-hidden="true" />
-            ) : undefined
-          }
-          summary={<FoldedSummary turn={turn} />}
-        >
-          {trace}
-        </Disclosure>
+      {(turn.isActive || firstWork) && (
+        <div data-item-id={firstWork?.id}>
+          <Disclosure
+            variant="inline"
+            toggleStyle={styles.foldedLine}
+            defaultExpanded={openFailures}
+            leading={
+              turn.isActive ? (
+                <span {...stylex.props(styles.liveDot)} aria-hidden="true" />
+              ) : undefined
+            }
+            summary={<FoldedSummary turn={turn} />}
+          >
+            {trace}
+          </Disclosure>
+        </div>
       )}
       {outside.map((step) =>
         step.kind === "notice" ? (

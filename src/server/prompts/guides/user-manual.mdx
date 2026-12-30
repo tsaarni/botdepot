@@ -44,6 +44,7 @@ The [top bar](#ui:top-bar), left to right. The chips and pills show only when th
 - **[Attention pill](#ui:attention-pill)** (<Icon name="shield-question" tone="warning" />): `N waiting for you`, the other sessions that need a permission or an answer. Click it to open the first.
 - **[Cost chip](#ui:cost-chip)** (<Icon name="coins" />): the cost so far, in the agent's unit, such as USD or credits.
 - **[Context gauge](#ui:context-gauge)** (<Icon name="gauge" />): how full the context window is, amber from 80%. Click it for token counts, cost, and the account's usage limits when the agent reports them. The limits cover the whole account.
+- **[Search button](#ui:search-button)** (<Icon name="search" />): finds text in conversations. See [Search](#search).
 - **[Files button](#ui:files-button)** (<Icon name="file" />): lists the files of the session. See [Finding a file](#finding-a-file).
 - **[Tool steps toggle](#ui:steps-toggle)**: how much of the agent's work shows: **folded** (<Icon name="list-chevrons-up-down" />), **steps** with thoughts and narration (<Icon name="list-tree" />), or **tool cards** (<Icon name="list-chevrons-down-up" />). The browser keeps the choice until you change the default in Settings.
 - **[More menu](#ui:session-action)** (<Icon name="ellipsis" />):
@@ -99,7 +100,18 @@ The [timeline](#ui:timeline) shows the turns in order. Text keeps to a 600px col
 
 ### Earlier turns
 
-A long conversation opens with its newest turns. [Load earlier turns](#ui:earlier-turns) at the top adds more above and keeps your place. The [turn rail](#ui:turn-rail) lists every turn, and going to one, or to a quote, loads back to it. The browser's own search finds only text in the turns that are loaded, and the [list of files](#finding-a-file) has only their files.
+A long conversation opens with its newest turns. [Load earlier turns](#ui:earlier-turns) at the top adds more above and keeps your place, and **Load all** loads the rest. The [turn rail](#ui:turn-rail) lists every turn, and going to one, or to a quote, loads back to it. The [list of files](#finding-a-file) has only the files of the turns that are loaded.
+
+### Search
+
+The [Search button](#ui:search-button) or `⌘⇧F` / `Ctrl+Shift+F` finds prompts, replies, shell commands, and the names of edited files, in every session.
+
+- **Order:** results in the open session come first, the newest ones first. Each conversation shows up to ten: add a word to narrow them down.
+- **Where:** it covers folded steps, turns that are not loaded, and conversations from before `/clear`. It does not search thoughts, tool output, or the text in files.
+- **What:** a result has all the words you type, in any order.
+- **Go to a result:** click it, or press `Enter`. The timeline goes to the message, or to the line that a folded step is in. A result from before `/clear` opens that conversation to read.
+
+The browser's own find, `⌘F` / `Ctrl+F`, stays as it is. It goes through the text on the page, so use **Load all** first when a long conversation has turns that are not loaded.
 
 ### Prompts and replies
 

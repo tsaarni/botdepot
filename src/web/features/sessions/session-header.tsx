@@ -59,6 +59,8 @@ export interface SessionHeaderProps {
   onJumpToSession: (id: string) => void;
   /** Show the list of the session's files. */
   onOpenFiles: () => void;
+  /** Show the search over conversations. */
+  onOpenSearch: () => void;
   session:
     | Pick<
         SessionData,
@@ -185,6 +187,7 @@ export const SessionHeader = memo(function SessionHeader({
   onOpenSettings,
   onJumpToSession,
   onOpenFiles,
+  onOpenSearch,
   session,
   menuRef,
 }: SessionHeaderProps) {
@@ -315,6 +318,14 @@ export const SessionHeader = memo(function SessionHeader({
             onRefreshQuota={onRefreshQuota}
           />
         )}
+        <IconButton
+          icon="search"
+          label="Search"
+          data-ui-spot="search-button"
+          title={`Search conversations (${modShortcut("F", { shift: true })})`}
+          aria-haspopup="dialog"
+          onClick={onOpenSearch}
+        />
         {session && (
           <IconButton
             icon="file"

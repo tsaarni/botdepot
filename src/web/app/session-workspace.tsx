@@ -31,7 +31,7 @@ import { Dock, type DockHandle } from "../features/dock/dock.tsx";
 import { PlanBar } from "../features/dock/plan-bar.tsx";
 import { ReadingCard } from "../features/dock/reading-card.tsx";
 import { RequestCard } from "../features/dock/request-card.tsx";
-import { Timeline } from "../features/timeline/timeline.tsx";
+import { Timeline, type TimelineReveal } from "../features/timeline/timeline.tsx";
 import { jumpToReferenceInTimeline } from "../views/markdown/timeline-jump.ts";
 import { useEscapeToCancel } from "./use-global-keys.ts";
 
@@ -49,6 +49,9 @@ export interface SessionWorkspaceProps {
   /** The earlier conversation read in place of the current one. */
   reading: EarlierConversation | null;
   setReading: (conversation: EarlierConversation | null) => void;
+  /** The timeline item to go to; `onRevealed` tells that it was. */
+  reveal?: TimelineReveal;
+  onRevealed: () => void;
 }
 
 export function SessionWorkspace({
@@ -59,6 +62,8 @@ export function SessionWorkspace({
   attachReference,
   reading,
   setReading,
+  reveal,
+  onRevealed,
 }: SessionWorkspaceProps) {
   const { userName, launchAgents } = useServerState();
   const members = session.team ?? NO_MEMBERS;
@@ -200,6 +205,8 @@ export function SessionWorkspace({
           canResume={canResumeConversation}
           onResumeConversation={openSessionActions.resumeConversation}
           onDeleteConversations={openSessionActions.deleteConversations}
+          reveal={reveal}
+          onRevealed={onRevealed}
         />
         <Dock sessionId={session.id} dockRef={dockRef}>
           {({ expanded, expand, minimize }) => (

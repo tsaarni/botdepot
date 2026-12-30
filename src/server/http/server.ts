@@ -12,6 +12,7 @@ import { loginUrls } from "./listener.ts";
 import { RequestChecks, type Route } from "./request-checks.ts";
 import { decodeParams, sessionIdHeader } from "./requests.ts";
 import { sendJson } from "./responses.ts";
+import { searchRoutes } from "./search-routes.ts";
 import { sessionRoutes } from "./session-routes.ts";
 import { toolRoutes } from "./tool-routes.ts";
 import { UiClients } from "./ui-clients.ts";
@@ -33,6 +34,7 @@ export class Server {
     this.routes = [
       ...toolRoutes(this.hub, () => this.connectInfo),
       ...sessionRoutes(this.hub),
+      ...searchRoutes(this.hub),
       ...appRoutes({
         startConfig: config,
         config: () => this.hub.config,

@@ -32,12 +32,14 @@ import {
   theme,
   when,
 } from "../../base/style/theme.stylex.ts";
+import { itemsToShow } from "../../data/items-to-show.ts";
 import { PromptReferenceContext, usePromptReferences } from "../../data/prompt-references.ts";
 import { loadTimeline } from "../../data/state/session-store.ts";
 import { sessionView, updateSessionView } from "../../data/state/session-views.ts";
 import { AppIcon } from "../../ui/app-icon.tsx";
 import { widthFrameAttribute } from "../../ui/breakout.tsx";
 import { Button } from "../../ui/button.tsx";
+import { revealItemText } from "../../views/markdown/timeline-jump.ts";
 import { QuotePill } from "../../views/quoting/quote-pill.tsx";
 import { useSelectionQuote } from "../../views/quoting/use-selection-quote.ts";
 import { ConversationSwitcher } from "./conversation-switcher.tsx";
@@ -89,6 +91,15 @@ function timelineTakesKey(e: KeyboardEvent): boolean {
   if (target.closest(".file-drawer")) return false;
   return !isEditableTarget(target) || target.matches(".composer textarea");
 }
+/** An item to scroll to and flash, as a search result asks for. */
+export interface TimelineReveal {
+  /** The earlier conversation it is in; missing for the current one. */
+  conversationId?: string;
+  itemId: string;
+  /** What to flash in it. */
+  text: string;
+}
+
 export interface TimelineProps {
   sessionId: string;
   items: TimelineItem[];
@@ -119,16 +130,23 @@ export interface TimelineProps {
   onResumeConversation: (conversationId: string) => void;
   /** Delete `conversationIds`, or all earlier conversations when omitted. */
   onDeleteConversations: (conversationIds?: string[]) => void;
+  /** Go to this item once its conversation is on the page; `onRevealed` tells that it did. */
+  reveal?: TimelineReveal;
+  onRevealed: () => void;
 }
 
-/** The turns of an earlier conversation, loaded to read. */
+/** An earlier conversation, loaded to read. */
 interface LoadedConversation {
   id: string;
+  items: TimelineItem[];
   turns: Turn[];
 }
 
 /** The timeline of an earlier conversation, with nothing to rewind or edit; throws when refused. */
-async function fetchConversationTurns(sessionId: string, conversationId: string): Promise<Turn[]> {
+async function fetchConversation(
+  sessionId: string,
+  conversationId: string,
+): Promise<LoadedConversation> {
   const res = await fetch(
     `/api/sessions/${encodeURIComponent(sessionId)}/conversations/${encodeURIComponent(conversationId)}`,
     { headers: { "X-Botdepot-UI": "1" } },
@@ -140,7 +158,11 @@ async function fetchConversationTurns(sessionId: string, conversationId: string)
     const { rewindable: _, ...rest } = item;
     return rest;
   });
-  return groupTimelineIntoTurns(readOnly, false, sessionId);
+  return {
+    id: conversationId,
+    items: readOnly,
+    turns: groupTimelineIntoTurns(readOnly, false, sessionId),
+  };
 }
 
 const noop = () => {};
@@ -163,6 +185,8 @@ export const Timeline = memo(function Timeline({
   canResume,
   onResumeConversation,
   onDeleteConversations,
+  reveal,
+  onRevealed,
 }: TimelineProps) {
   // `members` is new with each status change; the map, which every turn gets, only with other members.
   const memberKey = JSON.stringify(members.map((m) => [m.name, m.sessionId]));
@@ -445,8 +469,8 @@ export const Timeline = memo(function Timeline({
   useEffect(() => {
     if (!readingId) return;
     let live = true;
-    fetchConversationTurns(sessionId, readingId).then(
-      (turns) => live && setLoaded({ id: readingId, turns }),
+    fetchConversation(sessionId, readingId).then(
+      (conversation) => live && setLoaded(conversation),
       () => live && onRead(null),
     );
     return () => {
@@ -478,6 +502,27 @@ export const Timeline = memo(function Timeline({
       jumpToLatest();
     }
   }, [shownId, readingId, unpin, jumpToLatest]);
+  const shownItemsRef = useRef(items);
+  shownItemsRef.current = (shownTurns && loaded?.items) || items;
+  useEffect(() => {
+    // An earlier conversation must load first, and one that was read must go.
+    if (!reveal || reveal.conversationId !== readingId || shownId !== readingId) return;
+    let live = true;
+    const { itemId, text } = reveal;
+    void (readingId ? Promise.resolve() : loadTimeline(itemId)).then(() =>
+      requestAnimationFrame(() => {
+        if (!live) return;
+        // Else a reply that streams would scroll back to the end. `onScroll` pins it again there.
+        unpin();
+        revealItemText(itemsToShow(shownItemsRef.current, itemId), text);
+        onScroll();
+        onRevealed();
+      }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [reveal, readingId, shownId, onRevealed, unpin, onScroll]);
   const resumeConversation = useCallback(
     (conversationId: string) => {
       onRead(null);
@@ -535,6 +580,14 @@ export const Timeline = memo(function Timeline({
                 <Button size="small" variant="ghost" onClick={() => void loadTimeline()}>
                   <AppIcon name="arrowUp" />
                   Load earlier turns ({unloadedTurns.length})
+                </Button>
+                <Button
+                  size="small"
+                  variant="ghost"
+                  title="Loads the whole conversation, so that the browser's find covers it"
+                  onClick={() => void loadTimeline(unloadedTurns[0].turnId)}
+                >
+                  Load all
                 </Button>
               </div>
             )}

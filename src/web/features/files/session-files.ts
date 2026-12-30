@@ -1,10 +1,5 @@
 /** `sessionFiles`: the files that a conversation names, for the quick-open list. */
-import type {
-  ArtifactEntry,
-  MarkdownNode,
-  SessionData,
-  TimelineItem,
-} from "../../../protocol/ws-ui.ts";
+import type { ArtifactEntry, MarkdownNode, SessionData } from "../../../protocol/ws-ui.ts";
 import {
   type FileTarget,
   fileKey,
@@ -130,22 +125,6 @@ function targetOf(
     return name ? { path: name, artifactId } : null;
   }
   return tagName === "a" ? parseFileLinkHref(href) : null;
-}
-
-/**
- * The ids of the items to go to for `itemId`, the best first, all of its turn: a folded step does
- * not show, and tool calls in a row show under the id of the first.
- */
-export function itemsToShow(items: readonly TimelineItem[], itemId: string): string[] {
-  const at = items.findIndex((item) => item.id === itemId);
-  if (at < 0) return [];
-  const start = items.slice(0, at + 1).findLastIndex((item) => item.kind === "user_message");
-  const next = items.findIndex((item, i) => i > at && item.kind === "user_message");
-  const before = items.slice(Math.max(start, 0), at).reverse();
-  const other = before.findIndex((item) => item.kind !== "tool_call");
-  const run = items[at].kind !== "tool_call" ? 0 : other < 0 ? before.length : other;
-  const after = items.slice(at + 1, next < 0 ? undefined : next);
-  return [items[at], ...before.slice(0, run), ...after, ...before.slice(run)].map(({ id }) => id);
 }
 
 /** The lines of a place as text; undefined without lines. */

@@ -32,12 +32,12 @@ function scrollFigureHorizontally(el: Element): void {
 }
 
 /** Scroll `el` into view in `scroller` when it is outside it, then flash it. */
-function revealAndFlash(scroller: HTMLElement, el: Element): void {
+function revealAndFlash(scroller: HTMLElement, el: Element | Range): void {
   const view = scroller.getBoundingClientRect();
   const box = el.getBoundingClientRect();
   if (box.bottom < view.top || box.top > view.bottom) scrollContainerToBox(scroller, box);
   if (el instanceof SVGElement) scrollFigureHorizontally(el);
-  flash(flashTarget(el), scroller);
+  flash(el instanceof Element ? flashTarget(el) : el, scroller);
 }
 
 /** Pick the most recent candidate before `origin` in document order, else the first after it. */
@@ -198,19 +198,32 @@ export function revealFileLink(
   itemIds: readonly string[],
   isFile: (target: FileTarget) => boolean,
 ): void {
+  revealInItem(itemIds, (item) =>
+    [...item.querySelectorAll<HTMLElement>("a, [data-file]")].find((el) => {
+      const href = el.dataset.file ?? el.getAttribute("href") ?? "";
+      const artifactId = parseArtifactDataUrl(href);
+      const target = artifactId ? { path: "", artifactId } : parseFileLinkHref(href);
+      return target !== null && isFile(target);
+    }),
+  );
+}
+
+/** Scroll the timeline to the first of `itemIds` that shows and flash `text` in it, or the whole item without it. */
+export function revealItemText(itemIds: readonly string[], text: string): void {
+  revealInItem(itemIds, (item) => findTextRange(item, text));
+}
+
+/** Scroll the timeline to the first of `itemIds` that shows and flash what `find` returns in it, else the item. */
+function revealInItem(
+  itemIds: readonly string[],
+  find: (item: Element) => Element | Range | null | undefined,
+): void {
   const scroller = document.querySelector<HTMLElement>(".timeline-scroller");
   if (!scroller) return;
-  const findTarget = (): Element | null => {
+  const findTarget = (): Element | Range | null => {
     for (const id of itemIds) {
       const item = scroller.querySelector(`[data-item-id="${CSS.escape(id)}"]`);
-      if (!item) continue;
-      const link = [...item.querySelectorAll<HTMLElement>("a, [data-file]")].find((el) => {
-        const href = el.dataset.file ?? el.getAttribute("href") ?? "";
-        const artifactId = parseArtifactDataUrl(href);
-        const target = artifactId ? { path: "", artifactId } : parseFileLinkHref(href);
-        return target !== null && isFile(target);
-      });
-      return link ?? item;
+      if (item) return find(item) ?? item;
     }
     return null;
   };

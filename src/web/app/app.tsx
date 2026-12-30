@@ -1,7 +1,8 @@
 /** Top-level application shell: URL routing, the sessions drawer, and the page for the route. */
 
 import * as stylex from "@stylexjs/stylex";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { SearchGroup, SearchHit } from "../../protocol/rest-api.ts";
 import type { EarlierConversation, PromptReference } from "../../protocol/ws-ui.ts";
 import { isStopped } from "../../shared/session-status.ts";
 import { UI_SPOTS, type UiSpotId } from "../../shared/ui-spots.ts";
@@ -30,18 +31,20 @@ import {
 } from "../data/state/session-store.ts";
 import type { DockHandle } from "../features/dock/dock.tsx";
 import { QuickOpen } from "../features/files/quick-open.tsx";
+import { SearchPanel } from "../features/search/search-panel.tsx";
 import { SessionHeader } from "../features/sessions/session-header.tsx";
 import type { SessionMenuHandle } from "../features/sessions/session-menu.tsx";
 import { Sidebar } from "../features/sessions/sidebar.tsx";
 import { SettingsPage } from "../features/settings/settings-page.tsx";
 import { StartScreen } from "../features/start/start-screen.tsx";
+import type { TimelineReveal } from "../features/timeline/timeline.tsx";
 import { FileDrawer } from "../features/viewer/file-drawer.tsx";
 import { UiSpotlightProvider } from "../views/markdown/ui-spotlight.tsx";
 import { sessionAttention } from "./attention.ts";
 import { SessionWorkspace } from "./session-workspace.tsx";
 import { useAppRoute } from "./use-app-route.ts";
 import { useFileDrawer } from "./use-file-drawer.ts";
-import { useDrawerKeys, useFilesKey } from "./use-global-keys.ts";
+import { useDrawerKeys, useFilesKey, useSearchKey } from "./use-global-keys.ts";
 
 /** Top bar height: 32px control + 4px top/bottom padding = 40px. */
 const HEADER_HEIGHT = `calc(${sizes.control} + ${space.sm})`;
@@ -62,7 +65,6 @@ export function App() {
   const { session: active, notFound } = useOpenSession(selectedId);
   const activeId = active?.id;
   const fileDrawer = useFileDrawer(activeId);
-  useFilesKey(activeId !== undefined, setFilesOpen);
   const openFiles = useCallback(() => setFilesOpen(true), []);
   const [read, setRead] = useState<{ sessionId: string; conversation: EarlierConversation }>();
   const reading = read && read.sessionId === activeId ? read.conversation : null;
@@ -72,6 +74,20 @@ export function App() {
     [activeId],
   );
   const closeFiles = useCallback(() => setFilesOpen(false), []);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const showFiles = useCallback((open: SetStateAction<boolean>) => {
+    setSearchOpen(false);
+    setFilesOpen(open);
+  }, []);
+  useFilesKey(activeId !== undefined, showFiles);
+  const openSearch = useCallback(() => {
+    setFilesOpen(false);
+    setSearchOpen(true);
+  }, []);
+  useSearchKey(openSearch);
+  /** The search result to go to once its session is open. */
+  const [reveal, setReveal] = useState<TimelineReveal & { sessionId: string }>();
+  const clearReveal = useCallback(() => setReveal(undefined), []);
 
   const selectedInfo = sessions.find((s) => s.id === selectedId);
   const { seenAt, markSeen } = useSeenSessions(selectedId, selectedInfo?.updatedAt);
@@ -107,6 +123,20 @@ export function App() {
     },
     [markSeen, go],
   );
+
+  /** Close the file viewer where it covers the conversation, as on small screens. */
+  function uncoverConversation() {
+    const viewer = document.querySelector(".file-drawer");
+    if (viewer && getComputedStyle(viewer).position === "fixed") fileDrawer.close();
+  }
+
+  function openHit({ sessionId, earlier }: SearchGroup, { itemId }: SearchHit, text: string) {
+    if (sessionId === activeId) uncoverConversation();
+    if (sessionId !== selectedId) openSession(sessionId);
+    setRead(earlier && { sessionId, conversation: earlier });
+    setReveal({ sessionId, conversationId: earlier?.id, itemId, text });
+    setDrawerOpen(false);
+  }
 
   const toggleDrawer = useCallback(() => setDrawerOpen((open) => !open), []);
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
@@ -146,6 +176,7 @@ export function App() {
             session={active}
             menuRef={menuRef}
             onOpenFiles={openFiles}
+            onOpenSearch={openSearch}
           />
 
           {drawerOpen && (
@@ -188,6 +219,8 @@ export function App() {
                 attachReference={attachReference}
                 reading={reading}
                 setReading={setReading}
+                reveal={reveal?.sessionId === active.id ? reveal : undefined}
+                onRevealed={clearReveal}
               />
             )}
           </main>
@@ -205,6 +238,13 @@ export function App() {
             promptSessionId={active.id}
           />
         )}
+        {searchOpen && (
+          <SearchPanel
+            sessionId={activeId}
+            onOpenHit={openHit}
+            onClose={() => setSearchOpen(false)}
+          />
+        )}
         {active && filesOpen && (
           <QuickOpen
             key={active.id}
@@ -212,9 +252,9 @@ export function App() {
             current={fileDrawer.target}
             recent={fileDrawer.recent}
             onOpenFile={fileDrawer.openFile}
-            onShowConversation={(covered) => {
+            onShowConversation={() => {
               setReading(null);
-              if (covered) fileDrawer.close();
+              uncoverConversation();
             }}
             onClose={closeFiles}
           />

@@ -375,6 +375,18 @@ test("slash commands complete from a popup, /clear starts a new conversation, Ed
       page.locator(".earlier-conversation .user-message", { hasText: "hello before clear" }),
     ).toBeVisible();
     await expect(timeline.getByText("You said: edited")).toHaveCount(0);
+    // The search goes to a result in the current conversation, and to one from before /clear.
+    const search = page.getByRole("dialog", { name: "Search conversations" });
+    await page.keyboard.press("ControlOrMeta+Shift+F");
+    await search.getByRole("textbox").fill("SAID edited");
+    await search.getByRole("button", { name: /You said: edited/ }).click();
+    await expect(timeline.getByText("You said: edited")).toBeInViewport();
+    await page.getByRole("button", { name: "Search", exact: true }).click();
+    await search.getByRole("textbox").fill("before hello");
+    await search.locator("[data-row]", { has: page.getByTitle("Prompt") }).click();
+    await expect(
+      page.locator(".earlier-conversation .user-message", { hasText: "hello before clear" }),
+    ).toBeInViewport();
     // While reading, a card in the composer's place offers Resume.
     await page.locator(".reading-card").getByRole("button", { name: "Resume" }).click();
     await expect(timeline.getByText("Resumed an earlier conversation.")).toBeVisible();

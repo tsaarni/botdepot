@@ -2,6 +2,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { setImmediate as nextTick } from "node:timers/promises";
+import type { SearchGroup } from "../../protocol/rest-api.ts";
 import type { AttachRequest, ClientOs } from "../../protocol/ws-agent.ts";
 import type {
   ArtifactEntry,
@@ -26,6 +28,14 @@ import {
   writeArtifact,
   writeArtifactData,
 } from "../base/session-files.ts";
+import { earlierConversationList } from "../conversation/conversation-archive.ts";
+import {
+  earlierSearchTexts,
+  findHits,
+  type SearchText,
+  searchTexts,
+  searchWords,
+} from "../conversation/conversation-search.ts";
 import { appendSessionLog } from "../conversation/session-log.ts";
 import { sessionName } from "../conversation/session-name.ts";
 import { replaySessionLog } from "../conversation/session-replay.ts";
@@ -48,6 +58,8 @@ export class SessionHub {
   private readonly onMessage: (msg: ServerToUiMessage) => void;
   private readonly sessions = new Map<string, Session>();
   private readonly agentPreferences = new AgentPreferences();
+  /** The searched texts of earlier conversations by id. These never change, and reading them is slow. */
+  private readonly earlierTexts = new Map<string, SearchText[]>();
   private currentConfig: AppConfig;
   private agents: AgentCommand[];
 
@@ -104,6 +116,40 @@ export class SessionHub {
     return [...this.sessions.values()]
       .map((s) => s.info())
       .sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  /**
+   * Finds `query` in the conversations of every session, also in those from before `/clear`. The
+   * last active session comes first, and in it the current conversation. Stops early, with what it
+   * has, once `isGone` says that nobody waits for the answer.
+   */
+  async search(query: string, isGone: () => boolean): Promise<SearchGroup[]> {
+    const words = searchWords(query);
+    if (words.length === 0) return [];
+    const groups: SearchGroup[] = [];
+    const gone = new Set(this.earlierTexts.keys());
+    for (const { id, title } of this.list()) {
+      const session = this.sessions.get(id);
+      if (!session) continue;
+      const add = (texts: SearchText[], earlier?: SearchGroup["earlier"]) => {
+        const found = findHits(texts, words);
+        if (found.total === 0) return;
+        groups.push({ sessionId: id, sessionTitle: title, ...(earlier && { earlier }), ...found });
+      };
+      add(searchTexts(session.items));
+      for (const earlier of earlierConversationList(id)) {
+        gone.delete(earlier.id);
+        // Reading a log blocks the server, so let other work in before each.
+        await nextTick();
+        if (isGone()) return groups;
+        const texts = this.earlierTexts.get(earlier.id) ?? earlierSearchTexts(id, earlier.id);
+        if (!texts) continue;
+        this.earlierTexts.set(earlier.id, texts);
+        add(texts, earlier);
+      }
+    }
+    for (const id of gone) this.earlierTexts.delete(id);
+    return groups;
   }
 
   close(): void {

@@ -28,6 +28,17 @@ The cookie, `botdepot-session-<port>`, holds an HMAC of `auth.token`: `HttpOnly`
 | `PUT /api/settings` | JSON | Write the settings to `config.yaml` and apply what applies without a restart. |
 | `GET /api/dirs?path=<dir>` | JSON | Names of the subdirectories of a directory on the server's host, to complete the launch directory before a session exists. `path` is absolute or starts with `~/` (`400` otherwise); a directory that cannot be read lists nothing. Needs `launch.enabled` (`403` otherwise). In a session, `GET file` lists directories. |
 
+## Search
+
+| Route | Kind | Meaning |
+|---|---|---|
+| `GET /api/search?q=` | JSON | The timeline items that have all the words of `q`, in any order and case, as a `SearchResponse`. |
+
+- **Searched:** prompts, replies, shell commands, and the paths of edited files, in the conversations of every session, also those from before `/clear`. Thoughts, tool output, and file contents are not.
+- **Order:** the last active session first, in it the current conversation before the earlier ones, and in each the newest item first.
+- **Limits:** `hits` has the newest 10 of a conversation. `total` counts all.
+- **Cost:** there is no index. The server reads the log of an earlier conversation the first time a search needs it, and keeps its texts in memory. A closed request stops the search.
+
 ## Sessions
 
 Under `/api/sessions/<id>/`. File paths resolve on the session's host, through `/ws/host` for attached sessions (`docs/interface-host-ws.md`).

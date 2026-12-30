@@ -1,5 +1,6 @@
 /** Stories of the UI kit, `src/web/ui/`. */
 import * as stylex from "@stylexjs/stylex";
+import { useRef, useState } from "react";
 import { space, theme } from "../../../src/web/base/style/theme.stylex.ts";
 import { ActionBar } from "../../../src/web/ui/action-bar.tsx";
 import { AppIcon, type AppIconName } from "../../../src/web/ui/app-icon.tsx";
@@ -16,6 +17,7 @@ import { InlineError } from "../../../src/web/ui/inline-error.tsx";
 import { InlinePopover, useInlinePopover } from "../../../src/web/ui/inline-popover.tsx";
 import { KeyHints } from "../../../src/web/ui/key-hints.tsx";
 import { Keycap } from "../../../src/web/ui/keycap.tsx";
+import { ListDialog } from "../../../src/web/ui/list-dialog.tsx";
 import { Menu, MenuDivider, MenuItem } from "../../../src/web/ui/menu.tsx";
 import { Meter } from "../../../src/web/ui/meter.tsx";
 import { Popover } from "../../../src/web/ui/popover.tsx";
@@ -317,6 +319,7 @@ export const uiStories: StoryGroup = {
         </Hold>
       ),
     },
+    { file: "src/web/ui/list-dialog.tsx", show: () => <ListDialogSample /> },
     { file: "src/web/ui/inline-popover.tsx", show: () => <InlinePopoverSample /> },
     {
       file: "src/web/ui/error-box.tsx",
@@ -388,6 +391,32 @@ export const uiStories: StoryGroup = {
     },
   ],
 };
+
+function ListDialogSample() {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const names = ["button.tsx", "dialog.tsx", "switch.tsx"].filter((name) => name.includes(query));
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Open a list…</Button>
+      {open && (
+        <ListDialog
+          label="Sample files"
+          dialogRef={dialogRef}
+          field={<TextInput label="Find a file" value={query} onChange={setQuery} />}
+          footer={<KeyHints hints={[["Esc", "close"]]} />}
+          onKeyDown={nothing}
+          onClose={() => setOpen(false)}
+        >
+          {names.map((name) => (
+            <div key={name}>{name}</div>
+          ))}
+        </ListDialog>
+      )}
+    </>
+  );
+}
 
 function InlinePopoverSample() {
   const { open, toggle, close, rootRef, triggerRef } = useInlinePopover();

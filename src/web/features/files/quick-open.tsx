@@ -1,27 +1,21 @@
 /** `QuickOpen`, a list over the page that opens a file of the session, or any file of its host by path. */
 import * as stylex from "@stylexjs/stylex";
-import { Fragment, type KeyboardEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, useMemo, useRef, useState } from "react";
 import Message from "~icons/lucide/message-square-text";
 import type { SessionData } from "../../../protocol/ws-ui.ts";
 import { type FileTarget, parseFileLinkHref } from "../../../shared/file-links.ts";
 import { replaceText } from "../../base/editing/text-field-edit.ts";
 import { isModKey, modShortcut, wrapStep } from "../../base/keys.ts";
 import { looks } from "../../base/style/looks.ts";
-import {
-  fontSize,
-  fontWeight,
-  radius,
-  sizes,
-  space,
-  theme,
-  when,
-} from "../../base/style/theme.stylex.ts";
+import { fontSize, fontWeight, radius, space, theme } from "../../base/style/theme.stylex.ts";
+import { itemsToShow } from "../../data/items-to-show.ts";
 import { artifactStore } from "../../data/state/artifact-store.ts";
 import { loadTimeline } from "../../data/state/session-store.ts";
 import { AppIcon } from "../../ui/app-icon.tsx";
 import { Button } from "../../ui/button.tsx";
 import { Icon } from "../../ui/icon.tsx";
 import { KeyHints } from "../../ui/key-hints.tsx";
+import { ListDialog } from "../../ui/list-dialog.tsx";
 import { TextInput } from "../../ui/text-input.tsx";
 import { completionAction, labelRuns, menuKey } from "../../views/completion/completion.ts";
 import { fuzzyMatch } from "../../views/completion/fuzzy-match.ts";
@@ -35,14 +29,7 @@ import {
 import { useWorkspaceEntries } from "../../views/completion/use-workspace-entries.ts";
 import { opensInPanel } from "../../views/markdown/artifact-embeds.tsx";
 import { revealFileLink } from "../../views/markdown/timeline-jump.ts";
-import {
-  fileId,
-  inWorkspace,
-  itemsToShow,
-  rangeOf,
-  type SessionFile,
-  sessionFiles,
-} from "./session-files.ts";
+import { fileId, inWorkspace, rangeOf, type SessionFile, sessionFiles } from "./session-files.ts";
 
 /** How many of the files opened last come first. */
 const RECENT_LIMIT = 3;
@@ -70,8 +57,8 @@ export interface QuickOpenProps {
   /** The places opened before, the latest first. */
   recent: FileTarget[];
   onOpenFile: (target: FileTarget) => void;
-  /** Show the current conversation, without the viewer when it is `covered` by it. */
-  onShowConversation: (covered: boolean) => void;
+  /** Show the current conversation. */
+  onShowConversation: () => void;
   onClose: () => void;
 }
 
@@ -96,13 +83,6 @@ export function QuickOpen({
       }),
     [session],
   );
-  // Closing it, before React removes it, gives the focus back.
-  useLayoutEffect(() => {
-    const dialog = dialogRef.current;
-    dialog?.showModal();
-    return () => dialog?.close();
-  }, []);
-
   const rows: Row[] = [];
   const shown = current && fileId(current, session);
   for (const target of recent) {
@@ -178,8 +158,7 @@ export function QuickOpen({
 
   function show(file: SessionFile) {
     onClose();
-    const viewer = document.querySelector(".file-drawer");
-    onShowConversation(viewer !== null && getComputedStyle(viewer).position === "fixed");
+    onShowConversation();
     const itemIds = itemsToShow(session.items, file.itemId);
     // After the list and the viewer are gone, which changes the layout.
     requestAnimationFrame(() =>
@@ -217,25 +196,16 @@ export function QuickOpen({
   }
 
   return (
-    <dialog
-      ref={dialogRef}
-      aria-label="Files of this session"
+    <ListDialog
+      label="Files of this session"
+      dialogRef={dialogRef}
       onKeyDown={onKeyDown}
       onMouseMove={(ev) => {
         const row = (ev.target as Element).closest<HTMLElement>("[data-row]");
         if (row) setPicked(Number(row.dataset.row));
       }}
-      onCancel={(ev) => {
-        ev.preventDefault();
-        onClose();
-      }}
-      onClick={(ev) => {
-        // The pane fills the dialog, so a click on the dialog itself is one beside it.
-        if (ev.target === ev.currentTarget) onClose();
-      }}
-      {...stylex.props(styles.dialog)}
-    >
-      <div {...stylex.props(looks.raisedPane, styles.pane)}>
+      onClose={onClose}
+      field={
         <TextInput
           label="Find a file, or type a path"
           placeholder="Find a file of this session, or type a path"
@@ -245,90 +215,9 @@ export function QuickOpen({
             setPicked(undefined);
           }}
         />
-        <div {...stylex.props(styles.list)}>
-          {matches.map((row, i) => {
-            const { target, file, entry } = row;
-            const path = pathOf(target, session);
-            const name = path.split("/").at(-1);
-            return (
-              <Fragment key={row.id}>
-                {row.group !== matches[i - 1]?.group && (
-                  <div {...stylex.props(entry ? styles.dir : looks.caps, styles.group)}>
-                    {row.group}
-                  </div>
-                )}
-                <div data-row={i} {...stylex.props(styles.row, i === active && styles.rowActive)}>
-                  <button type="button" onClick={() => choose(row)} {...stylex.props(styles.file)}>
-                    <AppIcon
-                      name={entry?.isDir ? "folder" : /\.tsx?$/.test(path) ? "fileCode" : "file"}
-                      size={16}
-                    />
-                    <span {...stylex.props(styles.text)}>
-                      {entry ? (
-                        <span {...stylex.props(looks.truncate, styles.entry)}>
-                          {labelRuns(
-                            entryText(entry),
-                            fuzzyMatch(entry.name, completion.partial)?.positions,
-                          ).map((run) => (
-                            <span key={run.start} {...stylex.props(run.matched && styles.typed)}>
-                              {run.text}
-                            </span>
-                          ))}
-                        </span>
-                      ) : (
-                        <>
-                          <span {...stylex.props(looks.truncate, styles.name)}>{name}</span>
-                          <span {...stylex.props(looks.truncate, styles.folder)}>
-                            {detailOf(row, session)}
-                          </span>
-                        </>
-                      )}
-                    </span>
-                  </button>
-                  {file?.places.slice(-PLACE_LIMIT).map((place) => (
-                    <Button
-                      key={rangeOf(place)}
-                      size="small"
-                      variant={rangeOf(target) === rangeOf(place) ? "default" : "ghost"}
-                      title={`Open at ${rangeOf(place)}`}
-                      onClick={() => open(place)}
-                    >
-                      {rangeOf(place)}
-                    </Button>
-                  ))}
-                  {file && (
-                    <Button
-                      size="small"
-                      variant="ghost"
-                      title="Show in conversation"
-                      aria-label={`Show ${name} in conversation`}
-                      onClick={() => show(file)}
-                    >
-                      <Icon icon={Message} size={14} />
-                    </Button>
-                  )}
-                </div>
-              </Fragment>
-            );
-          })}
-          {matches.length === 0 && (
-            <div {...stylex.props(styles.empty)}>
-              {isPath
-                ? "Nothing here has that name. Enter tries the path anyway."
-                : "No file matches. Type a path, such as ~/ or /etc/, to open any file."}
-            </div>
-          )}
-          {more > 0 && <div {...stylex.props(styles.empty)}>{more} more</div>}
-          {!isPath && session.unloadedTurns.length > 0 && (
-            <div {...stylex.props(styles.empty)}>
-              Files of earlier turns show once those are loaded.{" "}
-              <Button size="small" variant="ghost" onClick={() => void loadTimeline()}>
-                Load earlier turns
-              </Button>
-            </div>
-          )}
-        </div>
-        <div {...stylex.props(styles.footer)}>
+      }
+      footer={
+        <>
           <Button
             size="small"
             variant="ghost"
@@ -343,9 +232,91 @@ export function QuickOpen({
               text ? ["Tab", "complete path"] : [modShortcut("Enter"), "show in conversation"],
             ]}
           />
+        </>
+      }
+    >
+      {matches.map((row, i) => {
+        const { target, file, entry } = row;
+        const path = pathOf(target, session);
+        const name = path.split("/").at(-1);
+        return (
+          <Fragment key={row.id}>
+            {row.group !== matches[i - 1]?.group && (
+              <div {...stylex.props(entry ? styles.dir : looks.caps, styles.group)}>
+                {row.group}
+              </div>
+            )}
+            <div data-row={i} {...stylex.props(styles.row, i === active && styles.rowActive)}>
+              <button type="button" onClick={() => choose(row)} {...stylex.props(styles.file)}>
+                <AppIcon
+                  name={entry?.isDir ? "folder" : /\.tsx?$/.test(path) ? "fileCode" : "file"}
+                  size={16}
+                />
+                <span {...stylex.props(styles.text)}>
+                  {entry ? (
+                    <span {...stylex.props(looks.truncate, styles.entry)}>
+                      {labelRuns(
+                        entryText(entry),
+                        fuzzyMatch(entry.name, completion.partial)?.positions,
+                      ).map((run) => (
+                        <span key={run.start} {...stylex.props(run.matched && styles.typed)}>
+                          {run.text}
+                        </span>
+                      ))}
+                    </span>
+                  ) : (
+                    <>
+                      <span {...stylex.props(looks.truncate, styles.name)}>{name}</span>
+                      <span {...stylex.props(looks.truncate, styles.folder)}>
+                        {detailOf(row, session)}
+                      </span>
+                    </>
+                  )}
+                </span>
+              </button>
+              {file?.places.slice(-PLACE_LIMIT).map((place) => (
+                <Button
+                  key={rangeOf(place)}
+                  size="small"
+                  variant={rangeOf(target) === rangeOf(place) ? "default" : "ghost"}
+                  title={`Open at ${rangeOf(place)}`}
+                  onClick={() => open(place)}
+                >
+                  {rangeOf(place)}
+                </Button>
+              ))}
+              {file && (
+                <Button
+                  size="small"
+                  variant="ghost"
+                  title="Show in conversation"
+                  aria-label={`Show ${name} in conversation`}
+                  onClick={() => show(file)}
+                >
+                  <Icon icon={Message} size={14} />
+                </Button>
+              )}
+            </div>
+          </Fragment>
+        );
+      })}
+      {matches.length === 0 && (
+        <div {...stylex.props(styles.empty)}>
+          {isPath
+            ? "Nothing here has that name. Enter tries the path anyway."
+            : "No file matches. Type a path, such as ~/ or /etc/, to open any file."}
         </div>
-      </div>
-    </dialog>
+      )}
+      {more > 0 && <div {...stylex.props(styles.empty)}>{more} more</div>}
+      {!isPath && session.unloadedTurns.length > 0 && (
+        <div {...stylex.props(styles.empty)}>
+          Files of earlier turns show once those are loaded.{" "}
+          <Button size="small" variant="ghost" onClick={() => void loadTimeline()}>
+            Load earlier turns
+          </Button>
+        </div>
+      )}
+    </ListDialog>
   );
 }
 
@@ -380,29 +351,6 @@ function detailOf({ target, file }: Row, session: SessionData): string {
 }
 
 const styles = stylex.create({
-  dialog: {
-    boxSizing: "border-box",
-    width: `calc(100% - 2 * ${space.md})`,
-    maxWidth: sizes.textWidth,
-    marginTop: { default: "10vh", [when.smallScreen]: space.xl3 },
-    marginBottom: "auto",
-    marginInline: "auto",
-    padding: 0,
-    overflow: "visible",
-    borderWidth: 0,
-    backgroundColor: "transparent",
-    color: theme.text,
-    "::backdrop": { backgroundColor: theme.scrim },
-  },
-  pane: {
-    boxSizing: "border-box",
-    display: "flex",
-    flexDirection: "column",
-    width: "100%",
-    maxHeight: "75dvh",
-    transformOrigin: "top center",
-  },
-  list: { flex: 1, minHeight: 0, overflowY: "auto", scrollbarWidth: "thin" },
   dir: { color: theme.textMuted, fontSize: fontSize.xs },
   group: { paddingBlock: `${space.md} ${space.xs}`, paddingInline: space.sm },
   row: {
@@ -434,15 +382,4 @@ const styles = stylex.create({
   entry: { fontFamily: theme.mono, fontSize: fontSize.sm },
   typed: { color: theme.text, fontWeight: fontWeight.semibold },
   empty: { padding: space.lg, color: theme.textMuted, fontSize: fontSize.sm },
-  footer: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    flexWrap: "wrap",
-    marginTop: space.xs,
-    paddingTop: space.xs,
-    borderTopWidth: 1,
-    borderTopStyle: "solid",
-    borderTopColor: theme.border,
-  },
 });

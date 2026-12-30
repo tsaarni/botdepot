@@ -6,10 +6,10 @@ import type {
   MarkdownNode,
   TimelineItem,
 } from "../../../../../src/protocol/ws-ui.ts";
+import { itemsToShow } from "../../../../../src/web/data/items-to-show.ts";
 import {
   fileId,
   inWorkspace,
-  itemsToShow,
   rangeOf,
   sessionFiles,
 } from "../../../../../src/web/features/files/session-files.ts";
@@ -109,8 +109,8 @@ describe("files of a session", () => {
       ...[prompt("p1"), reply("n1", []), edit("t1", "a"), edit("t2", "b"), reply("r1", [])],
       ...[prompt("p2"), reply("r2", [])],
     ];
-    assert.deepEqual(itemsToShow(items, "t2"), ["t2", "t1", "r1", "n1", "p1"]);
-    assert.deepEqual(itemsToShow(items, "n1"), ["n1", "t1", "t2", "r1", "p1"]);
+    assert.deepEqual(itemsToShow(items, "t2"), ["t2", "t1", "n1", "p1"]);
+    assert.deepEqual(itemsToShow(items, "n1"), ["n1", "p1"]);
   });
 
   it("keeps revisions, submitted files, and the files of teammates apart", () => {

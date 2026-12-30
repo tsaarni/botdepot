@@ -1,6 +1,6 @@
 /** `/api/*` HTTP REST payloads shared by the server, browser UI, CLI, and MCP handlers. */
 import type { HostDirEntry, HostRevision } from "./ws-host.ts";
-import type { CompiledBlock, UiSettings } from "./ws-ui.ts";
+import type { CompiledBlock, EarlierConversation, UiSettings } from "./ws-ui.ts";
 
 /**
  * The URL serving a workspace file's bytes, as an image or media source; with `rev`, the bytes
@@ -248,4 +248,32 @@ export interface SettingsResponse {
   builtinInstructions: Record<Settings["tools"], string>;
   /** The saved listener or auth settings differ from the ones the server started with. */
   restartNeeded: boolean;
+}
+
+/** What a search found the text in: a prompt, a reply, a shell command, or the path of an edited file. */
+export type SearchKind = "prompt" | "reply" | "command" | "file";
+
+/** A timeline item with all the words of a search. */
+export interface SearchHit {
+  itemId: string;
+  kind: SearchKind;
+  /** The text around the match, on one line, with "…" where it is cut. */
+  snippet: string;
+  timestamp: number;
+}
+
+/** The hits in one conversation, the newest first. */
+export interface SearchGroup {
+  sessionId: string;
+  sessionTitle: string;
+  /** The conversation from before `/clear` that has them; missing for the current one. */
+  earlier?: EarlierConversation;
+  hits: SearchHit[];
+  /** How many there are; `hits` has at most 10 of them. */
+  total: number;
+}
+
+/** `GET /api/search`: the conversations with hits, by session, the last active one first. */
+export interface SearchResponse {
+  groups: SearchGroup[];
 }
