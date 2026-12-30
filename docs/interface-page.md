@@ -13,7 +13,7 @@ Agents learn to write pages from the guide `agent-page`.
 
 1. `submit_file` stores the page as it was written, in `artifacts/<id>.data`.
 2. The file viewer loads `GET /api/sessions/<session>/artifacts/<id>/data?rev=<rev>&theme=<light|dark>` in an `iframe`. The server injects the page kit into each response. The browser does not cache the page, so old pages also get the current kit.
-3. The page posts its context, and the app shows it in a row below the page.
+3. The page posts its context and its errors, and the app shows each in a row below the page.
 4. **Add to prompt** attaches the text to the prompt in the composer.
 
 When the agent submits the same `id` again, an open page reloads. The page loses its state when it reloads, when the viewer closes, and when the viewer shows another file. Text already attached to the prompt stays there.
@@ -26,7 +26,7 @@ Pages may depend on everything in this section. Anything else can change without
 
 ### Page kit
 
-The page kit provides the script, colors, and styles below. A page includes it with `<script src="botdepot.js"></script>`. No such file exists: the server replaces the line with a `<style>` and a `<script>`. Extra attributes, such as `defer`, prevent this.
+The page kit provides the script, colors, styles, and error reports below. A page includes it with `<script src="botdepot.js"></script>`. No such file exists: the server replaces the line with a `<style>` and a `<script>`. Extra attributes, such as `defer`, prevent this.
 
 ### Script
 
@@ -36,6 +36,19 @@ declare const botdepot: {
   updateModelContext(text: string): void;
 };
 ```
+
+### Error reports
+
+The kit reports uncaught errors, unhandled promise rejections, and requests that the sandbox blocks. The page does not have to do anything. It sends each distinct error once, and at most 10. Harmless `ResizeObserver loop` errors and rejections with an `AbortError` are left out. For each error the kit posts the message below, and a page can also post it directly:
+
+```json
+{
+  "method": "notifications/message",
+  "params": { "level": "error", "data": "Uncaught ReferenceError: slidr is not defined (line 11)" }
+}
+```
+
+Line numbers are those of the submitted file, because the kit adds no lines to it.
 
 ### Colors
 
@@ -80,7 +93,7 @@ The kit's styles are in the cascade layer `botdepot`, so the page's own unlayere
 }
 ```
 
-The format follows [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview), but BotDepot supports no other part of that standard. The app reads only the first content block and ignores all other messages.
+The formats of both messages follow [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview), but BotDepot supports no other part of that standard. The app reads only the first content block of a context, and only messages with the level `error`. It ignores everything else.
 
 ### Environment
 
@@ -112,6 +125,8 @@ The button says **Add to prompt** at first and **Added** after a click. If the p
 > Header: 64 px
 ```
 
+Errors get a row of their own. The page keeps running. The user can dismiss either row, which then stays away until the page sends a different text. Each error is cleaned in the same way and truncated to 500 characters. The prompt holds them separately from the context, and the agent sees `Errors in the page` instead of `Context from the page`.
+
 ## Security
 
 Pages are untrusted, even if the agent is not. Through indirect prompt injection, text from a web site, a log, or a repository can end up as code in a page, which then runs in a logged-in user's browser.
@@ -127,7 +142,7 @@ This applies only to pages. The agent runs with the user's account, so it can ed
 
 ### Prompt injection
 
-The context is the only channel from a page into the session, and it can hold instructions for the agent. The app accepts it only from the `iframe` it shows. Nothing enters the prompt until the user clicks, and the page cannot change the text after that. BotDepot tells the agent that the text comes from the page. The agent may still follow hostile instructions, so the main protection is the user's consent.
+The context and the errors are the only channel from a page into the session, and they can hold instructions for the agent. The app accepts them only from the `iframe` it shows. Nothing enters the prompt until the user clicks, and the page cannot change the text after that. BotDepot tells the agent that the text comes from the page. The agent may still follow hostile instructions, so the main protection is the user's consent.
 
 ### Remaining risks
 

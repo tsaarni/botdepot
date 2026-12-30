@@ -81,6 +81,7 @@ import Model from "~icons/lucide/sparkles";
 import Stop from "~icons/lucide/square";
 import TaskOpen from "~icons/lucide/square";
 import TaskDone from "~icons/lucide/square-check";
+import Interaction from "~icons/lucide/square-mouse-pointer";
 import Terminal from "~icons/lucide/square-terminal";
 import Light from "~icons/lucide/sun";
 import Trash from "~icons/lucide/trash-2";
@@ -132,6 +133,7 @@ const appIcons = {
   grip: Grip,
   important: Important,
   input: Input,
+  interaction: Interaction,
   launch: Launch,
   light: Light,
   locked: Locked,

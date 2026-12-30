@@ -16,6 +16,7 @@ describe("withPageKit", () => {
     assert.ok(kit.startsWith("<p>Größe 👍 $&</p><style>@property --bd-"));
     assert.ok(kit.endsWith("</script>ÿ"));
     assert.doesNotMatch(kit, /src="botdepot/);
+    assert.doesNotMatch(kit, /\n/, "the lines in errors are those of the page");
     assert.match(
       withPageKit(Buffer.from("<script src=./botdepot.js></script>")).toString(),
       /@layer/,

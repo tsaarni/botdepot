@@ -1,7 +1,7 @@
 /**
  * What a submitted HTML page gets for the line `<script src="botdepot.js"></script>`: BotDepot's
- * look on the browser's own controls, its colors as variables, designs to choose from, and
- * `botdepot.updateModelContext`. Guide `agent-page` describes it to agents, and
+ * look on the browser's own controls, its colors as variables, designs to choose from,
+ * `botdepot.updateModelContext`, and reports of script errors. Guide `agent-page` describes it to agents, and
  * `docs/interface-page.md` is the contract.
  */
 
@@ -65,11 +65,26 @@ button:disabled { opacity: 0.45; cursor: default; }
 .option > :not(input) { margin-top: 10px; font-weight: 400; }
 }`;
 
+/**
+ * Posts each distinct script error and each request the sandbox blocks to the app, at most 10, so
+ * that an error in a loop does not flood it. Leaves out what is harmless: a `ResizeObserver` that
+ * runs again in the next frame, and what the page itself aborted.
+ */
+const ERRORS = `{ const sent = new Set();
+const report = (text) => { if (sent.size < 10 && !sent.has(text)) { sent.add(text); parent.postMessage({ method: "notifications/message", params: { level: "error", data: text } }, "*"); } };
+const at = (url, line) => !line ? "" : url && url.split("?")[0] !== location.href.split(/[?#]/)[0] ? " (" + url + ":" + line + ")" : " (line " + line + ")";
+addEventListener("error", (e) => { if (!/^ResizeObserver loop/.test(e.message)) report(e.message + at(e.filename, e.lineno)); });
+addEventListener("unhandledrejection", (e) => { if (e.reason?.name !== "AbortError") report("Unhandled rejection: " + e.reason); });
+addEventListener("securitypolicyviolation", (e) => report("Blocked by the sandbox: " + e.blockedURI + " (" + e.effectiveDirective + ")" + at(e.sourceFile, e.lineNumber))); }`;
+
 const SCRIPT = `document.documentElement.style.colorScheme = new URLSearchParams(location.search).get("theme") || "light dark";
 window.botdepot = { updateModelContext: (text) => parent.postMessage({ method: "ui/update-model-context", params: { content: [{ type: "text", text: String(text ?? "") }] } }, "*") };`;
 
-const KIT = `<style>${TYPES}
-${STYLE}</style><script>${SCRIPT}</script>`;
+/** On one line, so that errors name the lines of the page as the agent wrote it. */
+const KIT = `<style>${TYPES}${STYLE}</style><script>${SCRIPT}${ERRORS}</script>`.replaceAll(
+  "\n",
+  " ",
+);
 const KIT_LINE = /<script\s+src=(["']?)(?:\.\/)?botdepot\.js\1\s*><\/script>/i;
 
 /** `page` with its `botdepot.js` line replaced by the kit; a page without the line is unchanged. */

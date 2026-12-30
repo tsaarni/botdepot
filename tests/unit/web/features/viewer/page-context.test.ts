@@ -1,10 +1,22 @@
 /** What BotDepot accepts as the context of a submitted page. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { pageContext } from "../../../../../src/web/features/viewer/page-context.ts";
+import { pageContext, pageError } from "../../../../../src/web/features/viewer/page-context.ts";
 
 const context = (text: unknown) =>
   pageContext({ method: "ui/update-model-context", params: { content: [{ type: "text", text }] } });
+
+describe("pageError", () => {
+  it("takes only error logs, as one cleaned line", () => {
+    const log = (params: unknown) => pageError({ method: "notifications/message", params });
+    assert.equal(log({ level: "error", data: "x is\nnot\u200b defined" }), "x is not defined");
+    assert.equal(log({ level: "error", data: "x".repeat(9000) })?.length, 507);
+    assert.equal(log({ level: "error", data: "" }), undefined);
+    assert.equal(log({ level: "info", data: "x" }), undefined);
+    assert.equal(log({ level: "error", data: {} }), undefined);
+    assert.equal(log(null), undefined);
+  });
+});
 
 describe("pageContext", () => {
   it("takes only a message with a context text", () => {

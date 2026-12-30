@@ -62,6 +62,7 @@ import { RevisionBadge } from "../../views/code/revision-badge.tsx";
 import { revealAnchor, revealText } from "../../views/markdown/timeline-jump.ts";
 import { QuotePill } from "../../views/quoting/quote-pill.tsx";
 import { FileView } from "./file-view.tsx";
+import type { PageText } from "./html-page.tsx";
 import { useDocumentQuote } from "./use-document-quote.ts";
 import { useFileViewLoad } from "./use-file-view-load.ts";
 import { useLineQuote } from "./use-line-quote.ts";
@@ -282,17 +283,18 @@ export const FileDrawer = memo(function FileDrawer({
 
   // Until a newly opened page loads, the old one shows, whose context is not this artifact's.
   const artifactId = viewIsCurrent ? target.artifactId : undefined;
-  const attachedContext = useDraftReferences(promptSessionId).find(
+  const attachedTexts = useDraftReferences(promptSessionId).filter(
     (ref): ref is Extract<PromptReference, { kind: "page-context" }> =>
       ref.kind === "page-context" &&
       ref.artifactId === artifactId &&
       ref.fromSessionId === target.sessionId,
-  )?.text;
-  const attachContext = useCallback(
-    (text: string) => {
+  );
+  const attachPageText = useCallback(
+    (what: PageText, text: string) => {
       if (!artifactId) return;
       const owner = target.sessionId ? { fromSessionId: target.sessionId } : {};
-      onQuote?.({ kind: "page-context", artifactId, text, ...owner });
+      const errors = what === "errors" ? { errors: true as const } : {};
+      onQuote?.({ kind: "page-context", artifactId, text, ...errors, ...owner });
       // Uncover the prompt, so the reader sees what was added to it. On a small screen the drawer
       // always covers it.
       if (expanded) setExpanded(false);
@@ -476,8 +478,9 @@ export const FileDrawer = memo(function FileDrawer({
                   place={shownRange}
                   mode={shownMode}
                   onOpenFile={openFromView}
-                  onContext={artifactId && onQuote ? attachContext : undefined}
-                  attachedContext={attachedContext}
+                  onAttach={artifactId && onQuote ? attachPageText : undefined}
+                  attachedContext={attachedTexts.find((ref) => !ref.errors)?.text}
+                  attachedErrors={attachedTexts.find((ref) => ref.errors)?.text}
                   selection={quote.selection}
                   onSelectLines={quote.canQuote ? quote.select : undefined}
                   revealKey={target.left ? undefined : target}

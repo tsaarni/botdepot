@@ -41,11 +41,15 @@ function linesLabel(ref: LinesReference): string {
 }
 
 const chipIcons = {
-  "page-context": "globe",
+  "page-context": "interaction",
   quote: "quote",
   lines: "fileCode",
   diagram: "shapes",
 } as const;
+
+function chipIcon(ref: PromptReference) {
+  return ref.kind === "page-context" && ref.errors ? "warning" : chipIcons[ref.kind];
+}
 
 /** `text` in quotes on one line, cut to `max` characters. */
 function preview(text: string, max: number): string {
@@ -113,7 +117,7 @@ export function ReferenceChips({ references, onRemove, inBubble = false }: Refer
                 focus.ring,
               )}
             >
-              <AppIcon name={chipIcons[ref.kind]} size={13} />
+              <AppIcon name={chipIcon(ref)} size={13} />
               <span {...stylex.props(looks.truncate)}>{label}</span>
             </button>
             {onRemove && (

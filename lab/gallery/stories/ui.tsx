@@ -45,6 +45,7 @@ const someIcons: AppIconName[] = [
   "folder",
   "gauge",
   "globe",
+  "interaction",
   "launch",
   "model",
   "more",

@@ -426,6 +426,8 @@ export type PromptReference =
       artifactId: string;
       /** What the page said the user did in it, as shown below the page (capped); written by its script. */
       text: string;
+      /** Set when `text` holds the errors the page reported instead, one on each line. */
+      errors?: true;
       /** Session id owning the page when it is a teammate's. */
       fromSessionId?: string;
     }

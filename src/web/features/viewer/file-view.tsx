@@ -20,7 +20,7 @@ import { Button } from "../../ui/button.tsx";
 import { DiffCard } from "../../views/code/diff-view.tsx";
 import { SourceView, type SourceViewProps } from "../../views/code/source-view.tsx";
 import { Markdown } from "../../views/markdown/markdown-renderer.tsx";
-import { HtmlPage } from "./html-page.tsx";
+import { HtmlPage, type PageText } from "./html-page.tsx";
 
 /** The view to show; every `SourceView` prop applies to the kinds shown as source. */
 export interface FileViewProps extends Omit<SourceViewProps, "lines"> {
@@ -28,18 +28,21 @@ export interface FileViewProps extends Omit<SourceViewProps, "lines"> {
   /** Preview or source for kinds that have both (`markdown`, `patch`, `html`). */
   mode?: "preview" | "source";
   onOpenFile?: (target: FileTarget) => void;
-  /** Attach the context of a submitted HTML page to the prompt. */
-  onContext?: (text: string) => void;
+  /** Attach the context or the errors of a submitted HTML page to the prompt. */
+  onAttach?: (what: PageText, text: string) => void;
   /** The context of the page that the prompt holds now. */
   attachedContext?: string;
+  /** The errors of the page that the prompt holds now. */
+  attachedErrors?: string;
 }
 
 export const FileView = memo(function FileView({
   view,
   mode = "preview",
   onOpenFile,
-  onContext,
+  onAttach,
   attachedContext,
+  attachedErrors,
   ...sourceProps
 }: FileViewProps) {
   const source = (lines: HighlightedLine[]) => <SourceView lines={lines} {...sourceProps} />;
@@ -84,8 +87,9 @@ export const FileView = memo(function FileView({
           key={view.rawUrl}
           url={view.rawUrl}
           title={view.displayPath}
-          onContext={onContext}
+          onAttach={onAttach}
           attachedContext={attachedContext}
+          attachedErrors={attachedErrors}
         />
       ) : (
         source(view.lines ?? [])
