@@ -42,6 +42,11 @@ import { TurnRail } from "./turn-rail.tsx";
 import { TurnView } from "./turn-view.tsx";
 
 const PIN_THRESHOLD_PX = 48;
+/**
+ * A move up by this part of the visible height unpins the timeline even without the reader's wheel
+ * or keys, such as a jump of the browser's find. Scroll anchoring moves less.
+ */
+const JUMP_UP_SHARE = 1 / 3;
 /** A scroll this soon after a wheel, scrolling key, touch, or pointer press counts as the reader's. */
 const USER_SCROLL_MS = 1000;
 /** Keys that scroll the timeline; other keys, such as Enter to send, do not unpin it. */
@@ -364,7 +369,9 @@ export const Timeline = memo(function Timeline({
   const onScroll = useCallback(() => {
     const el = scrollerRef.current;
     if (!el) return;
-    const movedUp = el.scrollTop < lastScrollTopRef.current;
+    const up = lastScrollTopRef.current - el.scrollTop;
+    const movedUp = up > 0;
+    const jumpedUp = up > el.clientHeight * JUMP_UP_SHARE;
     lastScrollTopRef.current = el.scrollTop;
     const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
     const nearBottom = distance < PIN_THRESHOLD_PX;
@@ -374,8 +381,8 @@ export const Timeline = memo(function Timeline({
     // the end, as the reader's wheel steps do, never pins again.
     const pin =
       !readingRef.current &&
-      (distance <= 1 || (nearBottom ? !movedUp : !byReader && pinnedRef.current));
-    if (pin !== pinnedRef.current && (pin || byReader)) {
+      (distance <= 1 || (nearBottom ? !movedUp : !byReader && !jumpedUp && pinnedRef.current));
+    if (pin !== pinnedRef.current && (pin || byReader || jumpedUp)) {
       pinnedRef.current = pin;
       setIsPinned(pin);
     }

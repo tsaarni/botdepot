@@ -460,7 +460,7 @@ test("sessions drawer orders by time or directory, shows details, and deletes a 
     const menu = page.getByRole("menu", { name: "More" });
     await expect(menu.getByRole("menuitem").first()).toBeFocused();
     await page.keyboard.press("ArrowDown");
-    await expect(menu.getByRole("menuitem", { name: "Settings" })).toBeFocused();
+    await expect(menu.getByRole("menuitem", { name: "Add to team…" })).toBeFocused();
     await page.keyboard.press("End");
     await expect(menu.getByRole("menuitem").last()).toBeFocused();
     await page.keyboard.press("Escape");
@@ -537,7 +537,7 @@ test("team chat: team menu, /invite, @name routing, Quote chips, send_message, a
     // In a team the name stays fixed: the title shows a lock instead of renaming.
     await expect(page.getByRole("button", { name: "Coder" })).toHaveCount(0);
     await expect(page.locator(".session-title")).toHaveAttribute("title", /@coder in a team/);
-    await expect(page.locator(".team-pill")).toContainText("Team of 2");
+    await expect(page.locator(".team-pill")).toContainText("@reviewer");
 
     // Plain prompt goes only to Coder.
     await composer.fill("Hello coder");
@@ -588,7 +588,7 @@ test("team chat: team menu, /invite, @name routing, Quote chips, send_message, a
     // The @reviewer mention in the sent prompt opens the teammate's own session.
     await page.locator(".user-message").getByRole("button", { name: "@reviewer" }).last().click();
     await expect(page).toHaveURL(reviewer.url);
-    await expect(page.locator(".team-pill")).toHaveAttribute("title", /@coder/);
+    await expect(page.locator(".team-pill")).toContainText("@coder");
     // The relayed prompt is the user's message, in a bubble like any other.
     await expect(page.locator(".user-message").first()).toContainText("Check edge cases");
     // Its send_message to the user shows as a step in its own timeline.
@@ -598,8 +598,10 @@ test("team chat: team menu, /invite, @name routing, Quote chips, send_message, a
     await composer.press("Enter");
     await expect(page.locator(".agent-reply").last()).toContainText("Private side question");
 
-    // Back in Coder: private side chat is absent; Quote @reviewer's reply back to Coder.
-    await page.goto(coder.url);
+    // Back in Coder with a click on its name in the pill: private side chat is absent; Quote
+    // @reviewer's reply back to Coder.
+    await page.getByRole("button", { name: "Open the session of @coder" }).click();
+    await expect(page).toHaveURL(coder.url);
     await expect(page.locator(".timeline-frame")).not.toContainText("Private side question");
     const teammateReply = page.locator(".agent-reply").last();
     await teammateReply.hover();
@@ -620,13 +622,16 @@ test("team chat: team menu, /invite, @name routing, Quote chips, send_message, a
     await expect(ping).toContainText(/From @reviewer\s*Direct ping to coder/);
     await expect(page.locator(".agent-reply").last()).toContainText("Direct ping to coder");
 
-    // The team menu removes a member, which ends a team of two, and adds it again.
-    await page.locator(".team-pill").click();
+    // The team menu removes a member, which ends a team of two; the More menu adds it again.
+    await page.getByRole("button", { name: "Team of 2" }).click();
     await page.getByRole("menuitem", { name: "Remove @reviewer from the team" }).click();
     await expect(page.getByText("Removed @reviewer from the team.")).toBeVisible();
+    await expect(page.locator(".team-pill")).toHaveCount(0);
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Add to team…" }).click();
     await page.getByRole("textbox", { name: "Find a session" }).fill("reviewer");
     await page.locator(".team-option", { hasText: "@reviewer" }).click();
-    await expect(page.locator(".team-pill")).toContainText("Team of 2");
+    await expect(page.locator(".team-pill")).toContainText("@reviewer");
   } finally {
     if (!coder.child.killed) coder.child.kill("SIGTERM");
     if (!reviewer.child.killed) reviewer.child.kill("SIGTERM");

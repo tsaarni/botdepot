@@ -280,7 +280,7 @@ export const SessionHeader = memo(function SessionHeader({
             <span title={session.cwd} {...stylex.props(looks.truncate, styles.metaCwd)}>
               {session.displayCwd}
             </span>
-            {(live || session.team) && (
+            {session.team && (
               <>
                 <span aria-hidden="true" {...stylex.props(styles.sep, styles.wideOnly)}>
                   ·
@@ -329,16 +329,7 @@ export const SessionHeader = memo(function SessionHeader({
         <SessionMenu
           key={session?.id ?? "global"}
           ref={menuRef}
-          session={
-            session
-              ? {
-                  id: session.id,
-                  title: session.title,
-                  agentLabel: session.agentName ?? session.command,
-                  live,
-                }
-              : undefined
-          }
+          session={session ?? undefined}
           onOpenSettings={onOpenSettings}
           onTerminate={onTerminate}
           onDelete={onDelete}

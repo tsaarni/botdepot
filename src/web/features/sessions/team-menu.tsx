@@ -1,10 +1,11 @@
-/** `TeamMenu`, the top bar's team pill and its menu: the members, adding a session, and starting an agent. */
+/** `TeamMenu`, the top bar's team pill and its menu of members, and `AddToTeam`, which adds a session or starts an agent. */
 
 import * as stylex from "@stylexjs/stylex";
 import {
   type KeyboardEvent,
   type ReactNode,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -45,11 +46,9 @@ import { AgentOptions } from "../../views/session/agent-picker.tsx";
 import { PresenceDot } from "../../views/session/presence-dot.tsx";
 import { formatStatus } from "../../views/session/status-label.ts";
 
-/** How many members the pill shows a presence dot for. */
-const PILL_DOTS = 5;
+/** How many teammates the pill names; its menu lists all. */
+const PILL_NAMES = 3;
 const PAGE_WIDTH = 320;
-
-type Page = "members" | "add" | "launch";
 
 export type TeamMenuSession = Pick<
   SessionData,
@@ -57,8 +56,8 @@ export type TeamMenuSession = Pick<
 >;
 
 /**
- * The session's team at a glance, `Team of 3` with a presence dot per teammate, or a quiet
- * `Add to team` without one. It opens the menu that adds, removes, and opens the members.
+ * The session's team at a glance: each teammate with a presence dot, whose name opens its session,
+ * and an arrow that opens the menu to add, remove, and open members. Shows nothing without a team.
  */
 export function TeamMenu({
   session,
@@ -67,43 +66,52 @@ export function TeamMenu({
   session: TeamMenuSession;
   onOpenSession: (sessionId: string) => void;
 }) {
-  const [page, setPage] = useState<Page | null>(null);
+  const [page, setPage] = useState<"members" | "add" | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const close = useCallback(() => setPage(null), []);
   const team = session.team ?? [];
-  const inTeam = team.length > 0;
-  const label = inTeam ? `Team of ${team.length + 1}` : "Add to team";
-  const members = team.map((m) => `@${m.name} ${formatStatus(m.status)}`).join(", ");
+  if (team.length === 0) return null;
+  const label = `Team of ${team.length + 1}`;
+  const more = team.length - PILL_NAMES;
   const anchor = triggerRef.current;
-  /** A team that ended while its members showed leaves only adding. */
-  const shown = page === "members" && !inTeam ? "add" : page;
 
   return (
     <>
-      <button
-        ref={triggerRef}
-        type="button"
-        data-ui-spot="team-chat"
-        aria-haspopup={inTeam ? "menu" : "dialog"}
-        aria-expanded={page !== null}
-        aria-label={inTeam ? `${label}: ${members}` : label}
-        title={inTeam ? members : "Let this agent work with others in a team chat"}
-        onClick={() => setPage(page ? null : inTeam ? "members" : "add")}
-        {...styled(
-          "team-pill",
-          styles.pill,
-          inTeam ? styles.pillTeam : styles.pillEmpty,
-          focus.ring,
-        )}
-      >
+      <span data-ui-spot="team-chat" {...styled("team-pill", styles.pill)}>
         <AppIcon name="team" size={12} />
-        <span {...stylex.props(styles.pillLabel, inTeam && styles.pillLabelTeam)}>{label}</span>
-        {team.slice(0, PILL_DOTS).map((m) => (
-          <PresenceDot key={m.sessionId} status={m.status} />
+        {team.slice(0, PILL_NAMES).map((m) => (
+          <button
+            key={m.sessionId}
+            type="button"
+            aria-label={`Open the session of @${m.name}`}
+            title={`@${m.name} · ${[m.agentName, formatStatus(m.status)].filter(Boolean).join(" · ")}. Open its session.`}
+            onClick={() => onOpenSession(m.sessionId)}
+            {...stylex.props(
+              styles.pillButton,
+              styles.pillMember,
+              isStopped(m.status) && styles.pillStopped,
+              focus.ring,
+            )}
+          >
+            <PresenceDot status={m.status} />
+            <span {...stylex.props(looks.truncate, styles.pillName)}>@{m.name}</span>
+          </button>
         ))}
-        {inTeam && <AppIcon name="down" size={12} />}
-      </button>
-      {shown === "members" && anchor && (
+        <button
+          ref={triggerRef}
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded={page !== null}
+          aria-label={label}
+          title={`${label}: add, remove, or open members`}
+          onClick={() => setPage(page ? null : "members")}
+          {...stylex.props(styles.pillButton, styles.pillTrigger, focus.ring)}
+        >
+          {more > 0 && `+${more}`}
+          <AppIcon name="down" size={12} />
+        </button>
+      </span>
+      {page === "members" && anchor && (
         <Menu anchor={anchor} onClose={close} label="Team" className="team-menu">
           <MembersPage
             session={session}
@@ -117,39 +125,64 @@ export function TeamMenu({
           />
         </Menu>
       )}
-      {shown === "add" && anchor && (
-        <Popover
+      {page === "add" && anchor && (
+        <AddToTeam
+          session={session}
           anchor={anchor}
+          onBack={() => setPage("members")}
+          onAdded={() => setPage("members")}
           onClose={close}
-          label="Add to team"
-          className="team-add"
-          width={PAGE_WIDTH}
-        >
-          <AddPage
-            session={session}
-            onBack={inTeam ? () => setPage("members") : undefined}
-            onAdded={() => setPage("members")}
-            onLaunch={() => setPage("launch")}
-          />
-        </Popover>
-      )}
-      {shown === "launch" && anchor && (
-        <Popover
-          anchor={anchor}
-          onClose={close}
-          label="Start a new agent"
-          className="team-launch"
-          width={PAGE_WIDTH}
-        >
-          <LaunchPage
-            session={session}
-            onBack={() => setPage("add")}
-            // Only from this page: the user may have gone back or closed the menu meanwhile.
-            onLaunched={() => setPage((now) => (now === "launch" ? "members" : now))}
-          />
-        </Popover>
+        />
       )}
     </>
+  );
+}
+
+/**
+ * The popover that puts a running session, or a new agent, in one team with `session`. `onAdded`
+ * runs once that is asked for, unless the user left the page meanwhile.
+ */
+export function AddToTeam({
+  session,
+  anchor,
+  onBack,
+  onAdded,
+  onClose,
+}: {
+  session: TeamMenuSession;
+  anchor: HTMLElement;
+  onBack: () => void;
+  onAdded: () => void;
+  onClose: () => void;
+}) {
+  const [launching, setLaunching] = useState(false);
+  return launching ? (
+    <Popover
+      key="launch"
+      anchor={anchor}
+      onClose={onClose}
+      label="Start a new agent"
+      className="team-launch"
+      width={PAGE_WIDTH}
+    >
+      <LaunchPage session={session} onBack={() => setLaunching(false)} onLaunched={onAdded} />
+    </Popover>
+  ) : (
+    <Popover
+      key="add"
+      anchor={anchor}
+      onClose={onClose}
+      label="Add to team"
+      className="team-add"
+      width={PAGE_WIDTH}
+    >
+      <AddPage
+        session={session}
+        onBack={onBack}
+        onAdded={onAdded}
+        onLaunch={() => setLaunching(true)}
+      />
+    </Popover>
   );
 }
 
@@ -233,7 +266,7 @@ function AddPage({
   onLaunch,
 }: {
   session: TeamMenuSession;
-  onBack?: () => void;
+  onBack: () => void;
   onAdded: () => void;
   onLaunch: () => void;
 }) {
@@ -350,8 +383,19 @@ function LaunchPage({
 }) {
   const { launchAgents } = useServerState();
   const { busy, error, run } = usePendingTask();
+  /** The user may go back or close the popover while the agent starts. */
+  const shownRef = useRef(true);
+  useEffect(() => {
+    shownRef.current = true;
+    return () => {
+      shownRef.current = false;
+    };
+  }, []);
   const start = (agentId: string) =>
-    run(() => launchTeammate(agentId, session.cwd, session.id), onLaunched);
+    run(
+      () => launchTeammate(agentId, session.cwd, session.id),
+      () => shownRef.current && onLaunched(),
+    );
   return (
     <>
       <PageHeading onBack={onBack}>{busy ? "Starting…" : "Start a new agent"}</PageHeading>
@@ -365,10 +409,10 @@ function LaunchPage({
   );
 }
 
-function PageHeading({ onBack, children }: { onBack?: () => void; children: ReactNode }) {
+function PageHeading({ onBack, children }: { onBack: () => void; children: ReactNode }) {
   return (
     <div {...stylex.props(styles.heading)}>
-      {onBack && <IconButton icon="previous" label="Back" onClick={onBack} style={styles.back} />}
+      <IconButton icon="previous" label="Back" onClick={onBack} style={styles.back} />
       <span {...stylex.props(looks.caps)}>{children}</span>
     </div>
   );
@@ -398,48 +442,60 @@ function MemberName({
 }
 
 const styles = stylex.create({
+  /**
+   * A quiet accent pill, so a team is noticeable without competing with the title. In a tight
+   * header it shrinks with the title, cutting the names short.
+   */
   pill: {
     display: "inline-flex",
     alignItems: "center",
-    gap: space.xs,
-    flexShrink: 0,
+    gap: space.sm,
+    flexShrink: { default: 1, [when.narrowApp]: 0 },
+    minWidth: 0,
     paddingBlock: space.xxs,
-    paddingInline: space.sm,
+    paddingInlineStart: space.sm,
+    paddingInlineEnd: space.xs,
     borderRadius: radius.full,
     borderWidth: 1,
     borderStyle: "solid",
-    fontFamily: "inherit",
+    borderColor: theme.accentBorder,
+    backgroundColor: theme.accentSurface,
+    color: theme.textBody,
     fontSize: fontSize.xs,
     lineHeight: lineHeight.snug,
     whiteSpace: "nowrap",
+  },
+  /** A name or the arrow in the pill; color-only hover. */
+  pillButton: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.xs,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: radius.sm,
+    backgroundColor: "transparent",
+    fontFamily: "inherit",
+    fontSize: "inherit",
+    lineHeight: "inherit",
+    fontWeight: fontWeight.medium,
+    color: { default: theme.accentStrong, ":hover": theme.text },
     cursor: "pointer",
   },
-  /** A quiet accent pill, so a team is noticeable without competing with the title. */
-  pillTeam: {
-    borderColor: {
-      default: theme.accentBorder,
-      ":hover": theme.accent,
-      ':is([aria-expanded="true"])': theme.accent,
-    },
-    backgroundColor: theme.accentSurface,
-    color: theme.textBody,
+  /** Left out on a small screen, which has room only for the arrow; the menu lists the members. */
+  pillMember: {
+    display: { default: "inline-flex", [when.smallScreen]: "none" },
+    flexShrink: 1,
+    minWidth: 0,
   },
-  pillEmpty: {
-    borderColor: "transparent",
-    backgroundColor: {
-      default: "transparent",
-      ":hover": theme.surfaceHover,
-      ':is([aria-expanded="true"])': theme.surfaceHover,
-    },
+  pillStopped: {
     color: { default: theme.textMuted, ":hover": theme.text },
   },
-  /** The icon and the dots stay in a narrow app column. */
-  pillLabel: {
+  /** Only the dots stay in a narrow app column. */
+  pillName: {
     display: { default: "inline", [when.narrowApp]: "none" },
   },
-  pillLabelTeam: {
-    color: theme.accentStrong,
-    fontWeight: fontWeight.medium,
+  pillTrigger: {
+    flexShrink: 0,
   },
   member: {
     display: "flex",

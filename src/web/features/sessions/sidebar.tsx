@@ -239,8 +239,6 @@ export const Sidebar = memo(function Sidebar({ selectedId, onSelectSession }: Si
         : "";
     const team = s.team ?? [];
     const teamTitle = `In a team with ${team.map((m) => `@${m.name}`).join(", ")}`;
-    /** The row under the pointer or focus is a teammate's. */
-    const teammate = team.some((m) => m.sessionId === hoveredSession?.id);
 
     return (
       <li
@@ -252,20 +250,15 @@ export const Sidebar = memo(function Sidebar({ selectedId, onSelectSession }: Si
           const switching = hovered !== null && hovered.session.id !== s.id;
           showCard({ session: s, top: rect.top }, switching ? CARD_SWITCH_MS : 0);
         }}
-        {...styled(
-          "session-row",
-          sessionRowHost,
-          styles.row,
-          active && styles.rowActive,
-          teammate && styles.rowTeammate,
-        )}
-        data-teammate={teammate || undefined}
+        {...styled("session-row", sessionRowHost, styles.row, active && styles.rowActive)}
       >
         <button
           type="button"
           aria-current={active ? "page" : undefined}
           onClick={() => onSelectSession(s.id)}
           onFocus={(ev) => {
+            // Only while moving through the rows: opening the drawer focuses one too.
+            if (!navRef.current?.contains(ev.relatedTarget)) return;
             const rect = ev.currentTarget.getBoundingClientRect();
             showCard({ session: s, top: rect.top });
           }}
@@ -662,11 +655,6 @@ const styles = stylex.create({
   rowActive: {
     backgroundColor: { default: theme.surfaceHover, ":hover": theme.surfaceHover },
   },
-  /** A teammate of the row under the pointer or focus: the accent with a bar at its start. */
-  rowTeammate: {
-    backgroundColor: { default: theme.accentSurface, ":hover": theme.accentSurface },
-    boxShadow: `inset 2px 0 0 ${theme.accent}`,
-  },
   item: {
     flex: 1,
     minWidth: 0,
@@ -750,13 +738,12 @@ const styles = stylex.create({
     flexShrink: 0,
     whiteSpace: "pre",
   },
-  /** The size of a session's team in its metadata line, in the accent so teams stand out. */
+  /** The size of a session's team in its metadata line. */
   team: {
     display: "inline-flex",
     alignItems: "center",
     gap: space.xxs,
     flexShrink: 0,
-    color: theme.accentStrong,
     fontVariantNumeric: "tabular-nums",
   },
   /** The second line, when there is one: the directory (sorted by time), then the team. */

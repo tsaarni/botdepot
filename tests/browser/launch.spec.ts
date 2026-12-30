@@ -55,17 +55,19 @@ test("the launch form completes a directory, starts the agent there, launches it
   await expect(page).toHaveURL(/\/s\/[0-9a-f]+$/);
   await expect(nav).toBeHidden();
 
-  // The team menu starts a teammate in the same directory, and the page stays on this session.
+  // Add to team starts a teammate in the same directory, and the page stays on this session.
   const url = page.url();
-  const pill = page.locator(".team-pill");
-  await pill.click();
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Add to team…" }).click();
   const search = page.getByRole("textbox", { name: "Find a session" });
   await expect(search).toBeFocused();
   await page.getByRole("button", { name: "Start a new agent…" }).click();
   await page.getByRole("option", { name: "Mock agent" }).click();
-  await expect(pill).toContainText("Team of 2");
+  const teamMenu = page.getByRole("button", { name: "Team of 2" });
+  await expect(teamMenu).toBeVisible();
   await expect(page).toHaveURL(url);
   // The first session still runs, so the add page offers it, with focus in the search field.
+  await teamMenu.click();
   await page.getByRole("menuitem", { name: "Add agent…" }).click();
   await expect(search).toBeFocused();
 });

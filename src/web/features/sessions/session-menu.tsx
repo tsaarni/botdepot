@@ -1,4 +1,4 @@
-/** Compact `⋯` menu in the top bar: Export Markdown, Settings, About BotDepot, and Terminate/Delete confirmation. */
+/** Compact `⋯` menu in the top bar: Export Markdown, Add to team, Settings, About BotDepot, and Terminate/Delete confirmation. */
 
 import * as stylex from "@stylexjs/stylex";
 import {
@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 import { packageVersion, projectUrl } from "../../../shared/cli-command.ts";
+import { isStopped } from "../../../shared/session-status.ts";
 import { focus } from "../../base/style/focus.ts";
 import { looks } from "../../base/style/looks.ts";
 import {
@@ -32,6 +33,7 @@ import { SegmentedControl } from "../../ui/segmented-control.tsx";
 import { useConfirm } from "../../ui/use-confirm.tsx";
 import { deleteRequest, terminateRequest } from "../../views/session/session-actions.tsx";
 import { LogoMark } from "./logo-mark.tsx";
+import { AddToTeam, type TeamMenuSession } from "./team-menu.tsx";
 import { checkLatestVersion, type VersionCheckResult } from "./version-check.ts";
 
 const FORMAT_OPTIONS = [
@@ -44,7 +46,7 @@ const THEME_OPTIONS = [
   { value: "dark", label: "Dark" },
 ] as const;
 
-type MenuView = "closed" | "menu" | "export" | "about";
+type MenuView = "closed" | "menu" | "export" | "team" | "about";
 
 type VersionState =
   | { status: "loading" }
@@ -153,13 +155,6 @@ function AboutBody({ onBack }: { onBack: () => void }) {
   );
 }
 
-export interface SessionMenuSession {
-  id: string;
-  title: string;
-  agentLabel: string;
-  live: boolean;
-}
-
 export interface SessionMenuHandle {
   /** Open the `⋯` menu popover programmatically (used by `#ui:` spotlight links). */
   openMenu: () => void;
@@ -167,7 +162,7 @@ export interface SessionMenuHandle {
 
 export interface SessionMenuProps {
   ref?: Ref<SessionMenuHandle>;
-  session?: SessionMenuSession;
+  session?: TeamMenuSession & { title: string };
   onOpenSettings: () => void;
   onTerminate?: () => void;
   onDelete?: () => void;
@@ -189,11 +184,8 @@ export function SessionMenu({
   const formatLabelId = useId();
   const themeLabelId = useId();
   const stepsId = useId();
-  const hasDestructive = session
-    ? session.live
-      ? Boolean(onTerminate)
-      : Boolean(onDelete)
-    : false;
+  const live = Boolean(session && !isStopped(session.status));
+  const hasDestructive = session ? (live ? Boolean(onTerminate) : Boolean(onDelete)) : false;
   const closeView = useCallback(() => setView("closed"), []);
 
   useImperativeHandle(
@@ -243,9 +235,10 @@ export function SessionMenu({
     const anchor = triggerRef.current;
     setView("closed");
     if (!anchor || !session) return;
-    if (session.live && onTerminate) {
-      confirm.ask(terminateRequest(session.id, session.agentLabel, anchor, onTerminate));
-    } else if (!session.live && onDelete) {
+    if (live && onTerminate) {
+      const agent = session.agentName ?? session.command;
+      confirm.ask(terminateRequest(session.id, agent, anchor, onTerminate));
+    } else if (!live && onDelete) {
       confirm.ask(deleteRequest(session.id, session.title, anchor, onDelete));
     }
   }
@@ -283,6 +276,16 @@ export function SessionMenu({
                 Export Markdown…
               </MenuItem>
             )}
+            {session && live && !session.team && (
+              <MenuItem
+                icon="team"
+                data-ui-spot="add-to-team"
+                opensPage
+                onSelect={() => setView("team")}
+              >
+                Add to team…
+              </MenuItem>
+            )}
             <MenuItem icon="preferences" data-ui-spot="settings-button" onSelect={openSettings}>
               Settings
             </MenuItem>
@@ -298,12 +301,12 @@ export function SessionMenu({
               <>
                 <MenuDivider />
                 <MenuItem
-                  icon={session.live ? "terminate" : "trash"}
+                  icon={live ? "terminate" : "trash"}
                   tone="danger"
                   data-ui-spot="session-terminate"
                   onSelect={openConfirm}
                 >
-                  {session.live ? "Terminate agent…" : "Delete session…"}
+                  {live ? "Terminate agent…" : "Delete session…"}
                 </MenuItem>
               </>
             )}
@@ -369,6 +372,16 @@ export function SessionMenu({
             </div>
           </div>
         </Popover>
+      )}
+
+      {view === "team" && session && anchor && (
+        <AddToTeam
+          session={session}
+          anchor={anchor}
+          onBack={() => setView("menu")}
+          onAdded={closeView}
+          onClose={closeView}
+        />
       )}
 
       {view === "about" && anchor && (

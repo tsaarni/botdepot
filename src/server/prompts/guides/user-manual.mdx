@@ -40,7 +40,7 @@ The [top bar](#ui:top-bar), left to right. The chips and pills show only when th
 - **[BotDepot button](#ui:brand-button)**: opens the Start screen.
 - **Offline badge** (<Icon name="wifi-off" tone="error" />): the browser is reconnecting to the server.
 - **[Session title](#ui:session-title)**: the agent, the title, and the directory. Click the title to rename the session. The title is also its `@name`: "Attach reconnect" is `@attach-reconnect`. A name another session has is refused. A session in a team cannot be renamed, and shows a lock.
-- **[Team menu](#ui:team-chat)**: `Team of 3` shows a dot for the state of each teammate, and **Add to team** shows when there is no team. The menu opens, adds, and removes members. See [Team chat](#team-chat).
+- **[Team menu](#ui:team-chat)**: shows while the session is in a team, with a dot for the state of each teammate. Click a name to open its session, or the arrow for the menu that adds, removes, and opens members. See [Team chat](#team-chat).
 - **[Attention pill](#ui:attention-pill)** (<Icon name="shield-question" tone="warning" />): `N waiting for you`, the other sessions that need a permission or an answer. Click it to open the first.
 - **[Cost chip](#ui:cost-chip)** (<Icon name="coins" />): the cost so far, in the agent's unit, such as USD or credits.
 - **[Context gauge](#ui:context-gauge)** (<Icon name="gauge" />): how full the context window is, amber from 80%. Click it for token counts, cost, and the account's usage limits when the agent reports them. The limits cover the whole account.
@@ -48,6 +48,7 @@ The [top bar](#ui:top-bar), left to right. The chips and pills show only when th
 - **[Tool steps toggle](#ui:steps-toggle)**: how much of the agent's work shows: **folded** (<Icon name="list-chevrons-up-down" />), **steps** with thoughts and narration (<Icon name="list-tree" />), or **tool cards** (<Icon name="list-chevrons-down-up" />). The browser keeps the choice until you change the default in Settings.
 - **[More menu](#ui:session-action)** (<Icon name="ellipsis" />):
   - [Export Markdown…](#ui:export-markdown): the session as a `.md` file, or a `.zip` that also holds its diagrams, files, images, and attachments. You choose the picture format, theme, and work steps. An agent can also export the session into the workspace, without these options.
+  - [Add to team…](#ui:add-to-team): for a running session without a team. See [Team chat](#team-chat).
   - [Settings](#ui:settings-button).
   - [About BotDepot…](#ui:about-button): the version, and whether a newer one exists.
   - [Terminate agent… or Delete session…](#ui:session-terminate): asks first.
@@ -79,7 +80,7 @@ The [Sessions drawer](#ui:sessions-drawer) lists every session.
 - **Row:** pointing at it shows its actions: continue an ended session or terminate a live one, and copy and delete under `⋯`. Continue works when Settings has an agent with the session's exact command and launching is on; otherwise attach from a terminal. If it fails, the reason shows with **Try again**.
 - **Clear N ended:** deletes all ended and failed sessions, after asking.
 - **Hover card:** the last prompt, agent and model, directory, counts of prompts and tool calls, cost, context use, times, and session ID. It names the host of a session that runs on another machine than most.
-- **Team:** a session in a team shows the size of the team. Point at the row to mark its teammates; the hover card names them.
+- **Team:** a session in a team shows the size of the team, and the hover card names its teammates.
 
 The browser's Back and Forward move between the sessions and pages you visited.
 
@@ -179,7 +180,7 @@ A card replaces the composer when the agent has stopped. **Launch** starts the a
 
 Sessions in a team can talk to each other. All members are equal: from each, you and its agent reach every other, and you can add and remove members.
 
-- **Add a member:** click **Add to team** in the [top bar](#ui:team-chat), or **Add agent** in the menu of a team, and pick a running session. **Start a new agent** launches one in the same directory, named after the agent.
+- **Add a member:** click **Add to team** in the [More menu](#ui:add-to-team), or **Add agent** in the [team menu](#ui:team-chat), and pick a running session. **Start a new agent** launches one in the same directory, named after the agent.
 - **One team each:** a session is in at most one team. Without a team, you join the team of the session you pick. When both have one, the picked session leaves its team for yours. The list says so before you pick.
 - **Remove or leave:** use the cross beside a member, or **Leave team**. A team with one member left ends.
 
