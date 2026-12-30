@@ -262,11 +262,11 @@ export class SessionHub {
 
   /** Close and delete the given sessions, live or ended, then send one updated list. */
   delete(ids: Iterable<string>): void {
-    let changed = false;
+    const deleted: string[] = [];
     for (const id of ids) {
       const session = this.sessions.get(id);
       if (!session) continue;
-      changed = true;
+      deleted.push(id);
       this.teams.removeSession(id);
       this.sessions.delete(id);
       session.dispose();
@@ -276,7 +276,9 @@ export class SessionHub {
         // Ignore already-deleted or unreadable session directory.
       }
     }
-    if (changed) this.emit({ type: "session.list", sessions: this.list() });
+    if (deleted.length > 0) {
+      this.emit({ type: "session.list", sessions: this.list(), deleted });
+    }
   }
 
   deleteEnded(): void {

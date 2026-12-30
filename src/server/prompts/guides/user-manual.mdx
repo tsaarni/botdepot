@@ -220,6 +220,7 @@ The [File viewer](#ui:file-viewer) opens beside the timeline from a file link, a
 - **Reload** (<Icon name="refresh-cw" />) loads the file again. This also happens by itself after the agent edits it or runs a shell command.
 - **HTML previews** are sandboxed: inline scripts work, and libraries load from jsDelivr, unpkg, and cdnjs. Remote images, `fetch`, storage, forms, and popups do not work.
 - **Pages that give context:** an agent can submit a page to try, move, pick, or comment on something in, such as a layout or a size. The row below it, such as **3 lines from this page**, holds what you did, as the page words it: click it to read the text. **Add to prompt** attaches it to your next prompt, where you can remove it or write more. When you change something after that, **Update prompt** replaces the text there. Nothing is sent until you send the prompt.
+- **If you forget to add it:** a page starts again when you come back to it, but its text is not lost. A row such as **5 lines from your last visit** offers it until you add or dismiss it, also after you restart the browser.
 - **Errors in a page:** when a script of a submitted page fails, or BotDepot blocks something it tries to load, a row such as **2 errors in this page** shows below it. The page keeps running, and an error can be harmless. If something does not work, press **Add to prompt** so that the agent can fix it; otherwise dismiss the row. It comes back only for a new error.
 
 ### Finding a file

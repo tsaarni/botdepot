@@ -11,7 +11,7 @@ The web UI's live connection: the session list, timelines, prompts, permissions,
 | Message | Meaning |
 |---|---|
 | `server.info` | Attach command values, launchable agents, UI settings, the user's team chat name. Sent on connect and when they change. |
-| `session.list` | Every session's info. Sent on connect and when sessions are added or deleted. |
+| `session.list` | Every session's info. Sent on connect and when sessions are deleted, then with their ids in `deleted`. |
 | `session.info` | One session's info changed: status, title, team members. |
 | `session.data` | The subscribed session: the newest turns of its timeline, artifacts, live state. See [Timeline window](#timeline-window). |
 | `session.not_found` | The subscribed session does not exist. |

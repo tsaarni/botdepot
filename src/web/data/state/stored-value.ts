@@ -18,7 +18,8 @@ export interface StoredValue<T> {
 /**
  * Create a stored value under `key`. `parse` turns the stored JSON (`undefined` when missing or
  * malformed) into a valid value, so a stale or hand-edited entry never reaches a component.
- * Storage errors (quota, private mode) are ignored: the in-memory value still holds.
+ * Storage errors (quota, private mode) are ignored: the in-memory value still holds. It follows
+ * changes from other tabs for as long as the page lives, so create it once per key.
  */
 export function createStoredValue<T>(
   storage: KeyValueStorage | undefined,
@@ -48,6 +49,8 @@ export function createStoredValue<T>(
     notify();
   }
 
+  if (typeof window !== "undefined") window.addEventListener("storage", onStorage);
+
   return {
     get() {
       if (!cache) cache = { value: read() };
@@ -64,15 +67,9 @@ export function createStoredValue<T>(
       notify();
     },
     subscribe(listener) {
-      if (listeners.size === 0 && typeof window !== "undefined") {
-        window.addEventListener("storage", onStorage);
-      }
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
-        if (listeners.size === 0 && typeof window !== "undefined") {
-          window.removeEventListener("storage", onStorage);
-        }
       };
     },
   };

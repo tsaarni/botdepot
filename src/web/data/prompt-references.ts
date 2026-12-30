@@ -28,11 +28,11 @@ function fileKey(
   return `${fromSessionId ?? ""}:${file.artifactId ? `artifact:${file.artifactId}` : file.path}@${file.rev ?? ""}`;
 }
 
-/** A key that is equal for references with the same content, and for all context, or all errors, of one page. */
+/** A key that is equal for references with the same content, and for the same part of one page. */
 export function referenceKey(ref: PromptReference): string {
   switch (ref.kind) {
     case "page-context":
-      return `page-${ref.errors ? "errors" : "context"}:${ref.fromSessionId ?? ""}:${ref.artifactId}`;
+      return `page-${ref.part ?? "context"}:${ref.fromSessionId ?? ""}:${ref.artifactId}`;
     case "quote":
       return `quote:${ref.itemId ?? ""}:${ref.text}`;
     case "lines":

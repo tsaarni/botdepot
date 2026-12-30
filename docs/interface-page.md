@@ -16,7 +16,7 @@ Agents learn to write pages from the guide `agent-page`.
 3. The page posts its context and its errors, and the app shows each in a row below the page.
 4. **Add to prompt** attaches the text to the prompt in the composer.
 
-When the agent submits the same `id` again, an open page reloads. The page loses its state when it reloads, when the viewer closes, and when the viewer shows another file. Text already attached to the prompt stays there.
+When the agent submits the same `id` again, an open page reloads. The page loses its state when it reloads, when the viewer closes, and when the viewer shows another file. Text already attached to the prompt stays there. The app keeps the last context of each page until the user adds or dismisses it ([Context in the app](#context-in-the-app)).
 
 Exporting a session saves its pages with the kit and the CSP built in. An exported page follows the system's theme, and its context is ignored.
 
@@ -125,7 +125,9 @@ The button says **Add to prompt** at first and **Added** after a click. If the p
 > Header: 64 px
 ```
 
-Errors get a row of their own. The page keeps running. The user can dismiss either row, which then stays away until the page sends a different text. Each error is cleaned in the same way and truncated to 500 characters. The prompt holds them separately from the context, and the agent sees `Errors in the page` instead of `Context from the page`.
+The app stores the context in the browser (`src/web/data/state/page-texts.ts`), because the page forgets it. If the user leaves without adding or dismissing it, the next visit shows it in a row of its own, **from your last visit**. A page cannot read this text. An empty context, which many pages send when they open, does not remove it. When a session is deleted, every connected browser deletes its texts.
+
+Errors get a row of their own. The page keeps running. The user can dismiss any row, which then stays away until the page sends a different text. Each error is cleaned in the same way and truncated to 500 characters. The prompt holds them separately from the context, and the agent sees `Errors in the page` instead of `Context from the page`.
 
 ## Security
 

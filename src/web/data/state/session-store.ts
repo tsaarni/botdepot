@@ -20,6 +20,7 @@ import { changedPaths, fileChanges } from "../files/file-changes.ts";
 import { applyColorScheme } from "./appearance.ts";
 import { artifactStore } from "./artifact-store.ts";
 import { composerDrafts } from "./composer-drafts.ts";
+import { pageTexts } from "./page-texts.ts";
 import {
   appendText,
   applyServerMessage,
@@ -191,6 +192,10 @@ export function connectSessions({ onRemoved }: { onRemoved: () => void }): () =>
         setLineEditing(msg.ui.lineEditing);
         applyWorkStepsDefault(msg.ui.workSteps);
         break;
+      case "session.list":
+        // Only what was deleted: a session can also be missing because its log could not be read.
+        if (msg.deleted) forgetSessions(msg.deleted);
+        break;
       case "session.launched":
         pendingLaunches.get(msg.requestId)?.resolve(msg.sessionId);
         pendingLaunches.delete(msg.requestId);
@@ -305,23 +310,28 @@ export function connectSessions({ onRemoved }: { onRemoved: () => void }): () =>
   };
 }
 
-/** Forget what this browser keeps for deleted sessions, and leave the selected one if among them. */
+/** Forget what this browser keeps for sessions deleted here or in another browser. */
 function forgetSessions(ids: readonly string[]) {
   composerDrafts.deleteMany(ids);
+  pageTexts.deleteSessions(ids);
   forgetSessionViews(ids);
+}
+
+/** Leave the selected session if it is among those the user deletes. */
+function leaveSessions(ids: readonly string[]) {
   if (selectedId && ids.includes(selectedId)) onSelectedRemoved?.();
 }
 
 export function deleteSessions(ids: string[]) {
   send({ type: "sessions.delete", sessionIds: ids });
-  forgetSessions(ids);
+  leaveSessions(ids);
 }
 
 /** Delete every ended or failed session. */
 export function clearEndedSessions() {
   const ids = state.sessions.filter((s) => isStopped(s.status)).map((s) => s.id);
   send({ type: "sessions.clear_ended" });
-  forgetSessions(ids);
+  leaveSessions(ids);
 }
 
 /** Copy a whole session into a new one, named "*title* (copy)". */

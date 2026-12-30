@@ -426,8 +426,11 @@ export type PromptReference =
       artifactId: string;
       /** What the page said the user did in it, as shown below the page (capped); written by its script. */
       text: string;
-      /** Set when `text` holds the errors the page reported instead, one on each line. */
-      errors?: true;
+      /**
+       * What `text` holds instead of the page's present context: the errors the page reported, one
+       * on each line, or the context of earlier visits, the newest last.
+       */
+      part?: "errors" | "earlier";
       /** Session id owning the page when it is a teammate's. */
       fromSessionId?: string;
     }
@@ -771,7 +774,8 @@ export type ServerToUiMessage =
   /** Sent only to the browser that asked for the launch. */
   | { type: "session.launched"; requestId: string; sessionId: string }
   | { type: "launch.failed"; requestId: string; error: string }
-  | { type: "session.list"; sessions: SessionInfo[] }
+  /** `deleted` holds the ids of the sessions just deleted, by any browser. */
+  | { type: "session.list"; sessions: SessionInfo[]; deleted?: string[] }
   | { type: "session.info"; session: SessionInfo }
   | { type: "session.data"; session: SessionData }
   | { type: "session.not_found"; sessionId: string }

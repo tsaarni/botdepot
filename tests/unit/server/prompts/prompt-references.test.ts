@@ -247,6 +247,10 @@ describe("references to a submitted file", () => {
       formatPromptWithReferences("", [context], own),
       /^\[Context from the page artifact:menu \(submitted from \/repo\/menu\.html\), worded/,
     );
+    assert.match(
+      formatPromptWithReferences("", [{ ...context, part: "earlier" }], own),
+      /^\[Context, the newest last, from earlier visits to the page artifact:menu /,
+    );
     const foreign = { ...line, fromSessionId: "s2" };
     assert.match(
       formatPromptWithReferences("", [foreign], new Map(), (id) =>

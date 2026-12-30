@@ -41,14 +41,17 @@ function linesLabel(ref: LinesReference): string {
 }
 
 const chipIcons = {
-  "page-context": "interaction",
   quote: "quote",
   lines: "fileCode",
   diagram: "shapes",
 } as const;
 
+/** As in the rows below a page. */
+const pagePartIcons = { context: "interaction", errors: "warning", earlier: "clock" } as const;
+
 function chipIcon(ref: PromptReference) {
-  return ref.kind === "page-context" && ref.errors ? "warning" : chipIcons[ref.kind];
+  if (ref.kind !== "page-context") return chipIcons[ref.kind];
+  return pagePartIcons[ref.part ?? "context"];
 }
 
 /** `text` in quotes on one line, cut to `max` characters. */
