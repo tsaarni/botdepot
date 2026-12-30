@@ -37,6 +37,14 @@ const TYPES = variables
   )
   .join("\n");
 
+/**
+ * The arrow of a `select`, since the browser's own ignores the padding and touches the edge. A
+ * picture cannot read the variables, so its one color is readable on light and dark.
+ */
+const CHEVRON = `data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="${KIT_COLORS.borderControl[0]}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`,
+)}`;
+
 /** In a layer, so that any style of the page itself wins. */
 const STYLE = `@layer botdepot {
 :root { ${variables.map(({ name, value }) => `${name}: ${value};`).join(" ")} }
@@ -44,6 +52,7 @@ const STYLE = `@layer botdepot {
 body { margin: 0; padding: 20px; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--bd-text); background: var(--bd-canvas); }
 button, input, select, textarea { font: inherit; color: inherit; accent-color: var(--bd-accent); }
 button, select, textarea, input:not([type=radio], [type=checkbox], [type=range], [type=color], [type=file]) { min-height: 32px; padding: 4px 12px; border: 1px solid var(--bd-border-control); border-radius: 6px; background: var(--bd-canvas); }
+select:not([multiple], [size]) { appearance: none; padding-right: 32px; background: var(--bd-canvas) url("${CHEVRON}") no-repeat right 10px center; }
 button { border-color: var(--bd-border); background: var(--bd-surface-raised); font-weight: 500; cursor: pointer; }
 button:hover { background: var(--bd-surface-hover); }
 button[aria-pressed=true] { border-color: var(--bd-accent); background: var(--bd-accent-surface); }
