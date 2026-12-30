@@ -157,9 +157,11 @@ export const Timeline = memo(function Timeline({
   onResumeConversation,
   onDeleteConversations,
 }: TimelineProps) {
+  // `members` is new with each status change; the map, which every turn gets, only with other members.
+  const memberKey = JSON.stringify(members.map((m) => [m.name, m.sessionId]));
   const memberSessionIds = useMemo(
-    () => new Map(members.map((m) => [m.name, m.sessionId])),
-    [members],
+    () => new Map<string, string>(JSON.parse(memberKey)),
+    [memberKey],
   );
   // Team turns read as chat runs, also after the team breaks up while its messages remain.
   const isTeamTimeline = useMemo(

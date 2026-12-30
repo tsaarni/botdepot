@@ -22,6 +22,7 @@ import { composerDrafts } from "../data/state/composer-drafts.ts";
 import { useSeenSessions } from "../data/state/seen-sessions.ts";
 import {
   connectSessions,
+  getSessionList,
   selectSession,
   useOpenSession,
   useServerState,
@@ -100,10 +101,11 @@ export function App() {
     (id: string) => {
       go({ sessionId: id });
       setDrawerOpen(false);
-      const info = sessions.find((s) => s.id === id);
+      // Read here, so that the function, which every turn gets, stays the same as the list changes.
+      const info = getSessionList().find((s) => s.id === id);
       if (info) markSeen(id, info.updatedAt);
     },
-    [sessions, markSeen, go],
+    [markSeen, go],
   );
 
   const toggleDrawer = useCallback(() => setDrawerOpen((open) => !open), []);

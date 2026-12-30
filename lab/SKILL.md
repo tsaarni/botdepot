@@ -41,6 +41,7 @@ session.id .name .status .items .artifacts .cost .data
 import { mockup, gallery } from "./lab/gallery.ts"; // each returns an HTML file for lab.open and submit_file
 import { diagram } from "./lab/diagram.ts";         // diagram(object | "a.json" | "a.mdx#id", { path, theme, step })
 import { acp } from "./lab/acp.ts";                 // raw protocol: read docs/acp-probing.md
+import { speed } from "./lab/speed.ts";             // speed("23fd1a60", { against: "main" }): switching to a copy of a stored session, updates, and hovering, in a release build
 import { save } from "./lab/save.ts";               // save(file, data) in .cache/lab/
 ```
 

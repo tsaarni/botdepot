@@ -27,6 +27,7 @@
   | See whether agents understand a prompt, guide, or tool | `lab.launch("claude", { model: "haiku" })`. Costs money: only when the user asked |
   | See a change to the diagram compiler | `diagram`, and the free eval `layout` before and after a change to placement or routing |
   | Learn how an agent speaks ACP | `acp` |
+  | See whether a change makes the web UI faster or slower | `speed`, on one of the user's long sessions |
   | Measure quality over many cases | `lab/evals/`. Those that call models cost money: only when the user asked |
 
   Build new development tools as functions there, never as a command or a script of their own.
