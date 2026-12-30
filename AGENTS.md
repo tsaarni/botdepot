@@ -4,7 +4,7 @@
 
 - `src/server/prompts/guides/<audience>-<topic>.mdx`: guides, named by who they are written for. `agent-*` tells agents how to write replies and documents; `user-*` is the user manual, which agents also read to answer questions, so it holds no instructions for agents: those go in `src/server/prompts/templates/answer-about-botdepot.md`, which agents get with each `user-*` guide. `src/server/prompts/templates/<name>.md`: prompts for `src/server/prompts/prompts.ts`.
 - `docs/acp-capabilities-<agent>.md` and `docs/acp-methods.md`: ACP support by agent, verified per `docs/acp-probing.md` (`acp` of `lab/`).
-- `docs/interface-<name>.md`: each network interface; update it with the protocol file or route it names.
+- `docs/interface-<name>.md`: each network interface, and what submitted pages get (`interface-page.md`); update it with the protocol file, route, or source it names.
 - `docs/format-<name>.md`: what a session stores; update it with the stored types.
 - `docs/protocol-<name>.md`: messages and their rules, independent of the connection that carries them; update it with the types that define them.
 - When a change alters what agents write or submit, update its guide and `src/server/prompts/templates/instructions.md`.

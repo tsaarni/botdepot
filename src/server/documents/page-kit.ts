@@ -1,7 +1,8 @@
 /**
  * What a submitted HTML page gets for the line `<script src="botdepot.js"></script>`: BotDepot's
  * look on the browser's own controls, its colors as variables, designs to choose from, and
- * `botdepot.updateModelContext`. Guide `agent-page` describes it to agents.
+ * `botdepot.updateModelContext`. Guide `agent-page` describes it to agents, and
+ * `docs/interface-page.md` is the contract.
  */
 
 /** Light and dark value of each `--bd-*` color, from `theme.stylex.ts`; a test compares them. */

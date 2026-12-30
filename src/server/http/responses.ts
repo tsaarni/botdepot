@@ -93,7 +93,7 @@ export const IMMUTABLE_CACHE = "private, max-age=31536000, immutable";
  * that runs nothing. An HTML page runs its scripts under the policy of a workspace HTML file,
  * sandboxed without `allow-same-origin`: its opaque origin sends `Origin: null`, which the UI
  * routes and `/ws/ui` refuse. Anything else downloads. The URL names the revision, so the copy is
- * cached as immutable.
+ * cached as immutable, except a page: the server fills in the page kit, which changes with BotDepot.
  */
 export function artifactDataHeaders(
   kind: ArtifactKind,
@@ -102,7 +102,7 @@ export function artifactDataHeaders(
   return {
     ...fileHeaders({
       contentType: file.mimeType,
-      cache: IMMUTABLE_CACHE,
+      cache: kind === "html" ? "no-store" : IMMUTABLE_CACHE,
       csp: kind === "html" ? HTML_FILE_CSP : mediaCsp(file.mimeType),
       disposition: kind === "file" ? "attachment" : "inline",
       fileName: file.name,

@@ -18,10 +18,10 @@ Make one to show something, or to let the user do something, that words cannot: 
 <script src="botdepot.js"></script>
 ```
 
-BotDepot fills in the `botdepot.js` line, which gives you:
+BotDepot fills in the `botdepot.js` line, which gives you what follows. Write the line exactly like this: with another attribute, such as `defer`, it does nothing.
 
 - **Its look**, light or dark: the font, 20 pixels of padding on `body`, and plain `button` (also with `aria-pressed`), `input`, `select`, and `textarea`. Your own CSS always wins.
-- **Its colors** as variables: `--bd-canvas`, `--bd-surface`, `--bd-surface-raised`, `--bd-border`, `--bd-text`, `--bd-text-muted`, `--bd-accent`, `--bd-accent-surface`, `--bd-error`, `--bd-warning`, `--bd-success`, and `--bd-category-1` to `-4`. For a canvas, read them with `getComputedStyle`.
+- **Its colors** as variables: `--bd-canvas`, `--bd-surface`, `--bd-surface-raised`, `--bd-surface-hover`, `--bd-border`, `--bd-border-control` (edges of fields), `--bd-text`, `--bd-text-muted`, `--bd-accent`, `--bd-accent-surface`, `--bd-error`, `--bd-warning`, `--bd-success`, and `--bd-category-1` to `-4`. For a canvas, read them with `getComputedStyle`.
 - **Classes for designs to choose from**: `options` around them, and `option` on each `label` with its radio button.
 - **`botdepot.updateModelContext(text)`**, which offers the user a text to add to their prompt.
 
@@ -114,5 +114,6 @@ Spots to mark on a screenshot, each with a note:
 - `botdepot.js` works only in a submitted page, not in a workspace file.
 - One file of at most 10 MB. Scripts, styles, and fonts can load from `cdn.jsdelivr.net`, `unpkg.com`, and `cdnjs.cloudflare.com`. Put images in as `data:` URLs.
 - No `fetch`, remote images, `<form>`, popups, `localStorage`, or cookies.
+- No `eval`, `new Function`, or workers, so choose libraries that need none. No `alert` or other dialogs, and no writing to the clipboard.
 - The panel is about 520 pixels wide, and a phone 390. The user can widen the panel.
 - A page submitted again under the same `id` replaces the open one, and what the user did in it is lost.

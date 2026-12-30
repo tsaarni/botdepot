@@ -178,6 +178,8 @@ describe("file artifacts", () => {
 
   it("opens an HTML page sandboxed: scripts run, but never with BotDepot's origin", () => {
     const page = artifactDataHeaders("html", { name: "m.html", mimeType: "text/html", size: 1 });
+    // The page kit in it changes with BotDepot, not with the page's revision.
+    assert.equal(page["cache-control"], "no-store");
     const csp = page["content-security-policy"] ?? "";
     assert.match(page["content-disposition"] ?? "", /^inline;/);
     assert.match(csp, /sandbox allow-scripts/);
