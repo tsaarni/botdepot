@@ -72,6 +72,9 @@ The kit's styles are in the cascade layer `botdepot`, so the page's own unlayere
 |---|---|
 | `*` | `box-sizing: border-box` |
 | `body` | No margin, 20 px of padding, the system's font at 14 px, `--bd-text` on `--bd-canvas` |
+| `h1`, `h2`, `h3` | Semibold, 18, 16, and 14 px |
+| `small` | Small, muted text |
+| `table`, `th`, `td` | A line below each row |
 | `button` | Raised, with hover, `aria-pressed=true`, and `disabled` states |
 | `input`, `select`, `textarea` | The page's font, an edge on text fields and lists, and the accent color on the browser's other controls |
 | `:focus-visible` | An outline in the accent color |

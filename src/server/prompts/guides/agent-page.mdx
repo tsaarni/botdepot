@@ -20,13 +20,12 @@ Make one to show something, or to let the user do something, that words cannot: 
 
 BotDepot fills in the `botdepot.js` line, which gives you what follows. Write the line exactly like this: with another attribute, such as `defer`, it does nothing.
 
-- **Its look**, light or dark: the font, 20 pixels of padding on `body`, and plain `button` (also with `aria-pressed`), `input`, `select`, and `textarea`. Your own CSS always wins.
-- **Its colors** as variables: `--bd-canvas`, `--bd-surface`, `--bd-surface-raised`, `--bd-surface-hover`, `--bd-border`, `--bd-border-control` (edges of fields), `--bd-text`, `--bd-text-muted`, `--bd-accent`, `--bd-accent-surface`, `--bd-error`, `--bd-warning`, `--bd-success`, and `--bd-category-1` to `-4`. For a canvas, read them with `getComputedStyle`.
-- **Classes for designs to choose from**: `options` around them, and `option` on each `label` with its radio button.
+- **Already styled**, so leave as is: `body`, `h1` to `h3`, `small` (muted), `table`, `button` (also `aria-pressed`), `input`, `select`, `textarea`, and `.option` labels with a radio button inside `.options`, for designs to choose from.
+- **Colors for your own components**, light and dark: `--bd-canvas`, `--bd-surface`, `--bd-surface-raised`, `--bd-surface-hover`, `--bd-border`, `--bd-border-control` (edges of fields), `--bd-text`, `--bd-text-muted`, `--bd-accent`, `--bd-accent-surface`, `--bd-error`, `--bd-warning`, `--bd-success`, and `--bd-category-1` to `-4`. For a canvas, read them with `getComputedStyle`.
 - **`botdepot.updateModelContext(text)`**, which offers the user a text to add to their prompt.
 - **Error reports**: uncaught errors and requests that the sandbox blocks show below the page, and the user can add them to their prompt. Their line numbers are those of your file. Catch the errors you expect, so that only real ones show.
 
-A page with a look of its own can leave the line out. BotDepot opens a submitted page with its theme in the address, so read it there, since the browser only tells the system's: `new URLSearchParams(location.search).get("theme")` is `light` or `dark`. It stays as it was when the page opened.
+Leave the line out only when the whole page is a design with another look, such as a mockup of the user's app. BotDepot opens a submitted page with its theme in the address, so read it there, since the browser only tells the system's: `new URLSearchParams(location.search).get("theme")` is `light` or `dark`. It stays as it was when the page opened.
 
 What you show of the user's project keeps the project's own colors, fonts, and background, copied from its code.
 

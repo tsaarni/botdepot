@@ -1,6 +1,6 @@
 /**
  * What a submitted HTML page gets for the line `<script src="botdepot.js"></script>`: BotDepot's
- * look on the browser's own controls, its colors as variables, designs to choose from,
+ * look on the browser's own text and controls, its colors as variables, designs to choose from,
  * `botdepot.updateModelContext`, and reports of script errors. Guide `agent-page` describes it to agents, and
  * `docs/interface-page.md` is the contract.
  */
@@ -51,6 +51,14 @@ const STYLE = `@layer botdepot {
 :root { ${variables.map(({ name, value }) => `${name}: ${value};`).join(" ")} }
 * { box-sizing: border-box; }
 body { margin: 0; padding: 20px; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--bd-text); background: var(--bd-canvas); }
+h1, h2, h3 { margin: 24px 0 8px; font-size: 14px; font-weight: 600; line-height: 1.3; }
+h1 { font-size: 18px; }
+h2 { font-size: 16px; }
+:is(h1, h2, h3):first-child { margin-top: 0; }
+small { font-size: 12px; color: var(--bd-text-muted); }
+table { border-collapse: collapse; }
+th, td { padding: 6px 12px; border-bottom: 1px solid var(--bd-border); text-align: left; vertical-align: top; }
+th { font-weight: 600; }
 button, input, select, textarea { font: inherit; color: inherit; accent-color: var(--bd-accent); }
 button, select, textarea, input:not([type=radio], [type=checkbox], [type=range], [type=color], [type=file]) { min-height: 32px; padding: 4px 12px; border: 1px solid var(--bd-border-control); border-radius: 6px; background: var(--bd-canvas); }
 select:not([multiple], [size]) { appearance: none; padding-right: 32px; background: var(--bd-canvas) url("${CHEVRON}") no-repeat right 10px center; }
