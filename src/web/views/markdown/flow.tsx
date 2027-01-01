@@ -4,15 +4,16 @@ import * as stylex from "@stylexjs/stylex";
 import { Children, isValidElement, type ReactNode } from "react";
 import { sizes, space } from "../../base/style/theme.stylex.ts";
 
-/** Components that may use the wide figure track mark themselves with this flag. */
+/** Components that may use the wide figure track mark themselves with this flag, or decide by their props. */
 export interface Breakout {
-  breakout?: boolean;
+  breakout?: boolean | ((props: { children?: ReactNode }) => boolean);
 }
 
 /** Whether a block's content may use the wide track. */
 export function isBreakout(children: ReactNode): boolean {
-  const child = Children.toArray(children).find(isValidElement);
-  return !!(child?.type as Breakout | undefined)?.breakout;
+  const child = Children.toArray(children).find(isValidElement<{ children?: ReactNode }>);
+  const breakout = (child?.type as Breakout | undefined)?.breakout;
+  return typeof breakout === "function" ? breakout(child?.props ?? {}) : !!breakout;
 }
 
 /**

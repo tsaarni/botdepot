@@ -57,19 +57,29 @@ import { useUiSpotlight } from "./ui-spotlight.tsx";
 import { WalkthroughLinkContext, WalkthroughList, walkthroughSteps } from "./walkthrough-list.tsx";
 import { NestedBlockContext, WideBlock } from "./wide-block.tsx";
 
-/** A paragraph; one that holds only an artifact image yields to the block the image shows. */
-function ProseParagraph({ children, ...props }: ComponentProps<"p">) {
+/** The address of the image that is all a paragraph holds. */
+function onlyImage(children: ReactNode): string | undefined {
   const parts = Children.toArray(children);
   const only = parts.length === 1 ? parts[0] : undefined;
-  if (isValidElement<{ src?: unknown }>(only) && typeof only.props.src === "string") {
-    if (parseArtifactHref(only.props.src)) return <>{children}</>;
-  }
+  if (!isValidElement<{ src?: unknown }>(only) || only.type !== ProseImage) return undefined;
+  return typeof only.props.src === "string" ? only.props.src : undefined;
+}
+
+/**
+ * A paragraph. One that holds only an image may use the wide track, and yields to the block that
+ * an artifact image shows.
+ */
+function ProseParagraph({ children, ...props }: ComponentProps<"p">) {
+  const image = onlyImage(children);
+  if (parseArtifactHref(image)) return <>{children}</>;
   return (
-    <p {...props} {...stylex.props(styles.p)}>
+    <p {...props} {...stylex.props(styles.p, image !== undefined && styles.imageParagraph)}>
       {children}
     </p>
   );
 }
+ProseParagraph.breakout = ({ children }: { children?: ReactNode }) =>
+  onlyImage(children) !== undefined;
 
 /** A link to `artifact:<id>`: opens a file artifact's stored copy in the side panel or a new tab. */
 function ArtifactLink({ id, children }: { id: string; children?: ReactNode }) {
@@ -758,6 +768,9 @@ const styles = stylex.create({
   p: {
     gridColumn: "text-start / text-end",
     marginBlock: `0 ${space.md}`,
+  },
+  imageParagraph: {
+    gridColumn: "text-start / wide-end",
   },
   plainText: {
     whiteSpace: "pre-wrap",
